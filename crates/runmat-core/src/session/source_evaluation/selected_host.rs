@@ -138,7 +138,6 @@ impl SessionSourceEvaluator {
             .with_identifier("RunMat:batch:ScriptCaptureUnavailable")
             .build());
         }
-        let registry = generation.registry()?;
         let epoch = generation.epoch();
         let workspace = runtime
             .service_ports()
@@ -198,6 +197,10 @@ impl SessionSourceEvaluator {
         // callable does: each unresolved call is observed on this runtime's
         // path (the job path) and selected by the shared no-invoke loader. Loading may
         // publish those definitions; the caller's own state is checked above.
+        // The Script compiles without the session's functions, so no
+        // definition the client has loaded binds a call before the job path
+        // is searched.
+        let job_registry = runmat_vm::FunctionRegistry::default();
         let bindings = inputs
             .binding_names()
             .map(|(name, slot)| (name.to_owned(), slot))
@@ -206,7 +209,7 @@ impl SessionSourceEvaluator {
             "run",
             &selected.source().text,
             &bindings,
-            &registry,
+            &job_registry,
             Some(selected.lease().source_ref()),
             runtime,
             &admission,
@@ -218,7 +221,7 @@ impl SessionSourceEvaluator {
             &selected,
             selected.revision(),
             inputs,
-            &registry,
+            &job_registry,
             sources,
             runmat_execution::value::ValueLimits::default(),
         )

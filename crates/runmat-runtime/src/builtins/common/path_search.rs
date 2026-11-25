@@ -131,8 +131,12 @@ pub fn search_directories(error_prefix: &str) -> Result<Vec<PathBuf>, PathSearch
     let mut dirs = Vec::new();
     let mut seen = HashSet::new();
 
-    let cwd = vfs::current_dir()
-        .map_err(|source| PathSearchError::io("current directory", Path::new("."), source))?;
+    // A job's search path starts at the job's own folder, not the client's.
+    let cwd = match crate::builtins::common::path_state::active_job_folder() {
+        Some(folder) => folder,
+        None => vfs::current_dir()
+            .map_err(|source| PathSearchError::io("current directory", Path::new("."), source))?,
+    };
     push_unique_dir(&mut dirs, &mut seen, cwd);
 
     for entry in current_path_segments() {

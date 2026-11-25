@@ -414,6 +414,11 @@ fn append_semantic(
     filter: RuntimeNameFilter,
     candidates: &mut Vec<RuntimeNameCandidate>,
 ) {
+    // On a job's search path the session's loaded definitions are not
+    // candidates: the job's worker resolves each name from its own path.
+    if crate::builtins::common::path_state::active_job_folder().is_some() {
+        return;
+    }
     if matches!(filter, RuntimeNameFilter::Any | RuntimeNameFilter::File)
         && crate::user_functions::current_semantic_function_invoker().is_some()
     {

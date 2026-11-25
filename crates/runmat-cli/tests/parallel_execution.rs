@@ -509,6 +509,82 @@ fprintf('BATCH_NESTED_OK\n');
     );
 }
 
+/// A batch Script resolves its user functions on the job's path: the job's
+/// CurrentFolder first, then AdditionalPaths, then the client path. A
+/// function the client session has already loaded does not take precedence.
+#[test]
+fn batch_script_jobs_resolve_functions_on_the_job_path() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    for (folder, value) in [("", 1), ("jobdir", 2)] {
+        let dir = root.join(folder);
+        fs::create_dir_all(&dir).expect("create folder");
+        fs::write(
+            dir.join("shadow_fn.m"),
+            format!("function y = shadow_fn()\ny = {value};\nend\n"),
+        )
+        .expect("write shadow_fn");
+    }
+    for (folder, value) in [("clientlib", 10), ("joblib", 20)] {
+        let dir = root.join(folder);
+        fs::create_dir_all(&dir).expect("create folder");
+        fs::write(
+            dir.join("path_fn.m"),
+            format!("function y = path_fn()\ny = {value};\nend\n"),
+        )
+        .expect("write path_fn");
+    }
+    let script = root.join("batch_job_path.m");
+    fs::write(
+        &script,
+        format!(
+            r#"
+cd('{root}');
+jobdir = fullfile('{root}', 'jobdir');
+% CurrentFolder is searched before the client's folder.
+j = batch('s = shadow_fn();', 'CurrentFolder', jobdir);
+wait(j); r = load(j);
+assert(r.s == 2, num2str(r.s));
+% Without CurrentFolder the job starts in the client's folder.
+j = batch('s = shadow_fn();');
+wait(j); r = load(j);
+assert(r.s == 1, num2str(r.s));
+% A function the client has loaded does not replace the job's copy.
+assert(shadow_fn() == 1);
+j = batch('s = shadow_fn();', 'CurrentFolder', jobdir);
+wait(j); r = load(j);
+assert(r.s == 2, num2str(r.s));
+% AdditionalPaths precede the client path.
+addpath(fullfile('{root}', 'clientlib'));
+assert(path_fn() == 10);
+j = batch('p = path_fn();', 'AdditionalPaths', fullfile('{root}', 'joblib'));
+wait(j); r = load(j);
+assert(r.p == 20, num2str(r.p));
+% With the client path only, the client's copy resolves.
+j = batch('p = path_fn();');
+wait(j); r = load(j);
+assert(r.p == 10, num2str(r.p));
+fprintf('BATCH_JOB_PATH_OK\n');
+"#,
+            root = root.display()
+        ),
+    )
+    .expect("write job path script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("BATCH_JOB_PATH_OK"),
+        "batch job path lookup failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
 /// The documented call forms of maxNumCompThreads, canUseGPU,
 /// gpuDeviceCount and getCurrentCluster on the client.
 #[test]
