@@ -247,7 +247,7 @@ async fn h5write_builtin(
     .map_err(|err| map_control_flow(H5WRITE_NAME, err))?;
     path::check(&path, H5WRITE_NAME)?;
     imp::write_dataset(H5WRITE_NAME, &path, dataset_path, data, selection)?;
-    path::check(&path, H5WRITE_NAME)?;
+    path::finish(path, H5WRITE_NAME)?;
     Ok(Value::output_list(Vec::new()))
 }
 
@@ -280,7 +280,7 @@ async fn hdf5write_builtin(
     .map_err(|err| map_control_flow(HDF5WRITE_NAME, err))?;
     path::check(&path, HDF5WRITE_NAME)?;
     imp::write_dataset(HDF5WRITE_NAME, &path, dataset_path, data, selection)?;
-    path::check(&path, HDF5WRITE_NAME)?;
+    path::finish(path, HDF5WRITE_NAME)?;
     Ok(Value::output_list(Vec::new()))
 }
 
@@ -318,7 +318,7 @@ async fn h5writeatt_builtin(
     .map_err(|err| map_control_flow(H5WRITEATT_NAME, err))?;
     path::check(&path, H5WRITEATT_NAME)?;
     imp::write_attribute(H5WRITEATT_NAME, &path, location_path, attr_name, data)?;
-    path::check(&path, H5WRITEATT_NAME)?;
+    path::finish(path, H5WRITEATT_NAME)?;
     Ok(Value::output_list(Vec::new()))
 }
 

@@ -5,10 +5,11 @@ use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::net::TcpListener as StdTcpListener;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tempfile::tempdir;
 use tempfile::TempDir;
 use tokio::net::TcpListener as TokioTcpListener;
@@ -59,7 +60,10 @@ impl RemoteTestServer {
 
     fn serve(wrap: impl FnOnce(Router) -> Router) -> Self {
         let temp = tempdir().expect("tempdir");
-        let harness = Harness::new(temp.path().to_path_buf());
+        let std_listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+        std_listener.set_nonblocking(true).expect("nonblocking");
+        let addr = std_listener.local_addr().unwrap();
+        let harness = Harness::new(temp.path().to_path_buf(), format!("http://{addr}"));
         let fs_router = Router::new()
             .route("/fs/metadata", get(metadata_handler))
             .route("/fs/canonicalize", get(canonicalize_handler))
@@ -69,11 +73,20 @@ impl RemoteTestServer {
             .route("/fs/mkdir", post(mkdir_handler))
             .route("/fs/file", delete(delete_file_handler))
             .route("/fs/rename", post(rename_handler))
-            .with_state(harness);
-        let router = wrap(fs_router);
-        let std_listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
-        std_listener.set_nonblocking(true).expect("nonblocking");
-        let addr = std_listener.local_addr().unwrap();
+            .route("/fs/upload-session/start", post(session_start_handler))
+            .route("/fs/upload-session/chunks", post(session_chunks_handler))
+            .route(
+                "/fs/upload-session/complete",
+                post(session_complete_handler),
+            )
+            .with_state(harness.clone());
+        // Chunk targets are absolute URLs outside the workspace API, as the
+        // server's presigned blob URLs are.
+        let router = wrap(fs_router).merge(
+            Router::new()
+                .route("/upload-blob/:session/:index", put(blob_handler))
+                .with_state(harness),
+        );
         let runtime = Runtime::new().expect("runtime");
         runtime.spawn(async move {
             let listener = TokioTcpListener::from_std(std_listener).unwrap();
@@ -97,16 +110,24 @@ impl RemoteTestServer {
     }
 }
 
+type SessionChunks = HashMap<(String, usize), Vec<u8>>;
+
 #[derive(Clone)]
 struct Harness {
     root: Arc<PathBuf>,
+    addr: Arc<String>,
+    // Upload-session chunks by (session, chunk index); nothing is visible
+    // in the workspace until complete.
+    chunks: Arc<Mutex<SessionChunks>>,
 }
 
 impl Harness {
-    fn new(root: PathBuf) -> Self {
+    fn new(root: PathBuf, addr: String) -> Self {
         let root = std::fs::canonicalize(&root).unwrap_or(root);
         Self {
             root: Arc::new(root),
+            addr: Arc::new(addr),
+            chunks: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -142,7 +163,7 @@ impl Harness {
 #[test]
 fn test_server_paths_remain_inside_the_temporary_root() {
     let temp = tempdir().expect("tempdir");
-    let harness = Harness::new(temp.path().to_path_buf());
+    let harness = Harness::new(temp.path().to_path_buf(), String::new());
     assert_eq!(
         harness.resolve("/reports/../../outside.txt"),
         harness.root.join("outside.txt")
@@ -317,4 +338,102 @@ async fn rename_handler(
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionStartRequest {
+    path: String,
+}
+
+async fn session_start_handler(
+    State(harness): State<Harness>,
+    Json(payload): Json<SessionStartRequest>,
+) -> Json<serde_json::Value> {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let _ = harness.resolve(&payload.path);
+    Json(serde_json::json!({
+        "sessionId": format!("s{nanos}"),
+        "blobKey": format!("blob-{nanos}"),
+        "chunkSizeBytes": 1024 * 1024,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChunkDescriptor {
+    chunk_index: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionChunksRequest {
+    session_id: String,
+    chunks: Vec<ChunkDescriptor>,
+}
+
+async fn session_chunks_handler(
+    State(harness): State<Harness>,
+    Json(payload): Json<SessionChunksRequest>,
+) -> Json<serde_json::Value> {
+    let targets: Vec<serde_json::Value> = payload
+        .chunks
+        .iter()
+        .map(|chunk| {
+            serde_json::json!({
+                "chunkIndex": chunk.chunk_index,
+                "method": "PUT",
+                "uploadUrl": format!(
+                    "{}/upload-blob/{}/{}",
+                    harness.addr, payload.session_id, chunk.chunk_index
+                ),
+                "headers": {},
+            })
+        })
+        .collect();
+    Json(serde_json::json!({ "targets": targets }))
+}
+
+async fn blob_handler(
+    State(harness): State<Harness>,
+    axum::extract::Path((session, index)): axum::extract::Path<(String, usize)>,
+    body: axum::body::Bytes,
+) -> StatusCode {
+    harness
+        .chunks
+        .lock()
+        .unwrap()
+        .insert((session, index), body.to_vec());
+    StatusCode::OK
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionCompleteRequest {
+    path: String,
+    session_id: String,
+    chunk_count: usize,
+}
+
+async fn session_complete_handler(
+    State(harness): State<Harness>,
+    Json(payload): Json<SessionCompleteRequest>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let mut chunks = harness.chunks.lock().unwrap();
+    let mut data = Vec::new();
+    for index in 0..payload.chunk_count {
+        let chunk = chunks
+            .remove(&(payload.session_id.clone(), index))
+            .ok_or(StatusCode::CONFLICT)?;
+        data.extend_from_slice(&chunk);
+    }
+    let target = harness.resolve(&payload.path);
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(target, data).unwrap();
+    Ok(Json(serde_json::json!({ "version_id": "v1" })))
 }

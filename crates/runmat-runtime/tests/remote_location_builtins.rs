@@ -22,6 +22,20 @@ fn call(name: &str, args: &[Value]) -> Result<Value, String> {
         .map_err(|err| format!("{name}: {}", err.message()))
 }
 
+/// The `name` field of every element of a `dir` result.
+fn names_of(listing: &Value) -> Result<Vec<String>, String> {
+    let elements = match listing.clone() {
+        Value::Struct(value) => vec![value],
+        Value::StructArray(array) => array.into_elements(),
+        other => return Err(format!("expected a structure, got {other:?}")),
+    };
+    Ok(elements
+        .iter()
+        .filter_map(|entry| entry.fields.get("name").map(text))
+        .filter(|name| name != "." && name != "..")
+        .collect())
+}
+
 fn unique(root: &str) -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -35,7 +49,7 @@ fn unique(root: &str) -> String {
 /// Functions whose owners do not yet route remote locations (see
 /// design-coord/073/lanes/objstore.md, "Remaining"). Their checks still run;
 /// a failure here is expected, and a pass means the list needs updating.
-const KNOWN_GAPS: &[&str] = &["mkdir+dir", "copyfile", "movefile", "delete"];
+const KNOWN_GAPS: &[&str] = &[];
 
 fn unexpected(failures: Vec<String>, extra_gaps: &[&str]) -> Vec<String> {
     failures
@@ -192,11 +206,31 @@ pub fn exercise_file_functions(root: &str) -> Vec<String> {
         (|| {
             call("mkdir", &[at("made")])?;
             vfs::write(format!("{base}/made/one.txt"), b"1").map_err(|e| e.to_string())?;
+            vfs::write(format!("{base}/made/two.csv"), b"2").map_err(|e| e.to_string())?;
             let listing = call("dir", &[at("made")])?;
-            let n = call("numel", &[listing])?;
-            (n != Value::Num(0.0))
+            let names = names_of(&listing)?;
+            if !(names.contains(&"one.txt".to_string()) && names.contains(&"two.csv".to_string())) {
+                return Err(format!("listing {names:?}"));
+            }
+            // A wildcard below a remote folder; the folder field is the URL.
+            let matched = call("dir", &[at("made/*.txt")])?;
+            let names = names_of(&matched)?;
+            let folder = text(&call("getfield", &[matched, Value::from("folder")])?);
+            (names == ["one.txt"] && folder == format!("{base}/made"))
                 .then_some(())
-                .ok_or("empty listing".to_string())
+                .ok_or(format!("wildcard {names:?} folder {folder}"))
+        })(),
+    );
+
+    check(
+        "ls",
+        (|| {
+            let rows = call("cellstr", &[call("ls", &[at("made")])?])?;
+            let listed = text(&call("strjoin", &[rows, Value::from(" ")])?);
+            listed
+                .contains("one.txt")
+                .then_some(())
+                .ok_or(format!("got {listed:?}"))
         })(),
     );
 
@@ -211,24 +245,135 @@ pub fn exercise_file_functions(root: &str) -> Vec<String> {
         })(),
     );
 
+    let local = std::env::temp_dir().join(format!(
+        "rm-remote-{}",
+        base.rsplit('/').next().unwrap_or("local")
+    ));
+    let local_text = local.to_string_lossy().into_owned();
+    check(
+        "copyfile remote<->local",
+        (|| {
+            std::fs::create_dir_all(&local).map_err(|e| e.to_string())?;
+            call(
+                "copyfile",
+                &[
+                    at("in/data.csv"),
+                    Value::from(format!("{local_text}/down.csv")),
+                ],
+            )?;
+            call(
+                "copyfile",
+                &[
+                    Value::from(format!("{local_text}/down.csv")),
+                    at("up/up.csv"),
+                ],
+            )?;
+            // A folder, recursively.
+            call("copyfile", &[at("made"), at("made-copy")])?;
+            let copied =
+                vfs::read(format!("{base}/made-copy/two.csv")).map_err(|e| e.to_string())?;
+            let up = vfs::read(format!("{base}/up/up.csv")).map_err(|e| e.to_string())?;
+            (copied == b"2" && up == b"x,y\n1,2\n3,4\n")
+                .then_some(())
+                .ok_or(format!("copied {copied:?} up {up:?}"))
+        })(),
+    );
+
     check(
         "movefile",
         (|| {
             call("movefile", &[at("copy/data.csv"), at("moved.csv")])?;
             vfs::read(format!("{base}/moved.csv"))
                 .map(|_| ())
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+            // Remote to local and back, and a remote folder (object stores
+            // have no folder rename; movefile copies and removes).
+            call(
+                "movefile",
+                &[
+                    at("moved.csv"),
+                    Value::from(format!("{local_text}/moved.csv")),
+                ],
+            )?;
+            call(
+                "movefile",
+                &[
+                    Value::from(format!("{local_text}/moved.csv")),
+                    at("back.csv"),
+                ],
+            )?;
+            call("movefile", &[at("made-copy"), at("made-moved")])?;
+            let gone = matches!(
+                vfs::metadata(format!("{base}/made-copy/two.csv")),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound
+            );
+            let moved =
+                vfs::read(format!("{base}/made-moved/two.csv")).map_err(|e| e.to_string())?;
+            let back = vfs::read(format!("{base}/back.csv")).map_err(|e| e.to_string())?;
+            (gone
+                && moved == b"2"
+                && back == b"x,y\n1,2\n3,4\n"
+                && !local.join("moved.csv").exists())
+            .then_some(())
+            .ok_or(format!("gone {gone} moved {moved:?} back {back:?}"))
         })(),
     );
 
     check(
         "delete",
         (|| {
-            call("delete", &[at("moved.csv")])?;
-            match vfs::metadata(format!("{base}/moved.csv")) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                other => Err(format!("still there: {other:?}")),
+            call("delete", &[at("back.csv")])?;
+            match vfs::metadata(format!("{base}/back.csv")) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                other => return Err(format!("still there: {other:?}")),
             }
+            // A wildcard deletes every match below the remote folder.
+            call("delete", &[at("made-moved/*.csv")])?;
+            let left = names_of(&call("dir", &[at("made-moved/*.csv")])?)?;
+            left.is_empty()
+                .then_some(())
+                .ok_or(format!("left {left:?}"))
+        })(),
+    );
+    let _ = std::fs::remove_dir_all(&local);
+
+    check(
+        "h5write+h5writeatt+h5read+h5info+h5disp",
+        (|| {
+            let m = call("magic", &[Value::Num(4.0)])?;
+            // Creates the object; a second write updates the downloaded copy.
+            call("h5write", &[at("out/d.h5"), Value::from("/g/m"), m.clone()])?;
+            call(
+                "h5writeatt",
+                &[
+                    at("out/d.h5"),
+                    Value::from("/g/m"),
+                    Value::from("units"),
+                    Value::from("mm"),
+                ],
+            )?;
+            let back = call("h5read", &[at("out/d.h5"), Value::from("/g/m")])?;
+            if back != m {
+                return Err(format!("h5read got {back:?}"));
+            }
+            let info = call("h5info", &[at("out/d.h5"), Value::from("/g/m")])?;
+            let attributes = match call("getfield", &[info, Value::from("Attributes")])? {
+                Value::Cell(cell) => cell
+                    .iter_column_major()
+                    .filter_map(|entry| match entry {
+                        Value::Struct(attribute) => attribute.fields.get("Name").map(text),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join(","),
+                other => format!("{other:?}"),
+            };
+            let root = call("h5info", &[at("out/d.h5")])?;
+            let filename = text(&call("getfield", &[root, Value::from("Filename")])?);
+            call("h5disp", &[at("out/d.h5")])?;
+            (attributes == "units" && filename == format!("{base}/out/d.h5"))
+                .then_some(())
+                .ok_or(format!("attributes {attributes} filename {filename}"))
         })(),
     );
 
@@ -335,17 +480,9 @@ fn runmat_server_file_functions() {
     );
     set_remote_setting("RUNMAT_SERVER_URL", Some(server.base_url()));
     set_remote_setting("RUNMAT_API_KEY", Some("test-token".into()));
-    // The workspace client offers no staged replacement, so the writers that
-    // require one (writecell, writetable, parquetwrite) refuse it, as they do
-    // when the whole session runs on a server project.
-    let failures = unexpected(
-        exercise_file_functions("runmat-server://acme/wing"),
-        &[
-            "writecell+readcell",
-            "readtable+writetable",
-            "parquetwrite+parquetread",
-        ],
-    );
+    // Staged writers (writecell, writetable, parquetwrite) publish through
+    // the workspace upload session.
+    let failures = unexpected(exercise_file_functions("runmat-server://acme/wing"), &[]);
     // An unknown project is reported as missing, with the location.
     let missing = vfs::read("runmat-server://acme/nope/a.csv").unwrap_err();
     server.shutdown();

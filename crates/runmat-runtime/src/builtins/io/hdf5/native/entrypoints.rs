@@ -271,6 +271,8 @@ pub fn info(
     location: String,
 ) -> BuiltinResult<Value> {
     let path = lease.path();
+    // A remote location is read from a local copy; Filename names the URL.
+    let shown = lease.remote_location().unwrap_or(path);
     let file = open_file_read(builtin, path)?;
     let info = if location == "/" {
         let group = file.group("/").map_err(|err| {
@@ -280,7 +282,7 @@ pub fn info(
                 err,
             )
         })?;
-        group_info(builtin, &group, "/", Some(path))?
+        group_info(builtin, &group, "/", Some(shown))?
     } else if let Ok(ds) = file.dataset(&location) {
         dataset_info(builtin, &ds, &location)?
     } else {
@@ -291,7 +293,7 @@ pub fn info(
                 err,
             )
         })?;
-        group_info(builtin, &group, &location, Some(path))?
+        group_info(builtin, &group, &location, Some(shown))?
     };
     Ok(Value::Struct(info))
 }

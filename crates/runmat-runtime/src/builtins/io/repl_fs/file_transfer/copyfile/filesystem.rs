@@ -3,7 +3,7 @@ use std::path::Path;
 
 use super::super::authority::CopyOperationError;
 
-pub(super) async fn copy(
+pub(in super::super) async fn copy(
     fs: &mut super::TransferFilesystem,
     source: &Path,
     destination: &Path,
@@ -66,7 +66,13 @@ async fn require_existing_parent(fs: &super::TransferFilesystem, path: &Path) ->
     let Some(parent) = path.parent() else {
         return Ok(());
     };
-    if parent.as_os_str().is_empty() || parent == Path::new(".") {
+    // In object storage a folder is a key prefix that exists once an object
+    // is below it, so a remote destination needs no existing parent; a
+    // service with real folders reports a missing parent on write.
+    if parent.as_os_str().is_empty()
+        || parent == Path::new(".")
+        || runmat_filesystem::remote_location::is_remote_location(path)
+    {
         return Ok(());
     }
     match fs.metadata(parent).await {

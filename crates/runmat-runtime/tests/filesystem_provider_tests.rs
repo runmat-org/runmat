@@ -361,7 +361,10 @@ fn sandbox_provider_supports_repl_and_tabular_builtins() {
     assert_eq!(read_back, Value::Tensor(matrix));
 }
 
-fn assert_unsupported_remote_replacement(builtin: &str, args: &[Value], destination: &str) {
+/// A staged writer replaces the destination through the workspace upload
+/// session: the new bytes appear whole, and no scratch file is visible next
+/// to the destination or at the root.
+fn assert_staged_remote_replacement(builtin: &str, args: &[Value], destination: &str) {
     let old = b"unchanged original destination\n";
     block_on(vfs::write_async(destination, old))
         .expect("seed existing destination via supported CRUD");
@@ -377,21 +380,14 @@ fn assert_unsupported_remote_replacement(builtin: &str, args: &[Value], destinat
     };
     let before_parent = names(parent);
     let before_root = names(std::path::Path::new("/"));
-    let error =
-        call_builtin(builtin, args).expect_err("remote provider has no staged-replace authority");
-    let mut source: &(dyn std::error::Error + 'static) = &error;
-    loop {
-        if let Some(io) = source.downcast_ref::<std::io::Error>() {
-            assert_eq!(io.kind(), std::io::ErrorKind::Unsupported);
-            break;
-        }
-        source = source
-            .source()
-            .unwrap_or_else(|| panic!("missing typed staged refusal: {error:?}"));
-    }
-    assert_eq!(
-        block_on(vfs::read_async(destination)).unwrap(),
-        old.as_slice()
+    call_builtin(builtin, args).unwrap_or_else(|error| {
+        panic!("{builtin} publishes through the upload session: {error:?}")
+    });
+    let written = block_on(vfs::read_async(destination)).unwrap();
+    assert_ne!(
+        written,
+        old.as_slice(),
+        "{builtin} replaced the destination"
     );
     assert_eq!(
         names(parent),
@@ -407,7 +403,7 @@ fn assert_unsupported_remote_replacement(builtin: &str, args: &[Value], destinat
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn remote_provider_supports_reads_and_refuses_unqualified_staged_writes() {
+fn remote_provider_supports_reads_and_staged_writes() {
     let _provider_lock = vfs::provider_override_lock();
     let server = remote_test_support::RemoteTestServer::spawn();
     let remote = Arc::new(
@@ -431,13 +427,11 @@ fn remote_provider_supports_reads_and_refuses_unqualified_staged_writes() {
     let matrix =
         Tensor::new(vec![10.0, 20.0, 30.0, 40.0], vec![2, 2]).expect("validated test matrix");
     let filename = Value::from("remote/data.csv".to_string());
-    assert_unsupported_remote_replacement(
+    assert_staged_remote_replacement(
         "dlmwrite",
         &[filename.clone(), Value::Tensor(matrix.clone())],
         "remote/data.csv",
     );
-    block_on(vfs::write_async("remote/data.csv", b"10,30\n20,40\n"))
-        .expect("seed original tabular read fixture through supported remote CRUD");
     let cell = CellArray::new(
         vec![
             Value::Num(1.0),
@@ -449,7 +443,7 @@ fn remote_provider_supports_reads_and_refuses_unqualified_staged_writes() {
         2,
     )
     .unwrap();
-    assert_unsupported_remote_replacement(
+    assert_staged_remote_replacement(
         "writecell",
         &[
             Value::Cell(cell),
