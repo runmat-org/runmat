@@ -224,7 +224,10 @@ pub fn prepare_invocation<'a>(
     enum Role {
         Callable,
         Builtin(runmat_types::BuiltinId),
-        ParallelRegion(runmat_types::ParallelRegionId),
+        ParallelRegion {
+            region: runmat_types::ParallelRegionId,
+            owned: bool,
+        },
     }
     issuer.ensure_live()?;
     let (inputs, role) = match invocation {
@@ -239,6 +242,7 @@ pub fn prepare_invocation<'a>(
             callable: runmat_execution::ProgramCallable::Builtin { name },
             context: runmat_execution::ProgramInvocationContext::Direct,
             arguments,
+            region_owner: None,
             ..
         } => (
             arguments.iter().map(Input::Borrowed).collect(),
@@ -248,11 +252,20 @@ pub fn prepare_invocation<'a>(
             callable: runmat_execution::ProgramCallable::ParallelRegion { region },
             context: runmat_execution::ProgramInvocationContext::ParallelTask { task },
             arguments,
+            region_owner,
             ..
-        } if task.region == *region => (
-            arguments.iter().map(Input::Borrowed).collect(),
-            Role::ParallelRegion(*region),
-        ),
+        } if task.region == *region => {
+            let mut inputs = Vec::with_capacity(arguments.len() + 1);
+            inputs.extend(region_owner.as_deref().map(Input::BoundTarget));
+            inputs.extend(arguments.iter().map(Input::Borrowed));
+            (
+                inputs,
+                Role::ParallelRegion {
+                    region: *region,
+                    owned: region_owner.is_some(),
+                },
+            )
+        }
         DeferredInvocation::Program { .. } => {
             return Err(ValueCodecError::unsupported(
                 "$",
@@ -262,10 +275,18 @@ pub fn prepare_invocation<'a>(
     };
     let prepared = prepare_inputs(inputs, issuer, limits, workspace)?;
     let roots = match role {
-        Role::ParallelRegion(region) => GraphInvocationRoots::ParallelRegion {
-            region,
-            captures: prepared.roots.clone(),
-        },
+        Role::ParallelRegion { region, owned } => {
+            let (owner, captures) = match prepared.roots.split_first() {
+                Some((owner, captures)) if owned => (Some(*owner), captures.to_vec()),
+                _ if owned => return Err(invalid("parallel region graph has no owner root")),
+                _ => (None, prepared.roots.clone()),
+            };
+            GraphInvocationRoots::ParallelRegion {
+                region,
+                owner,
+                captures,
+            }
+        }
         Role::Builtin(name) => GraphInvocationRoots::Builtin {
             name,
             arguments: prepared.roots.clone(),

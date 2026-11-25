@@ -2,6 +2,7 @@ use runmat_mir::{MirCall, MirCallArg};
 
 use crate::compiler::CompileError;
 use crate::instr::Instr;
+use runmat_runtime::call::arguments::ArgumentSpec;
 
 use super::core::Compiler;
 use runmat_builtins::{BuiltinExecutorIntrinsic, ParallelExecutorIntrinsic};
@@ -14,14 +15,22 @@ impl Compiler {
         let Some(BuiltinExecutorIntrinsic::Parallel(intrinsic)) = call.executor_intrinsic() else {
             return Ok(false);
         };
+        // These instructions always publish one value (a pool, future or
+        // job). A statement that requests no output discards it, so the
+        // operand stack agrees at every control-flow join (try/catch, if).
+        let discards_single_result = call.requested_outputs.known_count() == Some(0)
+            && !matches!(
+                intrinsic,
+                ParallelExecutorIntrinsic::FetchOutputs | ParallelExecutorIntrinsic::FetchNext
+            );
         match intrinsic {
             ParallelExecutorIntrinsic::EnsurePool => {
-                self.compile_parallel_arguments(&call.args)?;
-                self.emit(Instr::EnsurePool(call.args.len()));
+                let args = self.compile_parallel_arguments(&call.args)?;
+                self.emit(Instr::EnsurePool(args));
             }
             ParallelExecutorIntrinsic::CurrentPool => {
-                self.compile_parallel_arguments(&call.args)?;
-                self.emit(Instr::CurrentPool(call.args.len()));
+                let args = self.compile_parallel_arguments(&call.args)?;
+                self.emit(Instr::CurrentPool(args));
             }
             ParallelExecutorIntrinsic::ScheduleFeval => {
                 self.compile_scheduled_call(call, "parfeval", false)?;
@@ -30,51 +39,52 @@ impl Compiler {
                 self.compile_scheduled_call(call, "parfevalOnAll", true)?;
             }
             ParallelExecutorIntrinsic::SubmitBatch => {
-                self.compile_parallel_arguments(&call.args)?;
-                self.emit(Instr::SubmitBatch {
-                    arg_count: call.args.len(),
-                });
+                let args = self.compile_parallel_arguments(&call.args)?;
+                self.emit(Instr::SubmitBatch { args });
             }
             ParallelExecutorIntrinsic::FetchOutputs => {
-                if call.args.is_empty() || !(call.args.len() - 1).is_multiple_of(2) {
+                // A comma-separated list expands at run time; the dispatch
+                // checks the expanded count against the same rule.
+                if !has_expansion(&call.args)
+                    && (call.args.is_empty() || !(call.args.len() - 1).is_multiple_of(2))
+                {
                     return Err(self
                         .compile_error(
                             "fetchOutputs requires a future followed by complete name-value pairs",
                         )
                         .with_identifier("RunMat:fetchOutputs:InvalidInput"));
                 }
-                self.compile_parallel_arguments(&call.args)?;
+                let args = self.compile_parallel_arguments(&call.args)?;
                 let requested_outputs = call.requested_outputs.known_count().ok_or_else(|| {
                     self.compile_error(
                         "fetchOutputs output count cannot be derived from an assignment destination",
                     )
                 })?;
                 self.emit(Instr::FetchOutputs {
-                    arg_count: call.args.len(),
+                    args,
                     requested_outputs,
                 });
             }
             ParallelExecutorIntrinsic::FetchNext => {
-                let has_timeout = match call.args.len() {
-                    1 => false,
-                    2 => true,
-                    _ => {
-                        return Err(self
-                            .compile_error("fetchNext requires a future array and optional timeout")
-                            .with_identifier("RunMat:fetchNext:InvalidInput"));
-                    }
-                };
-                self.compile_parallel_arguments(&call.args)?;
+                if !has_expansion(&call.args) && !matches!(call.args.len(), 1 | 2) {
+                    return Err(self
+                        .compile_error("fetchNext requires a future array and optional timeout")
+                        .with_identifier("RunMat:fetchNext:InvalidInput"));
+                }
+                let args = self.compile_parallel_arguments(&call.args)?;
                 let requested_outputs = call.requested_outputs.known_count().ok_or_else(|| {
                     self.compile_error(
                         "fetchNext output count cannot be derived from an assignment destination",
                     )
                 })?;
                 self.emit(Instr::FetchNext {
-                    has_timeout,
+                    args,
                     requested_outputs,
                 });
             }
+        }
+        if discards_single_result {
+            self.emit(Instr::Pop);
         }
         Ok(true)
     }
@@ -85,25 +95,35 @@ impl Compiler {
         builtin: &str,
         on_all: bool,
     ) -> Result<(), CompileError> {
-        if call.args.len() < 2 {
+        if !has_expansion(&call.args) && call.args.len() < 2 {
             return Err(self
                 .compile_error(format!(
                     "{builtin} requires a function handle and output count"
                 ))
                 .with_identifier(format!("RunMat:{builtin}:NotEnoughInputs")));
         }
-        self.compile_parallel_arguments(&call.args)?;
-        self.emit(Instr::ScheduleFeval {
-            arg_count: call.args.len(),
-            on_all,
-        });
+        let args = self.compile_parallel_arguments(&call.args)?;
+        self.emit(Instr::ScheduleFeval { args, on_all });
         Ok(())
     }
 
-    fn compile_parallel_arguments(&mut self, arguments: &[MirCallArg]) -> Result<(), CompileError> {
+    /// Push each argument's operands and return its argument specs. A member
+    /// access, cell expansion or captured comma-separated list becomes one
+    /// spec that the dispatch expands, as for an ordinary builtin call.
+    fn compile_parallel_arguments(
+        &mut self,
+        arguments: &[MirCallArg],
+    ) -> Result<Vec<ArgumentSpec>, CompileError> {
+        let (specs, _) = self.mir_call_arg_specs(arguments)?;
         for argument in arguments {
             self.compile_mir_call_arg(argument)?;
         }
-        Ok(())
+        Ok(specs)
     }
+}
+
+fn has_expansion(arguments: &[MirCallArg]) -> bool {
+    arguments
+        .iter()
+        .any(|argument| !matches!(argument, MirCallArg::Single(_)))
 }

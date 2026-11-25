@@ -16,10 +16,9 @@ pub(super) fn schedule_feval(
     stack: &mut crate::interpreter::stack::InterpreterStack,
     context: &ExecutionContext,
     function_registry: &FunctionRegistry,
-    call_arg_count: usize,
+    mut values: Vec<Value>,
     on_all: bool,
 ) -> Result<(), RuntimeError> {
-    let mut values = crate::call::builtins::collect_call_args(stack, call_arg_count)?;
     let explicit_pool = matches!(values.first(), Some(Value::Pool(_)));
     let pool = if explicit_pool {
         pool_handle(values.remove(0))?
@@ -204,6 +203,7 @@ fn prepare_deferred_call(
             context: runmat_execution::ProgramInvocationContext::Direct,
             arguments: descriptor.args,
             requested_outputs: descriptor.requested_outputs,
+            region_owner: None,
         };
     }
     // A local service may retain this lazy call across commands too. Capture
@@ -239,9 +239,8 @@ pub(super) async fn submit_batch(
     stack: &mut crate::interpreter::stack::InterpreterStack,
     context: &ExecutionContext,
     function_registry: &FunctionRegistry,
-    arg_count: usize,
+    mut values: Vec<Value>,
 ) -> Result<(), RuntimeError> {
-    let mut values = crate::call::builtins::collect_call_args(stack, arg_count)?;
     let mut target = runmat_runtime::parallel::cluster::BatchJobTarget::Local;
     let explicit_cluster = values
         .first()

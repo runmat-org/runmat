@@ -737,6 +737,76 @@ fprintf('BATCH_FUNCTION_OPTIONS_OK\n');
 /// file), spmd and parfeval run on it; a Function job's parfeval does. A
 /// parfor inside a function file fails on the client too (its region is not
 /// in the caller's selected program), so Function jobs do not test it here.
+/// parfor in a function file's primary function and in one of its local
+/// functions: `pool_fn(k)` returns `[3*k*(k+1)/2, NumWorkers]`.
+const POOL_FN_WITH_PARFOR: &str = "function [t, n] = pool_fn(k)\nt = 0;\nparfor i = 1:k\n    u = pool_helper(i);\n    t = t + u;\nend\nt = t + local_par(k);\np = gcp('nocreate');\nn = p.NumWorkers;\nend\n\nfunction s = local_par(k)\ns = 0;\nparfor i = 1:k\n    s = s + i;\nend\nend\n";
+
+#[test]
+fn parfor_inside_function_files_runs_in_the_callee_unit() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    fs::write(
+        root.join("pool_helper.m"),
+        "function y = pool_helper(x)\ny = x * 2;\nend\n",
+    )
+    .expect("write helper");
+    fs::write(root.join("pool_fn.m"), POOL_FN_WITH_PARFOR).expect("write pool_fn");
+    // A second file function whose parfor calls into pool_fn: two units deep.
+    fs::write(
+        root.join("outer_fn.m"),
+        "function r = outer_fn(k)\nr = zeros(1,k);\nparfor i = 1:k\n    r(i) = i;\nend\n[a, ~] = pool_fn(k);\nr = sum(r) + a;\nend\n",
+    )
+    .expect("write outer_fn");
+    let script = root.join("client_parfor_in_functions.m");
+    fs::write(
+        &script,
+        format!(
+            r#"
+cd('{root}');
+pool = parpool(2);
+% Client: parfor inside a function file and inside its local function.
+[a, b] = pool_fn(3);
+assert(a == 18 && b == 2, sprintf('client pool_fn: %d %d', a, b));
+% A file function whose parfor sits next to a call into another file.
+r = outer_fn(4);
+assert(r == 40, sprintf('client outer_fn: %d', r));
+% A local function of this script holding a parfor.
+assert(script_local_par(5) == 15);
+delete(pool);
+% A Script job copies the client workspace; the pool object stays here.
+clear pool
+% Script job: the same calls inside the job's code.
+j = batch('[a, b] = pool_fn(3); r = outer_fn(4);','Pool',2);
+wait(j); s = load(j);
+assert(s.a == 18 && s.b == 2 && s.r == 40, 'script job');
+fprintf('PARFOR_IN_FUNCTIONS_OK\n');
+
+function s = script_local_par(k)
+s = 0;
+parfor i = 1:k
+    s = s + i;
+end
+end
+"#,
+            root = root.display()
+        ),
+    )
+    .expect("write client script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("PARFOR_IN_FUNCTIONS_OK"),
+        "parfor in function files failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
 #[test]
 fn batch_jobs_open_their_pool_for_parfor_spmd_and_parfeval() {
     let workspace = TempDir::new().expect("temporary workspace");
@@ -758,7 +828,7 @@ fn batch_jobs_open_their_pool_for_parfor_spmd_and_parfeval() {
         ),
         (
             "pool_fn.m",
-            "function [t, n] = pool_fn(k)\nf = parfeval(@pool_helper, 1, k);\nt = fetchOutputs(f);\np = gcp('nocreate');\nn = p.NumWorkers;\nend\n",
+            POOL_FN_WITH_PARFOR,
         ),
     ];
     for (name, text) in files {
@@ -793,12 +863,13 @@ j = batch('x = pool_helper(5); p = gcp(''nocreate''); n = p.NumWorkers; clear p'
 wait(j); r = load(j);
 assert(r.x == 10 && r.n == 2);
 % Function jobs: handle and name, scalar and range.
+% pool_fn runs parfor in its own body and in a local function of its file.
 j = batch(@pool_fn,2,{{4}},'Pool',2);
 wait(j); o = fetchOutputs(j); t = o{{1}}; n = o{{2}};
-assert(t == 8 && n == 2, num2str(t));
+assert(t == 30 && n == 2, num2str(t));
 j = batch('pool_fn',2,{{3}},'Pool',[1 3]);
 wait(j); o = fetchOutputs(j); t = o{{1}}; n = o{{2}};
-assert(t == 6 && n == 3, num2str(t));
+assert(t == 18 && n == 3, num2str(t));
 fprintf('BATCH_POOL_OK\n');
 "#,
             root = root.display()
@@ -811,6 +882,81 @@ fprintf('BATCH_POOL_OK\n');
     assert!(
         output.status.success() && stdout.contains("BATCH_POOL_OK"),
         "batch pool forms failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
+#[test]
+fn parallel_executor_calls_take_member_and_list_arguments() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let script = root.join("member_arguments.m");
+    fs::write(
+        &script,
+        format!(
+            r#"
+cd('{root}');
+c = parcluster();
+s.n = 1; s.two = 2; s.mode = 'nocreate';
+% batch: output count, inputs and Pool from member accesses.
+j = batch(@plus, s.n, {{c.NumWorkers, 2}});
+wait(j); o = fetchOutputs(j);
+assert(o{{1}} == c.NumWorkers + 2, 'batch member output count');
+j = batch(@plus, 1, {{1, 2}}, 'Pool', s.n);
+wait(j); o = fetchOutputs(j);
+assert(o{{1}} == 3, 'batch member Pool');
+try
+    batch(@plus, 1, {{2, 3}}, 'Pool', c.NumWorkers);
+    error('expected the N+1 rule to refuse the pool');
+catch err
+    assert(strcmp(err.identifier, 'RunMat:batch:InsufficientWorkers'), err.identifier);
+end
+% batch options from a comma-separated list.
+opts = {{'Pool', 1}};
+j = batch(@plus, 1, {{4, 5}}, opts{{:}});
+wait(j); o = fetchOutputs(j);
+assert(o{{1}} == 9, 'batch list options');
+% parpool and gcp with member arguments.
+pool = parpool(s.two);
+assert(pool.NumWorkers == 2);
+p = gcp(s.mode);
+assert(p.NumWorkers == 2);
+% parfeval: member inputs and output count; fetchOutputs/fetchNext from members.
+f = parfeval(@plus, s.n, c.NumWorkers, 2);
+assert(fetchOutputs(f) == c.NumWorkers + 2);
+h.f = parfeval(pool, @plus, 1, 3, s.two);
+assert(fetchOutputs(h.f) == 5);
+h.g = parfeval(@plus, 1, 6, 1);
+[k, v] = fetchNext(h.g);
+assert(k == 1 && v == 7);
+args = {{parfeval(@plus, 1, 1, 1), s.two * 30}};
+[k, v] = fetchNext(args{{:}});
+assert(k == 1 && v == 2);
+delete(pool);
+% pools{{k}} passed straight to batch inside a for loop.
+pools = {{1, [1 2]}};
+for k = 1:numel(pools)
+    j = batch(@plus, 1, {{k, 1}}, 'Pool', pools{{k}});
+    wait(j); o = fetchOutputs(j);
+    assert(o{{1}} == k + 1, sprintf('loop form %d', k));
+end
+fprintf('MEMBER_ARGUMENTS_OK\n');
+"#,
+            root = root.display()
+        ),
+    )
+    .expect("write member argument script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("MEMBER_ARGUMENTS_OK"),
+        "member arguments failed. stdout: {stdout} stderr: {stderr}"
     );
 }
 

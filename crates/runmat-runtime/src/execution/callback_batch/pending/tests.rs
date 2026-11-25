@@ -93,6 +93,7 @@ fn call() -> DeferredCall {
             context: runmat_execution::ProgramInvocationContext::Direct,
             arguments: vec![Value::Num(1.0)],
             requested_outputs: 1,
+            region_owner: None,
         },
         retry: RetryPolicy::Never,
         program_revision: None,

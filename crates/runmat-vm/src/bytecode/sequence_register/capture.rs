@@ -116,7 +116,13 @@ fn captured_argument_specs(instruction: &Instr) -> Option<&[ArgumentSpec]> {
         | Instr::CallSemanticNestedFunctionExpandMultiOutput { specs, .. }
         | Instr::CallSuperConstructorExpandMultiOutput { specs, .. }
         | Instr::CallSuperMethodExpandMultiOutput { specs, .. }
-        | Instr::CallMethodOrMemberIndexExpandMultiOutput { specs, .. } => Some(specs),
+        | Instr::CallMethodOrMemberIndexExpandMultiOutput { specs, .. }
+        | Instr::ScheduleFeval { args: specs, .. }
+        | Instr::SubmitBatch { args: specs }
+        | Instr::FetchOutputs { args: specs, .. }
+        | Instr::FetchNext { args: specs, .. }
+        | Instr::EnsurePool(specs)
+        | Instr::CurrentPool(specs) => Some(specs),
         _ => None,
     }
 }

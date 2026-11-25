@@ -662,7 +662,7 @@ pub enum Instr {
     CreateSemanticFutureExpandMultiOutput(FunctionId, Vec<ArgumentSpec>, usize),
     // Resolve the pool/no-pool overload and schedule a MATLAB-facing invocation.
     ScheduleFeval {
-        arg_count: usize,
+        args: Vec<ArgumentSpec>,
         on_all: bool,
     },
     // Explicit async spawn boundary.
@@ -673,18 +673,18 @@ pub enum Instr {
     Await,
     // Retrieve and combine outputs from a scalar or array of parallel futures.
     FetchOutputs {
-        arg_count: usize,
+        args: Vec<ArgumentSpec>,
         requested_outputs: usize,
     },
     // Atomically retrieve the next completed unread task in completion order.
     FetchNext {
-        has_timeout: bool,
+        args: Vec<ArgumentSpec>,
         requested_outputs: usize,
     },
     // Resolve or create the active execution pool from MATLAB-facing arguments.
-    EnsurePool(usize),
+    EnsurePool(Vec<ArgumentSpec>),
     // Return the active pool, optionally creating it, from MATLAB-facing arguments.
-    CurrentPool(usize),
+    CurrentPool(Vec<ArgumentSpec>),
     // Execute one compiler-bound parallel loop region. The iterable and optional
     // worker limit are evaluated exactly once before this instruction.
     ExecuteParfor {
@@ -865,7 +865,7 @@ pub enum Instr {
     },
     /// Submit a durable function job through the active execution service.
     SubmitBatch {
-        arg_count: usize,
+        args: Vec<ArgumentSpec>,
     },
     /// An unqualified source call whose optional scalar completion goes to
     /// the statement sequence register, never directly to an ordinary Value.
@@ -1155,16 +1155,23 @@ impl Instr {
             Instr::CallFevalMulti(argc, out_count) => effect(argc + 1, *out_count),
             Instr::CallFevalMultiUsingOutputSlot(argc, _) => effect(argc + 1, 0),
             Instr::CreateSemanticFuture(_, arg_count, _) => effect(*arg_count, 1),
-            Instr::ScheduleFeval { arg_count, .. } => effect(*arg_count, 1),
-            Instr::SubmitBatch { arg_count } => effect(*arg_count, 1),
+            Instr::ScheduleFeval { args, .. }
+            | Instr::SubmitBatch { args }
+            | Instr::EnsurePool(args)
+            | Instr::CurrentPool(args) => {
+                effect(args.iter().map(ArgumentSpec::stack_operand_count).sum(), 1)
+            }
             Instr::FetchNext {
-                has_timeout,
+                args,
                 requested_outputs,
-            } => effect(if *has_timeout { 2 } else { 1 }, *requested_outputs),
-            Instr::FetchOutputs {
-                arg_count,
+            }
+            | Instr::FetchOutputs {
+                args,
                 requested_outputs,
-            } => effect(*arg_count, *requested_outputs),
+            } => effect(
+                args.iter().map(ArgumentSpec::stack_operand_count).sum(),
+                *requested_outputs,
+            ),
             Instr::CreateMatrix(rows, cols) | Instr::CreateCell2D(rows, cols) => {
                 effect(rows * cols, 1)
             }
@@ -1288,7 +1295,6 @@ impl Instr {
             Instr::Spawn => effect(1, 1),
             Instr::SpawnOn => effect(2, 1),
             Instr::Await => effect(1, 1),
-            Instr::EnsurePool(arg_count) | Instr::CurrentPool(arg_count) => effect(*arg_count, 1),
             Instr::ExecuteParfor {
                 has_maximum_workers,
                 ..

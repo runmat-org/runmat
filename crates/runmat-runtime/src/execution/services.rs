@@ -30,6 +30,10 @@ pub enum DeferredInvocation {
         context: runmat_execution::ProgramInvocationContext,
         arguments: Vec<Value>,
         requested_outputs: usize,
+        /// The selected body whose code contains a parallel region: the root
+        /// of the executing frame's static definition graph. `None` for a
+        /// region in the primary program and for every other callable.
+        region_owner: Option<Box<runmat_value::BoundFunctionBinding>>,
     },
 }
 

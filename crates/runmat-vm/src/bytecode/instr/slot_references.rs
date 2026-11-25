@@ -151,7 +151,13 @@ impl Instr {
             | Instr::CallSuperMethodExpandMultiOutput { specs, .. }
             | Instr::CallMethodOrMemberIndexExpandMultiOutput { specs, .. }
             | Instr::CallFunctionExpandMultiOutput { specs, .. }
-            | Instr::CallWorkspaceFirstExpandMultiOutput { specs, .. } => {
+            | Instr::CallWorkspaceFirstExpandMultiOutput { specs, .. }
+            | Instr::ScheduleFeval { args: specs, .. }
+            | Instr::SubmitBatch { args: specs }
+            | Instr::FetchOutputs { args: specs, .. }
+            | Instr::FetchNext { args: specs, .. }
+            | Instr::EnsurePool(specs)
+            | Instr::CurrentPool(specs) => {
                 visit_specs(specs, &mut visit);
             }
             Instr::CreateMatrixFromSequences { elements, .. }
@@ -330,15 +336,9 @@ impl Instr {
             | Instr::RegisterClass { .. }
             | Instr::CallFevalMulti(..)
             | Instr::CreateSemanticFuture(..)
-            | Instr::ScheduleFeval { .. }
-            | Instr::SubmitBatch { .. }
             | Instr::Spawn
             | Instr::SpawnOn
             | Instr::Await
-            | Instr::FetchOutputs { .. }
-            | Instr::FetchNext { .. }
-            | Instr::EnsurePool(..)
-            | Instr::CurrentPool(..)
             | Instr::ExecuteParfor { .. }
             | Instr::ExecuteSpmd { .. }
             | Instr::Distributed(..)

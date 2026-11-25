@@ -53,7 +53,10 @@ pub fn selected_graph_execution_required_schema(
         GraphInvocationRoots::Callable { target, .. } => {
             selected_callable_root_schema(graph, *target, &mut bound_body)?
         }
-        GraphInvocationRoots::ParallelRegion { .. } => script()?,
+        GraphInvocationRoots::ParallelRegion {
+            owner: Some(owner), ..
+        } => selected_callable_root_schema(graph, *owner, &mut bound_body)?,
+        GraphInvocationRoots::ParallelRegion { owner: None, .. } => script()?,
         GraphInvocationRoots::ScriptWorkspace { .. } => {
             return Err("script workspace execution is not implemented by this worker".into())
         }

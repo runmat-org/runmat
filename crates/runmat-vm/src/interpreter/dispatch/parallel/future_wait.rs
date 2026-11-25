@@ -11,6 +11,7 @@ async fn dispatch(state: ParallelDispatchState<'_>) -> ParallelDispatchResult {
     let ParallelDispatchState {
         instr,
         stack,
+        sequence_state,
         context,
         ..
     } = state;
@@ -23,10 +24,23 @@ async fn dispatch(state: ParallelDispatchState<'_>) -> ParallelDispatchResult {
                 .with_owned(|value| stack.try_push(value))?;
         }
         Instr::FetchOutputs {
-            arg_count,
+            args,
             requested_outputs,
         } => {
-            let mut arguments = crate::call::builtins::collect_call_args(stack, *arg_count)?;
+            let mut arguments = build_user_function_expand_multi_args(
+                stack,
+                args,
+                sequence_state,
+                &execution.runtime,
+            )
+            .await?
+            .with_unbounded_values(|values| values)?;
+            if arguments.is_empty() || !(arguments.len() - 1).is_multiple_of(2) {
+                return Err(crate::interpreter::errors::mex(
+                    "RunMat:fetchOutputs:InvalidInput",
+                    "fetchOutputs requires a future followed by complete name-value pairs",
+                ));
+            }
             let futures = arguments.remove(0);
             if matches!(futures, Value::Job(_)) && !arguments.is_empty() {
                 return Err(crate::interpreter::errors::mex(
@@ -43,15 +57,27 @@ async fn dispatch(state: ParallelDispatchState<'_>) -> ParallelDispatchResult {
             )?;
         }
         Instr::FetchNext {
-            has_timeout,
+            args,
             requested_outputs,
         } => {
-            let timeout = has_timeout
-                .then(|| pop(stack, "fetchNext expected a timeout on the stack"))
-                .transpose()?
-                .map(tasks::timeout_seconds)
-                .transpose()?;
-            let futures = pop(stack, "fetchNext expected a future array on the stack")?;
+            let mut arguments = build_user_function_expand_multi_args(
+                stack,
+                args,
+                sequence_state,
+                &execution.runtime,
+            )
+            .await?
+            .with_unbounded_values(|values| values)?
+            .into_iter();
+            let (Some(futures), timeout, None) =
+                (arguments.next(), arguments.next(), arguments.next())
+            else {
+                return Err(crate::interpreter::errors::mex(
+                    "RunMat:fetchNext:InvalidInput",
+                    "fetchNext requires a future array and optional timeout",
+                ));
+            };
+            let timeout = timeout.map(tasks::timeout_seconds).transpose()?;
             super::calls::publish_rooted_fixed_outputs(
                 stack,
                 tasks::fetch_next(execution, &futures, timeout, *requested_outputs).await?,

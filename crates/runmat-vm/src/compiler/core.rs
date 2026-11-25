@@ -4346,7 +4346,7 @@ impl Compiler {
         Ok(())
     }
 
-    fn mir_call_arg_specs(
+    pub(super) fn mir_call_arg_specs(
         &self,
         args: &[MirCallArg],
     ) -> Result<(Vec<ArgumentSpec>, bool), CompileError> {
