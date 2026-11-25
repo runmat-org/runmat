@@ -735,6 +735,33 @@ async fn execute_host_selected_graph_request(
     } else {
         session.install_host_service(Rc::new(runmat_runtime::context::NonCapturingPortableHost));
     }
+    // A batch job with `Pool` opens its own process pool on this worker; the
+    // job's parfor, spmd and parfeval run there.
+    let job_pool = admitted
+        .request()
+        .invocation_controls
+        .as_ref()
+        .and_then(|controls| controls.pool);
+    let job_pool_service = match job_pool {
+        Some(_) => match crate::NativeExecutionConfig::for_current_executable()
+            .map_err(|error| error.to_string())
+            .and_then(|config| {
+                crate::NativeExecutionService::new(config).map_err(|error| error.to_string())
+            }) {
+            Ok(service) => {
+                let service = Rc::new(service);
+                session.install_execution_services(service.clone());
+                Some(service)
+            }
+            Err(message) => {
+                let _ = session.close_gracefully().await;
+                return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
+                    message: format!("the job's worker could not start its pool: {message}"),
+                });
+            }
+        },
+        None => None,
+    };
     let runtime =
         session.execution_runtime_context(admitted.request().recipe.program_revision.clone());
     let runtime = if let Some(cancellation) = cancellation {
@@ -743,6 +770,20 @@ async fn execute_host_selected_graph_request(
     } else {
         runtime
     };
+    if let (Some([minimum, maximum]), Some(service)) = (job_pool, &job_pool_service) {
+        use runmat_runtime::execution::RuntimeExecutionServices;
+        let opened = {
+            let _scope = runtime.enter();
+            service.ensure_pool_range(None, minimum, maximum)
+        };
+        if let Err(error) = opened {
+            let _ = session.close_gracefully().await;
+            return GraphHostExecution::Completed(runmat_vm::runtime_failure_response(
+                error.into_runtime_error_in_context(Some(&runtime)),
+                &runtime,
+            ));
+        }
+    }
     let (attachments_scope, script_attachments) = if script_grant.is_some() {
         (None, attachments)
     } else {
@@ -811,7 +852,7 @@ async fn execute_host_selected_graph_request(
             &recorder,
         )
     };
-    let (prepared, cleanup) = match prepared_result {
+    let (mut prepared, cleanup) = match prepared_result {
         Ok(prepared) => prepared,
         Err(response) => {
             let _ = session.close_gracefully().await;
@@ -819,13 +860,21 @@ async fn execute_host_selected_graph_request(
         }
     };
     let mut install_error = None;
+    // The job's own regions and futures are captured from the job's code,
+    // imported into this worker session.
+    if job_pool.is_some() {
+        match session.admitted_graph_program(&runtime, &prepared.selected_code()) {
+            Ok(program) => prepared.install_selected_graph_program(program),
+            Err(error) => install_error = Some(error),
+        }
+    }
     for (index, ((unit, project), host)) in selected
         .iter()
         .zip(&materialized)
         .zip(&unit_hosts)
         .enumerate()
     {
-        let (Some(project), Some(host)) = (project, host) else {
+        let (Some(project), Some(host), None) = (project, host, &install_error) else {
             continue;
         };
         let result = cleanup

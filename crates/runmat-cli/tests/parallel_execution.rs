@@ -320,9 +320,6 @@ caught = '';
 try; jj = batch('x = 1;','Pool',-1); catch err; caught = err.identifier; end
 assert(strcmp(caught,'RunMat:batch:InvalidPool'), caught);
 caught = '';
-try; jj = batch('x = 1;','Pool',2); catch err; caught = err.identifier; end
-assert(strcmp(caught,'RunMat:batch:UnsupportedPool'), caught);
-caught = '';
 try; jj = batch('x = 1;','CaptureDiary',2); catch err; caught = err.identifier; end
 assert(strcmp(caught,'RunMat:batch:InvalidOption'), caught);
 caught = '';
@@ -735,6 +732,88 @@ fprintf('BATCH_FUNCTION_OPTIONS_OK\n');
     );
 }
 
+/// `Pool`: the job's worker opens a pool of the requested size, as large as
+/// possible in a `[min max]` range. A Script job's parfor (calling a helper
+/// file), spmd and parfeval run on it; a Function job's parfeval does. A
+/// parfor inside a function file fails on the client too (its region is not
+/// in the caller's selected program), so Function jobs do not test it here.
+#[test]
+fn batch_jobs_open_their_pool_for_parfor_spmd_and_parfeval() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let files = [
+        (
+            "pool_helper.m",
+            "function y = pool_helper(x)\ny = x * 2;\nend\n",
+        ),
+        (
+            "pool_body.m",
+            "p = gcp('nocreate');\nn = p.NumWorkers;\ns = 0;\nparfor i = 1:8\n    t = pool_helper(i);\n    s = s + t;\nend\ny = zeros(1,4);\nparfor i = 1:4\n    y(i) = pool_helper(i);\nend\nys = sum(y);\nf = parfeval(@pool_helper, 1, 21);\nq = fetchOutputs(f);\nspmd\n    v = spmdIndex;\nend\nm = v{n};\n% The pool, future and Composite stay on the worker.\nclear p f v\n",
+        ),
+        (
+            "pool_fn.m",
+            "function [t, n] = pool_fn(k)\nf = parfeval(@pool_helper, 1, k);\nt = fetchOutputs(f);\np = gcp('nocreate');\nn = p.NumWorkers;\nend\n",
+        ),
+    ];
+    for (name, text) in files {
+        fs::write(root.join(name), text).expect("write pool file");
+    }
+    let script = root.join("batch_pool_forms.m");
+    fs::write(
+        &script,
+        format!(
+            r#"
+cd('{root}');
+c = parcluster();
+assert(c.NumWorkers >= 4, 'the pool test needs four local workers');
+% A Script job copies the client workspace; the cluster object stays here.
+clear c
+% Script jobs: each documented Pool form gives the job a pool of that size.
+pools = {{2, [1 3], int8(2), uint16([1 2]), [0 2], single(3)}};
+sizes = [2 3 2 2 2 3];
+for k = 1:numel(pools)
+    pk = pools{{k}};
+    j = batch('pool_body','Pool',pk);
+    wait(j); r = load(j);
+    assert(r.n == sizes(k), sprintf('form %d: %d workers', k, r.n));
+    assert(r.s == 72 && r.ys == 20 && r.q == 42 && r.m == sizes(k), sprintf('form %d', k));
+end
+% Pool 0 runs the job on one worker, with no pool; parfor runs serially.
+j = batch(sprintf('e = isempty(gcp(''nocreate''));\ns = 0;\nparfor i = 1:4\n    s = s + i;\nend'),'Pool',0);
+wait(j); r = load(j);
+assert(r.e && r.s == 10);
+% Expression job with a pool.
+j = batch('x = pool_helper(5); p = gcp(''nocreate''); n = p.NumWorkers; clear p','Pool',2);
+wait(j); r = load(j);
+assert(r.x == 10 && r.n == 2);
+% Function jobs: handle and name, scalar and range.
+j = batch(@pool_fn,2,{{4}},'Pool',2);
+wait(j); o = fetchOutputs(j); t = o{{1}}; n = o{{2}};
+assert(t == 8 && n == 2, num2str(t));
+j = batch('pool_fn',2,{{3}},'Pool',[1 3]);
+wait(j); o = fetchOutputs(j); t = o{{1}}; n = o{{2}};
+assert(t == 6 && n == 3, num2str(t));
+fprintf('BATCH_POOL_OK\n');
+"#,
+            root = root.display()
+        ),
+    )
+    .expect("write batch pool script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("BATCH_POOL_OK"),
+        "batch pool forms failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
 #[test]
 fn batch_rejects_unsupported_forms_before_submitting_work() {
     let workspace = TempDir::new().expect("temporary workspace");
@@ -749,11 +828,6 @@ fn batch_rejects_unsupported_forms_before_submitting_work() {
         ("batch('x = 1;','Pool',[3 2]);", "RunMat:batch:InvalidPool"),
         ("batch('x = 1;','Pool',1.5);", "RunMat:batch:InvalidPool"),
         ("batch('x = 1;','Pool',2001);", "RunMat:batch:InvalidPool"),
-        ("batch('x = 1;','Pool',2);", "RunMat:batch:UnsupportedPool"),
-        (
-            "batch(@plus,1,{2,3},'Pool',[1 2]);",
-            "RunMat:batch:UnsupportedPool",
-        ),
         (
             "c = parcluster(); n = c.NumWorkers; batch(@plus,1,{2,3},'Pool',n);",
             "RunMat:batch:InsufficientWorkers",

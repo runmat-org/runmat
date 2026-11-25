@@ -252,6 +252,38 @@ pub(super) fn prepare(
     ))
 }
 
+impl PreparedSelectedGraph {
+    /// The admitted code of this request, without consuming it. A job worker
+    /// imports it into its session to issue the job's own selected program.
+    pub fn selected_code(&self) -> RestoredSelectedGraph {
+        RestoredSelectedGraph::from_code(self.selected.code())
+    }
+
+    /// Run every unit with `program` as its selected graph authority, so the
+    /// job's parfor, spmd and parfeval submit regions from this exact code.
+    /// The units keep the static sites sealed from the same admission.
+    pub fn install_selected_graph_program(
+        &mut self,
+        program: runmat_runtime::execution::DeferredGraphProgram,
+    ) {
+        // Each unit also runs as its own admitted program revision, which
+        // the job's spmd blocks name when they encode their region.
+        let revisions = self
+            .selected
+            .units
+            .iter()
+            .map(|unit| unit.revision().clone())
+            .collect::<Vec<_>>();
+        for (runtime, revision) in self.selected.unit_runtimes.iter_mut().zip(revisions) {
+            *runtime = runtime
+                .clone()
+                .with_admitted_graph_program(program.clone())
+                .with_program_revision(Some(revision));
+        }
+        self.runtime = self.runtime.clone().with_admitted_graph_program(program);
+    }
+}
+
 pub async fn execute_prepared_graph_request(
     prepared: PreparedSelectedGraph,
 ) -> ProgramExecutionResponse {

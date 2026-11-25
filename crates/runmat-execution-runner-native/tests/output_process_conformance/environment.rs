@@ -39,6 +39,7 @@ pub(super) async fn produce() {
                     required_capabilities: BTreeSet::from([Capability::ProcessIsolation]),
                 },
                 current_folder: None,
+                pool: None,
             },
         )
         .unwrap();

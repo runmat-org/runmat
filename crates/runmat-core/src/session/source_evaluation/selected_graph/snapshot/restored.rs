@@ -32,11 +32,6 @@ impl SelectedGraphSnapshot {
             .evaluator
             .upgrade()
             .ok_or_else(|| unavailable("selected graph session has ended"))?;
-        let expected = evaluator.current_generation();
-        let epoch = expected.epoch();
-        let mut registry = expected.registry()?.as_ref().clone();
-        let mut artifacts = expected.artifacts()?.as_ref().clone();
-        let mut sources = expected.source_owners()?.as_ref().clone();
         let admitted = runmat_execution_artifact::CapturedGraphCode::new(portable)
             .into_validated()
             .map_err(|error| {
@@ -49,25 +44,7 @@ impl SelectedGraphSnapshot {
         let (admitted, bundles) = admitted.into_admitted_with_bundles();
         let (code, values) =
             runmat_vm::RestoredSelectedGraph::admit_and_decode(&admitted, bundles, runtime, None)?;
-        code.retain_definitions_into(&mut registry)?;
-        for bytes in code.canonical_units() {
-            artifacts
-                .insert_canonical_arc_unit(Arc::clone(bytes?))
-                .map_err(|error| {
-                    runmat_runtime::build_runtime_error(
-                        "saved callable code failed definition publication",
-                    )
-                    .with_identifier("RunMat:Execution:SelectedCallableUnavailable")
-                    .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
-                    .with_source(error)
-                    .build()
-                })?;
-        }
-        sources.extend(code.retained_sources()?);
-        check_cancelled(runtime)?;
-        let prepared = evaluator.prepare_import(registry, artifacts, sources);
-        let retired = evaluator.commit_import(&expected, &epoch, prepared)?;
-        drop(retired);
+        import_selected_code(&evaluator, runtime, &code)?;
         let fallback = Rc::new(SelectedGraphSnapshot {
             primary: Rc::clone(&self.primary),
             evaluator: self.evaluator.clone(),
@@ -153,6 +130,41 @@ impl DeferredGraphSnapshot for RestoredGraphSnapshot {
     ) -> Result<RestoredCallableGraph, RuntimeError> {
         self.fallback.restore_selected_callables(runtime, portable)
     }
+}
+
+/// Publish admitted code into the session's current generation: its
+/// unit-qualified definitions, canonical units and source owners. Later
+/// captures from this session select the same code by exact authority.
+pub(super) fn import_selected_code(
+    evaluator: &Rc<SessionSourceEvaluator>,
+    runtime: &RuntimeContext,
+    code: &runmat_vm::RestoredSelectedGraph,
+) -> Result<(), RuntimeError> {
+    let expected = evaluator.current_generation();
+    let epoch = expected.epoch();
+    let mut registry = expected.registry()?.as_ref().clone();
+    let mut artifacts = expected.artifacts()?.as_ref().clone();
+    let mut sources = expected.source_owners()?.as_ref().clone();
+    code.retain_definitions_into(&mut registry)?;
+    for bytes in code.canonical_units() {
+        artifacts
+            .insert_canonical_arc_unit(Arc::clone(bytes?))
+            .map_err(|error| {
+                runmat_runtime::build_runtime_error(
+                    "saved callable code failed definition publication",
+                )
+                .with_identifier("RunMat:Execution:SelectedCallableUnavailable")
+                .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
+                .with_source(error)
+                .build()
+            })?;
+    }
+    sources.extend(code.retained_sources()?);
+    check_cancelled(runtime)?;
+    let prepared = evaluator.prepare_import(registry, artifacts, sources);
+    let retired = evaluator.commit_import(&expected, &epoch, prepared)?;
+    drop(retired);
+    Ok(())
 }
 
 fn check_cancelled(runtime: &RuntimeContext) -> Result<(), RuntimeError> {

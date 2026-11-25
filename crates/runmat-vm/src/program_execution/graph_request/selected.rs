@@ -140,6 +140,10 @@ impl SelectedWorkerGraph {
         self.code
     }
 
+    pub(super) fn code(&self) -> Rc<RetainedSelectedGraph> {
+        Rc::clone(&self.code)
+    }
+
     pub(super) fn runtime_for_unit(
         &self,
         unit: GraphProgramUnitId,

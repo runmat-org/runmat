@@ -588,6 +588,17 @@ impl RuntimeContext {
         self
     }
 
+    /// Install the selected graph program of an admitted worker graph on a
+    /// unit runtime whose static sites and function resolver were bound from
+    /// that same admission, keeping them.
+    pub fn with_admitted_graph_program(
+        mut self,
+        program: crate::execution::DeferredGraphProgram,
+    ) -> Self {
+        self.selected_graph_program = Some(program);
+        self
+    }
+
     /// An admitted nested product must not inherit its caller's selected V3
     /// graph authority while its own exact product is being bound.
     pub fn without_selected_graph_program(mut self) -> Self {

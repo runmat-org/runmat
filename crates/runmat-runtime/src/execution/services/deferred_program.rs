@@ -26,6 +26,8 @@ pub struct CapturedScriptInvocation {
     pub console: Option<runmat_execution::console::ConsoleLimits>,
     /// Absolute folder the job starts in (MATLAB `CurrentFolder`).
     pub current_folder: Option<String>,
+    /// `[min max]` workers of the job's pool (MATLAB `Pool`).
+    pub pool: Option<[u32; 2]>,
 }
 
 /// Host-local selected producer, consumed exactly once by the selected service.

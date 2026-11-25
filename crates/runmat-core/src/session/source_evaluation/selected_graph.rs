@@ -44,6 +44,9 @@ pub(in crate::session) struct SelectedGraphPrimary {
     interop_receipt: Option<std::rc::Rc<runmat_vm::SelectedUnitInteropReceipt>>,
     static_targets: Vec<SelectedStaticTarget>,
     canonical: OnceCell<Result<Arc<[u8]>, String>>,
+    /// Graph schema floor of the top-level code of an admitted worker unit,
+    /// which has no local ExecutableUnit to read it from.
+    admitted_script_schema: Option<runmat_execution::value::GraphRequiredSchema>,
 }
 
 /// The compiler decides which exact current definitions are execution-only.
@@ -231,6 +234,7 @@ impl SelectedGraphPrimary {
             interop_receipt: None,
             static_targets,
             canonical,
+            admitted_script_schema: None,
         })
     }
 
@@ -248,6 +252,12 @@ impl SelectedGraphPrimary {
 
     pub(super) fn retained_origin(&self) -> Option<FunctionBindingOrigin> {
         self.retained_origin
+    }
+
+    pub(super) fn admitted_script_schema(
+        &self,
+    ) -> Option<runmat_execution::value::GraphRequiredSchema> {
+        self.admitted_script_schema
     }
 
     pub(super) fn retained_function(&self) -> Option<FunctionId> {
@@ -453,6 +463,89 @@ impl SelectedGraphPrimary {
             interop_receipt,
             static_targets: Vec::new(),
             canonical,
+            admitted_script_schema: None,
+        })
+    }
+
+    /// Unit 0 of a graph a job worker admitted: a Script's code or a
+    /// Function job's file, with every definition the unit holds as current
+    /// and the static targets the client sealed for it. The job's parfor,
+    /// spmd and parfeval capture their regions from this primary.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::session) fn admitted_worker_unit(
+        unit: runmat_vm::SelectedGraphPrimaryUnit,
+    ) -> Result<Self, String> {
+        let runmat_vm::SelectedGraphPrimaryUnit {
+            canonical,
+            revision,
+            source_owner,
+            registry,
+            static_targets,
+        } = unit;
+        let admitted =
+            runmat_vm::admit_executable_unit(&canonical).map_err(|error| error.to_string())?;
+        if admitted.envelope().manifest.identity.program != revision {
+            return Err("admitted worker unit differs from its program revision".into());
+        }
+        let program = revision
+            .identity_digest()
+            .map_err(|error| error.to_string())?;
+        let current_functions = registry
+            .functions
+            .iter()
+            .filter(|(_, body)| {
+                body.binding_origin
+                    .is_some_and(|origin| origin.program == program)
+            })
+            .map(|(id, _)| *id)
+            .collect::<HashSet<_>>();
+        let interop = admitted.envelope().manifest.interop.clone();
+        let interop_receipt = current_functions
+            .iter()
+            .filter_map(|id| registry.get_current(*id))
+            .find_map(|body| body.selected_executable_product.as_ref())
+            .and_then(|product| product.interop_receipt())
+            .cloned();
+        let static_targets = static_targets
+            .into_iter()
+            .map(|target| {
+                let definition = target
+                    .binding
+                    .authority
+                    .local_definition()
+                    .cloned()
+                    .ok_or("admitted static target has no definition lease")?;
+                Ok(SelectedStaticTarget {
+                    import: target.import,
+                    function: FunctionId(target.binding.function),
+                    definition,
+                    binding: target.binding,
+                    view: target.view,
+                    product: target.product,
+                    source_owner: target.source_owner,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let admitted_script_schema = Some(runmat_vm::selected_graph_code_required_schema(
+            &admitted.bytecode().instructions,
+        ));
+        let canonical_cell = OnceCell::new();
+        let _ = canonical_cell.set(Ok(canonical));
+        Ok(Self {
+            unit: None,
+            revision: Some(revision),
+            expected_program: program,
+            retained_origin: None,
+            retained_function: None,
+            source_owner,
+            selected_registry: Rc::new(registry),
+            current_functions,
+            primary_source: None,
+            interop,
+            interop_receipt,
+            static_targets,
+            canonical: canonical_cell,
+            admitted_script_schema,
         })
     }
 

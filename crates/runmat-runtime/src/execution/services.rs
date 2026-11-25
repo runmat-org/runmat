@@ -191,6 +191,9 @@ pub struct DurableJobOptions {
     /// Absolute folder a local job starts in (MATLAB `CurrentFolder`).
     /// `None` keeps the worker process folder.
     pub current_folder: Option<String>,
+    /// `[min max]` workers of the pool the job's worker opens (MATLAB
+    /// `Pool`). `None` runs the job on one worker.
+    pub pool: Option<[u32; 2]>,
 }
 
 /// Historical states require evidence from the issuing scheduler, not ordering

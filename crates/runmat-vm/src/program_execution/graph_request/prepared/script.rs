@@ -117,6 +117,22 @@ impl ScriptWorkerHost {
             Some(console) => ports.with_host(console),
             None => ports,
         };
+        // The worker session's own spmd, distributed and collective owners
+        // run the job's spmd blocks: on the job's pool, or on this worker
+        // alone when the job has none. No caller state reaches them.
+        let parent_ports = parent.service_ports();
+        let ports = match parent_ports.spmd() {
+            Some(spmd) => ports.with_spmd(Rc::clone(spmd)),
+            None => ports,
+        };
+        let ports = match parent_ports.distributed() {
+            Some(distributed) => ports.with_distributed(Rc::clone(distributed)),
+            None => ports,
+        };
+        let ports = match parent_ports.collective() {
+            Some(collective) => ports.with_collective(Rc::clone(collective)),
+            None => ports,
+        };
         let runtime = runtime.with_service_ports(ports);
         let publication = projection.terminal_publication(&runtime)?;
         let lifecycle = RuntimeLifecycleHost::new(&runtime, Rc::clone(&supervisor))?;

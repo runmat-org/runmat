@@ -237,15 +237,22 @@ impl NativeExecutionService {
         )?;
         // A local Function job starts in its `CurrentFolder`, as a Script
         // job does; the worker installs the job's local services there.
-        if let Some(folder) = options.current_folder.clone() {
-            request
-                .invocation_controls
-                .get_or_insert_with(|| runmat_execution_artifact::GraphInvocationControls {
+        // Its `Pool` travels the same way; the worker opens that pool.
+        if options.current_folder.is_some() || options.pool.is_some() {
+            let controls = request.invocation_controls.get_or_insert_with(|| {
+                runmat_execution_artifact::GraphInvocationControls {
                     environment: call.environment.clone(),
                     console: call.console,
                     current_folder: None,
-                })
-                .current_folder = Some(folder);
+                    pool: None,
+                }
+            });
+            if let Some(folder) = &options.current_folder {
+                controls.current_folder = Some(folder.clone());
+            }
+            if options.pool.is_some() {
+                controls.pool = options.pool;
+            }
             request.schema_version = request
                 .schema_version
                 .max(runmat_execution::value::GRAPH_REQUEST_SCHEMA_V14);
@@ -1372,6 +1379,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             retention_millis: 24 * 60 * 60 * 1000,
             resources: self.local_job_resources.clone(),
             current_folder: None,
+            pool: None,
         })
     }
 
