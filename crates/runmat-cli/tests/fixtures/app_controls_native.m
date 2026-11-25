@@ -40,7 +40,7 @@ assert(strcmp(class(cm), 'matlab.ui.container.ContextMenu') && isequal(btn.Conte
 assert(isequal(findobj(fig, 'Tag', 'gainLabel'), lbl));
 drawnow;
 disp('app-controls-native-created');
-f2 = figure('Name', 'Classic controls', 'Position', [700 30 360 240]);
+f2 = figure('Name', 'Classic controls', 'Position', [700 30 380 260]);
 c1 = uicontrol(f2, 'Style', 'pushbutton', 'String', 'Plot', 'Position', [20 180 100 26]);
 c2 = uicontrol(f2, 'Style', 'checkbox', 'String', 'Enabled', 'Value', 1, 'Position', [20 140 120 22]);
 c3 = uicontrol(f2, 'Style', 'edit', 'String', 'value', 'Position', [20 100 120 22]);
@@ -48,6 +48,13 @@ c4 = uicontrol(f2, 'Style', 'text', 'String', 'Classic text', 'Position', [20 60
 c5 = uicontrol(f2, 'Style', 'togglebutton', 'String', 'Toggle', 'Position', [150 180 100 26]);
 assert(strcmp(class(c1), 'matlab.ui.control.UIControl') && strcmp(c1.Style, 'pushbutton'));
 assert(strcmp(c2.Style, 'checkbox') && c2.Value == 1);
+c6 = uicontrol(f2, 'Style', 'radiobutton', 'String', 'Standalone', 'Value', 1, 'Position', [150 140 120 22]);
+bg2 = uibuttongroup(f2, 'Title', 'Mode', 'Position', [150 10 200 110]);
+r1 = uicontrol(bg2, 'Style', 'radiobutton', 'String', 'Fast', 'Position', [10 50 120 22]);
+r2 = uicontrol(bg2, 'Style', 'radiobutton', 'String', 'Accurate', 'Position', [10 20 120 22]);
+assert(r1.Value == 1 && r2.Value == 0);
+bg2.SelectedObject = r2;
+assert(r1.Value == 0 && r2.Value == 1 && c6.Value == 1);
 drawnow;
 disp('app-controls-native-classic');
 % The default look in both Figure themes: filled, outline, pressed and

@@ -485,13 +485,22 @@ pub(crate) fn paint_tree_with_editors(
                         .or_else(|| frame.kind.has_matching_inner_position().then_some(position)),
                 },
             );
+            // The group transaction supports programmatic selection. It does
+            // not admit gestures before the group has its own callback route.
+            let interactive = self.interactive
+                && crate::plots::app_control::classic_radio_parent(
+                    self.frames,
+                    frame.kind,
+                    frame.parent_slot,
+                )
+                .is_none();
             if let Some(input) = paint_clipped(
                 ui,
                 bounds,
                 clip,
                 self.layer,
                 frame,
-                self.interactive,
+                interactive,
                 self.control_colors
                     .get_or_init(|| ControlColors::from_palette(self.figure_palette)),
             ) {
@@ -731,13 +740,11 @@ fn tab_cells<'f>(
         header.top() + inset
     };
     tabs.map(|tab| {
+        // Resolve the font before taking the font lock: control_font reads it.
+        let font = control_font(ui.ctx(), tab, true);
         let size = ui.fonts(|fonts| {
             fonts
-                .layout_no_wrap(
-                    tab.text.clone(),
-                    control_font(ui.ctx(), tab, true),
-                    Color32::WHITE,
-                )
+                .layout_no_wrap(tab.text.clone(), font, Color32::WHITE)
                 .size()
         });
         let cell = if horizontal {
@@ -1618,10 +1625,21 @@ fn button_click_is_only_an_intent_on_an_interactive_control() {
         panel.kind = AppControlKind::ButtonGroup;
         panel.visible = true;
         button.enabled = true;
-        assert_eq!(
-            click_at(&[panel.clone(), button.clone()], true, pos2(136.0, 222.0)),
-            Some(AppControlActivation { slot: 5 })
-        );
+        if matches!(kind, AppControlKind::RadioButton { .. }) {
+            // A grouped classic radio is selected through its group only.
+            let mut selected = button.clone();
+            selected.kind = AppControlKind::RadioButton { value: true };
+            assert_eq!(click_at(&[panel.clone(), selected], true, pos2(136.0, 222.0)), None);
+            assert_eq!(
+                click_at(&[panel.clone(), button.clone()], true, pos2(136.0, 222.0)),
+                None
+            );
+        } else {
+            assert_eq!(
+                click_at(&[panel.clone(), button.clone()], true, pos2(136.0, 222.0)),
+                Some(AppControlActivation { slot: 5 })
+            );
+        }
         if kind.is_button() {
             let geometry = click_with_geometry(
                 &[panel.clone(), button.clone()],

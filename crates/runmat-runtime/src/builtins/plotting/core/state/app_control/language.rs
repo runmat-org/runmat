@@ -399,6 +399,14 @@ async fn construct(
             classic::validate_parent(parent, name)?;
         }
     }
+    let grouped_radio = parent.as_ref().is_some_and(|parent| {
+        radio_group::group_slot(parent.figure().app_control_frames(), kind, parent.parent_slot()).is_some()
+    });
+    if grouped_radio && (edited.callback.is_some() || args.chunks_exact(2).any(|pair| {
+        text(&pair[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("Value"))
+    })) {
+        return Err(failure(name, "create the grouped radio without Value or Callback, then select it through the group"));
+    }
     let position_supplied = classic
         || args.chunks_exact(2).any(|pair| {
             text(&pair[0], 32, name).is_ok_and(|key| {
@@ -409,7 +417,11 @@ async fn construct(
         });
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
-    let action = activation::prepare(runtime, kind, edited.callback, name)?;
+    let action = if grouped_radio {
+        None
+    } else {
+        activation::prepare(runtime, kind, edited.callback, name)?
+    };
     let draft_action = activation::prepare_role(
         runtime,
         GraphicsCallbackKind::AppEditorDraft,
@@ -507,6 +519,11 @@ pub(crate) async fn set(
         return tabs::assign(runtime, &work, selection, &args[1], name).await;
     }
     if args.len() == 2
+        && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("SelectedObject"))
+    {
+        return radio_group::assign(runtime, &work, selection, &args[1], name).await;
+    }
+    if args.len() == 2
         && classic_range.is_none()
         && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("Value"))
         && edit_field::assign_selected_value(runtime, &work, selection, &args[1]).await?
@@ -520,19 +537,18 @@ pub(crate) async fn set(
     {
         let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
         retirement.arm();
-        let kind = {
+        let (kind, grouped_radio) = {
             let guard = registry();
             let state = selection
                 .validate(&guard)
                 .map_err(|error| map_figure_error(name, error))?;
             let slot = owned_slot(runtime, selection, state, name)?;
-            state
-                .figure
-                .app_control_frames()
+            let frames = state.figure.app_control_frames();
+            let frame = frames
                 .iter()
                 .find(|frame| frame.slot == slot)
-                .ok_or_else(|| failure(name, "control retired"))?
-                .kind
+                .ok_or_else(|| failure(name, "control retired"))?;
+            (frame.kind, radio_group::group_slot(frames, frame.kind, frame.parent_slot).is_some())
         };
         let key = text(&args[0], 32, name)?;
         let classic_callback = classic_range.is_some()
@@ -547,6 +563,9 @@ pub(crate) async fn set(
             ));
         }
         if classic_callback {
+            if grouped_radio {
+                return Err(failure(name, "a grouped classic radio has no individual Callback"));
+            }
             classic::validate_callback(kind, &args[1], name)?;
         }
         let role = if key.eq_ignore_ascii_case("ValueChangingFcn") {

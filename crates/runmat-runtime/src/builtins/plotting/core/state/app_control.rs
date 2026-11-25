@@ -115,6 +115,8 @@ pub(crate) use activation::request_presented_activation;
 pub(crate) use activation::submit_presented_activation;
 #[path = "app_control/tabs.rs"]
 mod tabs;
+#[path = "app_control/radio_group.rs"]
+mod radio_group;
 #[path = "app_control/grid.rs"]
 pub(super) mod grid;
 
@@ -422,6 +424,7 @@ pub(super) fn action_matches(
         })
         && state.figure.app_control_frames().iter().any(|frame| {
             frame.slot == slot
+                && radio_group::group_slot(state.figure.app_control_frames(), frame.kind, frame.parent_slot).is_none()
                 && (action_role(frame.kind) == Some(role)
                     || (role == GraphicsCallbackKind::AppEditorDraft
                         && frame.kind == AppControlKind::TextEditField))
@@ -729,6 +732,7 @@ async fn create_with_action(
         .ok_or_else(|| failure(name, "control limit reached"))?;
     frame.slot = slot;
     frame.parent_slot = parent.parent_slot();
+    let grouped_radio = radio_group::select_default(&frames, &mut frame);
     grid::attach(source, &mut frames, &mut frame, position_supplied, name)?;
     if !frame.is_valid() {
         return Err(failure(
@@ -756,6 +760,9 @@ async fn create_with_action(
     let defer_paint = runtime.graphics_callback_mutation().is_some();
     if defer_paint {
         stage_successor_for_flush(runtime, work, service.as_ref(), parent.selection(), name)?;
+    }
+    if grouped_radio.is_some() {
+        work.check_invocation()?;
     }
     let scene = {
         let mut guard = registry();
@@ -787,6 +794,9 @@ async fn create_with_action(
                 name,
                 "app control slot selected before publication",
             ));
+        }
+        if let Some(group) = grouped_radio {
+            radio_group::validate_members(state, runtime, group, name)?;
         }
         let mutation = admitted_mutation(runtime, &selected, state, name)?;
         let predecessor = state.scene_lease.clone();
@@ -920,6 +930,9 @@ pub(crate) fn read(
     let work = CoordinateWork::admit(Some(runtime), builtin)?;
     if name.is_some_and(|name| name.eq_ignore_ascii_case("children")) {
         return discovery::read_children(runtime, &work, selection, builtin);
+    }
+    if name.is_some_and(|name| name.eq_ignore_ascii_case("SelectedObject")) {
+        return radio_group::read(runtime, &work, selection, builtin);
     }
     #[cfg(any(test, feature = "app-ui"))]
     if let Some(name) = name {
@@ -1332,6 +1345,7 @@ fn update_frame_with_properties<T>(
             "control properties are outside the admitted bounds",
         ));
     }
+    let grouped_selection = radio_group::changed_selection(frames, original, &frame, name)?;
     if &frame == original {
         work.check()?;
         if properties.has_replacement() {
@@ -1365,11 +1379,17 @@ fn update_frame_with_properties<T>(
     }
     let mut frames = frames.to_vec();
     frames[index] = frame;
+    if let Some(group) = grouped_selection {
+        radio_group::clear_siblings(&mut frames, group, slot);
+    }
     let (service, candidate) = admit(runtime, work, selection, &source, frames, name)?;
     if defer_paint {
         stage_successor_for_flush(runtime, work, service.as_ref(), selection, name)?;
     }
     work.check()?;
+    if grouped_selection.is_some() {
+        work.check_invocation()?;
+    }
     let (scene, displaced) = commit_control_update(
         runtime,
         work,
@@ -1425,6 +1445,14 @@ fn commit_control_update<T>(
         return Err(failure(name, "app figure changed during control update"));
     }
     validate(&guard, state, slot)?;
+    let frames = source.app_control_frames();
+    if let Some(group) = frames
+        .iter()
+        .find(|frame| frame.slot == slot)
+        .and_then(|frame| radio_group::group_slot(frames, frame.kind, frame.parent_slot))
+    {
+        radio_group::validate_members(state, runtime, group, name)?;
+    }
     let figure = selection.figure_handle();
     let parent = selection.figure_receiver();
     let predecessor = state.scene_lease.clone();
@@ -1445,33 +1473,44 @@ fn commit_control_update<T>(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
-    let wakeups = state.app_controls.get_mut(&slot).and_then(|entry| {
-        if !entry.waiters.has_waiters() {
-            return None;
-        }
-        let before = source
-            .app_control_frames()
-            .iter()
-            .find(|frame| frame.slot == slot);
-        let after = scene
-            .figure()
-            .app_control_frames()
-            .iter()
-            .find(|frame| frame.slot == slot);
-        before
-            .zip(after)
-            .map(|(before, after)| entry.waiters.latch_commit(before, after))
-    });
+    let wakeups = latch_control_waiters(state, source, scene.figure());
     drop(guard);
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
-    if let Some(wakeups) = wakeups {
+    for wakeups in wakeups {
         wakeups.wake();
     }
     Ok((scene, old))
+}
+
+#[cfg(any(
+    test,
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+fn latch_control_waiters(
+    state: &mut FigureState,
+    before: &Figure,
+    after: &Figure,
+) -> Vec<wait::ControlWakeups> {
+    let mut ready = Vec::new();
+    let mut original = [None; runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE];
+    for frame in before.app_control_frames() {
+        original[frame.slot as usize] = Some(frame);
+    }
+    for frame in after.app_control_frames() {
+        if let Some(entry) = state.app_controls.get_mut(&frame.slot)
+            .filter(|entry| entry.waiters.has_waiters())
+        {
+            if let Some(before) = original[frame.slot as usize].filter(|before| *before != frame) {
+                ready.push(entry.waiters.latch_commit(before, frame));
+            }
+        }
+    }
+    ready
 }
 
 pub(crate) async fn try_delete(
@@ -1515,7 +1554,18 @@ pub(crate) async fn try_delete(
         }
         (state.figure.snapshot(), slot)
     };
-    let (frames, slots) = remove_subtree(source.app_control_frames(), slot);
+    let before = source.app_control_frames();
+    let grouped_member = before
+        .iter()
+        .find(|frame| frame.slot == slot)
+        .and_then(|frame| {
+            radio_group::group_slot(before, frame.kind, frame.parent_slot)
+                .map(|group| (group, frame.kind.value() == Some(true)))
+        });
+    if grouped_member.is_some_and(|(_, selected)| selected) {
+        return Err(failure(NAME, "select another direct radio before deleting the selected member"));
+    }
+    let (frames, slots) = remove_subtree(before, slot);
     let (service, candidate) = admit(runtime, &work, &selection, &source, frames, NAME)?;
     #[cfg(any(test, feature = "app-ui"))]
     let (selection, source, slots, service, candidate, mut cleanup, callback_error) = {
@@ -1553,6 +1603,9 @@ pub(crate) async fn try_delete(
     if defer_paint {
         stage_successor_for_flush(runtime, &work, service.as_ref(), &selection, NAME)?;
     }
+    if grouped_member.is_some() {
+        work.check_invocation()?;
+    }
     let ((retired, retired_tables), scene) = {
         let mut guard = registry();
         let state = selection
@@ -1562,6 +1615,9 @@ pub(crate) async fn try_delete(
             return Err(failure(NAME, "app figure changed during removal"));
         }
         owned_slot(runtime, &selection, state, NAME)?;
+        if let Some((group, _)) = grouped_member {
+            radio_group::validate_members(state, runtime, group, NAME)?;
+        }
         let figure = selection.figure_handle();
         let mutation = admitted_mutation(runtime, &selection, state, NAME)?;
         let predecessor = state.scene_lease.clone();
@@ -1902,7 +1958,7 @@ impl Drop for UnreturnedControl<'_> {
             return;
         };
         let figure = FigureHandle::from(figure);
-        let (entries, tables) = {
+        let (entries, tables, wakeups) = {
             let mut guard = registry();
             let Some(state) = guard.figures.get(&figure) else {
                 return;
@@ -1914,7 +1970,16 @@ impl Drop for UnreturnedControl<'_> {
             {
                 return;
             }
-            let (mut frames, slots) = remove_subtree(state.figure.app_control_frames(), slot);
+            let original = state.figure.snapshot();
+            let before = original.app_control_frames();
+            let (mut frames, slots) = remove_subtree(before, slot);
+            if let Some(group) = before
+                .iter()
+                .find(|frame| frame.slot == slot)
+                .and_then(|frame| radio_group::group_slot(before, frame.kind, frame.parent_slot))
+            {
+                radio_group::restore_failed_insert(&mut frames, group);
+            }
             let axes = super::app_axes::grid_children_to_retire(&state.figure, &slots);
             if !axes.is_empty() {
                 super::clear_axes::retire_registered_axes(&mut guard, figure, &axes);
@@ -1931,10 +1996,41 @@ impl Drop for UnreturnedControl<'_> {
                 state.active_axes = state.figure.active_axes_index;
             }
             state.revision = state.revision.wrapping_add(1);
-            entries
+            let restored = state.figure.snapshot();
+            #[cfg(any(
+            test,
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
+            let wakeups = latch_control_waiters(state, &original, &restored);
+            #[cfg(not(any(
+                test,
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            )))]
+            let wakeups: Vec<std::convert::Infallible> = {
+                let _ = (&original, &restored);
+                Vec::new()
+            };
+            let (entries, tables) = entries;
+            (entries, tables, wakeups)
         };
         release_entries(self.runtime, entries);
         drop(tables);
+        #[cfg(any(
+            test,
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
+        for wakeups in wakeups {
+            wakeups.wake();
+        }
+        #[cfg(not(any(
+            test,
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        )))]
+        drop(wakeups);
         let mut table_retirement = callbacks::retire_revoked_values_on_exit(Some(self.runtime));
         table_retirement.arm();
         drop(RepaintOnDrop {

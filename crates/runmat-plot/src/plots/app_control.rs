@@ -560,9 +560,9 @@ impl AppControlKind {
                     None | Some(Self::Panel | Self::Tab | Self::GridLayout)
                 )
             }
-            // A standalone classic radio uses the common click authority.
-            // Do not admit a ButtonGroup until it owns exclusive selection.
-            Self::RadioButton { .. } => matches!(parent, None | Some(Self::Panel | Self::Tab)),
+            Self::RadioButton { .. } => {
+                matches!(parent, None | Some(Self::Panel | Self::Tab | Self::ButtonGroup))
+            }
         }
     }
 
@@ -622,6 +622,11 @@ pub(super) fn valid_tree(frames: &[AppControlFrame]) -> bool {
         slots[frame.slot as usize] = Some(frame);
     }
     frames.iter().all(|group| {
+        if group.kind == AppControlKind::ButtonGroup {
+            let mut members = direct_radios(frames, group.slot).peekable();
+            return members.peek().is_none()
+                || members.filter(|frame| frame.kind.value() == Some(true)).count() == 1;
+        }
         let AppControlKind::TabGroup { selected_slot, .. } = group.kind else {
             return true;
         };
@@ -630,6 +635,30 @@ pub(super) fn valid_tree(frames: &[AppControlFrame]) -> bool {
             None => tabs.next().is_none(),
             Some(slot) => tabs.any(|tab| tab.slot == slot),
         }
+    })
+}
+
+/// Radio membership is an immediate ButtonGroup edge. Ordinary child
+/// controls and radios in nested containers do not participate.
+pub fn direct_radios(
+    frames: &[AppControlFrame],
+    group: u32,
+) -> impl Iterator<Item = &AppControlFrame> {
+    frames.iter().filter(move |frame| {
+        frame.parent_slot == Some(group) && matches!(frame.kind, AppControlKind::RadioButton { .. })
+    })
+}
+
+pub fn classic_radio_parent(
+    frames: &[AppControlFrame],
+    kind: AppControlKind,
+    parent: Option<u32>,
+) -> Option<u32> {
+    if !matches!(kind, AppControlKind::RadioButton { .. }) {
+        return None;
+    }
+    parent.filter(|slot| {
+        frames.iter().any(|frame| frame.slot == *slot && frame.kind == AppControlKind::ButtonGroup)
     })
 }
 

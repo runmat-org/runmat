@@ -56,13 +56,13 @@ pub const UICONTROL_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         title: Some("uicontrol"),
         slug: Some("uicontrol"),
         summary: "Create a classic user interface control.",
-        description: "Use `uicontrol` to add a classic control to a figure. The `Style` property selects the control: `'pushbutton'` (default), `'togglebutton'`, `'checkbox'`, `'edit'` or `'text'`. With no parent, RunMat uses the current figure or creates one.",
+        description: "Use `uicontrol` to add a classic control to a figure. The `Style` property selects the control: `'pushbutton'` (default), `'togglebutton'`, `'checkbox'`, `'radiobutton'`, `'edit'` or `'text'`. With no parent, RunMat uses the current figure or creates one.",
         related: &["figure", "uibutton", "uicheckbox"],
         keywords: &["gui", "control", "button", "slider", "ui"],
         sections: &[
             BuiltinDocumentationSection {
                 heading: "Properties",
-                paragraphs: &["Supported properties: `Style`, `String`, `Value`, `Min`, `Max`, `Position`, `FontName`, `FontSize`, `FontWeight`, `FontAngle`, `BackgroundColor`, `HorizontalAlignment`, `Visible`, `Enable`, `Tag`, `UserData`, `HandleVisibility`, `Callback`, `CreateFcn` and `DeleteFcn`. The `'radiobutton'`, `'slider'`, `'listbox'`, `'popupmenu'` and `'frame'` styles are not available yet. An `'edit'` control's `Callback` must be command text.", "Example:\n\n```matlab\nf = figure;\nc = uicontrol(f, 'Style', 'pushbutton', 'String', 'Plot', 'Position', [20 20 80 24]);\nc.Callback = @(src, event) plot(rand(5, 1));\n```"],
+                paragraphs: &["Supported properties: `Style`, `String`, `Value`, `Min`, `Max`, `Position`, `FontName`, `FontSize`, `FontWeight`, `FontAngle`, `BackgroundColor`, `HorizontalAlignment`, `Visible`, `Enable`, `Tag`, `UserData`, `HandleVisibility`, `Callback`, `CreateFcn` and `DeleteFcn`. The `'slider'`, `'listbox'`, `'popupmenu'` and `'frame'` styles are not available yet. An `'edit'` control's `Callback` must be command text.", "A `'radiobutton'` placed directly in a figure, panel or tab works alone: a click switches its `Value` between `Max` and `Min` and runs its `Callback`. Radio buttons placed directly in a `uibuttongroup` are mutually exclusive: the first one is selected when it is created, and setting the group's `SelectedObject` to another radio selects it and clears the others. Create grouped radio buttons without `Value` or `Callback`, and select them through the group. The selected radio of a group cannot be deleted until another radio is selected.", "Example:\n\n```matlab\nf = figure;\nc = uicontrol(f, 'Style', 'pushbutton', 'String', 'Plot', 'Position', [20 20 80 24]);\nc.Callback = @(src, event) plot(rand(5, 1));\n```"],
             },
             HOST_SECTION,
         ],

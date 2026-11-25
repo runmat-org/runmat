@@ -291,6 +291,13 @@ c5 = uicontrol(f2, 'Style', 'togglebutton', 'String', 'Toggle', 'Position', [150
 assert(strcmp(class(c1), 'matlab.ui.control.UIControl') && strcmp(c1.Style, 'pushbutton'));
 assert(strcmp(c2.Style, 'checkbox') && c2.Value == 1);
 assert(strcmp(c3.String, 'value') && strcmp(c5.Style, 'togglebutton'));
+c6 = uicontrol(f2, 'Style', 'radiobutton', 'String', 'Standalone', 'Value', 1, 'Position', [150 380 120 22]);
+bg2 = uibuttongroup(f2, 'Title', 'Mode', 'Position', [150 240 200 110]);
+r1 = uicontrol(bg2, 'Style', 'radiobutton', 'String', 'Fast', 'Position', [10 50 120 22]);
+r2 = uicontrol(bg2, 'Style', 'radiobutton', 'String', 'Accurate', 'Position', [10 20 120 22]);
+assert(r1.Value == 1 && r2.Value == 0);
+bg2.SelectedObject = r2;
+assert(r1.Value == 0 && r2.Value == 1 && c6.Value == 1);
 set(f2, 'Visible', 'on');
 drawnow;
 "#,

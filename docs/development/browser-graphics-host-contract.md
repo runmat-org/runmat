@@ -208,19 +208,24 @@ waits for the successor frame. Setting `Value` directly does not run
 the callback. Use `Callback` to read or change the action. This classic
 control does not expose the modern `ValueChangedFcn` alias.
 
-Grouped radio controls still need an exclusive selection transaction on
-the Figure. The transaction must bind the group and its direct members to
-live receivers, publish the selected member and affected sibling values
-together, and notify waiters for each changed member. User input needs a
-group-specific role on the existing callback queue. Its
-`SelectionChangedFcn` receives the group as source and the exact old
-and new member handles. Programmatic selection and membership repair
-must not fire that callback. Use the pinned MATLAB release to check
-clearing the selected member through `Value`, assigning empty
-`SelectedObject` on a nonempty group, and removing the selected member
-before promising those behaviors. The selected constructor rejects a
-ButtonGroup parent until that transaction exists. Stock constructor and
-Figure replay admission stay closed. See the
+The selected fixture also supports programmatic selection of direct
+classic radio children of a ButtonGroup. The first member starts at its
+own `Max`. Set another member's `Value` to its `Max` or set the group's
+`SelectedObject` to that live member. One Figure update selects the new
+member, restores the previous member's own `Min`, and notifies both
+members' property waiters. This operation does not fire a callback. An
+empty group returns the empty graphics placeholder for `SelectedObject`.
+
+Grouped controls do not accept `Value` or `Callback` in the constructor
+for this fixture. They reject clearing the selected member through
+`Value`, assigning empty `SelectedObject`, moving classic controls
+between parents, and deleting the selected member directly. You can
+remove an unselected member or delete the whole group. Check the pinned
+MATLAB release for clear and deletion behavior before extending these
+forms. The group paints its selection but does not accept gestures yet.
+User input needs a group-specific role on the existing callback queue so
+`SelectionChangedFcn` receives the group and the exact old and new
+members. Stock constructor and Figure replay admission stay closed. See the
 [R2026a constructor](https://www.mathworks.com/help/releases/R2026a/matlab/ref/uicontrol.html)
 and [UIControl properties](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.ui.control.uicontrol-properties.html).
 
