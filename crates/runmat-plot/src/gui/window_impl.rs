@@ -346,10 +346,15 @@ impl<'window> PlotWindow<'window> {
 
         // Configure surface
         let surface_caps = surface.get_capabilities(adapter.as_ref());
+        // Theme colors, plot colors and egui are sRGB-encoded values that
+        // the browser canvas and image export write unchanged to a non-sRGB
+        // target. Use the same kind of target here so a window shows the same
+        // colors; an sRGB target would brighten every fill (a dark Figure
+        // turned mid-grey).
         let surface_format = surface_caps
             .formats
             .iter()
-            .find(|f| f.is_srgb())
+            .find(|f| !f.is_srgb())
             .copied()
             .unwrap_or(surface_caps.formats[0]);
 
@@ -1658,6 +1663,36 @@ impl<'window> PlotWindow<'window> {
                 pixels_per_point: full_output.pixels_per_point,
             },
         );
+
+        // A Figure with no plot area (app controls only) still fills the
+        // window with its theme background before the overlay draws.
+        if plot_area.is_none() {
+            let bg = self
+                .plot_renderer
+                .theme
+                .build_theme()
+                .get_background_color();
+            let clear_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("runmat-window-figure-clear"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: bg.x as f64,
+                            g: bg.y as f64,
+                            b: bg.z as f64,
+                            a: bg.w as f64,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                occlusion_query_set: None,
+                timestamp_writes: None,
+            });
+            drop(clear_pass);
+        }
 
         // First render the plot data into the scissored viewport (MSAA-friendly)
         if let Some(plot_rect) = plot_area {

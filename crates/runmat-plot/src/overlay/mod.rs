@@ -35,6 +35,13 @@ pub(crate) fn text_fill_offsets(bold: bool) -> &'static [egui::Vec2] {
     }
 }
 
+/// Glyph fills for medium-weight control text, such as button and tab
+/// labels, which the Desktop sets in a medium font weight.
+pub(crate) fn medium_text_fill_offsets() -> &'static [egui::Vec2] {
+    const MEDIUM: [egui::Vec2; 2] = [egui::Vec2::ZERO, egui::vec2(0.4, 0.0)];
+    &MEDIUM
+}
+
 /// Resolve against the selected overlay's existing font registry. A name is
 /// never a font path, and an unknown name does not create an egui family.
 pub(crate) fn resolve_font_family(context: &egui::Context, request: &str) -> egui::FontFamily {

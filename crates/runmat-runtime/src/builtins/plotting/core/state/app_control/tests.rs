@@ -140,6 +140,9 @@ fn edit_field_candidates_normalize_values_without_committing_user_drafts() {
     )
     .unwrap();
     assert_eq!(empty.value(), EditFieldValue::Numeric(None));
+    // The face stays empty; hosts paint the Placeholder from the frame.
+    assert_eq!(empty.display().unwrap(), "");
+    assert_eq!(empty.placeholder(), "Enter a number");
     assert_eq!(empty.propose_user_commit("").unwrap(), None);
     assert_eq!(
         empty.propose_user_commit("2").unwrap(),
@@ -5491,6 +5494,59 @@ fn ordinary_figure_with_classic_controls_has_no_axes_until_plotted() {
         assert_eq!(figure.kind(), FigureKind::Plot);
         assert!(!figure.app_control_frames().is_empty());
         assert!(!figure.draws_default_plot_area(), "{}", describe(&figure));
+        close_figure(Some(handle)).unwrap();
+    });
+}
+
+#[test]
+fn classic_control_frames_mark_only_an_authored_font_size() {
+    let _registry = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let host = Rc::new(Host::default());
+        let runtime = runtime.with_service_ports(
+            RuntimeServicePorts::default().with_graphics_presentation(host.clone()),
+        );
+        let _scope = runtime.enter();
+        let ordinary = Value::Num(
+            crate::builtins::plotting::figure::figure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            )
+            .unwrap(),
+        );
+        let handle = current_figure_handle();
+        for args in [
+            vec![
+                ordinary.clone(),
+                Value::string("Style"),
+                Value::string("pushbutton"),
+            ],
+            vec![
+                ordinary.clone(),
+                Value::string("Style"),
+                Value::string("text"),
+                Value::string("FontSize"),
+                Value::Num(9.0),
+            ],
+        ] {
+            futures::executor::block_on(create_classic_control(
+                &runtime,
+                FunctionArgumentView::from_slice(&args),
+            ))
+            .unwrap();
+        }
+        let figure = clone_figure(handle).unwrap();
+        let frames = figure.app_control_frames();
+        assert_eq!(frames.len(), 2);
+        // The default FontSize still reads back, but hosts paint their own
+        // default control text size until the user sets FontSize.
+        assert!(!frames[0].font_size_set);
+        assert!(frames[1].font_size_set);
+        assert_eq!(frames[1].points, 9.0);
+        assert!(frames.iter().all(|frame| frame.placeholder.is_empty()));
         close_figure(Some(handle)).unwrap();
     });
 }

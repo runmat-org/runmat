@@ -74,6 +74,10 @@ pub(crate) fn paint_passive_edit_field(
     let (background, text_color) = colors.edit_field_colors(frame);
     ui.scope_builder(egui::UiBuilder::new().max_rect(bounds), |ui| {
         ui.set_clip_rect(clip);
+        // A disabled field fades as the Desktop's disabled inputs do.
+        if !frame.enabled {
+            ui.multiply_opacity(0.5);
+        }
         colors.apply_field_visuals(ui.visuals_mut());
         let mut text = frame.text.as_str();
         let edit = if frame.editor_input == crate::plots::app_control::AppEditorInputMode::Multiline
@@ -85,6 +89,20 @@ pub(crate) fn paint_passive_edit_field(
         ui.put(
             bounds,
             edit.id(layer.with(("passive-edit-field", frame.slot)))
+                .hint_text(frame.placeholder.as_str())
+                .font(FontId::proportional(control_points(frame)))
+                // Center single-line text in the field box with the Desktop's inset.
+                .min_size(bounds.size())
+                .vertical_align(
+                    if frame.editor_input
+                        == crate::plots::app_control::AppEditorInputMode::Multiline
+                    {
+                        egui::Align::Min
+                    } else {
+                        egui::Align::Center
+                    },
+                )
+                .margin(egui::Margin::symmetric(8, 2))
                 .desired_width(bounds.width())
                 .horizontal_align(align)
                 .background_color(background)
@@ -609,13 +627,15 @@ pub(crate) fn paint_tree_with_editors(
                     } else {
                         colors.strip_text
                     };
-                    painter.text(
-                        cell.center(),
-                        Align2::CENTER_CENTER,
-                        &tab.text,
-                        FontId::proportional(tab.points as f32),
-                        tab.font_color.map_or(default_text, rgb),
-                    );
+                    for &offset in crate::overlay::medium_text_fill_offsets() {
+                        painter.text(
+                            cell.center() + offset,
+                            Align2::CENTER_CENTER,
+                            &tab.text,
+                            FontId::proportional(control_points(tab)),
+                            tab.font_color.map_or(default_text, rgb),
+                        );
+                    }
                     if response
                         .is_some_and(|response| response.clicked_by(egui::PointerButton::Primary))
                     {
@@ -881,7 +901,7 @@ fn panel_content(panel: Rect, frame: &AppControlFrame) -> Rect {
     let title = if frame.text.is_empty() {
         0.0
     } else {
-        frame.points as f32 + 8.0
+        control_points(frame) + 8.0
     };
     Rect::from_min_max(
         pos2(panel.left() + inset, panel.top() + inset + title),
@@ -933,7 +953,13 @@ fn paint_clipped(
     };
     let outline = egui::Stroke::new(1.0, colors.stroke);
     let style = &CONTROL_STYLE;
-    let mut painter = ui.painter().with_clip_rect(clip);
+    // Chrome strokes and the focus ring may reach past the control's own
+    // rectangle; they stay inside the ancestors' clip. Text keeps `clip`.
+    let chrome_clip = rect
+        .expand(style.focus_width + 1.0)
+        .intersect(ancestor_clip)
+        .intersect(ui.clip_rect());
+    let mut painter = ui.painter().with_clip_rect(chrome_clip);
     if frame.kind.has_styled_text() && !frame.enabled {
         painter.multiply_opacity(0.5);
     }
@@ -987,7 +1013,7 @@ fn paint_clipped(
                 rect,
                 radius,
                 egui::Stroke::new(1.0, colors.input),
-                crate::overlay::OUTLINE_STROKE_KIND,
+                egui::StrokeKind::Inside,
             );
         }
         if response.as_ref().is_some_and(egui::Response::has_focus) {
@@ -1020,10 +1046,11 @@ fn paint_clipped(
     let text_left = rect.left() + check_mark_gutter(frame);
     if text_left < rect.right() {
         let text_rect = Rect::from_min_max(pos2(text_left, rect.top()), rect.max);
-        let galley = control_galley(&painter, frame, color, Some(rect.width()));
+        let text_painter = painter.with_clip_rect(clip);
+        let galley = control_galley(&text_painter, frame, color, Some(rect.width()));
         let origin = control_text_origin(text_rect, frame, styled_text_bounds(frame, &galley));
-        for &offset in crate::overlay::text_fill_offsets(is_bold(frame)) {
-            painter.galley(origin + offset, galley.clone(), color);
+        for &offset in control_text_fills(frame) {
+            text_painter.galley(origin + offset, galley.clone(), color);
         }
     }
     // State changes are performed by the Runtime owner. Painting a pressed
@@ -1041,7 +1068,10 @@ fn control_text_origin(rect: Rect, frame: &AppControlFrame, galley_rect: Rect) -
         AppTextAlignment::Right => rect.right() - padding,
     };
     let (y, vertical) = if frame.kind.has_panel_body() {
-        (rect.top() + 4.0 + frame.points as f32 * 0.5, Align::Center)
+        (
+            rect.top() + 4.0 + control_points(frame) * 0.5,
+            Align::Center,
+        )
     } else {
         match frame.label_text_style.vertical_alignment {
             AppVerticalAlignment::Top => (rect.top(), Align::Min),
@@ -1076,7 +1106,7 @@ fn control_padding(frame: &AppControlFrame) -> f32 {
 
 fn check_mark_extent(frame: &AppControlFrame) -> f32 {
     if matches!(frame.kind, AppControlKind::CheckBox { .. }) {
-        (frame.points as f32 + 2.0).clamp(6.0, 18.0)
+        (control_points(frame) + 2.0).clamp(6.0, 18.0)
     } else {
         0.0
     }
@@ -1095,8 +1125,27 @@ fn is_bold(frame: &AppControlFrame) -> bool {
     frame.label_text_style.font_weight == AppFontWeight::Bold
 }
 
+/// The text size a host paints for a control: the user's FontSize, or the
+/// Desktop's default control text size when FontSize was never set.
+pub(crate) fn control_points(frame: &AppControlFrame) -> f32 {
+    if frame.font_size_set {
+        frame.points as f32
+    } else {
+        CONTROL_STYLE.text_size
+    }
+}
+
+/// Buttons and tabs use the Desktop's medium weight unless the text is bold.
+fn control_text_fills(frame: &AppControlFrame) -> &'static [Vec2] {
+    if !is_bold(frame) && frame.kind.is_button() {
+        crate::overlay::medium_text_fill_offsets()
+    } else {
+        crate::overlay::text_fill_offsets(is_bold(frame))
+    }
+}
+
 fn text_fill_expansion(frame: &AppControlFrame) -> Vec2 {
-    crate::overlay::text_fill_offsets(is_bold(frame))
+    control_text_fills(frame)
         .iter()
         .copied()
         .fold(Vec2::ZERO, |extent, offset| extent.max(offset))
@@ -1119,10 +1168,10 @@ fn control_galley(
     allocated_width: Option<f32>,
 ) -> std::sync::Arc<egui::Galley> {
     let font = frame.label_text_style.font_name.as_deref().map_or_else(
-        || FontId::proportional(frame.points as f32),
+        || FontId::proportional(control_points(frame)),
         |name| {
             FontId::new(
-                frame.points as f32,
+                control_points(frame),
                 crate::overlay::resolve_font_family(painter.ctx(), name),
             )
         },
@@ -1224,6 +1273,9 @@ pub(crate) struct ControlStyle {
     pub(crate) tab_inset: f32,
     /// Width of the keyboard focus ring (points).
     pub(crate) focus_width: f32,
+    /// Control text size when the user has not set FontSize (points): the
+    /// Desktop's `text-sm` controls.
+    pub(crate) text_size: f32,
     /// How far hover and press move a button face toward the background.
     hover_mix: f32,
     pressed_mix: f32,
@@ -1256,6 +1308,7 @@ pub(crate) const CONTROL_STYLE: ControlStyle = ControlStyle {
     panel_radius: 8.0,
     tab_inset: 4.0,
     focus_width: 2.0,
+    text_size: 14.0,
     hover_mix: 0.10,
     pressed_mix: 0.20,
 };
@@ -1344,6 +1397,12 @@ impl ControlColors {
     /// Menu chrome for egui's popups and menu rows: the popup radius,
     /// border and fill, and the row hover fill and radius.
     fn apply_menu_style(&self, style: &mut egui::Style) {
+        // Menu rows use the Desktop's control text size.
+        for text_style in [egui::TextStyle::Body, egui::TextStyle::Button] {
+            style
+                .text_styles
+                .insert(text_style, FontId::proportional(CONTROL_STYLE.text_size));
+        }
         let visuals = &mut style.visuals;
         visuals.menu_corner_radius = egui::CornerRadius::same(CONTROL_STYLE.field_radius as u8);
         visuals.window_fill = self.field;
@@ -1372,6 +1431,20 @@ impl ControlColors {
             frame.font_color.map_or(self.text, rgb),
         )
     }
+}
+
+#[cfg(test)]
+#[test]
+fn control_text_uses_the_desktop_size_until_font_size_is_set() {
+    let mut button = AppControlFrame::defaults(1, AppControlKind::PushButton);
+    assert_eq!(
+        button.points, 12.0,
+        "FontSize still reads its MATLAB default"
+    );
+    assert_eq!(control_points(&button), CONTROL_STYLE.text_size);
+    button.points = 9.0;
+    button.font_size_set = true;
+    assert_eq!(control_points(&button), 9.0);
 }
 
 #[cfg(test)]
@@ -2453,6 +2526,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         Some(AppControlActivation { slot: 3 })
     );
     fitted[1].points = 36.0;
+    fitted[1].font_size_set = true;
     fitted[1].text = "WWWWWW".into();
     assert_eq!(
         target(&fitted, 80.0, 9.0),
@@ -2498,6 +2572,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         Some(AppControlActivation { slot: 2 })
     );
     nested_frames[2].points = 36.0;
+    nested_frames[2].font_size_set = true;
     nested_frames[2].text = "WWWWWW".into();
     assert_eq!(
         target(&nested_frames, 80.0, 9.0),

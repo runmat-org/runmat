@@ -949,7 +949,8 @@ fn edit<'a>(
                 if !frame.kind.has_tab_header()
                     && !matches!(frame.kind, AppControlKind::Tab | AppControlKind::GridLayout) =>
             {
-                frame.points = number(value, name)?
+                frame.points = number(value, name)?;
+                frame.font_size_set = true;
             }
             "fontcolor" if !frame.kind.accepts_children() => {
                 frame.font_color = Some(parse_color(value, name)?)
@@ -1079,6 +1080,7 @@ fn edit<'a>(
     if let Some(editor) = modern_editor.filter(|_| editor_changed) {
         let editor = editor.finish_configuration(editor_value, previously_rounding)?;
         frame.text = editor.display()?;
+        frame.placeholder = editor.placeholder().to_owned();
         edited.edit_field = Some(editor);
     }
     if let Some(range) = classic_range.filter(|_| classic::has_range(frame.kind)) {

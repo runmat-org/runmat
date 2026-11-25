@@ -248,6 +248,10 @@ impl AppEditors {
         let response = ui
             .scope_builder(egui::UiBuilder::new().max_rect(bounds), |ui| {
                 ui.set_clip_rect(clip);
+                // A disabled field fades as the Desktop's disabled inputs do.
+                if !frame.enabled {
+                    ui.multiply_opacity(0.5);
+                }
                 colors.apply_field_visuals(ui.visuals_mut());
                 let edit = if multiline {
                     egui::TextEdit::multiline(&mut field.text).desired_rows(1)
@@ -256,6 +260,21 @@ impl AppEditors {
                 }
                 .id(widget)
                 .hint_text(binding.placeholder.as_str())
+                .font(egui::FontId::proportional(
+                    crate::overlay::app_control::control_points(frame),
+                ))
+                // Center single-line text in the field box with the Desktop's inset.
+                .min_size(bounds.size())
+                .vertical_align(
+                    if frame.editor_input
+                        == crate::plots::app_control::AppEditorInputMode::Multiline
+                    {
+                        egui::Align::Min
+                    } else {
+                        egui::Align::Center
+                    },
+                )
+                .margin(egui::Margin::symmetric(8, 2))
                 .desired_width(bounds.width())
                 .horizontal_align(align)
                 .background_color(background)

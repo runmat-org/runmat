@@ -401,11 +401,47 @@ drawnow;
     );
 }
 
-// Open defect: after `open(cm, x, y)` the next `present_surface` reports
-// "Plotting surface is not bound to a render target" (native presents the
-// open menu). Run with `--include-ignored` while fixing it.
 #[wasm_bindgen_test(async)]
-#[ignore]
+async fn control_style_in_light_and_dark_browser_figures() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    for theme in ["light", "dark"] {
+        let (canvas, surface) = bound_app_figure(
+            &runtime,
+            &format!(
+                "sf = uifigure('Name', 'Style {theme}', 'Visible', 'off', 'Position', [100 100 460 200], 'Theme', '{theme}');"
+            ),
+        )
+        .await;
+        let run = shared::execute_script_with_runtime(
+            &runtime,
+            r#"
+uibutton(sf, 'Text', 'Run', 'Position', [20 150 80 30]);
+uibutton(sf, 'state', 'Text', 'Hold', 'Position', [110 150 80 30]);
+uibutton(sf, 'state', 'Text', 'Held', 'Value', true, 'Position', [200 150 80 30]);
+off = uibutton(sf, 'Text', 'Disabled', 'Enable', 'off', 'Position', [290 150 100 30]);
+uieditfield(sf, 'Value', 'notes', 'Position', [20 110 130 30]);
+search = uieditfield(sf, 'Placeholder', 'Search', 'Position', [160 110 130 30]);
+assert(isempty(search.Value) && strcmp(search.Placeholder, 'Search'));
+uieditfield(sf, 'Value', 'locked', 'Enable', 'off', 'Position', [300 110 130 30]);
+uicheckbox(sf, 'Text', 'Show grid', 'Value', true, 'Position', [20 75 120 22]);
+uicheckbox(sf, 'Text', 'Locked', 'Enable', 'off', 'Position', [150 75 120 22]);
+stg = uitabgroup(sf, 'Position', [20 10 420 56]);
+uitab(stg, 'Title', 'Data');
+uitab(stg, 'Title', 'Plot');
+uitab(stg, 'Title', 'Limits');
+set(sf, 'Visible', 'on');
+drawnow;
+"#,
+        )
+        .await;
+        assert!(run.error.is_none(), "{:?}", run.error);
+        shot(&canvas, surface, &format!("style-{theme}-browser")).await;
+    }
+}
+
+// `open(cm, x, y)` paints the ContextMenu on the bound canvas and a later
+// present keeps it.
+#[wasm_bindgen_test(async)]
 async fn context_menu_opens_in_a_browser_figure() {
     let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
     let (canvas, surface) = bound_app_figure(

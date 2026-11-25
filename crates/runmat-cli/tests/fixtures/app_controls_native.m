@@ -50,6 +50,28 @@ assert(strcmp(class(c1), 'matlab.ui.control.UIControl') && strcmp(c1.Style, 'pus
 assert(strcmp(c2.Style, 'checkbox') && c2.Value == 1);
 drawnow;
 disp('app-controls-native-classic');
+% The default look in both Figure themes: filled, outline, pressed and
+% disabled buttons; text, placeholder and disabled edit fields; check boxes
+% and a tab strip.
+themes = {'light', 'dark'};
+for k = 1:2
+    sf = uifigure('Name', ['Style ' themes{k}], 'Position', [20 + 470 * (k - 1), 560, 460, 200], 'Theme', themes{k});
+    uibutton(sf, 'Text', 'Run', 'Position', [20 150 80 30]);
+    uibutton(sf, 'state', 'Text', 'Hold', 'Position', [110 150 80 30]);
+    uibutton(sf, 'state', 'Text', 'Held', 'Value', true, 'Position', [200 150 80 30]);
+    uibutton(sf, 'Text', 'Disabled', 'Enable', 'off', 'Position', [290 150 100 30]);
+    uieditfield(sf, 'Value', 'notes', 'Position', [20 110 130 30]);
+    uieditfield(sf, 'Placeholder', 'Search', 'Position', [160 110 130 30]);
+    uieditfield(sf, 'Value', 'locked', 'Enable', 'off', 'Position', [300 110 130 30]);
+    uicheckbox(sf, 'Text', 'Show grid', 'Value', true, 'Position', [20 75 120 22]);
+    uicheckbox(sf, 'Text', 'Locked', 'Enable', 'off', 'Position', [150 75 120 22]);
+    stg = uitabgroup(sf, 'Position', [20 10 420 56]);
+    uitab(stg, 'Title', 'Data');
+    uitab(stg, 'Title', 'Plot');
+    uitab(stg, 'Title', 'Limits');
+end
+drawnow;
+disp('app-controls-native-style');
 form = uifigure('Name', 'Sensor setup', 'Position', [700 330 420 300]);
 fm = uimenu(form, 'Text', 'File');
 uimenu(fm, 'Text', 'Open...');

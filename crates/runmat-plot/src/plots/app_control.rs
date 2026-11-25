@@ -229,7 +229,15 @@ pub struct AppControlFrame {
     pub text: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tooltip: String,
+    /// Edit-field Placeholder. Hosts paint it, muted, while `text` is empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub placeholder: String,
+    /// FontSize in points. Hosts paint this size only when `font_size_set`;
+    /// otherwise they paint their own default control text size.
     pub points: f64,
+    /// The user assigned FontSize.
+    #[serde(default, skip_serializing_if = "super::app_grid::is_false")]
+    pub font_size_set: bool,
     pub font_color: Option<[f64; 3]>,
     pub background_color: Option<[f64; 3]>,
     /// Resolve the authored Grid's default fill from the Figure palette.
@@ -295,7 +303,9 @@ impl AppControlFrame {
             position,
             text: text.into(),
             tooltip: String::new(),
+            placeholder: String::new(),
             points: 12.0,
+            font_size_set: false,
             font_color: None,
             background_color: None,
             grid_background_from_theme: false,
@@ -340,6 +350,8 @@ impl AppControlFrame {
             && 0.0 < self.points
             && self.points <= 512.0
             && self.text.len() <= MAX_APP_CONTROL_TEXT_BYTES
+            && self.placeholder.len() <= MAX_APP_CONTROL_TEXT_BYTES
+            && (self.placeholder.is_empty() || self.kind.is_edit_field())
             && (self.editor_input == AppEditorInputMode::SingleLine
                 || self.kind == AppControlKind::TextEditField)
             && (!self.kind.is_edit_field() || self.editor_input.accepts_text(&self.text))
