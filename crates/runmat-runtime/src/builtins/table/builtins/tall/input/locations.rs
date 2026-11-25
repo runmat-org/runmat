@@ -190,7 +190,7 @@ pub(super) fn select_file_location(
     path: &str,
     input: &SelectedPinnedInputView,
 ) -> BuiltinResult<DeferredFileDatastoreLocation> {
-    if path.trim().is_empty() || path.contains("://") {
+    if path.trim().is_empty() {
         return Err(unsupported("tall"));
     }
     let resolve = |path: &Path| {

@@ -688,6 +688,16 @@ pub trait FsProvider: Send + Sync + 'static {
     async fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
     /// Read an immutable version through the provider's normal authorization.
     /// Never fall back to a live head when the version is unavailable.
+    /// The version id and size that pin a file's current content as an
+    /// immutable run input. `read_version` and `read_version_range` given
+    /// that id read exactly that content later, or fail when it changed.
+    /// Remote-location backends implement it; others refuse.
+    async fn input_version(&self, _path: &Path) -> io::Result<(String, u64)> {
+        Err(io::Error::new(
+            ErrorKind::Unsupported,
+            "this storage cannot pin file versions",
+        ))
+    }
     async fn read_version(
         &self,
         _path: &Path,

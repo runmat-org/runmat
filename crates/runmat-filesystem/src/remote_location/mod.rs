@@ -20,7 +20,6 @@
 pub mod credentials;
 #[cfg(not(target_arch = "wasm32"))]
 mod object_store;
-#[cfg(not(target_arch = "wasm32"))]
 mod server_project;
 
 use std::fmt;
@@ -255,6 +254,12 @@ fn route_location(location: &RemoteLocation) -> io::Result<(Arc<dyn FsProvider>,
         ));
     }
     if crate::invocation::snapshot().is_some() || crate::captured_read::snapshot().is_some() {
+        // A pinned run reads a remote location only when its input
+        // inventory lists it; the read goes through the run's read-only
+        // view, which checks the recorded version.
+        if let Some(provider) = crate::captured_read::pinned_remote_input(&location.to_path()) {
+            return Ok((provider, location.to_path()));
+        }
         return Err(denied(
             location,
             "this run's filesystem is restricted to its selected files",
@@ -263,7 +268,33 @@ fn route_location(location: &RemoteLocation) -> io::Result<(Arc<dyn FsProvider>,
     backend_for(location).map(|provider| (provider, location.to_path()))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+/// The backend of a remote location that a pinned input inventory lists.
+/// The inventory entry is the grant: the caller reads only the recorded
+/// version of a listed object, so no captured-scope check applies here.
+pub(crate) fn pinned_backend(path: &Path) -> Option<io::Result<Arc<dyn FsProvider>>> {
+    let location = match RemoteLocation::from_path(path) {
+        Ok(Some(location)) => location,
+        Ok(None) => return None,
+        Err(err) => return Some(Err(err)),
+    };
+    if !remote_locations_enabled() {
+        return Some(Err(denied(
+            &location,
+            "remote locations are turned off on this host",
+        )));
+    }
+    Some(backend_for(&location))
+}
+
+/// The error of a pinned read whose object no longer has the version the
+/// run's inventory recorded.
+pub(crate) fn changed(location: &dyn fmt::Display) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("'{location}' changed after this run pinned it; run again to read the new version"),
+    )
+}
+
 fn backend_for(location: &RemoteLocation) -> io::Result<Arc<dyn FsProvider>> {
     use once_cell::sync::Lazy;
     use std::collections::HashMap;
@@ -271,6 +302,7 @@ fn backend_for(location: &RemoteLocation) -> io::Result<Arc<dyn FsProvider>> {
 
     #[derive(Clone, PartialEq, Eq, Hash)]
     enum Key {
+        #[cfg(not(target_arch = "wasm32"))]
         Object(object_store::StoreConfig),
         Server(server_project::ProjectKey),
     }
@@ -281,7 +313,18 @@ fn backend_for(location: &RemoteLocation) -> io::Result<Arc<dyn FsProvider>> {
     // variable takes effect; the cache key holds the resolved settings.
     let key = match location.scheme {
         RemoteScheme::RunmatServer => Key::Server(server_project::ProjectKey::resolve(location)?),
+        #[cfg(not(target_arch = "wasm32"))]
         _ => Key::Object(object_store::StoreConfig::resolve(location)?),
+        #[cfg(target_arch = "wasm32")]
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!(
+                    "remote location '{location}' is not available in the browser in this release; \
+read it in RunMat Desktop or the CLI, or copy it to a runmat-server:// project"
+                ),
+            ))
+        }
     };
     if let Some(provider) = CACHE
         .lock()
@@ -292,6 +335,7 @@ fn backend_for(location: &RemoteLocation) -> io::Result<Arc<dyn FsProvider>> {
     }
     // Construction may connect (HDFS) or look up a project; do it unlocked.
     let provider: Arc<dyn FsProvider> = match &key {
+        #[cfg(not(target_arch = "wasm32"))]
         Key::Object(config) => Arc::new(object_store::ObjectStoreProvider::new(config.clone())?),
         Key::Server(project) => {
             Arc::new(server_project::ServerProjectProvider::new(project.clone())?)
@@ -299,17 +343,6 @@ fn backend_for(location: &RemoteLocation) -> io::Result<Arc<dyn FsProvider>> {
     };
     let mut cache = CACHE.lock().expect("remote location cache poisoned");
     Ok(Arc::clone(cache.entry(key).or_insert(provider)))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn backend_for(location: &RemoteLocation) -> io::Result<Arc<dyn FsProvider>> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        format!(
-            "remote location '{location}' is not available in the browser in this release; \
-read it in RunMat Desktop or the CLI"
-        ),
-    ))
 }
 
 #[cfg(test)]

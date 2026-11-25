@@ -1,4 +1,4 @@
-use super::{invalid, normalize, PinnedContent, PinnedEntry};
+use super::{invalid, inventory_parent, is_remote_key, normalize, PinnedContent, PinnedEntry};
 use crate::{DirEntry, FsFileType, FsProvider};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -66,6 +66,11 @@ impl Inventory {
         if let Self::Inline(entries) = self {
             return Ok(entries.get(path).cloned());
         }
+        // A collaborative snapshot holds project files only; remote
+        // locations are listed only in an inline inventory.
+        if is_remote_key(path) {
+            return Ok(None);
+        }
         let name = virtual_name(path)?;
         let selected = authority(base)?.lookup(snapshot, &name).await?;
         if selected.snapshot_id != snapshot {
@@ -115,7 +120,9 @@ impl Inventory {
         let after_path = after
             .map(|after| {
                 let child = normalize(Path::new(after))?;
-                if child.parent() != Some(path) || virtual_name(&child)? != after {
+                if inventory_parent(&child).as_deref() != Some(path)
+                    || virtual_name(&child)? != after
+                {
                     return Err(invalid("cursor is not an immediate input directory child"));
                 }
                 Ok(child)
@@ -126,7 +133,7 @@ impl Inventory {
             let mut children = entries
                 .range((lower, Unbounded))
                 .take_while(|(child, _)| child.starts_with(path))
-                .filter(|(child, _)| child.parent() == Some(path));
+                .filter(|(child, _)| inventory_parent(child).as_deref() == Some(path));
             let mut page = Vec::new();
             for (child, entry) in children.by_ref().take(MAX_PINNED_INPUT_PAGE_ENTRIES) {
                 page.push(PinnedEntry {
@@ -157,7 +164,7 @@ impl Inventory {
         let mut previous = after;
         for entry in &page.entries {
             let child = validate_entry(entry)?;
-            if child.parent() != Some(path)
+            if inventory_parent(&child).as_deref() != Some(path)
                 || previous.is_some_and(|previous| previous >= entry.path.as_str())
             {
                 return Err(malformed(
@@ -202,7 +209,7 @@ fn validate_entry(entry: &PinnedEntry) -> io::Result<PathBuf> {
         return Err(malformed("pinned input path is not canonical"));
     }
     if let PinnedContent::File { version_id, .. } = &entry.content {
-        if path.parent().is_none() || version_id.is_empty() || version_id.len() > 160 {
+        if inventory_parent(&path).is_none() || version_id.is_empty() || version_id.len() > 160 {
             return Err(malformed("invalid pinned input file identity"));
         }
     }
@@ -210,6 +217,12 @@ fn validate_entry(entry: &PinnedEntry) -> io::Result<PathBuf> {
 }
 
 pub(super) fn virtual_name(path: &Path) -> io::Result<String> {
+    if let Some(location) = crate::remote_location::RemoteLocation::from_path(path)
+        .ok()
+        .flatten()
+    {
+        return Ok(location.to_string());
+    }
     let mut parts = Vec::new();
     for part in path.components() {
         match part {

@@ -188,7 +188,6 @@ async fn prepare_inventory(
         let requested = Path::new(&name);
         if name.trim().is_empty()
             || name.contains('*')
-            || name.contains("://")
             || authority
                 .input
                 .resolve_path(requested)

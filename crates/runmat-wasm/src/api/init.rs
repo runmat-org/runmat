@@ -71,6 +71,8 @@ pub async fn init_runmat(options: JsValue) -> Result<RunMatWasm, JsValue> {
         )
     })?;
     #[cfg(target_arch = "wasm32")]
+    install_remote_location_settings(&options);
+    #[cfg(target_arch = "wasm32")]
     {
         if !options.is_null() && !options.is_undefined() {
             if let Ok(emitter_value) =
@@ -308,4 +310,30 @@ impl TelemetrySink for WasmTelemetrySink {
         let value = js_sys::JSON::parse(&payload_json).unwrap_or_else(|_| payload_json.into());
         let _ = self.callback.call1(&JsValue::NULL, &value);
     }
+}
+
+/// `remoteLocations: { serverUrl, token }`: the signed-in session's RunMat
+/// server and token, used by `runmat-server://org/project/...` locations
+/// (`RUNMAT_SERVER_URL`, `RUNMAT_API_KEY`). `setenv` in a program still
+/// overrides neither: host settings come first.
+#[cfg(target_arch = "wasm32")]
+fn install_remote_location_settings(options: &JsValue) {
+    use runmat_filesystem::remote_location::credentials::set_remote_setting;
+    if options.is_null() || options.is_undefined() {
+        return;
+    }
+    let Ok(remote) = js_sys::Reflect::get(options, &JsValue::from_str("remoteLocations")) else {
+        return;
+    };
+    if remote.is_null() || remote.is_undefined() {
+        return;
+    }
+    let text = |key: &str| {
+        js_sys::Reflect::get(&remote, &JsValue::from_str(key))
+            .ok()
+            .and_then(|value| value.as_string())
+            .filter(|value| !value.is_empty())
+    };
+    set_remote_setting("RUNMAT_SERVER_URL", text("serverUrl"));
+    set_remote_setting("RUNMAT_API_KEY", text("token"));
 }

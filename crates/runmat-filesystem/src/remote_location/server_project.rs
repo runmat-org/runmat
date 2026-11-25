@@ -11,6 +11,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use async_trait::async_trait;
 
@@ -70,10 +71,42 @@ fn project_id(key: &ProjectKey) -> io::Result<String> {
         encode(org),
         encode(project)
     );
-    let token = key.token.clone();
-    let authority = key.authority.clone();
+    let (status, body) = lookup(url, key.token.clone(), &key.authority)?;
+    let authority = &key.authority;
+    if status == 404 {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("the RunMat server has no project 'runmat-server://{authority}' visible to these credentials"),
+        ));
+    }
+    if status == 401 || status == 403 {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("the RunMat server denied access to 'runmat-server://{authority}'; set RUNMAT_API_KEY or sign in"),
+        ));
+    }
+    if !(200..300).contains(&status) {
+        return Err(io::Error::other(format!(
+            "the RunMat server answered {status} for 'runmat-server://{authority}'"
+        )));
+    }
+    let body: ProjectBody = serde_json::from_str(&body).map_err(io::Error::other)?;
+    Ok(body.id)
+}
+
+fn unreachable_server(authority: &str, err: impl std::fmt::Display) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::ConnectionRefused,
+        format!("cannot reach the RunMat server for 'runmat-server://{authority}': {err}"),
+    )
+}
+
+/// GET the project lookup; returns the status and body text.
+#[cfg(not(target_arch = "wasm32"))]
+fn lookup(url: String, token: Option<String>, authority: &str) -> io::Result<(u16, String)> {
+    let authority = authority.to_owned();
     // The blocking client must not run on an async runtime thread.
-    std::thread::spawn(move || -> io::Result<String> {
+    std::thread::spawn(move || -> io::Result<(u16, String)> {
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(60))
             .build()
@@ -82,38 +115,105 @@ fn project_id(key: &ProjectKey) -> io::Result<String> {
         if let Some(token) = token {
             request = request.bearer_auth(token);
         }
-        let response = request.send().map_err(|err| {
-            io::Error::new(
-                io::ErrorKind::ConnectionRefused,
-                format!("cannot reach the RunMat server for 'runmat-server://{authority}': {err}"),
-            )
-        })?;
-        let status = response.status();
-        if status == reqwest::StatusCode::NOT_FOUND {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("the RunMat server has no project 'runmat-server://{authority}' visible to these credentials"),
-            ));
-        }
-        if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                format!("the RunMat server denied access to 'runmat-server://{authority}'; set RUNMAT_API_KEY or sign in"),
-            ));
-        }
-        if !status.is_success() {
-            return Err(io::Error::other(format!(
-                "the RunMat server answered {status} for 'runmat-server://{authority}'"
-            )));
-        }
-        let body: ProjectBody = response.json().map_err(io::Error::other)?;
-        Ok(body.id)
+        let response = request
+            .send()
+            .map_err(|err| unreachable_server(&authority, err))?;
+        let status = response.status().as_u16();
+        let body = response.text().map_err(io::Error::other)?;
+        Ok((status, body))
     })
     .join()
     .map_err(|_| io::Error::other("project lookup thread panicked"))?
 }
 
+/// GET the project lookup with a synchronous request, as the browser
+/// workspace client does (file calls are synchronous in the worker).
+#[cfg(target_arch = "wasm32")]
+fn lookup(url: String, token: Option<String>, authority: &str) -> io::Result<(u16, String)> {
+    let failed = |err: wasm_bindgen::JsValue| unreachable_server(authority, format!("{err:?}"));
+    let xhr = web_sys::XmlHttpRequest::new().map_err(failed)?;
+    xhr.open_with_async("GET", &url, false).map_err(failed)?;
+    if let Some(token) = token {
+        xhr.set_request_header("Authorization", &format!("Bearer {token}"))
+            .map_err(failed)?;
+    }
+    xhr.send().map_err(failed)?;
+    let status = xhr.status().map_err(failed)?;
+    if status == 0 {
+        return Err(unreachable_server(
+            authority,
+            "the request was blocked or the server is unreachable (check CORS)",
+        ));
+    }
+    let body = xhr.response_text().map_err(failed)?.unwrap_or_default();
+    Ok((status, body))
+}
+
+/// The version id that pins a project file: its content hash, else its
+/// modification time and length (a sharded file's hash names its manifest,
+/// not its content).
+fn pinned_version(meta: &FsMetadata) -> Option<String> {
+    if let Some(hash) = meta
+        .hash()
+        .filter(|hash| !hash.is_empty() && !RemoteFsProvider::is_manifest_hash(hash))
+    {
+        return Some(format!("hash:{hash}"));
+    }
+    let since = meta.modified()?.duration_since(UNIX_EPOCH).ok()?;
+    Some(format!("mtime:{}:{}", since.as_nanos(), meta.len()))
+}
+
 impl ServerProjectProvider {
+    /// Read a range of the pinned version of a project file. The workspace
+    /// API has no conditional read, so the version is compared before and
+    /// after the read; a changed or deleted file fails.
+    fn read_pinned(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        if offset
+            .checked_add(length as u64)
+            .is_none_or(|end| end > size)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "pinned input range exceeds its recorded size",
+            ));
+        }
+        let location = super::RemoteLocation::from_path(path)?.map_or_else(
+            || path.display().to_string(),
+            |location| location.to_string(),
+        );
+        let inner = self.inner_path(path)?;
+        let unchanged = || -> io::Result<()> {
+            let meta = match self.inner.live_metadata(&inner) {
+                Ok(meta) => meta,
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                    return Err(super::changed(&location))
+                }
+                Err(err) => return Err(self.context(path, err)),
+            };
+            if meta.len() != size || pinned_version(&meta).as_deref() != Some(version) {
+                return Err(super::changed(&location));
+            }
+            Ok(())
+        };
+        unchanged()?;
+        let bytes = self
+            .inner
+            .read_live_range(&inner, offset, length)
+            .map_err(|err| self.context(path, err))?;
+        unchanged()?;
+        if bytes.len() != length {
+            return Err(super::changed(&location));
+        }
+        Ok(bytes)
+    }
+
     pub fn new(key: ProjectKey) -> io::Result<Self> {
         let id = project_id(&key)?;
         let inner = RemoteFsProvider::new(RemoteFsConfig {
@@ -216,6 +316,68 @@ impl FsProvider for ServerProjectProvider {
 
     async fn symlink_metadata(&self, path: &Path) -> io::Result<FsMetadata> {
         self.metadata(path).await
+    }
+
+    async fn input_version(&self, path: &Path) -> io::Result<(String, u64)> {
+        let meta = self.metadata(path).await?;
+        if meta.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::IsADirectory,
+                format!("'{}' is a folder", path.display()),
+            ));
+        }
+        let version = pinned_version(&meta).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!(
+                    "the server reports no content hash or modification time for '{}'",
+                    path.display()
+                ),
+            )
+        })?;
+        Ok((version, meta.len()))
+    }
+
+    async fn read_version(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        _snapshot: &str,
+    ) -> io::Result<Vec<u8>> {
+        let length = usize::try_from(size)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+        self.read_pinned(path, version, size, 0, length)
+    }
+
+    async fn read_version_range(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        _snapshot: &str,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        self.read_pinned(path, version, size, offset, length)
+    }
+
+    fn supports_version_range_into(&self) -> bool {
+        true
+    }
+
+    fn read_version_range_into(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        _snapshot: &str,
+        offset: u64,
+        destination: &mut [u8],
+    ) -> io::Result<()> {
+        let bytes = self.read_pinned(path, version, size, offset, destination.len())?;
+        destination.copy_from_slice(&bytes);
+        Ok(())
     }
 
     async fn read_dir(&self, path: &Path) -> io::Result<Vec<DirEntry>> {

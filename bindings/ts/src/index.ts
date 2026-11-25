@@ -534,6 +534,11 @@ export interface RunMatInitOptions {
   wgpuForceFallbackAdapter?: boolean;
   wasmModule?: WasmInitInput;
   fsProvider?: RunMatFilesystemProvider;
+  /**
+   * The signed-in RunMat server session, used by `runmat-server://org/project/...`
+   * file locations. The server must allow this page's origin (CORS).
+   */
+  remoteLocations?: { serverUrl?: string; token?: string };
   packageCache?: IndexedDbPackageCacheOptions & {
     provider?: RunMatPackageCacheProvider;
   };
@@ -2146,6 +2151,7 @@ export async function initRunMat(options: RunMatInitOptions = {}): Promise<RunMa
     errorNamespace: options.errorNamespace,
     languageCompat: options.language?.compat,
     fsProvider,
+    remoteLocations: options.remoteLocations,
     packageCacheProvider: packageCache.provider,
     executionHost: options.executionHost
   });

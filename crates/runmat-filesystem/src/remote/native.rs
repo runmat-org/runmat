@@ -681,6 +681,31 @@ impl RemoteFsProvider {
         Ok(response.targets)
     }
 
+    /// Read one range of a project file's current content.
+    pub(crate) fn read_live_range(
+        &self,
+        path: &Path,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        if length == 0 {
+            return Ok(Vec::new());
+        }
+        let normalized = self.normalize(path);
+        self.inner.download_chunk(&normalized, offset, length)
+    }
+
+    /// The metadata of a project file, synchronously.
+    pub(crate) fn live_metadata(&self, path: &Path) -> io::Result<FsMetadata> {
+        let normalized = self.normalize(path);
+        Ok(self.inner.fetch_metadata(&normalized)?.into())
+    }
+
+    /// The content-hash sentinel of a sharded file: not a content version.
+    pub(crate) fn is_manifest_hash(hash: &str) -> bool {
+        hash == MANIFEST_HASH
+    }
+
     fn normalize(&self, path: &Path) -> String {
         let mut normalized = PathBuf::new();
         normalized.push("/");

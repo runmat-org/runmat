@@ -455,6 +455,153 @@ pub fn exercise_file_functions(root: &str) -> Vec<String> {
     failures
 }
 
+/// `tall` and `parquetDatastore` over remote objects. The test acts as the
+/// host: it lists the remote inputs with their versions into the run's
+/// inventory, then runs the functions inside the pinned run. Returns the
+/// failures as `label: message`.
+pub fn exercise_pinned_remote_inputs(root: &str) -> Vec<String> {
+    use futures::executor::block_on;
+    use runmat_filesystem::pinned::{remote_input_entries, InputManifest};
+    use runmat_filesystem::CapturedReadScope;
+    use runmat_runtime::context::RuntimeContext;
+    use std::path::Path;
+    use std::rc::Rc;
+
+    let base = unique(root);
+    let mut failures = Vec::new();
+    let mut check = |label: &str, outcome: Result<(), String>| {
+        if let Err(message) = outcome {
+            failures.push(format!("{label}: {message}"));
+        }
+    };
+    let write_parquet = |name: &str, csv: &str| -> Result<(), String> {
+        vfs::write(format!("{base}/src/{name}.csv"), csv.as_bytes()).map_err(|e| e.to_string())?;
+        let table = call(
+            "readtable",
+            &[Value::from(format!("{base}/src/{name}.csv"))],
+        )?;
+        call(
+            "parquetwrite",
+            &[Value::from(format!("{base}/pq/{name}.parquet")), table],
+        )
+        .map(|_| ())
+    };
+    check("setup a", write_parquet("a", "x\n1\n2\n3\n"));
+    check("setup b", write_parquet("b", "x\n4\n5\n"));
+    check(
+        "setup other",
+        vfs::write(format!("{base}/other.csv"), b"x\n9\n").map_err(|e| e.to_string()),
+    );
+
+    // The host lists the inputs: a folder, and a wildcard in the key.
+    let folder = block_on(remote_input_entries(&format!("{base}/pq")));
+    let pattern = block_on(remote_input_entries(&format!("{base}/pq/*.parquet")));
+    check(
+        "host inventory",
+        match (&folder, &pattern) {
+            (Ok(folder), Ok(pattern)) if folder.len() == 2 && pattern == folder => Ok(()),
+            other => Err(format!("got {other:?}")),
+        },
+    );
+    let Ok(entries) = folder else {
+        return failures;
+    };
+
+    let context = RuntimeContext::new(Rc::new(
+        runmat_runtime::execution::RuntimeExecutionService::new(),
+    ));
+    let gathered_height = |location: String| {
+        let context = &context;
+        async move {
+            let call = |name: &'static str, args: Vec<Value>| async move {
+                runmat_runtime::call_builtin_async_in_context(context, name, &args)
+                    .await
+                    .map(|value| value.value().clone())
+                    .map_err(|err| {
+                        // The datastore owner reports a generic message; the
+                        // cause is in the source chain.
+                        let mut text = format!("{name}: {}", err.message());
+                        let mut source = std::error::Error::source(&err);
+                        while let Some(cause) = source {
+                            text.push_str(&format!(" <- {cause}"));
+                            source = cause.source();
+                        }
+                        text
+                    })
+            };
+            let ds = call("parquetDatastore", vec![Value::String(location.into())]).await?;
+            let tall = call("tall", vec![ds]).await?;
+            let table = call("gather", vec![tall]).await?;
+            call("height", vec![table]).await
+        }
+    };
+    let pinned_run = |entries: Vec<_>| -> Result<_, String> {
+        let (scope, _) =
+            CapturedReadScope::capture(&[Path::new(".")], None).map_err(|e| e.to_string())?;
+        let inputs = scope
+            .pin_inputs(InputManifest {
+                snapshot_id: "remote-inputs".into(),
+                entries,
+            })
+            .map_err(|e| e.to_string())?;
+        scope.pinned(inputs).map_err(|e| e.to_string())
+    };
+
+    check(
+        "tall+parquetDatastore remote folder and wildcard",
+        (|| {
+            let run = pinned_run(entries.clone())?;
+            block_on(run.run(async {
+                for location in [format!("{base}/pq"), format!("{base}/pq/*.parquet")] {
+                    let height = gathered_height(location.clone()).await?;
+                    if height != Value::Num(5.0) {
+                        return Err(format!("{location}: height {height:?}"));
+                    }
+                }
+                // A listed object is readable by any file function in the
+                // run; an unlisted one is refused.
+                let listed = vfs::read_async(format!("{base}/pq/a.parquet")).await;
+                let unlisted = vfs::read_async(format!("{base}/other.csv")).await;
+                match (listed, unlisted) {
+                    (Ok(bytes), Err(err))
+                        if bytes.starts_with(b"PAR1")
+                            && err.kind() == std::io::ErrorKind::PermissionDenied =>
+                    {
+                        Ok(())
+                    }
+                    (listed, unlisted) => Err(format!(
+                        "listed {:?}, unlisted {:?}",
+                        listed.map(|b| b.len()),
+                        unlisted.map(|b| b.len())
+                    )),
+                }
+            }))
+            .map_err(|e| e.to_string())?
+        })(),
+    );
+
+    check(
+        "tall remote object changed after pinning",
+        (|| {
+            let run = pinned_run(entries.clone())?;
+            write_parquet("b", "x\n40\n50\n60\n")?;
+            block_on(run.run(async {
+                match gathered_height(format!("{base}/pq")).await {
+                    Err(message) if message.contains("changed after this run pinned it") => Ok(()),
+                    other => Err(format!("expected a changed-input error, got {other:?}")),
+                }
+            }))
+            .map_err(|e| e.to_string())?
+        })(),
+    );
+
+    check(
+        "cleanup rmdir",
+        (|| call("rmdir", &[Value::from(base.clone()), Value::from("s")]).map(|_| ()))(),
+    );
+    failures
+}
+
 #[test]
 fn s3_file_functions() {
     let Some(endpoint) = std::env::var("RUNMAT_TEST_S3_ENDPOINT").ok() else {
@@ -463,7 +610,8 @@ fn s3_file_functions() {
     set_remote_setting("AWS_ENDPOINT_URL", Some(endpoint));
     set_remote_setting("AWS_ACCESS_KEY_ID", Some("testing".into()));
     set_remote_setting("AWS_SECRET_ACCESS_KEY", Some("testing".into()));
-    let failures = unexpected(exercise_file_functions("s3://rmtest"), &[]);
+    let mut failures = unexpected(exercise_file_functions("s3://rmtest"), &[]);
+    failures.extend(exercise_pinned_remote_inputs("s3://rmtest"));
     assert!(failures.is_empty(), "failures:\n{}", failures.join("\n"));
 }
 
@@ -482,10 +630,36 @@ fn runmat_server_file_functions() {
     set_remote_setting("RUNMAT_API_KEY", Some("test-token".into()));
     // Staged writers (writecell, writetable, parquetwrite) publish through
     // the workspace upload session.
-    let failures = unexpected(exercise_file_functions("runmat-server://acme/wing"), &[]);
+    let mut failures = unexpected(exercise_file_functions("runmat-server://acme/wing"), &[]);
+    failures.extend(exercise_pinned_remote_inputs("runmat-server://acme/wing"));
     // An unknown project is reported as missing, with the location.
     let missing = vfs::read("runmat-server://acme/nope/a.csv").unwrap_err();
     server.shutdown();
     assert_eq!(missing.kind(), std::io::ErrorKind::NotFound, "{missing}");
     assert!(failures.is_empty(), "failures:\n{}", failures.join("\n"));
+}
+
+/// Serve the project `runmat-server://acme/wing` with CORS for the browser
+/// test (`runmat-wasm/tests/remote_location_browser.rs`) on `RUNMAT_TEST_BROWSER_SERVER_BIND`
+/// (for example `127.0.0.1:18431`), until the file named by
+/// `RUNMAT_TEST_BROWSER_SERVER_STOP` exists. Run it with `--ignored`.
+#[test]
+#[ignore = "serves the browser test; run explicitly"]
+fn serve_project_for_browser_tests() {
+    let bind = std::env::var("RUNMAT_TEST_BROWSER_SERVER_BIND").expect("bind address");
+    let stop = std::env::var("RUNMAT_TEST_BROWSER_SERVER_STOP").expect("stop file");
+    let server = remote_test_support::RemoteTestServer::spawn_project_for_browsers(
+        &bind,
+        "acme",
+        "wing",
+        "5d1c1f4e-0000-4000-8000-000000000001",
+    );
+    eprintln!("serving {}", server.base_url());
+    for _ in 0..3600 {
+        if std::path::Path::new(&stop).exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    server.shutdown();
 }

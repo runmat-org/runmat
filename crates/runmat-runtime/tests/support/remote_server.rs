@@ -35,32 +35,52 @@ impl RemoteTestServer {
         project: &'static str,
         project_id: &'static str,
     ) -> Self {
-        Self::serve(move |fs| {
-            Router::new()
-                .nest(&format!("/v1/projects/{project_id}"), fs)
-                .route(
-                    "/v1/orgs/resolve/:org/projects/:project",
-                    get(
-                        move |axum::extract::Path((o, p)): axum::extract::Path<(
-                            String,
-                            String,
-                        )>| async move {
-                            if o == org && p == project {
-                                Ok(Json(
-                                    serde_json::json!({ "id": project_id, "slug": project }),
-                                ))
-                            } else {
-                                Err(StatusCode::NOT_FOUND)
-                            }
-                        },
-                    ),
-                )
+        Self::serve(move |fs| Self::project_router(fs, org, project, project_id))
+    }
+
+    fn project_router(
+        fs: Router,
+        org: &'static str,
+        project: &'static str,
+        project_id: &'static str,
+    ) -> Router {
+        Router::new()
+            .nest(&format!("/v1/projects/{project_id}"), fs)
+            .route(
+                "/v1/orgs/resolve/:org/projects/:project",
+                get(
+                    move |axum::extract::Path((o, p)): axum::extract::Path<(String, String)>| async move {
+                        if o == org && p == project {
+                            Ok(Json(serde_json::json!({ "id": project_id, "slug": project })))
+                        } else {
+                            Err(StatusCode::NOT_FOUND)
+                        }
+                    },
+                ),
+            )
+    }
+
+    /// The project server on a fixed address, answering cross-origin
+    /// requests from any page (CORS), for browser tests.
+    #[allow(dead_code)]
+    pub fn spawn_project_for_browsers(
+        bind: &str,
+        org: &'static str,
+        project: &'static str,
+        project_id: &'static str,
+    ) -> Self {
+        Self::serve_on(bind, true, move |fs| {
+            Self::project_router(fs, org, project, project_id)
         })
     }
 
     fn serve(wrap: impl FnOnce(Router) -> Router) -> Self {
+        Self::serve_on("127.0.0.1:0", false, wrap)
+    }
+
+    fn serve_on(bind: &str, cors: bool, wrap: impl FnOnce(Router) -> Router) -> Self {
         let temp = tempdir().expect("tempdir");
-        let std_listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+        let std_listener = StdTcpListener::bind(bind).unwrap();
         std_listener.set_nonblocking(true).expect("nonblocking");
         let addr = std_listener.local_addr().unwrap();
         let harness = Harness::new(temp.path().to_path_buf(), format!("http://{addr}"));
@@ -82,11 +102,14 @@ impl RemoteTestServer {
             .with_state(harness.clone());
         // Chunk targets are absolute URLs outside the workspace API, as the
         // server's presigned blob URLs are.
-        let router = wrap(fs_router).merge(
+        let mut router = wrap(fs_router).merge(
             Router::new()
                 .route("/upload-blob/:session/:index", put(blob_handler))
                 .with_state(harness),
         );
+        if cors {
+            router = router.layer(axum::middleware::from_fn(allow_any_origin));
+        }
         let runtime = Runtime::new().expect("runtime");
         runtime.spawn(async move {
             let listener = TokioTcpListener::from_std(std_listener).unwrap();
@@ -108,6 +131,30 @@ impl RemoteTestServer {
     pub fn shutdown(self) {
         self.runtime.shutdown_background();
     }
+}
+
+/// Answer preflight requests and allow every origin, method and header, as
+/// a server deployed for browser clients does.
+async fn allow_any_origin(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::http::{header, HeaderValue, Method};
+    let mut response = if request.method() == Method::OPTIONS {
+        axum::response::Response::new(axum::body::Body::empty())
+    } else {
+        next.run(request).await
+    };
+    let headers = response.headers_mut();
+    let any = HeaderValue::from_static("*");
+    headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, any.clone());
+    headers.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, any.clone());
+    headers.insert(header::ACCESS_CONTROL_EXPOSE_HEADERS, any);
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, PUT, POST, DELETE, HEAD, OPTIONS"),
+    );
+    response
 }
 
 type SessionChunks = HashMap<(String, usize), Vec<u8>>;
@@ -199,11 +246,22 @@ async fn metadata_handler(
     State(harness): State<Harness>,
     Query(params): Query<PathParams>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let stats =
-        std::fs::metadata(harness.resolve(&params.path)).map_err(|_| StatusCode::NOT_FOUND)?;
+    let real = harness.resolve(&params.path);
+    let stats = std::fs::metadata(&real).map_err(|_| StatusCode::NOT_FOUND)?;
+    // Files carry a content hash, as the server's metadata does.
+    let hash = (!stats.is_dir())
+        .then(|| std::fs::read(&real).ok())
+        .flatten()
+        .map(|bytes| {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            bytes.hash(&mut hasher);
+            format!("{:016x}", hasher.finish())
+        });
     Ok(Json(serde_json::json!({
         "fileType": if stats.is_dir() { "dir" } else { "file" },
         "len": stats.len(),
+        "hash": hash,
         "modified": stats.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()),
         "readonly": stats.permissions().readonly()
     })))

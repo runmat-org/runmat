@@ -106,6 +106,7 @@ fn dir_key(key: &str) -> String {
 
 mod config;
 mod handles;
+mod versions;
 pub use config::StoreConfig;
 use handles::{ObjectReader, ObjectWriter, StagedObject};
 
@@ -570,6 +571,60 @@ impl FsProvider for ObjectStoreProvider {
 
     fn supports_atomic_replace(&self) -> bool {
         true
+    }
+
+    async fn input_version(&self, path: &Path) -> io::Result<(String, u64)> {
+        let (op, location) = self.located(path)?;
+        spawn(async move { versions::current(&op, &location).await }).await
+    }
+
+    async fn read_version(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        _snapshot: &str,
+    ) -> io::Result<Vec<u8>> {
+        let (op, location) = self.located(path)?;
+        let version = version.to_owned();
+        spawn(async move { versions::read(&op, &location, &version, size, 0..size).await }).await
+    }
+
+    async fn read_version_range(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        _snapshot: &str,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        let (op, location) = self.located(path)?;
+        let version = version.to_owned();
+        let range = versions::extent(size, offset, length)?;
+        spawn(async move { versions::read(&op, &location, &version, size, range).await }).await
+    }
+
+    fn supports_version_range_into(&self) -> bool {
+        true
+    }
+
+    fn read_version_range_into(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        _snapshot: &str,
+        offset: u64,
+        destination: &mut [u8],
+    ) -> io::Result<()> {
+        let (op, location) = self.located(path)?;
+        let version = version.to_owned();
+        let range = versions::extent(size, offset, destination.len())?;
+        let bytes =
+            block(async move { versions::read(&op, &location, &version, size, range).await })?;
+        destination.copy_from_slice(&bytes);
+        Ok(())
     }
 
     fn begin_staged_replace(

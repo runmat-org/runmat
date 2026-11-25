@@ -119,10 +119,7 @@ fn resolve_specs(
     locations
         .iter()
         .map(|location| {
-            if location.trim().is_empty()
-                || (!allow_patterns && location.contains('*'))
-                || location.contains("://")
-            {
+            if location.trim().is_empty() || (!allow_patterns && location.contains('*')) {
                 return Err(invalid_location());
             }
             let path = input
