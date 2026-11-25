@@ -44,8 +44,8 @@ pub(super) struct Observations<'a> {
 }
 
 pub(super) struct ClosedFit {
-    parameters: Vec<f64>,
-    interval: Option<Vec<f64>>,
+    pub parameters: Vec<f64>,
+    pub interval: Option<Vec<f64>>,
 }
 
 /// Rows retained after dropping NaN rows and zero frequencies.

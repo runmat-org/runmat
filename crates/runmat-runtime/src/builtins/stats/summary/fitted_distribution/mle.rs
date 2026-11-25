@@ -9,8 +9,10 @@ use runmat_builtins::DistributionTail;
 use runmat_macros::runtime_builtin;
 
 mod closed_form;
+mod optimized;
 
 use closed_form::ClosedFamily;
+use optimized::OptimizedFamily;
 
 const MLE: FitPurpose = FitPurpose::Mle;
 
@@ -20,6 +22,8 @@ enum MleFamily {
     Shared(DistributionKind),
     /// Families whose estimates and intervals have closed forms.
     Closed(ClosedFamily),
+    /// Families fitted by a likelihood search on the shared Nelder-Mead engine.
+    Optimized(OptimizedFamily),
 }
 
 #[runtime_builtin(
@@ -29,7 +33,7 @@ enum MleFamily {
     requested_outputs = true,
     builtin_path = "crate::builtins::stats::summary::fitted_distribution::mle"
 )]
-fn mle_builtin(
+async fn mle_builtin(
     runtime: Option<RuntimeContext>,
     requested_outputs: Option<usize>,
     data: Value,
@@ -49,6 +53,7 @@ fn mle_builtin(
         family,
         trials,
         mu,
+        theta,
         frequency,
         alpha,
     } = parse_options(&options)?;
@@ -76,6 +81,16 @@ fn mle_builtin(
             )?;
             check_cancelled()?;
             return closed_form::publish(fit);
+        }
+        MleFamily::Optimized(optimized) => {
+            let rows = optimized::Rows::new(data, frequency, theta, &check_cancelled)?;
+            let fit =
+                optimized::fit(optimized, rows, alpha, outputs == 2, runtime.as_ref()).await?;
+            check_cancelled()?;
+            return closed_form::publish(closed_form::ClosedFit {
+                parameters: fit.parameters,
+                interval: fit.interval,
+            });
         }
     };
     let sample = parse_weighted_sample(data, frequency, MLE, check_cancelled)?;
@@ -299,6 +314,7 @@ struct Options<'a> {
     family: MleFamily,
     trials: Option<&'a [f64]>,
     mu: Option<f64>,
+    theta: f64,
     frequency: Option<&'a [f64]>,
     alpha: f64,
 }
@@ -310,6 +326,7 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
     let mut family = None;
     let mut trials = None;
     let mut mu = None;
+    let mut theta = None;
     let mut frequency = None;
     let mut alpha = None;
     let mut values = options.iter();
@@ -327,6 +344,11 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
                     "weibull" | "wbl" => MleFamily::Shared(DistributionKind::Weibull),
                     other => match ClosedFamily::from_name(other) {
                         Some(closed) => MleFamily::Closed(closed),
+                        None if OptimizedFamily::from_name(other).is_some() => {
+                            MleFamily::Optimized(
+                                OptimizedFamily::from_name(other).expect("matched family"),
+                            )
+                        }
                         None => {
                             return Err(unsupported(format_args!(
                                 "Distribution '{name}' is not supported yet"
@@ -348,6 +370,16 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
                 }
                 mu = Some(*value);
             }
+            "theta" if theta.is_none() => {
+                let values = host_double_vector(value, "Theta")?;
+                let [value] = values else {
+                    return Err(MLE.invalid("Theta must be a finite real scalar"));
+                };
+                if !value.is_finite() {
+                    return Err(MLE.invalid("Theta must be a finite real scalar"));
+                }
+                theta = Some(*value);
+            }
             "frequency" if frequency.is_none() => {
                 frequency = Some(host_double_vector(value, "Frequency")?);
             }
@@ -361,10 +393,10 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
                 }
                 alpha = Some(*value);
             }
-            "distribution" | "frequency" | "alpha" | "ntrials" | "mu" => {
+            "distribution" | "frequency" | "alpha" | "ntrials" | "mu" | "theta" => {
                 return Err(MLE.invalid(format_args!("option '{key}' may be specified only once")));
             }
-            "censoring" | "truncationbounds" | "theta" | "pdf" | "cdf" | "logpdf" | "logsf"
+            "censoring" | "truncationbounds" | "pdf" | "cdf" | "logpdf" | "logsf"
             | "nloglf" | "start" | "lowerbound" | "upperbound" | "options" | "optimfun" => {
                 return Err(unsupported(format_args!(
                     "option '{key}' is not supported yet"
@@ -380,10 +412,16 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
     if mu.is_some() && family != MleFamily::Closed(ClosedFamily::HalfNormal) {
         return Err(MLE.invalid("mu applies only to the Half Normal distribution"));
     }
+    if theta.is_some()
+        && family != MleFamily::Optimized(OptimizedFamily::GeneralizedPareto)
+    {
+        return Err(MLE.invalid("Theta applies only to the Generalized Pareto distribution"));
+    }
     Ok(Options {
         family,
         trials,
         mu,
+        theta: theta.unwrap_or(0.0),
         frequency,
         alpha: alpha.unwrap_or(0.05),
     })

@@ -181,7 +181,7 @@ fn mle_point_estimates_use_the_compiled_fitting_path() {
         assert(mle([0;0], Distribution="Poisson") == 0);
         bad = false;
         try
-            mle([0.2;0.5], Distribution="Beta");
+            mle([0.2;0.5], Distribution="Stable");
         catch err
             bad = strcmp(err.identifier, 'RunMat:mle:UnsupportedForm');
         end
@@ -238,6 +238,68 @@ fn mle_closed_form_families_publish_estimates_and_intervals() {
         "#,
     )
     .expect("compiled mle closed-form families");
+}
+
+#[test]
+fn mle_optimized_families_maximize_the_likelihood_and_publish_wald_intervals() {
+    execute_source(
+        r#"
+        x = [0.5 1.2 2.3 0.8 1.9 3.1 1.1 0.7 2.6 1.4 4.2 0.9 1.6 2.0 1.3];
+        y = [-2.1 0.3 1.2 -0.4 0.8 5.5 -0.2 0.1 1.7 -1.3 0.6 -3.9 0.4 0.9 -0.7];
+        c = [0 1 2 3 1 0 5 2 4 1 2 7 3 0 1 2];
+        b = x / 5;
+        i0 = @(v) arrayfun(@(w) trapz(linspace(0, pi, 801), exp(w * cos(linspace(0, pi, 801)))) / pi, v);
+        lg = @(z, s) -abs(z) - 2 * log(1 + exp(-abs(z))) - log(s);
+        cases = { ...
+            'Beta', b, @(p) -sum((p(1) - 1) * log(b) + (p(2) - 1) * log(1 - b) - (gammaln(p(1)) + gammaln(p(2)) - gammaln(p(1) + p(2)))); ...
+            'BirnbaumSaunders', x, @(p) -sum(log((sqrt(x / p(1)) + sqrt(p(1) ./ x)) ./ (2 * p(2) * x)) + log(normpdf((sqrt(x / p(1)) - sqrt(p(1) ./ x)) / p(2)))); ...
+            'Burr', x, @(p) -sum(log(p(3) * p(2) / p(1)) + (p(2) - 1) * log(x / p(1)) - (p(3) + 1) * log(1 + (x / p(1)).^p(2))); ...
+            'ExtremeValue', y, @(p) -sum((y - p(1)) / p(2) - exp((y - p(1)) / p(2)) - log(p(2))); ...
+            'GeneralizedExtremeValue', x, @(p) -sum(-log(p(2)) - (1 + 1 / p(1)) * log(1 + p(1) * (x - p(3)) / p(2)) - (1 + p(1) * (x - p(3)) / p(2)).^(-1 / p(1))); ...
+            'Logistic', y, @(p) -sum(lg((y - p(1)) / p(2), p(2))); ...
+            'LogLogistic', x, @(p) -sum(lg((log(x) - p(1)) / p(2), p(2)) - log(x)); ...
+            'Nakagami', x, @(p) -sum(log(2) + p(1) * log(p(1) / p(2)) - gammaln(p(1)) + (2 * p(1) - 1) * log(x) - p(1) * x.^2 / p(2)); ...
+            'NegativeBinomial', c, @(p) -sum(gammaln(c + p(1)) - gammaln(p(1)) - gammaln(c + 1) + p(1) * log(p(2)) + c * log(1 - p(2))); ...
+            'Rician', x, @(p) -sum(log(x / p(2)^2) - (x.^2 + p(1)^2) / (2 * p(2)^2) + log(i0(x * p(1) / p(2)^2))); ...
+            'tLocationScale', y, @(p) -sum(gammaln((p(3) + 1) / 2) - gammaln(p(3) / 2) - 0.5 * log(p(3) * pi) - log(p(2)) - (p(3) + 1) / 2 * log(1 + ((y - p(1)) / p(2)).^2 / p(3)))};
+        for k = 1:size(cases, 1)
+            name = cases{k, 1}; data = cases{k, 2}; nll = cases{k, 3};
+            [p, ci] = mle(data, 'Distribution', name);
+            assert(isequal(size(ci), [2 numel(p)]), name);
+            assert(all(ci(1, :) < p & p < ci(2, :)), name);
+            f = nll(p);
+            assert(isfinite(f), name);
+            for j = 1:numel(p)
+                d = zeros(size(p));
+                d(j) = 1e-3 * max(abs(p(j)), 1);
+                assert(f <= nll(p + d) + 1e-9 && f <= nll(p - d) + 1e-9, sprintf('%s parameter %d', name, j));
+            end
+        end
+        q = mle(x + 1, Distribution="gp", Theta=0.5);
+        r = mle(x + 0.5, Distribution="Generalized Pareto");
+        assert(max(abs(q - r)) < 1e-6 * max(abs(r)) && numel(q) == 2);
+        nll = @(p) -sum(-log(p(2)) - (1 + 1 / p(1)) * log(1 + p(1) * x / p(2)));
+        f = nll(q);
+        assert(f <= nll(q + [1e-3 0]) && f <= nll(q - [1e-3 0]) && f <= nll(q .* [1 1.001]) && f <= nll(q .* [1 0.999]));
+        p = mle(y, Distribution="Logistic", Frequency=ones(size(y)) * 2);
+        assert(max(abs(p - mle(y, Distribution="logistic"))) < 1e-6);
+        assert(numel(mle(x, Distribution="ev")) == 2 && numel(mle(x, Distribution="gev")) == 3);
+        assert(numel(mle(c, Distribution="nbin")) == 2 && numel(mle(x, Distribution="burr")) == 3);
+        bad = {@() mle([0.5 1.5], Distribution="Beta"), @() mle([-1 2], Distribution="LogLogistic"), ...
+               @() mle([1.5 2], Distribution="nbin"), @() mle([1 2], Distribution="Normal", Theta=1), ...
+               @() mle([0.5 2], Distribution="gp", Theta=1)};
+        for k = 1:numel(bad)
+            threw = false;
+            try
+                bad{k}();
+            catch err
+                threw = strcmp(err.identifier, 'RunMat:mle:InvalidArgument');
+            end
+            assert(threw, sprintf('case %d', k));
+        end
+        "#,
+    )
+    .expect("compiled mle optimized families");
 }
 
 #[test]

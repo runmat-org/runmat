@@ -19,7 +19,7 @@ const INPUTS: [BuiltinParamDescriptor; 2] = [
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Supported options: Distribution, NTrials, mu, Frequency, and Alpha.",
+        description: "Supported options: Distribution, NTrials, mu, Theta, Frequency, and Alpha.",
     },
 ];
 const POINT: BuiltinParamDescriptor = BuiltinParamDescriptor {
@@ -49,13 +49,15 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
         outputs: &[POINT, INTERVAL],
     },
 ];
+pub const MLE_ERROR_INVALID_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.MLE.INVALID_ARGUMENT",
+    identifier: Some("RunMat:mle:InvalidArgument"),
+    when: "An observation, frequency, or supported option is invalid.",
+    message: "mle: invalid argument",
+};
+
 const ERRORS: [BuiltinErrorDescriptor; 3] = [
-    BuiltinErrorDescriptor {
-        code: "RM.MLE.INVALID_ARGUMENT",
-        identifier: Some("RunMat:mle:InvalidArgument"),
-        when: "An observation, frequency, or supported option is invalid.",
-        message: "mle: invalid argument",
-    },
+    MLE_ERROR_INVALID_ARGUMENT,
     BuiltinErrorDescriptor {
         code: "RM.MLE.NUMERICAL",
         identifier: Some("RunMat:mle:Numerical"),
@@ -101,6 +103,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "`[phat,pci] = mle(...)` returns a confidence interval for each parameter. Each column of `pci` corresponds to a parameter in `phat`; the first row contains lower limits and the second contains upper limits.",
                 "RunMat uses exact equal-tailed intervals for uncensored Normal, Lognormal, Exponential, and Poisson fits. An all-zero Poisson sample has a lower limit of zero. Gamma and Weibull use asymptotic Wald intervals based on the joint information in log-parameter coordinates.",
                 "Bernoulli and Binomial use exact Clopper-Pearson intervals on the total successes and trials (lower limit 0 when no success, upper limit 1 when every trial succeeds). Rayleigh uses the exact chi-square pivot with `2n` degrees of freedom. Uniform and Discrete Uniform use the exact one-sided pivot of the sample range or maximum at level `Alpha`: the maximum is the lower limit of `n` and `floor(max/Alpha^(1/n))` its upper limit; Uniform gives `a` the interval `[max - r, min]` and `b` the interval `[max, min + r]` with `r = (max - min)/Alpha^(1/n)`. Geometric uses a Wald interval on `p` clipped to [0,1]. Half Normal and InverseGaussian use Wald intervals in log-parameter coordinates.",
+                "Beta, BirnbaumSaunders, Burr, Extreme Value (`ev`), Generalized Extreme Value (`gev`, parameters `[k sigma mu]`), Generalized Pareto (`gp`, parameters `[k sigma]`), Logistic, LogLogistic, Nakagami, Negative Binomial (`nbin`, parameters `[R P]`), Rician and tLocationScale have no closed-form estimates. RunMat maximizes their likelihood with the Nelder-Mead search that `fminsearch` uses, from moment-based starting values, over logarithms of the positive parameters. Their intervals are Wald intervals from the observed information (the inverse of the Hessian of the negative log-likelihood): positive parameters use the interval of their logarithm, and other parameters use a symmetric interval. `Theta` sets the Generalized Pareto threshold (default 0); every observation must be at or above it.",
                 "`Alpha` sets the significance level. It must be strictly between zero and one and defaults to `0.05` for 95% confidence. It does not affect the point estimates.",
             ],
         },
@@ -108,7 +111,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Current limits",
             paragraphs: &[
                 "Fitting requires an unbounded host-memory policy. Normal and Lognormal fits require a positive estimated scale. RunMat reports a numerical error if the confidence bounds exceed the supported precision or the pivot does not converge.",
-                "Single-precision and GPU inputs, censoring (including interval data), truncation, the families Beta, BirnbaumSaunders, Burr, Extreme Value, Generalized Extreme Value, Generalized Pareto, Logistic, LogLogistic, Nakagami, Negative Binomial, Rician, Stable and tLocationScale, custom likelihood functions, and optimizer controls are not supported yet and raise `RunMat:mle:UnsupportedForm`.",
+                "Single-precision and GPU inputs, censoring (including interval data), truncation, the Stable family, custom likelihood functions, and optimizer controls are not supported yet and raise `RunMat:mle:UnsupportedForm`.",
             ],
         },
     ],
@@ -123,6 +126,19 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         requirements: BuiltinExampleRequirements::NONE,
         verification: BuiltinExampleVerification::Assertions {
             source: "assert(isequal(size(p),[1 2])); assert(abs(p(1)-2.5)<1e-12); assert(abs(p(2)-sqrt(0.75))<1e-12); assert(isequal(size(ci),[2 2]) && all(ci(1,:) < p & p < ci(2,:)));",
+        },
+    },
+    BuiltinExample {
+        id: "example-2",
+        title: "Fit a Generalized Extreme Value distribution by likelihood search",
+        program: "x = [0.5 1.2 2.3 0.8 1.9 3.1 1.1 0.7 2.6 1.4 4.2 0.9 1.6 2.0 1.3];\n[p,ci] = mle(x, Distribution=\"gev\")",
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions {
+            source: "assert(isequal(size(p),[1 3]) && p(2) > 0); assert(isequal(size(ci),[2 3]) && all(ci(1,:) < p & p < ci(2,:)));",
         },
     }],
     example_exemption: None,
@@ -182,12 +198,12 @@ pub const MLE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         maturity: BuiltinContractMaturity::Incomplete,
         inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
         compatibility: BuiltinCompatibility::Matlab,
-        async_behavior: BuiltinAsyncBehavior::NeverSuspends,
+        async_behavior: BuiltinAsyncBehavior::MaySuspend,
         purity: BuiltinPurity::Pure,
         semantic_kind: BuiltinSemanticKind::General,
         workspace_effect: None,
         environment_effect: None,
-        effects: &[EffectKind::MayThrow],
+        effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
         capabilities: &[],
     },
     placement: BuiltinPlacementContract {

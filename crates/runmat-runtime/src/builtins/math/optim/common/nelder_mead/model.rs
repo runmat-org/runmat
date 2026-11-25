@@ -3,7 +3,7 @@ use super::*;
 use runmat_builtins::{BuiltinCatalogIdentity, BuiltinErrorDescriptor};
 
 #[derive(Clone, Copy)]
-pub(in crate::builtins::math::optim) struct Policy {
+pub(crate) struct Policy {
     pub identity: BuiltinCatalogIdentity,
     pub invalid: &'static BuiltinErrorDescriptor,
     pub allocation_identifier: &'static str,
@@ -43,36 +43,36 @@ impl Policy {
         .build()
     }
 }
-pub(in crate::builtins::math::optim) struct Point {
+pub(crate) struct Point {
     pub x: Vec<f64>,
     pub f: f64,
 }
-pub(in crate::builtins::math::optim) enum Initial {
+pub(crate) enum Initial {
     Evaluate(Vec<f64>),
     Known(Point),
 }
-pub(in crate::builtins::math::optim) struct Controls {
+pub(crate) struct Controls {
     pub tol_x: f64,
     pub tol_fun: f64,
     pub max_iter: usize,
 }
-pub(in crate::builtins::math::optim) enum Measurement {
+pub(crate) enum Measurement {
     Defined(f64),
     Undefined,
     Stopped(OracleStop),
 }
 #[derive(Clone, Copy)]
-pub(in crate::builtins::math::optim) enum OracleStop {
+pub(crate) enum OracleStop {
     Evaluations,
     Time,
 }
-pub(in crate::builtins::math::optim) trait Oracle {
+pub(crate) trait Oracle {
     fn cooperation(&mut self) -> &mut ScalarCooperation;
     fn calls(&self) -> usize;
     fn remaining(&self) -> usize;
     async fn measure(&mut self, x: &[f64]) -> BuiltinResult<Measurement>;
 }
-pub(in crate::builtins::math::optim) trait Events {
+pub(crate) trait Events {
     async fn notify(
         &mut self,
         phase: OutputState,
@@ -84,7 +84,7 @@ pub(in crate::builtins::math::optim) trait Events {
     ) -> BuiltinResult<bool>;
 }
 #[derive(Clone, Copy)]
-pub(in crate::builtins::math::optim) enum Procedure {
+pub(crate) enum Procedure {
     Initial,
     Simplex,
     Reflect,
@@ -107,7 +107,7 @@ impl Procedure {
     }
 }
 #[derive(Clone, Copy)]
-pub(in crate::builtins::math::optim) enum Reason {
+pub(crate) enum Reason {
     Converged,
     Iterations,
     Evaluations,
@@ -123,7 +123,7 @@ impl Reason {
         }
     }
 }
-pub(in crate::builtins::math::optim) struct Outcome {
+pub(crate) struct Outcome {
     pub point: Point,
     pub reason: Reason,
     pub iterations: usize,
