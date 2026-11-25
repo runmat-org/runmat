@@ -553,7 +553,7 @@ fn wald_interval(
 }
 
 /// Gauss-Jordan inverse with partial pivoting of a small dense matrix.
-fn invert(matrix: &[f64], n: usize) -> Option<Vec<f64>> {
+pub(super) fn invert(matrix: &[f64], n: usize) -> Option<Vec<f64>> {
     let mut a = matrix.to_vec();
     let mut inverse = vec![0.0; n * n];
     for i in 0..n {

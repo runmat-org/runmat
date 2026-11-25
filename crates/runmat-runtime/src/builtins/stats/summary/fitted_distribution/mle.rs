@@ -9,6 +9,7 @@ use runmat_builtins::DistributionTail;
 use runmat_macros::runtime_builtin;
 
 mod closed_form;
+mod likelihood;
 mod optimized;
 
 use closed_form::ClosedFamily;
@@ -43,12 +44,86 @@ async fn mle_builtin(
     if outputs > 2 {
         return Err(MLE.invalid("at most two outputs may be requested"));
     }
-    let data = host_double_vector(&data, "observations")?;
+    // Single data is fitted in double; phat and pci are returned as single.
+    let single = super::cdf::is_single_value(&data);
+    let observations = Observations::parse(&data)?;
     require_unbounded_workspace(
         runtime.as_ref(),
         "mle",
         "fitting workspace is not available under a finite host-memory policy",
     )?;
+    let options = parse_options(&options)?;
+    let value = fit_value(runtime.as_ref(), outputs, observations, options).await?;
+    if single {
+        to_single(value)
+    } else {
+        Ok(value)
+    }
+}
+
+/// The sample: a vector of observations, or a two-column matrix of
+/// `[lower upper]` rows for interval-censored data.
+struct Observations<'a> {
+    values: std::borrow::Cow<'a, [f64]>,
+    two_column: bool,
+}
+
+impl<'a> Observations<'a> {
+    fn parse(value: &'a Value) -> BuiltinResult<Self> {
+        if let Value::Tensor(tensor) = value {
+            let shape = tensor.shape();
+            if shape.len() == 2 && shape[1] == 2 && shape[0] != 1 {
+                return Ok(Self {
+                    values: host_values(value, "observations")?,
+                    two_column: true,
+                });
+            }
+        }
+        Ok(Self {
+            values: host_double_vector(value, "observations")?,
+            two_column: false,
+        })
+    }
+}
+
+fn to_single(value: Value) -> BuiltinResult<Value> {
+    let narrow = |value: Value| -> BuiltinResult<Value> {
+        match value {
+            Value::Num(v) => Tensor::from_f32(vec![v as f32], vec![1, 1]),
+            Value::Tensor(t) => {
+                let data = (0..t.len())
+                    .map(|i| crate::builtins::common::tensor::tensor_value_f64(&t, i) as f32)
+                    .collect();
+                Tensor::from_f32(data, t.shape().to_vec())
+            }
+            other => return Ok(other),
+        }
+        .map(Value::Tensor)
+        .map_err(|message| internal_for("mle", format!("mle: {message}")))
+    };
+    match value {
+        Value::OutputList(values) => Ok(Value::output_list(
+            values
+                .iter()
+                .cloned()
+                .map(narrow)
+                .collect::<BuiltinResult<Vec<_>>>()?,
+        )),
+        other => narrow(other),
+    }
+}
+
+async fn fit_value(
+    runtime: Option<&RuntimeContext>,
+    outputs: usize,
+    observations: Observations<'_>,
+    options: Options<'_>,
+) -> BuiltinResult<Value> {
+    let runtime = runtime.cloned();
+    if options.generic(&observations) {
+        return fit_generic(runtime.as_ref(), outputs, &observations, options).await;
+    }
+    let data: &[f64] = &observations.values;
     let Options {
         family,
         trials,
@@ -56,7 +131,10 @@ async fn mle_builtin(
         theta,
         frequency,
         alpha,
-    } = parse_options(&options)?;
+        ..
+    } = options;
+    let trials = trials.as_deref();
+    let frequency = frequency.as_deref();
     let check_cancelled = || {
         if runtime.as_ref().is_some_and(RuntimeContext::is_cancelled) {
             Err(ExecutionServiceError::Cancelled.into_runtime_error_in_context(runtime.as_ref()))
@@ -292,31 +370,137 @@ pub(super) fn log_wald_interval(
     Ok(bounds)
 }
 
-fn host_double_vector<'a>(value: &'a Value, role: &str) -> BuiltinResult<&'a [f64]> {
-    match value {
-        Value::Num(value) => Ok(std::slice::from_ref(value)),
-        Value::Tensor(tensor) => {
-            let shape = tensor.shape();
-            if shape.iter().skip(2).any(|&extent| extent != 1)
-                || shape.iter().take(2).filter(|&&extent| extent != 1).count() > 1
-            {
-                return Err(MLE.invalid(format_args!("{role} must be a vector")));
-            }
-            tensor.as_f64_slice().ok_or_else(|| {
-                MLE.invalid(format_args!("{role} must be a real host double vector"))
-            })
+fn host_double_vector<'a>(
+    value: &'a Value,
+    role: &str,
+) -> BuiltinResult<std::borrow::Cow<'a, [f64]>> {
+    if let Value::Tensor(tensor) = value {
+        let shape = tensor.shape();
+        if shape.iter().skip(2).any(|&extent| extent != 1)
+            || shape.iter().take(2).filter(|&&extent| extent != 1).count() > 1
+        {
+            return Err(MLE.invalid(format_args!("{role} must be a vector")));
         }
-        _ => Err(MLE.invalid(format_args!("{role} must be a real host double vector"))),
+    }
+    host_values(value, role)
+}
+
+/// Real host double or single values (single values widen exactly).
+fn host_values<'a>(value: &'a Value, role: &str) -> BuiltinResult<std::borrow::Cow<'a, [f64]>> {
+    use std::borrow::Cow;
+    match value {
+        Value::Num(value) => Ok(Cow::Borrowed(std::slice::from_ref(value))),
+        Value::Tensor(tensor) => {
+            if let Some(values) = tensor.as_f64_slice() {
+                Ok(Cow::Borrowed(values))
+            } else if let Some(values) = tensor.as_f32_slice() {
+                Ok(Cow::Owned(values.iter().map(|&v| f64::from(v)).collect()))
+            } else {
+                Err(MLE.invalid(format_args!("{role} must be real single or double values")))
+            }
+        }
+        _ => Err(MLE.invalid(format_args!("{role} must be real single or double values"))),
+    }
+}
+
+/// Censoring flags: logical, or numeric 0 (observed), 1 (right) and -1 (left).
+fn censoring_flags(value: &Value) -> BuiltinResult<Vec<f64>> {
+    let flags: Vec<f64> = match value {
+        Value::Bool(flag) => vec![f64::from(u8::from(*flag))],
+        Value::LogicalArray(array) => array.data.iter().map(|&b| f64::from(b)).collect(),
+        _ => host_double_vector(value, "Censoring")?.into_owned(),
+    };
+    if flags.iter().any(|&c| c != 0.0 && c != 1.0 && c != -1.0) {
+        return Err(MLE.invalid("Censoring values must be 0, 1 or -1"));
+    }
+    Ok(flags)
+}
+
+fn scalar_of(value: &Value, role: &str) -> BuiltinResult<f64> {
+    match host_double_vector(value, role)?.as_ref() {
+        [value] => Ok(*value),
+        _ => Err(MLE.invalid(format_args!("{role} must be a scalar"))),
     }
 }
 
 struct Options<'a> {
     family: MleFamily,
-    trials: Option<&'a [f64]>,
+    trials: Option<std::borrow::Cow<'a, [f64]>>,
     mu: Option<f64>,
     theta: f64,
-    frequency: Option<&'a [f64]>,
+    frequency: Option<std::borrow::Cow<'a, [f64]>>,
     alpha: f64,
+    censoring: Option<Vec<f64>>,
+    truncation: Option<(f64, f64)>,
+    custom: CustomFunctions,
+    start: Option<Vec<f64>>,
+    lower: Option<Vec<f64>>,
+    upper: Option<Vec<f64>>,
+    statset: Option<&'a Value>,
+    fmincon: bool,
+}
+
+#[derive(Default)]
+struct CustomFunctions {
+    pdf: Option<likelihood::Callable>,
+    cdf: Option<likelihood::Callable>,
+    logpdf: Option<likelihood::Callable>,
+    logsf: Option<likelihood::Callable>,
+    nloglf: Option<likelihood::Callable>,
+}
+
+impl CustomFunctions {
+    fn any(&self) -> bool {
+        self.pdf.is_some()
+            || self.cdf.is_some()
+            || self.logpdf.is_some()
+            || self.logsf.is_some()
+            || self.nloglf.is_some()
+    }
+
+    fn into_model(self) -> BuiltinResult<likelihood::Custom> {
+        use likelihood::Custom;
+        match self {
+            Self {
+                nloglf: Some(nloglf),
+                pdf: None,
+                cdf: None,
+                logpdf: None,
+                logsf: None,
+            } => Ok(Custom::Nloglf(nloglf)),
+            Self {
+                pdf: Some(pdf),
+                cdf,
+                nloglf: None,
+                logpdf: None,
+                logsf: None,
+            } => Ok(Custom::Density { pdf, cdf }),
+            Self {
+                logpdf: Some(logpdf),
+                logsf,
+                nloglf: None,
+                pdf: None,
+                cdf: None,
+            } => Ok(Custom::LogDensity { logpdf, logsf }),
+            _ => Err(MLE.invalid(
+                "define a custom distribution by pdf (with optional cdf), logpdf (with optional logsf) or nloglf",
+            )),
+        }
+    }
+}
+
+impl Options<'_> {
+    /// Censored, truncated, interval and custom fits use the likelihood
+    /// engine; complete built-in samples keep their family's own fitter.
+    fn generic(&self, observations: &Observations<'_>) -> bool {
+        observations.two_column
+            || self.custom.any()
+            || self.truncation.is_some()
+            || self
+                .censoring
+                .as_ref()
+                .is_some_and(|flags| flags.iter().any(|&c| c != 0.0))
+    }
 }
 
 fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
@@ -329,11 +513,23 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
     let mut theta = None;
     let mut frequency = None;
     let mut alpha = None;
+    let mut censoring = None;
+    let mut truncation = None;
+    let mut custom = CustomFunctions::default();
+    let mut start = None;
+    let mut lower = None;
+    let mut upper = None;
+    let mut statset = None;
+    let mut optim_fun = None;
+    let mut seen = std::collections::HashSet::new();
     let mut values = options.iter();
     while let (Some(key), Some(value)) = (values.next(), values.next()) {
         let key = option_text(key, "option names")?;
+        if !seen.insert(key.clone()) {
+            return Err(MLE.invalid(format_args!("option '{key}' may be specified only once")));
+        }
         match key.as_str() {
-            "distribution" if family.is_none() => {
+            "distribution" => {
                 let name = option_text(value, "Distribution")?;
                 family = Some(match name.as_str() {
                     "normal" => MleFamily::Shared(DistributionKind::Normal),
@@ -357,54 +553,62 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
                     },
                 });
             }
-            "ntrials" if trials.is_none() => {
-                trials = Some(host_double_vector(value, "NTrials")?);
-            }
-            "mu" if mu.is_none() => {
-                let values = host_double_vector(value, "mu")?;
-                let [value] = values else {
-                    return Err(MLE.invalid("mu must be a finite real scalar"));
-                };
+            "ntrials" => trials = Some(host_double_vector(value, "NTrials")?),
+            "mu" => {
+                let value = scalar_of(value, "mu")?;
                 if !value.is_finite() {
                     return Err(MLE.invalid("mu must be a finite real scalar"));
                 }
-                mu = Some(*value);
+                mu = Some(value);
             }
-            "theta" if theta.is_none() => {
-                let values = host_double_vector(value, "Theta")?;
-                let [value] = values else {
-                    return Err(MLE.invalid("Theta must be a finite real scalar"));
-                };
+            "theta" => {
+                let value = scalar_of(value, "Theta")?;
                 if !value.is_finite() {
                     return Err(MLE.invalid("Theta must be a finite real scalar"));
                 }
-                theta = Some(*value);
+                theta = Some(value);
             }
-            "frequency" if frequency.is_none() => {
-                frequency = Some(host_double_vector(value, "Frequency")?);
-            }
-            "alpha" if alpha.is_none() => {
-                let values = host_double_vector(value, "Alpha")?;
-                let [value] = values else {
-                    return Err(MLE.invalid("Alpha must be a scalar strictly between zero and one"));
-                };
-                if !(0.0 < *value && *value < 1.0) {
+            "frequency" => frequency = Some(host_double_vector(value, "Frequency")?),
+            "alpha" => {
+                let value = scalar_of(value, "Alpha").map_err(|_| {
+                    MLE.invalid("Alpha must be a scalar strictly between zero and one")
+                })?;
+                if !(0.0 < value && value < 1.0) {
                     return Err(MLE.invalid("Alpha must be a scalar strictly between zero and one"));
                 }
-                alpha = Some(*value);
+                alpha = Some(value);
             }
-            "distribution" | "frequency" | "alpha" | "ntrials" | "mu" | "theta" => {
-                return Err(MLE.invalid(format_args!("option '{key}' may be specified only once")));
+            "censoring" => censoring = Some(censoring_flags(value)?),
+            "truncationbounds" => {
+                let bounds = host_double_vector(value, "TruncationBounds")?;
+                let [lo, hi] = bounds.as_ref() else {
+                    return Err(MLE.invalid("TruncationBounds must be a two-element vector"));
+                };
+                if lo.is_nan() || hi.is_nan() || lo >= hi {
+                    return Err(MLE.invalid("TruncationBounds must satisfy lower < upper"));
+                }
+                truncation = Some((*lo, *hi));
             }
-            "censoring" | "truncationbounds" | "pdf" | "cdf" | "logpdf" | "logsf" | "nloglf"
-            | "start" | "lowerbound" | "upperbound" | "options" | "optimfun" => {
-                return Err(unsupported(format_args!(
-                    "option '{key}' is not supported yet"
-                )));
+            "pdf" => custom.pdf = Some(likelihood::Callable::parse(value, "pdf")?),
+            "cdf" => custom.cdf = Some(likelihood::Callable::parse(value, "cdf")?),
+            "logpdf" => custom.logpdf = Some(likelihood::Callable::parse(value, "logpdf")?),
+            "logsf" => custom.logsf = Some(likelihood::Callable::parse(value, "logsf")?),
+            "nloglf" => custom.nloglf = Some(likelihood::Callable::parse(value, "nloglf")?),
+            "start" => start = Some(host_double_vector(value, "Start")?.into_owned()),
+            "lowerbound" => lower = Some(host_double_vector(value, "LowerBound")?.into_owned()),
+            "upperbound" => upper = Some(host_double_vector(value, "UpperBound")?.into_owned()),
+            "options" => statset = Some(value),
+            "optimfun" => {
+                optim_fun = Some(match option_text(value, "OptimFun")?.as_str() {
+                    "fminsearch" => false,
+                    "fmincon" => true,
+                    _ => return Err(MLE.invalid("OptimFun must be \"fminsearch\" or \"fmincon\"")),
+                })
             }
             _ => return Err(MLE.invalid(format_args!("unknown option '{key}'"))),
         }
     }
+    let family_given = family.is_some();
     let family = family.unwrap_or(MleFamily::Shared(DistributionKind::Normal));
     if trials.is_some() && family != MleFamily::Closed(ClosedFamily::Binomial) {
         return Err(MLE.invalid("NTrials applies only to the Binomial distribution"));
@@ -415,6 +619,11 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
     if theta.is_some() && family != MleFamily::Optimized(OptimizedFamily::GeneralizedPareto) {
         return Err(MLE.invalid("Theta applies only to the Generalized Pareto distribution"));
     }
+    if family_given && custom.any() {
+        return Err(MLE.invalid(
+            "Distribution cannot be combined with custom pdf, cdf, logpdf, logsf or nloglf functions",
+        ));
+    }
     Ok(Options {
         family,
         trials,
@@ -422,7 +631,229 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
         theta: theta.unwrap_or(0.0),
         frequency,
         alpha: alpha.unwrap_or(0.05),
+        censoring,
+        truncation,
+        custom,
+        start,
+        lower,
+        upper,
+        statset,
+        fmincon: optim_fun.unwrap_or(false),
     })
+}
+
+/// Censored, interval, truncated and custom fits on the likelihood engine.
+async fn fit_generic(
+    runtime: Option<&RuntimeContext>,
+    outputs: usize,
+    observations: &Observations<'_>,
+    options: Options<'_>,
+) -> BuiltinResult<Value> {
+    use likelihood::{Observed, Row};
+    let values: &[f64] = &observations.values;
+    let n = if observations.two_column {
+        values.len() / 2
+    } else {
+        values.len()
+    };
+    if options.frequency.as_ref().is_some_and(|f| f.len() != n) {
+        return Err(MLE.invalid("Frequency must contain one value per observation"));
+    }
+    if observations.two_column && options.censoring.is_some() {
+        // The reference page: Censoring is ignored for two-column data.
+    } else if options.censoring.as_ref().is_some_and(|c| c.len() != n) {
+        return Err(MLE.invalid("Censoring must contain one value per observation"));
+    }
+    let mut rows = Vec::with_capacity(n);
+    for i in 0..n {
+        let weight = options.frequency.as_ref().map_or(1.0, |f| f[i]);
+        if weight.is_nan() {
+            continue;
+        }
+        if !weight.is_finite() || weight < 0.0 || weight.fract() != 0.0 {
+            return Err(MLE.invalid("Frequency values must be nonnegative finite integer counts"));
+        }
+        let row = if observations.two_column {
+            let (lo, hi) = (values[i], values[i + n]);
+            if lo.is_nan() || hi.is_nan() {
+                continue;
+            }
+            if lo > hi {
+                return Err(MLE.invalid("each interval row must satisfy lower <= upper"));
+            }
+            match (lo == f64::NEG_INFINITY, hi == f64::INFINITY) {
+                (true, true) => return Err(MLE.invalid("an interval row cannot be [-Inf Inf]")),
+                (true, false) => Row {
+                    observed: Observed::Left,
+                    x: hi,
+                    upper: hi,
+                    weight,
+                },
+                (false, true) => Row {
+                    observed: Observed::Right,
+                    x: lo,
+                    upper: lo,
+                    weight,
+                },
+                _ if lo == hi => Row {
+                    observed: Observed::Exact,
+                    x: lo,
+                    upper: lo,
+                    weight,
+                },
+                _ => Row {
+                    observed: Observed::Interval,
+                    x: lo,
+                    upper: hi,
+                    weight,
+                },
+            }
+        } else {
+            let x = values[i];
+            if x.is_nan() {
+                continue;
+            }
+            if !x.is_finite() {
+                return Err(MLE.invalid("data must not contain Inf values"));
+            }
+            let observed = match options.censoring.as_ref().map_or(0.0, |c| c[i]) {
+                1.0 => Observed::Right,
+                -1.0 => Observed::Left,
+                _ => Observed::Exact,
+            };
+            Row {
+                observed,
+                x,
+                upper: x,
+                weight,
+            }
+        };
+        if let Some((lo, hi)) = options.truncation {
+            if row.x < lo || row.upper > hi {
+                return Err(MLE.invalid("data must lie within TruncationBounds"));
+            }
+        }
+        if row.weight > 0.0 {
+            rows.push(row);
+        }
+    }
+    if rows.is_empty() {
+        return Err(MLE.invalid("at least one observation is required"));
+    }
+    let any_left = rows.iter().any(|r| r.observed == Observed::Left);
+    let raw = likelihood::Raw {
+        data: if observations.two_column {
+            let mut data = Vec::with_capacity(2 * rows.len());
+            data.extend(rows.iter().map(|r| match r.observed {
+                Observed::Left => f64::NEG_INFINITY,
+                _ => r.x,
+            }));
+            data.extend(rows.iter().map(|r| match r.observed {
+                Observed::Right => f64::INFINITY,
+                Observed::Left => r.x,
+                _ => r.upper,
+            }));
+            Value::Tensor(tensor(data, vec![rows.len(), 2])?)
+        } else {
+            Value::Tensor(tensor(
+                rows.iter().map(|r| r.x).collect(),
+                vec![rows.len(), 1],
+            )?)
+        },
+        cens: {
+            let flags = rows.iter().map(|r| match r.observed {
+                Observed::Right => 1.0,
+                Observed::Left => -1.0,
+                _ => 0.0,
+            });
+            if any_left {
+                Value::Tensor(tensor(flags.collect(), vec![rows.len(), 1])?)
+            } else {
+                let bits: Vec<u8> = flags.map(|f| u8::from(f != 0.0)).collect();
+                Value::LogicalArray(
+                    runmat_value::LogicalArray::new(bits, vec![rows.len(), 1])
+                        .map_err(|message| internal_for("mle", format!("mle: {message}")))?,
+                )
+            }
+        },
+        freq: Value::Tensor(tensor(
+            rows.iter().map(|r| r.weight).collect(),
+            vec![rows.len(), 1],
+        )?),
+    };
+    let custom = options.custom.any();
+    let (model, start) = if custom {
+        let start = options
+            .start
+            .clone()
+            .ok_or_else(|| MLE.invalid("Start is required for a custom distribution"))?;
+        (
+            likelihood::Model::Custom(Box::new(options.custom.into_model()?)),
+            start,
+        )
+    } else {
+        let kind = match options.family {
+            MleFamily::Shared(DistributionKind::Poisson)
+                if rows.iter().any(|r| r.observed != Observed::Exact) =>
+            {
+                return Err(MLE.invalid("the Poisson distribution does not support censoring"));
+            }
+            MleFamily::Shared(kind) => kind,
+            _ => return Err(unsupported(
+                "censored, interval and truncated data are not supported yet for this distribution",
+            )),
+        };
+        let start = match options.start.clone() {
+            Some(start) => start,
+            None => {
+                // Fit the representative points (an interval's midpoint).
+                let points: Vec<f64> = rows
+                    .iter()
+                    .map(|r| match r.observed {
+                        Observed::Interval => 0.5 * (r.x + r.upper),
+                        _ => r.x,
+                    })
+                    .collect();
+                let weights: Vec<f64> = rows.iter().map(|r| r.weight).collect();
+                let sample = parse_weighted_sample(&points, Some(&weights), MLE, || Ok(()))?;
+                fit_parameters(kind, &sample, || Ok(()))?
+            }
+        };
+        (likelihood::Model::Shared(kind), start)
+    };
+    let parameters = start.len();
+    let mut controls = if custom {
+        likelihood::Controls::mlecustom()
+    } else {
+        likelihood::Controls::builtin()
+    };
+    if let Some(statset) = options.statset {
+        controls.apply_statset(statset)?;
+    }
+    controls.fmincon = options.fmincon;
+    let problem = likelihood::Problem {
+        model,
+        rows: &rows,
+        raw,
+        truncation: options.truncation,
+        start,
+        lower: options
+            .lower
+            .unwrap_or_else(|| vec![f64::NEG_INFINITY; parameters]),
+        upper: options
+            .upper
+            .unwrap_or_else(|| vec![f64::INFINITY; parameters]),
+        controls,
+    };
+    let fit = likelihood::fit(problem, options.alpha, outputs == 2, runtime).await?;
+    closed_form::publish(closed_form::ClosedFit {
+        parameters: fit.parameters,
+        interval: fit.interval,
+    })
+}
+
+fn tensor(data: Vec<f64>, shape: Vec<usize>) -> BuiltinResult<Tensor> {
+    Tensor::new(data, shape).map_err(|message| internal_for("mle", format!("mle: {message}")))
 }
 
 fn option_text(value: &Value, role: &str) -> BuiltinResult<String> {

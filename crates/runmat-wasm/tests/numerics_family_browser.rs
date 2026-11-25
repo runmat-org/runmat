@@ -242,6 +242,71 @@ async fn numerics_family_forms_classes_and_errors_execute_in_browser() {
              expectError(@() h * true, 'RunMat:mtimes:InvalidInput');\n",
         ),
         (
+            "half_concatenation.m",
+            "h1 = half(1.5); h2 = half(-2);\n\
+             r = [h1 h2];\n\
+             assert(isa(r, 'half') && isequal(double(r), [1.5 -2]));\n\
+             m = [h1 0.1; 2 h2];\n\
+             assert(isa(m, 'half') && isequal(double(m), [1.5 double(half(0.1)); 2 -2]));\n\
+             assert(isa(vertcat(h1, 3), 'half') && isa(cat(3, half(1), 2), 'half') && isa([half(1) int8(2)], 'int8'));\n\
+             assert(isequal(double(conv(half([1 2 3]), half([1 1]))), [1 3 5 3]));\n\
+             f = fft(half([1 2 3 4]));\n\
+             assert(isa(f, 'half') && isequal(double(f), double(half(fft([1 2 3 4])))));\n\
+             assert(isa(chol(half([4 2; 2 3])), 'half'));\n\
+             s = half(0):0.25:1;\n\
+             assert(isa(s, 'half') && isequal(double(s), 0:0.25:1));\n",
+        ),
+        (
+            "catch_in_loops.m",
+            "n = 0;\n\
+             try\n\
+               for k = 1:400\n\
+                 try\n\
+                   error('a:b', 'x %d', k);\n\
+                 catch e\n\
+                   n = n + 1;\n\
+                   if k == 300\n\
+                     error('c:d', 'stop');\n\
+                   end\n\
+                 end\n\
+               end\n\
+               n = -1;\n\
+             catch outer\n\
+               assert(strcmp(outer.identifier, 'c:d'));\n\
+             end\n\
+             assert(n == 300);\n\
+             k = 0; n = 0;\n\
+             try\n\
+               while k < 50\n\
+                 k = k + 1;\n\
+                 try, error('a:b', 'x'); catch e, n = n + 1; if k == 20, rethrow(e); end, end\n\
+               end\n\
+             catch outer\n\
+               assert(strcmp(outer.identifier, 'a:b'));\n\
+             end\n\
+             assert(n == 20 && k == 20);\n\
+             t = 0; for k = 1:3, try, error('a:b', 'x'); end, t = t + 1; end\n\
+             assert(t == 3);\n",
+        ),
+        (
+            "mle_censored_custom.m",
+            "x = [0.5 1.2 2.3 0.8 1.9 3.1 1.1 0.7 2.6 1.4 4.2 0.9 1.6 2.0 1.3];\n\
+             c = [0 0 1 0 0 1 0 0 0 0 1 0 0 0 0];\n\
+             p = mle(x, Distribution=\"exponential\", Censoring=c);\n\
+             assert(abs(p - sum(x) / sum(1 - c)) < 1e-6 * p);\n\
+             [q, ci] = mle(x, Censoring=c);\n\
+             assert(all(ci(1, :) < q & q < ci(2, :)));\n\
+             assert(numel(mle(x, TruncationBounds=[0 5])) == 2);\n\
+             d = [x' x']; d(3, :) = [2 2.6]; d(6, :) = [3 Inf];\n\
+             assert(numel(mle(d, Distribution=\"weibull\")) == 2);\n\
+             pdf = @(t, l) l * exp(-l * t); cdf = @(t, l) 1 - exp(-l * t);\n\
+             assert(abs(mle(x, pdf=pdf, cdf=cdf, Start=1, Censoring=c) - sum(1 - c) / sum(x)) < 1e-3);\n\
+             nl = @(params, data, cens, freq) -sum(freq .* (log(params(1)) - params(1) * data));\n\
+             assert(abs(mle(x, nloglf=nl, Start=1) - 1 / mean(x)) < 1e-3);\n\
+             assert(isa(mle(single(x)), 'single'));\n\
+             expectError(@() mle(x, pdf=pdf), 'RunMat:mle:InvalidArgument');\n",
+        ),
+        (
             "mle_closed_form.m",
             "[p, ci] = mle([3 5], 'Distribution', 'binomial', 'NTrials', 10);\n\
              assert(abs(p - 0.4) < 1e-15 && ci(1) < p && p < ci(2));\n\

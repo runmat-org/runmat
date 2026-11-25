@@ -374,13 +374,9 @@ fn mle_gamma_and_weibull_publish_only_converged_shape_estimates() {
             end
             assert(bad);
         end
-        bad = false;
-        try
-            [~,ci] = mle([1;2;4], Distribution="Gamma", Censoring=[0;1;0]);
-        catch err
-            bad = strcmp(err.identifier, 'RunMat:mle:UnsupportedForm');
-        end
-        assert(bad);
+        % Censored Gamma fits run on the likelihood engine.
+        [p,ci] = mle([1;2;4;3;0.5], Distribution="Gamma", Censoring=[0;1;0;0;0]);
+        assert(all(p > 0) && all(ci(1,:) < p & p < ci(2,:)));
         "#,
     )
     .expect("compiled Gamma/Weibull intervals use the converged fit's joint information");
@@ -1053,4 +1049,102 @@ fn crossvalind_surface_executes_from_scripts() {
     assert!(has_num(&vars, 1.0));
     assert!(has_num(&vars, 4.0));
     assert!(has_num(&vars, 2.0));
+}
+
+#[test]
+fn mle_censored_truncated_interval_custom_and_single_fits() {
+    execute_source(
+        r#"
+        x = [0.5 1.2 2.3 0.8 1.9 3.1 1.1 0.7 2.6 1.4 4.2 0.9 1.6 2.0 1.3];
+        cens = [0 0 1 0 0 1 0 0 0 0 1 0 0 0 0];
+        % Each estimate is a local minimum of an independently written
+        % negative log-likelihood.
+        localmin = @(f, p) all(arrayfun(@(k) f(p) <= f(p + 1e-4 * max(abs(p(k)), 1) * ((1:numel(p)) == k)) ...
+            && f(p) <= f(p - 1e-4 * max(abs(p(k)), 1) * ((1:numel(p)) == k)), 1:numel(p)));
+
+        % Right censoring: the exponential estimate has a closed form.
+        p = mle(x, 'Distribution', 'exponential', 'Censoring', cens);
+        assert(abs(p - sum(x) / sum(1 - cens)) < 1e-6 * p);
+        % Logical censoring flags are the same call.
+        assert(abs(mle(x, 'Distribution', 'exponential', 'Censoring', logical(cens)) - p) < 1e-9);
+
+        % Normal with right and left censoring, and Wald intervals.
+        lr = cens; lr(1) = -1;
+        nll = @(q) -sum((lr == 0) .* log(normpdf(x, q(1), q(2))) + (lr == 1) .* log(1 - normcdf(x, q(1), q(2))) ...
+            + (lr == -1) .* log(normcdf(x, q(1), q(2))));
+        [p, ci] = mle(x, 'Censoring', lr);
+        assert(localmin(nll, p));
+        assert(isequal(size(ci), [2 2]) && all(ci(1, :) < p) && all(ci(2, :) > p));
+
+        % Gamma, Weibull and Lognormal under right censoring.
+        gd = @(t, q) exp((q(1) - 1) * log(t) - t / q(2) - gammaln(q(1)) - q(1) * log(q(2)));
+        gs = @(t, q) integral(@(u) gd(u, q), t, Inf, 'AbsTol', 1e-14, 'RelTol', 1e-12);
+        g = @(q) -sum((1 - cens) .* log(gd(x, q))) - sum(arrayfun(@(t) log(gs(t, q)), x(cens == 1)));
+        assert(localmin(g, mle(x, 'Distribution', 'gamma', 'Censoring', cens)));
+        w = @(q) -sum((1 - cens) .* (log(q(2) / q(1)) + (q(2) - 1) * log(x / q(1)) - (x / q(1)).^q(2)) - cens .* (x / q(1)).^q(2));
+        assert(localmin(w, mle(x, 'Distribution', 'wbl', 'Censoring', cens)));
+        ln = @(q) -sum((1 - cens) .* log(normpdf(log(x), q(1), q(2)) ./ x) + cens .* log(1 - normcdf(log(x), q(1), q(2))));
+        assert(localmin(ln, mle(x, 'Distribution', 'lognormal', 'Censoring', cens)));
+
+        % Truncation rescales by F(U) - F(L).
+        tn = @(q) -sum(log(normpdf(x, q(1), q(2))) - log(normcdf(5, q(1), q(2)) - normcdf(0, q(1), q(2))));
+        assert(localmin(tn, mle(x, 'TruncationBounds', [0 5])));
+        k = [0 1 2 3 1 0 2 2 4 1 2 3 3 0 1 2];
+        tp = @(q) -sum(k * log(q) - q - gammaln(k + 1) - log(sum(exp(-q) * q.^(0:4) ./ factorial(0:4))));
+        assert(localmin(tp, mle(k, 'Distribution', 'poisson', 'TruncationBounds', [-1 4])));
+
+        % Interval data: [t t] exact, [-Inf t] left, [t Inf] right, [a b] interval.
+        d = [x' x']; d(3, :) = [2 2.6]; d(5, :) = [-Inf 2]; d(6, :) = [3 Inf];
+        F = @(t, q) 1 - exp(-(max(t, 0) / q(1)).^q(2));
+        e = true(1, 15); e([3 5 6]) = false;
+        wi = @(q) -sum(log(q(2) / q(1)) + (q(2) - 1) * log(x(e) / q(1)) - (x(e) / q(1)).^q(2)) ...
+            - log(F(2.6, q) - F(2, q)) - log(F(2, q)) - log(1 - F(3, q));
+        assert(localmin(wi, mle(d, 'Distribution', 'weibull')));
+
+        % Custom pdf, pdf + cdf, logpdf + logsf and nloglf.
+        pdf = @(data, lambda) lambda * exp(-lambda * data);
+        assert(abs(mle(x, 'pdf', pdf, 'Start', 1) - 1 / mean(x)) < 1e-3);
+        cdf = @(data, lambda) 1 - exp(-lambda * data);
+        target = sum(1 - cens) / sum(x);
+        assert(abs(mle(x, 'pdf', pdf, 'cdf', cdf, 'Start', 1, 'Censoring', cens) - target) < 1e-3);
+        p = mle(x, 'logpdf', @(d, l) log(l) - l * d, 'logsf', @(d, l) -l * d, 'Start', 1, 'Censoring', cens);
+        assert(abs(p - target) < 1e-3);
+        nl = @(params, data, c, f) -sum(f .* ((1 - c) .* (log(params(1)) - params(1) * data) - c .* params(1) .* data));
+        assert(abs(mle(x, 'nloglf', nl, 'Start', 1, 'Censoring', cens) - target) < 1e-3);
+        % A truncated nloglf receives the bounds as a fifth argument.
+        nt = @(params, data, c, f, t) nl(params, data, c, f) + numel(data) * log(1 - exp(-params(1) * t(2)));
+        cm = mle(x, 'pdf', pdf, 'cdf', cdf, 'Start', 1, 'TruncationBounds', [0 5]);
+        assert(abs(mle(x, 'nloglf', nt, 'Start', 1, 'TruncationBounds', [0 5]) - cm) < 1e-3);
+        % Extra arguments through {handle, args...}.
+        assert(abs(mle(x, 'pdf', {@(d, l, s) s * l * exp(-l * d) / s, 2}, 'Start', 1) - 1 / mean(x)) < 1e-3);
+        % Two parameters with intervals.
+        [p, ci] = mle(x, 'pdf', @(d, m, s) normpdf(d, m, s), 'Start', [1 1]);
+        assert(abs(p(1) - mean(x)) < 1e-3 && abs(p(2) - std(x, 1)) < 1e-3);
+        assert(all(ci(1, :) < p) && all(ci(2, :) > p));
+
+        % Bounds: fminsearch keeps the search inside; fmincon maps the box.
+        p = mle(x, 'pdf', pdf, 'Start', 0.3, 'LowerBound', 0.1, 'UpperBound', 0.4);
+        assert(p <= 0.4 && p > 0.39);
+        p = mle(x, 'pdf', pdf, 'Start', 0.3, 'LowerBound', 0.1, 'UpperBound', 0.4, 'OptimFun', 'fmincon');
+        assert(abs(p - 0.4) < 1e-3);
+        % Options limit the search.
+        p = mle(x, 'pdf', pdf, 'Start', 1, 'Options', statset('MaxIter', 1, 'MaxFunEvals', 2));
+        assert(abs(p - 1 / mean(x)) > 1e-2);
+
+        % Single data returns single estimates and intervals.
+        [ps, cs] = mle(single(x));
+        assert(isa(ps, 'single') && isa(cs, 'single'));
+        assert(max(abs(double(ps) - mle(x))) < 1e-5);
+        assert(isa(mle(single(x), 'Distribution', 'exponential', 'Censoring', cens), 'single'));
+
+        % Errors.
+        try, mle(x, 'pdf', pdf); error('x:x', 'no error'); catch err, assert(strcmp(err.identifier, 'RunMat:mle:InvalidArgument')); end
+        try, mle(x, 'pdf', pdf, 'Start', 1, 'Censoring', cens); error('x:x', 'no error'); catch err, assert(strcmp(err.identifier, 'RunMat:mle:InvalidArgument')); end
+        try, mle(x, 'Distribution', 'poisson', 'Censoring', cens); error('x:x', 'no error'); catch err, assert(strcmp(err.identifier, 'RunMat:mle:InvalidArgument')); end
+        try, mle(x, 'TruncationBounds', [1 5]); error('x:x', 'no error'); catch err, assert(strcmp(err.identifier, 'RunMat:mle:InvalidArgument')); end
+        try, mle(x, 'Distribution', 'normal', 'pdf', pdf, 'Start', 1); error('x:x', 'no error'); catch err, assert(strcmp(err.identifier, 'RunMat:mle:InvalidArgument')); end
+        try, mle(x, 'Distribution', 'stable'); error('x:x', 'no error'); catch err, assert(strcmp(err.identifier, 'RunMat:mle:UnsupportedForm')); end
+        "#,
+    )
+    .expect("censored, truncated, interval, custom and single mle fits");
 }

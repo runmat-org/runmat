@@ -12,14 +12,14 @@ const INPUTS: [BuiltinParamDescriptor; 2] = [
         ty: BuiltinParamType::NumericArray,
         arity: BuiltinParamArity::Required,
         default: None,
-        description: "Real dense host double vector of observations.",
+        description: "Real dense host double or single vector of observations, or a two-column matrix of [lower upper] rows for interval-censored data.",
     },
     BuiltinParamDescriptor {
         name: "NameValue",
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Supported options: Distribution, NTrials, mu, Theta, Frequency, and Alpha.",
+        description: "Supported options: Distribution, NTrials, mu, Theta, Frequency, Alpha, Censoring, TruncationBounds, pdf, cdf, logpdf, logsf, nloglf, Start, LowerBound, UpperBound, Options, and OptimFun.",
     },
 ];
 const POINT: BuiltinParamDescriptor = BuiltinParamDescriptor {
@@ -27,7 +27,7 @@ const POINT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::NumericArray,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Double row vector of maximum likelihood parameter estimates.",
+    description: "Row vector of maximum likelihood parameter estimates (single for single data).",
 };
 const INTERVAL: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "pci",
@@ -35,7 +35,7 @@ const INTERVAL: BuiltinParamDescriptor = BuiltinParamDescriptor {
     arity: BuiltinParamArity::Optional,
     default: None,
     description:
-        "2-by-k double array of lower and upper confidence limits for the fitted parameters.",
+        "2-by-k array of lower and upper confidence limits for the fitted parameters (single for single data).",
 };
 const SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
     BuiltinSignatureDescriptor {
@@ -108,10 +108,33 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             ],
         },
         BuiltinDocumentationSection {
+            heading: "Censored, interval and truncated data",
+            paragraphs: &[
+                "`Censoring` marks each observation as fully observed (0), right-censored (1) or left-censored (-1); a logical vector marks right-censored observations. Interval-censored data is a two-column matrix of `[lower upper]` rows: `[t t]` is observed, `[-Inf t]` left-censored, `[t Inf]` right-censored and `[a b]` known to lie between `a` and `b`. `Censoring` is ignored for two-column data.",
+                "`TruncationBounds=[L U]` fits the distribution truncated to `[L, U]`. Every observation must lie within the bounds.",
+                "An observed value contributes `log f(x)` to the log-likelihood, a left-censored value `log F(x)`, a right-censored value `log(1 - F(x))` and an interval `log(F(b) - F(a))`; truncation subtracts `log(F(U) - F(L))` per observation. RunMat maximizes this likelihood with the Nelder-Mead search that `fminsearch` uses, starting from the family's fit to the observed values (interval midpoints), over logarithms of the positive parameters. Pass `Start` to choose the starting values. Intervals are Wald intervals from the observed information, on the log scale for positive parameters.",
+                "Censoring applies to Normal, Lognormal, Exponential, Gamma and Weibull; truncation applies to those families and Poisson.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Custom distributions",
+            paragraphs: &[
+                "Define the distribution with `pdf` (and `cdf` for censored or truncated data), with `logpdf` (and `logsf`, the log survival function, for censored or truncated data), or with `nloglf`. `pdf`, `cdf`, `logpdf` and `logsf` are called as `f(x, p1, ..., pk)` with `x` a column of observations and each parameter a scalar, and return one value per observation. `nloglf` is called as `nloglf(params, data, cens, freq)` with `params` a row vector, and receives the truncation bounds as a fifth argument when `TruncationBounds` is set; it returns the scalar negative log-likelihood. Any function may be given as a cell array `{f, a1, a2, ...}`; the extra arguments follow the parameters.",
+                "`Start` is required and sets the number of parameters. `LowerBound` and `UpperBound` bound each parameter (defaults `-Inf` and `Inf`). `Options` is a `statset` structure; RunMat reads `MaxIter` (default 200), `MaxFunEvals` (default 400), `TolX` and `TolFun` (default 1e-6) and `FunValCheck` (default \"on\": a NaN negative log-likelihood raises `RunMat:mle:InvalidFunctionValue`). `Options` also applies to built-in families fitted to censored or truncated data, which otherwise converge to `TolX` 1e-10 and `TolFun` 1e-12.",
+                "`OptimFun=\"fminsearch\"` (default) searches the parameters directly and treats a point outside the bounds as having zero likelihood. `OptimFun=\"fmincon\"` searches transformed coordinates that map onto the bounds, so the estimate can reach a bound exactly. Intervals for custom distributions are symmetric Wald intervals from the observed information.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Single-precision data",
+            paragraphs: &[
+                "Single-precision data is fitted in double precision; `phat` and `pci` are returned as single.",
+            ],
+        },
+        BuiltinDocumentationSection {
             heading: "Current limits",
             paragraphs: &[
                 "Fitting requires an unbounded host-memory policy. Normal and Lognormal fits require a positive estimated scale. RunMat reports a numerical error if the confidence bounds exceed the supported precision or the pivot does not converge.",
-                "Single-precision and GPU inputs, censoring (including interval data), truncation, the Stable family, custom likelihood functions, and optimizer controls are not supported yet and raise `RunMat:mle:UnsupportedForm`.",
+                "GPU inputs, the Stable family, and censoring or truncation for the families outside Normal, Lognormal, Exponential, Gamma, Weibull and Poisson are not supported yet and raise `RunMat:mle:UnsupportedForm`.",
             ],
         },
     ],
@@ -139,6 +162,19 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         requirements: BuiltinExampleRequirements::NONE,
         verification: BuiltinExampleVerification::Assertions {
             source: "assert(isequal(size(p),[1 3]) && p(2) > 0); assert(isequal(size(ci),[2 3]) && all(ci(1,:) < p & p < ci(2,:)));",
+        },
+    },
+    BuiltinExample {
+        id: "example-3",
+        title: "Fit a custom exponential density to right-censored data",
+        program: "x = [0.5 1.2 2.3 0.8 1.9 3.1 1.1 0.7 2.6 1.4];\nc = [0 0 1 0 0 1 0 0 0 0];\npdf = @(t, lambda) lambda * exp(-lambda * t);\ncdf = @(t, lambda) 1 - exp(-lambda * t);\nlambda = mle(x, pdf=pdf, cdf=cdf, Start=1, Censoring=c)",
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions {
+            source: "assert(abs(lambda - sum(1 - c) / sum(x)) < 1e-3);",
         },
     }],
     example_exemption: None,
