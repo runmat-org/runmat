@@ -72,7 +72,17 @@ async fn execute(runtime: &runmat_wasm::RunMatWasm, name: &str, program: &str) -
     .expect("decode browser execution payload")
 }
 
-const FAMILY: &[&str] = &["cast", "dist", "half", "hess", "isapprox", "mle", "nearest"];
+const FAMILY: &[&str] = &[
+    "cast",
+    "dist",
+    "fma",
+    "half",
+    "hess",
+    "isapprox",
+    "mle",
+    "nearest",
+    "storedInteger",
+];
 
 #[wasm_bindgen_test(async)]
 async fn portable_numerics_family_catalog_examples_execute_in_browser() {
@@ -328,6 +338,37 @@ async fn numerics_family_forms_classes_and_errors_execute_in_browser() {
              assert(numel(mle([0 1 2 3 1 0 5 2], Distribution=\"nbin\")) == 2);\n\
              assert(numel(mle(x + 1, Distribution=\"gp\", Theta=0.5)) == 2);\n\
              expectError(@() mle([0.5 1.5], Distribution=\"Beta\"), 'RunMat:mle:InvalidArgument');\n",
+        ),
+        (
+            "fma_stored_integer.m",
+            "x = fma(half(10), half(10), half(2));\n\
+             assert(isa(x, 'half') && double(x) == 102);\n\
+             assert(fma(1 + 2^-30, 1 - 2^-30, -1) == -2^-60);\n\
+             s = fma(single([1; 2]), [10 20], 0.5);\n\
+             assert(isa(s, 'single') && isequal(s, single([10.5 20.5; 20.5 40.5])));\n\
+             expectError(@() fma(int8(1), 2, 3), 'RunMat:fma:InvalidInput');\n\
+             expectError(@() fma([1 2], [1 2 3], 0), 'RunMat:fma:SizeMismatch');\n\
+             y = storedInteger(half([1 -2 0.5 Inf]));\n\
+             assert(isa(y, 'uint16') && isequal(y, uint16([15360 49152 14336 31744])));\n\
+             assert(isequal(storedInteger(int16([-300 7])), int16([-300 7])));\n\
+             expectError(@() storedInteger(1.5), 'RunMat:storedInteger:InvalidInput');\n",
+        ),
+        (
+            "mle_families_stable.m",
+            "x = [0.5 1.2 2.3 0.8 1.9 3.1 1.1 0.7 2.6 1.4 4.2 0.9 1.6 2.0 1.3];\n\
+             c = [0 0 1 0 0 1 0 0 0 0 1 0 0 0 0];\n\
+             lg = @(t, q) -(t - q(1)) / q(2) - log(q(2)) - 2 * log(1 + exp(-(t - q(1)) / q(2)));\n\
+             Fl = @(t, q) 1 ./ (1 + exp(-(t - q(1)) / q(2)));\n\
+             nll = @(q) -sum((c == 0) .* lg(x, q)) - sum(log(1 - Fl(x(c == 1), q)));\n\
+             [p, ci] = mle(x, Distribution=\"logistic\", Censoring=c);\n\
+             assert(all(ci(1, :) < p & p < ci(2, :)));\n\
+             assert(nll(p) <= nll(p + [1e-3 0]) && nll(p) <= nll(p - [1e-3 0]) && nll(p) <= nll(p .* [1 1.001]));\n\
+             assert(numel(mle(x, Distribution=\"rayleigh\", TruncationBounds=[0.2 6])) == 1);\n\
+             expectError(@() mle(x, Distribution=\"uniform\", Censoring=c), 'RunMat:mle:InvalidArgument');\n\
+             expectError(@() mle(x, Distribution=\"burr\", TruncationBounds=[0 9]), 'RunMat:mle:InvalidArgument');\n\
+             s = [-2.1 -0.9 -0.4 -0.2 0.0 0.1 0.3 0.4 0.6 0.9 1.3 2.2 4.8 -6.5 0.2 -0.1 0.5 -0.6 1.1 -1.4];\n\
+             [p, ci] = mle(s, Distribution=\"Stable\");\n\
+             assert(isequal(size(p), [1 4]) && isequal(size(ci), [2 4]) && p(1) > 0 && p(1) <= 2 && p(3) > 0);\n",
         ),
     ];
     for (name, program) in programs {

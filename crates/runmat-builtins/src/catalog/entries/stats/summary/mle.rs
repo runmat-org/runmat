@@ -113,7 +113,8 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "`Censoring` marks each observation as fully observed (0), right-censored (1) or left-censored (-1); a logical vector marks right-censored observations. Interval-censored data is a two-column matrix of `[lower upper]` rows: `[t t]` is observed, `[-Inf t]` left-censored, `[t Inf]` right-censored and `[a b]` known to lie between `a` and `b`. `Censoring` is ignored for two-column data.",
                 "`TruncationBounds=[L U]` fits the distribution truncated to `[L, U]`. Every observation must lie within the bounds.",
                 "An observed value contributes `log f(x)` to the log-likelihood, a left-censored value `log F(x)`, a right-censored value `log(1 - F(x))` and an interval `log(F(b) - F(a))`; truncation subtracts `log(F(U) - F(L))` per observation. RunMat maximizes this likelihood with the Nelder-Mead search that `fminsearch` uses, starting from the family's fit to the observed values (interval midpoints), over logarithms of the positive parameters. Pass `Start` to choose the starting values. Intervals are Wald intervals from the observed information, on the log scale for positive parameters.",
-                "Censoring applies to Normal, Lognormal, Exponential, Gamma and Weibull; truncation applies to those families and Poisson.",
+                "`Censoring` and two-column interval data apply to Birnbaum-Saunders, Burr, Exponential, Extreme Value, Gamma, InverseGaussian, Logistic, LogLogistic, Lognormal, Nakagami, Normal, Rician, tLocationScale and Weibull. `TruncationBounds` applies to Beta, Birnbaum-Saunders, Burr, Exponential, Extreme Value, Gamma, Generalized Extreme Value, Generalized Pareto, Half Normal, InverseGaussian, Logistic, LogLogistic, Lognormal, Nakagami, Normal, Poisson, Rayleigh, Rician, Stable, tLocationScale and Weibull. Other families raise `RunMat:mle:InvalidArgument` for censored or truncated data. Each family's own distribution function gives `F`.",
+                "Burr and Stable fits of truncated, left-censored or interval-censored data require `Start`.",
             ],
         },
         BuiltinDocumentationSection {
@@ -131,10 +132,18 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             ],
         },
         BuiltinDocumentationSection {
-            heading: "Current limits",
+            heading: "Stable distribution",
+            paragraphs: &[
+                "`Distribution=\"Stable\"` returns `[alpha beta gam delta]` for the stable distribution S(alpha, beta, gam, delta; 0) of the stable distribution reference: shape `0 < alpha <= 2`, skewness `-1 <= beta <= 1`, scale `gam > 0` and location `delta`. For example, `alpha = 2` is the normal distribution with standard deviation `sqrt(2)*gam`, and `alpha = 1, beta = 0` is the Cauchy distribution.",
+                "The stable density has no closed form. RunMat evaluates it, and the distribution function for `TruncationBounds`, by numerical inversion of the characteristic function, in the direct integration form of Nolan (1997) that the reference names, with adaptive Gauss-Kronrod quadrature. As in the reference, `alpha` within 0.02 of 1 is treated as 1. The search starts from `delta` at the median, `alpha` matched to the ratio of the 5-95 and 25-75 percentile spreads, `gam` from the interquartile range and `beta = 0`; parameters are searched within their ranges. `pci` holds Wald intervals clipped to the parameter ranges, on the log scale for `gam`.",
+                "Censoring does not apply to the Stable family.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Workspace and gpuArray data",
             paragraphs: &[
                 "Fitting requires an unbounded host-memory policy. Normal and Lognormal fits require a positive estimated scale. RunMat reports a numerical error if the confidence bounds exceed the supported precision or the pivot does not converge.",
-                "GPU inputs, the Stable family, and censoring or truncation for the families outside Normal, Lognormal, Exponential, Gamma, Weibull and Poisson are not supported yet and raise `RunMat:mle:UnsupportedForm`.",
+                "gpuArray data and option values are gathered to the host for the fit, and `phat` and `pci` are returned as gpuArrays on the same device. Custom `pdf`, `cdf`, `logpdf`, `logsf` and `nloglf` functions receive the gathered host values. The Stable family does not accept gpuArray data and raises `RunMat:mle:InvalidArgument`.",
             ],
         },
     ],
@@ -176,6 +185,32 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         verification: BuiltinExampleVerification::Assertions {
             source: "assert(abs(lambda - sum(1 - c) / sum(x)) < 1e-3);",
         },
+    },
+    BuiltinExample {
+        id: "example-4",
+        title: "Fit a Birnbaum-Saunders distribution to doubly censored data",
+        program: "x = [0.21 0.35 0.48 0.52 0.66 0.81 0.95 1.10 1.42 1.90 0.15 2.40];\nc = [0 0 0 0 0 0 0 0 0 0 -1 1];\n[p,ci] = mle(x, Distribution=\"BirnbaumSaunders\", Censoring=c)",
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions {
+            source: "assert(isequal(size(p),[1 2]) && all(p > 0)); assert(isequal(size(ci),[2 2]) && all(ci(1,:) < p & p < ci(2,:)));",
+        },
+    },
+    BuiltinExample {
+        id: "example-5",
+        title: "Fit a stable distribution",
+        program: "x = [-2.1 -0.9 -0.4 -0.2 0.0 0.1 0.3 0.4 0.6 0.9 1.3 2.2 4.8 -6.5 0.2 -0.1 0.5 -0.6 1.1 -1.4];\np = mle(x, Distribution=\"Stable\")",
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions {
+            source: "assert(isequal(size(p),[1 4]) && p(1) > 0 && p(1) <= 2 && abs(p(2)) <= 1 && p(3) > 0);",
+        },
     }],
     example_exemption: None,
     faqs: &[],
@@ -194,10 +229,10 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             label: "Compiled point estimates and confidence intervals",
             location: "crates/runmat-vm/tests/stats_ml.rs",
         }],
-        notes: &[],
+        notes: &["Reviewed against the MathWorks mle reference (www.mathworks.com/help/releases/R2026a/stats/mle.html): every Distribution value including Stable, the Censoring and TruncationBounds family lists, two-column interval data, Start requirements for Burr and Stable, custom pdf/cdf, logpdf/logsf and nloglf forms, Options and OptimFun, and the GPU usage notes (Stable excluded). The stable density follows the stable distribution reference (www.mathworks.com/help/stats/stable-distribution.html): S0 parameterization, direct integration (Nolan 1997), alpha within 0.02 of 1 rounded to 1."],
     },
     introduced: None,
-    status: Some(BuiltinDocumentationStatus::Partial),
+    status: Some(BuiltinDocumentationStatus::Stable),
 };
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {

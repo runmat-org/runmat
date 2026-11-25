@@ -28,8 +28,8 @@ pub(super) enum OptimizedFamily {
 }
 
 /// The domain of one parameter and the search coordinate that maps onto it.
-#[derive(Clone, Copy, PartialEq)]
-enum Domain {
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Domain {
     Real,
     Positive,
     /// Searched like `Positive`; its interval is a Wald interval clipped at
@@ -39,24 +39,50 @@ enum Domain {
     Above(f64),
     /// Open unit interval (NegativeBinomial probability).
     Probability,
+    /// Between two finite bounds (stable alpha in (0, 2], beta in [-1, 1]);
+    /// its interval is a Wald interval clipped to the bounds.
+    Between(f64, f64),
 }
 
 impl Domain {
-    fn search_coordinate(self, value: f64) -> f64 {
+    pub(super) fn search_coordinate(self, value: f64) -> f64 {
         match self {
             Self::Real => value,
-            Self::Positive | Self::NonNegative => value.ln(),
-            Self::Above(bound) => (value - bound).ln(),
+            Self::Positive | Self::NonNegative => value.max(f64::MIN_POSITIVE).ln(),
+            Self::Above(bound) => (value - bound).max(f64::MIN_POSITIVE).ln(),
             Self::Probability => (value / (1.0 - value)).ln(),
+            Self::Between(lower, upper) => {
+                let unit = ((value - lower) / (upper - lower)).clamp(1e-12, 1.0 - 1e-12);
+                (unit / (1.0 - unit)).ln()
+            }
         }
     }
-    fn natural_value(self, coordinate: f64) -> f64 {
+    pub(super) fn natural_value(self, coordinate: f64) -> f64 {
         match self {
             Self::Real => coordinate,
             Self::Positive | Self::NonNegative => coordinate.exp(),
             Self::Above(bound) => bound + coordinate.exp(),
             Self::Probability => 1.0 / (1.0 + (-coordinate).exp()),
+            Self::Between(lower, upper) => lower + (upper - lower) / (1.0 + (-coordinate).exp()),
         }
+    }
+
+    /// The Wald interval of an estimate with standard error `error`.
+    pub(super) fn wald(self, estimate: f64, error: f64, critical: f64) -> BuiltinResult<[f64; 2]> {
+        Ok(match self {
+            Self::Real | Self::Above(_) | Self::Probability => {
+                [estimate - critical * error, estimate + critical * error]
+            }
+            Self::NonNegative => [
+                (estimate - critical * error).max(0.0),
+                estimate + critical * error,
+            ],
+            Self::Between(lower, upper) => [
+                (estimate - critical * error).max(lower),
+                (estimate + critical * error).min(upper),
+            ],
+            Self::Positive => super::log_wald_interval(estimate, error / estimate, critical)?,
+        })
     }
 }
 
@@ -83,7 +109,7 @@ impl OptimizedFamily {
         })
     }
 
-    fn domains(self) -> &'static [Domain] {
+    pub(super) fn domains(self) -> &'static [Domain] {
         use Domain::*;
         match self {
             Self::Beta => &[Positive, Positive],
@@ -134,7 +160,7 @@ impl OptimizedFamily {
     }
 
     /// Log density (or mass) at x; -Inf outside the support.
-    fn log_density(self, x: f64, p: &[f64]) -> f64 {
+    pub(super) fn log_density(self, x: f64, p: &[f64]) -> f64 {
         match (self, p) {
             (Self::Beta, &[a, b]) => (a - 1.0) * x.ln() + (b - 1.0) * (-x).ln_1p() - log_beta(a, b),
             (Self::BirnbaumSaunders, &[beta, gamma]) => {
@@ -206,8 +232,125 @@ impl OptimizedFamily {
         }
     }
 
+    /// (F(x), 1 - F(x)), each computed directly where the family allows.
+    pub(super) fn tails(self, x: f64, p: &[f64]) -> (f64, f64) {
+        use distribution_math::{
+            regularized_beta, regularized_gamma_p, regularized_gamma_q, standard_normal_cdf,
+            standard_normal_cdf_upper, student_t_cdf, student_t_cdf_upper,
+        };
+        let logistic = |z: f64| (1.0 / (1.0 + (-z).exp()), 1.0 / (1.0 + z.exp()));
+        match (self, p) {
+            (Self::Beta, &[a, b]) => {
+                if x <= 0.0 {
+                    (0.0, 1.0)
+                } else if x >= 1.0 {
+                    (1.0, 0.0)
+                } else {
+                    (regularized_beta(x, a, b), regularized_beta(1.0 - x, b, a))
+                }
+            }
+            (Self::BirnbaumSaunders, &[beta, gamma]) => {
+                if x <= 0.0 {
+                    return (0.0, 1.0);
+                }
+                let z = ((x / beta).sqrt() - (beta / x).sqrt()) / gamma;
+                (standard_normal_cdf(z), standard_normal_cdf_upper(z))
+            }
+            (Self::Burr, &[alpha, c, k]) => {
+                if x <= 0.0 {
+                    return (0.0, 1.0);
+                }
+                let log_upper = -k * (x / alpha).powf(c).ln_1p();
+                (-log_upper.exp_m1(), log_upper.exp())
+            }
+            (Self::ExtremeValue, &[mu, sigma]) => {
+                let w = ((x - mu) / sigma).exp();
+                (-(-w).exp_m1(), (-w).exp())
+            }
+            (Self::GeneralizedExtremeValue, &[k, sigma, mu]) => {
+                let z = (x - mu) / sigma;
+                let u = if k.abs() < 1e-12 {
+                    (-z).exp()
+                } else if 1.0 + k * z <= 0.0 {
+                    return if k > 0.0 { (0.0, 1.0) } else { (1.0, 0.0) };
+                } else {
+                    (-(k * z).ln_1p() / k).exp()
+                };
+                ((-u).exp(), -(-u).exp_m1())
+            }
+            (Self::GeneralizedPareto, &[k, sigma]) => {
+                let z = x / sigma;
+                if z <= 0.0 {
+                    return (0.0, 1.0);
+                }
+                let log_upper = if k.abs() < 1e-12 {
+                    -z
+                } else if 1.0 + k * z <= 0.0 {
+                    return (1.0, 0.0);
+                } else {
+                    -(k * z).ln_1p() / k
+                };
+                (-log_upper.exp_m1(), log_upper.exp())
+            }
+            (Self::Logistic, &[mu, sigma]) => logistic((x - mu) / sigma),
+            (Self::LogLogistic, &[mu, sigma]) => {
+                if x <= 0.0 {
+                    return (0.0, 1.0);
+                }
+                logistic((x.ln() - mu) / sigma)
+            }
+            (Self::Nakagami, &[mu, omega]) => {
+                if x <= 0.0 {
+                    return (0.0, 1.0);
+                }
+                let u = mu * x * x / omega;
+                (regularized_gamma_p(mu, u), regularized_gamma_q(mu, u))
+            }
+            (Self::Rician, &[_, _]) => {
+                if x <= 0.0 {
+                    return (0.0, 1.0);
+                }
+                // No elementary form (a Marcum Q function): integrate the
+                // density over the shorter side of its mode.
+                let density = |t: f64| self.log_density(t, p).exp();
+                let scale = p[0] + 10.0 * p[1];
+                if x <= scale {
+                    let lower = super::stable::integrate(&density, 0.0, x);
+                    (lower, 1.0 - lower)
+                } else {
+                    let mut upper = 0.0;
+                    let (mut a, step) = (x, 4.0 * p[1]);
+                    loop {
+                        let piece = super::stable::integrate(&density, a, a + step);
+                        upper += piece;
+                        a += step;
+                        if piece <= 1e-17 * upper.max(f64::MIN_POSITIVE) || a > x + 80.0 * p[1] {
+                            break;
+                        }
+                    }
+                    (1.0 - upper, upper)
+                }
+            }
+            (Self::TLocationScale, &[mu, sigma, nu]) => {
+                let z = (x - mu) / sigma;
+                (student_t_cdf(z, nu), student_t_cdf_upper(z, nu))
+            }
+            (Self::NegativeBinomial, &[r, prob]) => {
+                if x < 0.0 {
+                    return (0.0, 1.0);
+                }
+                let n = x.floor();
+                (
+                    regularized_beta(prob, r, n + 1.0),
+                    regularized_beta(1.0 - prob, n + 1.0, r),
+                )
+            }
+            _ => (f64::NAN, f64::NAN),
+        }
+    }
+
     /// Moment-based starting values in the natural parameterization.
-    fn start(self, rows: &Rows) -> Vec<f64> {
+    pub(super) fn start(self, rows: &Rows) -> Vec<f64> {
         let mean = rows.mean(|x| x);
         let var = (rows.mean(|x| x * x) - mean * mean).max(f64::MIN_POSITIVE);
         let sd = var.sqrt();
@@ -532,22 +675,9 @@ fn wald_interval(
         if !(variance.is_finite() && variance > 0.0) {
             return Err(MLE.numerical("the observed information matrix is not positive definite"));
         }
-        let error = variance.sqrt();
-        match domain {
-            Domain::Real | Domain::Above(_) | Domain::Probability => {
-                bounds.push(estimate - critical * error);
-                bounds.push(estimate + critical * error);
-            }
-            Domain::NonNegative => {
-                bounds.push((estimate - critical * error).max(0.0));
-                bounds.push(estimate + critical * error);
-            }
-            Domain::Positive => {
-                let [lo, hi] = super::log_wald_interval(estimate, error / estimate, critical)?;
-                bounds.push(lo);
-                bounds.push(hi);
-            }
-        }
+        let [lo, hi] = domain.wald(estimate, variance.sqrt(), critical)?;
+        bounds.push(lo);
+        bounds.push(hi);
     }
     Ok(bounds)
 }
@@ -597,7 +727,7 @@ fn log_beta(a: f64, b: f64) -> f64 {
 }
 
 /// log Gamma(x) for x > 0 (Lanczos, g = 7).
-fn log_gamma(x: f64) -> f64 {
+pub(super) fn log_gamma(x: f64) -> f64 {
     const COEFFICIENTS: [f64; 9] = [
         0.999_999_999_999_809_9,
         676.520_368_121_885_1,

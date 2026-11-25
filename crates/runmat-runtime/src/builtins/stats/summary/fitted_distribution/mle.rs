@@ -9,8 +9,10 @@ use runmat_builtins::DistributionTail;
 use runmat_macros::runtime_builtin;
 
 mod closed_form;
+mod families;
 mod likelihood;
 mod optimized;
+mod stable;
 
 use closed_form::ClosedFamily;
 use optimized::OptimizedFamily;
@@ -25,6 +27,8 @@ enum MleFamily {
     Closed(ClosedFamily),
     /// Families fitted by a likelihood search on the shared Nelder-Mead engine.
     Optimized(OptimizedFamily),
+    /// S(alpha, beta, gamma, delta; 0), fitted on the likelihood engine.
+    Stable,
 }
 
 #[runtime_builtin(
@@ -44,6 +48,25 @@ async fn mle_builtin(
     if outputs > 2 {
         return Err(MLE.invalid("at most two outputs may be requested"));
     }
+    // gpuArray data and option values are gathered; phat and pci return to
+    // the device of the gpuArray data (or of the first gpuArray option).
+    let resident = std::iter::once(&data)
+        .chain(options.iter())
+        .find_map(|value| match value {
+            Value::GpuTensor(handle) => Some(handle.clone()),
+            _ => None,
+        });
+    let (data, options) = if resident.is_some() {
+        let data = crate::dispatcher::gather_if_needed_async(&data).await?;
+        let gathered = options
+            .try_map_preserving_roots_async(options.len(), runtime.as_ref(), async |index| {
+                crate::dispatcher::gather_if_needed_async(&options[index]).await
+            })
+            .await?;
+        (data, gathered)
+    } else {
+        (data, options)
+    };
     // Single data is fitted in double; phat and pci are returned as single.
     let single = super::cdf::is_single_value(&data);
     let observations = Observations::parse(&data)?;
@@ -53,11 +76,32 @@ async fn mle_builtin(
         "fitting workspace is not available under a finite host-memory policy",
     )?;
     let options = parse_options(&options)?;
+    if resident.is_some() && options.family == MleFamily::Stable {
+        return Err(MLE.invalid("the Stable distribution does not support gpuArray data"));
+    }
     let value = fit_value(runtime.as_ref(), outputs, observations, options).await?;
-    if single {
-        to_single(value)
-    } else {
-        Ok(value)
+    let value = if single { to_single(value)? } else { value };
+    match resident {
+        None => Ok(value),
+        Some(handle) => {
+            let restore = |value: Value| {
+                crate::builtins::common::resident_output::restore_to_source_provider_protecting(
+                    value,
+                    Some(&handle),
+                    &[],
+                )
+            };
+            match value {
+                Value::OutputList(values) => Ok(Value::output_list(
+                    values
+                        .iter()
+                        .cloned()
+                        .map(restore)
+                        .collect::<BuiltinResult<Vec<_>>>()?,
+                )),
+                other => restore(other),
+            }
+        }
     }
 }
 
@@ -144,6 +188,7 @@ async fn fit_value(
     };
     let family = match family {
         MleFamily::Shared(kind) => kind,
+        MleFamily::Stable => unreachable!("stable fits take the likelihood engine"),
         MleFamily::Closed(closed) => {
             let fit = closed_form::fit(
                 closed,
@@ -425,6 +470,8 @@ fn scalar_of(value: &Value, role: &str) -> BuiltinResult<f64> {
 
 struct Options<'a> {
     family: MleFamily,
+    /// The Distribution text as given, for messages.
+    family_name: String,
     trials: Option<std::borrow::Cow<'a, [f64]>>,
     mu: Option<f64>,
     theta: f64,
@@ -493,7 +540,8 @@ impl Options<'_> {
     /// Censored, truncated, interval and custom fits use the likelihood
     /// engine; complete built-in samples keep their family's own fitter.
     fn generic(&self, observations: &Observations<'_>) -> bool {
-        observations.two_column
+        self.family == MleFamily::Stable
+            || observations.two_column
             || self.custom.any()
             || self.truncation.is_some()
             || self
@@ -521,6 +569,7 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
     let mut upper = None;
     let mut statset = None;
     let mut optim_fun = None;
+    let mut family_name = None;
     let mut seen = std::collections::HashSet::new();
     let mut values = options.iter();
     while let (Some(key), Some(value)) = (values.next(), values.next()) {
@@ -531,6 +580,7 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
         match key.as_str() {
             "distribution" => {
                 let name = option_text(value, "Distribution")?;
+                family_name = Some(name.clone());
                 family = Some(match name.as_str() {
                     "normal" => MleFamily::Shared(DistributionKind::Normal),
                     "lognormal" => MleFamily::Shared(DistributionKind::Lognormal),
@@ -538,6 +588,7 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
                     "poisson" => MleFamily::Shared(DistributionKind::Poisson),
                     "gamma" => MleFamily::Shared(DistributionKind::Gamma),
                     "weibull" | "wbl" => MleFamily::Shared(DistributionKind::Weibull),
+                    "stable" => MleFamily::Stable,
                     other => match ClosedFamily::from_name(other) {
                         Some(closed) => MleFamily::Closed(closed),
                         None if OptimizedFamily::from_name(other).is_some() => {
@@ -626,6 +677,7 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
     }
     Ok(Options {
         family,
+        family_name: family_name.unwrap_or_else(|| "normal".to_owned()),
         trials,
         mu,
         theta: theta.unwrap_or(0.0),
@@ -799,9 +851,9 @@ async fn fit_generic(
                 return Err(MLE.invalid("the Poisson distribution does not support censoring"));
             }
             MleFamily::Shared(kind) => kind,
-            _ => return Err(unsupported(
-                "censored, interval and truncated data are not supported yet for this distribution",
-            )),
+            family => {
+                return fit_family(runtime, outputs, family, &rows, raw, options).await;
+            }
         };
         let start = match options.start.clone() {
             Some(start) => start,
@@ -834,6 +886,103 @@ async fn fit_generic(
     let problem = likelihood::Problem {
         model,
         rows: &rows,
+        raw,
+        truncation: options.truncation,
+        start,
+        lower: options
+            .lower
+            .unwrap_or_else(|| vec![f64::NEG_INFINITY; parameters]),
+        upper: options
+            .upper
+            .unwrap_or_else(|| vec![f64::INFINITY; parameters]),
+        controls,
+    };
+    let fit = likelihood::fit(problem, options.alpha, outputs == 2, runtime).await?;
+    closed_form::publish(closed_form::ClosedFit {
+        parameters: fit.parameters,
+        interval: fit.interval,
+    })
+}
+
+/// Censored, interval or truncated data for the optimized and closed
+/// families, and every stable fit: each family's own density and
+/// distribution function on the likelihood engine.
+async fn fit_family(
+    runtime: Option<&RuntimeContext>,
+    outputs: usize,
+    family: MleFamily,
+    rows: &[likelihood::Row],
+    raw: likelihood::Raw,
+    options: Options<'_>,
+) -> BuiltinResult<Value> {
+    use likelihood::Observed;
+    let name = options.family_name.clone();
+    let model = match family {
+        MleFamily::Stable => families::Family::Stable,
+        MleFamily::Optimized(family) => families::Family::Optimized {
+            family,
+            theta: options.theta,
+        },
+        MleFamily::Closed(closed) => {
+            families::Family::closed(closed, options.mu).ok_or_else(|| {
+                MLE.invalid(format_args!(
+                    "the {name} distribution does not support censoring or truncation"
+                ))
+            })?
+        }
+        MleFamily::Shared(_) => unreachable!("shared families use the shared likelihood"),
+    };
+    let censored = rows.iter().any(|r| r.observed != Observed::Exact);
+    if censored && !model.censoring() {
+        return Err(MLE.invalid(format_args!(
+            "the {name} distribution does not support censoring"
+        )));
+    }
+    if options.truncation.is_some() && !model.truncation() {
+        return Err(MLE.invalid(format_args!(
+            "the {name} distribution does not support TruncationBounds"
+        )));
+    }
+    let start_required = options.truncation.is_some()
+        || rows
+            .iter()
+            .any(|r| matches!(r.observed, Observed::Left | Observed::Interval));
+    if model.needs_start() && start_required && options.start.is_none() {
+        return Err(MLE.invalid(format_args!(
+            "Start is required for the {name} distribution with truncated, left-censored or interval-censored data"
+        )));
+    }
+    for row in rows.iter().filter(|r| r.observed == Observed::Exact) {
+        model.check_support(row.x)?;
+    }
+    let start = match options.start.clone() {
+        Some(start) => start,
+        None => {
+            let points: Vec<f64> = rows
+                .iter()
+                .map(|r| match r.observed {
+                    Observed::Interval => 0.5 * (r.x + r.upper),
+                    _ => r.x,
+                })
+                .collect();
+            let weights: Vec<f64> = rows.iter().map(|r| r.weight).collect();
+            model.start(&points, &weights)?
+        }
+    };
+    let parameters = model.domains().len();
+    if start.len() != parameters {
+        return Err(MLE.invalid(format_args!(
+            "Start must contain {parameters} values for the {name} distribution"
+        )));
+    }
+    let mut controls = likelihood::Controls::builtin();
+    if let Some(statset) = options.statset {
+        controls.apply_statset(statset)?;
+    }
+    controls.fmincon = options.fmincon;
+    let problem = likelihood::Problem {
+        model: likelihood::Model::Family(model),
+        rows,
         raw,
         truncation: options.truncation,
         start,

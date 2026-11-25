@@ -181,7 +181,7 @@ fn mle_point_estimates_use_the_compiled_fitting_path() {
         assert(mle([0;0], Distribution="Poisson") == 0);
         bad = false;
         try
-            mle([0.2;0.5], Distribution="Stable");
+            mle([0.2;0.5], Distribution="NoSuchFamily");
         catch err
             bad = strcmp(err.identifier, 'RunMat:mle:UnsupportedForm');
         end
@@ -1143,8 +1143,122 @@ fn mle_censored_truncated_interval_custom_and_single_fits() {
         try, mle(x, 'Distribution', 'poisson', 'Censoring', cens); error('x:x', 'no error'); catch err, assert(strcmp(err.identifier, 'RunMat:mle:InvalidArgument')); end
         try, mle(x, 'TruncationBounds', [1 5]); error('x:x', 'no error'); catch err, assert(strcmp(err.identifier, 'RunMat:mle:InvalidArgument')); end
         try, mle(x, 'Distribution', 'normal', 'pdf', pdf, 'Start', 1); error('x:x', 'no error'); catch err, assert(strcmp(err.identifier, 'RunMat:mle:InvalidArgument')); end
-        try, mle(x, 'Distribution', 'stable'); error('x:x', 'no error'); catch err, assert(strcmp(err.identifier, 'RunMat:mle:UnsupportedForm')); end
         "#,
     )
     .expect("censored, truncated, interval, custom and single mle fits");
+}
+
+#[test]
+fn mle_family_censoring_truncation_and_stable() {
+    execute_source(
+        r#"
+        x = [0.5 1.2 2.3 0.8 1.9 3.1 1.1 0.7 2.6 1.4 4.2 0.9 1.6 2.0 1.3];
+        c = [0 0 1 0 0 1 0 0 0 0 1 0 0 0 0];
+        b = c; b(1) = -1;
+        localmin = @(f, p) all(arrayfun(@(k) f(p) <= f(p + 1e-4 * max(abs(p(k)), 1) * ((1:numel(p)) == k)) ...
+            && f(p) <= f(p - 1e-4 * max(abs(p(k)), 1) * ((1:numel(p)) == k)), 1:numel(p)));
+        % Censored log-likelihood from a log density and a cdf.
+        cl = @(lf, F, q, cc) -sum((cc == 0) .* lf(x, q)) - sum(log(1 - F(x(cc == 1), q))) - sum(log(F(x(cc == -1), q)));
+
+        lg = @(t, q) -(t - q(1)) / q(2) - log(q(2)) - 2 * log(1 + exp(-(t - q(1)) / q(2)));
+        Fl = @(t, q) 1 ./ (1 + exp(-(t - q(1)) / q(2)));
+        [p, ci] = mle(x, 'Distribution', 'logistic', 'Censoring', b);
+        assert(localmin(@(q) cl(lg, Fl, q, b), p));
+        assert(isequal(size(ci), [2 2]) && all(ci(1, :) < p) && all(ci(2, :) > p));
+
+        ll = @(t, q) lg(log(t), q) - log(t);
+        assert(localmin(@(q) cl(ll, @(t, q) Fl(log(t), q), q, c), mle(x, 'Distribution', 'loglogistic', 'Censoring', c)));
+
+        ev = @(t, q) (t - q(1)) / q(2) - exp((t - q(1)) / q(2)) - log(q(2));
+        Fe = @(t, q) 1 - exp(-exp((t - q(1)) / q(2)));
+        assert(localmin(@(q) cl(ev, Fe, q, c), mle(x, 'Distribution', 'ev', 'Censoring', c)));
+
+        br = @(t, q) log(q(3) * q(2) / q(1)) + (q(2) - 1) * log(t / q(1)) - (q(3) + 1) * log(1 + (t / q(1)).^q(2));
+        Fb = @(t, q) 1 - (1 + (t / q(1)).^q(2)).^(-q(3));
+        assert(localmin(@(q) cl(br, Fb, q, c), mle(x, 'Distribution', 'burr', 'Censoring', c)));
+
+        bs = @(t, q) log((sqrt(t / q(1)) + sqrt(q(1) ./ t)) ./ (2 * q(2) * t)) + log(normpdf((sqrt(t / q(1)) - sqrt(q(1) ./ t)) / q(2)));
+        Fs = @(t, q) normcdf((sqrt(t / q(1)) - sqrt(q(1) ./ t)) / q(2));
+        assert(localmin(@(q) cl(bs, Fs, q, b), mle(x, 'Distribution', 'BirnbaumSaunders', 'Censoring', b)));
+
+        ig = @(t, q) 0.5 * log(q(2) ./ (2 * pi * t.^3)) - q(2) * (t - q(1)).^2 ./ (2 * q(1)^2 * t);
+        Fi = @(t, q) normcdf(sqrt(q(2) ./ t) .* (t / q(1) - 1)) + exp(2 * q(2) / q(1)) * normcdf(-sqrt(q(2) ./ t) .* (t / q(1) + 1));
+        assert(localmin(@(q) cl(ig, Fi, q, c), mle(x, 'Distribution', 'inversegaussian', 'Censoring', c)));
+
+        ts = @(t, q) log(tpdf((t - q(1)) / q(2), q(3))) - log(q(2));
+        Ft = @(t, q) tcdf((t - q(1)) / q(2), q(3));
+        assert(localmin(@(q) cl(ts, Ft, q, c), mle(x, 'Distribution', 'tlocationscale', 'Censoring', c)));
+
+        % Densities integrated numerically for the cdf.
+        nk = @(t, q) log(2) + q(1) * log(q(1) / q(2)) - gammaln(q(1)) + (2 * q(1) - 1) * log(t) - q(1) * t.^2 / q(2);
+        Fn = @(t, q) arrayfun(@(u) integral(@(v) exp(nk(v, q)), 0, u, 'AbsTol', 1e-14, 'RelTol', 1e-12), t);
+        assert(localmin(@(q) cl(nk, Fn, q, c), mle(x, 'Distribution', 'nakagami', 'Censoring', c)));
+        rc = @(t, q) log(t / q(2)^2) - (t.^2 + q(1)^2) / (2 * q(2)^2) + log(arrayfun(@(z) integral(@(th) exp(z * (cos(th) - 1)), 0, pi, 'AbsTol', 1e-15, 'RelTol', 1e-13), t * q(1) / q(2)^2) / pi) + t * q(1) / q(2)^2;
+        Fr = @(t, q) arrayfun(@(u) integral(@(v) exp(rc(v, q)), 0, u, 'AbsTol', 1e-14, 'RelTol', 1e-12), t);
+        pr = mle(x, 'Distribution', 'rician', 'Censoring', c);
+        assert(numel(pr) == 2 && all(isfinite(pr)) && pr(2) > 0);
+
+        % Interval-censored rows through the family cdf.
+        iv = [x' x']; iv(2, :) = [1 1.5]; iv(5, :) = [-Inf 2]; iv(7, :) = [1 Inf];
+        pi2 = mle(iv, 'Distribution', 'logistic');
+        il = @(q) -sum(lg(iv(iv(:, 1) == iv(:, 2), 1), q)) - log(Fl(1.5, q) - Fl(1, q)) - log(Fl(2, q)) - log(1 - Fl(1, q));
+        assert(localmin(il, pi2));
+
+        % Truncation: each family's F(U) - F(L).
+        tl = @(lf, F, q, lo, hi) -sum(lf(x, q)) + numel(x) * log(F(hi, q) - F(lo, q));
+        assert(localmin(@(q) tl(lg, Fl, q, 0, 5), mle(x, 'Distribution', 'logistic', 'TruncationBounds', [0 5])));
+        ry = @(t, q) log(t / q^2) - t.^2 / (2 * q^2);
+        Fy = @(t, q) 1 - exp(-t.^2 / (2 * q^2));
+        assert(localmin(@(q) tl(ry, Fy, q, 0.2, 6), mle(x, 'Distribution', 'rayleigh', 'TruncationBounds', [0.2 6])));
+        hn = @(t, q) 0.5 * log(2 / pi) - log(q) - 0.5 * (t / q).^2;
+        Fh = @(t, q) erf(t / (q * sqrt(2)));
+        assert(localmin(@(q) tl(hn, Fh, q, 0, 4.5), mle(x, 'Distribution', 'hn', 'TruncationBounds', [0 4.5])));
+        gp = @(t, q) -log(q(2)) - (1 + 1 / q(1)) * log(1 + q(1) * t / q(2));
+        Fg = @(t, q) 1 - (1 + q(1) * t / q(2)).^(-1 / q(1));
+        assert(numel(mle(x, 'Distribution', 'gp', 'TruncationBounds', [0 6])) == 2);
+        y = x / 5;
+        bt = @(t, q) (q(1) - 1) * log(t) + (q(2) - 1) * log(1 - t) - (gammaln(q(1)) + gammaln(q(2)) - gammaln(q(1) + q(2)));
+        Fbt = @(t, q) arrayfun(@(u) integral(@(v) exp(bt(v, q)), 0, u, 'AbsTol', 1e-14, 'RelTol', 1e-12), t);
+        pb = mle(y, 'Distribution', 'beta', 'TruncationBounds', [0.05 0.9]);
+        assert(localmin(@(q) -sum(bt(y, q)) + numel(y) * log(Fbt(0.9, q) - Fbt(0.05, q)), pb));
+
+        % Families outside the reference lists, and Start requirements.
+        bad = {{'Distribution', 'uniform', 'Censoring', c}, {'Distribution', 'gev', 'Censoring', c}, ...
+            {'Distribution', 'nbin', 'TruncationBounds', [0 9]}, {'Distribution', 'Stable', 'Censoring', c}, ...
+            {'Distribution', 'burr', 'TruncationBounds', [0 9]}, {'Distribution', 'burr', 'Censoring', b}, ...
+            {'Distribution', 'Stable', 'TruncationBounds', [-9 9]}};
+        for k = 1:numel(bad)
+            threw = false;
+            try
+                mle(round(x), bad{k}{:});
+            catch err
+                threw = strcmp(err.identifier, 'RunMat:mle:InvalidArgument');
+            end
+            assert(threw);
+        end
+        assert(all(mle(x, 'Distribution', 'burr', 'TruncationBounds', [0 9], 'Start', [1.5 2 1]) > 0));
+
+        % Stable: Chambers-Mallows-Stuck samples of S(1.5, 0.5, 2, 1; 0).
+        rng(7);
+        a = 1.5; be = 0.5; g = 2; d = 1; n = 200;
+        V = pi * (rand(n, 1) - 0.5); W = -log(rand(n, 1));
+        B = atan(be * tan(pi * a / 2)) / a; S = (1 + be^2 * tan(pi * a / 2)^2)^(1 / (2 * a));
+        X1 = S * sin(a * (V + B)) ./ cos(V).^(1 / a) .* (cos(V - a * (V + B)) ./ W).^((1 - a) / a);
+        s = g * (X1 - be * tan(pi * a / 2)) + d;
+        [p, ci] = mle(s, 'Distribution', 'Stable');
+        assert(isequal(size(p), [1 4]) && isequal(size(ci), [2 4]));
+        assert(abs(p(1) - a) < 0.3 && abs(p(2) - be) < 0.5 && abs(p(3) - g) < 0.6 && abs(p(4) - d) < 0.8);
+        assert(all(ci(1, :) <= p) && all(ci(2, :) >= p) && ci(1, 1) > 0 && ci(2, 1) <= 2 && ci(1, 2) >= -1 && ci(2, 2) <= 1);
+        % The estimate is a local maximum of the inversion-integral likelihood.
+        f0 = @(z, q) integral(@(t) exp(-t.^q(1)) .* cos(z * t + q(2) * tan(pi * q(1) / 2) * (t - t.^q(1))), 0, Inf, 'AbsTol', 1e-13, 'RelTol', 1e-10) / pi;
+        sn = s(1:40);
+        pn = mle(sn, 'Distribution', 'Stable');
+        nl = @(q) -sum(arrayfun(@(z) log(f0((z - q(4)) / q(3), q) / q(3)), sn));
+        assert(localmin(nl, pn));
+        % Truncated stable with Start.
+        pt = mle(s, 'Distribution', 'Stable', 'TruncationBounds', [-200 200], 'Start', p);
+        assert(max(abs(pt - p)) < 0.05);
+        "#,
+    )
+    .expect("family censoring, truncation and stable mle fits");
 }

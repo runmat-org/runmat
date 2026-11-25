@@ -8,6 +8,7 @@
 //! built-in family or from the caller's `pdf`/`cdf`, `logpdf`/`logsf`; an
 //! `nloglf` function returns the whole negative log-likelihood itself.
 
+use super::optimized::Domain;
 use super::*;
 use crate::builtins::math::optim::common::{self as optim, nelder_mead as nm, ScalarCooperation};
 use crate::builtins::stats::summary::distribution_math;
@@ -77,18 +78,26 @@ pub(super) enum Custom {
 /// The distribution whose likelihood is maximized.
 pub(super) enum Model {
     Shared(DistributionKind),
+    Family(super::families::Family),
     Custom(Box<Custom>),
 }
 
 impl Model {
-    /// Built-in families: positive parameters are searched on a log scale.
-    fn positive(&self) -> Vec<bool> {
+    /// Built-in families search each parameter in the coordinate of its
+    /// domain (log scale for positive parameters); custom parameters are
+    /// searched as given, within LowerBound and UpperBound.
+    fn domains(&self) -> Vec<Domain> {
         match self {
             Model::Shared(kind) => match kind {
-                DistributionKind::Normal | DistributionKind::Lognormal => vec![false, true],
-                DistributionKind::Exponential | DistributionKind::Poisson => vec![true],
-                DistributionKind::Gamma | DistributionKind::Weibull => vec![true, true],
+                DistributionKind::Normal | DistributionKind::Lognormal => {
+                    vec![Domain::Real, Domain::Positive]
+                }
+                DistributionKind::Exponential | DistributionKind::Poisson => vec![Domain::Positive],
+                DistributionKind::Gamma | DistributionKind::Weibull => {
+                    vec![Domain::Positive, Domain::Positive]
+                }
             },
+            Model::Family(family) => family.domains(),
             Model::Custom(_) => Vec::new(),
         }
     }
@@ -211,9 +220,9 @@ struct Objective<'a, 'b> {
     transformed: bool,
 }
 
-fn natural_value(lower: f64, upper: f64, positive: bool, c: f64, transformed: bool) -> f64 {
-    if positive {
-        return c.exp();
+fn natural_value(lower: f64, upper: f64, domain: Domain, c: f64, transformed: bool) -> f64 {
+    if domain != Domain::Real {
+        return domain.natural_value(c);
     }
     if !transformed {
         return c;
@@ -226,9 +235,9 @@ fn natural_value(lower: f64, upper: f64, positive: bool, c: f64, transformed: bo
     }
 }
 
-fn coordinate(lower: f64, upper: f64, positive: bool, v: f64, transformed: bool) -> f64 {
-    if positive {
-        return v.max(f64::MIN_POSITIVE).ln();
+fn coordinate(lower: f64, upper: f64, domain: Domain, v: f64, transformed: bool) -> f64 {
+    if domain != Domain::Real {
+        return domain.search_coordinate(v);
     }
     if !transformed {
         return v;
@@ -245,8 +254,12 @@ fn coordinate(lower: f64, upper: f64, positive: bool, v: f64, transformed: bool)
 }
 
 impl Problem<'_> {
-    fn positive(&self, index: usize) -> bool {
-        self.model.positive().get(index).copied().unwrap_or(false)
+    fn domain(&self, index: usize) -> Domain {
+        self.model
+            .domains()
+            .get(index)
+            .copied()
+            .unwrap_or(Domain::Real)
     }
 
     fn natural(&self, coordinates: &[f64], transformed: bool) -> Vec<f64> {
@@ -254,13 +267,7 @@ impl Problem<'_> {
             .iter()
             .enumerate()
             .map(|(i, &c)| {
-                natural_value(
-                    self.lower[i],
-                    self.upper[i],
-                    self.positive(i),
-                    c,
-                    transformed,
-                )
+                natural_value(self.lower[i], self.upper[i], self.domain(i), c, transformed)
             })
             .collect()
     }
@@ -269,15 +276,7 @@ impl Problem<'_> {
         values
             .iter()
             .enumerate()
-            .map(|(i, &v)| {
-                coordinate(
-                    self.lower[i],
-                    self.upper[i],
-                    self.positive(i),
-                    v,
-                    transformed,
-                )
-            })
+            .map(|(i, &v)| coordinate(self.lower[i], self.upper[i], self.domain(i), v, transformed))
             .collect()
     }
 
@@ -300,6 +299,7 @@ impl Problem<'_> {
         }
         let value = match &self.model {
             Model::Shared(kind) => self.shared_nll(*kind, p),
+            Model::Family(family) => self.family_nll(*family, p),
             Model::Custom(custom) if matches!(**custom, Custom::Nloglf(_)) => {
                 let Custom::Nloglf(f) = &**custom else {
                     unreachable!("matched nloglf");
@@ -339,22 +339,40 @@ impl Problem<'_> {
             nlogl: 0.0,
             observations: 0.0,
         };
-        let cdf = |x: f64| cdf_scalar_with_tail(&fit, x, CdfTail::Lower);
-        let sf = |x: f64| cdf_scalar_with_tail(&fit, x, CdfTail::Upper);
+        self.closed_nll(
+            |x| pdf_scalar_raw(kind, p, x).ln(),
+            |x| {
+                (
+                    cdf_scalar_with_tail(&fit, x, CdfTail::Lower),
+                    cdf_scalar_with_tail(&fit, x, CdfTail::Upper),
+                )
+            },
+        )
+    }
+
+    fn family_nll(&self, family: super::families::Family, p: &[f64]) -> f64 {
+        self.closed_nll(|x| family.log_density(x, p), |x| family.tails(x, p))
+    }
+
+    /// The negative log-likelihood from a log density and the pair of
+    /// tail probabilities `(F(x), 1 - F(x))`.
+    fn closed_nll(&self, log_pdf: impl Fn(f64) -> f64, tails: impl Fn(f64) -> (f64, f64)) -> f64 {
         let mut total = 0.0;
         for row in self.rows {
             let log = match row.observed {
-                Observed::Exact => pdf_scalar_raw(kind, p, row.x).ln(),
-                Observed::Left => cdf(row.x).ln(),
-                Observed::Right => sf(row.x).ln(),
+                Observed::Exact => log_pdf(row.x),
+                Observed::Left => tails(row.x).0.ln(),
+                Observed::Right => tails(row.x).1.ln(),
                 Observed::Interval => {
-                    interval_mass(cdf(row.x), cdf(row.upper), sf(row.x), sf(row.upper)).ln()
+                    let ((f_lower, s_lower), (f_upper, s_upper)) = (tails(row.x), tails(row.upper));
+                    interval_mass(f_lower, f_upper, s_lower, s_upper).ln()
                 }
             };
             total += row.weight * log;
         }
         if let Some((lo, hi)) = self.truncation {
-            let mass = interval_mass(cdf(lo), cdf(hi), sf(lo), sf(hi));
+            let ((f_lower, s_lower), (f_upper, s_upper)) = (tails(lo), tails(hi));
+            let mass = interval_mass(f_lower, f_upper, s_lower, s_upper);
             total -= self.rows.iter().map(|row| row.weight).sum::<f64>() * mass.ln();
         }
         if total.is_nan() {
@@ -593,7 +611,7 @@ pub(super) async fn fit(
         return Err(MLE.invalid("Start must lie within LowerBound and UpperBound"));
     }
     let transformed = problem.controls.fmincon;
-    let builtin = matches!(problem.model, Model::Shared(_));
+    let builtin = !matches!(problem.model, Model::Custom(_));
     let mut objective = Objective {
         problem: &problem,
         cooperation: ScalarCooperation::for_builtin(
@@ -698,15 +716,11 @@ async fn wald(
         if !(variance.is_finite() && variance > 0.0) {
             return Err(MLE.numerical("the observed information matrix is not positive definite"));
         }
-        let error = variance.sqrt();
-        if problem.positive(i) {
-            let [lo, hi] = super::log_wald_interval(estimate, error / estimate, critical)?;
-            bounds.push(lo);
-            bounds.push(hi);
-        } else {
-            bounds.push(estimate - critical * error);
-            bounds.push(estimate + critical * error);
-        }
+        let [lo, hi] = problem
+            .domain(i)
+            .wald(estimate, variance.sqrt(), critical)?;
+        bounds.push(lo);
+        bounds.push(hi);
     }
     Ok(bounds)
 }
