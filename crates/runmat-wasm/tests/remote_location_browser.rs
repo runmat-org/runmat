@@ -1,7 +1,16 @@
-//! `runmat-server://` file locations in the browser (worker, synchronous
-//! requests). Runs when `RUNMAT_TEST_BROWSER_SERVER_URL` was set at build
-//! time to a CORS-enabled project server for `acme/wing`, such as the one
-//! `remote_location_builtins::serve_project_for_browser_tests` starts.
+//! Remote file locations in the browser (worker, synchronous requests).
+//!
+//! - `runmat-server://`: runs when `RUNMAT_TEST_BROWSER_SERVER_URL` was set at
+//!   build time to a CORS-enabled project server for `acme/wing`, such as the
+//!   one `remote_location_builtins::serve_project_for_browser_tests` starts.
+//! - `s3://` and `gs://`: runs when `RUNMAT_TEST_BROWSER_SIGN_SERVER_URL`,
+//!   `…_SIGN_TOKEN` and `…_SIGN_PROJECT` name a RunMat server that signs for
+//!   buckets `rmtest` (read-write) and, on S3, `rmro` (read-only), such as the
+//!   private server's `storage_sign::serve_storage_signing_for_browser_tests`
+//!   over CORS-enabled emulators.
+//! - `wasbs://`: runs when `RUNMAT_TEST_BROWSER_AZURE_ENDPOINT` (for example
+//!   `http://127.0.0.1:10000/devstoreaccount1`) and `…_AZURE_SAS` name a
+//!   CORS-enabled account with container `rmtest`.
 #![cfg(target_arch = "wasm32")]
 
 use std::rc::Rc;
@@ -17,6 +26,11 @@ use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 wasm_bindgen_test_configure!(run_in_worker);
 
 const SERVER: Option<&str> = option_env!("RUNMAT_TEST_BROWSER_SERVER_URL");
+const SIGN_SERVER: Option<&str> = option_env!("RUNMAT_TEST_BROWSER_SIGN_SERVER_URL");
+const SIGN_TOKEN: Option<&str> = option_env!("RUNMAT_TEST_BROWSER_SIGN_TOKEN");
+const SIGN_PROJECT: Option<&str> = option_env!("RUNMAT_TEST_BROWSER_SIGN_PROJECT");
+const AZURE_ENDPOINT: Option<&str> = option_env!("RUNMAT_TEST_BROWSER_AZURE_ENDPOINT");
+const AZURE_SAS: Option<&str> = option_env!("RUNMAT_TEST_BROWSER_AZURE_SAS");
 
 fn text(value: &Value) -> String {
     String::try_from(value).unwrap_or_else(|_| format!("{value:?}"))
@@ -262,6 +276,116 @@ async fn runmat_server_file_functions_in_the_browser() {
         .await
         .unwrap_err();
     assert_eq!(missing.kind(), std::io::ErrorKind::NotFound, "{missing}");
+    assert!(
+        unexpected.is_empty(),
+        "failures:\n{}",
+        unexpected.join("\n")
+    );
+}
+
+/// Run every check against `base`; the failures, labelled.
+async fn failures(context: &RuntimeContext, base: &str) -> Vec<String> {
+    let mut unexpected = Vec::new();
+    for (label, outcome) in exercise(context, base).await {
+        wasm_bindgen_test::console_log!("{base} {label}: {outcome:?}");
+        if let Err(message) = outcome {
+            unexpected.push(format!("{base} {label}: {message}"));
+        }
+    }
+    unexpected
+}
+
+/// The objects of a folder, pinned by ETag, as the host lists run inputs.
+async fn pinned_listing(base: &str) -> Result<(), String> {
+    vfs::write_async(format!("{base}/pin/a.csv"), b"1,2\n")
+        .await
+        .map_err(|err| err.to_string())?;
+    vfs::write_async(format!("{base}/pin/b.csv"), b"3,4\n")
+        .await
+        .map_err(|err| err.to_string())?;
+    let entries = runmat_filesystem::pinned::remote_input_entries(&format!("{base}/pin/*.csv"))
+        .await
+        .map_err(|err| err.to_string())?;
+    let rendered = format!("{entries:?}");
+    if entries.len() != 2 || !rendered.contains("etag:") {
+        return Err(format!("unexpected entries: {rendered}"));
+    }
+    vfs::remove_dir_all_async(format!("{base}/pin"))
+        .await
+        .map_err(|err| err.to_string())
+}
+
+#[wasm_bindgen_test]
+async fn signed_object_storage_in_the_browser() {
+    let (Some(server), Some(token), Some(project)) = (SIGN_SERVER, SIGN_TOKEN, SIGN_PROJECT) else {
+        return;
+    };
+    let _local = vfs::replace_provider(Arc::new(MemoryFsProvider::new()));
+    set_remote_setting("RUNMAT_SERVER_URL", Some(server.to_owned()));
+    set_remote_setting("RUNMAT_API_KEY", Some(token.to_owned()));
+    set_remote_setting("RUNMAT_STORAGE_PROJECT", Some(project.to_owned()));
+    let context = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let stamp = js_sys::Date::now() as u64;
+    let mut unexpected = Vec::new();
+    for scheme in ["s3", "gs"] {
+        let base = format!("{scheme}://rmtest/browser-{stamp}");
+        unexpected.extend(failures(&context, &base).await);
+    }
+    // S3 exposes ETag through the bucket's CORS rule, so versions pin.
+    if let Err(message) = pinned_listing(&format!("s3://rmtest/browser-{stamp}")).await {
+        unexpected.push(format!("s3 pinned listing: {message}"));
+    }
+    // A read-only connection signs reads but refuses writes; a bucket without
+    // a connection is refused.
+    let denied = vfs::write_async("s3://rmro/x.txt", b"x").await.unwrap_err();
+    assert_eq!(
+        denied.kind(),
+        std::io::ErrorKind::PermissionDenied,
+        "{denied}"
+    );
+    assert!(denied.to_string().contains("read-only"), "{denied}");
+    let unknown = vfs::read_async("s3://unconnected/x.txt").await.unwrap_err();
+    assert!(
+        unknown.to_string().contains("storage connection"),
+        "{unknown}"
+    );
+    assert!(
+        unexpected.is_empty(),
+        "failures:\n{}",
+        unexpected.join("\n")
+    );
+}
+
+#[wasm_bindgen_test]
+async fn azure_blob_storage_with_a_sas_token_in_the_browser() {
+    let (Some(endpoint), Some(sas)) = (AZURE_ENDPOINT, AZURE_SAS) else {
+        return;
+    };
+    let _local = vfs::replace_provider(Arc::new(MemoryFsProvider::new()));
+    set_remote_setting("AZURE_STORAGE_BLOB_ENDPOINT", Some(endpoint.to_owned()));
+    set_remote_setting("AZURE_STORAGE_SAS_TOKEN", Some(sas.to_owned()));
+    let context = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let stamp = js_sys::Date::now() as u64;
+    let base = format!("wasbs://rmtest@devstoreaccount1/browser-{stamp}");
+    let mut unexpected = failures(&context, &base).await;
+    if let Err(message) = pinned_listing(&base).await {
+        unexpected.push(format!("wasbs pinned listing: {message}"));
+    }
+    // A blob above the 8 MiB block size uploads as blocks.
+    let big: Vec<u8> = (0..9 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
+    let path = format!("{base}-big.bin");
+    vfs::write_async(&path, &big).await.unwrap();
+    assert_eq!(vfs::read_async(&path).await.unwrap(), big);
+    vfs::remove_file_async(&path).await.unwrap();
+    // Without a token the location is refused with the setting to use.
+    set_remote_setting("AZURE_STORAGE_SAS_TOKEN", None);
+    let missing = vfs::read_async("wasbs://other@devstoreaccount1/a.csv")
+        .await
+        .unwrap_err();
+    assert!(
+        missing.to_string().contains("AZURE_STORAGE_SAS_TOKEN"),
+        "{missing}"
+    );
     assert!(
         unexpected.is_empty(),
         "failures:\n{}",

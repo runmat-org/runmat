@@ -535,10 +535,20 @@ export interface RunMatInitOptions {
   wasmModule?: WasmInitInput;
   fsProvider?: RunMatFilesystemProvider;
   /**
-   * The signed-in RunMat server session, used by `runmat-server://org/project/...`
-   * file locations. The server must allow this page's origin (CORS).
+   * Remote file locations in the browser. `serverUrl` and `token`: the signed-in
+   * RunMat server session, used by `runmat-server://org/project/...` locations
+   * (the server must allow this page's origin, CORS). `projectId`: the open
+   * project; the server signs `s3://` and `gs://` requests with its
+   * organization's storage connections. `azureSasToken`: a SAS token for
+   * `wasbs://` locations (scope it to one container, with an expiry). Each
+   * bucket or container must allow this page's origin (CORS).
    */
-  remoteLocations?: { serverUrl?: string; token?: string };
+  remoteLocations?: {
+    serverUrl?: string;
+    token?: string;
+    projectId?: string;
+    azureSasToken?: string;
+  };
   packageCache?: IndexedDbPackageCacheOptions & {
     provider?: RunMatPackageCacheProvider;
   };

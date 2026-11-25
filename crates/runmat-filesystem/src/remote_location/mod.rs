@@ -15,8 +15,12 @@
 //! - `object_store`: one provider for every object store (`s3://`, `gs://`,
 //!   `wasbs://`, `hdfs://`), over one storage operator per bucket;
 //! - `server_project`: `runmat-server://org/project/path`, over the RunMat
-//!   server workspace client ([`crate::RemoteFsProvider`]).
+//!   server workspace client ([`crate::RemoteFsProvider`]);
+//! - `browser`: `s3://`, `gs://` and `wasbs://` in the browser, over the
+//!   services' REST APIs (server-signed URLs, or a SAS token).
 
+#[cfg(any(test, target_arch = "wasm32"))]
+mod browser;
 pub mod credentials;
 #[cfg(not(target_arch = "wasm32"))]
 mod object_store;
@@ -304,6 +308,10 @@ fn backend_for(location: &RemoteLocation) -> io::Result<Arc<dyn FsProvider>> {
     enum Key {
         #[cfg(not(target_arch = "wasm32"))]
         Object(object_store::StoreConfig),
+        #[cfg(target_arch = "wasm32")]
+        Signed(browser::signed::SignedBucket),
+        #[cfg(target_arch = "wasm32")]
+        Sas(browser::sas::SasContainer),
         Server(server_project::ProjectKey),
     }
     static CACHE: Lazy<Mutex<HashMap<Key, Arc<dyn FsProvider>>>> =
@@ -316,12 +324,18 @@ fn backend_for(location: &RemoteLocation) -> io::Result<Arc<dyn FsProvider>> {
         #[cfg(not(target_arch = "wasm32"))]
         _ => Key::Object(object_store::StoreConfig::resolve(location)?),
         #[cfg(target_arch = "wasm32")]
-        _ => {
+        RemoteScheme::S3 | RemoteScheme::Gs => {
+            Key::Signed(browser::signed::SignedBucket::resolve(location)?)
+        }
+        #[cfg(target_arch = "wasm32")]
+        RemoteScheme::Wasbs { .. } => Key::Sas(browser::sas::SasContainer::resolve(location)?),
+        #[cfg(target_arch = "wasm32")]
+        RemoteScheme::Hdfs => {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 format!(
-                    "remote location '{location}' is not available in the browser in this release; \
-read it in RunMat Desktop or the CLI, or copy it to a runmat-server:// project"
+                    "remote location '{location}' is not available in the browser: \
+HDFS has no browser access; read it in RunMat Desktop or the CLI"
                 ),
             ))
         }
@@ -340,6 +354,14 @@ read it in RunMat Desktop or the CLI, or copy it to a runmat-server:// project"
         Key::Server(project) => {
             Arc::new(server_project::ServerProjectProvider::new(project.clone())?)
         }
+        #[cfg(target_arch = "wasm32")]
+        Key::Signed(bucket) => Arc::new(browser::BrowserObjectProvider::new(Arc::new(
+            browser::signed::SignedObjectApi::new(bucket.clone()),
+        ))),
+        #[cfg(target_arch = "wasm32")]
+        Key::Sas(container) => Arc::new(browser::BrowserObjectProvider::new(Arc::new(
+            browser::sas::SasObjectApi::new(container.clone()),
+        ))),
     };
     let mut cache = CACHE.lock().expect("remote location cache poisoned");
     Ok(Arc::clone(cache.entry(key).or_insert(provider)))

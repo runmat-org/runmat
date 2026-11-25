@@ -179,6 +179,31 @@ Dataset APIs use provider-neutral data-contract types instead of normal file pat
 
 Native providers map these to local manifest and chunk files. Remote providers map them to `/data/manifest`, `/data/chunks/upload-targets`, and direct chunk upload URLs. Runtime dataset builtins can therefore use the same code path for local, sandboxed, and remote datasets.
 
+## Remote Locations in the Browser
+
+File functions take `s3://`, `gs://`, `wasbs://` and `runmat-server://` locations in the browser as well as natively. In the browser the run's worker sends synchronous requests straight to the storage service. `hdfs://` is available only in RunMat Desktop and the CLI.
+
+| Scheme | How requests are authorized | Host settings |
+|---|---|---|
+| `s3://`, `gs://` | The RunMat server signs each request with the storage connection that the project's organization keeps for the bucket (`POST /v1/storage/sign`). The page never holds the key. | `initRunMat({ remoteLocations: { serverUrl, token, projectId } })` |
+| `wasbs://`, `wasb://` | A shared access signature (SAS) token is appended to every request. | `remoteLocations.azureSasToken`, or `AZURE_STORAGE_SAS_TOKEN`; `AZURE_STORAGE_BLOB_ENDPOINT` for an emulator or custom domain |
+| `runmat-server://` | The signed-in session token. | `remoteLocations: { serverUrl, token }` |
+
+An organization admin adds a storage connection with `PUT /v1/orgs/{org_id}/storage-connections/{s3|gs}/{bucket}`: the endpoint (omit it for the provider's public endpoint), the region, `read_only` or `read_write` access, and an access key (an S3 access key, or a Cloud Storage HMAC key). The server seals the secret with its credential encryption key and never returns it. Members of the project's organization can then ask for signed URLs, which last 300 seconds by default and 900 at most. The server refuses writes through a read-only connection (403), buckets without a connection (404), and callers outside the organization.
+
+Each bucket or container must allow the page's origin (CORS). Without the rule, the browser blocks every request and the file function reports a network or CORS failure.
+
+| Rule | Value |
+|---|---|
+| Allowed origins | The app's origin |
+| Allowed methods | `GET`, `HEAD`, `PUT`, `DELETE` (Azure also `OPTIONS`) |
+| Allowed headers | `Range`, `If-Match`, `If-None-Match`, `Content-Type`; Azure also `x-ms-*` |
+| Exposed headers | `ETag`, `Content-Length`, `Content-Range`, `Last-Modified`; S3 also `x-amz-version-id`, Azure also `x-ms-*` |
+
+`ETag` must be exposed for pinned reads: a run pins each remote input to its ETag, and reads send it as `If-Match`, so an object that changes during the run fails the read.
+
+A SAS token in the page is a bearer credential. Scope it to one container and give it an expiry.
+
 ## Boundaries
 
 The filesystem crate does not parse MATLAB file formats and does not implement MATLAB path semantics by itself. MAT parsing, CSV formatting, path search, class lookup, and REPL command behavior live in runtime builtins. The filesystem layer only provides consistent storage operations and enough provider-specific extension points for fast remote data movement.
