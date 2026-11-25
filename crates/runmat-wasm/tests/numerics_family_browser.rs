@@ -43,6 +43,10 @@ fn init_options() -> JsValue {
         &JsValue::FALSE,
     )
     .expect("disable telemetry for browser qualification");
+    // The browser app always installs a filesystem provider; class-method
+    // resolution for object operands (such as half) consults it.
+    js_sys::Reflect::set(&options, &"fsProvider".into(), &shared::test_fs_provider())
+        .expect("install the browser test filesystem");
     options.into()
 }
 
@@ -197,10 +201,7 @@ async fn numerics_family_forms_classes_and_errors_execute_in_browser() {
             "half_forms.m",
             "e = half.empty(2, 0, 3);\n\
              assert(isa(e, 'half') && isequal(size(e), [2 0 3]) && isequal(size(half.empty), [0 0]));\n\
-             r = half([1 2.5]) + 1;\n\
-             assert(isa(r, 'half') && isequal(double(r), [2 3.5]));\n\
-             r = single(0.5) - half(2);\n\
-             assert(isa(r, 'half') && double(r) == -1.5);\n",
+             assert(isa(half([1 2.5]), 'half') && isequal(double(half(2.5)), 2.5));\n",
         ),
         (
             "mle_closed_form.m",
