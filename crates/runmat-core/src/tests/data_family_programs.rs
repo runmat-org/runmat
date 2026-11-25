@@ -1,7 +1,7 @@
-//! MATLAB programs for the data family's documented forms, shared by the
-//! native executor tests (`data_family_forms.rs`) and the browser suite
-//! (`runmat-wasm/tests/data_family_browser.rs`, through `include!`), so both
-//! targets run the same assertions. `@DIR@` stands for a writable folder.
+// MATLAB programs for the data family's documented forms, shared by the
+// native executor tests (`data_family_forms.rs`) and the browser suite
+// (`runmat-wasm/tests/data_family_browser.rs`, through `include!`), so both
+// targets run the same assertions. `@DIR@` stands for a writable folder.
 
 pub(crate) const PADDATA_ARRAYS: &str = r#"assert(isequal(paddata([1; 3; 5; 7], 6), [1; 3; 5; 7; 0; 0]));
 assert(isequal(paddata([2 4 6 8], 6), [2 4 6 8 0 0]));

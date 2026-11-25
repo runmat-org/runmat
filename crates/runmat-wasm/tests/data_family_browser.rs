@@ -228,8 +228,9 @@ mod data_family_programs {
     include!("../../runmat-core/src/tests/data_family_programs.rs");
 }
 
-/// Every documented paddata, extract and writestruct form, and the duration
-/// arithmetic they rely on, as the native suite runs them.
+/// Every documented paddata, extract and writestruct form, the duration
+/// arithmetic they rely on and the zoned datetime forms, as the native suite
+/// runs them.
 #[wasm_bindgen_test(async)]
 async fn data_family_documented_forms_execute_in_browser() {
     use data_family_programs::*;
@@ -283,133 +284,6 @@ async fn data_family_text_set_and_enumeration_forms_execute_in_browser() {
              assert(isequal(ismember([\"b\" \"q\"], {'a','b'}), [true false]));\n\
              try\n    ismember({'a', 1}, {'a'});\n    error('expected a type error');\n\
              catch err\n    assert(strcmp(err.identifier, 'RunMat:ismember:UnsupportedInputType'), err.identifier);\nend",
-        ),
-    ];
-    for (name, program) in programs {
-        let payload = execute(&runtime, name, program).await;
-        assert!(
-            payload.error.is_none(),
-            "{name} failed: {:?}",
-            payload.error
-        );
-    }
-}
-
-async fn write_browser_file(provider: &JsValue, path: &str, contents: &str) {
-    let write: js_sys::Function = js_sys::Reflect::get(provider, &JsValue::from_str("writeFile"))
-        .expect("browser filesystem writeFile")
-        .dyn_into()
-        .expect("writeFile is a function");
-    let pending = write
-        .call2(
-            provider,
-            &JsValue::from_str(path),
-            &js_sys::Uint8Array::from(contents.as_bytes()).into(),
-        )
-        .expect("write through the browser filesystem");
-    JsFuture::from(js_sys::Promise::resolve(&pending))
-        .await
-        .expect("browser file saved");
-}
-
-// The native executor tests run the same programs
-// (runmat-core `tests/data_family_forms.rs`).
-#[allow(dead_code)]
-mod data_family_programs {
-    include!("../../runmat-core/src/tests/data_family_programs.rs");
-}
-
-/// Every documented paddata, extract and writestruct form, and the duration
-/// arithmetic they rely on, as the native suite runs them.
-#[wasm_bindgen_test(async)]
-async fn data_family_documented_forms_execute_in_browser() {
-    use data_family_programs::*;
-    let runtime = runmat_wasm::init_runmat(init_options())
-        .await
-        .expect("initialize browser runtime without GPU");
-    runtime
-        .set_fs_provider(shared::test_fs_provider())
-        .expect("select the browser filesystem");
-    let programs: &[(&str, &str)] = &[
-        ("paddata_arrays.m", PADDATA_ARRAYS),
-        ("paddata_patterns.m", PADDATA_PATTERNS),
-        ("paddata_containers.m", PADDATA_CONTAINERS),
-        ("paddata_tables.m", PADDATA_TABLES),
-        ("paddata_row_axes.m", PADDATA_ROW_AXES),
-        ("paddata_nested_zoned.m", PADDATA_NESTED_ZONED),
-        ("extract_forms.m", EXTRACT_FORMS),
-        ("extract_missing.m", EXTRACT_MISSING),
-        ("writestruct_forms.m", WRITESTRUCT_FORMS),
-        ("data_defects_round_four.m", DATA_DEFECTS_ROUND_FOUR),
-        ("duration_forms.m", DURATION_FORMS),
-        ("zoned_datetime_forms.m", ZONED_DATETIME_FORMS),
-    ];
-    let mut failures = Vec::new();
-    for (name, program) in programs {
-        let program = program.replace("@DIR@", "/");
-        let payload = execute(&runtime, name, &program).await;
-        if let Some(error) = payload.error {
-            failures.push(format!("{name}: {error:?}"));
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
-#[wasm_bindgen_test(async)]
-async fn data_family_text_set_and_enumeration_forms_execute_in_browser() {
-    let runtime = runmat_wasm::init_runmat(init_options())
-        .await
-        .expect("initialize browser runtime without GPU");
-    let provider = shared::test_fs_provider();
-    runtime
-        .set_fs_provider(provider.clone())
-        .expect("select the browser filesystem");
-    let programs: &[(&str, &str)] = &[
-        (
-            "ismember_cellstr.m",
-            "assert(isequal(ismember({'a','b','c'}, {'c','a'}), [true false true]));\n\
-             assert(ismember('b', {'a','b'}) && ~ismember('ab', {'a','b'}));\n\
-             [tf, loc] = ismember({'z','b'}, [\"a\" \"b\"]);\n\
-             assert(isequal(tf, [false true]) && isequal(loc, [0 2]));\n\
-             assert(isequal(ismember([\"b\" \"q\"], {'a','b'}), [true false]));\n\
-             try\n    ismember({'a', 1}, {'a'});\n    error('expected a type error');\n\
-             catch err\n    assert(strcmp(err.identifier, 'RunMat:ismember:UnsupportedInputType'), err.identifier);\nend",
-        ),
-        (
-            "paddata_forms.m",
-            "assert(isequal(paddata([1 2 3], 5, Side=\"both\", Pattern=\"edge\"), [1 1 2 3 3]));\n\
-             assert(isequal(paddata([1 2; 3 4], [3 3], FillValue=9), [1 2 9; 3 4 9; 9 9 9]));\n\
-             S = paddata([\"ab\" \"c\"], 3);\n\
-             assert(isequal(size(S), [1 3]) && S(2) == \"c\" && ismissing(S(3)));\n\
-             assert(isequal(size(paddata(\"ab\", 3)), [3 1]));\n\
-             T = table([1;2], 'RowNames', {'r1','r2'});\n\
-             P = paddata(T, 3, Side=\"leading\");\n\
-             assert(height(P) == 3 && isequal(P.Var1, [0;1;2]));\n\
-             TT = timetable(datetime(2024, 1, 1) + hours((0:2)'), [1; 2; 3]);\n\
-             Q = paddata(TT, 4);\n\
-             assert(abs(datenum(Q.Properties.RowTimes(4)) - datenum(datetime(2024, 1, 1, 3, 0, 0))) < 1e-9);",
-        ),
-        (
-            "writestruct_roundtrip.m",
-            "S = struct('Ensemble', struct('Music', 'Jazz', 'Instrument', struct('typeAttribute', 'wind', 'Text', 'Trumpet')));\n\
-             writestruct(S, '/band.xml');\n\
-             x = fileread('/band.xml');\n\
-             assert(contains(x, '<Instrument type=\"wind\">') && contains(x, '<Music>Jazz</Music>'), x);\n\
-             R = readstruct('/band.xml');\n\
-             assert(strcmp(R.Ensemble.Music, \"Jazz\"));\n\
-             J = struct('name', \"Trio\", 'v', [5 NaN]);\n\
-             writestruct(J, '/j.json', PrettyPrint=false);\n\
-             j = fileread('/j.json');\n\
-             assert(contains(j, '\"name\":\"Trio\"') && contains(j, 'NaN'), j);",
-        ),
-        (
-            "extract_patterns.m",
-            "assert(isequal(extract(\"abc 12 de 345\", digitsPattern), [\"12\"; \"345\"]));\n\
-             assert(isequal(extract([\"x1\"; \"y2\"], digitsPattern), [\"1\"; \"2\"]));\n\
-             assert(isequal(extract(\"RunMat\", 4), \"M\"));\n\
-             assert(isequal(extract({'a:b'}, \":\"), {':'}));\n\
-             r = extract([\"a1\"; missing], digitsPattern);\n\
-             assert(r(1) == \"1\" && ismissing(r(2)));",
         ),
     ];
     for (name, program) in programs {
