@@ -11,6 +11,11 @@
 //! - `wasbs://`: runs when `RUNMAT_TEST_BROWSER_AZURE_ENDPOINT` (for example
 //!   `http://127.0.0.1:10000/devstoreaccount1`) and `…_AZURE_SAS` name a
 //!   CORS-enabled account with container `rmtest`.
+//! - Remote run inputs through a session (`remoteInputEntries`, then a run
+//!   that reads the pinned versions): `wasbs://` with the Azure settings;
+//!   `s3://` with the signing settings, and must list when
+//!   `RUNMAT_TEST_BROWSER_S3_EXPOSES_ETAG` is set (a bucket whose CORS rule
+//!   exposes ETag); otherwise it must fail with the message naming that rule.
 #![cfg(target_arch = "wasm32")]
 
 use std::rc::Rc;
@@ -21,6 +26,7 @@ use runmat_filesystem::{self as vfs, MemoryFsProvider};
 use runmat_runtime::context::RuntimeContext;
 use runmat_runtime::execution::RuntimeExecutionService;
 use runmat_value::Value;
+use serde::Serialize;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
 wasm_bindgen_test_configure!(run_in_worker);
@@ -31,6 +37,7 @@ const SIGN_TOKEN: Option<&str> = option_env!("RUNMAT_TEST_BROWSER_SIGN_TOKEN");
 const SIGN_PROJECT: Option<&str> = option_env!("RUNMAT_TEST_BROWSER_SIGN_PROJECT");
 const AZURE_ENDPOINT: Option<&str> = option_env!("RUNMAT_TEST_BROWSER_AZURE_ENDPOINT");
 const AZURE_SAS: Option<&str> = option_env!("RUNMAT_TEST_BROWSER_AZURE_SAS");
+const S3_EXPOSES_ETAG: Option<&str> = option_env!("RUNMAT_TEST_BROWSER_S3_EXPOSES_ETAG");
 
 fn text(value: &Value) -> String {
     String::try_from(value).unwrap_or_else(|_| format!("{value:?}"))
@@ -427,6 +434,182 @@ async fn azure_blob_storage_with_a_sas_token_in_the_browser() {
         missing.to_string().contains("AZURE_STORAGE_SAS_TOKEN"),
         "{missing}"
     );
+    assert!(
+        unexpected.is_empty(),
+        "failures:\n{}",
+        unexpected.join("\n")
+    );
+}
+
+fn js_object(fields: &[(&str, &str)]) -> wasm_bindgen::JsValue {
+    let object = js_sys::Object::new();
+    for (key, value) in fields {
+        js_sys::Reflect::set(&object, &(*key).into(), &(*value).into()).expect("set field");
+    }
+    object.into()
+}
+
+fn js_error_text(error: wasm_bindgen::JsValue) -> String {
+    if let Some(text) = error.as_string() {
+        return text;
+    }
+    js_sys::Reflect::get(&error, &"message".into())
+        .ok()
+        .and_then(|message| message.as_string())
+        .unwrap_or_else(|| format!("{error:?}"))
+}
+
+/// A session with `remoteLocations` set as the web app's runtime worker sets
+/// them, with GPU and telemetry off.
+async fn session(remote: &[(&str, &str)]) -> runmat_wasm::RunMatWasm {
+    let options = js_sys::Object::new();
+    js_sys::Reflect::set(&options, &"enableGpu".into(), &false.into()).unwrap();
+    js_sys::Reflect::set(&options, &"telemetryConsent".into(), &false.into()).unwrap();
+    js_sys::Reflect::set(&options, &"remoteLocations".into(), &js_object(remote)).unwrap();
+    runmat_wasm::init_runmat(options.into())
+        .await
+        .map_err(js_error_text)
+        .expect("initialize the browser runtime")
+}
+
+/// The execution error of a text program run with `manifest`, if any.
+async fn run_with_inputs(
+    runtime: &runmat_wasm::RunMatWasm,
+    manifest: &serde_json::Value,
+    program: &str,
+) -> Option<String> {
+    let request = serde_json::json!({
+        "source": { "kind": "text", "name": "remote_inputs.m", "text": program },
+        "inputManifest": manifest,
+    });
+    let request = request
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .unwrap();
+    let payload = runtime
+        .execute_request_js(request)
+        .await
+        .map_err(js_error_text)
+        .expect("execute request");
+    let error = js_sys::Reflect::get(&payload, &"error".into()).unwrap();
+    if error.is_null() || error.is_undefined() {
+        return None;
+    }
+    Some(js_error_text(error))
+}
+
+/// Lists a folder and a wildcard through `remoteInputEntries` (overlapping, so
+/// duplicates are dropped), runs a program that reads the pinned files, then
+/// changes one file: the next run with the same inventory refuses to read it.
+async fn remote_inputs_round_trip(
+    runtime: &runmat_wasm::RunMatWasm,
+    base: &str,
+) -> Result<(), String> {
+    let io = |err: std::io::Error| err.to_string();
+    vfs::write_async(format!("{base}/in/a.csv"), b"1,2\n")
+        .await
+        .map_err(io)?;
+    vfs::write_async(format!("{base}/in/b.csv"), b"3,4\n")
+        .await
+        .map_err(io)?;
+    vfs::write_async(format!("{base}/in/sub/c.csv"), b"5,6\n")
+        .await
+        .map_err(io)?;
+    let locations = vec![format!("{base}/in/*.csv"), format!("{base}/in")];
+    let listed = runtime
+        .remote_input_entries_js(
+            locations
+                .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+                .unwrap(),
+        )
+        .await
+        .map_err(js_error_text)?;
+    let entries: Vec<runmat_filesystem::pinned::PinnedEntry> =
+        serde_wasm_bindgen::from_value(listed).map_err(|err| err.to_string())?;
+    let paths: Vec<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
+    let expected = [
+        format!("{base}/in/a.csv"),
+        format!("{base}/in/b.csv"),
+        format!("{base}/in/sub/c.csv"),
+    ];
+    if paths != expected.iter().map(String::as_str).collect::<Vec<_>>() {
+        return Err(format!("listed {paths:?}"));
+    }
+    let manifest = serde_json::json!({ "snapshotId": "remote-inputs-browser", "entries": entries });
+    let read = format!(
+        "a = strtrim(fileread('{base}/in/a.csv')); c = strtrim(fileread('{base}/in/sub/c.csv'));\n\
+         assert(strcmp(a, '1,2') && strcmp(c, '5,6'));"
+    );
+    if let Some(error) = run_with_inputs(runtime, &manifest, &read).await {
+        return Err(format!("pinned read: {error}"));
+    }
+    vfs::write_async(format!("{base}/in/a.csv"), b"9,9\n")
+        .await
+        .map_err(io)?;
+    match run_with_inputs(runtime, &manifest, &read).await {
+        Some(error) if error.contains("changed after this run pinned it") => {}
+        other => return Err(format!("read of a changed input: {other:?}")),
+    }
+    vfs::remove_dir_all_async(format!("{base}/in"))
+        .await
+        .map_err(io)?;
+    // A failing location is named in the rejection.
+    let missing = format!("{base}/none/*.csv");
+    let refused = runtime
+        .remote_input_entries_js(
+            vec![missing.clone()]
+                .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+                .unwrap(),
+        )
+        .await
+        .map_err(js_error_text)
+        .err()
+        .unwrap_or_default();
+    if !refused.starts_with(&format!("{missing}: ")) {
+        return Err(format!("missing location: {refused:?}"));
+    }
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+async fn remote_inputs_list_and_read_in_the_browser() {
+    let stamp = js_sys::Date::now() as u64;
+    let mut unexpected = Vec::new();
+    let mut ran = Vec::new();
+    if let (Some(endpoint), Some(sas)) = (AZURE_ENDPOINT, AZURE_SAS) {
+        set_remote_setting("AZURE_STORAGE_BLOB_ENDPOINT", Some(endpoint.to_owned()));
+        let runtime = session(&[("azureSasToken", sas)]).await;
+        let base = format!("wasbs://rmtest@devstoreaccount1/inputs-{stamp}");
+        if let Err(message) = remote_inputs_round_trip(&runtime, &base).await {
+            unexpected.push(format!("wasbs: {message}"));
+        }
+        // Clearing the settings clears the SAS token: listing then names it.
+        runtime
+            .set_remote_locations_js(wasm_bindgen::JsValue::NULL)
+            .unwrap();
+        let cleared = remote_inputs_round_trip(&runtime, &format!("{base}-cleared")).await;
+        if !matches!(&cleared, Err(message) if message.contains("AZURE_STORAGE_SAS_TOKEN")) {
+            unexpected.push(format!("wasbs after clearing: {cleared:?}"));
+        }
+        ran.push("wasbs");
+    }
+    if let (Some(server), Some(token), Some(project)) = (SIGN_SERVER, SIGN_TOKEN, SIGN_PROJECT) {
+        let runtime = session(&[
+            ("serverUrl", server),
+            ("token", token),
+            ("projectId", project),
+        ])
+        .await;
+        let outcome =
+            remote_inputs_round_trip(&runtime, &format!("s3://rmtest/inputs-{stamp}")).await;
+        match (&outcome, S3_EXPOSES_ETAG.is_some()) {
+            (Ok(()), _) => {}
+            (Err(message), false) if message.contains("is ETag an exposed CORS header?") => {}
+            (Err(message), _) => unexpected.push(format!("s3: {message}")),
+        }
+        wasm_bindgen_test::console_log!("s3 remote inputs: {outcome:?}");
+        ran.push("s3");
+    }
+    wasm_bindgen_test::console_log!("remote inputs ran on {ran:?}");
     assert!(
         unexpected.is_empty(),
         "failures:\n{}",

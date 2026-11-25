@@ -312,16 +312,10 @@ impl TelemetrySink for WasmTelemetrySink {
     }
 }
 
-/// `remoteLocations: { serverUrl, token, projectId, azureSasToken }`: the
-/// signed-in session's RunMat server and token, used by
-/// `runmat-server://org/project/...` locations (`RUNMAT_SERVER_URL`,
-/// `RUNMAT_API_KEY`); the open project, whose organization's storage
-/// connections sign `s3://` and `gs://` requests (`RUNMAT_STORAGE_PROJECT`);
-/// and a SAS token for `wasbs://` (`AZURE_STORAGE_SAS_TOKEN`). `setenv` in a
-/// program overrides none of these: host settings come first.
+/// Applies the `remoteLocations` init option (see
+/// [`super::remote_inputs::apply_remote_locations`]) when present.
 #[cfg(target_arch = "wasm32")]
 fn install_remote_location_settings(options: &JsValue) {
-    use runmat_filesystem::remote_location::credentials::set_remote_setting;
     if options.is_null() || options.is_undefined() {
         return;
     }
@@ -331,14 +325,5 @@ fn install_remote_location_settings(options: &JsValue) {
     if remote.is_null() || remote.is_undefined() {
         return;
     }
-    let text = |key: &str| {
-        js_sys::Reflect::get(&remote, &JsValue::from_str(key))
-            .ok()
-            .and_then(|value| value.as_string())
-            .filter(|value| !value.is_empty())
-    };
-    set_remote_setting("RUNMAT_SERVER_URL", text("serverUrl"));
-    set_remote_setting("RUNMAT_API_KEY", text("token"));
-    set_remote_setting("RUNMAT_STORAGE_PROJECT", text("projectId"));
-    set_remote_setting("AZURE_STORAGE_SAS_TOKEN", text("azureSasToken"));
+    super::remote_inputs::apply_remote_locations(&remote);
 }

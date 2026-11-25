@@ -13,7 +13,7 @@ pub use inventory::{
     MAX_PINNED_INPUT_PAGE_ENTRIES,
 };
 pub use provider::PinnedFsProvider;
-pub use remote::remote_input_entries;
+pub use remote::{remote_input_entries, remote_inputs, MAX_REMOTE_INPUT_LOCATIONS};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
