@@ -1,7 +1,10 @@
 // node --test scripts/design/convert-074.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { configurationInputsRule, fieldWiringRule, noHoleRule, boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule, instanceInputsRule, isMaterialLibrary, materialsRule, materialImportsRule } from './convert-074.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { materialTableProject, labelName, tableDensity, materialNames, addMaterialImport, configurationInputsRule, fieldWiringRule, noHoleRule, boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule, instanceInputsRule, isMaterialLibrary, materialsRule, materialImportsRule } from './convert-074.mjs';
 
 const part = (body) => `runmat 0.7\nstd 1\n\npart p {\n${body}\n}\n`;
 const converted = (body, dialect = 'part') => convertDesignSource(dialect === 'part' ? part(body) : body, dialect).text;
@@ -412,4 +415,81 @@ test('instance_inputs: an instance sets inputs = { … }', () => {
   const hand = '        hand = opposite(source = { definition = { kind = part, name = s } }, configuration = { select = inputs, values = { side = -1 } }, point = [0 mm, 0 mm, 0 mm])\n';
   assert.equal(instanceInputsRule(hand), hand);
   assert.equal(instanceInputsRule('        configuration = {\n            select = inputs\n            values = { a = 1 mm }\n        }\n'), '        inputs = { a = 1 mm }\n');
+});
+
+test('material_table: the densities the 0.7.2 table gave, most specific name first', () => {
+  assert.equal(tableDensity('material.aluminum_7075'), 2810);
+  assert.equal(tableDensity('aluminum'), 2700);
+  assert.equal(tableDensity('steel_300m'), 7850);
+  assert.equal(tableDensity('glass_filled_nylon'), 1360);
+  assert.equal(tableDensity('S235'), 7850);
+  assert.equal(tableDensity('material.gypsum_board'), 700);
+  assert.equal(tableDensity('material.fiberglass_batt'), 20);
+  assert.equal(tableDensity('material.douglas_fir_lumber'), 530);
+  assert.equal(tableDensity('steps'), null);
+  assert.equal(tableDensity('li_ion_prismatic'), null);
+});
+
+test('material_table: the materials a file names, not namespaces or comments', () => {
+  const names = materialNames([
+    'part p {',
+    '    // material = material.copper',
+    '    output a = { body = feature.b.body, material = material.oak }',
+    '    output b = { body = feature.c.body, material = aluminum_2024 }',
+    '    output c = { body = feature.d.body, material = lib.steel }',
+    '    assign material.pex to feature.m.body',
+    '}',
+  ].join('\n'));
+  assert.deepEqual([...names].sort(), ['aluminum_2024', 'oak', 'pex']);
+  assert.equal(
+    addMaterialImport('// A part.\npart p {\n}\n', ['oak'], '../materials.module'),
+    '// A part.\n\nimport { oak } from "../materials.module"\n\npart p {\n}\n',
+  );
+  assert.equal(
+    addMaterialImport('import { a } from "x"\n\npart p {\n}\n', ['oak'], './materials.module'),
+    'import { a } from "x"\nimport { oak } from "./materials.module"\n\npart p {\n}\n',
+  );
+});
+
+test('material_table: a material written as a label becomes a declared name with that label', () => {
+  assert.equal(labelName('Aluminum 6061-T6'), 'aluminum_6061_t6');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'material-label-'));
+  const bracket = path.join(root, 'bracket.part');
+  fs.writeFileSync(bracket, 'part bracket {\n    output b = {\n        body = feature.b.body,\n        material = "Aluminum 6061"\n    }\n}\n');
+  const { changed } = materialTableProject(root, [bracket]);
+  assert.equal(changed.length, 2);
+  assert.equal(
+    fs.readFileSync(bracket, 'utf8'),
+    'import { aluminum_6061 } from "./materials.module"\n\npart bracket {\n    output b = {\n        body = feature.b.body,\n        material = material.aluminum_6061\n    }\n}\n',
+  );
+  assert.equal(
+    fs.readFileSync(path.join(root, 'materials.module'), 'utf8'),
+    '/// Aluminum 6061\nmaterial aluminum_6061 = { mass_density = 2700 kg/m^3 }\n',
+  );
+  assert.deepEqual(materialTableProject(root, [bracket, path.join(root, 'materials.module')]).changed, []);
+  fs.rmSync(root, { recursive: true });
+});
+
+test('material_table: a project module with the table densities, imported where named', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'material-table-'));
+  fs.mkdirSync(path.join(root, 'frame'));
+  const tube = path.join(root, 'frame', 'tube.part');
+  const plate = path.join(root, 'plate.part');
+  const module = path.join(root, 'materials.module');
+  fs.writeFileSync(tube, 'part tube {\n    output t = { body = feature.b.body, material = material.steel_1018 }\n}\n');
+  fs.writeFileSync(plate, 'import { aluminum } from "./lib/materials"\n\npart plate {\n    output p = { body = feature.b.body, material = material.aluminum }\n    output c = { body = feature.c.body, material = li_ion_cell }\n}\n');
+  fs.writeFileSync(module, 'material aluminum = { mass_density = 2700 kg/m^3 }\n');
+  const { changed, differ } = materialTableProject(root, [tube, plate, module]);
+  assert.deepEqual(differ, []);
+  assert.equal(changed.length, 3);
+  assert.equal(
+    fs.readFileSync(module, 'utf8'),
+    'material aluminum = { mass_density = 2700 kg/m^3 }\n\nmaterial li_ion_cell = {}\n\nmaterial steel_1018 = { mass_density = 7850 kg/m^3 }\n',
+  );
+  assert.match(fs.readFileSync(tube, 'utf8'), /^import \{ steel_1018 \} from "\.\.\/materials\.module"\n\npart tube/);
+  // The import from a source that does not exist moves to the project module.
+  assert.match(fs.readFileSync(plate, 'utf8'), /^import \{ aluminum, li_ion_cell \} from "\.\/materials\.module"\n\npart plate/);
+  // A second run changes nothing.
+  assert.deepEqual(materialTableProject(root, [tube, plate, module]).changed, []);
+  fs.rmSync(root, { recursive: true });
 });

@@ -9,7 +9,29 @@
 //! with the files its `use` lines (or imports) resolve to. Local names, source offsets, the
 //! checkout's location and the removed version header are left out, since the conversion moves
 //! text and imports name designs by path, and words the language renamed read as their new
-//! spelling (`at_least_one` is `one_or_more`).
+//! spelling (`at_least_one` is `one_or_more`). An import from the project's `materials.module`
+//! is left out: those materials were names the removed material table read.
+//!
+//! One density changes with that move, on purpose. `examples/fea/battery-cold-plate`'s
+//! `materials.module` already declared `aluminum_3003` at 2730 kg/m^3, the density of 3003
+//! alloy; the removed table read 2700 kg/m^3, a generic aluminum value, for
+//! `m01_cold_plate.part`. The part now uses the module's 2730 kg/m^3, so its mass rises by
+//! 1.1%. The density is not part of the model text, so its digest is unchanged.
+//!
+//! Eight digests were recorded again with rule `material_table`, each for a material the 0.7.2
+//! file wrote in a form 0.7.4 has no reading for. The densities are unchanged (2700 kg/m^3).
+//!
+//! - Six files imported `aluminum` from `./materials`, a source that does not exist, so their
+//!   0.7.2 text listed `unresolved aluminum`. The rule moves that import to the project's
+//!   `materials.module`, which declares `aluminum`, and the line goes:
+//!   `runmat-cad/tests/corpus/documents/{block,bracket,rich}.part`,
+//!   `runmat-cad/tests/fixtures/{drawing,hand-built}/bracket.part` and
+//!   `runmat-geometry/wasm-host/tests/fixtures/drawings/bracket.part`.
+//! - Two files wrote the material as a label, `material = "Aluminum 6061"` in
+//!   `runmat-cad/tests/fixtures/notes/l_bracket.part` and `"Aluminum 6061-T6"` in
+//!   `runmat-cad/tests/fixtures/showcase/angle_bracket.part`. The rule writes the name
+//!   (`material.aluminum_6061`, `material.aluminum_6061_t6`) and declares it with the label as
+//!   its `///` comment.
 //!
 //! The corpus is this repository, plus the examples repository when `RUNMAT_EXAMPLES_DIR`
 //! names its checkout. `RUNMAT_074_RECORD=1` rewrites the manifest instead of checking it, and
@@ -181,6 +203,11 @@ fn cad_names(
         }
     };
     for u in uses {
+        // The project's `materials.module` holds the materials the 0.7.2 material table named
+        // (rule `material_table`); importing them names what the table did.
+        if u.from.ends_with("materials.module") {
+            continue;
+        }
         match &u.symbol {
             Some((kind, name)) => {
                 out.insert(target(kind, name, Some(&u.from)) + &pin(&u.revision));

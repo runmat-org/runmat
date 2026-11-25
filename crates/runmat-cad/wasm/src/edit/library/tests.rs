@@ -98,7 +98,7 @@ fn cut_list(text: &str, files: &Files) -> Value {
 
 #[test]
 fn a_standard_size_places_members_with_its_table_section() {
-    let files = Files::new();
+    let files = crate::test_materials::files();
     let out = run(
         FRAME,
         &files,
@@ -138,7 +138,7 @@ fn a_standard_size_places_members_with_its_table_section() {
 
 #[test]
 fn a_saved_sketch_profile_is_copied_in_and_its_region_is_the_section() {
-    let mut files = Files::new();
+    let mut files = crate::test_materials::files();
     let out = run(
         FRAME,
         &files,
@@ -196,7 +196,7 @@ fn a_saved_sketch_profile_is_copied_in_and_its_region_is_the_section() {
 
 #[test]
 fn a_library_feature_lands_on_the_picked_face_with_its_inputs() {
-    let mut files = Files::new();
+    let mut files = crate::test_materials::files();
     files.insert("/p/library/fixtures.part".into(), FIXTURES.into());
     let out = run(
         FRAME,
@@ -246,7 +246,7 @@ fn a_library_feature_lands_on_the_picked_face_with_its_inputs() {
 
 #[test]
 fn a_library_part_inserts_as_a_body() {
-    let mut files = Files::new();
+    let mut files = crate::test_materials::files();
     files.insert("/p/library/pin.part".into(), PIN.into());
     let out = run(
         FRAME,
@@ -272,7 +272,7 @@ fn a_library_part_inserts_as_a_body() {
     );
     assert_eq!(out["ok"], false);
     // A library file that isn't in the project is reported by the compile.
-    let c = compiled(&text, &Files::new());
+    let c = compiled(&text, &crate::test_materials::files());
     let all = c.to_string();
     assert!(
         all.contains("library/pin.part isn't in the project"),

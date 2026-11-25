@@ -5,7 +5,12 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const PLATE: &str = r#"part plate {
+/// The project module the plate imports its aluminum from.
+const MATERIALS: &str = "material aluminum_6061 = {\n    mass_density = 2700 kg/m^3\n}\n";
+
+const PLATE: &str = r#"import { aluminum_6061 } from "./materials.module"
+
+part plate {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         l2 = line(start = l1.end, end = [80 mm, 50 mm])
@@ -61,6 +66,7 @@ impl Workspace {
             ("plate.part", PLATE),
             ("pair.assembly", PAIR),
             ("sheet.drawing", SHEET),
+            ("materials.module", MATERIALS),
         ] {
             std::fs::write(root.join(name), text).unwrap();
         }

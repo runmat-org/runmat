@@ -10,7 +10,18 @@ This guide builds a small rotary stage: a base plate, a turntable that turns on 
 
 An assembly places parts by their names. Parts in the same folder need no import, and a `+<package>/` folder above the assembly holds parts many assemblies share. This page's three parts sit beside the assembly:
 
+The part's material is declared in the project's `materials.module`, which the part imports:
+
+```module file=materials.module
+/// Aluminum 6061
+material aluminum_6061 = { mass_density = 2700 kg/m^3 }
+
+/// Stainless steel 304
+material steel_304 = { mass_density = 7950 kg/m^3 }
+```
+
 ```part file=base.part
+import { aluminum_6061 } from "./materials.module"
 part base {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])
@@ -24,6 +35,7 @@ part base {
 ```
 
 ```part file=turntable.part
+import { aluminum_6061 } from "./materials.module"
 part turntable {
     input radius : length = 35 mm
     sketch s on origin.xy {
@@ -35,6 +47,7 @@ part turntable {
 ```
 
 ```part file=standoff.part
+import { steel_304 } from "./materials.module"
 part standoff {
     input height : length = 12 mm
     sketch s on origin.xy {

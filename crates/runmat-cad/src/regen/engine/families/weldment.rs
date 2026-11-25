@@ -231,7 +231,12 @@ impl<'a, 'b> Run<'a, 'b> {
                     let per_metre = g
                         .material
                         .as_deref()
-                        .and_then(crate::model::materials::material_density)
+                        .and_then(|m| {
+                            self.doc
+                                .material_densities
+                                .get(crate::model::materials::material_name(m))
+                        })
+                        .and_then(|density| density.as_ref().ok())
                         .map(|density| density * area);
                     rows_in.push((
                         match &profile {

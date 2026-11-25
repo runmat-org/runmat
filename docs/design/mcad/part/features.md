@@ -288,6 +288,8 @@ A sheet-metal part carries its rules (thickness, bend radius, K-factor) on its b
 <!-- design:clip:mcad/mold -->
 
 ```part fragment
+import { S235 } from "./materials.module"
+
 feature base = sheet_metal.base_flange(profile = sketch.s_chain, depth = 40 mm, rules = { thickness = 2 mm, bend_radius = 3 mm, rule = k_factor(k = 0.44) })
 feature flat = sheet_metal.flat_pattern(fixed_face = feature.base.face.sheet(base, ordinal = 0))
 feature members = weldment.structural_member(groups = [{ sketch = layout, segments = [bottom, right, top, left], profile = rect_tube(width = 0.02, height = 0.02, wall = 0.002), material = S235 }])
@@ -309,6 +311,8 @@ The cut list weighs each member by its section's area. For an I-section, that ar
 The **Profile library** command (Weldments tab) searches the standard sizes and the project's profiles as you type, and places members on the picked sketch lines. Its summary gives the section's area and second moments of area. With **Save sketch as profile**, it writes the picked sketch to `library/profiles/<name>.part` beside the part. Placing a project profile copies its sketch into the part under the profile's name, so later edits to the library file don't change members already placed.
 
 ```part fragment
+import { al_6061, s235 } from "./materials.module"
+
 feature beams = weldment.structural_member(groups = [{ sketch = layout, segments = [bottom, right], profile = standard(designation = "IPE 200"), material = s235 }])
 feature rails = weldment.structural_member(groups = [{ sketch = layout, segments = [top], profile = sketch_region(sketch = ell_40), material = al_6061 }])
 ```

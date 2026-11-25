@@ -173,7 +173,7 @@ fn all_bodies(picks: &Picks) -> Result<Vec<(Reference, String)>, EditFailure> {
         .collect()
 }
 
-fn library_material(request: &EditRequest) -> Result<String, EditFailure> {
+pub(super) fn library_material(request: &EditRequest) -> Result<String, EditFailure> {
     let material = text_value(&request.values, "material").trim();
     if material.is_empty() {
         return Err(model("choose a material"));

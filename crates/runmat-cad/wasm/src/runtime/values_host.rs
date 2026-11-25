@@ -64,6 +64,11 @@ pub fn run_calls(
 
 /// The text of the workspace file `reference` names from `path` ([`super::resolve_path`]),
 /// through the thread's host. `None` without a host or without the file.
+/// The files of the thread's host, if any.
+pub(crate) fn host_files() -> Option<BTreeMap<String, String>> {
+    HOST.with(|h| h.borrow().as_ref().map(|host| host.files.clone()))
+}
+
 pub(crate) fn host_file(path: &str, reference: &str) -> Option<String> {
     let host = HOST.with(|h| h.borrow().clone())?;
     let full = super::resolve_path(path, reference, &host.files);

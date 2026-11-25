@@ -208,8 +208,10 @@ impl ModuleScope {
             let folder = folder_of(&path).to_string();
             for u in header.uses {
                 let target = s.module_folder(&folder, &u.from).unwrap_or(u.from.clone());
-                // An import of one file depends on that file's folder, for the cycle check.
-                if is_file_path(&u.from) {
+                // An import of one design file depends on that file's folder, for the cycle
+                // check. A `.module` holds shared declarations (materials, inputs, profiles) and
+                // names no designs, so importing one from a folder above is no folder cycle.
+                if is_file_path(&u.from) && !u.from.ends_with(".module") {
                     let file_folder = folder_of(&target).to_string();
                     if file_folder != folder {
                         s.occurrence_edges

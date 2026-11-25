@@ -170,12 +170,31 @@ fn rich() -> PartDocument {
     d
 }
 
+/// The project materials the test parts name, imported from its `materials.module`.
+fn materials() -> Vec<UseDecl> {
+    ["aluminum", "steel"]
+        .into_iter()
+        .map(|name| UseDecl {
+            symbol: Some((String::new(), name.into())),
+            from: "./materials.module".into(),
+            alias: None,
+            revision: None,
+        })
+        .collect()
+}
+
 /// The file's imports. An import names a design without its kind, so the kind is empty.
 fn uses() -> Vec<UseDecl> {
     vec![
         UseDecl {
             symbol: Some((String::new(), "aluminum".into())),
-            from: "./materials".into(),
+            from: "./materials.module".into(),
+            alias: None,
+            revision: None,
+        },
+        UseDecl {
+            symbol: Some((String::new(), "steel".into())),
+            from: "./materials.module".into(),
             alias: None,
             revision: None,
         },
@@ -376,11 +395,13 @@ fn round_trip_part(document: &PartDocument, uses: &[UseDecl]) -> String {
 
 #[test]
 fn parts_round_trip_through_text() {
-    round_trip_part(&block(), &[]);
-    round_trip_part(&bracket(), &[]);
+    round_trip_part(&block(), &materials());
+    round_trip_part(&bracket(), &materials());
     let text = round_trip_part(&rich(), &uses());
     assert!(
-        text.starts_with("import { aluminum } from \"./materials\"\n"),
+        text.starts_with("import {")
+            && text.contains("aluminum")
+            && text.contains("from \"./materials.module\""),
         "{text}"
     );
     assert!(text.contains("\npart bracket {\n"), "{text}");
@@ -456,7 +477,7 @@ fn every_value_form_reads_back_from_its_text() {
             import: None,
             value: ValueExpr::binary(runmat_cad::value::BinaryOp::Add, pinned, value),
         });
-        round_trip_part(&d, &[]);
+        round_trip_part(&d, &materials());
     }
 }
 
@@ -505,7 +526,7 @@ fn hand_written_values_take_their_source_forms() {
 
 #[test]
 fn every_site_points_at_its_text() {
-    let text = print_part(&rich(), &[]).unwrap();
+    let text = print_part(&rich(), &materials()).unwrap();
     let parsed = parse_part("bracket.part", &text);
     let at = |key: &str| {
         let span = parsed
@@ -610,7 +631,7 @@ fn drawings_round_trip_through_text() {
 
 #[test]
 fn the_model_projection_is_versioned() {
-    let text = print_part(&block(), &[]).unwrap();
+    let text = print_part(&block(), &materials()).unwrap();
     let parsed = parse_part("bracket.part", &text);
     let projection = model_projection(Dialect::Part, "bracket.part", &parsed);
     assert_eq!(projection["format"], "runmat.design-model");
@@ -648,7 +669,7 @@ fn plate() -> PartDocument {
 
 /// The plate as a person might keep it: printed, then commented.
 fn source() -> String {
-    let text = print_part(&plate(), &[]).unwrap();
+    let text = print_part(&plate(), &materials()).unwrap();
     let text = text
         .replacen(
             "part plate {\n",

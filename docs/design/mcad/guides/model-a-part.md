@@ -64,7 +64,15 @@ Replace each literal with `input.size` or `input.thickness`. The Properties pane
 
 `hole` drills one hole at each key of `at`, starting on a planar face. The keys name each hole's faces, so the bore's wall is `feature.bore.face.wall(c)`. `fillet` rounds the four vertical corner edges, each named as the edge between two side faces of the extrude.
 
+The part's material is declared in the project's `materials.module`, which the part imports:
+
+```module file=materials.module
+/// Aluminum 6061
+material aluminum_6061 = { mass_density = 2700 kg/m^3 }
+```
+
 ```part file=motor_plate.part
+import { aluminum_6061 } from "./materials.module"
 part motor_plate {
     input size : length = { default = 60 mm, minimum = 40 mm, maximum = 120 mm }
     input thickness : length = 5 mm

@@ -42,8 +42,18 @@ fn corpus() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/corpus")
 }
 
+/// The corpus's material, imported from its `materials.module`, as every round trip prints it.
+fn materials() -> Vec<runmat_cad::scope::UseDecl> {
+    vec![runmat_cad::scope::UseDecl {
+        symbol: Some((String::new(), "S235".into())),
+        from: "./materials.module".into(),
+        alias: None,
+        revision: None,
+    }]
+}
+
 fn round_trip(document: &PartDocument) -> String {
-    let text = print_part(document, &[]).unwrap();
+    let text = print_part(document, &materials()).unwrap();
     let parsed = parse_part(&document.path.0, &text);
     assert!(
         parsed.diagnostics.is_empty(),
@@ -52,7 +62,7 @@ fn round_trip(document: &PartDocument) -> String {
     );
     assert_eq!(parsed.document.as_ref(), Some(document), "{text}");
     assert_eq!(
-        print_part(parsed.document.as_ref().unwrap(), &[]).unwrap(),
+        print_part(parsed.document.as_ref().unwrap(), &materials()).unwrap(),
         text
     );
     text
@@ -66,7 +76,7 @@ fn corpus_features() -> Vec<Feature> {
     assert!(parsed.is_valid(), "{:#?}", parsed.diagnostics);
     let document = parsed.document.unwrap();
     // The corpus file is in the printed form.
-    assert_eq!(print_part(&document, &[]).unwrap(), text);
+    assert_eq!(print_part(&document, &parsed.uses).unwrap(), text);
     let mut features = document.features;
     // Kinds the harvest did not reach.
     features.push(Feature::new(

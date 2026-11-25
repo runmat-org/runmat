@@ -11,6 +11,7 @@ fn drawing(part: &str, table: &str) -> String {
 #[test]
 fn a_cut_list_table_lists_the_drawn_weldments_members() {
     let files: Files = [("/p/frame.part".to_owned(), crate::analyze::tests::frame())].into();
+    let files = crate::test_materials::with(files);
     let text = drawing(
         "frame",
         "    table cuts = cut_list(view = front, at = [20, 120] mm)\n",
@@ -37,6 +38,7 @@ fn a_cut_list_table_lists_the_drawn_weldments_members() {
 fn a_cut_list_on_a_part_without_members_says_so() {
     let bracket = include_str!("../../../tests/corpus/documents/bracket.part");
     let files: Files = [("/p/bracket.part".to_owned(), bracket.to_owned())].into();
+    let files = crate::test_materials::with(files);
     let text = drawing("bracket", "    table cuts = cut_list(view = front)\n");
     let out: Value =
         serde_json::from_str(&compile_json("/p/frame.drawing", &text, &files)).unwrap();

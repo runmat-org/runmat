@@ -27,7 +27,7 @@ use runmat_cad::assembly::model::DefinitionKind;
 use runmat_cad::assembly::source::ConfigKey;
 use runmat_cad::display::part_display;
 use runmat_cad::evaluate::{AnalysisRequest, AnalysisResult};
-use runmat_cad::model::materials::{part_density_in, DensitySource};
+use runmat_cad::model::materials::{part_density, DensitySource};
 use runmat_cad::model::PartDocument;
 use runmat_cad::regen::kernel::{TessellationOptions, Transform};
 use runmat_cad::regen::RegenResult;
@@ -172,9 +172,9 @@ fn output_bodies<'a>(
         .collect()
 }
 
-/// The densities the module materials a part file imports give, keyed by `material.<name>`
+/// The densities the module materials a part file imports give, by material name
 /// ([`runmat_cad::modules::shared`]); empty when the file reads on its own.
-type Declared = BTreeMap<String, Result<f64, String>>;
+use runmat_cad::model::materials::Declared;
 
 fn declared(file: &str, files: &Files) -> Declared {
     let Some(text) = files.get(file) else {
@@ -214,7 +214,7 @@ fn integrate(
             .map(|m| m.as_str().to_owned()),
         density: output
             .ok_or_else(|| "it has no output".to_owned())
-            .and_then(|o| part_density_in(o, declared)),
+            .and_then(|o| part_density(o, declared)),
     })
 }
 
@@ -615,16 +615,18 @@ mod tests {
         assert_eq!(r.inertia[1][1], 1.0);
     }
 
-    const BLOCK: &str = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = material.steel }\n}\n";
+    const BLOCK: &str = "import { steel } from \"./materials.module\"\n\npart block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = material.steel }\n}\n";
 
     #[test]
     fn a_module_material_gives_the_density_and_nothing_else_does() {
-        let mut files = Files::new();
+        let mut files = crate::test_materials::files();
         files.insert(
             "/p/lib/shop.module".into(),
             "material steel = { mass_density = 7.8 g/cm^3 }\nmaterial foam = { color = \"#ffffff\" }\nprivate material scrap = { mass_density = 1 kg/m^3 }\n".into(),
         );
-        let text = format!("import {{ steel }} from \"./lib/shop.module\"\n\n{BLOCK}");
+        // The block without its own import of the project's steel.
+        let body = BLOCK.split_once("\n\n").unwrap().1;
+        let text = format!("import {{ steel }} from \"./lib/shop.module\"\n\n{body}");
         let report = part_mass("/p/block.part", &text, &files, None).unwrap();
         let one = report.total.clone().expect("the module gives a density");
         assert!((one.mass - 0.078).abs() < 1e-6, "{one:?}");
@@ -660,13 +662,19 @@ mod tests {
 
     #[test]
     fn a_steel_block_and_two_placed_copies() {
-        let part = part_mass("/p/block.part", BLOCK, &Files::new(), None).unwrap();
+        let part = part_mass(
+            "/p/block.part",
+            BLOCK,
+            &crate::test_materials::files(),
+            None,
+        )
+        .unwrap();
         assert!(part.complete(), "{:?}", part.problems);
         // 100 × 10 × 10 mm of steel: 1e-5 m³ at 7850 kg/m³.
         let one = part.total.clone().expect("steel has a density");
         assert!((one.mass - 0.0785).abs() < 1e-3, "{one:?}");
         let assembly = "import { block } from \".\"\n\nassembly pair {\n    instance a : block\n    instance b : block = {\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n}\n";
-        let mut files = Files::new();
+        let mut files = crate::test_materials::files();
         files.insert("/p/block.part".into(), BLOCK.into());
         let report = assembly_mass("/p/pair.assembly", assembly, &files, None).unwrap();
         assert_eq!(report.parts.len(), 2, "{report:?}");
@@ -682,7 +690,13 @@ mod tests {
     #[test]
     fn a_part_without_a_material_has_an_unknown_mass() {
         let text = BLOCK.replace(", material = material.steel", "");
-        let report = part_mass("/p/block.part", &text, &Files::new(), None).unwrap();
+        let report = part_mass(
+            "/p/block.part",
+            &text,
+            &crate::test_materials::files(),
+            None,
+        )
+        .unwrap();
         assert!(!report.complete());
         assert_eq!(
             report.problems,
@@ -698,12 +712,20 @@ mod tests {
 
     #[test]
     fn an_unknown_material_names_itself_and_leaves_the_mass_unknown() {
-        let text = BLOCK.replace("material.steel", "material.unobtainium");
-        let report = part_mass("/p/block.part", &text, &Files::new(), None).unwrap();
+        let text = BLOCK
+            .replace("material.steel", "material.unobtainium")
+            .replace("{ steel }", "{ unobtainium }");
+        let report = part_mass(
+            "/p/block.part",
+            &text,
+            &crate::test_materials::files(),
+            None,
+        )
+        .unwrap();
         assert_eq!(report.total, None, "no steel density is assumed");
         assert_eq!(
             report.problems,
-            ["/p/block.part: mass unknown: no density is known for material `material.unobtainium`; pick a library material or give the part a `density` property"]
+            ["/p/block.part: mass unknown: material `unobtainium` (/p/materials.module) has no `mass_density`"]
         );
         let row = &report.parts[0];
         assert_eq!(row.material.as_deref(), Some("material.unobtainium"));
@@ -712,26 +734,33 @@ mod tests {
             .mass_unknown
             .as_deref()
             .unwrap()
-            .contains("material.unobtainium"));
+            .contains("material `unobtainium`"));
         // A `density` property on the same part gives it a mass.
         let stated = text.replace(
             "material = material.unobtainium }",
             "material = material.unobtainium, properties = [{ name = density, value = { type = quantity, value = 2000 kg/m^3 } }] }",
         );
-        let report = part_mass("/p/block.part", &stated, &Files::new(), None).unwrap();
+        let report = part_mass(
+            "/p/block.part",
+            &stated,
+            &crate::test_materials::files(),
+            None,
+        )
+        .unwrap();
         assert!(report.complete(), "{:?}", report.problems);
         assert!((report.total.unwrap().mass - 0.02).abs() < 1e-9);
     }
 
     #[test]
     fn one_unknown_part_leaves_the_assembly_total_unknown() {
-        let mut files = Files::new();
+        let mut files = crate::test_materials::files();
         files.insert("/p/block.part".into(), BLOCK.into());
         files.insert(
             "/p/odd.part".into(),
             BLOCK
                 .replace("block", "odd")
-                .replace("material.steel", "material.unobtainium"),
+                .replace("material.steel", "material.unobtainium")
+                .replace("{ steel }", "{ unobtainium }"),
         );
         let text = "import { block, odd } from \".\"\n\nassembly pair {\n    instance a : block\n    instance b : odd = {\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n}\n";
         let report = assembly_mass("/p/pair.assembly", text, &files, None).unwrap();
@@ -740,7 +769,7 @@ mod tests {
         assert_eq!(report.total, None);
         let reason = report.unknown.as_deref().unwrap();
         assert!(
-            reason.contains("b: mass unknown") && reason.contains("material.unobtainium"),
+            reason.contains("b: mass unknown") && reason.contains("material `unobtainium`"),
             "{reason}"
         );
         assert!(report.parts[0].mass.is_some() && report.parts[1].mass.is_none());
@@ -751,7 +780,7 @@ mod tests {
     fn a_board_occurrence_weighs_its_stackup_and_components() {
         // The daq board, 90 x 60 mm, placed 10 mm up: its laminate alone is about 90 x 60 x 1.6 mm
         // of FR-4 (about 16 g), and its components add to that.
-        let mut files = Files::new();
+        let mut files = crate::test_materials::files();
         let daq = format!(
             "{}/../../runmat-circuit/tests/projects/daq",
             env!("CARGO_MANIFEST_DIR")

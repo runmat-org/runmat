@@ -51,6 +51,7 @@ export const RULES = [
   ['no_hole', 'A footprint pad that goes through the board with no hole says so by name: `drill = none` becomes `drill = no_hole`.'],
   ['configuration_inputs', 'A configuration\'s input values go in its `inputs` record, apart from its own settings: `configuration long = { width = 120 mm, suppress = [feature.round], part_number = "BR-120" }` becomes `configuration long = { inputs = { width = 120 mm }, suppress = [feature.round], part_number = "BR-120" }`, and an assembly configuration\'s `overrides = { … }` becomes `inputs = { … }`.'],
   ['instance_inputs', 'An instance sets input values with `inputs = { … }`, the form a configuration uses: `configuration = { select = inputs, values = { side = 34 mm } }` on an instance becomes `inputs = { side = 34 mm }`.'],
+  ['material_table', 'Every material a part or assembly names is declared in the project\'s `materials.module` and imported, since 0.7.4 has no built-in material table. Run it with `--only=material_table <project folder>…`, one folder per project: the rule writes `materials.module` in that folder with only the materials the project names, each with the density the 0.7.2 table gave it (`material aluminum_2024 = { mass_density = 2780 kg/m^3 }`), so masses do not change, and adds `import { aluminum_2024 } from "../materials.module"` to each file that names one. A name the table did not know gets an empty record (`material li_ion_cell = {}`), as its mass was unknown before. A material the module already declares keeps its declaration. An import from a source that does not exist (`import { aluminum } from "./materials"`) is moved to the project module. A material written as a label (`material = "Aluminum 6061"`) becomes a name (`material = material.aluminum_6061`), declared with the label as its `///` comment.'],
   ['component_type', 'A circuit component names its library entry as its type: `component U1 : "LDO-3V3"` becomes `component U1 : "LDO-3V3"`, and an alternate fitting\'s `part` becomes `device`.'],
 ];
 
@@ -2026,6 +2027,236 @@ export function materialImportsRule(text, file, libraries) {
   });
 }
 
+// ---------------------------------------------------------------------------------------
+// Rule `material_table`: the 0.7.2 material name table, kept here only to write each project's
+// declarations with the densities the table gave (kg/m^3). The first entry with a key in the
+// name wins: a key with an underscore anywhere in the name, any other key as a whole word.
+
+export const TABLE_DENSITIES = [
+  [['7075', 'al_7075'], 2810],
+  [['2024', 'al_2024'], 2780],
+  [['6061', 'al_6061', '6063'], 2700],
+  [['aluminum', 'aluminium'], 2700],
+  [['ti_6al_4v', 'ti6al4v'], 4430],
+  [['titanium'], 4500],
+  [['stainless', '304', '316', '17_4'], 7950],
+  [['inconel'], 8190],
+  [['steel', 'iron', 's235', 's275', 's355', 'a36'], 7850],
+  [['nickel'], 8900],
+  [['copper', 'c110', 'c101'], 8940],
+  [['brass'], 8500],
+  [['bronze'], 8800],
+  [['gold'], 19300],
+  [['magnesium', 'az31'], 1770],
+  [['carbon_fiber', 'carbon_fibre', 'cfrp', 'prepreg', 'carbon'], 1600],
+  [['batt', 'mineral_wool', 'glass_wool', 'rock_wool'], 20],
+  [['xps', 'extruded_polystyrene'], 35],
+  [['eps', 'expanded_polystyrene', 'polystyrene', 'foam_board'], 20],
+  [['concrete', 'grout'], 2400],
+  [['gravel', 'crushed_stone', 'aggregate'], 1600],
+  [['stucco', 'cement_plaster', 'mortar'], 1860],
+  [['gypsum', 'drywall'], 700],
+  [['asphalt', 'shingle'], 1100],
+  [['osb', 'oriented_strand'], 620],
+  [['lvl', 'lsl', 'glulam', 'engineered_lumber'], 600],
+  [['douglas_fir', 'hem_fir', 'spf', 'lumber'], 530],
+  [['fiberglass', 'fibreglass', 'gfrp', 'composite'], 1850],
+  [['fr4', 'fr_4', 'board'], 1850],
+  [['glass_filled_nylon', 'pa6_gf30', 'pa66_gf30', 'nylon_gf', 'glass_filled'], 1360],
+  [['glass', 'glazing'], 2500],
+  [['acrylic', 'pmma'], 1180],
+  [['polycarbonate'], 1200],
+  [['abs'], 1050],
+  [['nylon', 'pa6', 'pa12'], 1140],
+  [['pom', 'acetal', 'delrin'], 1410],
+  [['peek'], 1320],
+  [['pla'], 1240],
+  [['petg'], 1270],
+  [['polypropylene'], 905],
+  [['hdpe', 'polyethylene'], 950],
+  [['pvc'], 1380],
+  [['epoxy', 'mold_compound', 'mould_compound'], 1850],
+  [['silicone', 'gap_pad'], 2400],
+  [['rubber', 'elastomer', 'neoprene', 'epdm', 'nitrile'], 1200],
+  [['wood', 'pine'], 500],
+  [['oak'], 750],
+  [['plywood', 'birch'], 650],
+];
+
+/** The density the 0.7.2 table gave `material` (with or without `material.`), or null. */
+export function tableDensity(material) {
+  const name = material.replace(/^material\./, '').toLowerCase();
+  const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  for (const [keys, density] of TABLE_DENSITIES) {
+    if (keys.some((k) => (k.includes('_') ? name.includes(k) : words.includes(k)))) return density;
+  }
+  return null;
+}
+
+/** The names a design file's imports bring in, with the source each comes from. */
+function importedNames(text) {
+  const out = new Map();
+  const re = /^[ \t]*import\s*\{([^}]*)\}\s*from\s*"([^"]+)"/gm;
+  let m;
+  while ((m = re.exec(text))) {
+    for (const item of m[1].split(',')) {
+      const parts = item.trim().split(/\s+as\s+/);
+      const local = (parts[1] ?? parts[0]).trim();
+      if (local) out.set(local.replace(/^"|"$/g, ''), m[2]);
+    }
+  }
+  return out;
+}
+
+/** The materials a part or assembly names (without `material.`), comments left out. */
+export function materialNames(text) {
+  const names = new Set();
+  const code = text.replace(/\/\/[^\n]*/g, '');
+  const field = /\bmaterial\s*=\s*(?:"(?:material\.)?([A-Za-z0-9_]+)"|(?:material\.)?([A-Za-z_][A-Za-z0-9_]*)(?![A-Za-z0-9_.]))/g;
+  let m;
+  while ((m = field.exec(code))) names.add(m[1] ?? m[2]);
+  const assign = /\bassign\s+material\.([A-Za-z_][A-Za-z0-9_]*)/g;
+  while ((m = assign.exec(code))) names.add(m[1]);
+  return names;
+}
+
+/** The materials a `.module` declares. */
+export function declaredMaterials(text) {
+  const out = new Map();
+  const re = /^[ \t]*(?:export\s+|private\s+)?material\s+([A-Za-z_][A-Za-z0-9_]*)\b/gm;
+  let m;
+  while ((m = re.exec(text))) out.set(m[1], m.index);
+  return out;
+}
+
+/** The declaration rule `material_table` writes for `name`; a material that was written as a
+ * label (`"Aluminum 6061"`) keeps the label as its `///` comment and the label's density. */
+export function tableDeclaration(name, label = null) {
+  const density = tableDensity(label ?? name);
+  const doc = label ? `/// ${label}\n` : '';
+  return density === null
+    ? `${doc}material ${name} = {}\n`
+    : `${doc}material ${name} = { mass_density = ${density} kg/m^3 }\n`;
+}
+
+/** The name rule `material_table` gives a material written as a label: lower case, each run of
+ * other characters an underscore (`"Aluminum 6061-T6"` → `aluminum_6061_t6`). */
+export function labelName(label) {
+  return label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+/** `text` with each material written as a label (`material = "Aluminum 6061"`, a string that is
+ * no name) written as a name (`material = material.aluminum_6061`), and the labels by name. */
+export function labelsToNames(text) {
+  const labels = new Map();
+  const out = text.replace(/\bmaterial(\s*=\s*)"([^"\n]*[^A-Za-z0-9_."\n][^"\n]*)"/g, (whole, eq, label) => {
+    const name = labelName(label);
+    if (!name) return whole;
+    labels.set(name, label);
+    return `material${eq}material.${name}`;
+  });
+  return { text: out, labels };
+}
+
+/** `text` with `name` imported from `from`: added to an import from it, or on a new line above
+ * the first line that is not a comment, a blank or an import. */
+export function addMaterialImport(text, names, from) {
+  if (!names.length) return text;
+  const lines = text.split('\n');
+  const quoted = `from "${from}"`;
+  const at = lines.findIndex((l) => /^\s*import\s*\{/.test(l) && l.trim().endsWith(quoted));
+  if (at >= 0) {
+    const have = [...importedNames(lines[at]).keys()];
+    const all = [...have, ...names.filter((n) => !have.includes(n))];
+    lines[at] = lines[at].replace(/\{[^}]*\}/, `{ ${all.join(', ')} }`);
+    return lines.join('\n');
+  }
+  const lastImport = lines.findLastIndex((l) => /^import\b/.test(l.trim()));
+  const firstCode = lines.findIndex((l) => {
+    const t = l.trim();
+    return t && !t.startsWith('//') && !t.startsWith('import');
+  });
+  if (lastImport >= 0 && (firstCode < 0 || lastImport < firstCode)) {
+    lines.splice(lastImport + 1, 0, `import { ${names.join(', ')} } ${quoted}`);
+    return lines.join('\n');
+  }
+  let insert = firstCode;
+  if (insert < 0) insert = 0;
+  // Keep a file's header comment above the imports, and the imports together.
+  lines.splice(insert, 0, `import { ${names.join(', ')} } ${quoted}`);
+  const after = lines[insert + 1] ?? '';
+  const before = lines[insert - 1];
+  if (after.trim() && !after.trim().startsWith('import')) lines.splice(insert + 1, 0, '');
+  if (before !== undefined && before.trim().startsWith('//') && !before.trim().startsWith('///')) lines.splice(insert, 0, '');
+  return lines.join('\n');
+}
+
+/** Whether an import source names something on disk, from the file at `file`. */
+function sourceExists(file, from) {
+  if (!from.startsWith('.') && !from.startsWith('/')) return true; // a package
+  const target = path.resolve(path.dirname(file), from);
+  return ['', '.module', '.part', '.assembly', '.circuit'].some((ext) => fs.existsSync(target + ext));
+}
+
+/**
+ * Rule `material_table` for one project folder: writes `<root>/materials.module` with the
+ * materials the project's parts and assemblies name, and imports them. Returns the files it
+ * changed, and the names whose existing declaration gives a different density than the table.
+ */
+export function materialTableProject(root, files, check = false) {
+  const design = files.filter((f) => /\.(part|assembly)$/.test(f) && f.startsWith(root + path.sep));
+  const module = path.join(root, 'materials.module');
+  const moduleText = fs.existsSync(module) ? fs.readFileSync(module, 'utf8') : '';
+  const declared = declaredMaterials(moduleText);
+  const wanted = new Set();
+  const labels = new Map();
+  const edits = new Map();
+  for (const file of design) {
+    const original = fs.readFileSync(file, 'utf8');
+    const named = labelsToNames(original);
+    let text = named.text;
+    for (const [name, label] of named.labels) labels.set(name, label);
+    if (text !== original) edits.set(file, text);
+    const imported = importedNames(text);
+    const from = path.relative(path.dirname(file), module).split(path.sep).join('/');
+    const spec = from.startsWith('.') ? from : `./${from}`;
+    const names = [];
+    for (const name of materialNames(text)) {
+      const source = imported.get(name);
+      if (source !== undefined && sourceExists(file, source)) continue;
+      if (source !== undefined) {
+        // An import from nothing: drop the name from that import.
+        text = text.replace(new RegExp(`^([ \\t]*import\\s*\\{)([^}]*)(\\}\\s*from\\s*"${source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^\\n]*)\\n?`, 'm'), (whole, head, list, tail) => {
+          const rest = list.split(',').map((x) => x.trim()).filter((x) => x && x !== name && !x.endsWith(` as ${name}`));
+          return rest.length ? `${head} ${rest.join(', ')} ${tail}\n` : '';
+        });
+      }
+      names.push(name);
+      wanted.add(name);
+    }
+    if (names.length) edits.set(file, addMaterialImport(text, names.sort(), spec).replace(/^\n+/, ''));
+  }
+  const fresh = [...wanted].filter((n) => !declared.has(n)).sort();
+  const changed = [];
+  if (fresh.length) {
+    const parts = fresh.map((n) => tableDeclaration(n, labels.get(n) ?? null));
+    const head = moduleText ? moduleText.replace(/\n*$/, '\n\n') : '';
+    const next = head + parts.join('\n');
+    if (!check) fs.writeFileSync(module, next);
+    changed.push(module);
+  }
+  for (const [file, text] of edits) {
+    if (!check) fs.writeFileSync(file, text);
+    changed.push(file);
+  }
+  const differ = [...wanted].filter((n) => declared.has(n)).filter((n) => {
+    const block = moduleText.slice(declared.get(n));
+    const density = /mass_density\s*=\s*([0-9.eE+-]+)\s*kg\/m\^3/.exec(block.split(/\n\s*(?:export\s+|private\s+)?material\s/)[0]);
+    return (density ? Number(density[1]) : null) !== tableDensity(labels.get(n) ?? n);
+  });
+  return { changed, differ };
+}
+
 function walk(target, files) {
   const stat = fs.statSync(target);
   if (stat.isDirectory()) {
@@ -2046,6 +2277,19 @@ function main(argv) {
   const files = [];
   for (const target of targets) walk(target, files);
   let changed = 0;
+  // Rule `material_table` runs alone, one project per folder given.
+  if (onlyRule === 'material_table') {
+    for (const target of targets) {
+      const root = path.resolve(target);
+      const { changed: written, differ } = materialTableProject(root, files.map((f) => path.resolve(f)), check);
+      for (const file of written) console.log(`${check ? 'would convert' : 'converted'} ${file}`);
+      for (const name of differ) console.log(`${root}: materials.module declares ${name} with another density than the table (${tableDensity(name)} kg/m^3)`);
+      changed += written.length;
+    }
+    console.error(`${check ? 'would convert' : 'converted'} ${changed} file(s)`);
+    if (check && changed) process.exit(1);
+    return;
+  }
   for (const file of files) {
     if (!/\.(part|assembly|drawing|circuit|layout|module|md|mdx|rs|ts|tsx)$/.test(file)) continue;
     // The converter and its guide show the old forms on purpose.

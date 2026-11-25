@@ -4,7 +4,10 @@ use super::*;
 
 /// The material library as choices: `material.<name>` and its label.
 fn material_library() -> Vec<(&'static str, &'static str)> {
-    crate::model::materials::LIBRARY.to_vec()
+    crate::model::materials::LIBRARY
+        .iter()
+        .map(|(name, label, _)| (*name, *label))
+        .collect()
 }
 
 pub(super) fn manage() -> Vec<CommandDescriptor> {

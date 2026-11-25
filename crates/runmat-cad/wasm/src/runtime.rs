@@ -307,7 +307,46 @@ pub fn regenerate_part_in(
     configuration: Option<&str>,
     tessellation: &TessellationOptions,
 ) -> Result<RegeneratedPart, Vec<Diagnostic>> {
-    let parsed = parse_part(path, text);
+    // Read in the host's files when there is a host, so imported modules (materials and their
+    // densities, constants, profiles) resolve.
+    let parsed = match values_host::host_files() {
+        Some(files) => parse_part_in_files(path, text, &files),
+        None => parse_part(path, text),
+    };
+    regenerate_parsed(path, text, parsed, configuration, tessellation)
+}
+
+/// [`regenerate_part`] with `files` as the workspace: the part's imports from modules
+/// (materials and their densities, constants, profiles) resolve in them.
+pub fn regenerate_part_in_files(
+    path: &str,
+    text: &str,
+    files: &Files,
+) -> Result<RegeneratedPart, Vec<Diagnostic>> {
+    let parsed = parse_part_in_files(path, text, files);
+    regenerate_parsed(path, text, parsed, None, &TessellationOptions::default())
+}
+
+fn parse_part_in_files(
+    path: &str,
+    text: &str,
+    files: &Files,
+) -> runmat_cad::syntax::Parsed<PartDocument> {
+    runmat_cad::syntax::grammar_parse_in(
+        &runmat_cad::syntax::PART,
+        path,
+        text,
+        &module_scope(path, text, files),
+    )
+}
+
+fn regenerate_parsed(
+    path: &str,
+    text: &str,
+    parsed: runmat_cad::syntax::Parsed<PartDocument>,
+    configuration: Option<&str>,
+    tessellation: &TessellationOptions,
+) -> Result<RegeneratedPart, Vec<Diagnostic>> {
     let Some(document) = parsed.document else {
         return Err(syntax_diagnostics(path, text, &parsed.diagnostics));
     };

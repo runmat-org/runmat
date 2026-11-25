@@ -5,6 +5,9 @@
 // Hand check, 5 W on the board: the outer wall's 0.035 m^2 at about 8 W/m^2/K (natural
 // convection and radiation) gives 18 K case over room; the still inside air adds about as
 // much again between the board and the inner wall.
+
+import { aluminum_a380, fr4 } from "./materials.module"
+
 part enclosure {
     input length : length = 120 mm
     input width : length = 80 mm

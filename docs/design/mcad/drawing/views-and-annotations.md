@@ -6,7 +6,15 @@ keywords: [engineering drawing, 2D drawing, title block, section view, detail vi
 
 A `.drawing` file lays out sheets of views of a part or an assembly, and annotates them by reference to the model. A dimension names the faces it measures and a GD&T frame names a tolerance in the part's PMI, so the drawing follows the model as it changes and a reference that stops resolving is an error on the annotation.
 
+The part's material is declared in the project's `materials.module`, which the part imports:
+
+```module file=materials.module
+/// Aluminum 6061
+material aluminum_6061 = { mass_density = 2700 kg/m^3 }
+```
+
 ```part file=bracket.part
+import { aluminum_6061 } from "./materials.module"
 part bracket {
     input width : length = 80 mm
     input depth : length = 50 mm

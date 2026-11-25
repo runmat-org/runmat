@@ -1,5 +1,8 @@
 // An L bracket bent from 3 mm 6061 plate: a base leg and an upright leg, each 40 mm, 60 mm wide,
 // with three M5 clearance holes in each leg.
+
+import { aluminum_6061 } from "./materials.module"
+
 part l_bracket {
     sketch profile on origin.yz {
         p1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])
@@ -34,7 +37,7 @@ part l_bracket {
     output l_bracket = {
         body = feature.body.body
         part_number = "LB-6061-60"
-        material = "Aluminum 6061"
+        material = material.aluminum_6061
         properties = [
             {
                 name = description

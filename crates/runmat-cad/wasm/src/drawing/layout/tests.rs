@@ -15,6 +15,7 @@ pub(super) fn compiled() -> Value {
         ("/p/bracket.drawing".to_owned(), DRAWING.to_owned()),
     ]
     .into();
+    let files = crate::test_materials::with(files);
     serde_json::from_str(&crate::drawing::compile_json(
         "/p/bracket.drawing",
         DRAWING,
@@ -290,6 +291,7 @@ fn a_moved_callout_and_a_placed_view_stay_where_they_were_put() {
     );
     assert_ne!(moved, DRAWING);
     let files: Files = [("/p/bracket.part".to_owned(), PART.to_owned())].into();
+    let files = crate::test_materials::with(files);
     let out: Value = serde_json::from_str(&crate::drawing::compile_json(
         "/p/bracket.drawing",
         &moved,
@@ -370,6 +372,7 @@ fn the_showcase_bracket_lays_out_on_a3_with_nothing_over_anything_else() {
         panic!("the part doesn't compile: {d:#?}");
     }
     let files: Files = [("/p/angle_bracket.part".to_owned(), SHOWCASE_PART.to_owned())].into();
+    let files = crate::test_materials::with(files);
     let out: Value = serde_json::from_str(&crate::drawing::compile_json(
         "/p/angle_bracket.drawing",
         SHOWCASE_DRAWING,
@@ -560,6 +563,7 @@ fn a_custom_sheet_lays_out_at_its_own_width_and_height() {
             ("/p/bracket.drawing".to_owned(), drawing.clone()),
         ]
         .into();
+        let files = crate::test_materials::with(files);
         let out: Value = serde_json::from_str(&crate::drawing::compile_json(
             "/p/bracket.drawing",
             &drawing,
@@ -616,6 +620,7 @@ pub(super) fn compile_ring(drawing: &str) -> Value {
         ("/p/ring.drawing".to_owned(), drawing.clone()),
     ]
     .into();
+    let files = crate::test_materials::with(files);
     let out: Value = serde_json::from_str(&crate::drawing::compile_json(
         "/p/ring.drawing",
         &drawing,

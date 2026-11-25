@@ -21,6 +21,10 @@ use runmat_cad::model::{FeatureKind, SketchGeometry};
 use runmat_cad::syntax::edit::EditFailure;
 use serde_json::{json, Map, Value};
 
+/// The grade a structural member gets when the command names none. The edit declares it in the
+/// project's `materials.module` ([`crate::edit`]).
+pub(crate) const MEMBER_MATERIAL: &str = "s235";
+
 type Values = Map<String, Value>;
 
 /// `40x40x3`, `40 × 40 × 3 mm`, `2 x 0.25 in` → the numbers.
@@ -269,7 +273,8 @@ pub fn weldment_kind(
     let material = values
         .get("material")
         .and_then(Value::as_str)
-        .unwrap_or("s235");
+        .filter(|m| !m.trim().is_empty())
+        .unwrap_or(MEMBER_MATERIAL);
     let groups: Vec<Value> = segments(values, picks)?
         .into_iter()
         .map(|(sketch, segments)| json!({ "sketch": sketch, "segments": segments, "profile": profile, "material": material, "corner": corner, "rotation": rotation }))
@@ -282,7 +287,6 @@ pub fn weldment_kind(
 
 #[cfg(test)]
 mod tests {
-    use crate::runtime::Files;
     use serde_json::{json, Value};
 
     const FRAME: &str = "part frame {\n    sketch layout on origin.xy {\n        bottom = line(start = [0 mm, 0 mm], end = [200 mm, 0 mm])\n        right = line(start = [200 mm, 0 mm], end = [200 mm, 100 mm])\n        top = line(start = [200 mm, 100 mm], end = [0 mm, 100 mm])\n        left = line(start = [0 mm, 100 mm], end = [0 mm, 0 mm])\n    }\n}\n";
@@ -293,7 +297,7 @@ mod tests {
         serde_json::from_str(&crate::edit::edit_json(
             "/p/frame.part",
             FRAME,
-            &Files::new(),
+            &crate::test_materials::files(),
             &request,
         ))
         .unwrap()
@@ -357,7 +361,7 @@ mod tests {
             let out: Value = serde_json::from_str(&crate::edit::edit_json(
                 "/p/frame.part",
                 FRAME,
-                &Files::new(),
+                &crate::test_materials::files(),
                 &request,
             ))
             .unwrap();
@@ -386,7 +390,7 @@ mod tests {
         let out: Value = serde_json::from_str(&crate::edit::edit_json(
             "/p/frame.part",
             FRAME,
-            &Files::new(),
+            &crate::test_materials::files(),
             &request,
         ))
         .unwrap();

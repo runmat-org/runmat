@@ -1,5 +1,8 @@
 // An excerpt of the house's electrical devices (construction/house/mep/electrical/
 // electrical_devices.part): the laundry receptacle's box and its device.
+
+import { pvc_device, pvc_electrical_box } from "./materials.module"
+
 part electrical_devices {
     feature p_xy_3 = plane.offset(base = origin.xy, distance = 39.5 in)
     feature p_xy_2 = plane.offset(base = origin.xy, distance = 40.5 in)

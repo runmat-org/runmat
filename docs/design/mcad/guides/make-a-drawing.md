@@ -10,7 +10,15 @@ This guide draws the motor plate from [Model a part](/docs/mcad/guides/model-a-p
 
 The plate carries its own tolerances and finish as PMI (product manufacturing information). The drawing displays them; it does not restate them.
 
+The part's material is declared in the project's `materials.module`, which the part imports:
+
+```module file=materials.module
+/// Aluminum 6061
+material aluminum_6061 = { mass_density = 2700 kg/m^3 }
+```
+
 ```part file=motor_plate.part
+import { aluminum_6061 } from "./materials.module"
 part motor_plate {
     input size : length = 60 mm
     input thickness : length = 5 mm

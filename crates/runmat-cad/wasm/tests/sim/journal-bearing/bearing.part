@@ -6,6 +6,9 @@
 // Hand check, short-bearing theory at 0.6 eccentricity: Sommerfeld number about 0.12; with ISO
 // VG 46 at 40 degC and 3000 rpm that carries about 6 kN.
 // Change `clearance` or `eccentricity` and re-run the study.
+
+import { bronze_cc493k, steel_42crmo4 } from "./materials.module"
+
 part bearing {
     input shaft_diameter : length = 50 mm
     input clearance : length = 0.05 mm

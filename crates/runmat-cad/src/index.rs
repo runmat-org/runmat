@@ -391,7 +391,7 @@ pub fn build_index(
         .iter()
         .map(|p| {
             let (body, ok) = item_entities(result.parts.get(&p.name));
-            let density = crate::model::materials::part_density(p);
+            let density = crate::model::materials::part_density(p, &doc.material_densities);
             PartRow {
                 name: p.name.clone(),
                 uuid: uuid(ItemPath::part(&doc.path, &p.name)),

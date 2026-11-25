@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 fn block(name: &str, x: u32, y: u32, z: u32) -> String {
     format!(
-        "part {name} {{\n    sketch s on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [{x} mm, 0 mm])\n        l2 = line(start = l1.end, end = [{x} mm, {y} mm])\n        l3 = line(start = l2.end, end = [0 mm, {y} mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }}\n    feature body = extrude(profile = sketch.s, distance = {z} mm)\n    output {name} = {{ body = feature.body.body, material = material.aluminum_6061 }}\n}}\n"
+        "import {{ aluminum_6061 }} from \"./materials.module\"\n\npart {name} {{\n    sketch s on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [{x} mm, 0 mm])\n        l2 = line(start = l1.end, end = [{x} mm, {y} mm])\n        l3 = line(start = l2.end, end = [0 mm, {y} mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }}\n    feature body = extrude(profile = sketch.s, distance = {z} mm)\n    output {name} = {{ body = feature.body.body, material = material.aluminum_6061 }}\n}}\n"
     )
 }
 
@@ -34,6 +34,10 @@ fn rig(z: f64, dx: f64) -> Files {
         ("/p/cam.part".to_owned(), block("cam", 20, 20, 20)),
         ("/p/bar.part".to_owned(), block("bar", 160, 10, 10)),
         ("/p/craft.assembly".to_owned(), assembly),
+        (
+            "/p/materials.module".to_owned(),
+            "material aluminum_6061 = {\n    mass_density = 2700 kg/m^3\n}\n".to_owned(),
+        ),
     ]
     .into_iter()
     .collect()

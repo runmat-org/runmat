@@ -4,6 +4,9 @@
 // Sizing at 20 A: R_link = rho L / A = 5.9e-8 Ohm m x 6 mm / 0.48 mm^2 = 0.74 mOhm, 0.30 W,
 // against about 0.02 W in each blade. Change `link_width` to set the rating: the link's heat
 // goes as 1 / width.
+
+import { zinc_alloy } from "./materials.module"
+
 part fuse_element {
     input blade_width : length = 6 mm
     input blade_length : length = 18 mm

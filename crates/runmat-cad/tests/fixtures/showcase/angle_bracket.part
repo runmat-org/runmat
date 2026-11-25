@@ -1,6 +1,9 @@
 // An angle bracket machined from 6061-T6 plate: a base that bolts down through two counterbored
 // M6 holes, an upright that carries a part on two M5 clearance holes, a 6 mm radius inside the
 // corner and a 2 mm chamfer along the upright's top edge.
+
+import { aluminum_6061_t6 } from "./materials.module"
+
 part angle_bracket {
     input width : length = 100 mm
     input depth : length = 50 mm
@@ -39,7 +42,7 @@ part angle_bracket {
     output angle_bracket = {
         body = feature.body.body
         part_number = "AB-6061-100"
-        material = "Aluminum 6061-T6"
+        material = material.aluminum_6061_t6
         properties = [{ name = description, value = { type = text, value = "Angle bracket" } }]
     }
 

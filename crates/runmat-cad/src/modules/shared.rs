@@ -121,17 +121,11 @@ fn number(value: f64) -> Json {
     serde_json::Number::from_f64(value).map_or(Json::Null, Json::Number)
 }
 
-/// The density (kg/m^3) a module material gives the part output's `material.<name>`, keyed by
-/// that reference text, or why the material has none.
-pub fn densities(materials: &BTreeMap<String, Material>) -> BTreeMap<String, Result<f64, String>> {
+/// The density (kg/m^3) each module material gives, by its local name, or why it has none.
+pub fn densities(materials: &BTreeMap<String, Material>) -> crate::model::materials::Declared {
     materials
         .iter()
-        .map(|(local, m)| {
-            (
-                format!("material.{local}"),
-                m.quantity(None, "mass_density"),
-            )
-        })
+        .map(|(local, m)| (local.clone(), m.quantity(None, "mass_density")))
         .collect()
 }
 
@@ -197,4 +191,61 @@ fn value_json(value: &SharedValue) -> Option<Json> {
         ]),
         _ => return None,
     })
+}
+
+/// The materials a part or assembly names (`material = material.x`, a member group's
+/// `material`, `assign material.x to …`) that no import brings in, as `(json path, name)`.
+/// There is no built-in material table: every material is a declaration in a `.module` that the
+/// file imports, by name or through a namespace (`import * as lib from …` and `lib.x`).
+pub fn undeclared_materials(json: &Json, uses: &[UseItem]) -> Vec<(String, String)> {
+    let mut names = std::collections::BTreeSet::new();
+    let mut namespaces = std::collections::BTreeSet::new();
+    for u in uses {
+        match (&u.symbol, &u.alias) {
+            (Some((_, name)), alias) => {
+                names.insert(alias.clone().unwrap_or_else(|| name.clone()));
+            }
+            (None, Some(alias)) => {
+                namespaces.insert(alias.clone());
+            }
+            (None, None) => {}
+        }
+    }
+    let mut out = Vec::new();
+    material_fields(json, "", &mut |at, written| {
+        let name = crate::model::materials::material_name(written);
+        let declared = names.contains(name)
+            || name
+                .split_once('.')
+                .is_some_and(|(space, _)| namespaces.contains(space));
+        if !declared && !name.is_empty() {
+            out.push((at.to_owned(), name.to_owned()));
+        }
+    });
+    out
+}
+
+/// Each string under a `material` key, with its json path.
+fn material_fields(json: &Json, at: &str, visit: &mut dyn FnMut(&str, &str)) {
+    match json {
+        Json::Object(obj) => {
+            for (key, value) in obj {
+                let path = if at.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{at}.{key}")
+                };
+                match value {
+                    Json::String(text) if key == "material" => visit(&path, text),
+                    _ => material_fields(value, &path, visit),
+                }
+            }
+        }
+        Json::Array(items) => {
+            for (i, item) in items.iter().enumerate() {
+                material_fields(item, &format!("{at}[{i}]"), visit);
+            }
+        }
+        _ => {}
+    }
 }

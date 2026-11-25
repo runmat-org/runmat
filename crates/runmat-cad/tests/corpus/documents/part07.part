@@ -1,3 +1,5 @@
+import { S235 } from "../materials.module"
+
 part frame {
     sketch layout on origin.xy {
         bottom = line(start = [0 mm, 0 mm], end = [200 mm, 0 mm])

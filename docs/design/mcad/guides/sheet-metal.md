@@ -50,7 +50,15 @@ A table file is part of what the part depends on: saving a change to it rebuilds
 
 ## 2. Flanges, reliefs and formed features
 
+The part's material is declared in the project's `materials.module`, which the part imports:
+
+```module file=materials.module
+/// Steel DC01
+material steel_dc01 = { mass_density = 7850 kg/m^3 }
+```
+
 ```part file=vent_cover.part
+import { steel_dc01 } from "./materials.module"
 part vent_cover {
     sketch s_plate on origin.xy {
         e1 = line(start = [0 mm, 0 mm], end = [120 mm, 0 mm])

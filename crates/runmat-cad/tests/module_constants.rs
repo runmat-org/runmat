@@ -1,6 +1,7 @@
 //! Inputs a part imports from a `.module` are constants of the part: it reads them as `wall_t`
-//! or `let.wall_t`, their values are checked against their declared kinds, and printing the
-//! part writes only the import line.
+//! or `let.wall_t`, also alone in a value position (`distance = wall_t`), their values are
+//! checked against their declared kinds, and printing the part writes only the import line and
+//! each use as the bare name.
 
 use runmat_cad::model::PartDocument;
 use runmat_cad::modules::ModuleScope;
@@ -146,4 +147,45 @@ fn an_imported_profile_is_the_member_groups_profile_and_prints_by_name() {
         grammar_parse_in(&PART, "/w/launch_stand.part", &printed, &scope);
     assert!(again.diagnostics.is_empty(), "{:#?}", again.diagnostics);
     assert_eq!(again.document.unwrap(), doc);
+}
+
+#[test]
+fn a_bare_imported_constant_is_a_value() {
+    let text = part("    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature body = extrude(profile = sketch.s, distance = wall_t)\n    let depth : length = wall_t\n");
+    let parsed = parse(SHOP, &text);
+    assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
+    let doc = parsed.document.unwrap();
+    // The extrusion's distance is the constant, as `let.wall_t` would be.
+    let written = parse(
+        SHOP,
+        &text.replace("distance = wall_t", "distance = let.wall_t"),
+    )
+    .document
+    .unwrap();
+    assert_eq!(doc.features, written.features);
+    let ev = Evaluator {
+        units: &Units,
+        dynamic: &NoDynamicValues,
+    };
+    let env = ev.evaluate_env(&doc.inputs, &doc.lets, &BTreeMap::new());
+    assert!(env.failed.is_empty(), "{:?}", env.failed);
+    let depth = env.lets.iter().find(|(n, _)| n.0 == "depth").unwrap().1.si;
+    assert!((depth - 0.003).abs() < 1e-12);
+    // It prints as the bare name, and reads back the same.
+    let printed = print_part(&doc, &parsed.uses).unwrap();
+    assert!(printed.contains("distance = wall_t"), "{printed}");
+    assert!(printed.contains("let depth : length = wall_t"), "{printed}");
+    let again = parse(SHOP, &printed);
+    assert!(again.diagnostics.is_empty(), "{:#?}", again.diagnostics);
+    assert_eq!(again.document.unwrap().features, doc.features);
+    // A word that names no let is still the error that says what to write.
+    let wrong = parse(SHOP, &text.replace("distance = wall_t", "distance = wall"));
+    assert!(
+        wrong
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("write `input.wall` for an input")),
+        "{:#?}",
+        wrong.diagnostics
+    );
 }

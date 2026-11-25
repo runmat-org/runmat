@@ -20,6 +20,7 @@ fn compile(name: &str, drawing: &str) -> Value {
         (path.clone(), drawing.to_owned()),
     ]
     .into();
+    let files = crate::test_materials::with(files);
     let out: Value =
         serde_json::from_str(&crate::drawing::compile_json(&path, drawing, &files)).unwrap();
     let errors: Vec<&Value> = out["diagnostics"]

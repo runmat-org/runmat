@@ -67,7 +67,15 @@ const FAMILIES: &[(&str, &[&str], [f32; 4])] = &[
     ),
     (
         "steel",
-        &["steel", "stainless", "inconel", "iron", "nickel"],
+        &[
+            "steel",
+            "stainless",
+            "inconel",
+            "iron",
+            "nickel",
+            "s235",
+            "s355",
+        ],
         [0.62, 0.64, 0.67, 1.0],
     ),
     (

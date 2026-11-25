@@ -465,9 +465,34 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
         if !profiles.is_empty() {
             add_imported_profiles(&mut syntax.json, &profiles.into_iter().collect());
         }
+        for (at, name) in crate::modules::shared::undeclared_materials(&syntax.json, &syntax.uses) {
+            diagnostics.push(FeaSyntaxDiagnostic::coded(
+                "cad.material.undeclared",
+                syntax.span_of_json_path(&at),
+                format!(
+                    "material `{name}` is not declared: declare it in the project's `materials.module` and import it (`import {{ {name} }} from \"./materials.module\"`)"
+                ),
+            ));
+        }
     }
     let document = if diagnostics.is_empty() {
-        match syntax.json.decode::<T>() {
+        // A part reads the densities of the materials it imports with its model.
+        let densities = (grammar.dialect == Dialect::Part && !materials.is_empty())
+            .then(|| Json::from_serialize(&crate::modules::shared::densities(&materials)).ok())
+            .flatten();
+        // A bare word in a value position may name one of the file's lets (`distance = wall_t`).
+        let lets = let_names(&syntax.json, |_| true);
+        let decoded = crate::value::bare_lets::with(lets, || match densities {
+            Some(densities) => {
+                let mut json = syntax.json.clone();
+                if let Json::Object(entries) = &mut json {
+                    entries.push(("material_densities".to_owned(), densities));
+                }
+                json.decode::<T>()
+            }
+            None => syntax.json.decode::<T>(),
+        });
+        match decoded {
             Ok(document) => Some(document),
             Err((json_path, message)) => {
                 diagnostics.push(syntax.model_error(model_code(&message), &json_path, &message));
@@ -647,6 +672,18 @@ fn with_profile_names(json: &mut Json) {
     }
 }
 
+/// The names of the document's `lets` that `keep` accepts.
+fn let_names(json: &Json, keep: impl Fn(&Json) -> bool) -> std::collections::BTreeSet<String> {
+    match json.get("lets") {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter(|item| keep(item))
+            .filter_map(|item| item.get("name").and_then(Json::as_str).map(str::to_owned))
+            .collect(),
+        _ => Default::default(),
+    }
+}
+
 /// `json` without the `lets` [`add_imported_lets`] added: they print as their imports.
 fn without_imported_lets(json: &mut Json) {
     if let Json::Object(fields) = json {
@@ -669,6 +706,8 @@ pub fn print_with<T: Serialize + DeserializeOwned>(
     uses: &[UseDecl],
 ) -> Result<String, PrintError> {
     let mut json = Json::from_serialize(document).map_err(|error| PrintError(error.to_string()))?;
+    // Imported constants print as bare words, as their import names them.
+    let imported = let_names(&json, |item| item.get("import").is_some());
     without_imported_lets(&mut json);
     let mut profiles = std::collections::BTreeMap::new();
     imported_profile_records(&json, &mut profiles);
@@ -688,18 +727,20 @@ pub fn print_with<T: Serialize + DeserializeOwned>(
     // Designs print by symbol, relative to this file's folder.
     let values = value::DocumentValues { path: &path };
     let sheet_values = sheet_values::SheetValues(&values);
-    print_document(
-        grammar,
-        &model,
-        &json,
-        &uses,
-        &grammar.dialect.stem(&path),
-        if grammar.dialect == Dialect::Drawing {
-            &sheet_values
-        } else {
-            &values
-        },
-    )
+    crate::value::bare_lets::with(imported, || {
+        print_document(
+            grammar,
+            &model,
+            &json,
+            &uses,
+            &grammar.dialect.stem(&path),
+            if grammar.dialect == Dialect::Drawing {
+                &sheet_values
+            } else {
+                &values
+            },
+        )
+    })
 }
 
 pub fn parse_part(path: &str, source: &str) -> Parsed<PartDocument> {

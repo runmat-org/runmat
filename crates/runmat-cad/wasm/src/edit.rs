@@ -25,6 +25,7 @@ mod configuration;
 mod history;
 mod library;
 mod manage;
+mod material_import;
 mod publish;
 pub(crate) mod release;
 mod simulate;
@@ -513,7 +514,19 @@ fn study_handoff(path: &str) -> EditOutput {
     }
 }
 
+/// Runs a catalog command on the part or assembly `path`. A command that writes a material on a
+/// part (the material picker, structural members) also declares the material and imports it
+/// ([`material_import`]).
 pub fn edit(
+    path: &str,
+    text: &str,
+    files: &Files,
+    request: &EditRequest,
+) -> Result<EditOutput, EditFailure> {
+    material_import::edit(path, text, files, request, edit_file)
+}
+
+fn edit_file(
     path: &str,
     text: &str,
     files: &Files,

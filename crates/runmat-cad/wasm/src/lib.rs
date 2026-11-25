@@ -67,6 +67,8 @@ mod sheet_profile;
 mod surface_edits;
 mod weldment_edits;
 pub mod undercut;
+#[cfg(test)]
+mod test_materials;
 
 #[cfg(feature = "bindings")]
 use wasm_bindgen::prelude::*;

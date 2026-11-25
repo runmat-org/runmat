@@ -18,6 +18,7 @@ fn desktop_fixture(name: &str, json: &str) {
 #[test]
 fn each_sheet_carries_its_standards_drafting_style() {
     let files: Files = [("/p/bracket.part".to_owned(), BRACKET.to_owned())].into();
+    let files = crate::test_materials::with(files);
     let out: Value =
         serde_json::from_str(&compile_json("/p/bracket.drawing", DRAWING, &files)).unwrap();
     let style = &out["projection"]["data"]["styles"]["s1"];
@@ -35,6 +36,7 @@ fn a_drawing_compiles_from_its_text_with_the_displays_of_its_models() {
     // The model is imported from its file, so the host reads that file.
     assert_eq!(deps, vec!["/p/bracket.part".to_owned()]);
     let files: Files = [("/p/bracket.part".to_owned(), BRACKET.to_owned())].into();
+    let files = crate::test_materials::with(files);
     let out: Value =
         serde_json::from_str(&compile_json("/p/bracket.drawing", DRAWING, &files)).unwrap();
     assert_eq!(out["projection"]["kind"], "drawing", "{out}");
@@ -63,6 +65,7 @@ fn the_standard_drawing_measures_its_model_and_cuts_its_section() {
     let files: Files = [("/p/bracket.part".to_owned(), PART.to_owned())]
         .into_iter()
         .collect();
+    let files = crate::test_materials::with(files);
     let compiled = compile_json("/p/standard.drawing", STANDARD, &files);
     desktop_fixture("standard.drawing.compiled.json", &compiled);
     let out: Value = serde_json::from_str(&compiled).unwrap();
@@ -132,8 +135,12 @@ fn the_standard_drawing_measures_its_model_and_cuts_its_section() {
 /// A model whose imported file is missing is an error that names the file.
 #[test]
 fn a_model_no_file_declares_is_an_error_that_names_it() {
-    let out: Value =
-        serde_json::from_str(&compile_json("/p/bracket.drawing", DRAWING, &Files::new())).unwrap();
+    let out: Value = serde_json::from_str(&compile_json(
+        "/p/bracket.drawing",
+        DRAWING,
+        &crate::test_materials::files(),
+    ))
+    .unwrap();
     let messages: Vec<&str> = out["diagnostics"]
         .as_array()
         .into_iter()
@@ -151,8 +158,12 @@ fn a_model_no_file_declares_is_an_error_that_names_it() {
 
 #[test]
 fn an_empty_file_is_an_empty_drawing() {
-    let out: Value =
-        serde_json::from_str(&compile_json("/p/new.drawing", "\n  \n", &Files::new())).unwrap();
+    let out: Value = serde_json::from_str(&compile_json(
+        "/p/new.drawing",
+        "\n  \n",
+        &crate::test_materials::files(),
+    ))
+    .unwrap();
     assert_eq!(out["projection"]["kind"], "drawing", "{out}");
     let document = &out["projection"]["data"]["document"];
     assert_eq!(
@@ -167,8 +178,12 @@ fn an_empty_file_is_an_empty_drawing() {
 
 #[test]
 fn syntax_errors_are_diagnostics() {
-    let out: Value =
-        serde_json::from_str(&compile_json("/p/x.drawing", "drawing x {", &Files::new())).unwrap();
+    let out: Value = serde_json::from_str(&compile_json(
+        "/p/x.drawing",
+        "drawing x {",
+        &crate::test_materials::files(),
+    ))
+    .unwrap();
     assert!(out.get("projection").is_none());
     assert!(!out["diagnostics"].as_array().unwrap().is_empty());
 }
@@ -179,6 +194,7 @@ fn auto_drawing_lays_out_views_a_section_and_hole_callouts() {
     let files: Files = [("/p/bracket.part".to_owned(), PART.to_owned())]
         .into_iter()
         .collect();
+    let files = crate::test_materials::with(files);
     let values = serde_json::json!({ "model": "bracket.part" });
     let (change, summary) =
         auto::auto("/p/auto.drawing", "", &files, values.as_object().unwrap()).unwrap();
@@ -237,6 +253,7 @@ fn a_parts_list_on_the_title_block_steps_left_of_the_right_centring_mark() {
         ("/p/rig.assembly".to_owned(), rig),
     ]
     .into();
+    let files = crate::test_materials::with(files);
     let out: Value =
         serde_json::from_str(&compile_json("/p/rig.drawing", drawing, &files)).unwrap();
     let layout = &out["projection"]["data"]["layouts"]["s1"];
@@ -308,6 +325,7 @@ fn a_parts_list_groups_one_part_number_and_fills_its_description() {
         ("/p/rig.assembly".to_owned(), rig.to_owned()),
     ]
     .into();
+    let files = crate::test_materials::with(files);
     let out: Value =
         serde_json::from_str(&compile_json("/p/rig.drawing", drawing, &files)).unwrap();
     let table = &out["projection"]["data"]["bom_tables"]["parts"];
@@ -342,6 +360,7 @@ fn a_parts_list_groups_one_part_number_and_fills_its_description() {
 #[test]
 fn a_section_cuts_through_an_origin_plane() {
     let files: Files = [("/p/bracket.part".to_owned(), BRACKET.to_owned())].into();
+    let files = crate::test_materials::with(files);
     let with = |plane: &str| {
         let text = DRAWING.replacen(
             "\n    }\n}\n",
@@ -421,6 +440,7 @@ fn a_top_level_parts_list_numbers_balloons_on_sub_assemblies() {
         ("/p/rig.assembly".to_owned(), rig.to_owned()),
     ]
     .into();
+    let files = crate::test_materials::with(files);
     let out: Value =
         serde_json::from_str(&compile_json("/p/rig.drawing", drawing, &files)).unwrap();
     let data = &out["projection"]["data"];
@@ -456,6 +476,7 @@ fn a_top_level_parts_list_numbers_balloons_on_sub_assemblies() {
 #[test]
 fn a_radius_dimension_carries_its_arc_radius() {
     let files: Files = [("/p/bracket.part".to_owned(), BRACKET.to_owned())].into();
+    let files = crate::test_materials::with(files);
     let text = DRAWING.replacen(
         "\n}\n",
         "\n    annotation r = dimension(style = radius, references = [feature.h.face.wall(a)], view = top)\n}\n",
@@ -486,6 +507,7 @@ fn a_parts_list_prints_files_relative_to_the_project() {
         ),
     ]
     .into();
+    let files = crate::test_materials::with(files);
     let out: Value = serde_json::from_str(&compile_json(
         "/w/proj/drawings/pair.drawing",
         drawing,
@@ -503,7 +525,7 @@ fn a_parts_list_prints_files_relative_to_the_project() {
 /// with its own part number, material and description.
 #[test]
 fn a_part_with_two_outputs_is_two_parts_list_items() {
-    let unit = "part unit {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature screen = extrude(profile = sketch.s, distance = 2 mm)\n    sketch t on origin.xy {\n        c = circle(center = [40 mm, 0 mm], radius = 10 mm)\n    }\n    feature case = extrude(profile = sketch.t, distance = 5 mm)\n    output screen = { body = feature.screen.body, part_number = \"U-1\", material = \"glass\" }\n    output case = { body = feature.case.body, part_number = \"U-2\", material = \"aluminum_6061\" }\n}\n";
+    let unit = "import { aluminum_6061, glass } from \"./materials.module\"\n\npart unit {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature screen = extrude(profile = sketch.s, distance = 2 mm)\n    sketch t on origin.xy {\n        c = circle(center = [40 mm, 0 mm], radius = 10 mm)\n    }\n    feature case = extrude(profile = sketch.t, distance = 5 mm)\n    output screen = { body = feature.screen.body, part_number = \"U-1\", material = \"glass\" }\n    output case = { body = feature.case.body, part_number = \"U-2\", material = \"aluminum_6061\" }\n}\n";
     let rig =
         "import { unit } from \"./unit.part\"\n\nassembly rig {\n    instance unit : unit\n}\n";
     let drawing = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a3 = { size = iso(name = A3), title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view iso = standard(orientation = isometric, model = rig, at = [150, 150] mm, display = visible_lines)\n\n        table parts = bom(view = iso, spec = { structure = parts_only, columns = [{ column = item() }, { column = part_number() }, { column = description() }, { column = material() }, { column = quantity() }] })\n    }\n}\n";
@@ -512,6 +534,7 @@ fn a_part_with_two_outputs_is_two_parts_list_items() {
         ("/p/rig.assembly".to_owned(), rig.to_owned()),
     ]
     .into();
+    let files = crate::test_materials::with(files);
     let out: Value =
         serde_json::from_str(&compile_json("/p/rig.drawing", drawing, &files)).unwrap();
     let table = out["projection"]["data"]["bom_tables"]["parts"].to_string();
@@ -525,6 +548,7 @@ fn a_part_with_two_outputs_is_two_parts_list_items() {
 #[test]
 fn a_view_can_leave_its_centerlines_out() {
     let files: Files = [("/p/bracket.part".to_owned(), BRACKET.to_owned())].into();
+    let files = crate::test_materials::with(files);
     let centers = |text: &str| {
         let out: Value =
             serde_json::from_str(&compile_json("/p/bracket.drawing", text, &files)).unwrap();
@@ -560,6 +584,7 @@ fn assembly_view_annotations_measure_their_occurrences_where_they_are_placed() {
         ("/p/rig.assembly".to_owned(), rig.to_owned()),
     ]
     .into();
+    let files = crate::test_materials::with(files);
     let out: Value =
         serde_json::from_str(&compile_json("/p/rig.drawing", drawing, &files)).unwrap();
     let data = &out["projection"]["data"];
@@ -613,6 +638,7 @@ fn grids_and_level_marks_read_a_skeleton_s_published_datums() {
         ("/p/rig.assembly".to_owned(), rig.to_owned()),
     ]
     .into();
+    let files = crate::test_materials::with(files);
     let out: Value =
         serde_json::from_str(&compile_json("/p/rig.drawing", drawing, &files)).unwrap();
     let data = &out["projection"]["data"];

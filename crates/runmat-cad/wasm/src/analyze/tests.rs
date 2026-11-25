@@ -4,11 +4,11 @@ use super::*;
 
 #[test]
 fn mass_properties_of_a_part_list_its_material_and_mass() {
-    let text = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = material.aluminum }\n}\n";
+    let text = "import { aluminum } from \"./materials.module\"\n\npart block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = material.aluminum }\n}\n";
     let out: Value = serde_json::from_str(&analyze_json(
         "/p/block.part",
         text,
-        &Files::new(),
+        &crate::test_materials::files(),
         &json!({ "command": "evaluate.mass-properties" }).to_string(),
     ))
     .unwrap();
@@ -21,7 +21,7 @@ fn mass_properties_of_a_part_list_its_material_and_mass() {
     let refused: Value = serde_json::from_str(&analyze_json(
         "/p/block.part",
         text,
-        &Files::new(),
+        &crate::test_materials::files(),
         &json!({ "command": "evaluate.interference" }).to_string(),
     ))
     .unwrap();
@@ -32,18 +32,18 @@ fn mass_properties_of_a_part_list_its_material_and_mass() {
 /// summary and the row, and the problem names the part and the material it looked for.
 #[test]
 fn mass_properties_of_an_unknown_material_are_unknown() {
-    let text = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = material.unobtainium }\n}\n";
+    let text = "import { unobtainium } from \"./materials.module\"\n\npart block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = material.unobtainium }\n}\n";
     let out: Value = serde_json::from_str(&analyze_json(
         "/p/block.part",
         text,
-        &Files::new(),
+        &crate::test_materials::files(),
         &json!({ "command": "evaluate.mass-properties" }).to_string(),
     ))
     .unwrap();
     assert_eq!(out["ok"], true, "{out}");
     let summary = out["summary"].as_str().unwrap();
     assert!(
-        summary.starts_with("Mass, CG and inertia unknown · 10.0 cm³ · /p/block.part: mass unknown: no density is known for material `material.unobtainium`"),
+        summary.starts_with("Mass, CG and inertia unknown · 10.0 cm³ · /p/block.part: mass unknown: material `unobtainium` (/p/materials.module) has no `mass_density`"),
         "{summary}"
     );
     let cells = &out["rows"][0]["cells"];
@@ -57,7 +57,7 @@ fn mass_properties_of_an_unknown_material_are_unknown() {
         out["problems"][0]
             .as_str()
             .unwrap()
-            .contains("`material.unobtainium`"),
+            .contains("material `unobtainium`"),
         "{out}"
     );
     assert!(out["data"]["total"].is_null(), "{out}");
@@ -109,7 +109,14 @@ pub(crate) fn frame() -> String {
             }],
         }),
     ));
-    runmat_cad::syntax::print_part(&d, &[]).unwrap()
+    // Its steel comes from the project's `materials.module`.
+    let steel = runmat_cad::scope::UseDecl {
+        symbol: Some((String::new(), "steel".into())),
+        from: "./materials.module".into(),
+        alias: None,
+        revision: None,
+    };
+    runmat_cad::syntax::print_part(&d, &[steel]).unwrap()
 }
 
 #[test]
@@ -120,7 +127,7 @@ fn draft_analysis_bands_a_blocks_faces_against_the_pull() {
     let out: Value = serde_json::from_str(&analyze_json(
         "/p/block.part",
         text,
-        &Files::new(),
+        &crate::test_materials::files(),
         &json!({ "command": "evaluate.draft", "values": { "direction": ["origin:top"], "angle": 2 } }).to_string(),
     ))
     .unwrap();
@@ -192,7 +199,7 @@ fn draft_analysis_bands_a_blocks_faces_against_the_pull() {
     let by_face: Value = serde_json::from_str(&analyze_json(
         "/p/block.part",
         text,
-        &Files::new(),
+        &crate::test_materials::files(),
         &json!({ "command": "evaluate.draft", "values": { "direction": ["feature.body.face.end"], "angle": 2 } }).to_string(),
     ))
     .unwrap();
@@ -205,7 +212,7 @@ fn a_weldment_lists_its_members_by_length_and_end_angle() {
     let out: Value = serde_json::from_str(&analyze_json(
         "/p/frame.part",
         &text,
-        &Files::new(),
+        &crate::test_materials::files(),
         &json!({ "command": "weldment.cut-list" }).to_string(),
     ))
     .unwrap();
@@ -224,7 +231,7 @@ fn sketch_check(sketch: &str, values: Value) -> Value {
     serde_json::from_str(&analyze_json(
         "/p/p.part",
         &text,
-        &Files::new(),
+        &crate::test_materials::files(),
         &json!({ "command": "sketch.check", "values": values }).to_string(),
     ))
     .unwrap()
@@ -341,7 +348,7 @@ fn check_sketch_for_a_sweep_path_takes_one_open_chain() {
     assert_eq!(findings(&out, "Pieces"), 1, "{out}");
 }
 
-const BLOCK_100: &str = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = material.aluminum }\n}\n";
+const BLOCK_100: &str = "import { aluminum } from \"./materials.module\"\n\npart block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = material.aluminum }\n}\n";
 
 fn run_on(files: &Files, command: &str, values: Value) -> Value {
     serde_json::from_str(&analyze_json(
@@ -356,7 +363,7 @@ fn run_on(files: &Files, command: &str, values: Value) -> Value {
 #[test]
 fn dfm_rows_state_the_rule_the_limit_and_the_measured_value() {
     let out = run_on(
-        &Files::new(),
+        &crate::test_materials::files(),
         "evaluate.dfm",
         json!({ "process": "machining" }),
     );
@@ -375,7 +382,7 @@ fn dfm_rows_state_the_rule_the_limit_and_the_measured_value() {
     assert_eq!(wall["cells"][3], "10.000 mm", "{out}");
     assert_eq!(wall["cells"][4], "Passes");
     // A company pack in the project runs as well: a 50 mm wall rule fails this 10 mm block.
-    let mut files = Files::new();
+    let mut files = crate::test_materials::files();
     files.insert(
         "/p/company/dfm.json".into(),
         json!({ "name": "acme", "version": "1", "checks": [
@@ -395,7 +402,7 @@ fn dfm_rows_state_the_rule_the_limit_and_the_measured_value() {
     assert_eq!(first["cells"][3], "10.000 mm");
     assert_eq!(first["severity"], "error");
     let missing = run_on(
-        &Files::new(),
+        &crate::test_materials::files(),
         "evaluate.dfm",
         json!({ "rules": "company/none" }),
     );
@@ -406,7 +413,7 @@ fn dfm_rows_state_the_rule_the_limit_and_the_measured_value() {
 fn cost_lists_each_line_from_the_rates_entered() {
     // 100 × 10 × 10 mm aluminum (2700 kg/m³): 27 g. Machined from its own box: nothing removed.
     let out = run_on(
-        &Files::new(),
+        &crate::test_materials::files(),
         "evaluate.cost",
         json!({ "process": "machining", "quantity": 10, "currency": "EUR", "price": 10.0,
                 "rate": 60.0, "setup": 50.0, "removal_rate": 5.0, "allowance": 0.0 }),
@@ -433,7 +440,7 @@ fn cost_lists_each_line_from_the_rates_entered() {
     );
     // A rate the process needs, left out, is named.
     let out = run_on(
-        &Files::new(),
+        &crate::test_materials::files(),
         "evaluate.cost",
         json!({ "process": "additive", "price": 10.0, "rate": 60.0 }),
     );
@@ -441,7 +448,7 @@ fn cost_lists_each_line_from_the_rates_entered() {
     assert_eq!(out["message"], "set the build rate");
 }
 
-const SMALL: &str = "part small {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n        l2 = line(start = [10 mm, 0 mm], end = [10 mm, 10 mm])\n        l3 = line(start = [10 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output small = { body = feature.body.body, material = material.aluminum }\n}\n";
+const SMALL: &str = "import { aluminum } from \"./materials.module\"\n\npart small {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n        l2 = line(start = [10 mm, 0 mm], end = [10 mm, 10 mm])\n        l3 = line(start = [10 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output small = { body = feature.body.body, material = material.aluminum }\n}\n";
 
 const PAIR: &str = "import { block, small } from \".\"\n\nassembly pair {\n    instance big : block\n    instance a : small = {\n        placement = offset(translation = [0 mm, 30 mm, 0 mm])\n    }\n    instance b : small = {\n        placement = offset(translation = [20 mm, 30 mm, 0 mm])\n    }\n}\n";
 
@@ -451,6 +458,7 @@ fn assembly_visualization_sorts_and_colors_components_by_mass_and_count() {
         ("/p/block.part", BLOCK_100),
         ("/p/small.part", SMALL),
         ("/p/pair.assembly", PAIR),
+        (crate::test_materials::PATH, crate::test_materials::TEXT),
     ]
     .map(|(p, t)| (p.to_owned(), t.to_owned()))
     .into_iter()

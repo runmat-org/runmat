@@ -1,5 +1,8 @@
 // An excerpt of the house's supply piping (construction/house/mep/plumbing/supply_piping.part):
 // the PEX manifold, the service from under the slab and one cold run from the water heater.
+
+import { pex } from "./materials.module"
+
 part supply_piping {
     feature p_yz_6 = plane.offset(base = origin.yz, distance = 303.5 in)
     feature p_zx_5 = plane.offset(base = origin.zx, distance = 92 in)

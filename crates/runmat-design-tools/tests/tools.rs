@@ -6,12 +6,23 @@ use runmat_design_tools::{call, dependencies, dependency_closure, dependency_fil
 use serde_json::{json, Value};
 
 const BRACKET: &str = include_str!("../../runmat-cad/tests/corpus/documents/bracket.part");
+/// The corpus's `materials.module`, which the bracket imports its aluminum from.
+const MATERIALS: &str = include_str!("../../runmat-cad/tests/corpus/materials.module");
 const IO_CIRCUIT: &str = include_str!("../../runmat-circuit/tests/projects/io/io.circuit");
 const IO_LAYOUT: &str = include_str!("../../runmat-circuit/tests/projects/io/io.circuit.layout");
 const IO_LOCK: &str = include_str!("../../runmat-circuit/tests/projects/io/io.circuit.lock");
 
+/// The bracket in `/p` beside its materials module (the corpus keeps the module a folder up).
+fn bracket() -> String {
+    BRACKET.replace("\"../materials.module\"", "\"./materials.module\"")
+}
+
 fn part_files() -> Files {
-    [("/p/bracket.part".to_owned(), BRACKET.to_owned())].into()
+    [
+        ("/p/bracket.part".to_owned(), bracket()),
+        ("/p/materials.module".to_owned(), MATERIALS.to_owned()),
+    ]
+    .into()
 }
 
 fn io_files(start: &str) -> Files {
@@ -60,11 +71,12 @@ fn check_reports_the_root_cause_with_the_features_it_failed_and_where() {
     );
     let range = &root["range"];
     let line = range["line"].as_u64().unwrap() as usize;
-    let text = BRACKET.lines().nth(line - 1).unwrap();
+    let source = bracket();
+    let text = source.lines().nth(line - 1).unwrap();
     assert!(
         text.contains("round_missing")
             || text.contains("s1.l9")
-            || BRACKET
+            || source
                 .lines()
                 .nth(line)
                 .is_some_and(|l| l.contains("s1.l9")),
@@ -134,12 +146,21 @@ fn inspect_finds_faces_by_name_and_mass_properties() {
 /// part and the material it looked for. Its geometry is still measured.
 #[test]
 fn inspect_reports_an_unknown_materials_mass_as_unknown() {
-    let unknown = BRACKET.replace(
-        "material = material.aluminum",
-        "material = material.unobtainium",
-    );
-    assert_ne!(unknown, BRACKET);
-    let files: Files = [("/p/bracket.part".to_owned(), unknown.clone())].into();
+    let unknown = bracket()
+        .replace(
+            "material = material.aluminum",
+            "material = material.unobtainium",
+        )
+        .replace("import { aluminum }", "import { unobtainium }");
+    assert_ne!(unknown, bracket());
+    let files: Files = [
+        ("/p/bracket.part".to_owned(), unknown.clone()),
+        (
+            "/p/materials.module".to_owned(),
+            "material unobtainium = {}\n".to_owned(),
+        ),
+    ]
+    .into();
     let out = ok(
         "design.inspect",
         json!({ "path": "/p/bracket.part", "sections": ["mass"] }),
@@ -150,7 +171,7 @@ fn inspect_reports_an_unknown_materials_mass_as_unknown() {
         assert!(mass[unknown_field].is_null(), "{unknown_field}: {mass:#}");
     }
     let reason = mass["unknown"].as_str().unwrap();
-    assert!(reason.contains("`material.unobtainium`"), "{reason}");
+    assert!(reason.contains("material `unobtainium`"), "{reason}");
     assert!(mass["volume_mm3"].as_f64().unwrap() > 30_000.0, "{mass:#}");
     assert!(
         mass["principal_axes"][0]["moment_kg_mm2"].is_null(),
@@ -158,7 +179,7 @@ fn inspect_reports_an_unknown_materials_mass_as_unknown() {
     );
     let notes = out["notes"].to_string();
     assert!(
-        notes.contains("/p/bracket.part: mass unknown: no density is known for material `material.unobtainium`"),
+        notes.contains("/p/bracket.part: mass unknown: material `unobtainium` (/p/materials.module) has no `mass_density`"),
         "{notes}"
     );
     // A `density` given to the call is used as written.
@@ -173,8 +194,8 @@ fn inspect_reports_an_unknown_materials_mass_as_unknown() {
         "{out:#}"
     );
     // With no material at all, the reason says so.
-    let bare = BRACKET.replace(", material = material.aluminum", "");
-    assert_ne!(bare, BRACKET);
+    let bare = bracket().replace(", material = material.aluminum", "");
+    assert_ne!(bare, bracket());
     let files: Files = [("/p/bracket.part".to_owned(), bare)].into();
     let out = ok(
         "design.inspect",
@@ -254,7 +275,7 @@ fn export_set_regenerates_with_input_values_for_one_export() {
 #[test]
 fn propose_edit_stages_text_with_the_dimension_diff_and_a_patch_that_keeps_and_undoes_it() {
     let files = part_files();
-    let next = BRACKET.replace(
+    let next = bracket().replace(
         "input width : length = 80 mm",
         "input width : length = 90 mm",
     );
@@ -273,8 +294,8 @@ fn propose_edit_stages_text_with_the_dimension_diff_and_a_patch_that_keeps_and_u
     assert_eq!(keep["tool"], "runmat.apply_patch");
     let edit = &keep["arguments"]["edits"][0];
     let old = edit["oldText"].as_str().unwrap();
-    assert_eq!(BRACKET.matches(old).count(), 1);
-    let kept = BRACKET.replacen(old, edit["newText"].as_str().unwrap(), 1);
+    assert_eq!(bracket().matches(old).count(), 1);
+    let kept = bracket().replacen(old, edit["newText"].as_str().unwrap(), 1);
     assert_eq!(kept, next);
     let undo = &out["undo"][0]["arguments"]["edits"][0];
     let back = kept.replacen(
@@ -282,7 +303,7 @@ fn propose_edit_stages_text_with_the_dimension_diff_and_a_patch_that_keeps_and_u
         undo["newText"].as_str().unwrap(),
         1,
     );
-    assert_eq!(back, BRACKET);
+    assert_eq!(back, bracket());
 }
 
 #[test]
@@ -295,7 +316,7 @@ fn propose_edit_runs_catalog_commands_and_rejects_unknown_ones() {
     );
     assert_eq!(out["files"][0]["path"], "/p/bracket.part");
     let after = out["files"][0]["text"].as_str().unwrap();
-    assert_ne!(after, BRACKET);
+    assert_ne!(after, bracket());
     // Suppressing the broken fillet clears the error.
     assert_eq!(out["ok"], true, "{:#}", out["diagnostics"]);
     let err = call(
@@ -530,7 +551,7 @@ fn render_draws_a_part_view_to_a_png() {
 /// `dependencies` lists the folder for a host to read, and `dependency_files` names the file.
 #[test]
 fn a_folder_dependency_resolves_to_the_file_declaring_the_symbol() {
-    let part = |name: &str| BRACKET.replace("bracket", name);
+    let part = |name: &str| bracket().replace("bracket", name);
     let drawing = r#"import { bracket } from "."
 
 drawing sheet {
@@ -554,7 +575,7 @@ drawing sheet {
 }
 "#;
     assert!(
-        BRACKET.contains("part bracket"),
+        bracket().contains("part bracket"),
         "the corpus part declares `part bracket`"
     );
     let all: Files = [
@@ -691,13 +712,18 @@ fn a_call_as_json_answers_data_or_a_coded_error() {
 
 #[test]
 fn an_assembly_reports_interference_by_name_and_mass_from_its_materials() {
-    let plate = "part plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body, material = material.aluminum_6061 }\n}\n";
+    let plate = "import { aluminum_6061 } from \"./materials.module\"\n\npart plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body, material = material.aluminum_6061 }\n}\n";
     // The upper plate sinks 5 mm into the lower one.
     let pair = "import { plate } from \".\"\n\nassembly pair {\n    instance lower : plate\n    instance upper : plate = {\n        placement = offset(translation = [0 mm, 0 mm, 5 mm])\n    }\n}\n";
-    let files: Files = [("/p/plate.part", plate), ("/p/pair.assembly", pair)]
-        .into_iter()
-        .map(|(k, v)| (k.to_owned(), v.to_owned()))
-        .collect();
+    let materials = "material aluminum_6061 = {\n    mass_density = 2700 kg/m^3\n}\n";
+    let files: Files = [
+        ("/p/plate.part", plate),
+        ("/p/pair.assembly", pair),
+        ("/p/materials.module", materials),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    .collect();
     let out = ok(
         "design.inspect",
         json!({ "path": "/p/pair.assembly", "sections": ["interference", "mass"] }),
@@ -730,7 +756,7 @@ fn an_assembly_reports_interference_by_name_and_mass_from_its_materials() {
 
 #[test]
 fn an_interference_check_limited_to_a_change_checks_only_its_pairs() {
-    let plate = "part plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body, material = material.aluminum_6061 }\n}\n";
+    let plate = "import { aluminum_6061 } from \"./materials.module\"\n\npart plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body, material = material.aluminum_6061 }\n}\n";
     // lower and upper already overlap; the change adds `skid`, 500 mm away from both.
     let trio = "import { plate } from \".\"\n\nassembly trio {\n    instance lower : plate\n    instance upper : plate = {\n        placement = offset(translation = [0 mm, 0 mm, 5 mm])\n    }\n    instance skid : plate = {\n        placement = offset(translation = [500 mm, 0 mm, 0 mm])\n    }\n}\n";
     let files: Files = [("/p/plate.part", plate), ("/p/trio.assembly", trio)]

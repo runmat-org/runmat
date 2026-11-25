@@ -1,0 +1,2 @@
+/// Aluminum 6061-T6
+material aluminum_6061_t6 = { mass_density = 2700 kg/m^3 }

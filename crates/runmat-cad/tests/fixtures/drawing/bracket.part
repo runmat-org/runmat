@@ -1,4 +1,4 @@
-import { aluminum } from "./materials"
+import { aluminum } from "./materials.module"
 
 part bracket {
     input width : length = 80 mm

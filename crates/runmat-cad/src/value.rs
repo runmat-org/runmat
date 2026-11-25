@@ -164,12 +164,51 @@ impl<'de> Deserialize<'de> for ValueExpr {
         if let Some(number) = value.as_f64().filter(|_| value.is_number()) {
             return Ok(ValueExpr::Number { value: number });
         }
-        // A bare word where a value belongs (`distance = thickness`) lowers as a plain string;
-        // say what to write instead of the deserializer's "expected internally tagged enum".
+        // A bare word where a value belongs (`distance = thickness`) lowers as a plain string.
+        // A word that names a let of the file being read, declared or imported from a module
+        // (`distance = wall_t`), is that let; any other word says what to write instead of the
+        // deserializer's "expected internally tagged enum".
         if let Some(word) = value.as_str() {
+            if bare_lets::contains(word) {
+                return Ok(ValueExpr::Let {
+                    name: LetName::new(word),
+                });
+            }
             return Err(serde::de::Error::custom(bare_word_message(word)));
         }
         ValueExprForm::deserialize(value).map_err(serde::de::Error::custom)
+    }
+}
+
+/// The lets a bare word may name while one file is read or printed: the file's lets, with the
+/// constants it imports from modules. Reading sets them around decoding the model, so
+/// `distance = wall_t` is `let.wall_t` when `wall_t` is a let; printing sets the imported ones,
+/// so they print as bare words, as their import names them.
+pub(crate) mod bare_lets {
+    use std::cell::RefCell;
+    use std::collections::BTreeSet;
+
+    thread_local! {
+        static NAMES: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
+    }
+
+    /// Runs `f` with `names` as the lets a bare word may name, then restores the previous set.
+    pub(crate) fn with<R>(names: BTreeSet<String>, f: impl FnOnce() -> R) -> R {
+        let previous = NAMES.with(|n| n.replace(names));
+        struct Restore(Option<BTreeSet<String>>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                if let Some(previous) = self.0.take() {
+                    NAMES.with(|n| *n.borrow_mut() = previous);
+                }
+            }
+        }
+        let _restore = Restore(Some(previous));
+        f()
+    }
+
+    pub(crate) fn contains(name: &str) -> bool {
+        NAMES.with(|n| n.borrow().contains(name))
     }
 }
 
@@ -1377,6 +1416,24 @@ mod value_expr_example_tests {
             err.to_string(),
             "`thickness` is not a value here: write `input.thickness` for an input or `let.thickness` for a let"
         );
+    }
+
+    /// `distance = wall_t`, where `wall_t` is a let of the file (or a constant it imports), is
+    /// that let; another word is still the error.
+    #[test]
+    fn a_bare_word_naming_a_let_is_the_let() {
+        let names = ["wall_t".to_owned()].into_iter().collect();
+        bare_lets::with(names, || {
+            assert_eq!(
+                serde_json::from_value::<ValueExpr>(serde_json::json!("wall_t")).unwrap(),
+                ValueExpr::Let {
+                    name: LetName::new("wall_t")
+                }
+            );
+            assert!(serde_json::from_value::<ValueExpr>(serde_json::json!("thickness")).is_err());
+        });
+        // Outside a read the word is the error again.
+        assert!(serde_json::from_value::<ValueExpr>(serde_json::json!("wall_t")).is_err());
     }
 
     /// Writes or checks the Desktop's copy. Set `RUNMAT_VALUE_EXPR_OUT` to the Desktop's

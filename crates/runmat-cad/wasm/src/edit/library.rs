@@ -271,7 +271,7 @@ fn place_members(
         c => c,
     };
     let material = match text_value(&values, "material") {
-        "" => "s235",
+        "" => crate::weldment_edits::MEMBER_MATERIAL,
         m => m,
     };
     let rotation = if values.contains_key("rotation") {

@@ -1355,6 +1355,8 @@ fn teardrop_and_rolled_hems_roll_past_a_half_turn() {
 
 fn frame_doc(corner: CornerTreatment) -> PartDocument {
     let mut d = PartDocument::new("frame.part");
+    // S235 as the project's `materials.module` declares it, read with the part's imports.
+    d.material_densities.insert("S235".into(), Ok(7850.0));
     let mut s = Sketch {
         plane: PlaneRef::origin_xy(),
         entities: Vec::new(),

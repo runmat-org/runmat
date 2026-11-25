@@ -89,6 +89,11 @@ pub struct PartDocument {
     /// The gauge and bend table every sheet body follows ([`sheet_metal::tables`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sheet_metal: Option<sheet_metal::tables::SheetMetalDefaults>,
+    /// The `mass_density` of each material the file imports from a `.module`, by name, or why
+    /// it has none ([`materials::part_density`]). Read from the modules at parse time and
+    /// never written: the import lines are the source.
+    #[serde(default, skip_serializing)]
+    pub material_densities: materials::Declared,
 }
 
 impl PartDocument {
@@ -112,6 +117,7 @@ impl PartDocument {
             feature_defs: Vec::new(),
             settings: None,
             sheet_metal: None,
+            material_densities: Default::default(),
         }
     }
 

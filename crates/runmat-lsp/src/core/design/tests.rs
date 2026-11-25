@@ -584,7 +584,9 @@ fn a_circuit_value_from_an_m_function_names_its_function_in_the_hover() {
 /// test double's limit, so the editor reports no error for the edit on either kernel.
 #[test]
 fn a_direct_edit_the_test_kernel_cant_make_is_not_reported_as_an_error() {
-    const RIVET: &str = r##"part rivet {
+    const RIVET: &str = r##"import { aluminum_2117 } from "./materials.module"
+
+part rivet {
     sketch s on origin.yz {
         l1 = line(start = [0 mm, -16 mm], end = [2.4 mm, -16 mm])
         l2 = line(start = [2.4 mm, -16 mm], end = [2.4 mm, -3.6 mm])

@@ -4,6 +4,9 @@
 // configuration leaves the edge square, so a study can compare the field at the two.
 // Hand check: a uniform field across the 17 mm at 20 kV is 1.2 kV/mm; at a square edge the
 // field rises well above that, and a 4 mm round brings the peak down toward it.
+
+import { aluminum_6061, brass_cw614n, epoxy_cast } from "./materials.module"
+
 part electrode {
     input epoxy_diameter : length = 60 mm
     input epoxy_height : length = 50 mm

@@ -149,6 +149,27 @@ fn use_cycles_between_folders_are_errors() {
 }
 
 #[test]
+fn importing_a_module_from_a_folder_above_is_no_folder_cycle() {
+    // The top assembly places a part from a subfolder; that part imports its material from the
+    // project's module at the top. The module names no designs, so the folders form no cycle.
+    let top = "import { arm } from \"./arm\"\n\nassembly top {\n    instance arm : arm\n}\n";
+    let arm = "import { steel } from \"../materials.module\"\n\npart arm {\n}\n";
+    let scope = scope_with(&[
+        ("/p/top.assembly", top),
+        ("/p/arm/arm.part", arm),
+        ("/p/materials.module", "material steel = {}\n"),
+    ]);
+    assert_eq!(
+        scope
+            .problems()
+            .iter()
+            .map(problem_text)
+            .collect::<Vec<_>>(),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
 fn interface_frames_and_drawing_models_name_designs() {
     let text = r#"import { skeleton } from "./skeleton.part"
 import { cabin } from "./cabin"

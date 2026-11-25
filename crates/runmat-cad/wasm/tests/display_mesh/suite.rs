@@ -625,7 +625,9 @@ fn spline_profiles_extrude_and_loft_into_watertight_smooth_solids() {
 
 /// Two blocks side by side, each its own output: a solid with a material and an air body with
 /// a translucent color.
-const TWO_OUTPUTS: &str = r##"part pair {
+const TWO_OUTPUTS: &str = r##"import { copper_c11000 } from "./materials.module"
+
+part pair {
     sketch a_s on origin.xy {
         s1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])
         s2 = line(start = [10 mm, 0 mm], end = [10 mm, 10 mm])
@@ -663,7 +665,9 @@ fn each_output_body_draws_in_its_own_color() {
 /// One output and a `material` statement naming a feature that makes three bodies (three loops
 /// in one sketch): each of the three draws in the statement's material, the output body in the
 /// part's own appearance.
-const BODY_MATERIALS: &str = r##"part wall {
+const BODY_MATERIALS: &str = r##"import { fiberglass_batt, stucco_finish_coat } from "./materials.module"
+
+part wall {
     sketch skin_s on origin.xy {
         s1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])
         s2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])

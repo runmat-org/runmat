@@ -209,13 +209,17 @@ fn a_mate_position_is_saved_moved_to_and_deleted() {
 /// reaction on the arm is projected per frame.
 #[test]
 fn a_dynamic_study_swings_the_arm_under_gravity() {
-    let solid = BLOCK.replace(
-        "output block = { body = feature.body.body }",
-        "output block = { body = feature.body.body, material = \"aluminum_6061\" }",
+    let solid = format!(
+        "import {{ aluminum_6061 }} from \"./materials.module\"\n\n{}",
+        BLOCK.replace(
+            "output block = { body = feature.body.body }",
+            "output block = { body = feature.body.body, material = \"aluminum_6061\" }",
+        )
     );
     let files: Files = [("/p/block.part", solid.as_str())]
         .map(|(p, t)| (p.to_owned(), t.to_owned()))
         .into();
+    let files = crate::test_materials::with(files);
     let text = HINGE.replace(
         "    mate hinge",
         "    motion fall = { kind = dynamic, duration = 0.5 s, gravity = [0 m/s^2, -9.80665 m/s^2, 0 m/s^2] }\n    mate hinge",

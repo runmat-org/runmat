@@ -6,7 +6,15 @@ keywords: [part output, part number, material, regions, representation, defeatur
 
 A part's feature history makes geometry. The statements on this page say what that geometry is to the rest of the project: which body is the part and what it is made of, which faces carry names, which values other files may read, and what the manufacturing tolerances are. This bracket uses each of them.
 
-```part
+The part's material is declared in the project's `materials.module`, which the part imports:
+
+```module file=materials.module
+/// Aluminum 6061
+material aluminum_6061 = { mass_density = 2700 kg/m^3 }
+```
+
+```part file=bracket.part
+import { aluminum_6061 } from "./materials.module"
 part bracket {
     input width : length = 80 mm
     input depth : length = 50 mm

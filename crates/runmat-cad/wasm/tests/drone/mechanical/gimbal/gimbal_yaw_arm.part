@@ -1,5 +1,8 @@
 // The gimbal's yaw arm: a die-cast bracket from the yaw motor under the nose down to the roll
 // motor behind the camera. Its origin is the yaw axis at the yaw motor's underside.
+
+import { aluminum_6061 } from "../../materials.module"
+
 part gimbal_yaw_arm {
     feature top_base = plane.offset(base = origin.xy, distance = -3 mm)
     sketch plate_s on plane.top_base {

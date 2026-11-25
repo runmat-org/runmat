@@ -3,6 +3,13 @@
 use super::*;
 
 const L_BRACKET: &str = include_str!("../../../../runmat-cad/tests/fixtures/notes/l_bracket.part");
+const MATERIALS: &str =
+    include_str!("../../../../runmat-cad/tests/fixtures/notes/materials.module");
+
+/// The bracket's project files: its `materials.module`.
+fn files() -> DesignFiles {
+    DesignFiles::from([("/p/materials.module".to_owned(), MATERIALS.to_owned())])
+}
 
 fn analysis() -> DesignDocumentAnalysis {
     let uri = Url::parse("file:///p/l_bracket.part").unwrap();
@@ -10,7 +17,7 @@ fn analysis() -> DesignDocumentAnalysis {
         &uri,
         Dialect::Part,
         L_BRACKET,
-        &DesignFiles::new(),
+        &files(),
         &DesignValues::new(),
     )
 }
@@ -60,18 +67,11 @@ fn keywords_operations_arguments_values_and_units_hover() {
 }
 
 #[test]
-fn materials_hover_with_their_library_properties() {
+fn materials_hover_with_their_module_declaration() {
     let a = analysis();
-    let text = hover(&a, "Aluminum 6061\"", 3);
-    let label = runmat_types::physical::materials::material("aluminum_6061_t6")
-        .unwrap()
-        .label;
-    assert!(
-        text.contains(&format!("**{label}** · material `aluminum_6061_t6`")),
-        "{text}"
-    );
-    assert!(text.contains("- Density: 2700 kg/m³"), "{text}");
-    assert!(text.contains("- Yield strength:"), "{text}");
+    let text = hover(&a, "material.aluminum_6061", 12);
+    assert!(text.contains("Aluminum 6061"), "{text}");
+    assert!(text.contains("`mass_density` = 2700 kg/m^3"), "{text}");
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn completion_offers_arguments_values_and_materials() {
         &uri,
         Dialect::Part,
         &source,
-        &DesignFiles::new(),
+        &files(),
         &DesignValues::new(),
     );
     let end = source.find(text).unwrap() + text.len();
@@ -130,24 +130,19 @@ fn completion_offers_arguments_values_and_materials() {
         "{}    feature cut = extrude(profile = sketch.profile, distance = 2 mm, mode = \n}}\n",
         &L_BRACKET[..L_BRACKET.rfind('}').unwrap()]
     );
-    let edited = DesignDocumentAnalysis::analyze(
-        &uri,
-        Dialect::Part,
-        &mode,
-        &DesignFiles::new(),
-        &DesignValues::new(),
-    );
+    let edited =
+        DesignDocumentAnalysis::analyze(&uri, Dialect::Part, &mode, &files(), &DesignValues::new());
     let items = edited.completion_items(&offset_to_position(
         &mode,
         mode.find("mode = ").unwrap() + 7,
     ));
     let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
     assert_eq!(labels, vec!["new", "add", "cut", "intersect"]);
-    let material = a.completion_items(&at("Aluminum 6061\"", 0));
-    let label = runmat_types::physical::materials::material("aluminum_6061_t6")
-        .unwrap()
-        .label;
-    assert!(material.iter().any(|i| i.label == label), "{material:?}");
+    let material = a.completion_items(&at("material.aluminum_6061\n", 0));
+    assert!(
+        material.iter().any(|i| i.label == "aluminum_6061_t6"),
+        "{material:?}"
+    );
 }
 
 #[test]

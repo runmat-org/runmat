@@ -1,5 +1,8 @@
 // An excerpt of the house's wall framing (construction/house/framing/wall_framing.part): the
 // sill and bottom plates of one wall (the bottom plate suppressed, as on the slab), in lumber.
+
+import { douglas_fir_lumber } from "./materials.module"
+
 part wall_framing {
     input len : length = 480 in
     sketch sill_s on origin.zx {

@@ -1,4 +1,7 @@
 // Concept bracket: 50 mm legs, 60 mm wide, 5 mm thick.
+
+import { aluminum_6061 } from "./materials.module"
+
 part bracket {
     sketch angle_profile on origin.xy {
         bottom = line(start = [0 mm, 0 mm], end = [50 mm, 0 mm])

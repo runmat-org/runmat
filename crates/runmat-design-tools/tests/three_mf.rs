@@ -9,7 +9,12 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::process::Command;
 
-const PLATE: &str = r#"part plate {
+/// The project module the plate imports its aluminum from.
+const MATERIALS: &str = "material aluminum_6061 = {\n    mass_density = 2700 kg/m^3\n}\n";
+
+const PLATE: &str = r#"import { aluminum_6061 } from "./materials.module"
+
+part plate {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         l2 = line(start = l1.end, end = [80 mm, 50 mm])
@@ -32,10 +37,14 @@ assembly pair {
 "#;
 
 fn files() -> Files {
-    [("/p/plate.part", PLATE), ("/p/pair.assembly", PAIR)]
-        .into_iter()
-        .map(|(k, v)| (k.to_owned(), v.to_owned()))
-        .collect()
+    [
+        ("/p/plate.part", PLATE),
+        ("/p/pair.assembly", PAIR),
+        ("/p/materials.module", MATERIALS),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    .collect()
 }
 
 fn export(path: &str) -> Vec<u8> {

@@ -501,6 +501,8 @@ fn print_bare(expr: &ValueExpr) -> Option<String> {
             format_f64(*value)
         }
         ValueExpr::Input { name } if is_bare_key(&name.0) => format!("input.{}", name.0),
+        // A constant imported from a module prints as its import names it.
+        ValueExpr::Let { name } if crate::value::bare_lets::contains(&name.0) => name.0.clone(),
         ValueExpr::Let { name } if is_bare_key(&name.0) => format!("let.{}", name.0),
         ValueExpr::Input { .. } | ValueExpr::Let { .. } => return None,
         ValueExpr::Neg { operand } => match operand.as_ref() {
