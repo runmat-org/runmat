@@ -929,7 +929,8 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                     parent,
                     properties: fields
                         .iter()
-                        .map(|name| {
+                        .enumerate()
+                        .map(|(declaration_index, name)| {
                             let writable = identity == PLAN && *name == "DefaultTasks"
                                 || cfg!(not(target_arch = "wasm32"))
                                     && identity == TASK
@@ -940,7 +941,11 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                                 name.clone(),
                                 RuntimeProperty {
                                     name,
-                                    display: None,
+                                    display: Some(runmat_types::PropertyDisplayFacts {
+                                        declaration_index,
+                                        is_hidden: Some(!visible),
+                                        is_abstract: Some(false),
+                                    }),
                                     is_static: false,
                                     is_constant: false,
                                     is_dependent: false,
@@ -985,13 +990,18 @@ pub(crate) fn builtin_build_plan_definition() -> RuntimeClass {
         properties: class
             .properties
             .into_iter()
-            .map(|property| {
+            .enumerate()
+            .map(|(declaration_index, property)| {
                 let name = property.name;
                 (
                     name.clone(),
                     RuntimeProperty {
                         name,
-                        display: None,
+                        display: Some(runmat_types::PropertyDisplayFacts {
+                            declaration_index,
+                            is_hidden: Some(property.attributes.is_hidden),
+                            is_abstract: Some(false),
+                        }),
                         is_static: false,
                         is_constant: false,
                         is_dependent: false,

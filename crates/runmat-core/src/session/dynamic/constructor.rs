@@ -84,17 +84,74 @@ pub(super) fn lower_selected_root_default_constructor(
     };
     let declaration = &mut body[index];
     let requested = runmat_types::ClassIdentity::new(name).map_err(|_| source_mismatch())?;
-    if !matches!(
-        declaration,
-        runmat_parser::Stmt::ClassDef {
-            super_class: None,
-            direct_superclasses: None,
-            ..
-        }
-    ) {
+    // A root class, or one whose only superclass is intrinsic `handle` or
+    // `matlab.*` (other than TestCase), has no authored parent body to call.
+    let runmat_parser::Stmt::ClassDef {
+        super_class,
+        direct_superclasses,
+        ..
+    } = &*declaration
+    else {
+        return Ok(None);
+    };
+    let parents: Vec<&str> = match direct_superclasses {
+        Some(parents) => parents.names.iter().map(String::as_str).collect(),
+        None => super_class.as_deref().into_iter().collect(),
+    };
+    let intrinsic_parent = |parent: &str| {
+        parent != runmat_types::standard::UNIT_TEST_CASE.display_name()
+            && (parent == "handle" || parent.starts_with("matlab."))
+    };
+    if !matches!(parents.as_slice(), [] | [_]) || parents.iter().any(|parent| !intrinsic_parent(parent)) {
         return Ok(None);
     }
     Ok(lower_default_constructor(&requested, declaration, None, false).then_some(requested))
+}
+
+/// Give an authored class that declares no constructor the language's
+/// default constructor: a zero-input body whose output is the selected
+/// receiver, so its instances carry their issuing declaration receipt the
+/// same as instances of a class with an authored constructor. An authored
+/// superclass (one of `authored`) is initialized by calling its constructor
+/// with no inputs. An intrinsic `handle` or `matlab.*` superclass has no
+/// authored body to call; the selected projection initializes the receiver.
+/// TestCase classes are left to the test source authority, and a class whose
+/// superclass is neither authored here nor intrinsic, or that has several
+/// superclasses, is left unchanged.
+pub(in crate::session) fn lower_authored_default_constructor(
+    declaration: &mut runmat_parser::Stmt,
+    authored: &std::collections::HashSet<String>,
+) -> bool {
+    let runmat_parser::Stmt::ClassDef {
+        name,
+        super_class,
+        direct_superclasses,
+        ..
+    } = &*declaration
+    else {
+        return false;
+    };
+    let Ok(class) = runmat_types::ClassIdentity::new(name.as_str()) else {
+        return false;
+    };
+    let parents: Vec<&str> = match direct_superclasses {
+        Some(parents) => parents.names.iter().map(String::as_str).collect(),
+        None => super_class.as_deref().into_iter().collect(),
+    };
+    let framework = runmat_types::standard::UNIT_TEST_CASE.display_name();
+    let parent = match parents.as_slice() {
+        [] => None,
+        [parent] if *parent == framework => return false,
+        [parent] if authored.contains(*parent) => {
+            match runmat_types::ClassIdentity::new(*parent) {
+                Ok(parent) => Some(parent),
+                Err(_) => return false,
+            }
+        }
+        [parent] if *parent == "handle" || parent.starts_with("matlab.") => None,
+        _ => return false,
+    };
+    lower_default_constructor(&class, declaration, parent.as_ref(), false)
 }
 
 /// Retain the implicit constructor of an interactive class that directly

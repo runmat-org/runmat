@@ -416,8 +416,8 @@ pub(crate) fn format_member_lines(name: &str, value: &Value) -> Vec<String> {
 mod left_grid;
 use left_grid::LeftGrid;
 
-#[cfg(test)]
 mod objects;
+pub(crate) use objects::default_object_display_lines;
 #[cfg(test)]
 pub(crate) use objects::DETAILS_STAGED_BINDING;
 

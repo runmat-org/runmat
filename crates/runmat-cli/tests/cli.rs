@@ -152,6 +152,82 @@ fn script_output_contract_values_are_rendered_once() {
     }
 }
 
+/// An authored classdef instance displays its documented property section:
+/// the unqualified class header, a blank line and right-aligned public,
+/// visible `Name: value` rows. A bare class name constructs, as `Name()`
+/// does. Both hold on the interpreter and with native tiering.
+#[test]
+fn authored_classdef_displays_properties_and_bare_name_constructs() {
+    let directory = TempDir::new().unwrap();
+    fs::write(
+        directory.path().join("ShowPoint.m"),
+        "classdef ShowPoint\n  properties\n    X = 1\n    LongerName = \"text\"\n  end\n  properties (Hidden)\n    Secret = 3\n  end\nend\n",
+    )
+    .unwrap();
+    fs::write(
+        directory.path().join("HPoint.m"),
+        "classdef HPoint < handle\n  properties\n    Value = 4\n  end\nend\n",
+    )
+    .unwrap();
+    fs::write(
+        directory.path().join("seven.m"),
+        "function y = seven()\n  y = 7;\nend\n",
+    )
+    .unwrap();
+    let script = directory.path().join("show_point.m");
+    fs::write(
+        &script,
+        "p = ShowPoint()\nq = ShowPoint\nh = HPoint\ndisp(p)\nclass(q)\ns = seven\n",
+    )
+    .unwrap();
+    let point = "  ShowPoint with properties:\n\n             X: 1\n    LongerName: \"text\"";
+    let expected = format!(
+        "p =\n{point}\nq =\n{point}\nh =\n  HPoint with properties:\n\n    Value: 4\n{point}\nans = 'ShowPoint'\ns = 7\n"
+    );
+    for jit in [false, true] {
+        let mut args = Vec::new();
+        if !jit {
+            args.push("--no-jit");
+        }
+        args.extend(["run", script.to_str().unwrap()]);
+        let output = run_runmat(&args);
+        assert!(
+            output.status.success(),
+            "jit={jit}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "jit={jit}");
+    }
+}
+
+/// Build plans and tasks display their registered public properties in
+/// declaration order under the unqualified class header.
+#[test]
+fn build_plan_and_task_display_their_properties() {
+    let directory = TempDir::new().unwrap();
+    let script = directory.path().join("plan_display.m");
+    fs::write(
+        &script,
+        "plan = buildplan;\nt = matlab.buildtool.Task(Description=\"Say hi\")\nplan(\"hi\") = t;\nplan\n",
+    )
+    .unwrap();
+    let output = run_runmat(&["--no-jit", "run", script.to_str().unwrap()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.starts_with(
+            "t =\n  Task with properties:\n\n            Name: \"\"\n     Description: \"Say hi\"\n"
+        ),
+        "{stdout}"
+    );
+    assert!(stdout.contains("plan =\n  Plan with properties:\n\n      RootFolder: "), "{stdout}");
+    assert!(stdout.contains("           Tasks: 1x1 matlab.buildtool.Task array"), "{stdout}");
+}
+
 #[test]
 fn script_output_contract_verbose_result_is_diagnostic_only() {
     let output = run_output_contract_script("x = 42", true);

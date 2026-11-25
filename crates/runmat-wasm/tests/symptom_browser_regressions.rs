@@ -386,6 +386,33 @@ assert(ischar(language) && strcmp(language, 'de'), 'Local German corpus classifi
     runtime.dispose();
 }
 
+/// An authored classdef loaded from the browser file system displays its
+/// documented property section, the same as on the CLI.
+#[wasm_bindgen_test(async)]
+async fn authored_classdef_displays_its_property_section_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+fid = fopen(fullfile(pwd, 'BrowserShowPoint.m'), 'w');
+fprintf(fid, 'classdef BrowserShowPoint\n  properties\n    X = 1\n    LongerName = "text"\n  end\n  properties (Hidden)\n    Secret = 3\n  end\nend\n');
+fclose(fid);
+p = BrowserShowPoint()
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    let stdout = shared::stdout_text(&payload);
+    assert!(
+        stdout.contains(
+            "p =\n  BrowserShowPoint with properties:\n\n             X: 1\n    LongerName: \"text\""
+        ),
+        "{stdout:?}"
+    );
+    assert!(!stdout.contains("Secret"), "{stdout:?}");
+    runtime.dispose();
+}
+
 #[wasm_bindgen_test(async)]
 async fn thread_gpu_and_cluster_queries_follow_documented_forms_in_browser() {
     let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();

@@ -2,7 +2,7 @@
 
 use super::super::NestedMember;
 use super::{
-    check_dynamic_display_definition, dynamic_is_visible, select_subject, unavailable,
+    allocation_error, capture_workspace, check_allocation, check_dynamic_display_definition, dynamic_is_visible, select_subject, unavailable,
     RuntimeContext, RuntimeError, Subject, Value,
 };
 use crate::builtins::introspection::dynamicprops::dynamic_property_slot;
@@ -610,33 +610,6 @@ fn publish_supported_properties<const N: usize>(
     publish(runtime, allocation, None, lines)
 }
 
-pub(super) fn capture_workspace(
-    runtime: &RuntimeContext,
-) -> Result<CapturedHostAllocation, RuntimeError> {
-    require_unbounded_workspace(
-        Some(runtime),
-        "details",
-        "display reports require an unbounded workspace",
-    )?;
-    let allocation = CapturedHostAllocation::capture(runtime)
-        .map_err(|source| allocation_error(runtime, source))?;
-    if allocation.is_managed() {
-        return Err(allocation_error(
-            runtime,
-            HostAllocationError::StaleAuthority,
-        ));
-    }
-    Ok(allocation)
-}
-
-pub(super) fn check_allocation(
-    runtime: &RuntimeContext,
-    allocation: &CapturedHostAllocation,
-) -> Result<(), RuntimeError> {
-    allocation
-        .check(runtime)
-        .map_err(|source| allocation_error(runtime, source))
-}
 
 async fn object_lines(
     runtime: &RuntimeContext,
@@ -770,14 +743,3 @@ fn console_text_limit(runtime: &RuntimeContext) -> u64 {
         })
 }
 
-pub(super) fn allocation_error(
-    runtime: &RuntimeContext,
-    cause: HostAllocationError,
-) -> RuntimeError {
-    host_allocation_runtime_error(
-        Some(runtime),
-        "RunMat:details:DisplayAllocation",
-        "details report lost its original allocation authority",
-        cause,
-    )
-}

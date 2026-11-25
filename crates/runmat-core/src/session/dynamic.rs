@@ -31,7 +31,7 @@ use completion::finish_dynamic_invocation;
 #[path = "dynamic/constructor.rs"]
 mod constructor;
 pub(super) use constructor::{
-    class_constructor_declaration, lower_default_constructor,
+    class_constructor_declaration, lower_authored_default_constructor, lower_default_constructor,
     lower_interactive_test_case_default_constructor, selected_frozen_test_declaration,
     superclass_call, ClassConstructorDeclaration,
 };

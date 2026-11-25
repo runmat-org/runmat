@@ -502,6 +502,11 @@ pub async fn emit_statement_value(
     {
         return record_value_text(label, &host_value, lines?.join("\n"));
     }
+    if let Some(lines) =
+        crate::builtins::io::disp::default_object_display_lines(runtime, &host_value).await
+    {
+        return record_value_text(label, &host_value, lines?.join("\n"));
+    }
     record_value_output(label, &host_value)?;
     Ok(())
 }

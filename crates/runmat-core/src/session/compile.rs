@@ -1970,6 +1970,20 @@ impl RunMatSession {
             let source_catalog = companion.source_catalog.take();
             let project_symbol_aliases = std::mem::take(&mut companion.project_symbol_aliases);
             if !companion.statements.is_empty() {
+                let authored = companion
+                    .statements
+                    .iter()
+                    .filter_map(|discovered| match &discovered.statement {
+                        runmat_parser::Stmt::ClassDef { name, .. } => Some(name.clone()),
+                        _ => None,
+                    })
+                    .collect::<HashSet<_>>();
+                for discovered in &mut companion.statements {
+                    super::dynamic::lower_authored_default_constructor(
+                        &mut discovered.statement,
+                        &authored,
+                    );
+                }
                 ast.body.extend(
                     companion
                         .statements
