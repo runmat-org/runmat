@@ -1279,7 +1279,7 @@ fn managed_handle_report_rejects_generation_change_and_retirement_before_console
                         &mut successor,
                         "dynamicPublic",
                         Value::Num(91.0),
-                        |_, source| super::report::allocation_error(&runtime, source),
+                        |_, source| super::allocation_error(&runtime, source),
                         |message| crate::build_runtime_error(message).build(),
                     )
                     .unwrap();

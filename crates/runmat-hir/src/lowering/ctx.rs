@@ -2941,7 +2941,12 @@ impl LoweringCtx {
                     // arguments, the same target `name()` resolves to.
                     || self.class_id_for_name(name).is_some()
                     || self.known_project_symbols.contains(name)
-                    || self.resolve_imported_constructor_target(name, span)?.is_some()
+                    // An ambiguous wildcard import leaves the bare name to
+                    // ordinary variable resolution.
+                    || matches!(
+                        self.resolve_imported_constructor_target(name, span),
+                        Ok(Some(_))
+                    )
                 {
                     let mut call = self.call_for_name(
                         name,
