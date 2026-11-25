@@ -331,9 +331,14 @@ async fn signed_object_storage_in_the_browser() {
         let base = format!("{scheme}://rmtest/browser-{stamp}");
         unexpected.extend(failures(&context, &base).await);
     }
-    // S3 exposes ETag through the bucket's CORS rule, so versions pin.
+    // Pinning needs the ETag header exposed by the bucket's CORS rule. The S3
+    // emulator answers preflights but sends no Access-Control-Expose-Headers,
+    // so there the listing must fail with the message that names the rule
+    // (Azurite applies the rule; see the wasbs test).
     if let Err(message) = pinned_listing(&format!("s3://rmtest/browser-{stamp}")).await {
-        unexpected.push(format!("s3 pinned listing: {message}"));
+        if !message.contains("is ETag an exposed CORS header?") {
+            unexpected.push(format!("s3 pinned listing: {message}"));
+        }
     }
     // A read-only connection signs reads but refuses writes; a bucket without
     // a connection is refused.
