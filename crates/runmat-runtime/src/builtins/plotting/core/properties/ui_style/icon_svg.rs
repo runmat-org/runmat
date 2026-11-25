@@ -53,7 +53,11 @@ fn options() -> usvg::Options<'static> {
 /// bound.
 pub(super) fn render(bytes: &[u8]) -> BuiltinResult<UiTableRasterIcon> {
     let svg_error = |source| {
-        plotting_error_with_source("addStyle", "addStyle: could not read the SVG Icon file", source)
+        plotting_error_with_source(
+            "addStyle",
+            "addStyle: could not read the SVG Icon file",
+            source,
+        )
     };
     let tree = usvg::Tree::from_data(bytes, &options()).map_err(svg_error)?;
     let size = tree.size();
@@ -99,11 +103,19 @@ mod tests {
         let icon = render(check).unwrap();
         assert_eq!(icon.size(), [32, 32]);
         assert_eq!(pixel(&icon, 16, 16), [0x16, 0xa3, 0x4a, 255]);
-        assert_eq!(pixel(&icon, 0, 0)[3], 0, "outside the circle stays transparent");
+        assert_eq!(
+            pixel(&icon, 0, 0)[3],
+            0,
+            "outside the circle stays transparent"
+        );
 
         let wide = br#"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500"><rect width="1000" height="500" fill="red"/></svg>"#;
         let icon = render(wide).unwrap();
-        assert_eq!(icon.size(), [128, 64], "larger SVGs scale down to the bound");
+        assert_eq!(
+            icon.size(),
+            [128, 64],
+            "larger SVGs scale down to the bound"
+        );
         assert_eq!(pixel(&icon, 64, 32), [255, 0, 0, 255]);
     }
 

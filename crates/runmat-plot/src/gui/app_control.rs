@@ -1011,6 +1011,7 @@ fn panel_content(panel: Rect, frame: &AppControlFrame) -> Rect {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn paint_clipped(
     ui: &mut egui::Ui,
     rect: Rect,

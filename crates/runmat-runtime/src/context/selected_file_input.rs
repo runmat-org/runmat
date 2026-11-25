@@ -86,15 +86,15 @@ impl CapturedFileInput {
         // The provider lease pins the selected filesystem revision. Its
         // ordinary open contract may differ from the dedicated bounded input
         // contract, which FsBoundedInput validates on the opened handle.
-        let lease = self.lease.as_ref().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::Unsupported,
-                format!(
-                    "selected {} input has no filesystem resource lease",
-                    self.format
-                ),
-            )
-        })?;
+        // A provider without resource leases (a host-supplied browser
+        // filesystem) has no bounded input either; its files are read through
+        // the ordinary open path, still bounded by the metadata size and
+        // checked for growth.
+        let Some(lease) = self.lease.as_ref() else {
+            let bytes = self.read_path(path, maximum, false).await?;
+            check()?;
+            return Ok(bytes);
+        };
         let metadata = self.provider.metadata(path).await?;
         check()?;
         if !metadata.is_file() || metadata.is_empty() || metadata.len() > maximum as u64 {

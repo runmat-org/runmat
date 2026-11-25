@@ -3202,19 +3202,21 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         .unwrap();
         let push_identity = selected(push.value());
         // uibutton Icon and IconAlignment through the uistyle icon ingress.
+        // Each step selects the button afresh: a selection captures the scene
+        // it was taken from, and every Icon change publishes a new scene.
         {
-            let selection = selected(push.value());
             let icon_property =
-                |name| read(Some(&runtime), &selection, Some(name), "test").unwrap();
+                |name| read(Some(&runtime), &selected(push.value()), Some(name), "test").unwrap();
             let assign = |name, value: Value| {
                 futures::executor::block_on(set(
                     Some(&runtime),
-                    &selection,
+                    &selected(push.value()),
                     FunctionArgumentView::from_slice(&[Value::from(name), value]),
                     "test",
                 ))
             };
             let painted_icon = || {
+                let selection = selected(push.value());
                 let guard = registry();
                 let state = selection.validate(&guard).unwrap();
                 let slot = owned_slot(&runtime, &selection, state, "test").unwrap();
