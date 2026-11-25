@@ -2359,10 +2359,12 @@ impl RunMatSession {
         let Some(identifier) = error.identifier.clone() else {
             return;
         };
-        let suffix = identifier
-            .split_once(':')
-            .map(|(_, suffix)| suffix)
-            .unwrap_or(identifier.as_str());
+        // Only the runtime's own namespace is renamed to the session's. A
+        // caller's identifier (`error('pkg:id', ...)`) is part of the
+        // exception's contract and is published unchanged.
+        let Some(suffix) = identifier.strip_prefix("RunMat:") else {
+            return;
+        };
         error.identifier = Some(format!("{}:{suffix}", self.error_namespace));
     }
 

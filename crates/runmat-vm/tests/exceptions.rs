@@ -158,3 +158,35 @@ fn assert_compiled_integer_conditions_and_formatting_are_exact() {
     let err = execute_source("out = assert(true);").expect_err("assert has no public output");
     assert_eq!(err.identifier(), Some("RunMat:assertion:TooManyOutputs"));
 }
+
+#[test]
+fn errors_raised_in_catch_blocks_leave_for_and_while_loops() {
+    for (source, identifier) in [
+        ("n = 0; for k = 1:400, try, error('a:b', 'x %d', k); catch e, n = n + 1; if k == 300, error('c:d', 'stop'); end, end, end, n = -1;", "c:d"),
+        ("n = 0; k = 0; while k < 400, k = k + 1; try, error('a:b', 'x'); catch e, n = n + 1; if k == 300, rethrow(e); end, end, end, n = -1;", "a:b"),
+        ("n = 0; for k = 1:400, try, error('a:b', 'x'); catch e, n = n + 1; if k == 300, fprintf('%s %d\\n'); end, end, end, n = -1;", "RunMat:fprintf:InvalidFormat"),
+        ("n = 0; for k = 1:400, try, v = [1 2 3]; w = v(5); catch e, n = n + 1; if k == 300, w = v(7); end, end, end, n = -1;", "RunMat:IndexOutOfBounds"),
+    ] {
+        let Err(error) = execute_source(source) else {
+            panic!("{source} completed without an error");
+        };
+        assert_eq!(error.identifier(), Some(identifier), "{source}");
+    }
+    // The loop counter shows the catch ran exactly 300 times when the error
+    // left the loop through an outer handler.
+    let vars = execute_source(
+        "n = 0; try, for k = 1:400, try, error('a:b', 'x'); catch e, n = n + 1; if k == 300, error('c:d', 'stop'); end, end, end, catch outer, m = n; end",
+    )
+    .unwrap();
+    assert!(vars
+        .iter()
+        .any(|v| matches!(v, runmat_value::Value::Num(n) if *n == 300.0)));
+    // try without catch discards the error.
+    let vars = execute_source(
+        "n = 0; for k = 1:3, try, error('a:b', 'x'); end, n = n + 1; end, m = n * 10;",
+    )
+    .unwrap();
+    assert!(vars
+        .iter()
+        .any(|v| matches!(v, runmat_value::Value::Num(n) if *n == 30.0)));
+}
