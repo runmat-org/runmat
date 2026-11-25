@@ -86,6 +86,13 @@ pub enum AppControlKind {
     RadioButton {
         value: bool,
     },
+    // Classic uicontrol styles whose state lives in `AppControlFrame::choice`.
+    #[serde(skip)]
+    Slider,
+    #[serde(skip)]
+    ListBox,
+    #[serde(skip)]
+    PopupMenu,
     // Live selected staging only. No replay or browser wire representation
     // exists until the native and browser editor presenters are enabled.
     #[serde(skip)]
@@ -263,6 +270,126 @@ fn bounded_grid_order<'de, D: Deserializer<'de>>(
     super::figure::bounded_sequence::<_, _, MAX_APP_GRID_CHILDREN>(deserializer)
 }
 
+/// Most items a classic list box or pop-up menu presents.
+pub const MAX_APP_CHOICE_ITEMS: usize = 4_096;
+
+/// The documented default uicontrol SliderStep `[minor major]`.
+pub const DEFAULT_APP_SLIDER_STEP: [f64; 2] = [0.01, 0.1];
+
+/// State of a classic slider, list box or pop-up menu. The Runtime owner
+/// writes it; hosts paint it and turn gestures into an
+/// [`runmat_value::GraphicsAppControlChoice`] without changing it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AppChoiceState {
+    Slider {
+        value: f64,
+        min: f64,
+        max: f64,
+        /// SliderStep: minor and major steps as fractions of Max - Min.
+        step: [f64; 2],
+    },
+    List {
+        items: Vec<String>,
+        /// Zero-based selected items, in the order the language set them.
+        selected: Vec<u32>,
+        /// Zero-based ListboxTop.
+        top: u32,
+        /// Max - Min > 1: the list box admits several selected items.
+        multiselect: bool,
+    },
+}
+
+impl AppChoiceState {
+    pub fn defaults(kind: AppControlKind) -> Option<Self> {
+        match kind {
+            AppControlKind::Slider => Some(Self::Slider {
+                value: 0.0,
+                min: 0.0,
+                max: 1.0,
+                step: DEFAULT_APP_SLIDER_STEP,
+            }),
+            AppControlKind::ListBox | AppControlKind::PopupMenu => Some(Self::List {
+                items: Vec::new(),
+                selected: vec![0],
+                top: 0,
+                multiselect: false,
+            }),
+            _ => None,
+        }
+    }
+
+    fn fits(&self, kind: AppControlKind) -> bool {
+        match self {
+            Self::Slider {
+                value,
+                min,
+                max,
+                step,
+            } => {
+                kind == AppControlKind::Slider
+                    && value.is_finite()
+                    && min.is_finite()
+                    && max.is_finite()
+                    && step.iter().all(|step| step.is_finite() && *step > 1e-6)
+                    && step[0] <= step[1]
+            }
+            Self::List {
+                items, selected, ..
+            } => {
+                matches!(kind, AppControlKind::ListBox | AppControlKind::PopupMenu)
+                    && items.len() <= MAX_APP_CHOICE_ITEMS
+                    && selected.len() <= MAX_APP_CHOICE_ITEMS
+                    && items
+                        .iter()
+                        .try_fold(0usize, |bytes, item| bytes.checked_add(item.len()))
+                        .is_some_and(|bytes| bytes <= MAX_APP_CONTROL_TEXT_BYTES)
+            }
+        }
+    }
+
+    /// The R2026a uicontrol renders a slider only with Min < Max and Min <=
+    /// Value <= Max, a list box only with every Value index in range (and
+    /// one index unless Max - Min > 1), and a pop-up menu only with a
+    /// nonempty String and one Value index in range. Otherwise the control
+    /// is not drawn until its properties are consistent again.
+    pub fn renderable(&self, kind: AppControlKind) -> bool {
+        match self {
+            Self::Slider {
+                value, min, max, ..
+            } => min < max && (*min..=*max).contains(value),
+            Self::List {
+                items,
+                selected,
+                multiselect,
+                ..
+            } => {
+                let in_range = selected.iter().all(|&index| (index as usize) < items.len());
+                match kind {
+                    AppControlKind::PopupMenu => {
+                        !items.is_empty() && selected.len() == 1 && in_range
+                    }
+                    _ => in_range && (*multiselect || selected.len() == 1),
+                }
+            }
+        }
+    }
+
+    fn retained_bytes(&self) -> Option<usize> {
+        match self {
+            Self::Slider { .. } => Some(0),
+            Self::List {
+                items, selected, ..
+            } => items
+                .iter()
+                .try_fold(
+                    crate::plots::clone_budget::vec::<String>(items.capacity())?,
+                    |bytes, item| bytes.checked_add(item.capacity()),
+                )?
+                .checked_add(crate::plots::clone_budget::vec::<u32>(selected.capacity())?),
+        }
+    }
+}
+
 impl AppControlFrame {
     pub fn defaults(slot: u32, kind: AppControlKind) -> Self {
         let (position, text, alignment) = match kind {
@@ -295,6 +422,9 @@ impl AppControlFrame {
             }
             AppControlKind::NumericEditField => {
                 ([100.0, 100.0, 100.0, 22.0], "0", AppTextAlignment::Right)
+            }
+            AppControlKind::Slider | AppControlKind::ListBox | AppControlKind::PopupMenu => {
+                ([20.0, 20.0, 60.0, 20.0], "", AppTextAlignment::Left)
             }
         };
         Self {
@@ -361,6 +491,10 @@ impl AppControlFrame {
                 || self.kind == AppControlKind::TextEditField)
             && (!self.kind.is_edit_field() || self.editor_input.accepts_text(&self.text))
             && self.tooltip.len() <= MAX_APP_CONTROL_TEXT_BYTES
+            && match (&self.choice, self.kind) {
+                (Some(choice), kind) => choice.fits(kind),
+                (None, kind) => !kind.has_choice(),
+            }
             && (self.kind.has_styled_text() || self.tooltip.is_empty())
             && [self.font_color, self.background_color]
                 .iter()
@@ -401,7 +535,12 @@ impl AppControlFrame {
             .checked_add(match &self.grid {
                 Some(grid) => grid.retained_bytes()?,
                 None => 0,
-            })
+            })?
+            .checked_add(
+                self.choice
+                    .as_ref()
+                    .map_or(Some(0), AppChoiceState::retained_bytes)?,
+            )
     }
 }
 
@@ -478,7 +617,15 @@ impl AppControlKind {
     }
 
     pub fn is_pressable(self) -> bool {
-        self.is_button() || matches!(self, Self::CheckBox { .. } | Self::RadioButton { .. })
+        self.is_button()
+            || self.has_choice()
+            || matches!(self, Self::CheckBox { .. } | Self::RadioButton { .. })
+    }
+
+    /// Classic slider, list box and pop-up menu: their Value lives in
+    /// [`AppChoiceState`], not in the kind.
+    pub fn has_choice(self) -> bool {
+        matches!(self, Self::Slider | Self::ListBox | Self::PopupMenu)
     }
 
     pub fn is_button(self) -> bool {
@@ -510,6 +657,7 @@ impl AppControlKind {
                 self,
                 Self::Label | Self::CheckBox { .. } | Self::RadioButton { .. }
             )
+            || self.has_choice()
     }
 
     /// These controls expose InnerPosition as an alias of Position.
@@ -560,7 +708,7 @@ impl AppControlKind {
                     None | Some(Self::Panel | Self::Tab | Self::GridLayout)
                 )
             }
-            Self::RadioButton { .. } => {
+            Self::RadioButton { .. } | Self::Slider | Self::ListBox | Self::PopupMenu => {
                 matches!(
                     parent,
                     None | Some(Self::Panel | Self::Tab | Self::ButtonGroup)

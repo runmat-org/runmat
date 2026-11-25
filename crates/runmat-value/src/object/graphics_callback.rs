@@ -140,6 +140,27 @@ pub struct ContextTableInteraction {
     pub column_header: bool,
 }
 
+/// What a pointer gesture chose on a classic slider, list box or pop-up
+/// menu. The painter derives it from its own painted layout; the Runtime
+/// owner applies it to the control's current Value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GraphicsAppControlChoice {
+    /// The slider thumb was released at this fraction of the track (0 to 1).
+    SliderFraction(f64),
+    /// A click on the slider trough or an arrow: one step toward the pointer.
+    SliderStep { increase: bool, major: bool },
+    /// A zero-based list item. `toggle` (Ctrl/Cmd) and `extend` (Shift)
+    /// apply only to a list box that admits several selected items.
+    Item {
+        index: u32,
+        toggle: bool,
+        extend: bool,
+    },
+    /// The wheel scrolled a list box so this zero-based item is the first
+    /// visible row. It updates ListboxTop and does not run the Callback.
+    ListTop(u32),
+}
+
 /// Descriptive host selection, not authority minted by numeric coordinates.
 /// The Runtime owner must validate every exact lease before and after a call.
 #[derive(Clone, Debug)]
@@ -159,6 +180,8 @@ pub enum GraphicsCallbackRolePayload {
         figure: super::GraphicsReceiverRef,
         scene: super::GraphicsSceneLease,
         control: super::GraphicsReceiverRef,
+        /// Present for a classic slider, list box or pop-up menu gesture.
+        choice: Option<GraphicsAppControlChoice>,
     },
     AppTabSelection {
         figure: super::GraphicsReceiverRef,

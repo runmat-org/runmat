@@ -47,6 +47,7 @@ pub fn paint_tree(
         &[],
         &[],
         &palette,
+        &|_| None,
         None,
         interactive,
         activation,
@@ -269,7 +270,13 @@ pub(crate) fn paint_tree_with_editors(
                 self.tooltip = (frame.kind.has_styled_text() && !frame.tooltip.is_empty())
                     .then_some((clipped, frame.tooltip.as_str()));
             }
-            if frame.kind.is_pressable() && frame.enabled {
+            if frame.kind.is_pressable()
+                && frame.enabled
+                && frame
+                    .choice
+                    .as_ref()
+                    .is_none_or(|choice| choice.renderable(frame.kind))
+            {
                 self.geometry.record_input(
                     frame.slot,
                     [clipped.min.x, clipped.min.y, clipped.max.x, clipped.max.y],
@@ -650,7 +657,10 @@ pub(crate) fn paint_tree_with_editors(
                     if response
                         .is_some_and(|response| response.clicked_by(egui::PointerButton::Primary))
                     {
-                        (self.activation)(AppControlActivation { slot: tab.slot });
+                        (self.activation)(AppControlActivation {
+                            slot: tab.slot,
+                            choice: None,
+                        });
                     }
                 }
             }
@@ -1626,7 +1636,10 @@ fn button_click_is_only_an_intent_on_an_interactive_control() {
                 click_with_geometry(&frames, interactive, location, vec2(400.0, 300.0));
             assert_eq!(
                 activation,
-                accepted.then_some(AppControlActivation { slot: 5 })
+                accepted.then_some(AppControlActivation {
+                    slot: 5,
+                    choice: None
+                })
             );
             assert_eq!(focused, accepted.then_some(Id::new("fixture").with(5_u32)));
             geometry.secondary.set_viewport([0.0, 0.0, 400.0, 300.0]);
@@ -1653,7 +1666,10 @@ fn button_click_is_only_an_intent_on_an_interactive_control() {
         } else {
             assert_eq!(
                 click_at(&[panel.clone(), button.clone()], true, pos2(136.0, 222.0)),
-                Some(AppControlActivation { slot: 5 })
+                Some(AppControlActivation {
+                    slot: 5,
+                    choice: None
+                })
             );
         }
         if kind.is_button() {
@@ -1725,12 +1741,18 @@ fn tab_headers_and_selected_body_share_hierarchy() {
         // Tabs are as wide as their labels and packed from the left:
         // "Plot" follows "Data", and the rest of the header is empty.
         click_at(&frames, true, pos2(100.0, 90.0)),
-        Some(AppControlActivation { slot: 2 })
+        Some(AppControlActivation {
+            slot: 2,
+            choice: None
+        })
     );
     assert_eq!(click_at(&frames, true, pos2(190.0, 90.0)), None);
     assert_eq!(
         click_at(&frames, true, pos2(45.0, 225.0)),
-        Some(AppControlActivation { slot: 3 })
+        Some(AppControlActivation {
+            slot: 3,
+            choice: None
+        })
     );
     frames[0].kind = AppControlKind::TabGroup {
         location: TabLocation::Top,
@@ -1738,7 +1760,10 @@ fn tab_headers_and_selected_body_share_hierarchy() {
     };
     assert_eq!(
         click_at(&frames, true, pos2(45.0, 225.0)),
-        Some(AppControlActivation { slot: 4 })
+        Some(AppControlActivation {
+            slot: 4,
+            choice: None
+        })
     );
     assert!(click_at(&frames, false, pos2(45.0, 90.0)).is_none());
 }
@@ -1772,12 +1797,48 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     };
     let frames = [grid, child(1), child(2), child(3)];
     let hit = |width, x| click_in_viewport(&frames, true, pos2(x, 80.0), vec2(width, 160.0));
-    assert_eq!(hit(300.0, 50.0), Some(AppControlActivation { slot: 1 }));
-    assert_eq!(hit(500.0, 50.0), Some(AppControlActivation { slot: 1 }));
-    assert_eq!(hit(300.0, 110.0), Some(AppControlActivation { slot: 2 }));
-    assert_eq!(hit(500.0, 110.0), Some(AppControlActivation { slot: 2 }));
-    assert_eq!(hit(300.0, 250.0), Some(AppControlActivation { slot: 3 }));
-    assert_eq!(hit(500.0, 250.0), Some(AppControlActivation { slot: 2 }));
+    assert_eq!(
+        hit(300.0, 50.0),
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
+    );
+    assert_eq!(
+        hit(500.0, 50.0),
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
+    );
+    assert_eq!(
+        hit(300.0, 110.0),
+        Some(AppControlActivation {
+            slot: 2,
+            choice: None
+        })
+    );
+    assert_eq!(
+        hit(500.0, 110.0),
+        Some(AppControlActivation {
+            slot: 2,
+            choice: None
+        })
+    );
+    assert_eq!(
+        hit(300.0, 250.0),
+        Some(AppControlActivation {
+            slot: 3,
+            choice: None
+        })
+    );
+    assert_eq!(
+        hit(500.0, 250.0),
+        Some(AppControlActivation {
+            slot: 2,
+            choice: None
+        })
+    );
     let sample = |width| click_with_geometry(&frames, true, pos2(50.0, 80.0), vec2(width, 160.0)).1;
     let narrow = sample(300.0);
     let wide = sample(500.0);
@@ -1822,6 +1883,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                             &[],
                             &[],
                             palette,
+                            &|_| None,
                             None,
                             false,
                             |_| {},
@@ -1891,6 +1953,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                         &[],
                         &axes,
                         &palette,
+                        &|_| None,
                         None,
                         false,
                         |_| {},
@@ -1953,6 +2016,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                         &[],
                         &axes,
                         &palette,
+                        &|_| None,
                         None,
                         true,
                         |_| {},
@@ -2131,6 +2195,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                             &[],
                             axes,
                             &palette,
+                            &|_| None,
                             Some(attempt),
                             true,
                             |_| {},
@@ -2546,6 +2611,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                         frame,
                         false,
                         &ControlColors::from_palette(palette),
+                        &|_| None,
                     )
                     .is_none());
                 });
@@ -2661,22 +2727,34 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     };
     assert_eq!(
         target(&fitted, 80.0, 9.0),
-        Some(AppControlActivation { slot: 2 })
+        Some(AppControlActivation {
+            slot: 2,
+            choice: None
+        })
     );
     assert_eq!(
         target(&fitted, 15.0, 25.0),
-        Some(AppControlActivation { slot: 3 })
+        Some(AppControlActivation {
+            slot: 3,
+            choice: None
+        })
     );
     fitted[1].points = 36.0;
     fitted[1].font_size_set = true;
     fitted[1].text = "WWWWWW".into();
     assert_eq!(
         target(&fitted, 80.0, 9.0),
-        Some(AppControlActivation { slot: 1 })
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
     );
     assert_eq!(
         target(&fitted, 15.0, 25.0),
-        Some(AppControlActivation { slot: 1 })
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
     );
 
     fitted[0].grid.as_mut().unwrap().columns[0] = GridTrack::Fixed(50.0);
@@ -2684,12 +2762,18 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     fitted[1].text = "many words repeated ".repeat(20);
     assert_eq!(
         target(&fitted, 15.0, 70.0),
-        Some(AppControlActivation { slot: 3 })
+        Some(AppControlActivation {
+            slot: 3,
+            choice: None
+        })
     );
     fitted[1].wrap = true;
     assert_eq!(
         target(&fitted, 15.0, 70.0),
-        Some(AppControlActivation { slot: 1 })
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
     );
 
     let [mut outer, mut leaf, neighbor, below] = fitted;
@@ -2711,18 +2795,27 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     let mut nested_frames = [outer, nested, leaf, neighbor, below];
     assert_eq!(
         target(&nested_frames, 80.0, 9.0),
-        Some(AppControlActivation { slot: 2 })
+        Some(AppControlActivation {
+            slot: 2,
+            choice: None
+        })
     );
     nested_frames[2].points = 36.0;
     nested_frames[2].font_size_set = true;
     nested_frames[2].text = "WWWWWW".into();
     assert_eq!(
         target(&nested_frames, 80.0, 9.0),
-        Some(AppControlActivation { slot: 1 })
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
     );
     assert_eq!(
         target(&nested_frames, 15.0, 25.0),
-        Some(AppControlActivation { slot: 1 })
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
     );
 
     nested_frames[0].grid.as_mut().unwrap().columns[0] = GridTrack::Fixed(60.0);
@@ -2730,12 +2823,18 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     nested_frames[2].text = "many words repeated ".repeat(20);
     assert_eq!(
         target(&nested_frames, 15.0, 70.0),
-        Some(AppControlActivation { slot: 3 })
+        Some(AppControlActivation {
+            slot: 3,
+            choice: None
+        })
     );
     nested_frames[2].wrap = true;
     assert_eq!(
         target(&nested_frames, 15.0, 70.0),
-        Some(AppControlActivation { slot: 1 })
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
     );
 }
 

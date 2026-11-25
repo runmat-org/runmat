@@ -993,7 +993,8 @@ fn edit<'a>(
             }
             "foregroundcolor"
                 if frame.kind.has_panel_title()
-                    || matches!(frame.kind, AppControlKind::RadioButton { .. }) =>
+                    || matches!(frame.kind, AppControlKind::RadioButton { .. })
+                    || frame.kind.has_choice() =>
             {
                 frame.font_color = Some(parse_color(value, name)?)
             }
@@ -1088,6 +1089,14 @@ fn edit<'a>(
             "value" if classic && frame.kind.value().is_some() => {
                 classic_value = Some(number(value, name)?);
             }
+            // A push button, text or edit control keeps Value as data.
+            "value" if classic => {
+                classic_range
+                    .as_mut()
+                    .expect("classic control has a range")
+                    .stored_value = number(value, name)?;
+                classic_range_changed = true;
+            }
             "value" if frame.kind.value().is_some() => {
                 let value = toggle_value(value, name)?;
                 frame.kind = frame.kind.with_value(value).expect("validated toggle");
@@ -1139,7 +1148,9 @@ fn edit<'a>(
                 edited.edit_field = Some(field);
             }
         }
-        if !classic_editor && range.min >= range.max {
+        super::choice::sync_range(frame, range);
+        // A slider with Min >= Max keeps its properties and is not drawn.
+        if frame.kind.value().is_some() && range.min >= range.max {
             return Err(failure(name, "classic toggle Min must be less than Max"));
         }
         if let Some(value) = classic_value {

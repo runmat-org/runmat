@@ -2,17 +2,34 @@
 
 use super::{label_text, AppControlKind, BuiltinResult, Value};
 
-/// The original classic Min/Max. Toggles use endpoints as values; editors
-/// use their difference to select single-line or multiline input.
+/// Classic properties every uicontrol style keeps, as MATLAB does (R2026a
+/// uicontrol properties page). Min/Max: toggles use the endpoints as values,
+/// editors use their difference to select single-line or multiline input,
+/// sliders and list boxes copy them into their choice state.
+/// `stored_value` owns Value for push buttons, text and edit controls.
+/// `slider_step` and `listbox_top` (zero-based) own SliderStep and ListboxTop
+/// for the styles without a choice state; a slider owns its SliderStep, and a
+/// list box or pop-up menu its ListboxTop, in [`AppChoiceState`].
+///
+/// [`AppChoiceState`]: runmat_plot::plots::app_control::AppChoiceState
 #[derive(Clone, Copy)]
 pub(super) struct ControlRange {
     pub(super) min: f64,
     pub(super) max: f64,
+    pub(super) stored_value: f64,
+    pub(super) slider_step: [f64; 2],
+    pub(super) listbox_top: u32,
 }
 
 impl Default for ControlRange {
     fn default() -> Self {
-        Self { min: 0.0, max: 1.0 }
+        Self {
+            min: 0.0,
+            max: 1.0,
+            stored_value: 0.0,
+            slider_step: runmat_plot::plots::app_control::DEFAULT_APP_SLIDER_STEP,
+            listbox_top: 0,
+        }
     }
 }
 
@@ -44,6 +61,9 @@ pub(super) fn style_name(kind: AppControlKind) -> Option<&'static str> {
         AppControlKind::RadioButton { .. } => Some("radiobutton"),
         AppControlKind::Label => Some("text"),
         AppControlKind::TextEditField => Some("edit"),
+        AppControlKind::Slider => Some("slider"),
+        AppControlKind::ListBox => Some("listbox"),
+        AppControlKind::PopupMenu => Some("popupmenu"),
         _ => None,
     }
 }
@@ -52,8 +72,9 @@ pub(super) fn supports_callback(kind: AppControlKind) -> bool {
     kind.is_pressable() || kind == AppControlKind::TextEditField
 }
 
+/// Every classic style has Min, Max, SliderStep and ListboxTop.
 pub(super) fn has_range(kind: AppControlKind) -> bool {
-    kind.value().is_some() || kind == AppControlKind::TextEditField
+    style_name(kind).is_some()
 }
 
 pub(super) fn validate_callback(
@@ -120,6 +141,9 @@ pub(super) fn style(
                     "radiobutton" => AppControlKind::RadioButton { value: false },
                     "text" => AppControlKind::Label,
                     "edit" => AppControlKind::TextEditField,
+                    "slider" => AppControlKind::Slider,
+                    "listbox" => AppControlKind::ListBox,
+                    "popupmenu" => AppControlKind::PopupMenu,
                     _ => {
                         return Err(failure(
                             name,

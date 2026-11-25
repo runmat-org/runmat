@@ -728,10 +728,10 @@ fn selected_edit_fields_commit_only_focused_input_on_the_original_scene() {
         assert_eq!(get_classic("Style").unwrap(), chars("edit"));
         assert_eq!(get_classic("String").unwrap(), authored);
         assert_eq!(get_classic("Callback").unwrap(), chars("42"));
-        assert!(get_classic("Value").is_err());
+        // Every uicontrol style keeps Value; an edit control stores a number.
+        assert_eq!(get_classic("Value").unwrap(), Value::Num(0.0));
         assert!(assign_result(classic, "ValueChangingFcn", changing.clone()).is_err());
         assert!(assign_result(classic, "Callback", callback.clone()).is_err());
-        assert!(assign_result(classic, "Max", Value::Num(2.0)).is_err());
         assert_eq!(get_classic("Max").unwrap(), Value::Num(1.0));
         let assigned = Value::string("programmatic classic");
         assign(classic, "String", assigned.clone());
@@ -1912,6 +1912,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             figure: original.figure_receiver().clone(),
             scene,
             control: original.receiver().clone(),
+            choice: None,
         };
         let receipt = ingress.request_bound(event, payload.clone()).unwrap();
         futures::executor::block_on(queue.process()).unwrap();
@@ -2341,6 +2342,334 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 futures::executor::block_on(try_delete(Some(&runtime), control.value())).unwrap()
             );
         }
+        // Classic slider, list box and pop-up menu (R2026a uicontrol page).
+        // 'frame' is not a documented R2026a Style.
+        assert!(
+            make_classic(&[ordinary.clone(), Value::from("Style"), Value::from("frame")]).is_err()
+        );
+        let row = |values: &[f64]| {
+            Value::Tensor(Tensor::new(values.to_vec(), vec![1, values.len()]).unwrap())
+        };
+        let property = |control: &Value, name| {
+            read(Some(&runtime), &selected(control), Some(name), "test").unwrap()
+        };
+        let assign = |control: &Value, name, value: Value| {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(control),
+                FunctionArgumentView::from_slice(&[Value::from(name), value]),
+                "test",
+            ))
+        };
+        let choice_state = |control: &Value| {
+            let selection = selected(control);
+            let guard = registry();
+            let state = selection.validate(&guard).unwrap();
+            let slot = owned_slot(&runtime, &selection, state, "test").unwrap();
+            let frame = state
+                .figure
+                .app_control_frames()
+                .iter()
+                .find(|frame| frame.slot == slot)
+                .unwrap();
+            (frame.kind, frame.choice.clone().unwrap())
+        };
+        let gesture = |control: &Value, choice| {
+            let selection = selected(control);
+            let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind() else {
+                panic!("expected a live control");
+            };
+            let scene = {
+                let guard = registry();
+                selection.validate(&guard).unwrap().scene_lease.clone()
+            };
+            let ticket = activation::request_choice_activation(
+                selection.figure_receiver(),
+                &scene,
+                slot,
+                choice,
+            )?
+            .expect("a classic choice control accepts gestures");
+            futures::executor::block_on(queue.process()).unwrap();
+            futures::executor::block_on(ticket).map_err(|_| failure("test", "gesture failed"))
+        };
+        let renders = |control: &Value| {
+            let (kind, state) = choice_state(control);
+            state.renderable(kind)
+        };
+        use runmat_value::GraphicsAppControlChoice as Choice;
+
+        let slider = make_classic(&[
+            ordinary.clone(),
+            Value::from("Style"),
+            Value::from("slider"),
+            Value::from("Value"),
+            Value::Num(0.5),
+            Value::from("Min"),
+            Value::Num(-2.0),
+            Value::from("Max"),
+            Value::Num(2.0),
+            Value::from("SliderStep"),
+            row(&[0.05, 0.25]),
+        ])
+        .unwrap();
+        assert_eq!(property(slider.value(), "Style"), char_row("slider"));
+        assert_eq!(property(slider.value(), "Value"), Value::Num(0.5));
+        assert_eq!(property(slider.value(), "Min"), Value::Num(-2.0));
+        assert_eq!(property(slider.value(), "SliderStep"), row(&[0.05, 0.25]));
+        assert!(assign(slider.value(), "SliderStep", row(&[0.5, 0.1])).is_err());
+        assert!(assign(slider.value(), "SliderStep", row(&[0.0, 0.1])).is_err());
+        assert!(assign(slider.value(), "SliderStep", Value::Num(0.1)).is_err());
+        assert!(renders(slider.value()));
+        // A Value outside Min..Max is kept and the slider is not drawn.
+        assign(slider.value(), "Value", Value::Num(5.0)).unwrap();
+        assert_eq!(property(slider.value(), "Value"), Value::Num(5.0));
+        assert!(!renders(slider.value()));
+        // A gesture from a frame drawn before the change is stale: dropped,
+        // with no change and no Callback.
+        gesture(slider.value(), Choice::SliderFraction(0.5)).unwrap();
+        assert_eq!(property(slider.value(), "Value"), Value::Num(5.0));
+        assign(slider.value(), "Value", Value::Num(0.5)).unwrap();
+        // A trough click moves one major step: 0.25 * (Max - Min).
+        gesture(
+            slider.value(),
+            Choice::SliderStep {
+                increase: true,
+                major: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(property(slider.value(), "Value"), Value::Num(1.5));
+        gesture(
+            slider.value(),
+            Choice::SliderStep {
+                increase: true,
+                major: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(property(slider.value(), "Value"), Value::Num(2.0));
+        gesture(slider.value(), Choice::SliderFraction(0.25)).unwrap();
+        assert_eq!(property(slider.value(), "Value"), Value::Num(-1.0));
+        gesture(
+            slider.value(),
+            Choice::SliderStep {
+                increase: false,
+                major: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(property(slider.value(), "Value"), Value::Num(-1.2));
+        // Min >= Max is kept; the slider is not drawn until it is valid.
+        assign(slider.value(), "Min", Value::Num(3.0)).unwrap();
+        assert!(!renders(slider.value()));
+        assign(slider.value(), "Min", Value::Num(-2.0)).unwrap();
+        assert!(renders(slider.value()));
+        assert!(assign(slider.value(), "Value", Value::Num(f64::NAN)).is_err());
+        // Every style keeps SliderStep and ListboxTop, as MATLAB does.
+        assert_eq!(property(slider.value(), "ListboxTop"), Value::Num(1.0));
+        assign(slider.value(), "ListboxTop", Value::Num(3.0)).unwrap();
+        assert_eq!(property(slider.value(), "ListboxTop"), Value::Num(3.0));
+
+        let list = make_classic(&[
+            ordinary.clone(),
+            Value::from("Style"),
+            Value::from("listbox"),
+            Value::from("String"),
+            char_row("Red|Green|Blue|Cyan"),
+            Value::from("Max"),
+            Value::Num(2.0),
+            Value::from("Value"),
+            row(&[1.0, 3.0]),
+        ])
+        .unwrap();
+        assert_eq!(property(list.value(), "Style"), char_row("listbox"));
+        assert_eq!(
+            property(list.value(), "String"),
+            char_row("Red|Green|Blue|Cyan")
+        );
+        painted(list.value(), "Red\nGreen\nBlue\nCyan");
+        assert_eq!(property(list.value(), "Value"), row(&[1.0, 3.0]));
+        assert_eq!(property(list.value(), "ListboxTop"), Value::Num(1.0));
+        assign(list.value(), "ListboxTop", Value::Num(2.7)).unwrap();
+        assert_eq!(property(list.value(), "ListboxTop"), Value::Num(2.0));
+        assert!(assign(list.value(), "ListboxTop", Value::Num(0.5)).is_err());
+        assert!(assign(list.value(), "Value", Value::Num(0.0)).is_err());
+        assert!(assign(list.value(), "Value", Value::Num(1.5)).is_err());
+        let toggle = |index| Choice::Item {
+            index,
+            toggle: true,
+            extend: false,
+        };
+        gesture(list.value(), toggle(1)).unwrap();
+        assert_eq!(property(list.value(), "Value"), row(&[1.0, 2.0, 3.0]));
+        gesture(list.value(), toggle(0)).unwrap();
+        assert_eq!(property(list.value(), "Value"), row(&[2.0, 3.0]));
+        gesture(
+            list.value(),
+            Choice::Item {
+                index: 3,
+                toggle: false,
+                extend: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(property(list.value(), "Value"), row(&[2.0, 3.0, 4.0]));
+        gesture(
+            list.value(),
+            Choice::Item {
+                index: 0,
+                toggle: false,
+                extend: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(property(list.value(), "Value"), row(&[1.0]));
+        // A wheel scroll writes ListboxTop and does not run the Callback.
+        assign(
+            list.value(),
+            "Callback",
+            char_row("error('appui:wheel', 'ran')"),
+        )
+        .unwrap();
+        gesture(list.value(), Choice::ListTop(2)).unwrap();
+        assert_eq!(property(list.value(), "ListboxTop"), Value::Num(3.0));
+        assert_eq!(property(list.value(), "Value"), row(&[1.0]));
+        gesture(list.value(), Choice::ListTop(9)).unwrap();
+        assert_eq!(property(list.value(), "ListboxTop"), Value::Num(3.0));
+        assign(list.value(), "Callback", char_row("")).unwrap();
+        // Multiple selection needs Max - Min > 1; empty Value then is valid.
+        assign(
+            list.value(),
+            "Value",
+            Value::Tensor(Tensor::zeros(vec![0, 0])),
+        )
+        .unwrap();
+        assert!(renders(list.value()));
+        assign(list.value(), "Max", Value::Num(1.0)).unwrap();
+        assert!(!renders(list.value()));
+        assign(list.value(), "Value", Value::Num(2.0)).unwrap();
+        assert!(renders(list.value()));
+        gesture(list.value(), toggle(0)).unwrap();
+        assert_eq!(property(list.value(), "Value"), row(&[1.0]));
+        // An index past the items is kept and the list is not drawn.
+        assign(list.value(), "Value", Value::Num(9.0)).unwrap();
+        assert!(!renders(list.value()));
+
+        let popup = make_classic(&[
+            ordinary.clone(),
+            Value::from("Style"),
+            Value::from("popupmenu"),
+            Value::from("String"),
+            strings.clone(),
+        ])
+        .unwrap();
+        assert_eq!(property(popup.value(), "Style"), char_row("popupmenu"));
+        assert_eq!(property(popup.value(), "Value"), row(&[1.0]));
+        assert_eq!(property(popup.value(), "String"), strings);
+        painted(popup.value(), "One\nTwo");
+        gesture(
+            popup.value(),
+            Choice::Item {
+                index: 1,
+                toggle: true,
+                extend: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(property(popup.value(), "Value"), row(&[2.0]));
+        gesture(
+            popup.value(),
+            Choice::Item {
+                index: 5,
+                toggle: false,
+                extend: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(property(popup.value(), "Value"), row(&[2.0]));
+        assign(popup.value(), "ListboxTop", Value::Num(2.0)).unwrap();
+        assert_eq!(property(popup.value(), "ListboxTop"), Value::Num(2.0));
+        assert_eq!(property(popup.value(), "SliderStep"), row(&[0.01, 0.1]));
+        // A pop-up list takes no wheel scroll gesture.
+        gesture(popup.value(), Choice::ListTop(0)).unwrap();
+        assert_eq!(property(popup.value(), "ListboxTop"), Value::Num(2.0));
+        assign(popup.value(), "String", char_row("")).unwrap();
+        assert!(!renders(popup.value()));
+        // A character matrix gives one item per row, without its padding.
+        let matrix = make_classic(&[
+            ordinary.clone(),
+            Value::from("Style"),
+            Value::from("popupmenu"),
+            Value::from("String"),
+            Value::CharArray(
+                runmat_value::CharArray::from_unicode_scalars("AlphaBeta ".chars().collect(), 2, 5)
+                    .unwrap(),
+            ),
+        ])
+        .unwrap();
+        painted(matrix.value(), "Alpha\nBeta");
+        // Value, Min, Max, SliderStep and ListboxTop on the other styles.
+        for style in ["pushbutton", "text", "edit", "checkbox", "togglebutton"] {
+            let control = make_classic(&[
+                ordinary.clone(),
+                Value::from("Style"),
+                Value::from(style),
+                Value::from("SliderStep"),
+                row(&[0.02, 0.2]),
+                Value::from("ListboxTop"),
+                Value::Num(3.9),
+            ])
+            .unwrap();
+            assert_eq!(
+                property(control.value(), "SliderStep"),
+                row(&[0.02, 0.2]),
+                "{style}"
+            );
+            assert_eq!(
+                property(control.value(), "ListboxTop"),
+                Value::Num(3.0),
+                "{style}"
+            );
+            assert_eq!(property(control.value(), "Min"), Value::Num(0.0), "{style}");
+            assert_eq!(property(control.value(), "Max"), Value::Num(1.0), "{style}");
+            assert_eq!(
+                property(control.value(), "Value"),
+                Value::Num(0.0),
+                "{style}"
+            );
+            assert!(assign(control.value(), "SliderStep", row(&[0.3, 0.2])).is_err());
+            assert!(assign(control.value(), "ListboxTop", Value::Num(0.0)).is_err());
+            assign(control.value(), "SliderStep", row(&[0.1, 0.5])).unwrap();
+            assert_eq!(
+                property(control.value(), "SliderStep"),
+                row(&[0.1, 0.5]),
+                "{style}"
+            );
+            if !matches!(style, "checkbox" | "togglebutton") {
+                assign(control.value(), "Value", Value::Num(5.0)).unwrap();
+                assert_eq!(
+                    property(control.value(), "Value"),
+                    Value::Num(5.0),
+                    "{style}"
+                );
+                assign(control.value(), "Max", Value::Num(-1.0)).unwrap();
+                assert_eq!(
+                    property(control.value(), "Max"),
+                    Value::Num(-1.0),
+                    "{style}"
+                );
+            }
+            assert!(
+                futures::executor::block_on(try_delete(Some(&runtime), control.value())).unwrap()
+            );
+        }
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), matrix.value())).unwrap());
+        for control in [slider, list, popup] {
+            assert!(
+                futures::executor::block_on(try_delete(Some(&runtime), control.value())).unwrap()
+            );
+        }
         let before_radio_construction = current_figure_revision(ordinary_handle);
         assert!(make_classic(&[
             ordinary.clone(),
@@ -2613,7 +2942,8 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         );
 
         let before = current_figure_revision(ordinary_handle).unwrap();
-        assert!(make_classic(&[Value::from("Style"), Value::from("slider")]).is_err());
+        // 'frame' is not an R2026a Style value.
+        assert!(make_classic(&[Value::from("Style"), Value::from("frame")]).is_err());
         assert!(make_classic(&[
             Value::from("Style"),
             Value::from("pushbutton"),

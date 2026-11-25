@@ -25,6 +25,10 @@ use runmat_value::Value;
 mod language;
 #[path = "app_control/classic.rs"]
 mod classic;
+#[path = "app_control/choice.rs"]
+mod choice;
+#[path = "app_control/button.rs"]
+mod button;
 #[path = "app_control/focus.rs"]
 mod focus;
 pub use focus::{AppControlFocusReceipt, AppControlFocusRequest};
@@ -376,7 +380,10 @@ fn modern_class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
         AppControlKind::PushButton => UI_PUSH_BUTTON,
         AppControlKind::StateButton { .. } => UI_STATE_BUTTON,
         AppControlKind::CheckBox { .. } => UI_CHECK_BOX,
-        AppControlKind::RadioButton { .. } => UI_CONTROL,
+        AppControlKind::RadioButton { .. }
+        | AppControlKind::Slider
+        | AppControlKind::ListBox
+        | AppControlKind::PopupMenu => UI_CONTROL,
         AppControlKind::TextEditField => UI_EDIT_FIELD,
         AppControlKind::NumericEditField => UI_NUMERIC_EDIT_FIELD,
     }
@@ -401,7 +408,10 @@ fn action_role(kind: AppControlKind) -> Option<GraphicsCallbackKind> {
         }
         AppControlKind::StateButton { .. }
         | AppControlKind::CheckBox { .. }
-        | AppControlKind::RadioButton { .. } => Some(GraphicsCallbackKind::AppButtonValueChanged),
+        | AppControlKind::RadioButton { .. }
+        | AppControlKind::Slider
+        | AppControlKind::ListBox
+        | AppControlKind::PopupMenu => Some(GraphicsCallbackKind::AppButtonValueChanged),
     }
 }
 
@@ -1159,7 +1169,8 @@ pub(crate) fn read(
         "fontcolor" if !frame.kind.accepts_children() => color(frame.font_color, builtin)?,
         "foregroundcolor"
             if frame.kind.has_panel_title()
-                || matches!(frame.kind, AppControlKind::RadioButton { .. }) =>
+                || matches!(frame.kind, AppControlKind::RadioButton { .. })
+                || frame.kind.has_choice() =>
         {
             color(frame.font_color, builtin)?
         }
@@ -1231,11 +1242,26 @@ pub(crate) fn read(
             AppTextAlignment::Center => "centertop",
             AppTextAlignment::Right => "righttop",
         }),
+        "value" if frame.kind.has_choice() => {
+            choice::value(&frame).ok_or_else(|| failure(builtin, "control has no choice state"))?
+        }
+        "sliderstep" if class == runmat_types::standard::UI_CONTROL => choice::slider_step(&frame)
+            .unwrap_or_else(|| {
+                Value::Tensor(
+                    Tensor::new(classic_range.slider_step.to_vec(), vec![1, 2])
+                        .expect("two-element row"),
+                )
+            }),
+        "listboxtop" if class == runmat_types::standard::UI_CONTROL => choice::listbox_top(&frame)
+            .unwrap_or(Value::Num(f64::from(classic_range.listbox_top) + 1.0)),
         "value" => match frame.kind.value() {
             Some(value) if class == runmat_types::standard::UI_CONTROL => {
                 Value::Num(classic_range.value(value))
             }
             Some(value) => Value::Bool(value),
+            None if class == runmat_types::standard::UI_CONTROL => {
+                Value::Num(classic_range.stored_value)
+            }
             _ => return Err(failure(builtin, "this control has no Value property")),
         },
         "buttonpushedfcn" if frame.kind == AppControlKind::PushButton => {

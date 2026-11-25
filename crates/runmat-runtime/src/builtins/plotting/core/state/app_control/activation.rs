@@ -271,7 +271,25 @@ pub(super) fn request_activation(
     scene: &GraphicsSceneLease,
     slot: u32,
 ) -> BuiltinResult<Option<GraphicsCallbackHostTicket>> {
-    let Some((ingress, event, payload)) = select_activation(figure, scene, slot)? else {
+    let Some((ingress, event, payload)) = select_activation(figure, scene, slot, None)? else {
+        return Ok(None);
+    };
+    ingress
+        .request_bound(event, payload)
+        .map(Some)
+        .map_err(|_| failure("app control", "the selected queue could not accept input"))
+}
+
+/// A slider, list box or pop-up gesture on an exact presented scene.
+#[cfg(test)]
+pub(super) fn request_choice_activation(
+    figure: &GraphicsReceiverRef,
+    scene: &GraphicsSceneLease,
+    slot: u32,
+    choice: runmat_value::GraphicsAppControlChoice,
+) -> BuiltinResult<Option<GraphicsCallbackHostTicket>> {
+    let Some((ingress, event, payload)) = select_activation(figure, scene, slot, Some(choice))?
+    else {
         return Ok(None);
     };
     ingress
@@ -349,7 +367,12 @@ fn select_surface_activation(
     {
         return super::super::app_menu::select_presented_action(gesture);
     }
-    select_activation(gesture.figure(), gesture.scene(), gesture.slot())
+    select_activation(
+        gesture.figure(),
+        gesture.scene(),
+        gesture.slot(),
+        gesture.control_choice(),
+    )
 }
 
 #[cfg(any(
@@ -361,6 +384,7 @@ fn select_activation(
     figure: &GraphicsReceiverRef,
     scene: &GraphicsSceneLease,
     slot: u32,
+    choice: Option<runmat_value::GraphicsAppControlChoice>,
 ) -> BuiltinResult<
     Option<(
         GraphicsCallbackIngress,
@@ -432,6 +456,7 @@ fn select_activation(
                     figure: figure.clone(),
                     scene: scene.clone(),
                     control: entry.receiver.clone(),
+                    choice,
                 },
             )
         }
@@ -467,9 +492,11 @@ async fn invoke(
     if event.kind.is_app_editor() {
         return edit_field::handle_selected_input(runtime, event, &payload, token, source).await;
     }
-    let (control, tab) = match &payload {
-        GraphicsCallbackRolePayload::AppButton { control, .. } => (control, None),
-        GraphicsCallbackRolePayload::AppTabSelection { group, tab, .. } => (group, Some(tab)),
+    let (control, tab, choice) = match &payload {
+        GraphicsCallbackRolePayload::AppButton {
+            control, choice, ..
+        } => (control, None, *choice),
+        GraphicsCallbackRolePayload::AppTabSelection { group, tab, .. } => (group, Some(tab), None),
         _ => return Err(failure(NAME, "expected exact selected control input")),
     };
     if !callback_payload_valid(control, event.kind, &payload) {
@@ -485,6 +512,29 @@ async fn invoke(
         };
         notify_current(&scene);
         Change::Tab(change)
+    } else if let Some(choice) = choice {
+        let (runs_callback, update) = update_frame(
+            runtime,
+            &work,
+            &selection,
+            NAME,
+            |frame| Ok(super::choice::apply_gesture(frame, choice)),
+            true,
+        )?;
+        if let Some((_, scene)) = update {
+            notify_current(&scene);
+        }
+        let Some(runs_callback) = runs_callback else {
+            return Ok(GraphicsCallbackResult::Completed);
+        };
+        if !runs_callback {
+            // A list box wheel scroll moved ListboxTop only.
+            work.check()?;
+            let (figure, original) = payload.figure_and_scene();
+            present_successor(runtime, &work, figure, original).await?;
+            return Ok(GraphicsCallbackResult::Completed);
+        }
+        Change::ClassicControl
     } else if event.kind == GraphicsCallbackKind::AppButtonValueChanged {
         let (values, update) = update_frame(
             runtime,

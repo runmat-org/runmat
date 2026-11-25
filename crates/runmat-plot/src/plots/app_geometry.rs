@@ -4,6 +4,7 @@
 use super::app_control::MAX_APP_CONTROLS_PER_FIGURE;
 #[cfg(feature = "egui-overlay")]
 use super::app_grid::{GridScrollCommand, GridScrollProjection};
+use runmat_value::GraphicsAppControlChoice;
 #[cfg(feature = "egui-overlay")]
 use runmat_value::GraphicsGridChild;
 use runmat_value::{
@@ -72,6 +73,10 @@ pub struct AppFrameGeometry {
     #[cfg(feature = "egui-overlay")]
     axes_grid_cells: Vec<GridAxesCell>,
     input_regions: Vec<(u32, [f32; 4])>,
+    /// An open pop-up menu's item list, outside its control's own region.
+    input_extensions: Vec<(u32, [f32; 4])>,
+    /// What each slider, list box or pop-up gesture chose in this frame.
+    choices: Vec<(u32, GraphicsAppControlChoice)>,
     editors: Vec<editor::EditorRegion>,
     painted_menu_bar: Option<MenuBarObservation>,
     painted_context_popup: Option<ContextPopupObservation>,
@@ -324,9 +329,39 @@ impl AppFrameGeometry {
         }
     }
 
+    /// Capture an open pop-up list painted outside its control's region.
+    /// It never issues a gesture for a slot without an ordinary region.
+    #[cfg(any(feature = "egui-overlay", test))]
+    pub(crate) fn record_input_extension(&mut self, slot: u32, rect: [f32; 4]) {
+        if rect.iter().all(|v| v.is_finite()) && rect[2] > rect[0] && rect[3] > rect[1] {
+            self.input_extensions.push((slot, rect));
+        }
+    }
+
+    /// The painter's reading of a choice gesture on this exact frame.
+    #[cfg(any(feature = "egui-overlay", test))]
+    pub(crate) fn record_choice(&mut self, slot: u32, choice: GraphicsAppControlChoice) {
+        if !self.choices.iter().any(|&(owner, _)| owner == slot) {
+            self.choices.push((slot, choice));
+        }
+    }
+
+    fn choice(&self, slot: u32) -> Option<GraphicsAppControlChoice> {
+        self.choices
+            .iter()
+            .find_map(|&(owner, choice)| (owner == slot).then_some(choice))
+    }
+
     #[cfg(feature = "egui-overlay")]
     pub(crate) fn input_regions(&self) -> impl Iterator<Item = [f32; 4]> + '_ {
-        self.input_regions.iter().map(|&(_, rect)| rect)
+        self.input_regions
+            .iter()
+            .chain(
+                self.input_extensions.iter().filter(|&&(slot, _)| {
+                    self.input_regions.iter().any(|&(owner, _)| owner == slot)
+                }),
+            )
+            .map(|&(_, rect)| rect)
     }
 }
 
@@ -850,7 +885,9 @@ impl PresentedAppControlInput {
 
 #[derive(Debug)]
 enum GestureOrigin {
-    Control,
+    Control {
+        choice: Option<GraphicsAppControlChoice>,
+    },
     MenuBar {
         revision: GraphicsSceneLease,
         action: MenuBarAction,
@@ -967,6 +1004,14 @@ impl AppSurfaceGesture {
 
     pub fn slot(&self) -> u32 {
         self.slot
+    }
+
+    /// The slider, list box or pop-up choice a control gesture carries.
+    pub fn control_choice(&self) -> Option<GraphicsAppControlChoice> {
+        match &self.origin {
+            GestureOrigin::Control { choice } => *choice,
+            _ => None,
+        }
     }
 
     pub fn menu_revision(&self) -> Option<&GraphicsSceneLease> {
@@ -1843,7 +1888,14 @@ impl AppGeometrySurface {
         } else if menu_leaf.is_some() || non_leaf_menu_intent {
             menu
         } else {
-            issued.map(|slot| (slot, GestureOrigin::Control))
+            issued.map(|slot| {
+                (
+                    slot,
+                    GestureOrigin::Control {
+                        choice: geometry.choice(slot),
+                    },
+                )
+            })
         };
         if current
             .editor_successor
