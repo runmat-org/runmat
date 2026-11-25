@@ -2573,15 +2573,18 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         ])
         .is_err());
         assert!(futures::executor::block_on(try_delete(Some(&runtime), first.value())).is_err());
-        let current = selected(second.value());
-        let GraphicsReceiverKind::AppControl { slot, .. } = current.receiver().kind() else {
+        let grouped_current = selected(second.value());
+        let GraphicsReceiverKind::AppControl { slot, .. } = grouped_current.receiver().kind()
+        else {
             panic!("expected a real grouped radio");
         };
-        assert!(
-            request_activation(current.figure_receiver(), current.scene_lease(), slot)
-                .unwrap()
-                .is_none()
-        );
+        assert!(request_activation(
+            grouped_current.figure_receiver(),
+            grouped_current.scene_lease(),
+            slot
+        )
+        .unwrap()
+        .is_none());
         assert_eq!(current_figure_revision(ordinary_handle), refused);
         assert_eq!(read_selected(), *first.value());
         assert_eq!(

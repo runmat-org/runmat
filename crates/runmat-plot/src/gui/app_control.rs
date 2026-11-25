@@ -1216,8 +1216,10 @@ pub(crate) fn control_points(frame: &AppControlFrame) -> f32 {
 /// Buttons and tabs use the Desktop's medium weight unless the text is bold.
 /// The UI font has a medium face; other fonts get a second fill.
 fn control_text_fills(frame: &AppControlFrame, font: Option<&FontId>) -> &'static [Vec2] {
-    let ui_face = font.is_some_and(crate::overlay::ui_font::is_ui_face);
-    if !is_bold(frame) && frame.kind.is_button() && !ui_face {
+    // The UI font has medium and semibold faces; other fonts get extra fills.
+    if font.is_some_and(crate::overlay::ui_font::is_ui_face) {
+        crate::overlay::text_fill_offsets(false)
+    } else if !is_bold(frame) && frame.kind.is_button() {
         crate::overlay::medium_text_fill_offsets()
     } else {
         crate::overlay::text_fill_offsets(is_bold(frame))
@@ -1257,6 +1259,9 @@ pub(crate) fn control_font(ctx: &egui::Context, frame: &AppControlFrame, medium:
             control_points(frame),
             crate::overlay::resolve_font_family(ctx, name),
         ),
+        None if is_bold(frame) => {
+            crate::overlay::ui_font::control_bold_font(ctx, control_points(frame))
+        }
         None => crate::overlay::ui_font::control_font(ctx, control_points(frame), medium),
     }
 }
