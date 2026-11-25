@@ -22,6 +22,7 @@ mod metadata;
 mod model;
 mod nweekdate;
 mod operators;
+pub(crate) use self::operators::zoned_datetime_arithmetic;
 mod prelude;
 mod second_builtin;
 mod text_parsing;
@@ -78,7 +79,10 @@ pub(crate) use self::component_builtins::{
 use self::construction::*;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::constructor_builtin::__runmat_wasm_register_builtin_datetime_builtin;
-pub(crate) use self::constructor_builtin::zoned::datetime_object_from_zoned_instants;
+pub(crate) use self::constructor_builtin::zoned::{
+    datetime_clock_in_zone, datetime_object_from_zoned_instants,
+    datetime_object_from_zoned_instants_shaped,
+};
 pub use self::conversion::datetime_summary;
 use self::conversion::*;
 #[cfg(target_arch = "wasm32")]

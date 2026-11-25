@@ -469,6 +469,17 @@ pub(super) async fn duration_plus(
     rhs: Value,
 ) -> crate::BuiltinResult<Value> {
     validate_duration_operand(&lhs, false)?;
+    // duration + zoned datetime adds exact elapsed time to the instants.
+    if let Some(output) = crate::builtins::datetime::zoned_datetime_arithmetic(
+        runtime.as_ref(),
+        &lhs,
+        &rhs,
+        runmat_builtins::DatetimeBinaryOperation::Plus,
+    )
+    .await?
+    {
+        return Ok(output);
+    }
     let rhs_serials = if crate::builtins::datetime::is_datetime_object(&rhs) {
         Some(crate::builtins::datetime::serials_from_datetime_value(
             &rhs,

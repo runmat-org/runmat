@@ -83,6 +83,27 @@ pub(super) async fn datetime_builtin(
     let view = args.view();
     let (positional_end, options) = parse_trailing_options(view, &work)?;
     let positional_inputs = view.range(..positional_end)?;
+    // A zoned input keeps its instants: datetime(t) copies it, a TimeZone
+    // displays the same instants in another zone, and an empty TimeZone keeps
+    // the clock times without a zone.
+    if let (1, Some(Value::Object(object))) = (positional_inputs.len(), positional_inputs.get(0)) {
+        if options.convert_from.is_none()
+            && options.input_format.is_none()
+            && runmat_value::zoned_datetime::ZonedArray::from_object(object)
+                .map_err(datetime_error)?
+                .is_some()
+        {
+            if options.time_zone.as_deref().is_some_and(str::is_empty) {
+                let serials = local_serial_tensor_for_object(object)?;
+                let format = match options.format.as_deref() {
+                    Some(format) => format.to_string(),
+                    None => datetime_format_from_value(&positional_inputs[0])?,
+                };
+                return datetime_object_from_serial_tensor(runtime.as_ref(), serials, format);
+            }
+            return zoned::rezone(&mut work, &positional_inputs[0], &options).await;
+        }
+    }
     if options
         .convert_from
         .as_deref()
@@ -109,7 +130,21 @@ pub(super) async fn datetime_builtin(
         .as_deref()
         .is_some_and(|zone| !zone.is_empty())
     {
-        if options.convert_from.is_none() && matches!(positional_inputs.len(), 3 | 6 | 7) {
+        let fixed_zone = options
+            .time_zone
+            .as_deref()
+            .and_then(runmat_value::zoned_datetime::DatetimeZone::parse)
+            .is_some_and(|zone| zone.fixed_offset().is_some());
+        let scalar_components = positional_inputs.iter().all(|value| match value {
+            Value::Num(_) | Value::Int(_) => true,
+            Value::Tensor(tensor) => tensor.len() == 1,
+            _ => false,
+        });
+        if options.convert_from.is_none()
+            && matches!(positional_inputs.len(), 3 | 6 | 7)
+            && fixed_zone
+            && scalar_components
+        {
             if options.input_format.is_some() {
                 return Err(datetime_argument_error(
                     "datetime: InputFormat requires text input, not civil components",
@@ -138,9 +173,33 @@ pub(super) async fn datetime_builtin(
                     error
                 });
         }
-        return Err(datetime_argument_error(
-            "datetime: TimeZone requires POSIX-time construction, 'now', or scalar civil components with a fixed offset",
-        ));
+        // Every other form: construct the clock times as for an unzoned
+        // datetime, then read them in the zone. Resident operands are refused
+        // here, before any provider access.
+        if positional_inputs
+            .iter()
+            .any(|value| matches!(value, Value::GpuTensor(_)))
+        {
+            return Err(datetime_argument_error(
+                "datetime: TimeZone construction does not accept gpuArray inputs; gather them first",
+            ));
+        }
+        let mut civil_args: Vec<Value> = positional_inputs.iter().cloned().collect();
+        let mut index = positional_end;
+        while index + 1 < view.len() {
+            let name = work
+                .option_text(view.get(index).expect("option name"))?
+                .is_some_and(|name| name.trim().eq_ignore_ascii_case("timezone"));
+            if !name {
+                civil_args.push(view.get(index).expect("option name").clone());
+                civil_args.push(view.get(index + 1).expect("option value").clone());
+            }
+            index += 2;
+        }
+        let civil_arguments =
+            crate::call::BuiltinArguments::from_borrowed(&civil_args, runtime.as_ref())?;
+        let civil = Box::pin(datetime_builtin(runtime.clone(), civil_arguments)).await?;
+        return zoned::from_civil_datetime(&mut work, &civil, &options).await;
     }
     let mut budget = runtime
         .as_ref()

@@ -182,7 +182,7 @@ pub(in crate::builtins::datetime) async fn managed(
     }
     work.flush().await?;
     work.check()?;
-    let retained = HostAllocationPlan::retained_tensor_bytes(NumericDType::F64, plan.shape)
+    let retained = HostAllocationPlan::retained_tensor_bytes(NumericDType::F64, &plan.shape)
         .map_err(|source| allocation_error(runtime, source))?;
     let quote =
         HostAllocationPlan::new(0, retained).map_err(|source| allocation_error(runtime, source))?;
@@ -191,7 +191,7 @@ pub(in crate::builtins::datetime) async fn managed(
         .ok_or_else(|| allocation_error(runtime, HostAllocationError::StaleAuthority))?;
     work.check()?;
     let mut output = receipt
-        .exact_output_tensor(runtime, NumericDType::F64, plan.shape)
+        .exact_output_tensor(runtime, NumericDType::F64, &plan.shape)
         .map_err(|source| allocation_error(runtime, source))?;
     for index in 0..plan.len {
         let serial = plan.serial_at(index);

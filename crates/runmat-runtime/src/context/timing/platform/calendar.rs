@@ -77,6 +77,44 @@ impl ZonedCivilCalendar {
         }
     }
 
+    /// The instant of a wall-clock time in this zone. A clock time inside a
+    /// gap moves forward by the gap length (2:30 becomes 3:30 when clocks
+    /// spring forward at 2:00); one inside a fold takes the earlier instant.
+    pub(crate) fn resolve_local(&self, local: NaiveDateTime) -> Option<PosixInstant> {
+        let nanos = local.nanosecond();
+        if nanos >= 1_000_000_000 {
+            return None;
+        }
+        match self {
+            Self::Fixed(offset) => PosixInstant::new(
+                local.and_utc().timestamp().checked_sub(i64::from(*offset))?,
+                nanos,
+            ),
+            Self::Named(rules) => {
+                let civil = civil::DateTime::new(
+                    i16::try_from(local.year()).ok()?,
+                    i8::try_from(local.month()).ok()?,
+                    i8::try_from(local.day()).ok()?,
+                    i8::try_from(local.hour()).ok()?,
+                    i8::try_from(local.minute()).ok()?,
+                    i8::try_from(local.second()).ok()?,
+                    i32::try_from(nanos).ok()?,
+                )
+                .ok()?;
+                let timestamp = rules
+                    .zone
+                    .to_ambiguous_timestamp(civil)
+                    .compatible()
+                    .ok()?;
+                let total = timestamp.as_nanosecond();
+                PosixInstant::new(
+                    i64::try_from(total.div_euclid(1_000_000_000)).ok()?,
+                    u32::try_from(total.rem_euclid(1_000_000_000)).ok()?,
+                )
+            }
+        }
+    }
+
     /// Prove that a civil clock span has unique outer boundaries and no
     /// intervening transition in the captured rules. Equal offsets at the two
     /// endpoints alone cannot rule out two transitions within the span.

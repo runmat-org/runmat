@@ -14,6 +14,23 @@ pub(super) async fn dateshift_builtin(
     unit: Value,
     rest: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    // A zoned datetime shifts on its clock times in its own TimeZone (the
+    // start of a day is local midnight), then reads the results in that zone.
+    if let Value::Object(object) = &value {
+        if let Some(zoned) =
+            runmat_value::zoned_datetime::ZonedArray::from_object(object).map_err(datetime_error)?
+        {
+            let zone = zoned.zone().to_string();
+            let clock = datetime_object_from_serial_tensor(
+                runtime.as_ref(),
+                local_serial_tensor_for_object(object)?,
+                datetime_format_from_value(&value)?,
+            )?;
+            let shifted =
+                Box::pin(dateshift_builtin(runtime.clone(), clock, boundary, unit, rest)).await?;
+            return datetime_clock_in_zone(runtime.as_ref(), &shifted, &zone).await;
+        }
+    }
     let owner =
         crate::context::host_allocation::HostAllocationReceipt::capture_owner(runtime.as_ref())
             .map_err(|source| {

@@ -72,7 +72,7 @@ pub(super) struct Plan<'a> {
     pub(super) rule: Rule<'a>,
     pub(super) unit: Option<DateShiftUnit>,
     pub(super) len: usize,
-    pub(super) shape: &'a [usize],
+    pub(super) shape: Vec<usize>,
 }
 
 impl<'a> Plan<'a> {
@@ -103,13 +103,14 @@ impl<'a> Plan<'a> {
             }
         }
         const SCALAR: &[usize] = &[1, 1];
+        let shape = selected.unwrap_or(SCALAR).to_vec();
         Ok(Self {
             serials,
             target,
             rule,
             unit,
             len: output_len,
-            shape: selected.unwrap_or(SCALAR),
+            shape,
         })
     }
 

@@ -1,5 +1,6 @@
 use super::*;
 use runmat_builtins::DatetimeBinaryOperation as Op;
+use runmat_value::zoned_datetime::ZonedArray;
 const OPERATIONS: [Op; 8] = [
     Op::Eq,
     Op::Ne,
@@ -148,10 +149,16 @@ fn fixed_offset_datetime_comparisons_order_instants_at_nanosecond_precision() {
         .unwrap_err()
         .message()
         .contains("unzoned"));
-    assert!(invoke(Op::Plus, vec![utc, Value::Num(1.)])
-        .unwrap_err()
-        .message()
-        .contains("zoned"));
+    // A number added to a zoned datetime is exact elapsed days: -1 ns + 1 day.
+    let Value::Object(shifted) = invoke(Op::Plus, vec![utc, Value::Num(1.)]).unwrap() else {
+        panic!("zoned datetime result");
+    };
+    let shifted = ZonedArray::from_object(&shifted).unwrap().unwrap();
+    assert_eq!(shifted.zone(), "UTC");
+    assert_eq!(
+        shifted.at(0).unwrap().map(|instant| instant.parts()),
+        Some((86_399, 999_999_999))
+    );
 }
 #[test]
 fn actual_rhs_dispatch_and_format_keep_datetime_and_numeric_day_difference_distinct() {

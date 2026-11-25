@@ -54,7 +54,7 @@ pub(super) fn execute(
     work.finish(result.map_err(|error| terminal(error, operation)))
         .map_err(|error| terminal(error, operation))
 }
-fn terminal(
+pub(super) fn terminal(
     mut error: crate::RuntimeError,
     operation: DatetimeBinaryOperation,
 ) -> crate::RuntimeError {

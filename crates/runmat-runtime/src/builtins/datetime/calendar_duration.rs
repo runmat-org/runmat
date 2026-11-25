@@ -230,6 +230,15 @@ pub(crate) fn serials_from_datetime_value(value: &Value) -> BuiltinResult<Tensor
     }
 }
 
+/// Wall-clock serials of a datetime value, zoned or not
+/// (see `local_serial_tensor_for_object`).
+pub(crate) fn local_serials_from_datetime_value(value: &Value) -> BuiltinResult<Tensor> {
+    match value {
+        Value::Object(obj) if obj.is_class(DATETIME_CLASS) => local_serial_tensor_for_object(obj),
+        _ => Err(datetime_error("datetime: expected a datetime value")),
+    }
+}
+
 pub(crate) fn datetime_format_from_value(value: &Value) -> BuiltinResult<String> {
     match value {
         Value::Object(obj) if obj.is_class(DATETIME_CLASS) => format_for_object(obj),

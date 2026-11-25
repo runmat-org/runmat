@@ -165,6 +165,9 @@ pub(super) async fn datetime_write_step(
 
 #[path = "operators/binary.rs"]
 mod binary;
+#[path = "operators/zoned_arithmetic.rs"]
+mod zoned_arithmetic;
+pub(crate) use zoned_arithmetic::try_values as zoned_datetime_arithmetic;
 
 // Shared stored-component comparison: exact infinities compare equal, NaN
 // never does, and finite components retain the existing calendar tolerance.
@@ -283,11 +286,14 @@ pub(super) async fn datetime_plus(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    binary::execute(
-        runtime.as_ref(),
-        args.view(),
-        runmat_builtins::DatetimeBinaryOperation::Plus,
-    )
+    let operation = runmat_builtins::DatetimeBinaryOperation::Plus;
+    if let Some(output) = zoned_arithmetic::try_execute(runtime.as_ref(), args.view(), operation)
+        .await
+        .map_err(|error| binary::terminal(error, operation))?
+    {
+        return Ok(output);
+    }
+    binary::execute(runtime.as_ref(), args.view(), operation)
 }
 
 #[runmat_macros::runtime_builtin(
@@ -300,11 +306,14 @@ pub(super) async fn datetime_minus(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    binary::execute(
-        runtime.as_ref(),
-        args.view(),
-        runmat_builtins::DatetimeBinaryOperation::Minus,
-    )
+    let operation = runmat_builtins::DatetimeBinaryOperation::Minus;
+    if let Some(output) = zoned_arithmetic::try_execute(runtime.as_ref(), args.view(), operation)
+        .await
+        .map_err(|error| binary::terminal(error, operation))?
+    {
+        return Ok(output);
+    }
+    binary::execute(runtime.as_ref(), args.view(), operation)
 }
 
 pub(super) fn combine_calendar_durations(
@@ -359,6 +368,20 @@ pub(super) async fn calendar_duration_plus(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    // calendarDuration + zoned datetime moves the clock in the datetime's zone.
+    let view = args.view();
+    if view.len() == 2 {
+        if let Some(output) = zoned_arithmetic::try_values(
+            runtime.as_ref(),
+            &view[0],
+            &view[1],
+            runmat_builtins::DatetimeBinaryOperation::Plus,
+        )
+        .await?
+        {
+            return crate::execution::RootedValue::in_optional_context(output, runtime.as_ref());
+        }
+    }
     remaining::calendar(
         runtime.as_ref(),
         args.view(),

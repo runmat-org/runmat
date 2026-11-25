@@ -275,7 +275,7 @@ pub(super) async fn day_builtin(
             .transpose()?
     };
     let serials = match &value {
-        Value::Object(obj) if obj.is_class(DATETIME_CLASS) => serial_tensor_for_object(obj)?,
+        Value::Object(obj) if obj.is_class(DATETIME_CLASS) => local_serial_tensor_for_object(obj)?,
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
             let (serials, shape) =
                 parse_legacy_day_text(runtime.as_ref(), value, legacy_input_format.as_deref())?;

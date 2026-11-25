@@ -89,7 +89,7 @@ pub(super) async fn datenum_builtin(
         )
         .map_err(|err| datetime_error(format!("datenum: {err}")))?,
         1 => match &args[0] {
-            Value::Object(obj) if obj.is_class(DATETIME_CLASS) => serial_tensor_for_object(obj)?,
+            Value::Object(obj) if obj.is_class(DATETIME_CLASS) => local_serial_tensor_for_object(obj)?,
             Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
                 let (serials, shape, _) =
                     parse_text_input_with_runtime(&args[0], None, runtime.as_ref())?;
@@ -394,9 +394,30 @@ pub(super) async fn isbetween_builtin(
     let upper = gather_if_needed_async(&upper)
         .await
         .map_err(|err| datetime_error(format!("isbetween: {}", err.message())))?;
-    let values = numeric_or_datetime_serial_tensor(runtime.as_ref(), value, "isbetween")?;
-    let lower = numeric_or_datetime_serial_tensor(runtime.as_ref(), lower, "isbetween")?;
-    let upper = numeric_or_datetime_serial_tensor(runtime.as_ref(), upper, "isbetween")?;
+    // Zoned operands compare as instants, so bounds in another zone work;
+    // zoned and unzoned values do not compare.
+    let zoned = [&value, &lower, &upper]
+        .iter()
+        .map(|value| is_zoned_datetime(value))
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let (values, lower, upper) = if zoned.iter().any(|zoned| *zoned) {
+        if !zoned.iter().all(|zoned| *zoned) {
+            return Err(datetime_error(
+                "isbetween: cannot compare zoned datetime with an unzoned operand",
+            ));
+        }
+        (
+            instant_day_tensor(&value)?,
+            instant_day_tensor(&lower)?,
+            instant_day_tensor(&upper)?,
+        )
+    } else {
+        (
+            numeric_or_datetime_serial_tensor(runtime.as_ref(), value, "isbetween")?,
+            numeric_or_datetime_serial_tensor(runtime.as_ref(), lower, "isbetween")?,
+            numeric_or_datetime_serial_tensor(runtime.as_ref(), upper, "isbetween")?,
+        )
+    };
     let (values_data, lower_data, upper_data, shape) =
         implicit_broadcast_three_numeric_tensors(&values, &lower, &upper, "isbetween")?;
     let out = values_data
