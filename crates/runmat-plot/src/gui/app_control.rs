@@ -1705,8 +1705,10 @@ fn tab_headers_and_selected_body_share_hierarchy() {
     group.position = [10.0, 40.0, 200.0, 180.0];
     let mut first = AppControlFrame::defaults(1, AppControlKind::Tab);
     first.parent_slot = Some(0);
+    first.text = "Data".into();
     let mut second = AppControlFrame::defaults(2, AppControlKind::Tab);
     second.parent_slot = Some(0);
+    second.text = "Plot".into();
     let mut first_button = AppControlFrame::defaults(3, AppControlKind::PushButton);
     first_button.parent_slot = Some(1);
     first_button.position = [20.0, 20.0, 60.0, 20.0];
@@ -1715,9 +1717,12 @@ fn tab_headers_and_selected_body_share_hierarchy() {
     second_button.position = first_button.position;
     let mut frames = [group, first, second, first_button, second_button];
     assert_eq!(
-        click_at(&frames, true, pos2(150.0, 90.0)),
+        // Tabs are as wide as their labels and packed from the left:
+        // "Plot" follows "Data", and the rest of the header is empty.
+        click_at(&frames, true, pos2(100.0, 90.0)),
         Some(AppControlActivation { slot: 2 })
     );
+    assert_eq!(click_at(&frames, true, pos2(190.0, 90.0)), None);
     assert_eq!(
         click_at(&frames, true, pos2(45.0, 225.0)),
         Some(AppControlActivation { slot: 3 })

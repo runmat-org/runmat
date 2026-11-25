@@ -478,7 +478,7 @@ impl AppControlKind {
     }
 
     pub fn is_pressable(self) -> bool {
-        self.is_button() || matches!(self, Self::CheckBox { .. })
+        self.is_button() || matches!(self, Self::CheckBox { .. } | Self::RadioButton { .. })
     }
 
     pub fn is_button(self) -> bool {
