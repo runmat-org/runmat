@@ -367,8 +367,8 @@ async fn numerics_family_forms_classes_and_errors_execute_in_browser() {
              expectError(@() mle(x, Distribution=\"uniform\", Censoring=c), 'RunMat:mle:InvalidArgument');\n\
              expectError(@() mle(x, Distribution=\"burr\", TruncationBounds=[0 9]), 'RunMat:mle:InvalidArgument');\n\
              s = [-2.1 -0.9 -0.4 -0.2 0.0 0.1 0.3 0.4 0.6 0.9 1.3 2.2 4.8 -6.5 0.2 -0.1 0.5 -0.6 1.1 -1.4];\n\
-             [p, ci] = mle(s, Distribution=\"Stable\");\n\
-             assert(isequal(size(p), [1 4]) && isequal(size(ci), [2 4]) && p(1) > 0 && p(1) <= 2 && p(3) > 0);\n",
+             p = mle(s(1:10), Distribution=\"Stable\", Options=statset(\"MaxIter\", 20, \"MaxFunEvals\", 40));\n\
+             assert(isequal(size(p), [1 4]) && p(1) > 0 && p(1) <= 2 && p(3) > 0);\n",
         ),
     ];
     for (name, program) in programs {

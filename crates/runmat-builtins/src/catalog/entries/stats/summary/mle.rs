@@ -201,8 +201,8 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     },
     BuiltinExample {
         id: "example-5",
-        title: "Fit a stable distribution",
-        program: "x = [-2.1 -0.9 -0.4 -0.2 0.0 0.1 0.3 0.4 0.6 0.9 1.3 2.2 4.8 -6.5 0.2 -0.1 0.5 -0.6 1.1 -1.4];\np = mle(x, Distribution=\"Stable\")",
+        title: "Fit a stable distribution with a capped search",
+        program: "x = [-2.1 -0.9 -0.4 -0.2 0.0 0.1 0.3 0.4 0.6 0.9 1.3 2.2 4.8 -6.5 0.2 -0.1 0.5 -0.6 1.1 -1.4];\np = mle(x, Distribution=\"Stable\", Options=statset(\"MaxIter\", 40, \"MaxFunEvals\", 80))",
         display_output: None,
         compatibility: BuiltinExampleCompatibility::Matlab,
         harness: BuiltinExampleHarness::Portable,
