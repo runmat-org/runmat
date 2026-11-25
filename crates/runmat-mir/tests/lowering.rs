@@ -5175,3 +5175,32 @@ fn parfor_member_argument_has_the_effects_of_the_member_read() {
     );
     assert_eq!(argument, assigned);
 }
+
+#[test]
+fn parfor_reduction_accepts_a_call_operand() {
+    // MATLAB classifies `s` as a reduction variable whether the right operand
+    // is a temporary or a function call.
+    for source in [
+        "s = 0; parfor i = 1:4; s = s + helper(i); end;",
+        "s = 0; parfor i = 1:4; s = helper(i) + s; end;",
+        "s = 1; parfor i = 1:4; s = s * helper(i, 2); end;",
+        "s = 0; parfor i = 1:4; t = helper(i); s = s + t; end;",
+    ] {
+        let mir = lower_mir(source);
+        let store = analyze_assembly(&mir);
+        assert!(
+            store
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.code != "RM-MIR0019"),
+            "reduction with a call operand was rejected in {source}: {:?}\n{:#?}",
+            store.diagnostics,
+            mir.bodies
+                .values()
+                .flat_map(|body| body.blocks.iter().flat_map(|block| block.statements.iter()))
+                .map(|statement| &statement.kind)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(store.parallel.parfor_regions.len(), 1, "{source}");
+    }
+}

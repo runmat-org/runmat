@@ -56,15 +56,43 @@ pub(super) fn reduction_operator(
 ) -> Option<runmat_types::OperatorKind> {
     let mut operator = None;
     let mut writes = 0usize;
+    let mut snapshots = BTreeSet::new();
     for block in body
         .blocks
         .iter()
         .filter(|block| blocks.contains(&block.id))
     {
+        // `s = s + f(i)` reads `s` into a temporary before the call, so the
+        // call cannot observe a later value. That snapshot is the accumulator
+        // operand when the next statement touching `s` consumes it.
+        let mut pending: Option<MirLocalId> = None;
         for statement in &block.statements {
             let (uses, definitions) = super::super::regions::statement_uses_defs(statement);
             if !uses.contains(&local) && !definitions.contains(&local) {
+                if pending.is_some_and(|snapshot| {
+                    uses.contains(&snapshot) || definitions.contains(&snapshot)
+                }) {
+                    return None;
+                }
                 continue;
+            }
+            if let MirStmtKind::Assign {
+                place: MirPlace::Local(snapshot),
+                value: MirRvalue::Use(MirOperand::Local(source)),
+            } = &statement.kind
+            {
+                if *source == local
+                    && *snapshot != local
+                    && pending.is_none()
+                    && body.locals.get(snapshot.0).is_some_and(|candidate| {
+                        matches!(candidate.kind, crate::MirLocalKind::Temporary)
+                    })
+                {
+                    pending = Some(*snapshot);
+                    snapshots.insert(*snapshot);
+                    continue;
+                }
+                return None;
             }
             let MirStmtKind::Assign {
                 place: MirPlace::Local(target),
@@ -76,11 +104,20 @@ pub(super) fn reduction_operator(
             if *target != local || !supported_reduction(*candidate) {
                 return None;
             }
-            let left_is_accumulator = matches!(left, MirOperand::Local(value) if *value == local);
-            let right_is_accumulator = matches!(right, MirOperand::Local(value) if *value == local);
+            let accumulator = pending.take().unwrap_or(local);
+            let left_is_accumulator =
+                matches!(left, MirOperand::Local(value) if *value == accumulator);
+            let right_is_accumulator =
+                matches!(right, MirOperand::Local(value) if *value == accumulator);
+            let mentions_local = |operand: &MirOperand| {
+                matches!(operand, MirOperand::Local(value) if *value == local)
+            };
             let valid_position =
                 left_is_accumulator || (commutative_reduction(*candidate) && right_is_accumulator);
-            if !valid_position || left_is_accumulator == right_is_accumulator {
+            if !valid_position
+                || left_is_accumulator == right_is_accumulator
+                || (accumulator != local && (mentions_local(left) || mentions_local(right)))
+            {
                 return None;
             }
             writes += 1;
@@ -93,8 +130,35 @@ pub(super) fn reduction_operator(
         }
         let (uses, definitions) =
             super::super::regions::terminator_uses_defs(&block.terminator.kind);
-        if uses.contains(&local) || definitions.contains(&local) {
+        if pending.is_some()
+            || uses.contains(&local)
+            || definitions.contains(&local)
+            || snapshots
+                .iter()
+                .any(|snapshot| uses.contains(snapshot) || definitions.contains(snapshot))
+        {
             return None;
+        }
+    }
+    // Each snapshot is read once, by its reduction, and assigned once.
+    if !snapshots.is_empty() {
+        for block in body
+            .blocks
+            .iter()
+            .filter(|block| blocks.contains(&block.id))
+        {
+            for statement in &block.statements {
+                let (uses, definitions) = super::super::regions::statement_uses_defs(statement);
+                for snapshot in &snapshots {
+                    let defines_local = definitions.contains(&local);
+                    let reads_local = uses.contains(&local);
+                    if (uses.contains(snapshot) && !defines_local)
+                        || (definitions.contains(snapshot) && !reads_local)
+                    {
+                        return None;
+                    }
+                }
+            }
         }
     }
     (writes > 0).then_some(operator).flatten()

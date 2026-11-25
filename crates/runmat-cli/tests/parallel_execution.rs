@@ -778,13 +778,29 @@ r = outer_fn(4);
 assert(r == 40, sprintf('client outer_fn: %d', r));
 % A local function of this script holding a parfor.
 assert(script_local_par(5) == 15);
+% Client session handles: a future, a Composite and a cluster object.
+f = parfeval(@plus, 1, 1, 2);
+assert(fetchOutputs(f) == 3);
+spmd
+    v = spmdIndex;
+end
+% A Composite has one entry per pool worker.
+assert(numel(v) == 2 && isequal(size(v), [1 2]) && v{{end}} == 2, 'Composite numel/end');
+cl = parcluster();
+kept = 3;
 delete(pool);
-% A Script job copies the client workspace; the pool object stays here.
-clear pool
-% Script job: the same calls inside the job's code.
-j = batch('[a, b] = pool_fn(3); r = outer_fn(4);','Pool',2);
+% Script job: the same calls inside the job's code. The job copies the
+% client workspace except session handles (pool, future, Composite, cluster),
+% as MATLAB copies it except job and task objects.
+j = batch(['[a, b] = pool_fn(3); r = outer_fn(4); k = 7 + kept;' ...
+    'seen = [exist(''pool'',''var'') exist(''f'',''var'') exist(''v'',''var'') exist(''cl'',''var'')];'],'Pool',2);
 wait(j); s = load(j);
 assert(s.a == 18 && s.b == 2 && s.r == 40, 'script job');
+assert(s.k == 10 && isequal(s.seen, [0 0 0 0]), 'script job workspace copy');
+% An explicit Workspace struct drops the same handles and copies the rest.
+j = batch('w = exist(''f'',''var'') + exist(''n'',''var'');','Workspace',struct('f',f,'n',3,'p',pool));
+wait(j); s = load(j);
+assert(s.w == 1 && ~isfield(s,'f') && ~isfield(s,'p') && s.n == 3, 'explicit workspace');
 fprintf('PARFOR_IN_FUNCTIONS_OK\n');
 
 function s = script_local_par(k)
@@ -824,7 +840,7 @@ fn batch_jobs_open_their_pool_for_parfor_spmd_and_parfeval() {
         ),
         (
             "pool_body.m",
-            "p = gcp('nocreate');\nn = p.NumWorkers;\ns = 0;\nparfor i = 1:8\n    t = pool_helper(i);\n    s = s + t;\nend\ny = zeros(1,4);\nparfor i = 1:4\n    y(i) = pool_helper(i);\nend\nys = sum(y);\nf = parfeval(@pool_helper, 1, 21);\nq = fetchOutputs(f);\nspmd\n    v = spmdIndex;\nend\nm = v{n};\n% The pool, future and Composite stay on the worker.\nclear p f v\n",
+            "p = gcp('nocreate');\nn = p.NumWorkers;\ns = 0;\nparfor i = 1:8\n    s = s + pool_helper(i);\nend\ny = zeros(1,4);\nparfor i = 1:4\n    y(i) = pool_helper(i);\nend\nys = sum(y);\nf = parfeval(@pool_helper, 1, 21);\nq = fetchOutputs(f);\nspmd\n    v = spmdIndex;\nend\nm = v{n};\nhasC = exist('c','var');\n",
         ),
         (
             "pool_fn.m",
@@ -842,8 +858,6 @@ fn batch_jobs_open_their_pool_for_parfor_spmd_and_parfeval() {
 cd('{root}');
 c = parcluster();
 assert(c.NumWorkers >= 4, 'the pool test needs four local workers');
-% A Script job copies the client workspace; the cluster object stays here.
-clear c
 % Script jobs: each documented Pool form gives the job a pool of that size.
 pools = {{2, [1 3], int8(2), uint16([1 2]), [0 2], single(3)}};
 sizes = [2 3 2 2 2 3];
@@ -853,13 +867,16 @@ for k = 1:numel(pools)
     wait(j); r = load(j);
     assert(r.n == sizes(k), sprintf('form %d: %d workers', k, r.n));
     assert(r.s == 72 && r.ys == 20 && r.q == 42 && r.m == sizes(k), sprintf('form %d', k));
+    % The job's own pool, future and Composite stay on the worker, and the
+    % client's cluster object stays on the client.
+    assert(r.hasC == 0 && ~isfield(r,'p') && ~isfield(r,'f') && ~isfield(r,'v'), sprintf('form %d handles', k));
 end
 % Pool 0 runs the job on one worker, with no pool; parfor runs serially.
 j = batch(sprintf('e = isempty(gcp(''nocreate''));\ns = 0;\nparfor i = 1:4\n    s = s + i;\nend'),'Pool',0);
 wait(j); r = load(j);
 assert(r.e && r.s == 10);
 % Expression job with a pool.
-j = batch('x = pool_helper(5); p = gcp(''nocreate''); n = p.NumWorkers; clear p','Pool',2);
+j = batch('x = pool_helper(5); p = gcp(''nocreate''); n = p.NumWorkers;','Pool',2);
 wait(j); r = load(j);
 assert(r.x == 10 && r.n == 2);
 % Function jobs: handle and name, scalar and range.
@@ -1411,5 +1428,57 @@ local = getLocalPart(values);
         stderr.contains("RunMat:parallel:StaleDistributedLease")
             && stderr.contains("pool generation has been retired"),
         "retired distributed lease lost its typed diagnostic. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
+#[test]
+fn unassigned_parallel_calls_set_ans() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let script = root.join("parallel_ans.m");
+    fs::write(
+        &script,
+        r#"
+pool = parpool(2);
+gcp
+assert(strcmp(class(ans), class(pool)) && ans.NumWorkers == 2, 'gcp ans');
+parfeval(@plus, 1, 1, 2)
+assert(fetchOutputs(ans) == 3, 'parfeval ans');
+try
+    gcp('nocreate')
+catch
+end
+assert(ans.NumWorkers == 2, 'gcp ans inside try');
+% A reduction whose other operand is a function call.
+r = 0;
+parfor i = 1:6
+    r = r + twice(i);
+end
+assert(r == 42, 'reduction with a call operand');
+delete(pool);
+batch(@plus, 1, {1, 2})
+wait(ans);
+o = fetchOutputs(ans);
+assert(o{1} == 3, 'batch ans');
+fprintf('PARALLEL_ANS_OK\n');
+
+function y = twice(x)
+y = 2 * x;
+end
+"#,
+    )
+    .expect("write ans script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("PARALLEL_ANS_OK"),
+        "unassigned parallel calls did not set ans. stdout: {stdout} stderr: {stderr}"
     );
 }

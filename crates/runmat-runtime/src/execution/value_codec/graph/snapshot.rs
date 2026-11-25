@@ -75,7 +75,7 @@ pub(super) fn prepare_named_workspace<'a>(
     issuer: &'a super::GraphSourceIssuer,
     limits: ValueLimits,
 ) -> Result<(PreparedPayloadGraph<'a>, GraphInvocationRoots), ValueCodecError> {
-    prepare_named_workspace_selected(view, runtime, issuer, limits, false)
+    prepare_named_workspace_selected(view, runtime, issuer, limits)
 }
 
 pub(super) fn prepare_batch_script_workspace<'a>(
@@ -84,7 +84,7 @@ pub(super) fn prepare_batch_script_workspace<'a>(
     issuer: &'a super::GraphSourceIssuer,
     limits: ValueLimits,
 ) -> Result<(PreparedPayloadGraph<'a>, GraphInvocationRoots), ValueCodecError> {
-    prepare_named_workspace_selected(view, runtime, issuer, limits, true)
+    prepare_named_workspace_selected(view, runtime, issuer, limits)
 }
 
 fn check_named_workspace(runtime: &crate::context::RuntimeContext) -> Result<(), ValueCodecError> {
@@ -109,7 +109,6 @@ fn prepare_named_workspace_selected<'a>(
     runtime: &crate::context::RuntimeContext,
     issuer: &'a super::GraphSourceIssuer,
     limits: ValueLimits,
-    exclude_job_and_task: bool,
 ) -> Result<(PreparedPayloadGraph<'a>, GraphInvocationRoots), ValueCodecError> {
     // The canonical codec's control graph is not yet finitely admitted.
     // Refuse before collecting references, names or any encoder backing.
@@ -119,7 +118,7 @@ fn prepare_named_workspace_selected<'a>(
             "named workspace snapshot differs from its original context/source issuer",
         ));
     }
-    prepare_named_fields(view.iter(), runtime, issuer, limits, exclude_job_and_task)
+    prepare_named_fields(view.iter(), runtime, issuer, limits)
 }
 
 pub(super) fn prepare_struct_workspace<'a>(
@@ -132,7 +131,7 @@ pub(super) fn prepare_struct_workspace<'a>(
     let Value::Struct(fields) = value else {
         return Err(invalid("batch Workspace must be a scalar Struct"));
     };
-    prepare_named_fields(fields.fields.iter(), runtime, issuer, limits, true)
+    prepare_named_fields(fields.fields.iter(), runtime, issuer, limits)
 }
 
 fn prepare_named_fields<'a>(
@@ -140,7 +139,6 @@ fn prepare_named_fields<'a>(
     runtime: &crate::context::RuntimeContext,
     issuer: &'a super::GraphSourceIssuer,
     limits: ValueLimits,
-    exclude_job_and_task: bool,
 ) -> Result<(PreparedPayloadGraph<'a>, GraphInvocationRoots), ValueCodecError> {
     check_named_workspace(runtime)?;
     let _scope = runtime.enter();
@@ -155,9 +153,9 @@ fn prepare_named_fields<'a>(
     let mut projected = Vec::new();
     let mut count = 0usize;
     let mut text_bytes = 0u64;
-    for (name, value) in fields.filter(|(_, value)| {
-        !exclude_job_and_task || !matches!(value, Value::Job(_) | Value::Task(_))
-    }) {
+    for (name, value) in
+        fields.filter(|(_, value)| !crate::parallel::current::is_session_handle(value))
+    {
         count = count
             .checked_add(1)
             .ok_or_else(|| invalid("workspace field count overflows"))?;

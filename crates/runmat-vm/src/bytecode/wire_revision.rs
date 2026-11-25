@@ -154,7 +154,7 @@ impl InstructionWireRevision {
     }
 
     fn validate_body(self, body: &super::FunctionBytecode) -> Result<(), &'static str> {
-        if self != Self::OrderedInputs && body.ordered_inputs.is_some() {
+        if self < Self::OrderedInputs && body.ordered_inputs.is_some() {
             return Err("legacy bytecode cannot carry a checked ordered input declaration");
         }
         body.verify_ordered_inputs()?;
@@ -230,7 +230,7 @@ impl InstructionWireRevision {
                     "older interpreter transport cannot carry parallel executor argument specs",
                 );
             }
-            if self != Self::Legacy {
+            if self > Self::Legacy {
                 continue;
             }
             if let Instr::RegisterClass {

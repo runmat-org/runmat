@@ -594,3 +594,34 @@ mod tests {
         );
     }
 }
+
+/// A value that names the issuing session's parallel resources: a job or task
+/// (handle or `parallel.Job`/`parallel.Task` object), a pool, a future, a
+/// Composite or a cluster object. No other process can use it, so a Script
+/// job's workspace transfer leaves it out (MATLAB R2026a `batch`: "Job and
+/// task objects are not copied to workers").
+pub fn is_session_handle(value: &Value) -> bool {
+    match value {
+        Value::Job(_)
+        | Value::Task(_)
+        | Value::Pool(_)
+        | Value::Future(_)
+        | Value::Composite(_) => true,
+        Value::Object(object) => {
+            let class = object.class_name();
+            class.is(JOB_CLASS)
+                || class.is(TASK_CLASS)
+                || class.is(super::future::FEVAL_FUTURE_CLASS)
+                || class.is(super::future::FEVAL_ON_ALL_FUTURE_CLASS)
+                || super::cluster::is_cluster(value)
+        }
+        Value::ObjectArray(array) => {
+            let class = array.class_name();
+            class.is(super::future::FEVAL_FUTURE_CLASS)
+                || class.is(super::future::FEVAL_ON_ALL_FUTURE_CLASS)
+                || class.is(JOB_CLASS)
+                || class.is(TASK_CLASS)
+        }
+        _ => false,
+    }
+}

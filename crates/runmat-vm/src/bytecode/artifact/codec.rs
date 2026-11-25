@@ -12,7 +12,7 @@ const PROGRAM_V2_PREAMBLE: &[u8] = b"runmat-interpreter-program-v2\n";
 pub fn encode_interpreter_script_v2(
     bytecode: &Bytecode,
 ) -> Result<Vec<u8>, InterpreterPayloadError> {
-    if bytecode.artifact_revision == InstructionWireRevision::OrderedInputs {
+    if bytecode.artifact_revision >= InstructionWireRevision::OrderedInputs {
         return Err(invalid(
             InterpreterPayloadForm::ScriptV2,
             "ordered inputs require the enclosing compiler product",
@@ -68,7 +68,7 @@ pub fn decode_interpreter_script_v2(bytes: &[u8]) -> Result<Bytecode, Interprete
             },
         ) => {
             let revision = InstructionWireRevision::from_bytecode(actual)
-                .filter(|revision| *revision != InstructionWireRevision::OrderedInputs)
+                .filter(|revision| *revision < InstructionWireRevision::OrderedInputs)
                 .ok_or(error)?;
             let body = decode_envelope(
                 bytes,
@@ -131,7 +131,7 @@ pub fn encode_executable_program_capture(
             "captured program differs from its executable unit's instruction wire",
         ));
     }
-    encode_program_v2(registry, revision == InstructionWireRevision::OrderedInputs)
+    encode_program_v2(registry, revision >= InstructionWireRevision::OrderedInputs)
 }
 
 /// Decode a program captured by [`encode_executable_program_capture`] against
@@ -141,7 +141,7 @@ pub fn decode_executable_program_capture(
     revisions: &runmat_execution::ExecutableComponentRevisions,
 ) -> Result<FunctionRegistry, InterpreterPayloadError> {
     let revision = admitted_capture_revision(revisions)?;
-    let registry = decode_program_v2(bytes, revision == InstructionWireRevision::OrderedInputs)?;
+    let registry = decode_program_v2(bytes, revision >= InstructionWireRevision::OrderedInputs)?;
     if registry.artifact_revision != revision {
         return Err(invalid(
             InterpreterPayloadForm::ProgramV2,
@@ -166,7 +166,7 @@ fn encode_program_v2(
     registry: &FunctionRegistry,
     admit_ordered: bool,
 ) -> Result<Vec<u8>, InterpreterPayloadError> {
-    if !admit_ordered && registry.artifact_revision == InstructionWireRevision::OrderedInputs {
+    if !admit_ordered && registry.artifact_revision >= InstructionWireRevision::OrderedInputs {
         return Err(invalid(
             InterpreterPayloadForm::ProgramV2,
             "ordered inputs require the enclosing compiler product",
@@ -249,7 +249,7 @@ fn decode_program_v2(
         ) => {
             let revision = InstructionWireRevision::from_bytecode(actual)
                 .filter(|revision| {
-                    admit_ordered || *revision != InstructionWireRevision::OrderedInputs
+                    admit_ordered || *revision < InstructionWireRevision::OrderedInputs
                 })
                 .ok_or(error)?;
             let body = decode_envelope(

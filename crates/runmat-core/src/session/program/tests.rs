@@ -253,6 +253,20 @@ end
 #[cfg(all(not(target_arch = "wasm32"), feature = "jit"))]
 #[test]
 fn warm_native_foreground_plan_runs_exact_tasks_without_replaying() {
+    run_warm_native_foreground_plan("");
+}
+
+/// A unit that has both authored calls and parallel executor intrinsics takes
+/// the higher `ParallelArguments` wire revision. It still needs the foreground
+/// build-tool frame that authored calls require.
+#[cfg(all(not(target_arch = "wasm32"), feature = "jit"))]
+#[test]
+fn warm_native_foreground_plan_keeps_its_frame_with_parallel_intrinsics() {
+    run_warm_native_foreground_plan("if false\n    pool = gcp('nocreate');\nend\n");
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "jit"))]
+fn run_warm_native_foreground_plan(parallel_suffix: &str) {
     use runmat_value::Value;
     crate::tests::with_filesystem_and_gc(|| {
         let _provider = runmat_filesystem::replace_provider(std::sync::Arc::new(
@@ -284,9 +298,20 @@ end
 plan = matlab.buildtool.Plan.load('{path}');
 skipped = run(plan, Skip={{'stamp'}});
 ran = plan.run(ContinueOnFailure=true);
-"#
+{parallel_suffix}"#
         );
         let mut session = RunMatSession::with_options(true, false).unwrap();
+        let revision = session
+            .compile_input_for_source_name("main.m", &source)
+            .unwrap()
+            .bytecode
+            .artifact_revision;
+        let expected = if parallel_suffix.is_empty() {
+            runmat_vm::InstructionWireRevision::AuthoredArguments
+        } else {
+            runmat_vm::InstructionWireRevision::ParallelArguments
+        };
+        assert_eq!(revision, expected);
         session.set_native_tiering_config_for_testing(runmat_jit::tiering::TieringConfig {
             generic_hot_threshold: 1,
             specialized_hot_threshold: 100,
