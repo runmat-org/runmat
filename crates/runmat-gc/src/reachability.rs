@@ -61,9 +61,11 @@ pub fn gc_with_registered_root_reachability<R>(
     let world = crate::safepoint::stop_the_world(crate::StopKind::Explicit);
     let _admission = crate::ROOT_ADMISSION.read();
     let foreign_roots = world.as_ref().and_then(|world| world.foreign_roots.clone());
-    decide(foreign_roots.and_then(|foreign| {
-        snapshot(targets, source_registrations, excluded_temporary, foreign)
-    }))
+    decide(
+        foreign_roots.and_then(|foreign| {
+            snapshot(targets, source_registrations, excluded_temporary, foreign)
+        }),
+    )
 }
 
 fn snapshot(
