@@ -129,6 +129,7 @@ runmat-native-ffi = { workspace = true }
 runmat-java = { workspace = true }
 runmat-python = { workspace = true }
 arrow-array = "59.0.0"
+arrow-buffer = "59.0.0"
 arrow-ipc = "59.0.0"
 arrow-schema = "59.0.0"
 arrow-select = "59.0.0"

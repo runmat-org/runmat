@@ -17,8 +17,6 @@ mod naming;
 #[cfg(not(target_arch = "wasm32"))]
 mod nested;
 #[cfg(not(target_arch = "wasm32"))]
-pub(in crate::builtins::table) use nested::plain_nested_parquet_field;
-#[cfg(not(target_arch = "wasm32"))]
 mod projection;
 #[cfg(not(target_arch = "wasm32"))]
 mod selected;
@@ -35,7 +33,7 @@ use super::parquet_category::{self, CategoryColumn};
 pub(in crate::builtins::table) use controls::ParquetReadOptions;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::builtins::table) use timetable::{
-    parquet_write_axis, ParquetWriteAxis, PARQUET_AXIS_METADATA,
+    parquet_write_axis, parquet_write_row_names, ParquetWriteAxis, PARQUET_AXIS_METADATA,
 };
 
 pub(in crate::builtins::table) async fn read_parquet_table(
