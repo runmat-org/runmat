@@ -25,6 +25,7 @@ pub mod perfcurve;
 pub mod predict;
 pub mod regress;
 mod regression_linear;
+mod regression_predict;
 mod regularized;
 pub mod ridge;
 pub mod tsne;

@@ -30,6 +30,8 @@ const PREDICT_NAME: &str = "predict";
 const EPS: f64 = 1.0e-12;
 const MAX_TREE_DEPTH: usize = 4096;
 
+mod categorical;
+use categorical::{CategoricalAlgorithm, CategoricalSelection};
 mod training;
 use training::fit_tree;
 mod header;
@@ -106,6 +108,9 @@ struct FitOptions {
     min_parent_size: usize,
     split_criterion: SplitCriterion,
     weights: Option<WeightSpec>,
+    categorical: Option<CategoricalSelection>,
+    algorithm_for_categorical: CategoricalAlgorithm,
+    max_num_categories: usize,
 }
 
 impl Default for FitOptions {
@@ -119,6 +124,9 @@ impl Default for FitOptions {
             min_parent_size: 10,
             split_criterion: SplitCriterion::Gdi,
             weights: None,
+            categorical: None,
+            algorithm_for_categorical: CategoricalAlgorithm::Auto,
+            max_num_categories: 10,
         }
     }
 }
@@ -166,6 +174,8 @@ struct FitSpec {
     predictor_names: Vec<String>,
     response_name: String,
     weights: Vec<f64>,
+    /// One flag per predictor: split by category partitions.
+    categorical: Vec<bool>,
     options: FitOptions,
 }
 
@@ -175,6 +185,8 @@ struct Node {
     right: Option<usize>,
     predictor: Option<usize>,
     threshold: f64,
+    /// Left and right level values of a categorical split.
+    categories: Option<(Vec<f64>, Vec<f64>)>,
     class_index: usize,
     probabilities: Vec<f64>,
 }
@@ -189,6 +201,7 @@ struct TreeFit {
 struct SplitCandidate {
     predictor: usize,
     threshold: f64,
+    categories: Option<(Vec<f64>, Vec<f64>)>,
     gain: f64,
     left_rows: Vec<usize>,
     right_rows: Vec<usize>,

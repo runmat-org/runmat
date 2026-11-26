@@ -296,6 +296,13 @@ async fn tree(runtime: &RuntimeContext, inputs: &Inputs<'_>) -> BuiltinResult<Su
         }
         Response::Labels { keys, value, .. } => {
             let names = string_row(&schema.names)?;
+            let categorical_flags = Value::LogicalArray(
+                runmat_value::LogicalArray::new(
+                    categorical.iter().map(|flag| u8::from(*flag)).collect(),
+                    vec![1, categorical.len()],
+                )
+                .map_err(invalid)?,
+            );
             let model = call(
                 runtime,
                 "fitctree",
@@ -308,6 +315,8 @@ async fn tree(runtime: &RuntimeContext, inputs: &Inputs<'_>) -> BuiltinResult<Su
                     Value::Num(inputs.important as f64),
                     Value::from("PredictorNames"),
                     names,
+                    Value::from("CategoricalPredictors"),
+                    categorical_flags,
                 ],
             )
             .await?;
@@ -316,17 +325,26 @@ async fn tree(runtime: &RuntimeContext, inputs: &Inputs<'_>) -> BuiltinResult<Su
                 return Err(invalid("fitctree did not return a tree"));
             };
             let read = |name: &str| object.properties().get(name).cloned();
-            let (children, predictors, thresholds) = match (
+            let (children, predictors, thresholds, sides) = match (
                 read("__RunMatTreeChildren"),
                 read("__RunMatTreePredictor"),
                 read("__RunMatTreeThreshold"),
+                read("__RunMatTreeCategorySide"),
             ) {
-                (Some(c), Some(p), Some(t)) => (
+                (Some(c), Some(p), Some(t), Some(s)) => (
                     numeric_matrix(runtime, &c, "tree").await?.2,
                     numeric_matrix(runtime, &p, "tree").await?.2,
                     numeric_matrix(runtime, &t, "tree").await?.2,
+                    numeric_matrix(runtime, &s, "tree").await?.2,
                 ),
                 _ => return Err(invalid("fitctree did not return its tree structure")),
+            };
+            // Categorical routing rows: (1-based node, level, side 1 = left).
+            let side_rows = sides.len() / 3;
+            let side_of = |node: usize, level: f64| -> Option<bool> {
+                (0..side_rows)
+                    .find(|&r| sides[r] as usize == node + 1 && sides[side_rows + r] == level)
+                    .map(|r| sides[2 * side_rows + r] == 1.0)
             };
             let count = predictors.len();
             let nodes: Vec<Option<(usize, usize, usize)>> = (0..count)
@@ -349,7 +367,15 @@ async fn tree(runtime: &RuntimeContext, inputs: &Inputs<'_>) -> BuiltinResult<Su
                         if x[p].is_nan() {
                             break;
                         }
-                        node = if x[p] <= thresholds[node] { l } else { rr };
+                        let left = if thresholds[node].is_nan() {
+                            match side_of(node, x[p]) {
+                                Some(left) => left,
+                                None => break,
+                            }
+                        } else {
+                            x[p] <= thresholds[node]
+                        };
+                        node = if left { l } else { rr };
                         path.push(node);
                     }
                     path
@@ -507,6 +533,7 @@ fn regression_tree_object(
 ) -> BuiltinResult<Value> {
     let count = tree.nodes.len();
     let mut children = vec![0.0; count * 2];
+    let mut cut_categories = Vec::with_capacity(count * 2);
     let mut cut_predictor = Vec::with_capacity(count);
     let mut cut_point = Vec::with_capacity(count);
     let mut is_branch = Vec::with_capacity(count);
@@ -520,12 +547,27 @@ fn regression_tree_object(
                     Rule::Threshold(t) => *t,
                     Rule::Left(_) => f64::NAN,
                 });
+                match rule {
+                    Rule::Threshold(_) => {
+                        cut_categories.push(empty());
+                        cut_categories.push(empty());
+                    }
+                    Rule::Left(codes) => {
+                        let levels = schema.levels[*predictor].len();
+                        let right: Vec<usize> =
+                            (0..levels).filter(|code| !codes.contains(code)).collect();
+                        cut_categories.push(level_set(schema, *predictor, codes)?);
+                        cut_categories.push(level_set(schema, *predictor, &right)?);
+                    }
+                }
                 is_branch.push(1.0);
             }
             None => {
                 cut_predictor.push(String::new());
                 cut_point.push(f64::NAN);
                 is_branch.push(0.0);
+                cut_categories.push(empty());
+                cut_categories.push(empty());
             }
         }
     }
@@ -558,6 +600,12 @@ fn regression_tree_object(
         ),
         ("CutPoint", column(&cut_point)?),
         (
+            "CutCategories",
+            Value::Cell(
+                runmat_value::CellArray::new(cut_categories, count, 2).map_err(invalid)?,
+            ),
+        ),
+        (
             "Children",
             Value::Tensor(Tensor::new(children, vec![count, 2]).map_err(invalid)?),
         ),
@@ -566,6 +614,27 @@ fn regression_tree_object(
         ("ModelParameters", Value::Struct(parameters.finish())),
     ];
     object(runtime, "RegressionTree", &fields)
+}
+
+/// Category values of a categorical split side: the predictor's numeric
+/// level values for matrix data, its level labels for table data.
+fn level_set(schema: &Schema, predictor: usize, codes: &[usize]) -> BuiltinResult<Value> {
+    if schema.table {
+        let labels: Vec<String> = codes
+            .iter()
+            .filter_map(|code| schema.levels[predictor].get(*code).cloned())
+            .collect();
+        let width = labels.len();
+        Ok(Value::StringArray(
+            StringArray::new(labels, vec![1, width]).map_err(invalid)?,
+        ))
+    } else {
+        let values: Vec<f64> = codes
+            .iter()
+            .filter_map(|code| schema.level_values[predictor].get(*code).copied())
+            .collect();
+        row(&values)
+    }
 }
 
 fn object(runtime: &RuntimeContext, class: &str, fields: &[(&str, Value)]) -> BuiltinResult<Value> {

@@ -82,7 +82,8 @@ fn build_matrix_fit_spec(
         Some(WeightSpec::Variable(_)) => unreachable!("checked above"),
         None => vec![1.0; x_rows],
     };
-    finalize_fit_spec(x, labels, predictor_names, response_name, weights, options)
+    let defaults = Vec::new();
+    finalize_fit_spec(x, labels, predictor_names, response_name, weights, &defaults, options)
 }
 
 fn build_table_fit_spec(
@@ -168,12 +169,15 @@ fn build_table_fit_spec(
         ));
     }
     let mut columns = Vec::with_capacity(predictor_names.len());
+    // Logical table variables are categorical by default (fitctree page).
+    let mut defaults = Vec::with_capacity(predictor_names.len());
     for name in &predictor_names {
         let value = variables.fields.get(name).ok_or_else(|| {
             fitctree_invalid(format!(
                 "fitctree: predictor variable '{name}' is not in the table"
             ))
         })?;
+        defaults.push(matches!(value, Value::Bool(_) | Value::LogicalArray(_)));
         let tensor = tensor::value_into_tensor_for(FITCTREE_NAME, value.clone()).map_err(|_| {
             fitctree_invalid(format!(
                 "fitctree: predictor variable '{name}' must be numeric"
@@ -195,7 +199,7 @@ fn build_table_fit_spec(
         }
         None => vec![1.0; classification_tree_matrix_dimensions(&x).0],
     };
-    finalize_fit_spec(x, labels, predictor_names, response_name, weights, options)
+    finalize_fit_spec(x, labels, predictor_names, response_name, weights, &defaults, options)
 }
 
 fn finalize_fit_spec(
@@ -204,9 +208,15 @@ fn finalize_fit_spec(
     predictor_names: Vec<String>,
     response_name: String,
     weights: Vec<f64>,
+    categorical_defaults: &[bool],
     mut options: FitOptions,
 ) -> BuiltinResult<FitSpec> {
     let (x_rows, x_cols) = classification_tree_matrix_dimensions(&x);
+    let categorical = categorical::resolve(
+        options.categorical.as_ref(),
+        &predictor_names,
+        categorical_defaults,
+    )?;
     if labels.labels.len() != x_rows {
         return Err(fitctree_invalid(
             "fitctree: response length must match the number of observations",
@@ -309,6 +319,7 @@ fn finalize_fit_spec(
         predictor_names,
         response_name,
         weights: clean_weights,
+        categorical,
         options,
     })
 }

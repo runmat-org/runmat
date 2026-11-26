@@ -15,6 +15,7 @@ pub(crate) fn predict_classification_tree_object(
     let children = matrix_property(&object, "__RunMatTreeChildren")?;
     let predictors = numeric_property(&object, "__RunMatTreePredictor")?;
     let thresholds = numeric_property(&object, "__RunMatTreeThreshold")?;
+    let sides = category_sides(&object)?;
     let node_classes = numeric_property(&object, "__RunMatTreeNodeClass")?;
     let node_probs = matrix_property(&object, "__RunMatTreeNodeProb")?;
     let class_names_value = object
@@ -39,7 +40,15 @@ pub(crate) fn predict_classification_tree_object(
     let mut node_data = Vec::with_capacity(x_rows);
     let mut class_number_data = Vec::with_capacity(x_rows);
     for row in 0..x_rows {
-        let node = traverse_tree(&x, row, &children, &predictors, &thresholds, node_count)?;
+        let node = traverse_tree(
+            &x,
+            row,
+            &children,
+            &predictors,
+            &thresholds,
+            &sides,
+            node_count,
+        )?;
         let class_index = checked_one_based_index(node_classes[node], class_count, "class number")?;
         label_indices.push(class_index);
         node_data.push(node as f64 + 1.0);
@@ -70,6 +79,7 @@ fn traverse_tree(
     children: &[f64],
     predictors: &[f64],
     thresholds: &[f64],
+    sides: &[(usize, f64, usize)],
     node_count: usize,
 ) -> BuiltinResult<usize> {
     let mut node = 0usize;
@@ -87,7 +97,21 @@ fn traverse_tree(
         if value.is_nan() {
             return Ok(node);
         }
-        let child_col = if value <= thresholds[node] { 0 } else { 1 };
+        let child_col = if thresholds[node].is_nan() {
+            // Categorical split: a level the node did not see stops here,
+            // like a missing value (the node's majority class).
+            match sides
+                .iter()
+                .find(|(n, level, _)| *n == node && *level == value)
+            {
+                Some((_, _, side)) => *side,
+                None => return Ok(node),
+            }
+        } else if value <= thresholds[node] {
+            0
+        } else {
+            1
+        };
         let child = children[child_col * node_count + node];
         if child <= 0.0 {
             return Ok(node);
@@ -140,4 +164,22 @@ fn predictors_for_prediction(value: Value, predictor_names: &[String]) -> Builti
         )));
     }
     Ok(tensor)
+}
+
+/// Routing table of categorical splits: (0-based node, level, 0 = left / 1 = right).
+fn category_sides(object: &ObjectInstance) -> BuiltinResult<Vec<(usize, f64, usize)>> {
+    if object.properties().get("__RunMatTreeCategorySide").is_none() {
+        return Ok(Vec::new());
+    }
+    let table = matrix_property(object, "__RunMatTreeCategorySide")?;
+    let rows = table.len() / 3;
+    Ok((0..rows)
+        .map(|r| {
+            (
+                table[r] as usize - 1,
+                table[rows + r],
+                table[2 * rows + r] as usize - 1,
+            )
+        })
+        .collect())
 }

@@ -9,11 +9,22 @@ pub(super) fn model_object(
     let response_name = Value::string(spec.response_name);
     let predictor_names = string_column(&spec.predictor_names)?;
     let class_names = labels_value(&spec.class_names, spec.class_kind)?;
-    let categorical = Value::Tensor(Tensor::new(Vec::new(), vec![0, 1]).map_err(|err| {
-        fitctree_internal(format!(
-            "fitctree: categorical predictor shape error: {err}"
-        ))
-    })?);
+    let categorical_indices: Vec<f64> = spec
+        .categorical
+        .iter()
+        .enumerate()
+        .filter(|(_, flag)| **flag)
+        .map(|(index, _)| index as f64 + 1.0)
+        .collect();
+    let categorical_shape = if categorical_indices.is_empty() {
+        vec![0, 0]
+    } else {
+        vec![1, categorical_indices.len()]
+    };
+    let categorical = Value::Tensor(Tensor::new(categorical_indices, categorical_shape).map_err(
+        |err| fitctree_internal(format!("fitctree: categorical predictor shape error: {err}")),
+    )?);
+    let (cut_categories, category_sides) = tree_category_values(&fit.nodes)?;
     let mut params = runmat_value::UnboundedStructValueBuilder::new();
     params.insert(
         "MaxNumSplits",
@@ -61,6 +72,8 @@ pub(super) fn model_object(
         ("__RunMatTreeChildren", tree_children_tensor(&fit.nodes)?),
         ("__RunMatTreePredictor", tree_predictor_tensor(&fit.nodes)?),
         ("__RunMatTreeThreshold", tree_threshold_tensor(&fit.nodes)?),
+        ("CutCategories", cut_categories),
+        ("__RunMatTreeCategorySide", category_sides),
         ("__RunMatTreeNodeClass", tree_class_tensor(&fit.nodes)?),
         (
             "__RunMatTreeNodeProb",
@@ -73,4 +86,41 @@ pub(super) fn model_object(
         fields.iter().map(|(name, value)| (*name, value)),
     )?;
     Ok(object.into_value_and_lease().0)
+}
+
+/// `CutCategories` (n-by-2 cell: left and right level values of categorical
+/// splits, empty elsewhere) and the hidden routing table used by predict:
+/// one row per (node, level, side) with 1-based node and side 1 = left.
+fn tree_category_values(nodes: &[Node]) -> BuiltinResult<(Value, Value)> {
+    let internal = |err: String| fitctree_internal(format!("fitctree: {err}"));
+    let row = |values: &[f64]| -> BuiltinResult<Value> {
+        let shape = if values.is_empty() { vec![0, 0] } else { vec![1, values.len()] };
+        Ok(Value::Tensor(Tensor::new(values.to_vec(), shape).map_err(internal)?))
+    };
+    let mut cells = Vec::with_capacity(nodes.len() * 2);
+    let mut sides: Vec<[f64; 3]> = Vec::new();
+    for (index, node) in nodes.iter().enumerate() {
+        match &node.categories {
+            Some((left, right)) => {
+                cells.push(row(left)?);
+                cells.push(row(right)?);
+                sides.extend(left.iter().map(|level| [index as f64 + 1.0, *level, 1.0]));
+                sides.extend(right.iter().map(|level| [index as f64 + 1.0, *level, 2.0]));
+            }
+            None => {
+                cells.push(row(&[])?);
+                cells.push(row(&[])?);
+            }
+        }
+    }
+    let cut_categories =
+        Value::Cell(runmat_value::CellArray::new(cells, nodes.len(), 2).map_err(internal)?);
+    let mut data = vec![0.0; sides.len() * 3];
+    for (r, entry) in sides.iter().enumerate() {
+        for c in 0..3 {
+            data[c * sides.len() + r] = entry[c];
+        }
+    }
+    let table = Value::Tensor(Tensor::new(data, vec![sides.len(), 3]).map_err(internal)?);
+    Ok((cut_categories, table))
 }

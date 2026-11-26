@@ -42,7 +42,7 @@ impl Tree {
                 break;
             }
             let go_left = match rule {
-                Rule::Threshold(threshold) => value <= *threshold,
+                Rule::Threshold(threshold) => value < *threshold,
                 Rule::Left(codes) => codes.contains(&(value as usize)),
             };
             node = if go_left { *left } else { *right };

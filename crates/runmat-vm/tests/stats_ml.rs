@@ -4,6 +4,15 @@ use runmat_value::{LogicalArray, Value};
 mod test_helpers;
 use test_helpers::execute_source;
 
+/// Run with the program source registered, so `table(A, B)` names its
+/// variables from the argument text as a script run does.
+fn execute_source_with_text(
+    source: &str,
+) -> Result<runmat_runtime::execution::RootedValues, runmat_runtime::RuntimeError> {
+    let bytecode = test_helpers::compile_source(source)?;
+    test_helpers::interpret_with_program_source(&bytecode, "lime_script.m", source)
+}
+
 fn has_num(vars: &[Value], expected: f64) -> bool {
     vars.iter()
         .any(|value| matches!(value, Value::Num(value) if (*value - expected).abs() < 1.0e-8))
@@ -1389,10 +1398,9 @@ fn compiled_lime_explanations() {
 }
 
 #[test]
-#[ignore = "open: synthetic tables rebuilt by lime lose variable names (RunMat:table:InvalidVariable)"]
 fn compiled_lime_classification_and_tables() {
     let _guard = disable_interactive_plots_for_test();
-    execute_source(
+    execute_source_with_text(
         r#"
         rng('default');
         X = [randn(100,2) + 1.5; randn(100,2) - 1.5];
@@ -1441,7 +1449,7 @@ fn compiled_lime_classification_and_tables() {
         end
         % CategoricalPredictors on a matrix, by index, logical, name and 'all'.
         M = [randn(200,1), randi(3, 200, 1)];
-        mf = @(M) M(:,1) + 2*(M(:,2) == 3);
+        mf = @(M) 0.2*M(:,1) + 2*(M(:,2) == 3);
         a = lime(mf, M, 'Type', 'regression', 'CategoricalPredictors', 2, 'NumSyntheticData', 600);
         assert(a.CategoricalPredictors == 2 && all(ismember(a.SyntheticData(:,2), [1 2 3])));
         a = lime(mf, M, 'Type', 'regression', 'CategoricalPredictors', [false true], 'NumSyntheticData', 300);
@@ -1463,4 +1471,79 @@ fn compiled_lime_classification_and_tables() {
         "#,
     )
     .expect("lime classification, tables, categorical predictors and plot");
+}
+
+#[test]
+fn compiled_lime_owner_forms() {
+    execute_source_with_text(
+        r#"
+        % fitctree categorical splits: three classes keyed by a 4-level predictor.
+        rng('default');
+        c = repmat([10; 20; 30; 40], 30, 1);
+        y = 1 + (c == 20) + 2*(c == 40);
+        X = [c, randn(120, 1)];
+        t = fitctree(X, y, 'CategoricalPredictors', 1);
+        assert(isequal(t.CategoricalPredictors, 1));
+        assert(isequal(predict(t, [10 0; 20 0; 30 0; 40 0]), [1; 2; 1; 3]));
+        cats = t.CutCategories;
+        assert(isequal(size(cats), [t.NumNodes 2]) && ~isempty(cats{1,1}) && ~isempty(cats{1,2}));
+        % Every algorithm finds the same pure partition; a level not seen stops at the node.
+        for alg = ["Exact", "PullLeft", "PCA", "OVAbyClass"]
+            ta = fitctree(X, y, 'CategoricalPredictors', [true false], 'AlgorithmForCategorical', alg);
+            assert(isequal(predict(ta, [10 0; 20 0; 30 0; 40 0]), [1; 2; 1; 3]));
+        end
+        tm = fitctree(X, y, 'CategoricalPredictors', 'x1', 'MaxNumCategories', 2);
+        assert(isequal(predict(tm, [20 0; 40 0]), [2; 3]));
+        [~, ~, node] = predict(t, [50 0]);
+        assert(node == 1);
+        % Logical table variables are categorical by default.
+        Flag = logical(mod((1:40)', 2)); Z = randn(40, 1); Label = double(Flag);
+        tt = fitctree(table(Flag, Z, Label), 'Label');
+        assert(isequal(tt.CategoricalPredictors, 1));
+        try
+            fitctree(X, y, 'CategoricalPredictors', 3);
+            assert(false);
+        catch err
+            assert(contains(err.message, 'CategoricalPredictors'));
+        end
+
+        % fitclinear BetaTolerance and GradientTolerance end the iterations.
+        Xl = [randn(50,2) + 1; randn(50,2) - 1]; yl = [ones(50,1); -ones(50,1)];
+        [m1, f1] = fitclinear(Xl, yl, 'Learner', 'logistic', 'BetaTolerance', 1e-2, 'GradientTolerance', 0);
+        [m2, f2] = fitclinear(Xl, yl, 'Learner', 'logistic', 'BetaTolerance', 1e-8, 'GradientTolerance', 0);
+        assert(f1.NumIterations < f2.NumIterations);
+        assert(m1.ModelParameters.BetaTolerance == 1e-2);
+        assert(isequal(predict(m2, [2 2; -2 -2]), [1; -1]));
+        try
+            fitclinear(Xl, yl, 'BetaTolerance', -1);
+            assert(false);
+        catch err
+            assert(contains(err.message, 'BetaTolerance'));
+        end
+
+        % predict on the regression simple models lime returns.
+        Xr = randn(300, 3);
+        f = @(X) 3*X(:,1) - 2*X(:,3);
+        r = lime(f, Xr, 'Type', 'regression', 'QueryPoint', [0.5 0 0.2], 'NumImportantPredictors', 2, 'NumSyntheticData', 2000);
+        lin = r.SimpleModel;
+        assert(isa(lin, 'RegressionLinear'));
+        q = [0.5 0.2];
+        assert(abs(predict(lin, q) - r.SimpleModelFitted) < 1e-10);
+        assert(abs(predict(lin, q', 'ObservationsIn', 'columns') - r.SimpleModelFitted) < 1e-10);
+        rt = fit(r, [0.5 0 0.2], 3, 'SimpleModelType', 'tree');
+        tree = rt.SimpleModel;
+        assert(isa(tree, 'RegressionTree'));
+        [yfit, nodes] = predict(tree, [0.5 0 0.2]);
+        assert(abs(yfit - rt.SimpleModelFitted) < 1e-12 && nodes >= 1);
+        % Categorical cuts in a regression tree simple model on a table.
+        Weight = 2 + rand(120,1);
+        Origin = repmat(["US"; "EU"; "JP"], 40, 1);
+        tbl = table(Weight, Origin);
+        g = @(T) 10*T.Weight + 5*(T.Origin == "EU");
+        s = lime(g, tbl, 'Type', 'regression', 'QueryPoint', tbl(2,:), 'NumImportantPredictors', 2, ...
+            'SimpleModelType', 'tree', 'NumSyntheticData', 1000);
+        assert(abs(predict(s.SimpleModel, tbl(2,:)) - s.SimpleModelFitted) < 1e-12);
+        "#,
+    )
+    .expect("fitctree categorical splits, fitclinear tolerances and regression simple-model predict");
 }

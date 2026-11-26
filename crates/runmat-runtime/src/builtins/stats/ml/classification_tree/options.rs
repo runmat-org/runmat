@@ -11,6 +11,9 @@ pub(super) enum FitctreeAction {
     SplitCriterion(SplitCriterion),
     Weights(WeightSpec),
     ScoreTransformNone,
+    Categorical(CategoricalSelection),
+    AlgorithmForCategorical(CategoricalAlgorithm),
+    MaxNumCategories(usize),
 }
 
 pub(super) fn decode_option(name: &NamedOption, value: &Value) -> BuiltinResult<FitctreeAction> {
@@ -65,15 +68,21 @@ pub(super) fn decode_option(name: &NamedOption, value: &Value) -> BuiltinResult<
             }
             FitctreeAction::ScoreTransformNone
         }
-        FitctreeOption::AlgorithmForCategorical
-        | FitctreeOption::CategoricalPredictors
-        | FitctreeOption::Cost
+        FitctreeOption::CategoricalPredictors => {
+            FitctreeAction::Categorical(categorical::parse_selection(value)?)
+        }
+        FitctreeOption::AlgorithmForCategorical => {
+            FitctreeAction::AlgorithmForCategorical(categorical::parse_algorithm(value)?)
+        }
+        FitctreeOption::MaxNumCategories => {
+            FitctreeAction::MaxNumCategories(nonnegative_integer(value, "MaxNumCategories")?)
+        }
+        FitctreeOption::Cost
         | FitctreeOption::CrossVal
         | FitctreeOption::CvPartition
         | FitctreeOption::Holdout
         | FitctreeOption::KFold
         | FitctreeOption::Leaveout
-        | FitctreeOption::MaxNumCategories
         | FitctreeOption::MergeLeaves
         | FitctreeOption::NumBins
         | FitctreeOption::NumVariablesToSample
@@ -114,6 +123,11 @@ pub(super) fn parse_fit_options(
             FitctreeAction::SplitCriterion(criterion) => options.split_criterion = criterion,
             FitctreeAction::Weights(weights) => options.weights = Some(weights),
             FitctreeAction::ScoreTransformNone => {}
+            FitctreeAction::Categorical(selection) => options.categorical = Some(selection),
+            FitctreeAction::AlgorithmForCategorical(algorithm) => {
+                options.algorithm_for_categorical = algorithm
+            }
+            FitctreeAction::MaxNumCategories(count) => options.max_num_categories = count,
         }
     }
     Ok(())
