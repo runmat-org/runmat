@@ -68,6 +68,8 @@ fn evaluate_automatic_statement_inner(
     let identity = identity.clone();
     let fallback_policy = call.fallback_policy;
     let workspace_name = call.workspace_first_name.clone();
+    // Zero for a suppressed `f();`: the callee runs with nargout = 0.
+    let requested_outputs = call.requested_outputs.known_count().unwrap_or(1);
     let class_context =
         runmat_runtime::class_registry::class_context_for_function(&state.function.name);
     let source_id = runtime
@@ -96,7 +98,7 @@ fn evaluate_automatic_statement_inner(
             let descriptor = CallableDescriptor::resolved(
                 identity,
                 Vec::new(),
-                1,
+                requested_outputs,
                 fallback_policy,
                 CallableCallKind::Direct,
             )

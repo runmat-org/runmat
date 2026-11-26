@@ -1351,6 +1351,7 @@ impl Compiler {
                             .as_ref()
                             .map(|name| name.0.clone()),
                         specs,
+                        requested_outputs: call.requested_outputs.known_count().unwrap_or(1),
                     },
                     call,
                 );

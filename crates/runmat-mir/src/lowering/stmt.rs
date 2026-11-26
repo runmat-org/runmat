@@ -173,11 +173,25 @@ pub(crate) fn lower_stmt_with_replacements(
             let mut output_source = MirStatementOutputSource::Expression;
             // A semicolon hides display only: a suppressed call statement
             // with a first output still assigns ans.
+            // A suppressed call that requests no outputs (`h();`, `s.g();`)
+            // produces no statement result.
             if !secret
                 && expr.emits_statement_output()
                 && !matches!(expr.kind, HirExprKind::Binding(_))
+                && value.has_statement_result()
             {
                 if let Some(ans) = ctx.statement_ans_local()? {
+                    // `f();` calls a named callee with nargout = 0, as MATLAB
+                    // does; a value it returns anyway assigns ans silently.
+                    if *suppressed {
+                        if let MirRvalue::Call(call) = &mut value {
+                            if call.requested_outputs.known_count() == Some(1)
+                                && call.statement_nargout_zero()
+                            {
+                                call.requested_outputs = RequestedOutputCount::Zero;
+                            }
+                        }
+                    }
                     if value.may_have_automatic_statement_result() {
                         // The executor decides at run time whether this call
                         // produced a value. A suppressed statement publishes

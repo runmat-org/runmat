@@ -874,6 +874,9 @@ pub enum Instr {
         fallback_policy: runmat_types::CallableFallbackPolicy,
         workspace_name: Option<String>,
         specs: Vec<runmat_runtime::call::arguments::ArgumentSpec>,
+        /// One for a displayed call. Zero for a suppressed `f();`, which calls
+        /// the callee with nargout = 0 and keeps a value it returns anyway.
+        requested_outputs: usize,
     },
     PublishAutomaticStatement {
         ans_slot: usize,

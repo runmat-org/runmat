@@ -523,7 +523,9 @@ async fn ordinary_commands_share_the_compiler_owned_ans_binding() {
             ("1 + 1\nclear ans\n", None),
             ("1 + 1;\nans + 1;\n", Some(3.0)),
             ("sin(0);\n", Some(0.0)),
-            ("x = [10 20 30];\nx(2);\n", Some(20.0)),
+            // A suppressed call through a variable requests no outputs, so
+            // a no-output function handle runs without error.
+            ("x = [10 20 30];\nx(2);\n", None),
             ("5;\nx = 3;\nx;\n", Some(5.0)),
             ("2 + 2;\nfprintf('');\n", Some(4.0)),
             ("2 + 2;\nnoout;\nfunction noout()\nend\n", Some(4.0)),
@@ -531,12 +533,20 @@ async fn ordinary_commands_share_the_compiler_owned_ans_binding() {
                 "y = twice(3);\ntwice(4);\nfunction r = twice(x)\nr = 2 * x;\nend\n",
                 Some(8.0),
             ),
-            // Dotted calls select their output count at run time: a value
-            // assigns ans silently, a no-output callee leaves it unchanged.
-            ("s.f = @() 7;\ns.f();\n", Some(7.0)),
+            // A suppressed dotted call requests no outputs: a no-output
+            // callee runs without error and ans is left unchanged.
+            ("5;\ns.f = @() 7;\ns.f();\n", Some(5.0)),
             (
                 "2 + 2;\ns.g = @noout;\ns.g();\nfunction noout()\nend\n",
                 Some(4.0),
+            ),
+            // A suppressed builtin runs with nargout = 0: a value it returns
+            // anyway assigns ans; freqz plots at nargout 0 and returns nothing.
+            ("max([1 9 3]);\n", Some(9.0)),
+            ("5;\nfreqz([1 1], 1);\n", Some(5.0)),
+            (
+                "5;\nh = @noout;\nh();\nfunction noout()\nend\n",
+                Some(5.0),
             ),
         ]
         .into_iter()

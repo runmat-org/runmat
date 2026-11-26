@@ -346,19 +346,45 @@ fn test_multi_assign_emits_each_variable() {
     assert_eq!(stdout, vec!["a = 1", "b = 2"]);
 }
 
-/// A suppressed call whose output count is chosen at run time (a dotted
-/// call through a struct field) assigns ans and displays nothing.
+/// A suppressed dotted call requests no outputs and displays nothing; the
+/// displayed form assigns and shows ans.
 #[test]
-fn test_suppressed_dotted_call_assigns_ans_silently() {
+fn test_suppressed_dotted_call_requests_no_outputs() {
     let mut engine = gc_test_context(RunMatSession::new).unwrap();
-    let result =
-        runmat_core::execute_text_request_for_testing(&mut engine, "s.f = @() 7;\ns.f();\n")
-            .unwrap();
+    let result = runmat_core::execute_text_request_for_testing(
+        &mut engine,
+        "5;\ns.f = @() 7;\ns.f();\nh = @noout;\nh();\ns.g = @noout;\ns.g();\nfunction noout()\nend\n",
+    )
+    .unwrap();
     assert!(result.value.is_none());
     assert!(collect_stdout_texts(&result).is_empty());
     let result = runmat_core::execute_text_request_for_testing(&mut engine, "ans").unwrap();
-    assert_eq!(result.value.as_ref().unwrap().to_string(), "7");
+    assert_eq!(result.value.as_ref().unwrap().to_string(), "5");
 
     let result = runmat_core::execute_text_request_for_testing(&mut engine, "s.f()").unwrap();
     assert_eq!(collect_stdout_texts(&result), vec!["ans = 7"]);
+}
+
+/// A semicolon changes display only: `f();` calls a builtin with nargout = 0.
+/// A value the builtin returns anyway assigns ans silently; freqz plots at
+/// nargout 0 and returns nothing, so ans keeps its earlier value.
+#[test]
+fn test_suppressed_builtin_runs_with_zero_outputs() {
+    let mut engine = gc_test_context(RunMatSession::new).unwrap();
+    let result =
+        runmat_core::execute_text_request_for_testing(&mut engine, "x = 1:5;\nmax(x);\n").unwrap();
+    assert!(collect_stdout_texts(&result).is_empty());
+    let result = runmat_core::execute_text_request_for_testing(&mut engine, "ans").unwrap();
+    assert_eq!(result.value.as_ref().unwrap().to_string(), "5");
+
+    let result = runmat_core::execute_text_request_for_testing(
+        &mut engine,
+        "close all;\n7;\nfreqz([1 1], 1);\nfigures = numel(get(groot, 'Children'));\n",
+    )
+    .unwrap();
+    assert!(collect_stdout_texts(&result).is_empty());
+    let result = runmat_core::execute_text_request_for_testing(&mut engine, "ans").unwrap();
+    assert_eq!(result.value.as_ref().unwrap().to_string(), "7");
+    let result = runmat_core::execute_text_request_for_testing(&mut engine, "figures").unwrap();
+    assert_eq!(result.value.as_ref().unwrap().to_string(), "1");
 }

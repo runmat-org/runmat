@@ -16,6 +16,7 @@ pub(super) async fn dispatch(
         call_arg_spans,
         function_registry,
         current_function_name,
+        invocation_arity,
         ..
     } = ctx;
     match instr {
@@ -24,7 +25,34 @@ pub(super) async fn dispatch(
             fallback_policy,
             workspace_name,
             specs,
+            requested_outputs,
         } => {
+            let out_count = *requested_outputs;
+            if let (0, runmat_types::CallableIdentity::Builtin(id)) = (out_count, identity) {
+                // A suppressed builtin call runs on the ordinary builtin route
+                // with nargout = 0; a value it returns anyway becomes ans.
+                let result = calls::handle_builtin_statement_call(
+                    calls::BuiltinCallContext {
+                        runtime: &context.runtime,
+                        process_driver: context.process_driver.clone(),
+                        stack,
+                        name: &id.0,
+                        arg_count: specs.len(),
+                        source_id,
+                        call_arg_spans: call_arg_spans.as_ref().cloned(),
+                        imports: imports.as_slice(),
+                        invocation_arity,
+                        function_registry,
+                        current_function_name,
+                        pc,
+                    },
+                )
+                .await?;
+                sequence_register.stage_automatic_statement(result)?;
+                return Ok(Some(DispatchHandled::Generic(
+                    DispatchDecision::FallThrough,
+                )));
+            }
             let invoke = |args| async move {
                 if let Some(workspace_name) = workspace_name {
                     return calls::handle_workspace_first_prepared_call_with_output_use(
@@ -35,7 +63,7 @@ pub(super) async fn dispatch(
                             identity: identity.clone(),
                             fallback_policy: *fallback_policy,
                             bare_identifier: false,
-                            out_count: 1,
+                            out_count,
                             source_id,
                             source_ref,
                             call_arg_spans: call_arg_spans.as_ref().cloned(),
@@ -55,7 +83,7 @@ pub(super) async fn dispatch(
                         identity: identity.clone(),
                         bound: None,
                         fallback_policy: *fallback_policy,
-                        out_count: 1,
+                        out_count,
                         source_id,
                         source_ref,
                         call_arg_spans: call_arg_spans.as_ref().cloned(),

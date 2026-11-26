@@ -245,6 +245,52 @@ pub async fn build_user_function_expand_multi_args(
     build_expanded_args_from_specs(stack, specs, sequence_state, runtime).await
 }
 
+/// A suppressed statement `f();` naming a builtin: the builtin runs with
+/// nargout = 0 and no explicit output request, so it either returns its
+/// ordinary first value (assigned to ans) or performs its no-output form.
+pub async fn handle_builtin_statement_call(
+    ctx: BuiltinCallContext<'_>,
+) -> Result<Option<runmat_runtime::execution::RootedValue>, RuntimeError> {
+    if call_builtins::is_vm_intrinsic_builtin(ctx.name)
+        || call_builtins::is_vm_dynamic_workspace_builtin(ctx.name)
+    {
+        return handle_builtin_call_multi(ctx, 0).await?.into_optional_first();
+    }
+    let BuiltinCallContext {
+        runtime,
+        stack,
+        name,
+        arg_count,
+        source_id,
+        call_arg_spans,
+        imports,
+        current_function_name,
+        pc,
+        ..
+    } = ctx;
+    debug::trace_call_builtin(runtime, pc, name, arg_count, stack);
+    let args = call_builtins::collect_call_args(stack, arg_count)?;
+    let _roots = root_values(&args)?;
+    let _callsite_guard = runmat_runtime::callsite::push_callsite_spans(source_id, call_arg_spans)?;
+    let current_class_context =
+        runmat_runtime::class_registry::class_context_for_function(current_function_name);
+    let _access_guard = current_class_context
+        .map(|class_name| runmat_runtime::push_class_access_context(Some(class_name)))
+        .transpose()?;
+    let sequence = match runmat_runtime::dispatcher::try_call_builtin_sequence_for_statement_in_context(
+        runtime, name, &args,
+    )
+    .await?
+    {
+        Some(sequence) => sequence,
+        None => call_builtins::call_builtin_or_imported(runtime, name, imports, &args, 0).await?,
+    };
+    if let Some(route) = runtime.vm_fusion_host_route() {
+        route.retire_builtin_operands(runtime, args)?;
+    }
+    sequence.into_optional_first()
+}
+
 pub async fn handle_builtin_call_multi(
     ctx: BuiltinCallContext<'_>,
     requested_outputs: usize,

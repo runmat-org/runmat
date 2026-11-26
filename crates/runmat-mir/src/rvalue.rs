@@ -84,16 +84,21 @@ impl MirRvalue {
     /// Select a statement that may reach a catalogued no-output method.
     /// Resolve the actual receiver and callable at runtime. A user function
     /// with the same name can still return an ordinary statement result.
+    /// A suppressed call (`f();`, see `MirCall::statement_nargout_zero`)
+    /// requests zero outputs and keeps a value the callee returns anyway.
     pub fn may_have_automatic_statement_result(&self) -> bool {
         use runmat_types::{CallSyntax, CallableIdentity, ObjectIndexingContext, SequenceUse};
         match self {
             Self::Call(call) => {
                 call.syntax == CallSyntax::Plain
                     && !call.bare_identifier
-                    && call.requested_outputs.known_count() == Some(1)
-                    && matches!(&call.callee,
-                        crate::MirCallee::Static(CallableIdentity::DynamicName(name))
-                            if runmat_builtins::builtin_method_may_have_no_statement_output(&name.0))
+                    && match call.requested_outputs.known_count() {
+                        Some(1) => matches!(&call.callee,
+                            crate::MirCallee::Static(CallableIdentity::DynamicName(name))
+                                if runmat_builtins::builtin_method_may_have_no_statement_output(&name.0)),
+                        Some(0) => call.statement_nargout_zero(),
+                        _ => false,
+                    }
             }
             Self::SubscriptChain(chain) => {
                 chain.context == ObjectIndexingContext::Statement

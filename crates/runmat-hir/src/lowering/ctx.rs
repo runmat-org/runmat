@@ -989,6 +989,22 @@ impl LoweringCtx {
         Ok(None)
     }
 
+    /// A statement call whose callee is a value: a variable called with
+    /// parentheses or a dotted member call. Dotted calls to catalogued
+    /// no-output methods keep their run-time output selection.
+    fn suppressed_call_through_value(&self, expr: &AstExpr) -> bool {
+        match expr {
+            AstExpr::FuncCall(name, _, _) => self.lookup_binding(name).is_some(),
+            AstExpr::Index(base, _, _) => {
+                matches!(base.as_ref(), AstExpr::Ident(name, _) if self.lookup_binding(name).is_some())
+            }
+            AstExpr::DottedInvoke(_, member, _, _) | AstExpr::MethodCall(_, member, _, _) => {
+                !runmat_builtins::builtin_method_may_have_no_statement_output(member)
+            }
+            _ => false,
+        }
+    }
+
     fn requested_outputs_for_expr_stmt(
         &self,
         expr: &AstExpr,
@@ -2394,9 +2410,14 @@ impl LoweringCtx {
                     external_binding_effect,
                     Some(runmat_builtins::BuiltinWorkspaceEffect::LoadsExternalBindings)
                 );
-                // A semicolon only hides display. MATLAB calls the statement
-                // with nargout = 0 either way and sets ans from a first output.
-                let requested_outputs = if loads_external_bindings {
+                // A semicolon hides display. A suppressed named call runs with
+                // nargout = 0 (MIR selects it; a value it returns anyway sets
+                // ans). A suppressed call through a variable or a dotted
+                // member requests no outputs, so a no-output callee such as
+                // `h();` or `s.g();` runs without error.
+                let requested_outputs = if loads_external_bindings
+                    || (*suppressed && self.suppressed_call_through_value(expr))
+                {
                     RequestedOutputCount::Zero
                 } else {
                     self.requested_outputs_for_expr_stmt(expr)?

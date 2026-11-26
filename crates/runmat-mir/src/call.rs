@@ -105,6 +105,31 @@ impl MirCall {
                 if id.0 == SCRIPT_SECRET_BUILTIN)
     }
 
+    /// A suppressed statement `f();` whose callee is chosen by name (a
+    /// builtin or an unresolved function) calls it with nargout = 0 and
+    /// assigns ans only if the callee returns a value anyway. Executor
+    /// intrinsics, workspace-first names, authored arguments and expanded
+    /// arguments keep their ordinary statement output.
+    pub fn statement_nargout_zero(&self) -> bool {
+        self.syntax == CallSyntax::Plain
+            && !self.bare_identifier
+            && self.workspace_first_name.is_none()
+            && self.authored_arguments.is_none()
+            && self.local_script_secret.is_none()
+            && self.workspace_effect.is_none()
+            && self.environment_effect.is_none()
+            && self.executor_intrinsic().is_none()
+            && self
+                .args
+                .iter()
+                .all(|argument| matches!(argument, MirCallArg::Single(_)))
+            && matches!(
+                &self.callee,
+                MirCallee::Static(CallableIdentity::Builtin(_) | CallableIdentity::DynamicName(_))
+            )
+            && !self.requires_local_script_secret()
+    }
+
     /// Executor semantics come from the selected builtin contract, not a
     /// spelling table in MIR. Dynamic/user calls retain ordinary dispatch.
     pub fn executor_intrinsic(&self) -> Option<runmat_builtins::BuiltinExecutorIntrinsic> {

@@ -994,7 +994,10 @@ pub fn execute_retained_callable_for_statement_in_context<'a>(
         crate::execution::rooted_continuation::semantic_control_error,
         move |_| {
             runtime.scope(async move {
-                if descriptor.requested_outputs != 1
+                // One output: a displayed call. Zero: a suppressed `f();`
+                // statement, which calls the callee with nargout = 0 and keeps
+                // a value the callee returns anyway.
+                if descriptor.requested_outputs > 1
                     || descriptor.metadata.call_kind != CallableCallKind::Direct
                 {
                     return Err(semantic_error(
@@ -1017,23 +1020,54 @@ pub fn execute_retained_callable_for_statement_in_context<'a>(
                             runtime,
                             identity,
                             args,
+                            requested_outputs,
                             metadata,
                             fallback_policy,
                         )
                         .await
                     }
-                    target => execute_retained_callable_descriptor(
-                        Some(runtime),
-                        CallableDescriptor {
-                            target,
-                            args,
-                            requested_outputs,
-                            metadata,
-                        },
-                    )
-                    .await?
-                    .try_into_single()
-                    .map(Some),
+                    CallableTarget::Resolved { identity, .. }
+                        if requested_outputs == 0
+                            && matches!(identity.as_identity(), CallableIdentity::Builtin(_)) =>
+                    {
+                        // The builtin runs with nargout = 0 and no explicit output
+                        // request. Ordinary descriptor execution discards a
+                        // zero-output call's values, so call the dispatcher
+                        // directly and keep the first one.
+                        let CallableIdentity::Builtin(id) = identity.as_identity() else {
+                            unreachable!("checked builtin identity");
+                        };
+                        let output = crate::callsite::with_callsite(
+                            metadata.function_input_callsite.clone(),
+                            crate::dispatcher::try_call_retained_builtin_sequence_for_statement(
+                                &id.0,
+                                args,
+                                Some(runtime),
+                            ),
+                        )
+                        .await??;
+                        match output {
+                            Some(output) => output.into_optional_first(),
+                            None => Err(crate::dispatcher::undefined_builtin_error(&id.0)),
+                        }
+                    }
+                    target => {
+                        let output = execute_retained_callable_descriptor(
+                            Some(runtime),
+                            CallableDescriptor {
+                                target,
+                                args,
+                                requested_outputs,
+                                metadata,
+                            },
+                        )
+                        .await?;
+                        if requested_outputs == 0 {
+                            output.into_optional_first()
+                        } else {
+                            output.try_into_single().map(Some)
+                        }
+                    }
                 }
             })
         },
