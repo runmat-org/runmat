@@ -13,7 +13,7 @@
 //!
 //! The cluster must enable WebHDFS and allow the page's origin on the name
 //! node and the data nodes (`hadoop.http.cross-origin.enabled`, with methods
-//! GET, PUT, DELETE and the `Content-Type` request header).
+//! GET, PUT and DELETE).
 
 use std::io;
 use std::ops::Range;
@@ -255,11 +255,23 @@ impl ObjectApi for WebHdfsApi {
                 ))
             }
         };
-        let response = http::send("GET", &location, &[], None, &what)?;
-        if !response.ok() {
-            return Err(response.error(&what));
+        // A data node's error replies carry no CORS headers, so the browser
+        // reports a failed read as a network error; the name node says why.
+        match http::send("GET", &location, &[], None, &what) {
+            Ok(response) if response.ok() => Ok(Some((response.body, None))),
+            outcome => Err(match self.head(key) {
+                Ok(Some(head)) if head.folder => {
+                    io::Error::new(io::ErrorKind::IsADirectory, format!("'{what}' is a folder"))
+                }
+                Ok(None) => {
+                    io::Error::new(io::ErrorKind::NotFound, format!("'{what}' was not found"))
+                }
+                _ => match outcome {
+                    Ok(response) => response.error(&what),
+                    Err(err) => err,
+                },
+            }),
         }
-        Ok(Some((response.body, None)))
     }
 
     fn put(&self, key: &str, bytes: &[u8], if_absent: bool) -> io::Result<bool> {
@@ -276,24 +288,15 @@ impl ObjectApi for WebHdfsApi {
                 ))
             }
         };
-        let response = http::send(
-            "PUT",
-            &location,
-            &[("Content-Type", "application/octet-stream")],
-            Some(bytes),
-            &what,
-        )?;
-        if if_absent
-            && matches!(response.status, 403 | 409)
-            && response.text().contains("FileAlreadyExistsException")
-        {
-            // The data node creates the file; it refuses an existing one.
-            return Ok(false);
+        // No request headers: data nodes allow few in CORS preflights.
+        match http::send("PUT", &location, &[], Some(bytes), &what) {
+            Ok(response) if response.ok() => Ok(true),
+            // The data node refuses an existing file (FileAlreadyExists); its
+            // error replies carry no CORS headers, so ask the name node.
+            _ if if_absent && self.head(key)?.is_some() => Ok(false),
+            Ok(response) => Err(response.error(&what)),
+            Err(err) => Err(err),
         }
-        if !response.ok() {
-            return Err(response.error(&what));
-        }
-        Ok(true)
     }
 
     fn delete(&self, key: &str) -> io::Result<()> {

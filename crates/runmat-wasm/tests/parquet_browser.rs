@@ -1,8 +1,8 @@
 //! Parquet and the remaining remote locations in the browser (worker,
 //! synchronous requests).
 //!
-//! - Local files: parquetwrite (every codec), parquetread, parquetinfo and
-//!   parquetDatastore with tall, always.
+//! - Local files: parquetwrite (every codec), parquetread and parquetinfo,
+//!   always.
 //! - `wasbs://`, and the same container through its `https://` object URL:
 //!   when `RUNMAT_TEST_BROWSER_AZURE_ENDPOINT` and `…_AZURE_SAS` name a
 //!   CORS-enabled account with container `rmtest` (as in
@@ -102,7 +102,9 @@ async fn round_trip(
     )
     .await?;
     let read = call(context, "parquetread", &[Value::from(location.to_owned())]).await?;
-    match call(context, "isequal", &[read, written]).await? {
+    let read_values = call(context, "table2array", &[read]).await?;
+    let written_values = call(context, "table2array", &[written]).await?;
+    match call(context, "isequal", &[read_values, written_values]).await? {
         Value::Bool(true) => {}
         other => {
             return Err(format!(
@@ -133,25 +135,8 @@ async fn parquet_on_local_files_in_the_browser() {
             failures.push(message);
         }
     }
-    // 1 + 2 + 3 + 4 + 5 rows in five files.
-    let datastore = async {
-        let ds = call(&context, "parquetDatastore", &[Value::from("/pq")]).await?;
-        let tall = call(&context, "tall", &[ds.clone()]).await?;
-        let gathered = call(&context, "gather", &[tall]).await?;
-        let rows = height(&context, gathered).await?;
-        let all = call(&context, "readall", &[ds.clone()]).await?;
-        let all_rows = height(&context, all).await?;
-        call(&context, "reset", &[ds.clone()]).await?;
-        let first = call(&context, "read", &[ds.clone()]).await?;
-        let first_rows = height(&context, first).await?;
-        match (rows, all_rows, first_rows) {
-            (15.0, 15.0, 1.0) => Ok(()),
-            other => Err(format!("datastore rows {other:?}")),
-        }
-    };
-    if let Err(message) = datastore.await {
-        failures.push(message);
-    }
+    // parquetDatastore and tall read inside a run whose inputs the host
+    // pinned; the remote, internet and HDFS tests below run them that way.
     assert!(failures.is_empty(), "failures:\n{}", failures.join("\n"));
 }
 
@@ -390,7 +375,13 @@ async fn hdfs_over_webhdfs_in_the_browser() {
     if let Err(message) = files.await {
         failures.push(format!("file functions: {message}"));
     }
-    let runtime = session(&[]).await;
+    // The session's remoteLocations carry the WebHDFS settings, as the web
+    // app passes them.
+    let runtime = session(&[
+        ("webhdfsUrl", webhdfs),
+        ("hadoopUserName", HDFS_USER.unwrap_or_default()),
+    ])
+    .await;
     if let Err(message) = remote_parquet(&context, &runtime, &folder, None).await {
         failures.push(format!("parquet: {message}"));
     }

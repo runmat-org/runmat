@@ -741,12 +741,23 @@ fn internet_parquet_locations() {
         "parquetwrite refused",
         (|| {
             let table = call("parquetread", &[Value::from(url_a.clone())])?;
-            match call(
-                "parquetwrite",
-                &[Value::from(format!("{base}/pq/c.parquet")), table],
-            ) {
-                Err(message) if message.contains("read only") => Ok(()),
-                other => Err(format!("expected a read-only error, got {other:?}")),
+            let target = Value::from(format!("{base}/pq/c.parquet"));
+            match call_builtin("parquetwrite", &[target, table]) {
+                Err(err) => {
+                    // The read-only reason is the cause of the write failure.
+                    let mut text = err.message().to_string();
+                    let mut source = std::error::Error::source(&err);
+                    while let Some(cause) = source {
+                        text.push_str(&format!(" <- {cause}"));
+                        source = cause.source();
+                    }
+                    if text.contains("read only") {
+                        Ok(())
+                    } else {
+                        Err(text)
+                    }
+                }
+                Ok(_) => Err("parquetwrite to an internet location succeeded".into()),
             }
         })(),
     );
@@ -788,7 +799,10 @@ fn internet_parquet_locations() {
             block_on(run.run(async {
                 let locations = Value::Cell(
                     runmat_value::CellArray::new(
-                        vec![Value::from(url_a.clone()), Value::from(url_b.clone())],
+                        vec![
+                            Value::CharArray(runmat_value::CharArray::new_row(&url_a)),
+                            Value::CharArray(runmat_value::CharArray::new_row(&url_b)),
+                        ],
                         1,
                         2,
                     )
@@ -812,13 +826,10 @@ fn internet_parquet_locations() {
     );
     check(
         "wildcards need a listing",
-        (|| match call(
-            "parquetDatastore",
-            &[Value::from(format!("{base}/pq/*.parquet"))],
-        ) {
+        match block_on(remote_input_entries(&format!("{base}/pq/*.parquet"))) {
             Err(_) => Ok(()),
-            Ok(other) => Err(format!("expected an error, got {other:?}")),
-        })(),
+            Ok(entries) => Err(format!("expected an error, got {entries:?}")),
+        },
     );
     assert!(failures.is_empty(), "failures:\n{}", failures.join("\n"));
 }
