@@ -71,7 +71,9 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
         ));
     }
     for index in 0..required.min(request.arguments.len()) {
-        let scalar = !kind.is_input();
+        // 2-D filter and pool sizes may be a scalar or a two-element row.
+        let scalar = !kind.is_input()
+            && !(index == 0 && matches!(kind, LayerKind::Convolution2D | LayerKind::MaxPooling2D));
         let invalid_image_shape = kind == LayerKind::ImageInput
             && request.arguments[index]
                 .shape
@@ -490,3 +492,8 @@ layer_inference!(lstm, Lstm);
 layer_inference!(bilstm, Bilstm);
 layer_inference!(gru, Gru);
 layer_inference!(convolution, Convolution1D);
+layer_inference!(convolution_2d, Convolution2D);
+layer_inference!(max_pooling_2d, MaxPooling2D);
+layer_inference!(batch_normalization, BatchNormalization);
+layer_inference!(flatten, Flatten);
+layer_inference!(addition, Addition);

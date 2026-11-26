@@ -70,6 +70,8 @@ pub(super) fn keys(layers: &[Value], function: &'static str) -> BuiltinResult<Ve
                     | DeepLearningLayerKind::GroupedConvolution2D
                     | DeepLearningLayerKind::OnnxFlatten
                     | DeepLearningLayerKind::KerasFlattenCStyle
+                    | DeepLearningLayerKind::Flatten
+                    | DeepLearningLayerKind::BatchNormalization
                     | DeepLearningLayerKind::MaxPooling2D
                     | DeepLearningLayerKind::AveragePooling2D
                     | DeepLearningLayerKind::Addition

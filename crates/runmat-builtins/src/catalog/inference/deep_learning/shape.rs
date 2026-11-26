@@ -145,7 +145,9 @@ pub(super) fn output_shape(
                     }
                 }
             }
-            DeepLearningLayerKind::OnnxFlatten | DeepLearningLayerKind::KerasFlattenCStyle => {
+            DeepLearningLayerKind::OnnxFlatten
+            | DeepLearningLayerKind::KerasFlattenCStyle
+            | DeepLearningLayerKind::Flatten => {
                 if kind != DeepLearningInputKind::Image2d {
                     return ShapeFact::Unknown;
                 }
@@ -177,6 +179,7 @@ pub(super) fn output_shape(
                 return ShapeFact::Unknown;
             }
             DeepLearningLayerKind::LayerNormalization
+            | DeepLearningLayerKind::BatchNormalization
             | DeepLearningLayerKind::Relu
             | DeepLearningLayerKind::Elu
             | DeepLearningLayerKind::Gelu

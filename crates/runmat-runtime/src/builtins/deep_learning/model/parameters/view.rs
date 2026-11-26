@@ -357,7 +357,9 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
                 })?);
             }
             Some(
-                DeepLearningLayerKind::OnnxFlatten | DeepLearningLayerKind::KerasFlattenCStyle,
+                DeepLearningLayerKind::OnnxFlatten
+                | DeepLearningLayerKind::KerasFlattenCStyle
+                | DeepLearningLayerKind::Flatten,
             ) => {
                 use super::super::execution::host::spatial::image_feature_count;
                 let (Some(spatial), Some(input_channels)) = (image_extents, channels) else {
@@ -498,6 +500,12 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
                 | DeepLearningLayerKind::ClassificationOutput
                 | DeepLearningLayerKind::RegressionOutput,
             ) => {}
+            Some(DeepLearningLayerKind::BatchNormalization) => {
+                return Err(super::super::unsupported_error(
+                    function,
+                    "batch normalization layers do not yet have a numerical execution plan",
+                ));
+            }
             Some(DeepLearningLayerKind::Addition) if graph.is_some() => {}
             Some(DeepLearningLayerKind::Addition | DeepLearningLayerKind::DepthConcatenation) => {
                 return Err(super::super::unsupported_error(

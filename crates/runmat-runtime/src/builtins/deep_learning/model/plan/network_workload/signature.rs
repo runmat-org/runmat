@@ -207,6 +207,8 @@ impl Encoder {
             DeepLearningLayerKind::OnnxFlatten => 23,
             DeepLearningLayerKind::KerasFlattenCStyle => 24,
             DeepLearningLayerKind::Gelu => 25,
+            DeepLearningLayerKind::BatchNormalization => 26,
+            DeepLearningLayerKind::Flatten => 27,
         });
     }
 
@@ -294,6 +296,7 @@ impl Encoder {
                 self.tag(match order {
                     ImageFlattenOrder::Chw => 21,
                     ImageFlattenOrder::Hwc => 24,
+                    ImageFlattenOrder::ColumnMajor => 30,
                 });
             }
             Controls::Recurrent(options) => {

@@ -54,6 +54,10 @@ pub const ADDITION_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.AdditionLayer");
 pub const DEPTH_CONCATENATION_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.DepthConcatenationLayer");
+pub const BATCH_NORMALIZATION_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.cnn.layer.BatchNormalizationLayer");
+pub const FLATTEN_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.cnn.layer.FlattenLayer");
 
 pub const LAYER_CLASS: StaticClassIdentity = StaticClassIdentity::new("nnet.cnn.layer.Layer");
 
@@ -90,6 +94,8 @@ pub fn layer_array_leaf(identity: &ClassIdentity) -> Option<StaticClassIdentity>
         AVERAGE_POOLING_2D_LAYER_CLASS,
         ADDITION_LAYER_CLASS,
         DEPTH_CONCATENATION_LAYER_CLASS,
+        BATCH_NORMALIZATION_LAYER_CLASS,
+        FLATTEN_LAYER_CLASS,
     ]
     .into_iter()
     .find(|leaf| identity.is(*leaf))

@@ -204,6 +204,13 @@ pub(super) fn decode(
         }
         K::OnnxFlatten => Controls::FlattenImage(ImageFlattenOrder::Chw),
         K::KerasFlattenCStyle => Controls::FlattenImage(ImageFlattenOrder::Hwc),
+        K::Flatten => Controls::FlattenImage(ImageFlattenOrder::ColumnMajor),
+        K::BatchNormalization => {
+            return Err(crate::builtins::deep_learning::unsupported_error(
+                function,
+                "batch normalization layers do not yet have a numerical execution plan",
+            ));
+        }
         K::MaxPooling2D | K::AveragePooling2D => {
             let reduction = if kind == K::AveragePooling2D {
                 pooling::spatial::Reduction::Average

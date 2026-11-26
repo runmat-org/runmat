@@ -38,6 +38,8 @@ pub enum DeepLearningLayerKind {
     ClassificationOutput,
     RegressionOutput,
     Gelu,
+    BatchNormalization,
+    Flatten,
 }
 
 impl DeepLearningLayerKind {
@@ -61,7 +63,10 @@ impl DeepLearningLayerKind {
     }
 
     pub const fn is_image_flatten(self) -> bool {
-        matches!(self, Self::OnnxFlatten | Self::KerasFlattenCStyle)
+        matches!(
+            self,
+            Self::OnnxFlatten | Self::KerasFlattenCStyle | Self::Flatten
+        )
     }
 
     /// Single-output layers that name their incoming data slots in1, in2, …
@@ -78,7 +83,7 @@ impl DeepLearningLayerKind {
         }
     }
 
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 28] = [
         Self::Input,
         Self::FeatureInput,
         Self::SequenceInput,
@@ -105,6 +110,8 @@ impl DeepLearningLayerKind {
         Self::ClassificationOutput,
         Self::RegressionOutput,
         Self::Gelu,
+        Self::BatchNormalization,
+        Self::Flatten,
     ];
 
     pub const fn class(self) -> StaticClassIdentity {
@@ -137,6 +144,8 @@ impl DeepLearningLayerKind {
             Self::ClassificationOutput => CLASSIFICATION_OUTPUT_LAYER_CLASS,
             Self::RegressionOutput => REGRESSION_OUTPUT_LAYER_CLASS,
             Self::Gelu => runmat_types::standard::GELU_LAYER_CLASS,
+            Self::BatchNormalization => runmat_types::standard::BATCH_NORMALIZATION_LAYER_CLASS,
+            Self::Flatten => runmat_types::standard::FLATTEN_LAYER_CLASS,
         }
     }
 
@@ -152,6 +161,11 @@ impl DeepLearningLayerKind {
             "imageInputLayer" => Some(Self::ImageInput),
             "fullyConnectedLayer" => Some(Self::FullyConnected),
             "convolution1dLayer" => Some(Self::Convolution1D),
+            "convolution2dLayer" => Some(Self::Convolution2D),
+            "maxPooling2dLayer" => Some(Self::MaxPooling2D),
+            "additionLayer" => Some(Self::Addition),
+            "batchNormalizationLayer" => Some(Self::BatchNormalization),
+            "flattenLayer" => Some(Self::Flatten),
             "lstmLayer" => Some(Self::Lstm),
             "bilstmLayer" => Some(Self::Bilstm),
             "gruLayer" => Some(Self::Gru),
@@ -177,7 +191,8 @@ impl DeepLearningLayerKind {
             | Self::Lstm
             | Self::Bilstm
             | Self::Gru => 1,
-            Self::Convolution1D => 2,
+            Self::Convolution1D | Self::Convolution2D => 2,
+            Self::MaxPooling2D | Self::Addition => 1,
             _ => 0,
         }
     }

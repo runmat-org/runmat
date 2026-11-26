@@ -225,6 +225,25 @@ structural_integer_capability!(
     "filterSize, numFilters"
 );
 
+structural_integer_capability!(
+    CONV_2D_INTEGER_INPUTS,
+    CONV_2D_INTEGER_CAPABILITIES,
+    "convolution2dLayer(integer_filterSize, integer_numFilters, ...)",
+    "filterSize, numFilters"
+);
+structural_integer_capability!(
+    MAX_POOL_2D_INTEGER_INPUTS,
+    MAX_POOL_2D_INTEGER_CAPABILITIES,
+    "maxPooling2dLayer(integer_poolSize, ...)",
+    "poolSize"
+);
+structural_integer_capability!(
+    ADDITION_INTEGER_INPUTS,
+    ADDITION_INTEGER_CAPABILITIES,
+    "additionLayer(integer_numInputs, ...)",
+    "numInputs"
+);
+
 macro_rules! layer_descriptor {
     ($signatures:ident, $descriptor:ident, $label:literal, $inputs:ident) => {
         const $signatures: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
@@ -416,4 +435,34 @@ layer_descriptor!(
     CONVOLUTION_DESCRIPTOR,
     "layer = convolution1dLayer(filterSize, numFilters, Name, Value)",
     TWO_SIZES
+);
+layer_descriptor!(
+    CONVOLUTION_2D_SIGNATURES,
+    CONVOLUTION_2D_DESCRIPTOR,
+    "layer = convolution2dLayer(filterSize, numFilters, Name, Value)",
+    TWO_SIZES
+);
+layer_descriptor!(
+    MAX_POOLING_2D_SIGNATURES,
+    MAX_POOLING_2D_DESCRIPTOR,
+    "layer = maxPooling2dLayer(poolSize, Name, Value)",
+    ONE_SIZE
+);
+layer_descriptor!(
+    BATCH_NORMALIZATION_SIGNATURES,
+    BATCH_NORMALIZATION_DESCRIPTOR,
+    "layer = batchNormalizationLayer(Name, Value)",
+    NO_SIZES
+);
+layer_descriptor!(
+    FLATTEN_SIGNATURES,
+    FLATTEN_DESCRIPTOR,
+    "layer = flattenLayer(Name, Value)",
+    NO_SIZES
+);
+layer_descriptor!(
+    ADDITION_SIGNATURES,
+    ADDITION_DESCRIPTOR,
+    "layer = additionLayer(numInputs, Name, Value)",
+    ONE_SIZE
 );

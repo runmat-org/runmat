@@ -16,6 +16,7 @@ use super::{
     tensor_value,
 };
 
+pub(super) mod image;
 pub(super) mod image_input;
 pub(super) mod spatial;
 
@@ -335,13 +336,14 @@ pub(super) async fn dropout_layer_builtin(
         let runtime = crate::context::legacy::active();
         dropout_probability_control(&value, runtime.as_ref(), FUNCTION).await?
     };
-    layer_object(
+    let layer = layer_object(
         DROPOUT_LAYER_CLASS,
         "Dropout",
         vec![("Probability", Value::Num(probability))],
         admitted_layer_options(rest, FUNCTION).await?,
         FUNCTION,
-    )
+    )?;
+    image::with_generated_description(layer)
 }
 
 pub(super) fn dropout_probability(value: &Value, function: &'static str) -> BuiltinResult<f64> {
@@ -434,6 +436,7 @@ pub(crate) fn serialized_layer_kind(
                 | DeepLearningLayerKind::GroupedConvolution2D
                 | DeepLearningLayerKind::OnnxFlatten
                 | DeepLearningLayerKind::KerasFlattenCStyle
+                | DeepLearningLayerKind::Flatten
                 | DeepLearningLayerKind::MaxPooling2D
                 | DeepLearningLayerKind::AveragePooling2D
                 | DeepLearningLayerKind::ClassificationOutput
@@ -533,6 +536,7 @@ pub(crate) fn reconcile_serialized_layer(
         | DeepLearningLayerKind::GroupedConvolution2D
         | DeepLearningLayerKind::OnnxFlatten
         | DeepLearningLayerKind::KerasFlattenCStyle
+        | DeepLearningLayerKind::Flatten
         | DeepLearningLayerKind::MaxPooling2D
         | DeepLearningLayerKind::AveragePooling2D
         | DeepLearningLayerKind::ClassificationOutput

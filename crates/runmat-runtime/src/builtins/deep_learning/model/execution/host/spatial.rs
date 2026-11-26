@@ -58,6 +58,9 @@ impl ImageAxes {
 pub(in crate::builtins::deep_learning) enum ImageFlattenOrder {
     Chw,
     Hwc,
+    /// flattenLayer: column-major order over height, width and channel, so
+    /// each observation's elements keep their stored order.
+    ColumnMajor,
 }
 
 pub(in crate::builtins::deep_learning) fn image_feature_count(
@@ -131,6 +134,7 @@ pub(in crate::builtins::deep_learning) fn flatten_image(
                     }
                 }
             }
+            ImageFlattenOrder::ColumnMajor => result.extend_from_slice(input),
             ImageFlattenOrder::Hwc => {
                 for sample in input.chunks_exact(plane_size * image.channels) {
                     for row in 0..height {
