@@ -11,7 +11,7 @@ use super::classification_tree::predict_classification_tree_object;
 use super::linear_model::{predict_invalid, predict_linear_model_dispatch};
 
 #[path = "predict/explanation.rs"]
-mod explanation;
+pub(in crate::builtins::stats::ml) mod explanation;
 #[doc(hidden)]
 pub use super::regression_linear::RegressionLinear;
 #[doc(hidden)]

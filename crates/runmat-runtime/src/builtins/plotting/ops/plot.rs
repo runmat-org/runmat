@@ -84,6 +84,20 @@ pub(super) async fn plot_builtin_with_runtime(
         &runmat_builtins::PLOT_ERROR_TOO_MANY_OUTPUTS,
         BUILTIN_NAME,
     )?;
+    if let Some(results) = args
+        .first()
+        .filter(|value| crate::builtins::stats::ml::lime::is_lime_object(value))
+    {
+        return crate::builtins::stats::ml::lime::plot_lime(runtime, None, results).await;
+    }
+    if args.len() == 2
+        && args
+            .get(1)
+            .is_some_and(crate::builtins::stats::ml::lime::is_lime_object)
+    {
+        let axes = args.first().cloned();
+        return crate::builtins::stats::ml::lime::plot_lime(runtime, axes, &args[1]).await;
+    }
     let cancellation = runtime.map(crate::context::RuntimeContext::cancellation);
     let check_geometry = || {
         if let (Some(runtime), Some(original)) = (runtime, cancellation.as_ref()) {

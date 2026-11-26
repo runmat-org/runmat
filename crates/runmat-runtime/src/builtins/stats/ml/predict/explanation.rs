@@ -17,7 +17,7 @@ use runmat_accelerate_api::CovNormalization;
 use runmat_value::{NumericDType, Tensor, Value};
 
 #[path = "explanation/group_omp.rs"]
-mod group_omp;
+pub(in crate::builtins::stats::ml) mod group_omp;
 #[path = "explanation/predictors.rs"]
 mod predictors;
 #[path = "explanation/weights.rs"]
@@ -657,7 +657,9 @@ async fn check_finite(
     check(runtime, allocation)
 }
 
-fn capture(runtime: &RuntimeContext) -> Result<CapturedHostAllocation, RuntimeError> {
+pub(in crate::builtins::stats::ml) fn capture(
+    runtime: &RuntimeContext,
+) -> Result<CapturedHostAllocation, RuntimeError> {
     require_unbounded_workspace(
         Some(runtime),
         "lime",

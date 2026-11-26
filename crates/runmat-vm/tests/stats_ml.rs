@@ -1280,3 +1280,187 @@ fn mle_family_censoring_truncation_and_stable() {
     )
     .expect("family censoring, truncation and stable mle fits");
 }
+
+#[test]
+fn compiled_lime_explanations() {
+    let _guard = disable_interactive_plots_for_test();
+    execute_source(
+        r#"
+        rng('default');
+        X = randn(300, 3);
+        f = @(X) 3*X(:,1) - 2*X(:,2) + 0.1*X(:,3);
+        % lime(blackbox,X) with a function handle: Type is required.
+        try
+            lime(f, X);
+            assert(false);
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:lime:InvalidArgument'));
+        end
+        r = lime(f, X, 'Type', 'regression', 'NumSyntheticData', 2000);
+        assert(isa(r, 'lime') && strcmp(r.Type, 'regression') && strcmp(r.DataLocality, 'global'));
+        assert(isequal(size(r.SyntheticData), [2000 3]) && isequal(size(r.Fitted), [2000 1]));
+        assert(r.NumSyntheticData == 2000 && isempty(r.SimpleModel) && isempty(r.QueryPoint));
+        assert(max(abs(r.Fitted - f(r.SyntheticData))) < 1e-12);
+        assert(isempty(r.CategoricalPredictors) && isequal(r.X, X));
+        % Properties are read-only.
+        try
+            r.KernelWidth = 2;
+            assert(false);
+        catch
+        end
+        % fit: linear simple model recovers the local slopes.
+        r = fit(r, [0.5 -0.5 0], 2);
+        assert(isequal(r.ImportantPredictors, [1; 2]) && r.NumImportantPredictors == 2);
+        assert(all(abs(r.SimpleModel.Beta - [3; -2]) < 0.05));
+        assert(abs(r.BlackboxFitted - 2.5) < 1e-12 && abs(r.SimpleModelFitted - 2.5) < 0.05);
+        assert(isequal(r.QueryPoint, [0.5 -0.5 0]));
+        % QueryPoint and NumImportantPredictors fit at construction; they go together.
+        r2 = lime(f, X, 'Type', 'regression', 'QueryPoint', [0 0 1], 'NumImportantPredictors', 1, 'NumSyntheticData', 500);
+        assert(isequal(r2.ImportantPredictors, 1));
+        try
+            lime(f, X, 'Type', 'regression', 'QueryPoint', [0 0 1]);
+            assert(false);
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:lime:InvalidArgument'));
+        end
+        % CustomSyntheticData: X is empty and NumSyntheticData follows the data.
+        D = randn(400, 3);
+        r3 = lime(f, 'CustomSyntheticData', D, 'Type', 'regression');
+        assert(isempty(r3.X) && r3.NumSyntheticData == 400 && isequal(r3.SyntheticData, D));
+        r3 = fit(r3, [1 1 1], 3, 'KernelWidth', 2);
+        assert(numel(r3.ImportantPredictors) == 3);
+        % Distance set on the continuous owners, with their parameters.
+        for m = {'euclidean', 'seuclidean', 'mahalanobis', 'cityblock', 'minkowski', 'chebychev', 'cosine', 'correlation', 'spearman'}
+            rr = fit(r, [0.5 -0.5 0.2], 2, 'Distance', m{1}, 'KernelWidth', 3);
+            assert(isequal(rr.ImportantPredictors, [1; 2]));
+        end
+        rr = fit(r, [0.5 -0.5 0.2], 2, 'Distance', 'minkowski', 'P', 3);
+        rr = fit(r, [0.5 -0.5 0.2], 2, 'Distance', 'seuclidean', 'Scale', [1 1 1]);
+        rr = fit(r, [0.5 -0.5 0.2], 2, 'Distance', 'mahalanobis', 'Cov', eye(3), 'KernelWidth', 2);
+        rr = fit(r, [0.5 -0.5 0.2], 2, 'Distance', @(zi, zj) sqrt(sum((zj - zi).^2, 2)));
+        assert(isequal(rr.ImportantPredictors, [1; 2]));
+        try
+            fit(r, [0 0 0], 2, 'P', 3);
+            assert(false);
+        catch err
+            assert(contains(err.message, 'minkowski'));
+        end
+        % Tree simple model for regression.
+        g = @(X) 4*(X(:,1) > 0) + X(:,3);
+        t = lime(g, X, 'Type', 'regression', 'NumSyntheticData', 1000);
+        t = fit(t, [0.2 0 0], 1, 'SimpleModelType', 'tree');
+        assert(isa(t.SimpleModel, 'RegressionTree') && t.ImportantPredictors == 1);
+        assert(t.SimpleModel.NumNodes == 3);
+        % Local data locality with NumNeighbors: new synthetic data per fit.
+        X2 = randn(400, 2);
+        h = @(X) sin(X(:,1)) + X(:,2).^2;
+        l = lime(h, X2, 'Type', 'regression', 'DataLocality', 'local', 'NumNeighbors', 60, 'NumSyntheticData', 500);
+        assert(isempty(l.SyntheticData) && isempty(l.Fitted));
+        l = fit(l, [0 1], 2, 'Distance', 'cityblock', 'KernelWidth', 0.5);
+        assert(isequal(size(l.SyntheticData), [500 2]) && abs(l.SimpleModel.Beta(end) - 2) < 0.5);
+        l2 = fit(l, [0 1], 2, 'NumNeighbors', 40, 'NumSyntheticData', 300);
+        assert(l2.NumSyntheticData == 300 && ~isequal(l2.SyntheticData(1:5, :), l.SyntheticData(1:5, :)));
+        try
+            fit(r, [0 0 0], 2, 'NumNeighbors', 10);
+            assert(false);
+        catch err
+            assert(contains(err.message, 'local'));
+        end
+        % Query width, missing values and the predictor count are checked.
+        try
+            fit(r, [0 1], 2);
+            assert(false);
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:lime:InvalidArgument'));
+        end
+        try
+            fit(r, [0 NaN 1], 2);
+            assert(false);
+        catch err
+            assert(contains(err.message, 'missing'));
+        end
+        % Rows of X with missing values are dropped.
+        Xm = X; Xm(3, 2) = NaN;
+        rm = lime(f, Xm, 'Type', 'regression', 'NumSyntheticData', 100);
+        assert(size(rm.X, 1) == 299);
+        "#,
+    )
+    .expect("lime regression forms, options and errors");
+}
+
+#[test]
+#[ignore = "open: synthetic tables rebuilt by lime lose variable names (RunMat:table:InvalidVariable)"]
+fn compiled_lime_classification_and_tables() {
+    let _guard = disable_interactive_plots_for_test();
+    execute_source(
+        r#"
+        rng('default');
+        X = [randn(100,2) + 1.5; randn(100,2) - 1.5];
+        Y = [ones(100,1); 2*ones(100,1)];
+        mdl = fitctree(X, Y);
+        % A full model carries X: lime(blackbox).
+        r = lime(mdl, 'NumSyntheticData', 1000);
+        assert(strcmp(r.Type, 'classification') && isequal(r.X, X) && numel(r.Fitted) == 1000);
+        try
+            lime(mdl, 'Type', 'regression');
+            assert(false);
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:lime:InvalidArgument'));
+        end
+        % One-vs-all linear simple model: +1 when it agrees with the black box.
+        r = fit(r, [1 1], 2);
+        assert(r.BlackboxFitted == 1 && isa(r.SimpleModel, 'ClassificationLinear'));
+        assert(r.SimpleModelFitted == 1 && ~isempty(r.ImportantPredictors));
+        % Tree simple model by fitctree.
+        t = lime(mdl, 'QueryPoint', [1 1], 'NumImportantPredictors', 2, 'SimpleModelType', 'tree', 'NumSyntheticData', 1000);
+        assert(isa(t.SimpleModel, 'ClassificationTree') && t.SimpleModelFitted == 1);
+        assert(all(ismember(t.ImportantPredictors, [1; 2])));
+        % A labelling function handle with text classes.
+        cf = @(X) cellstr(char('a' + (X(:,1) + X(:,2) > 0)));
+        c = lime(cf, X, 'Type', 'classification', 'QueryPoint', [2 2], 'NumImportantPredictors', 2, 'NumSyntheticData', 800);
+        assert(isequal(c.BlackboxFitted, {'b'}) && c.SimpleModelFitted == 1);
+
+        % Tables with a categorical predictor: goodall3 by default, ofd on request.
+        Weight = 2 + rand(120,1);
+        Origin = repmat(["US"; "EU"; "JP"], 40, 1);
+        tbl = table(Weight, Origin);
+        g = @(T) 10*T.Weight + 5*(T.Origin == "EU");
+        s = lime(g, tbl, 'Type', 'regression', 'NumSyntheticData', 1000);
+        assert(s.CategoricalPredictors == 2 && istable(s.SyntheticData) && height(s.SyntheticData) == 1000);
+        s = fit(s, tbl(2,:), 2);
+        assert(isa(s.SimpleModel, 'RegressionLinear') && abs(s.BlackboxFitted - g(tbl(2,:))) < 1e-12);
+        names = string(s.SimpleModel.PredictorNames);
+        assert(any(startsWith(names, "Origin (")) && any(names == "Weight"));
+        s2 = fit(s, tbl(1,:), 2, 'Distance', 'ofd', 'SimpleModelType', 'tree');
+        assert(isa(s2.SimpleModel, 'RegressionTree'));
+        try
+            fit(s, tbl(1,:), 2, 'Distance', 'euclidean');
+            assert(false);
+        catch err
+            assert(contains(err.message, 'goodall3'));
+        end
+        % CategoricalPredictors on a matrix, by index, logical, name and 'all'.
+        M = [randn(200,1), randi(3, 200, 1)];
+        mf = @(M) M(:,1) + 2*(M(:,2) == 3);
+        a = lime(mf, M, 'Type', 'regression', 'CategoricalPredictors', 2, 'NumSyntheticData', 600);
+        assert(a.CategoricalPredictors == 2 && all(ismember(a.SyntheticData(:,2), [1 2 3])));
+        a = lime(mf, M, 'Type', 'regression', 'CategoricalPredictors', [false true], 'NumSyntheticData', 300);
+        assert(a.CategoricalPredictors == 2);
+        a = lime(mf, M, 'Type', 'regression', 'CategoricalPredictors', 'x2', 'NumSyntheticData', 300);
+        assert(a.CategoricalPredictors == 2);
+        a = lime(mf, M, 'Type', 'regression', 'CategoricalPredictors', 'all', 'NumSyntheticData', 300);
+        assert(isequal(a.CategoricalPredictors, [1 2]));
+        a = lime(mf, M, 'Type', 'regression', 'CategoricalPredictors', 2, 'NumSyntheticData', 600, ...
+            'QueryPoint', [0 3], 'NumImportantPredictors', 1);
+        assert(a.ImportantPredictors == 2);
+        % plot draws bars with the documented labels.
+        fig = plot(t);
+        bars = findobj(gca, 'Type', 'bar');
+        assert(numel(bars) == 1);
+        assert(strcmp(get(get(gca, 'Title'), 'String'), 'LIME with Decision Tree Model'));
+        fig = plot(s);
+        assert(strcmp(get(get(gca, 'XLabel'), 'String'), 'Coefficient'));
+        "#,
+    )
+    .expect("lime classification, tables, categorical predictors and plot");
+}

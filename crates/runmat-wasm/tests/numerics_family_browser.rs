@@ -75,6 +75,7 @@ async fn execute(runtime: &runmat_wasm::RunMatWasm, name: &str, program: &str) -
 const FAMILY: &[&str] = &[
     "cast",
     "dist",
+    "fit",
     "fixed.interp1",
     "fixed.interp2",
     "fixed.interp3",
@@ -83,6 +84,7 @@ const FAMILY: &[&str] = &[
     "half",
     "hess",
     "isapprox",
+    "lime",
     "mle",
     "nearest",
     "storedInteger",
@@ -373,6 +375,28 @@ async fn numerics_family_forms_classes_and_errors_execute_in_browser() {
              assert(isequal(fixed.interpn(1:2, 1:3, cat(3, W, -W), 1.5, 2.5), cat(3, 17.5, -17.5)));\n\
              expectError(@() fixed.interp1(x, single(v), 1), 'RunMat:fixed.interp1:ClassMismatch');\n\
              expectError(@() fixed.interp2(W, 1, 1, 'next'), 'RunMat:fixed.interp2:InvalidMethod');\n",
+        ),
+        (
+            "lime_forms.m",
+            "rng('default');\n\
+             X = randn(200, 3); f = @(X) 3*X(:,1) - 2*X(:,2) + 0.1*X(:,3);\n\
+             r = lime(f, X, 'Type', 'regression', 'NumSyntheticData', 1000);\n\
+             r = fit(r, [0.5 -0.5 0], 2, 'Distance', 'seuclidean');\n\
+             assert(isequal(r.ImportantPredictors, [1; 2]) && all(abs(r.SimpleModel.Beta - [3; -2]) < 0.1));\n\
+             l = lime(f, X, 'Type', 'regression', 'DataLocality', 'local', 'NumNeighbors', 50, 'NumSyntheticData', 400);\n\
+             l = fit(l, [0 0 0], 1, 'SimpleModelType', 'tree');\n\
+             assert(isa(l.SimpleModel, 'RegressionTree') && l.NumSyntheticData == 400);\n\
+             Xc = [randn(80,2) + 1.5; randn(80,2) - 1.5]; Y = [ones(80,1); 2*ones(80,1)];\n\
+             c = lime(fitctree(Xc, Y), 'QueryPoint', [1 1], 'NumImportantPredictors', 2, 'NumSyntheticData', 600);\n\
+             assert(c.BlackboxFitted == 1 && c.SimpleModelFitted == 1);\n\
+             tbl = table(2 + rand(90,1), repmat([\"US\"; \"EU\"; \"JP\"], 30, 1), 'VariableNames', {'Weight', 'Origin'});\n\
+             s = lime(@(T) 10*T.Weight + 5*(T.Origin == \"EU\"), tbl, 'Type', 'regression', 'NumSyntheticData', 500);\n\
+             s = fit(s, tbl(2,:), 2, 'Distance', 'ofd');\n\
+             assert(s.CategoricalPredictors == 2 && istable(s.SyntheticData));\n\
+             fig = plot(c);\n\
+             assert(numel(findobj(gca, 'Type', 'bar')) == 1);\n\
+             expectError(@() lime(f, X), 'RunMat:lime:InvalidArgument');\n\
+             expectError(@() fit(r, [0 1], 2), 'RunMat:lime:InvalidArgument');\n",
         ),
         (
             "mle_families_stable.m",

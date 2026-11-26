@@ -49,6 +49,7 @@ pub(super) fn model_object(
         ("ScoreTransform", Value::string("none".to_string())),
         ("NumObservations", Value::Num(observation_count as f64)),
         ("NumPredictors", Value::Num(predictor_count as f64)),
+        ("X", Value::Tensor(spec.x.clone())),
         ("NumNodes", Value::Num(fit.nodes.len() as f64)),
         ("NumSplits", Value::Num(fit.num_splits as f64)),
         ("ModelParameters", model_parameters),

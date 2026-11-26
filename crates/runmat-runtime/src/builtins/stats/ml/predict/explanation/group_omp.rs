@@ -31,7 +31,7 @@ pub(super) fn admit_work(
     Ok(())
 }
 
-pub(super) async fn select(
+pub(in crate::builtins::stats::ml) async fn select(
     runtime: &RuntimeContext,
     allocation: &CapturedHostAllocation,
     groups: &[usize],
