@@ -89,6 +89,64 @@ fn layout(kind: K) -> Option<Layout> {
             ],
             compact: true,
         },
+        K::Convolution2D => Layout {
+            groups: &[
+                (None, &["Name"]),
+                (
+                    Some("Hyperparameters"),
+                    &[
+                        "FilterSize",
+                        "NumChannels",
+                        "NumFilters",
+                        "Stride",
+                        "DilationFactor",
+                        "PaddingMode",
+                        "PaddingSize",
+                        "PaddingValue",
+                    ],
+                ),
+                (Some("Learnable Parameters"), &["Weights", "Bias"]),
+            ],
+            compact: true,
+        },
+        K::MaxPooling2D => Layout {
+            groups: &[
+                (None, &["Name"]),
+                (
+                    Some("Hyperparameters"),
+                    &[
+                        "PoolSize",
+                        "Stride",
+                        "PaddingMode",
+                        "PaddingSize",
+                        "HasUnpoolingOutputs",
+                    ],
+                ),
+            ],
+            compact: true,
+        },
+        K::BatchNormalization => Layout {
+            groups: &[
+                (
+                    None,
+                    &["Name", "NumChannels", "TrainedMean", "TrainedVariance"],
+                ),
+                (
+                    Some("Hyperparameters"),
+                    &["MeanDecay", "VarianceDecay", "Epsilon"],
+                ),
+                (Some("Learnable Parameters"), &["Offset", "Scale"]),
+            ],
+            compact: true,
+        },
+        K::Flatten => Layout {
+            groups: &[(None, &["Name"])],
+            compact: true,
+        },
+        K::Addition => Layout {
+            groups: &[(None, &["Name", "NumInputs", "InputNames"])],
+            compact: true,
+        },
         _ => return None,
     };
     Some(layout)
@@ -294,6 +352,13 @@ fn bracket(values: &[f64]) -> String {
 }
 
 fn padding(object: &ObjectInstance) -> Option<String> {
+    if object
+        .property("PaddingMode")
+        .and_then(text)
+        .is_some_and(|mode| mode == "same")
+    {
+        return Some("'same'".to_owned());
+    }
     let mut values = numbers(object.property("PaddingSize")?)?;
     if values.len() == 2 {
         values = vec![values[0], values[0], values[1], values[1]];
@@ -406,9 +471,32 @@ fn generated_description(kind: K, object: &ObjectInstance) -> Option<String> {
             _ => "crossentropyex".to_owned(),
         },
         K::RegressionOutput => "mean-squared-error".to_owned(),
+        K::BatchNormalization => "Batch normalization".to_owned(),
+        K::Flatten => "Flatten".to_owned(),
+        K::Addition => {
+            let inputs = number(object.property("NumInputs"))?;
+            format!("Element-wise addition of {} inputs", format_count(inputs))
+        }
         _ => object.property("Type").and_then(text)?,
     };
     Some(description)
+}
+
+/// The generated R2026a `Description` text a constructor stores when the
+/// caller gives none.
+pub(crate) fn default_description(object: &ObjectInstance) -> Option<String> {
+    let kind = layer_kind(object)?;
+    matches!(
+        kind,
+        K::Dropout
+            | K::Convolution2D
+            | K::MaxPooling2D
+            | K::BatchNormalization
+            | K::Flatten
+            | K::Addition
+    )
+    .then(|| generated_description(kind, object))
+    .flatten()
 }
 
 fn row_fields(object: &ObjectInstance) -> Option<(String, String, String)> {
@@ -459,10 +547,117 @@ pub(crate) fn layer_array_lines(shape: &[usize], layers: &[Value]) -> Option<Vec
     Some(lines)
 }
 
+/// SeriesNetwork and DAGNetwork display, as in the R2026a importer
+/// references (importCaffeNetwork, importKerasNetwork):
+/// `Layers: [7×1 nnet.cnn.layer.Layer]`, `InputNames: {'testdata'}`.
+fn network_lines(object: &ObjectInstance) -> Option<Vec<String>> {
+    let dag = object.class_name().is(super::model::DAG_NETWORK_CLASS);
+    let mut rows = Vec::new();
+    let layers = match object.property("Layers")? {
+        Value::ObjectArray(array) => array.shape().to_vec(),
+        Value::Object(_) => vec![1, 1],
+        Value::Cell(cell) => vec![cell.data().len(), 1],
+        _ => return None,
+    };
+    rows.push((
+        "Layers",
+        format!(
+            "[{}×{} nnet.cnn.layer.Layer]",
+            layers.first().copied().unwrap_or(0),
+            layers.get(1).copied().unwrap_or(1)
+        ),
+    ));
+    if dag {
+        let connections = match object.property("Connections") {
+            Some(Value::Object(table)) => crate::builtins::table::table_height(table).ok(),
+            _ => None,
+        };
+        if let Some(count) = connections {
+            rows.push(("Connections", format!("[{count}×2 table]")));
+        }
+    }
+    for name in ["InputNames", "OutputNames"] {
+        if let Some(row) = object.property(name).and_then(inline_row) {
+            rows.push((name, row));
+        } else if let Some(Value::StringArray(names)) = object.property(name) {
+            let names = names
+                .data()
+                .iter()
+                .map(|name| format!("'{}'", name.as_str().unwrap_or_default()))
+                .collect::<Vec<_>>();
+            rows.push((name, format!("{{{}}}", names.join("  "))));
+        }
+    }
+    let width = rows.iter().map(|(name, _)| name.len()).max()?;
+    let mut lines = vec![
+        format!("  {} with properties:", short_class(object)),
+        String::new(),
+    ];
+    lines.extend(
+        rows.into_iter()
+            .map(|(name, value)| format!("    {name:>width$}: {value}")),
+    );
+    Some(lines)
+}
+
+/// dlarray display: a size line with the dimension labels, for example
+/// `10(C) x 2(B) dlarray`, then the stored data as a numeric array
+/// (https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/dlarray.softmax.html).
+/// An unformatted dlarray prints `4×3 dlarray`.
+fn dlarray_lines(object: &ObjectInstance) -> Option<Vec<String>> {
+    let data = object.property("Data")?;
+    let mut shape = match data {
+        Value::Tensor(tensor) => tensor.shape().to_vec(),
+        Value::Num(_) => vec![1, 1],
+        Value::ComplexTensor(tensor) => tensor.shape().to_vec(),
+        _ => return None,
+    };
+    let format = object.property("Format").and_then(text).unwrap_or_default();
+    let labels = format.chars().collect::<Vec<_>>();
+    while shape.len() < labels.len().max(2) {
+        shape.push(1);
+    }
+    let header = if labels.is_empty() {
+        format!(
+            "  {} dlarray",
+            shape
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join("×")
+        )
+    } else {
+        format!(
+            "  {} dlarray",
+            shape
+                .iter()
+                .enumerate()
+                .map(|(index, extent)| match labels.get(index) {
+                    Some(label) => format!("{extent}({label})"),
+                    None => extent.to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join(" x ")
+        )
+    };
+    let mut lines = vec![header, String::new()];
+    lines.extend(crate::builtins::io::disp::format_for_disp(data));
+    Some(lines)
+}
+
 /// Display lines for a layer object or a Layer array; `None` for any other
 /// value, which keeps its own renderer.
 pub(crate) fn display_lines(value: &Value) -> Option<Vec<String>> {
     match value {
+        Value::Object(object) if object.class_name().is(super::DLARRAY_CLASS) => {
+            dlarray_lines(object)
+        }
+        Value::Object(object)
+            if object.class_name().is(super::model::SERIES_NETWORK_CLASS)
+                || object.class_name().is(super::model::DAG_NETWORK_CLASS) =>
+        {
+            network_lines(object)
+        }
         Value::Object(object) => layer_lines(object),
         Value::ObjectArray(array) => layer_array_lines(array.shape(), array.data()),
         _ => None,

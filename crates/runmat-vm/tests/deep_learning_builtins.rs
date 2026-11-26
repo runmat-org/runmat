@@ -3,6 +3,30 @@ mod test_helpers;
 
 use test_helpers::execute_source;
 
+#[path = "support/deep_learning_doc_examples.rs"]
+mod doc_examples;
+#[path = "support/deep_learning_fixtures.rs"]
+mod doc_fixtures;
+
+/// Every R2026a doc example of the closed deep-learning APIs (pages cited in
+/// `support/deep_learning_doc_examples.rs`); the browser suite runs the same
+/// scripts.
+#[test]
+fn deep_learning_r2026a_doc_examples() {
+    let directory = tempfile::tempdir().unwrap();
+    for (name, contents) in doc_fixtures::doc_example_files() {
+        std::fs::write(directory.path().join(name), contents).unwrap();
+    }
+    let folder = directory.path().to_string_lossy().replace('\'', "''");
+    for (api, script) in doc_examples::DOC_EXAMPLES {
+        let program = format!(
+            "cd('{folder}');\n{script}\n{}",
+            doc_examples::DISPLAY_CHECK
+        );
+        execute_source(&program).unwrap_or_else(|error| panic!("{api} doc example: {error:?}"));
+    }
+}
+
 #[test]
 fn minibatchqueue_aliases_partition_reset_and_shuffle_have_real_cursors() {
     execute_source(

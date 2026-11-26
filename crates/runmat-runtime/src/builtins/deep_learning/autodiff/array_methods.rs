@@ -290,8 +290,23 @@ pub(in crate::builtins::deep_learning) fn dlarray_sum_host(
     input: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    admit_sum(rest.view())?;
+    super::super::errors::admit_single_output(
+        "sum",
+        &runmat_builtins::DLARRAY_METHOD_INVALID_INPUT,
+    )?;
     let payload = Payload::parse(input, "sum")?;
+    // Outside tracing (or for a value the tape does not track), sum(X) and
+    // sum(X,dim) reduce one dimension as for numeric arrays and keep the
+    // dlarray format: sum(Y,1) of a 10x2 'CB' dlarray is a 1x2 'CB' dlarray.
+    // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/dlarray.sum.html
+    let traced = tape_is_active() && payload.node.is_some();
+    if !traced {
+        if let Some(dim) = sum_dimension(&payload.tensor, rest.view())? {
+            let out = sum_along(&payload.tensor, dim, payload.dtype)?;
+            return wrap_result(&payload, out, None);
+        }
+    }
+    admit_sum(rest.view())?;
     let total = floating_tensor_values(&payload.tensor, "sum")?
         .iter()
         .sum::<f64>();
@@ -313,6 +328,70 @@ pub(in crate::builtins::deep_learning) fn dlarray_sum_host(
         None
     };
     wrap_result(&payload, out, node)
+}
+
+/// The 1-based reduction dimension of an untraced `sum(X)` or `sum(X,dim)`;
+/// `None` for the `'all'` form, which keeps the scalar route.
+fn sum_dimension(
+    tensor: &runmat_value::Tensor,
+    args: crate::call::FunctionArgumentView<'_>,
+) -> BuiltinResult<Option<usize>> {
+    super::super::errors::admit_single_output(
+        "sum",
+        &runmat_builtins::DLARRAY_METHOD_INVALID_INPUT,
+    )?;
+    match args.len() {
+        0 => {
+            let shape = tensor.shape();
+            Ok(Some(
+                shape
+                    .iter()
+                    .position(|&extent| extent != 1)
+                    .map_or(1, |index| index + 1),
+            ))
+        }
+        1 => {
+            let value = args.iter().next().expect("one sum argument");
+            if super::super::scalar_text(value, "sum").is_ok() {
+                return Ok(None);
+            }
+            let dim = super::super::numeric_scalar(value, "sum", "dim")?;
+            if !dim.is_finite() || dim < 1.0 || dim.fract() != 0.0 {
+                return Err(deep_learning_error(
+                    "sum",
+                    "sum: dimension must be a positive integer scalar",
+                ));
+            }
+            Ok(Some(dim as usize))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn sum_along(
+    tensor: &runmat_value::Tensor,
+    dim: usize,
+    dtype: runmat_value::NumericDType,
+) -> BuiltinResult<runmat_value::Tensor> {
+    let values = floating_tensor_values(tensor, "sum")?;
+    let mut shape = tensor.shape().to_vec();
+    if dim > shape.len() {
+        return floating_tensor_from_f64(values, shape, dtype, "sum");
+    }
+    let before: usize = shape[..dim - 1].iter().product();
+    let extent = shape[dim - 1];
+    let after: usize = shape[dim..].iter().product();
+    let mut out = vec![0.0; before * after];
+    for outer in 0..after {
+        for k in 0..extent {
+            let base = (outer * extent + k) * before;
+            for inner in 0..before {
+                out[outer * before + inner] += values[base + inner];
+            }
+        }
+    }
+    shape[dim - 1] = 1;
+    floating_tensor_from_f64(out, shape, dtype, "sum")
 }
 
 fn present_resident_unary(

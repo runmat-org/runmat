@@ -259,14 +259,9 @@ fn legacy_network_mat_roundtrip_restores_typed_layers_and_prediction() {
             net.property("LayerNames"),
             Some(Value::StringArray(_))
         ));
-        assert!(matches!(
-            net.property("InputNames"),
-            Some(Value::StringArray(_))
-        ));
-        assert!(matches!(
-            net.property("OutputNames"),
-            Some(Value::StringArray(_))
-        ));
+        // SeriesNetwork and DAGNetwork publish cell arrays of char ports.
+        assert!(matches!(net.property("InputNames"), Some(Value::Cell(_))));
+        assert!(matches!(net.property("OutputNames"), Some(Value::Cell(_))));
         if class == DAG_NETWORK_CLASS {
             let Some(Value::Object(table)) = net.property("Connections") else {
                 panic!("expected a restored Connections table");
