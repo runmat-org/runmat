@@ -603,10 +603,18 @@ impl Parser {
             let mut row = Vec::new();
             row.push(self.parse_matrix_expr()?);
             loop {
-                if self.consume(&Token::Newline) {
-                    continue;
+                // A line break inside brackets ends the row, as a semicolon
+                // does (a `...` continuation never reaches the parser).
+                if self.peek_token() == Some(&Token::Newline) {
+                    break;
                 }
                 if self.consume(&Token::Comma) {
+                    if matches!(
+                        self.peek_token(),
+                        Some(Token::Newline | Token::Semicolon | Token::RBracket)
+                    ) {
+                        break;
+                    }
                     row.push(self.parse_matrix_expr()?);
                     continue;
                 }
@@ -644,8 +652,11 @@ impl Parser {
                 }
             }
             rows.push(row);
-            if self.consume(&Token::Semicolon) {
+            if self.consume(&Token::Semicolon) || self.consume(&Token::Newline) {
                 self.skip_newlines();
+                while self.consume(&Token::Semicolon) {
+                    self.skip_newlines();
+                }
                 continue;
             } else {
                 break;
@@ -680,8 +691,12 @@ impl Parser {
                 row.push(self.parse_nested_expr()?);
             }
             rows.push(row);
-            if self.consume(&Token::Semicolon) {
+            // A line break inside braces ends the row, as a semicolon does.
+            if self.consume(&Token::Semicolon) || self.consume(&Token::Newline) {
                 self.skip_newlines();
+                while self.consume(&Token::Semicolon) {
+                    self.skip_newlines();
+                }
                 continue;
             } else {
                 break;

@@ -195,6 +195,18 @@ pub(crate) fn layer_lines(object: &ObjectInstance) -> Option<Vec<String>> {
 /// the documented layer displays, e.g. `InputSize: [64 3 NaN]`.
 fn inline_row(value: &Value) -> Option<String> {
     const MAX_INLINE: usize = 10;
+    if let Value::Cell(cell) = value {
+        // Port names such as InputNames display as {'in'} or {'in1'  'in2'}.
+        if cell.rows != 1 || !(1..=MAX_INLINE).contains(&cell.cols) {
+            return None;
+        }
+        let names = cell
+            .data()
+            .iter()
+            .map(|element| text(element).map(|name| format!("'{name}'")))
+            .collect::<Option<Vec<_>>>()?;
+        return Some(format!("{{{}}}", names.join("  ")));
+    }
     let Value::Tensor(tensor) = value else {
         return None;
     };
@@ -527,6 +539,7 @@ mod tests {
         let lines = display_lines(&layer).unwrap();
         assert_eq!(lines[0], "  GRULayer with properties:");
         assert_eq!(lines[2], "                       Name: 'gru1'");
+        assert_eq!(lines[3], "                 InputNames: {'in'}");
         assert!(lines.contains(&"   Hyperparameters".to_owned()));
         assert!(lines.contains(&"             NumHiddenUnits: 100".to_owned()));
         assert!(lines.contains(&"              ResetGateMode: 'after-multiplication'".to_owned()));

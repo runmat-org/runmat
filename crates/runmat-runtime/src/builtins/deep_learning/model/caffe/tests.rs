@@ -1436,7 +1436,7 @@ fn caffe_digitsnet_doc_examples_publish_the_documented_layers() {
     // layers = importCaffeLayers(protofile)
     let layers = block_on(call_builtin_async(
         "importCaffeLayers",
-        &[protofile.clone()],
+        std::slice::from_ref(&protofile),
     ))
     .unwrap()
     .value()
