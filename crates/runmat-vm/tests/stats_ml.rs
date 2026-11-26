@@ -1193,10 +1193,24 @@ fn mle_family_censoring_truncation_and_stable() {
         nk = @(t, q) log(2) + q(1) * log(q(1) / q(2)) - gammaln(q(1)) + (2 * q(1) - 1) * log(t) - q(1) * t.^2 / q(2);
         Fn = @(t, q) arrayfun(@(u) integral(@(v) exp(nk(v, q)), 0, u, 'AbsTol', 1e-14, 'RelTol', 1e-12), t);
         assert(localmin(@(q) cl(nk, Fn, q, c), mle(x, 'Distribution', 'nakagami', 'Censoring', c)));
-        rc = @(t, q) log(t / q(2)^2) - (t.^2 + q(1)^2) / (2 * q(2)^2) + log(arrayfun(@(z) integral(@(th) exp(z * (cos(th) - 1)), 0, pi, 'AbsTol', 1e-15, 'RelTol', 1e-13), t * q(1) / q(2)^2) / pi) + t * q(1) / q(2)^2;
-        Fr = @(t, q) arrayfun(@(u) integral(@(v) exp(rc(v, q)), 0, u, 'AbsTol', 1e-14, 'RelTol', 1e-12), t);
+        % Rician: the survivor function is the Marcum Q function Q1(s/sigma, x/sigma),
+        % written here as its Poisson mixture of regularized gamma tails.
+        lam = @(q) q(1)^2 / (2 * q(2)^2);
+        kk = 0:400;
+        % Q(k+1, u) for integer shape is exp(-u) * sum_{j<=k} u^j / j!.
+        Qm = @(t, q) arrayfun(@(u) sum(exp(-lam(q) + kk * log(max(lam(q), realmin)) - gammaln(kk + 1)) ...
+            .* cumsum(exp(-u + kk * log(u) - gammaln(kk + 1)))), t.^2 / (2 * q(2)^2));
+        % log(I0(z)) from its power series, scaled by exp(-z).
+        li0 = @(z) log(arrayfun(@(w) sum(exp(2 * kk * log(max(abs(w), realmin) / 2) - 2 * gammaln(kk + 1) - abs(w))), z)) + abs(z);
+        rc = @(t, q) log(t / q(2)^2) - (t.^2 + q(1)^2) / (2 * q(2)^2) + li0(t * q(1) / q(2)^2);
+        rq = @(q) -sum((c == 0) .* rc(x, q)) - sum(log(Qm(x(c == 1), q)));
+        xr = x + 2;
+        rr = @(q) -sum((c == 0) .* rc(xr, q)) - sum(log(Qm(xr(c == 1), q)));
+        assert(abs(Qm(1, [1 1]) - 0.7328798) < 1e-6);
+        pr = mle(xr, 'Distribution', 'rician', 'Censoring', c);
+        assert(localmin(rr, pr));
         pr = mle(x, 'Distribution', 'rician', 'Censoring', c);
-        assert(numel(pr) == 2 && all(isfinite(pr)) && pr(2) > 0);
+        assert(numel(pr) == 2 && all(isfinite(pr)) && pr(2) > 0 && localmin(rq, pr));
 
         % Interval-censored rows through the family cdf.
         iv = [x' x']; iv(2, :) = [1 1.5]; iv(5, :) = [-Inf 2]; iv(7, :) = [1 Inf];
@@ -1215,7 +1229,11 @@ fn mle_family_censoring_truncation_and_stable() {
         assert(localmin(@(q) tl(hn, Fh, q, 0, 4.5), mle(x, 'Distribution', 'hn', 'TruncationBounds', [0 4.5])));
         gp = @(t, q) -log(q(2)) - (1 + 1 / q(1)) * log(1 + q(1) * t / q(2));
         Fg = @(t, q) 1 - (1 + q(1) * t / q(2)).^(-1 / q(1));
-        assert(numel(mle(x, 'Distribution', 'gp', 'TruncationBounds', [0 6])) == 2);
+        % A sample at Generalized Pareto quantiles (k = 0.2, sigma = 1) has an
+        % interior optimum under truncation to [0 6].
+        yg = ((1 - (1:30) / 31).^(-0.2) - 1) / 0.2;
+        tg = @(q) -sum(gp(yg, q)) + numel(yg) * log(Fg(6, q) - Fg(0, q));
+        assert(localmin(tg, mle(yg, 'Distribution', 'gp', 'TruncationBounds', [0 6])));
         y = x / 5;
         bt = @(t, q) (q(1) - 1) * log(t) + (q(2) - 1) * log(1 - t) - (gammaln(q(1)) + gammaln(q(2)) - gammaln(q(1) + q(2)));
         Fbt = @(t, q) arrayfun(@(u) integral(@(v) exp(bt(v, q)), 0, u, 'AbsTol', 1e-14, 'RelTol', 1e-12), t);

@@ -306,30 +306,11 @@ impl OptimizedFamily {
                 let u = mu * x * x / omega;
                 (regularized_gamma_p(mu, u), regularized_gamma_q(mu, u))
             }
-            (Self::Rician, &[_, _]) => {
+            (Self::Rician, &[s, sigma]) => {
                 if x <= 0.0 {
                     return (0.0, 1.0);
                 }
-                // No elementary form (a Marcum Q function): integrate the
-                // density over the shorter side of its mode.
-                let density = |t: f64| self.log_density(t, p).exp();
-                let scale = p[0] + 10.0 * p[1];
-                if x <= scale {
-                    let lower = super::stable::integrate(&density, 0.0, x);
-                    (lower, 1.0 - lower)
-                } else {
-                    let mut upper = 0.0;
-                    let (mut a, step) = (x, 4.0 * p[1]);
-                    loop {
-                        let piece = super::stable::integrate(&density, a, a + step);
-                        upper += piece;
-                        a += step;
-                        if piece <= 1e-17 * upper.max(f64::MIN_POSITIVE) || a > x + 80.0 * p[1] {
-                            break;
-                        }
-                    }
-                    (1.0 - upper, upper)
-                }
+                rician_tails(s / sigma, x / sigma)
             }
             (Self::TLocationScale, &[mu, sigma, nu]) => {
                 let z = (x - mu) / sigma;
@@ -754,6 +735,60 @@ pub(super) fn log_gamma(x: f64) -> f64 {
 }
 
 /// log(I0(z) * exp(-z)) for z >= 0 (Abramowitz and Stegun 9.8.1 and 9.8.2).
+/// Rician (F, 1 - F) at `b = x / sigma` for `a = s / sigma`, from the
+/// Marcum Q function `Q1(a, b) = 1 - F`. `(X / sigma)^2` is noncentral
+/// chi-square with 2 degrees of freedom and noncentrality `a^2`, so each tail
+/// is a Poisson(`a^2 / 2`) mixture of regularized gamma tails at `b^2 / 2`:
+/// `Q1 = sum_k w_k Q(k + 1, b^2 / 2)`, `F = sum_k w_k P(k + 1, b^2 / 2)`.
+/// Every term is positive, so both tails keep full relative accuracy. The sum
+/// starts at the Poisson mode and runs outwards until the terms are below the
+/// last bit of the partial sum.
+pub(super) fn rician_tails(a: f64, b: f64) -> (f64, f64) {
+    use distribution_math::{regularized_gamma_p, regularized_gamma_q};
+    let mu = 0.5 * a * a;
+    let u = 0.5 * b * b;
+    if mu == 0.0 {
+        return (-(-u).exp_m1(), (-u).exp());
+    }
+    let mode = mu.floor();
+    let log_weight = |k: f64| -mu + k * mu.ln() - log_gamma(k + 1.0);
+    let tail = |k: f64| {
+        let w = log_weight(k).exp();
+        (
+            w * regularized_gamma_p(k + 1.0, u),
+            w * regularized_gamma_q(k + 1.0, u),
+            w,
+        )
+    };
+    let (mut lower, mut upper, _) = tail(mode);
+    const EPS: f64 = 1e-17;
+    // Below the mode the weights and Q(k + 1, u) fall as k falls, while
+    // P(k + 1, u) <= 1 rises: the weight bounds the lower-tail terms.
+    let mut k = mode - 1.0;
+    while k >= 0.0 {
+        let (p, q, w) = tail(k);
+        lower += p;
+        upper += q;
+        if (w <= EPS * lower && q <= EPS * upper) || w == 0.0 {
+            break;
+        }
+        k -= 1.0;
+    }
+    // Above the mode the weights fall faster than geometrically and
+    // P(k + 1, u) falls with them, while Q(k + 1, u) <= 1 rises.
+    let mut k = mode + 1.0;
+    while k <= mode + 1.0e6 {
+        let (p, q, w) = tail(k);
+        lower += p;
+        upper += q;
+        if (p <= EPS * lower && w <= EPS * upper) || w == 0.0 {
+            break;
+        }
+        k += 1.0;
+    }
+    (lower, upper)
+}
+
 fn log_scaled_bessel_i0(z: f64) -> f64 {
     if z <= 3.75 {
         let t = (z / 3.75).powi(2);
@@ -784,6 +819,44 @@ mod tests {
         assert!((log_gamma(1.0)).abs() < 1e-13);
         assert!((log_gamma(5.0) - 24f64.ln()).abs() < 1e-12);
         assert!((log_gamma(0.5) - std::f64::consts::PI.sqrt().ln()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn rician_marcum_tails_match_high_precision_references() {
+        // (a, b, F, Q1) with Q1(a, b) = 1 - F, from the same Poisson-gamma
+        // mixture evaluated in 80-digit decimal arithmetic. Adaptive
+        // quadrature of the density agrees only to about 1e-10 relative,
+        // which is why the earlier quadrature tails could not be verified.
+        // The series is limited by the regularized gamma tails (~1e-13).
+        let cases: [(f64, f64, f64, f64); 11] = [
+            (0.0, 1.0, 0.3934693402873666, 0.6065306597126334),
+            (0.3, 0.2, 0.018938509840650083, 0.98106149015935),
+            (1.0, 1.0, 0.2671201962031798, 0.7328798037968203),
+            (2.0, 1.5, 0.2092322206032299, 0.7907677793967701),
+            (2.0, 4.0, 0.965865155068556, 0.03413484493144408),
+            (5.0, 5.5, 0.6569332459013019, 0.3430667540986982),
+            (12.0, 9.0, 0.0011517582630585126, 0.9988482417369415),
+            (12.0, 15.0, 0.9984756077165232, 0.0015243922834767456),
+            (40.0, 41.0, 0.8383385534093557, 0.16166144659064433),
+            (1.0, 30.0, 1.0, 1.8105713778406754e-184),
+            (3.0, 0.01, 5.554984292637669e-07, 0.9999994445015707),
+        ];
+        for (a, b, f_ref, q_ref) in cases {
+            let (f, q) = rician_tails(a, b);
+            assert!(
+                ((f - f_ref) / f_ref).abs() <= 1e-12,
+                "F({a},{b}) {f} vs {f_ref}"
+            );
+            assert!(
+                ((q - q_ref) / q_ref).abs() <= 1e-12,
+                "Q({a},{b}) {q} vs {q_ref}"
+            );
+        }
+        // The density integrates to the cdf (quadrature tolerance).
+        let p = [2.0, 1.0];
+        let density = |t: f64| OptimizedFamily::Rician.log_density(t, &p).exp();
+        let lower = super::super::stable::integrate(&density, 0.0, 1.5);
+        assert!((rician_tails(2.0, 1.5).0 - lower).abs() <= 1e-9);
     }
 
     #[test]
