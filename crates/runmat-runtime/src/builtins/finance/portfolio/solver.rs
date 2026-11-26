@@ -12,6 +12,7 @@
 use nalgebra::{DMatrix, SymmetricEigen};
 use runmat_value::{CellArray, Value};
 
+use super::lcprog;
 use super::state::{char_value, column, struct_value, Mat, Port};
 use super::{call_n, invalid, warn};
 use crate::context::RuntimeContext;
@@ -796,12 +797,85 @@ impl Solver<'_> {
                 h.set(i, j, covar.at(i, j) + covar.at(j, i));
             }
         }
+        if self.port.solver_type == "lcprog" {
+            return self.lcprog(model, &h, ineq, lb, ub);
+        }
         let mut args = vec![h.value()?, column(&vec![0.0; model.nv])?];
         args.extend(self.linear_args(model.nv, ineq, &model.eq, lb, ub)?);
         args.push(super::state::empty());
         args.push(self.options("quadprog").await?);
         let out = call_n(self.runtime, "quadprog", &args, 3).await?;
         self.outcome(model, &out, "quadprog", |z| model.variance(z))
+    }
+
+    /// The minimum-risk problem on the `lcprog` solver (Lemke's method on
+    /// the KKT complementarity problem), with the options `setSolver` stored.
+    fn lcprog(
+        &self,
+        model: &Model,
+        h: &Mat,
+        ineq: &[(Vec<f64>, f64)],
+        lb: &[f64],
+        ub: &[f64],
+    ) -> BuiltinResult<Outcome> {
+        let options = &self.port.solver_options;
+        let field = |name: &str| match options {
+            Value::Struct(s) => s.fields.get(name).cloned(),
+            _ => None,
+        };
+        let number = |name: &str, default: f64| match field(name) {
+            Some(Value::Num(v)) => v,
+            Some(Value::Int(i)) => i.to_f64(),
+            _ => default,
+        };
+        let max_iter = number("MaxIter", 1.0 + (model.nv as f64).powi(3));
+        if max_iter.is_nan() || max_iter < 1.0 {
+            return Err(invalid("lcprog: MaxIter must be a positive integer"));
+        }
+        let tol_piv = number("TolPiv", 1e-9);
+        if tol_piv.is_nan() || tol_piv < 0.0 {
+            return Err(invalid("lcprog: TolPiv must be a nonnegative number"));
+        }
+        let tie_text = match field("TieBreak") {
+            Some(v) => super::state::text(&v)?.unwrap_or_else(|| "first".into()),
+            None => "first".into(),
+        };
+        let tie_break = lcprog::TieBreak::parse(&tie_text).ok_or_else(|| {
+            invalid(format!(
+                "lcprog: TieBreak must be 'first', 'last' or 'random', not '{tie_text}'"
+            ))
+        })?;
+        let mut hessian = vec![0.0; model.nv * model.nv];
+        for i in 0..model.nv {
+            for j in 0..model.nv {
+                hessian[i * model.nv + j] = h.at(i, j);
+            }
+        }
+        let c = vec![0.0; model.nv];
+        let (x, status, _) = lcprog::solve_qp(
+            &lcprog::Qp {
+                h: &hessian,
+                c: &c,
+                ineq,
+                eq: &model.eq,
+                lb,
+                ub,
+            },
+            &lcprog::LcpOptions {
+                max_iter: max_iter.min(usize::MAX as f64) as usize,
+                tie_break,
+                tol_piv,
+            },
+        );
+        let flag = match status {
+            lcprog::LcpStatus::Solved => 1.0,
+            lcprog::LcpStatus::IterationLimit => 0.0,
+            // Ray termination on a positive semidefinite KKT system: the
+            // bounded portfolio set is empty.
+            lcprog::LcpStatus::Ray => -2.0,
+        };
+        let out = [column(&x)?, Value::Num(model.variance(&x)), Value::Num(flag)];
+        self.outcome(model, &out, "lcprog", |z| model.variance(z))
     }
 
     async fn linear(

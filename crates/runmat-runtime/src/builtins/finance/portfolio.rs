@@ -17,6 +17,8 @@ use crate::{BuiltinResult, RuntimeError};
 mod estimate;
 #[path = "portfolio/frontier.rs"]
 mod frontier;
+#[path = "portfolio/lcprog.rs"]
+mod lcprog;
 #[path = "portfolio/normalize.rs"]
 mod normalize;
 #[path = "portfolio/plot.rs"]
