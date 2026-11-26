@@ -1322,6 +1322,9 @@ impl Compiler {
     }
 
     fn compile_automatic_statement_call(&mut self, value: &MirRvalue) -> Result<(), CompileError> {
+        if let MirRvalue::SubscriptChain(chain) = value {
+            self.validate_subscript_chain(chain)?;
+        }
         if !value.may_have_automatic_statement_result() {
             return Err(self.compile_error("invalid automatic statement call"));
         }

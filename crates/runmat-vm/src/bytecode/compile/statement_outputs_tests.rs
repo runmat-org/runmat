@@ -21,6 +21,10 @@ fn lower_source(source: &str) -> runmat_hir::HirAssembly {
         .assembly
 }
 
+/// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+/// suppressed; ans takes the first output the callee assigned.
+/// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+/// https://www.mathworks.com/help/matlab/ref/ans.html
 #[test]
 fn zero_output_call_statement_does_not_discard_a_nonexistent_value() {
     for source in [
@@ -38,6 +42,10 @@ fn zero_output_call_statement_does_not_discard_a_nonexistent_value() {
             bytecode.instructions.iter().any(|instruction| matches!(
                 instruction,
                 Instr::CallBuiltinMulti(_, _, 0)
+                    | Instr::CallAutomaticStatement {
+                        requested_outputs: 0,
+                        ..
+                    }
                     | Instr::CallSemanticFunctionMulti(_, _, 0)
                     | Instr::CallFevalMulti(_, 0)
                     | Instr::CallFevalExpandMultiOutput(_, 0)
@@ -67,19 +75,47 @@ fn zero_output_call_statement_does_not_discard_a_nonexistent_value() {
     }
 }
 
+/// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+/// suppressed; ans takes the first output the callee assigned.
+/// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+/// https://www.mathworks.com/help/matlab/ref/ans.html
+/// A value expression statement discards its stack value after ans takes it;
+/// a call statement has no stack value and publishes its optional first
+/// output to ans instead.
 #[test]
 fn value_producing_expression_statement_still_discards_its_value() {
-    for source in ["7;", "sin(0)"] {
-        let bytecode = compile_source(source);
-        assert!(
-            bytecode
-                .instructions
-                .iter()
-                .any(|instruction| matches!(instruction, Instr::Pop)),
-            "value-producing statement must discard its result: {source}; {:?}",
-            bytecode.instructions
-        );
-    }
+    let bytecode = compile_source("7;");
+    assert!(
+        bytecode
+            .instructions
+            .iter()
+            .any(|instruction| matches!(instruction, Instr::Pop)),
+        "value-producing statement must discard its result: {:?}",
+        bytecode.instructions
+    );
+    let bytecode = compile_source("sin(0)");
+    assert!(
+        bytecode.instructions.windows(2).any(|pair| matches!(
+            pair,
+            [
+                Instr::CallAutomaticStatement {
+                    requested_outputs: 0,
+                    ..
+                },
+                Instr::PublishAutomaticStatement { display: true, .. }
+            ]
+        )),
+        "call statement runs at nargout 0 and publishes ans: {:?}",
+        bytecode.instructions
+    );
+    assert!(
+        !bytecode
+            .instructions
+            .iter()
+            .any(|instruction| matches!(instruction, Instr::Pop)),
+        "call statement has no stack value to discard: {:?}",
+        bytecode.instructions
+    );
 }
 
 #[test]
@@ -146,6 +182,10 @@ fn resolved_builtin_statement_use_is_not_output_arity_or_a_spelling_match() {
     }
 }
 
+/// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+/// suppressed; ans takes the first output the callee assigned.
+/// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+/// https://www.mathworks.com/help/matlab/ref/ans.html
 #[test]
 fn automatic_function_statement_preserves_explicit_and_lexical_output_use() {
     let statement = compile_source("e = MException('Fixture:Raised', 'message'); throw(e)");
@@ -188,10 +228,22 @@ fn automatic_function_statement_preserves_explicit_and_lexical_output_use() {
         Instr::CallBuiltinMulti(name, 1, 0) if name == "rethrow"
     )));
 
-    for source in [
-        "e = MException('Fixture:Raised', 'message'); out = throw(e);",
-        "throw(41)\nfunction out = throw(x)\nout = x + 1;\nend",
-    ] {
+    // A lexical function shadows the catalogued method and is itself a named
+    // statement call at nargout 0.
+    let lexical = compile_source("throw(41)\nfunction out = throw(x)\nout = x + 1;\nend");
+    assert!(lexical.instructions.windows(2).any(|pair| matches!(
+        pair,
+        [
+            Instr::CallAutomaticStatement {
+                identity: runmat_types::CallableIdentity::BoundFunction(_),
+                requested_outputs: 0,
+                ..
+            },
+            Instr::PublishAutomaticStatement { display: true, .. }
+        ]
+    )));
+
+    for source in ["e = MException('Fixture:Raised', 'message'); out = throw(e);"] {
         let bytecode = compile_source(source);
         assert!(
             !bytecode.instructions.iter().any(|instruction| matches!(

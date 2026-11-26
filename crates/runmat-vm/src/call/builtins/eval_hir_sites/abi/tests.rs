@@ -59,8 +59,18 @@ fn assigned_capture_preserves_the_exact_anonymous_forwarding_abi() {
             .find(|candidate| candidate.id == function.id)
             .unwrap();
         let count_binding = changed_function.abi.implicit_nargout.unwrap();
+        // The body is `if nargout == 0, <call>; else [varargout{1:nargout}]
+        // = <call>; end` (statement calls run at nargout 0, MATLAB R2026a,
+        // https://www.mathworks.com/help/matlab/ref/nargout.html Tips).
+        let runmat_hir::HirStmtKind::If {
+            else_body: Some(forwarding),
+            ..
+        } = &mut changed_function.body.statements[0].kind
+        else {
+            panic!("canonical nargout branch")
+        };
         let runmat_hir::HirStmtKind::SequenceAssign { target, .. } =
-            &mut changed_function.body.statements[0].kind
+            &mut forwarding.statements[0].kind
         else {
             panic!("canonical forwarding body")
         };

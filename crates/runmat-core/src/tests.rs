@@ -14519,6 +14519,10 @@ fn expression_statement_zero_output_persisted_function_requests_zero_outputs() {
     assert_eq!(stdout_text(&outcome), "11\n");
 }
 
+// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+// suppressed, and ans takes the first output the callee assigned.
+// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+// https://www.mathworks.com/help/matlab/ref/ans.html
 #[test]
 fn expression_statement_persisted_function_arity_survives_local_function_id_collision() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
@@ -14534,8 +14538,15 @@ fn expression_statement_persisted_function_arity_survives_local_function_id_coll
             .bytecode
             .instructions
             .iter()
-            .any(|instr| is_external_function_call_multi(instr, 1, 1)),
-        "persisted one-output function should keep one requested output despite local id reuse"
+            .any(|instr| matches!(
+                instr,
+                runmat_vm::Instr::CallAutomaticStatement {
+                    identity: runmat_hir::CallableIdentity::ExternalFunction { display_name, .. },
+                    requested_outputs: 0,
+                    ..
+                } if display_name == "inc"
+            )),
+        "persisted function statement should call `inc` at nargout 0 despite local id reuse"
     );
 
     let outcome = execute_text_request(&mut session, source).expect("exec succeeds");
@@ -14685,6 +14696,10 @@ fn expression_statement_shadowed_zero_output_function_name_indexes_variable() {
     assert_eq!(stdout_text(&outcome), "ans = 20\n");
 }
 
+// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+// suppressed, and ans takes the first output the callee assigned.
+// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+// https://www.mathworks.com/help/matlab/ref/ans.html
 #[test]
 fn expression_statement_one_output_function_keeps_ans_display() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
@@ -14699,8 +14714,15 @@ fn expression_statement_one_output_function_keeps_ans_display() {
             .bytecode
             .instructions
             .iter()
-            .any(|instr| matches!(instr, runmat_vm::Instr::CallSemanticFunctionMulti(_, 1, 1))),
-        "one-output statement call should still request one semantic output"
+            .any(|instr| matches!(
+                instr,
+                runmat_vm::Instr::CallAutomaticStatement {
+                    identity: runmat_hir::CallableIdentity::BoundFunction(_),
+                    requested_outputs: 0,
+                    ..
+                }
+            )),
+        "one-output statement call should run at nargout 0 and keep its first output for ans"
     );
 
     let outcome = execute_text_request(&mut session, source).expect("exec succeeds");
@@ -14720,6 +14742,10 @@ fn expression_statement_one_output_function_keeps_ans_display() {
     ));
 }
 
+// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+// suppressed, and ans takes the first output the callee assigned.
+// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+// https://www.mathworks.com/help/matlab/ref/ans.html
 #[test]
 fn expression_statement_varargout_function_keeps_ans_display() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
@@ -14734,8 +14760,15 @@ fn expression_statement_varargout_function_keeps_ans_display() {
             .bytecode
             .instructions
             .iter()
-            .any(|instr| matches!(instr, runmat_vm::Instr::CallSemanticFunctionMulti(_, 1, 1))),
-        "varargout statement call should still request one semantic output"
+            .any(|instr| matches!(
+                instr,
+                runmat_vm::Instr::CallAutomaticStatement {
+                    identity: runmat_hir::CallableIdentity::BoundFunction(_),
+                    requested_outputs: 0,
+                    ..
+                }
+            )),
+        "varargout statement call should run at nargout 0 and keep its first output for ans"
     );
 
     let outcome = execute_text_request(&mut session, source).expect("exec succeeds");

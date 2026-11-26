@@ -6139,7 +6139,10 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_unsupported_mir_method_call_fallback_policy_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        // `max(1);` is a statement call at nargout 0 (MATLAB R2026a,
+        // https://www.mathworks.com/help/matlab/ref/nargout.html Tips) and
+        // takes the statement route; an assigned call takes method lowering.
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
