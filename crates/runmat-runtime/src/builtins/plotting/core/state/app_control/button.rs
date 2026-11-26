@@ -32,12 +32,11 @@ pub(super) async fn prepare_icon(
 ) -> BuiltinResult<Option<Option<UiTableIcon>>> {
     let Some(value) = args
         .chunks_exact(2)
-        .filter(|pair| {
+        .rfind(|pair| {
             pair.get(0)
                 .and_then(|key| language::text(key, 32, name).ok())
                 .is_some_and(|key| key.eq_ignore_ascii_case("Icon"))
         })
-        .last()
         .and_then(|pair| pair.get(1))
     else {
         return Ok(None);

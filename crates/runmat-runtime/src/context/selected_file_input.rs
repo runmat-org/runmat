@@ -221,7 +221,16 @@ impl CapturedFileInput {
         } else {
             let file = fs::File::open_async_on(provider.as_ref(), path).await?;
             check()?;
-            if validate(file.metadata_async().await?)? != size {
+            // A host filesystem whose handles report no metadata (the
+            // browser's) is checked by path; the read below still refuses
+            // any byte past the admitted size.
+            let opened = match file.metadata_async().await {
+                Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+                    provider.metadata(path).await?
+                }
+                result => result?,
+            };
+            if validate(opened)? != size {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     format!("{format} input changed before opening"),
