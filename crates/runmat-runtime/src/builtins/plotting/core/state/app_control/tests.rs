@@ -2399,6 +2399,159 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         };
         use runmat_value::GraphicsAppControlChoice as Choice;
 
+        // Style after creation (R2026a UIControl properties: Style). String,
+        // Value and Callback stay with the control; the Callback runs under
+        // the new style's gesture, and the edit text owner follows 'edit'.
+        {
+            let click = |control: &Value| {
+                let selection = selected(control);
+                let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind()
+                else {
+                    panic!("expected a live control");
+                };
+                let scene = {
+                    let guard = registry();
+                    selection.validate(&guard).unwrap().scene_lease.clone()
+                };
+                let ticket =
+                    activation::request_activation(selection.figure_receiver(), &scene, slot)
+                        .unwrap()?;
+                futures::executor::block_on(queue.process()).unwrap();
+                Some(futures::executor::block_on(ticket).is_ok())
+            };
+            let edit_state = |control: &Value| {
+                let selection = selected(control);
+                let guard = registry();
+                let state = selection.validate(&guard).unwrap();
+                let slot = owned_slot(&runtime, &selection, state, "test").unwrap();
+                state.app_controls[&slot].properties.edit_field.is_some()
+            };
+            let restyle = |control: &Value, pairs: &[Value]| {
+                futures::executor::block_on(set(
+                    Some(&runtime),
+                    &selected(control),
+                    FunctionArgumentView::from_slice(pairs),
+                    "test",
+                ))
+            };
+            let control = make_classic(&[
+                ordinary.clone(),
+                Value::from("String"),
+                Value::from("Go"),
+                Value::from("Callback"),
+                Value::from("42"),
+            ])
+            .unwrap();
+            let c = control.value();
+            let before = executions.get();
+            assert_eq!(click(c), Some(true));
+            assert_eq!(executions.get(), before + 1, "push Callback ran");
+
+            restyle(c, &[Value::from("Style"), Value::from("checkbox")]).unwrap();
+            assert_eq!(property(c, "Style"), char_row("checkbox"));
+            assert_eq!(property(c, "String"), Value::from("Go"));
+            assert_eq!(property(c, "Callback"), Value::from("42"));
+            assert_eq!(property(c, "Value"), Value::Num(0.0));
+            assert_eq!(click(c), Some(true));
+            assert_eq!(property(c, "Value"), Value::Num(1.0), "a click checks it");
+            assert_eq!(executions.get(), before + 2, "checkbox Callback ran");
+
+            // The checked Value (Max) moves into the slider.
+            restyle(c, &[Value::from("Style"), Value::from("slider")]).unwrap();
+            assert_eq!(property(c, "Value"), Value::Num(1.0));
+            assert!(renders(c));
+            gesture(
+                c,
+                Choice::SliderStep {
+                    increase: false,
+                    major: true,
+                },
+            )
+            .unwrap();
+            assert_eq!(property(c, "Value"), Value::Num(0.9));
+            assert_eq!(executions.get(), before + 3, "slider Callback ran");
+            assign(c, "SliderStep", row(&[0.02, 0.2])).unwrap();
+
+            // A String in the same call fills the pop-up menu; Value 0.9 is
+            // no index, so the menu waits for one, as MATLAB does.
+            restyle(
+                c,
+                &[
+                    Value::from("Style"),
+                    Value::from("popupmenu"),
+                    Value::from("String"),
+                    char_row("Red|Green"),
+                ],
+            )
+            .unwrap();
+            assert_eq!(property(c, "String"), char_row("Red|Green"));
+            assert!(!renders(c));
+            assign(c, "Value", Value::Num(2.0)).unwrap();
+            assert!(renders(c));
+            gesture(
+                c,
+                Choice::Item {
+                    index: 0,
+                    toggle: false,
+                    extend: false,
+                },
+            )
+            .unwrap();
+            assert_eq!(property(c, "Value"), row(&[1.0]));
+            assert_eq!(executions.get(), before + 4, "pop-up Callback ran");
+            // SliderStep stayed with the control through the list style.
+            restyle(c, &[Value::from("Style"), Value::from("slider")]).unwrap();
+            assert_eq!(property(c, "SliderStep"), row(&[0.02, 0.2]));
+            assert_eq!(property(c, "Value"), Value::Num(1.0));
+
+            // 'edit' creates the edit text state; leaving it retires it.
+            assert!(!edit_state(c));
+            restyle(
+                c,
+                &[
+                    Value::from("Style"),
+                    Value::from("edit"),
+                    Value::from("String"),
+                    Value::from("typed"),
+                ],
+            )
+            .unwrap();
+            assert!(edit_state(c));
+            assert_eq!(property(c, "String"), Value::from("typed"));
+            assert_eq!(property(c, "Callback"), Value::from("42"));
+            assert_eq!(click(c), None, "an edit control takes no press");
+            restyle(c, &[Value::from("Style"), Value::from("pushbutton")]).unwrap();
+            assert!(!edit_state(c));
+            assert_eq!(click(c), Some(true));
+            assert_eq!(executions.get(), before + 5, "push Callback ran again");
+
+            // A text control keeps the Callback and runs it on no gesture.
+            restyle(c, &[Value::from("Style"), Value::from("text")]).unwrap();
+            assert_eq!(property(c, "Callback"), Value::from("42"));
+            assert_eq!(click(c), None);
+            // Value 1 (Max) stayed with the control: the toggle starts down.
+            restyle(c, &[Value::from("Style"), Value::from("togglebutton")]).unwrap();
+            assert_eq!(property(c, "Value"), Value::Num(1.0));
+            assert_eq!(click(c), Some(true));
+            assert_eq!(property(c, "Value"), Value::Num(0.0));
+            assert_eq!(executions.get(), before + 6, "toggle Callback ran");
+
+            // A failed change leaves the control as it was.
+            assert!(restyle(c, &[Value::from("Style"), Value::from("frame")]).is_err());
+            assert!(restyle(
+                c,
+                &[
+                    Value::from("Style"),
+                    Value::from("edit"),
+                    Value::from("Callback"),
+                    Value::from("1"),
+                ],
+            )
+            .is_err());
+            assert_eq!(property(c, "Style"), char_row("togglebutton"));
+            assert!(futures::executor::block_on(try_delete(Some(&runtime), c)).unwrap());
+        }
+
         // Classic properties without a Style of their own (R2026a UIControl
         // properties page): Units, FontUnits, Extent, TooltipString, colors,
         // Children, callback policy, HitTest, selection and the pointer and
@@ -2570,11 +2723,56 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             assign(c, "KeyPressFcn", Value::from("")).unwrap();
             assert!(!frame_of(c).classic_input.key_press);
             assert_eq!(property(c, "KeyPressFcn"), char_row(""));
-            // Parent is settable; an ordinary Figure has no uipanel to move
-            // into, so this keeps the control in its Figure.
+            // Parent is settable: into a uipanel of the same ordinary
+            // Figure (R2026a uipanel: a Figure created with figure is a
+            // valid parent), and back to the Figure.
             let figure_object = property(c, "Parent");
             assign(c, "Parent", figure_object.clone()).unwrap();
             assert_eq!(frame_of(c).parent_slot, None);
+            let panel = futures::executor::block_on(create_panel(
+                &runtime,
+                FunctionArgumentView::from_slice(&[
+                    ordinary.clone(),
+                    Value::from("Title"),
+                    Value::from("Options"),
+                    Value::from("Position"),
+                    row(&[10.0, 10.0, 200.0, 120.0]),
+                ]),
+            ))
+            .unwrap();
+            let panel_slot = match selected(panel.value()).receiver().kind() {
+                GraphicsReceiverKind::AppControl { slot, .. } => slot,
+                _ => panic!("expected a live panel"),
+            };
+            assert!(selected(panel.value())
+                .figure_receiver()
+                .shares_lease(selected(c).figure_receiver()));
+            assign(c, "Parent", panel.value().clone()).unwrap();
+            assert_eq!(frame_of(c).parent_slot, Some(panel_slot));
+            assert_eq!(property(c, "Parent"), *panel.value());
+            assert_eq!(executions.get(), before + 2, "moving runs no callback");
+            // Normalized Units now measure against the panel.
+            assign(c, "Units", Value::from("normalized")).unwrap();
+            assign(c, "Position", row(&[0.5, 0.5, 0.25, 0.25])).unwrap();
+            assert_eq!(frame_of(c).position, [100.0, 60.0, 50.0, 30.0]);
+            assign(c, "Units", Value::from("pixels")).unwrap();
+            // A classic control can also be created in the panel.
+            let inner = make_classic(&[
+                panel.value().clone(),
+                Value::from("Style"),
+                Value::from("checkbox"),
+            ])
+            .unwrap();
+            assert_eq!(frame_of(inner.value()).parent_slot, Some(panel_slot));
+            assign(c, "Parent", figure_object.clone()).unwrap();
+            assert_eq!(frame_of(c).parent_slot, None);
+            assert!(
+                futures::executor::block_on(try_delete(Some(&runtime), panel.value())).unwrap()
+            );
+            assert!(
+                futures::executor::block_on(try_delete(Some(&runtime), inner.value())).is_err(),
+                "deleting the panel deleted its child"
+            );
             assert_eq!(
                 property(c, "CData"),
                 Value::Tensor(Tensor::zeros(vec![0, 0]))

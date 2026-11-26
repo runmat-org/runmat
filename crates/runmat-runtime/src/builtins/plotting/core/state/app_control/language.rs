@@ -370,9 +370,6 @@ async fn construct(
     if let Some(icon) = icon {
         frame.icon = icon;
     }
-    if matches!(kind, AppControlKind::Panel | AppControlKind::ButtonGroup) && parent.is_none() {
-        return Err(failure(name, "requires an explicit live parent"));
-    }
     require_editor_input(runtime, frame.editor_input, name)?;
     require_grid_scroll(runtime, &frame, name)?;
     let class = if classic {
@@ -450,6 +447,9 @@ async fn construct(
     retirement.arm();
     let action = if grouped_radio {
         None
+    } else if classic {
+        let role = classic::callback_role(kind).expect("every classic style has a Callback role");
+        activation::prepare_role(runtime, role, edited.callback, name)?
     } else {
         activation::prepare(runtime, kind, edited.callback, name)?
     };
@@ -490,8 +490,11 @@ async fn construct(
     if let Some(parent) = parent {
         return create_with_action(runtime, &work, parent, prepared, name).await;
     }
-    if classic {
-        if let Some(parent) = classic::implicit_parent(runtime, kind, name)? {
+    // A uicontrol, uipanel or uibuttongroup without a Parent goes into the
+    // current Figure, or a new ordinary Figure when there is none (R2026a
+    // uicontrol, uipanel and uibuttongroup pages).
+    if classic || matches!(kind, AppControlKind::Panel | AppControlKind::ButtonGroup) {
+        if let Some(parent) = classic::implicit_parent(runtime, kind, class, name)? {
             return create_with_action(runtime, &work, parent, prepared, name).await;
         }
         return fresh_passive::create(runtime, &work, prepared, name).await;
@@ -639,6 +642,8 @@ pub(crate) async fn set(
         }
         let role = if key.eq_ignore_ascii_case("ValueChangingFcn") {
             GraphicsCallbackKind::AppEditorDraft
+        } else if classic_callback {
+            classic::callback_role(kind).expect("every classic style has a Callback role")
         } else {
             action_role(kind).expect("caller checked the control callback property")
         };
@@ -656,6 +661,10 @@ pub(crate) async fn set(
     }
     let icon =
         super::button::prepare_icon(runtime, &work, args, classic_range.is_some(), name).await?;
+    let restyle = match classic_range {
+        Some(_) => restyle::Restyle::prepare(runtime, selection, args, name)?,
+        None => None,
+    };
     let defer = runtime.graphics_callback_mutation().is_some();
     let ((), updated) = update_frame_with_properties(
         runtime,
@@ -663,7 +672,19 @@ pub(crate) async fn set(
         selection,
         name,
         |frame| {
-            let edited = edit(frame, args, None, name, classic_range, modern_editor)?;
+            let mut classic_range = classic_range;
+            if let (Some(restyle), Some(range)) = (&restyle, classic_range.as_mut()) {
+                restyle.apply(frame, range, name)?;
+            }
+            let mut edited = edit(frame, args, None, name, classic_range, modern_editor)?;
+            let mut drop_edit_field = false;
+            if let Some(restyle) = &restyle {
+                // The range carries Value, SliderStep and ListboxTop from
+                // the old style's owners.
+                edited.classic_range = edited.classic_range.or(classic_range);
+                (edited.edit_field, drop_edit_field) =
+                    restyle.edit_field(frame, edited.edit_field.take(), name)?;
+            }
             if let Some(range) = edited.classic_range.or(classic_range) {
                 classic::project_input(frame, &range, input_callbacks);
             }
@@ -675,10 +696,25 @@ pub(crate) async fn set(
             if edited.callback.is_some() || edited.editor_draft_callback.is_some() {
                 return Err(failure(name, "assign a callback property separately"));
             }
-            Ok(((), edited.prepare_properties(runtime, name)?))
+            let mut properties = edited.prepare_properties(runtime, name)?;
+            properties.drop_edit_field = drop_edit_field;
+            Ok(((), properties))
         },
         defer,
     )?;
+    complete_update(runtime, &work, updated, defer).await?;
+    let Some(restyle) = restyle else {
+        return Ok(());
+    };
+    // The update moved the Figure to a new scene: select the control again.
+    let current = GraphicsPropertySelection::capture(selection.receiver().clone())
+        .map_err(|error| map_figure_error(name, error))?;
+    if !restyle.register(runtime, &current, name)? {
+        return Ok(());
+    }
+    // Hosts project editor and gesture bindings from the registration when
+    // a scene is presented: present the new style's registration.
+    let ((), updated) = update_frame(runtime, &work, &current, name, |_| Ok(()), defer)?;
     complete_update(runtime, &work, updated, defer).await
 }
 
@@ -860,6 +896,7 @@ impl EditedControl<'_> {
             icon: retain_label_value(runtime, self.label_icon, name)?,
             classic_range: self.classic_range,
             edit_field: self.edit_field,
+            drop_edit_field: false,
             #[cfg(any(test, feature = "app-ui"))]
             lifecycle,
         };
@@ -928,8 +965,9 @@ fn edit<'a>(
             "iconalignment" if !classic && super::button::has_icon_kind(frame.kind) => {
                 frame.icon_alignment = super::button::parse_alignment(value, name)?;
             }
-            // Classic Style was selected and validated before editing the shared frame.
-            "style" if classic && construction_parent.is_some() => {}
+            // Classic Style was selected and validated before editing the
+            // shared frame: by the constructor, or by `restyle` on set.
+            "style" if classic => {}
             // Classic properties that convert through Units and FontUnits or
             // have no painted projection (R2026a UIControl properties).
             "units" if classic => {
@@ -1317,11 +1355,7 @@ fn edit<'a>(
     }
     if let Some(range) = classic_range.filter(|_| classic::has_range(frame.kind)) {
         if classic_editor {
-            let mode = if range.max - range.min > 1.0 {
-                AppEditorInputMode::Multiline
-            } else {
-                AppEditorInputMode::SingleLine
-            };
+            let mode = classic::editor_mode(&range);
             if construction_parent.is_some()
                 || edited.label_text.is_some()
                 || frame.editor_input != mode

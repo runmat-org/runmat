@@ -445,8 +445,34 @@ pub(super) fn style_name(kind: AppControlKind) -> Option<&'static str> {
     }
 }
 
+/// Every classic style keeps a Callback (R2026a UIControl properties). A text
+/// control runs it on no gesture: its pointer presses run ButtonDownFcn.
 pub(super) fn supports_callback(kind: AppControlKind) -> bool {
-    kind.is_pressable() || kind == AppControlKind::TextEditField
+    style_name(kind).is_some()
+}
+
+/// The callback role a classic style registers its Callback under. A text
+/// control keeps its Callback under the push role, which no text gesture
+/// activates (`action_matches` admits only the painted kind's own role), so
+/// the value survives a Style change back to a pressable style.
+pub(super) fn callback_role(kind: AppControlKind) -> Option<runmat_value::GraphicsCallbackKind> {
+    match kind {
+        AppControlKind::Label => Some(runmat_value::GraphicsCallbackKind::AppButtonPushed),
+        kind if supports_callback(kind) => super::action_role(kind),
+        _ => None,
+    }
+}
+
+/// Min and Max select single-line or multiline input for an edit control.
+pub(super) fn editor_mode(
+    range: &ControlRange,
+) -> runmat_plot::plots::app_control::AppEditorInputMode {
+    use runmat_plot::plots::app_control::AppEditorInputMode;
+    if range.max - range.min > 1.0 {
+        AppEditorInputMode::Multiline
+    } else {
+        AppEditorInputMode::SingleLine
+    }
 }
 
 /// Every classic style has Min, Max, SliderStep and ListboxTop.
@@ -498,6 +524,14 @@ pub(super) fn style(
     args: crate::call::FunctionArgumentView<'_>,
     name: &'static str,
 ) -> crate::BuiltinResult<AppControlKind> {
+    Ok(requested_style(args, name)?.unwrap_or(AppControlKind::PushButton))
+}
+
+/// The Style named in name-value pairs, if any.
+pub(super) fn requested_style(
+    args: crate::call::FunctionArgumentView<'_>,
+    name: &'static str,
+) -> crate::BuiltinResult<Option<AppControlKind>> {
     use super::{failure, language::text};
 
     if !args.len().is_multiple_of(2) || args.len() > 64 {
@@ -531,7 +565,7 @@ pub(super) fn style(
             );
         }
     }
-    Ok(style.unwrap_or(AppControlKind::PushButton))
+    Ok(style)
 }
 
 #[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
@@ -562,6 +596,7 @@ pub(super) fn validate_parent(
 pub(super) fn implicit_parent(
     runtime: &super::RuntimeContext,
     kind: AppControlKind,
+    class: runmat_types::StaticClassIdentity,
     name: &'static str,
 ) -> crate::BuiltinResult<Option<super::SelectedAppFigure>> {
     use super::{
@@ -580,12 +615,6 @@ pub(super) fn implicit_parent(
         GraphicsPropertySelection::capture_in_registry(receiver, &guard)
             .map_err(|source| map_figure_error(name, source))?
     };
-    SelectedAppFigure::capture_child_parent_for_class(
-        selection,
-        runtime,
-        kind,
-        Some(runmat_types::standard::UI_CONTROL),
-        name,
-    )
-    .map(Some)
+    SelectedAppFigure::capture_child_parent_for_class(selection, runtime, kind, Some(class), name)
+        .map(Some)
 }

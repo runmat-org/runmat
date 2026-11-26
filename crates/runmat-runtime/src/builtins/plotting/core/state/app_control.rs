@@ -27,6 +27,8 @@ mod language;
 mod classic;
 #[path = "app_control/choice.rs"]
 mod choice;
+#[path = "app_control/restyle.rs"]
+mod restyle;
 #[path = "app_control/button.rs"]
 mod button;
 #[path = "app_control/focus.rs"]
@@ -260,6 +262,8 @@ struct ControlProperties {
     icon: Option<callbacks::GraphicsValueToken>,
     classic_range: Option<classic::ControlRange>,
     edit_field: Option<edit_field::EditFieldState>,
+    /// A classic Style change away from 'edit' retires the edit-field state.
+    drop_edit_field: bool,
     #[cfg(any(test, feature = "app-ui"))]
     lifecycle: lifecycle::Properties,
 }
@@ -278,6 +282,7 @@ impl ControlProperties {
             || self.icon.is_some()
             || self.classic_range.is_some()
             || self.edit_field.is_some()
+            || self.drop_edit_field
     }
 
     fn replace_present(self, current: &mut Self) -> Self {
@@ -297,9 +302,13 @@ impl ControlProperties {
             classic_range: self
                 .classic_range
                 .and_then(|range| current.classic_range.replace(range)),
-            edit_field: self
-                .edit_field
-                .and_then(|state| current.edit_field.replace(state)),
+            edit_field: if self.drop_edit_field {
+                current.edit_field.take()
+            } else {
+                self.edit_field
+                    .and_then(|state| current.edit_field.replace(state))
+            },
+            drop_edit_field: false,
             #[cfg(any(test, feature = "app-ui"))]
             lifecycle: self.lifecycle.replace_present(&mut current.lifecycle),
         }

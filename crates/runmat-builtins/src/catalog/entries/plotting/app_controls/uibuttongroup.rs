@@ -21,6 +21,16 @@ pub const UIBUTTONGROUP_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = Builtin
 pub const UIBUTTONGROUP_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
         BuiltinSignatureDescriptor {
+            label: "bg = uibuttongroup",
+            inputs: &[],
+            outputs: UIBUTTONGROUP_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "bg = uibuttongroup(Name, Value)",
+            inputs: &[PROPERTIES],
+            outputs: UIBUTTONGROUP_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
             label: "bg = uibuttongroup(parent)",
             inputs: &[PARENT],
             outputs: UIBUTTONGROUP_OUTPUT,
@@ -52,7 +62,7 @@ pub const UIBUTTONGROUP_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry
         sections: &[
             BuiltinDocumentationSection {
                 heading: "Properties",
-                paragraphs: &["Supported properties: `Title`, `ForegroundColor`, `BackgroundColor`, `Position`, `Visible`, `Tag`, `UserData`, `HandleVisibility`, `Layout`, `ContextMenu`, `CreateFcn` and `DeleteFcn`. RunMat requires an explicit parent. Exclusive radio and toggle button selection (`SelectedObject`, `SelectionChangedFcn`) is not available yet.", "Example:\n\n```matlab\nfig = uifigure;\nbg = uibuttongroup(fig, 'Title', 'Mode', 'Position', [10 10 160 100]);\nuibutton(bg, 'Text', 'Run', 'Position', [10 10 100 22]);\n```"],
+                paragraphs: &["Supported properties: `Title`, `ForegroundColor`, `BackgroundColor`, `Position`, `Visible`, `Tag`, `UserData`, `HandleVisibility`, `Layout`, `ContextMenu`, `CreateFcn` and `DeleteFcn`. With no parent, `uibuttongroup` uses the current figure, or creates a figure when there is none. Exclusive radio and toggle button selection (`SelectedObject`, `SelectionChangedFcn`) is not available yet.", "Example:\n\n```matlab\nfig = uifigure;\nbg = uibuttongroup(fig, 'Title', 'Mode', 'Position', [10 10 160 100]);\nuibutton(bg, 'Text', 'Run', 'Position', [10 10 100 22]);\n```"],
             },
             HOST_SECTION,
         ],

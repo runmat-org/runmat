@@ -23,14 +23,21 @@ pub(super) async fn create(
     } = prepared;
     let kind = frame.kind;
     let ordinary_tabs = kind.has_tab_header() || kind == AppControlKind::Tab;
-    let ordinary_figure = ordinary_tabs || class == runmat_types::standard::UI_CONTROL;
+    let container = matches!(kind, AppControlKind::Panel | AppControlKind::ButtonGroup);
+    let ordinary_figure = ordinary_tabs || container || class == runmat_types::standard::UI_CONTROL;
     let editor = kind.is_edit_field();
     if !(kind.has_styled_text()
         || kind.is_pressable()
         || kind == AppControlKind::GridLayout
         || ordinary_tabs
+        || container
         || editor)
-        || (action.is_some() && !(kind.is_pressable() || kind.has_tab_header() || editor))
+        // A classic text control keeps its Callback without a gesture.
+        || (action.is_some()
+            && !(kind.is_pressable()
+                || kind.has_tab_header()
+                || editor
+                || class == runmat_types::standard::UI_CONTROL))
         || (draft_action.is_some() && kind != AppControlKind::TextEditField)
         || frame.parent_slot.is_some()
         || frame.grid_cell.is_some()

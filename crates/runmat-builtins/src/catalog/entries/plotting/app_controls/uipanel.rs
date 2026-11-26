@@ -21,6 +21,16 @@ pub const UIPANEL_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorD
 pub const UIPANEL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
         BuiltinSignatureDescriptor {
+            label: "p = uipanel",
+            inputs: &[],
+            outputs: UIPANEL_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "p = uipanel(Name, Value)",
+            inputs: &[PROPERTIES],
+            outputs: UIPANEL_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
             label: "p = uipanel(parent)",
             inputs: &[PARENT],
             outputs: UIPANEL_OUTPUT,
@@ -52,7 +62,7 @@ pub const UIPANEL_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         sections: &[
             BuiltinDocumentationSection {
                 heading: "Properties",
-                paragraphs: &["Supported properties: `Title`, `ForegroundColor`, `BackgroundColor`, `Position`, `Visible`, `Tag`, `UserData`, `HandleVisibility`, `Layout`, `ContextMenu`, `CreateFcn` and `DeleteFcn`. RunMat requires an explicit parent; the forms `uipanel` and `uipanel(Name, Value)` are not available yet.", "Example:\n\n```matlab\nfig = uifigure;\np = uipanel(fig, 'Title', 'Inputs', 'Position', [10 10 200 150]);\nuilabel(p, 'Text', 'Gain');\n```"],
+                paragraphs: &["Supported properties: `Title`, `ForegroundColor`, `BackgroundColor`, `Position`, `Visible`, `Tag`, `UserData`, `HandleVisibility`, `Layout`, `ContextMenu`, `CreateFcn` and `DeleteFcn`. With no parent, `uipanel` uses the current figure, or creates a figure when there is none. A panel can be placed in a figure created with `figure`, and classic `uicontrol` controls can be placed in it or moved into it by setting their `Parent`.", "Example:\n\n```matlab\nfig = uifigure;\np = uipanel(fig, 'Title', 'Inputs', 'Position', [10 10 200 150]);\nuilabel(p, 'Text', 'Gain');\n```"],
             },
             HOST_SECTION,
         ],

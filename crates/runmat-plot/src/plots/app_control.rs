@@ -751,6 +751,7 @@ impl AppControlKind {
             || matches!(
                 self,
                 Self::Label
+                    | Self::Panel
                     | Self::ButtonGroup
                     | Self::GridLayout
                     | Self::TabGroup { .. }
