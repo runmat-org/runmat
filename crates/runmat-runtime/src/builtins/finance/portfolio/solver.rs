@@ -111,8 +111,14 @@ fn polish_budget(port: &Port, x: &mut [f64]) {
         return;
     }
     let n = x.len();
-    let lower = port.lower_bound.clone().unwrap_or_else(|| vec![f64::NEG_INFINITY; n]);
-    let upper = port.upper_bound.clone().unwrap_or_else(|| vec![f64::INFINITY; n]);
+    let lower = port
+        .lower_bound
+        .clone()
+        .unwrap_or_else(|| vec![f64::NEG_INFINITY; n]);
+    let upper = port
+        .upper_bound
+        .clone()
+        .unwrap_or_else(|| vec![f64::INFINITY; n]);
     let room = |i: usize| {
         if residual > 0.0 {
             upper[i] - x[i]
@@ -132,12 +138,19 @@ fn polish_budget(port: &Port, x: &mut [f64]) {
 /// Whether the asset bounds alone rule out the budget: the bounds' sum
 /// lies above the upper budget or below the lower budget.
 pub(super) fn budget_excludes_bounds(port: &Port, n: usize) -> bool {
-    let lower = port.lower_bound.clone().unwrap_or_else(|| vec![f64::NEG_INFINITY; n]);
-    let upper = port.upper_bound.clone().unwrap_or_else(|| vec![f64::INFINITY; n]);
+    let lower = port
+        .lower_bound
+        .clone()
+        .unwrap_or_else(|| vec![f64::NEG_INFINITY; n]);
+    let upper = port
+        .upper_bound
+        .clone()
+        .unwrap_or_else(|| vec![f64::INFINITY; n]);
     let tol = 1e-12;
     let low: f64 = lower.iter().sum();
     let high: f64 = upper.iter().sum();
-    port.upper_budget.is_some_and(|u| low > u + tol) || port.lower_budget.is_some_and(|l| high < l - tol)
+    port.upper_budget.is_some_and(|u| low > u + tol)
+        || port.lower_budget.is_some_and(|l| high < l - tol)
 }
 
 /// Bounds tightened by the budget: `x_i <= U - sum_{j!=i} lb_j` and
@@ -231,8 +244,14 @@ impl Model {
             }
         }
         // Bounds.
-        let lower = port.lower_bound.clone().unwrap_or_else(|| vec![f64::NEG_INFINITY; n]);
-        let upper = port.upper_bound.clone().unwrap_or_else(|| vec![f64::INFINITY; n]);
+        let lower = port
+            .lower_bound
+            .clone()
+            .unwrap_or_else(|| vec![f64::NEG_INFINITY; n]);
+        let upper = port
+            .upper_bound
+            .clone()
+            .unwrap_or_else(|| vec![f64::INFINITY; n]);
         let conditional = port.bound_type.clone().unwrap_or_else(|| vec![false; n]);
         for i in 0..n {
             if card && conditional[i] {
@@ -249,7 +268,9 @@ impl Model {
             if port.upper_budget == Some(lb) {
                 model.eq.push((row_x(&ones), lb));
             } else {
-                model.ineq.push((row_x(&ones.iter().map(|v| -v).collect::<Vec<_>>()), -lb));
+                model
+                    .ineq
+                    .push((row_x(&ones.iter().map(|v| -v).collect::<Vec<_>>()), -lb));
             }
         }
         if let Some(ub) = port.upper_budget {
@@ -272,12 +293,22 @@ impl Model {
         if let Some(g) = &port.group_matrix {
             for r in 0..g.rows {
                 let coeffs = g.row(r);
-                if let Some(lo) = port.lower_group.as_ref().map(|v| v[r]).filter(|v| v.is_finite()) {
+                if let Some(lo) = port
+                    .lower_group
+                    .as_ref()
+                    .map(|v| v[r])
+                    .filter(|v| v.is_finite())
+                {
                     model
                         .ineq
                         .push((row_x(&coeffs.iter().map(|v| -v).collect::<Vec<_>>()), -lo));
                 }
-                if let Some(hi) = port.upper_group.as_ref().map(|v| v[r]).filter(|v| v.is_finite()) {
+                if let Some(hi) = port
+                    .upper_group
+                    .as_ref()
+                    .map(|v| v[r])
+                    .filter(|v| v.is_finite())
+                {
                     model.ineq.push((row_x(&coeffs), hi));
                 }
             }
@@ -287,11 +318,21 @@ impl Model {
             for r in 0..ga.rows {
                 let a = ga.row(r);
                 let b = gb.row(r);
-                if let Some(lo) = port.lower_ratio.as_ref().map(|v| v[r]).filter(|v| v.is_finite()) {
+                if let Some(lo) = port
+                    .lower_ratio
+                    .as_ref()
+                    .map(|v| v[r])
+                    .filter(|v| v.is_finite())
+                {
                     let c: Vec<f64> = (0..n).map(|i| lo * b[i] - a[i]).collect();
                     model.ineq.push((row_x(&c), 0.0));
                 }
-                if let Some(hi) = port.upper_ratio.as_ref().map(|v| v[r]).filter(|v| v.is_finite()) {
+                if let Some(hi) = port
+                    .upper_ratio
+                    .as_ref()
+                    .map(|v| v[r])
+                    .filter(|v| v.is_finite())
+                {
                     let c: Vec<f64> = (0..n).map(|i| a[i] - hi * b[i]).collect();
                     model.ineq.push((row_x(&c), 0.0));
                 }
@@ -486,7 +527,9 @@ impl Model {
     }
 
     pub(super) fn variance(&self, x: &[f64]) -> f64 {
-        let Some(c) = &self.covar else { return f64::NAN };
+        let Some(c) = &self.covar else {
+            return f64::NAN;
+        };
         let mut v = 0.0;
         for i in 0..self.n {
             for j in 0..self.n {
@@ -498,14 +541,18 @@ impl Model {
 
     fn require_covariance(&self) -> BuiltinResult<()> {
         if self.covar.is_none() {
-            return Err(invalid("AssetCovar is not set; use setAssetMoments or estimateAssetMoments"));
+            return Err(invalid(
+                "AssetCovar is not set; use setAssetMoments or estimateAssetMoments",
+            ));
         }
         Ok(())
     }
 
     pub(super) fn require_mean(port: &Port) -> BuiltinResult<()> {
         if port.asset_mean.is_none() {
-            return Err(invalid("AssetMean is not set; use setAssetMoments or estimateAssetMoments"));
+            return Err(invalid(
+                "AssetMean is not set; use setAssetMoments or estimateAssetMoments",
+            ));
         }
         Ok(())
     }
@@ -537,7 +584,10 @@ impl Solver<'_> {
             }
             Goal::MaxReturn => {}
         }
-        if matches!(goal, Goal::MaxReturn | Goal::MinRiskAtReturn(_) | Goal::MaxReturnAtRisk(_)) {
+        if matches!(
+            goal,
+            Goal::MaxReturn | Goal::MinRiskAtReturn(_) | Goal::MaxReturnAtRisk(_)
+        ) {
             Model::require_mean(self.port)?;
         }
         let outcome = if budget_excludes_bounds(self.port, model.n) {
@@ -657,7 +707,9 @@ impl Solver<'_> {
                 }
             }
         }
-        Ok(best.map_or(Outcome::Infeasible, |(z, objective)| Outcome::Solved(z, objective)))
+        Ok(best.map_or(Outcome::Infeasible, |(z, objective)| {
+            Outcome::Solved(z, objective)
+        }))
     }
 
     /// The continuous problem over the given variable bounds.

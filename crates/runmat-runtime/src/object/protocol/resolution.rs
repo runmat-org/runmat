@@ -227,8 +227,7 @@ pub(crate) fn selected_receiver_facts(
 /// An issued receiver's absent method cannot be filled by a later ambient
 /// same-named class publication. Stored properties remain a separate route.
 pub fn selected_receiver_has_authority(base: &Value) -> Result<bool, RuntimeError> {
-    Ok(is_deferred_tall_receiver(base)
-        || selected_receiver_facts(base)?.is_some())
+    Ok(is_deferred_tall_receiver(base) || selected_receiver_facts(base)?.is_some())
 }
 
 pub(crate) fn is_deferred_tall_receiver(value: &Value) -> bool {
@@ -527,9 +526,7 @@ fn resolve_declared_object_method_kind(
         }
         return Ok(method);
     }
-    if is_deferred_tall_receiver(base)
-        || crate::indexing::object::half::payload(base).is_some()
-    {
+    if is_deferred_tall_receiver(base) || crate::indexing::object::half::payload(base).is_some() {
         return Ok(None);
     }
     let Some(class) = crate::object::indexing::class_name_from_base(base).cloned() else {

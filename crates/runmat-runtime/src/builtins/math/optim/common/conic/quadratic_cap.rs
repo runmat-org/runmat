@@ -43,7 +43,6 @@ pub(crate) struct CertifiedGap {
 }
 
 impl<'model, 'data> QuadraticCap<'model, 'data> {
-
     /// `upper` uses the exact columns of the original linear model. Cash and
     /// trade columns with no variance are zero, even if the kernel uses a
     /// thin factor that does not have rows for those dimensions.

@@ -20,7 +20,11 @@ fn weights(port: &Port, value: Option<&Value>) -> BuiltinResult<Vec<Vec<f64>>> {
         .flatten()
         .ok_or_else(|| invalid("pwgt must be a NumAssets-by-NumPorts matrix"))?;
     let m = if m.rows != n && m.cols == n && m.rows == 1 {
-        Mat { rows: n, cols: 1, data: m.data }
+        Mat {
+            rows: n,
+            cols: 1,
+            data: m.data,
+        }
     } else {
         m
     };
@@ -70,7 +74,10 @@ fn satisfies(port: &Port, x: &[f64]) -> bool {
     let dot = |a: &[f64]| a.iter().zip(x).map(|(p, q)| p * q).sum::<f64>();
     let conditional = port.bound_type.clone().unwrap_or_else(|| vec![false; n]);
     for i in 0..n {
-        let lo = port.lower_bound.as_ref().map_or(f64::NEG_INFINITY, |v| v[i]);
+        let lo = port
+            .lower_bound
+            .as_ref()
+            .map_or(f64::NEG_INFINITY, |v| v[i]);
         let hi = port.upper_bound.as_ref().map_or(f64::INFINITY, |v| v[i]);
         let zero = x[i].abs() <= TOL;
         if conditional[i] && zero {
@@ -139,12 +146,18 @@ fn satisfies(port: &Port, x: &[f64]) -> bool {
         }
     }
     let held = x.iter().filter(|v| v.abs() > TOL).count() as f64;
-    if port.min_num_assets.is_some_and(|m| held < m) || port.max_num_assets.is_some_and(|m| held > m)
+    if port.min_num_assets.is_some_and(|m| held < m)
+        || port.max_num_assets.is_some_and(|m| held > m)
     {
         return false;
     }
     if let (Some(theta), Some(beta)) = (&port.cond_threshold, port.cond_upper_budget) {
-        let sum: f64 = x.iter().zip(theta).filter(|(v, t)| **v >= **t).map(|(v, _)| *v).sum();
+        let sum: f64 = x
+            .iter()
+            .zip(theta)
+            .filter(|(v, t)| **v >= **t)
+            .map(|(v, _)| *v)
+            .sum();
         if !le(sum, beta) {
             return false;
         }
@@ -185,17 +198,28 @@ pub(super) async fn estimate_bounds(call: Call<'_>) -> BuiltinResult<Value> {
         for (sign, slot) in [(-1.0, 0), (1.0, 1)] {
             let known = if slot == 0 { base.lb[i] } else { base.ub[i] };
             if !exact && known.is_finite() {
-                if slot == 0 { glb[i] = known } else { gub[i] = known }
+                if slot == 0 {
+                    glb[i] = known
+                } else {
+                    gub[i] = known
+                }
                 continue;
             }
             let mut model = base.clone();
             model.ret = vec![0.0; model.nv];
             model.ret[i] = sign;
             model.ret0 = 0.0;
-            match s.relaxation(&model, Goal::MaxReturn, &model.lb, &model.ub).await {
+            match s
+                .relaxation(&model, Goal::MaxReturn, &model.lb, &model.ub)
+                .await
+            {
                 Ok(Outcome::Solved(z, _)) => {
                     let v = if z[i].abs() < 1e-10 { 0.0 } else { z[i] };
-                    if slot == 0 { glb[i] = v } else { gub[i] = v }
+                    if slot == 0 {
+                        glb[i] = v
+                    } else {
+                        gub[i] = v
+                    }
                 }
                 Ok(Outcome::Infeasible) => {
                     empty_set = true;
@@ -211,7 +235,11 @@ pub(super) async fn estimate_bounds(call: Call<'_>) -> BuiltinResult<Value> {
         return Ok(outputs(vec![column(&nan)?, column(&nan)?, empty()]));
     }
     let bounded = glb.iter().chain(&gub).all(|v| v.is_finite());
-    Ok(outputs(vec![column(&glb)?, column(&gub)?, Value::Bool(bounded)]))
+    Ok(outputs(vec![
+        column(&glb)?,
+        column(&gub)?,
+        Value::Bool(bounded),
+    ]))
 }
 
 /// `estimateAssetMoments(obj, AssetReturns, Name, Value)`.
@@ -224,20 +252,30 @@ pub(super) async fn estimate_asset_moments(mut call: Call<'_>) -> BuiltinResult<
     let mut get_list = false;
     let mut probabilities = None;
     let rest = call.args[1..].to_vec();
-    if rest.len() % 2 != 0 {
+    if !rest.len().is_multiple_of(2) {
         return Err(invalid("name-value arguments must come in pairs"));
     }
     for pair in rest.chunks(2) {
-        let name = state::text(&pair[0])?.unwrap_or_default().to_ascii_lowercase();
+        let name = state::text(&pair[0])?
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         let flag = |v: &Value| -> BuiltinResult<bool> {
             Ok(state::scalar(v, &name)?.is_some_and(|v| v != 0.0))
         };
         match name.as_str() {
             "dataformat" => {
-                prices = match state::text(&pair[1])?.unwrap_or_default().to_ascii_lowercase().as_str() {
+                prices = match state::text(&pair[1])?
+                    .unwrap_or_default()
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
                     "returns" => false,
                     "prices" => true,
-                    other => return Err(invalid(format!("DataFormat must be \"Returns\" or \"Prices\", not \"{other}\""))),
+                    other => {
+                        return Err(invalid(format!(
+                            "DataFormat must be \"Returns\" or \"Prices\", not \"{other}\""
+                        )))
+                    }
                 }
             }
             "missingdata" => missing = flag(&pair[1])?,
@@ -252,7 +290,16 @@ pub(super) async fn estimate_asset_moments(mut call: Call<'_>) -> BuiltinResult<
     let (matrix_value, names) = match class.as_str() {
         "table" | "timetable" => {
             let table = if class == "timetable" {
-                super::call(runtime, "timetable2table", &[data.clone(), state::char_value("ConvertRowTimes"), Value::Bool(false)]).await?
+                super::call(
+                    runtime,
+                    "timetable2table",
+                    &[
+                        data.clone(),
+                        state::char_value("ConvertRowTimes"),
+                        Value::Bool(false),
+                    ],
+                )
+                .await?
             } else {
                 data.clone()
             };
@@ -260,13 +307,15 @@ pub(super) async fn estimate_asset_moments(mut call: Call<'_>) -> BuiltinResult<
                 return Err(invalid("AssetReturns table could not be read"));
             };
             let names = crate::builtins::table::table_variable_names_from_object(object)?;
-            (super::call(runtime, "table2array", &[table.clone()]).await?, Some(names))
+            (
+                super::call(runtime, "table2array", std::slice::from_ref(&table)).await?,
+                Some(names),
+            )
         }
         _ => (data.clone(), None),
     };
-    let x = state::numeric_with_missing(&matrix_value, "AssetReturns").or_else(|_| {
-        Err(invalid("AssetReturns must be a numeric matrix, table or timetable"))
-    })?;
+    let x = state::numeric_with_missing(&matrix_value, "AssetReturns")
+        .map_err(|_| invalid("AssetReturns must be a numeric matrix, table or timetable"))?;
     let x = x.ok_or_else(|| invalid("AssetReturns must not be empty"))?;
     // NaN is allowed in data; state::matrix rejects it, so read raw.
     let mut x = raw_matrix(&matrix_value).unwrap_or(x);
@@ -285,7 +334,10 @@ pub(super) async fn estimate_asset_moments(mut call: Call<'_>) -> BuiltinResult<
     let n = x.cols;
     if let Some(p) = &probabilities {
         if p.len() != x.rows {
-            return Err(invalid(format!("Probabilities must have {} elements", x.rows)));
+            return Err(invalid(format!(
+                "Probabilities must have {} elements",
+                x.rows
+            )));
         }
         if p.iter().any(|v| *v < 0.0) || (p.iter().sum::<f64>() - 1.0).abs() > 1e-8 {
             return Err(invalid("Probabilities must be nonnegative and sum to 1"));
@@ -324,7 +376,11 @@ pub(super) async fn estimate_asset_moments(mut call: Call<'_>) -> BuiltinResult<
             1.0
         } else {
             let m = keep.len() as f64;
-            if m > 1.0 { (m - 1.0) / m } else { 1.0 }
+            if m > 1.0 {
+                (m - 1.0) / m
+            } else {
+                1.0
+            }
         };
         let mut covar = Mat::zeros(n, n);
         for i in 0..n {
@@ -386,7 +442,11 @@ fn ecm(x: &Mat) -> BuiltinResult<(Vec<f64>, Mat)> {
     let mut mean = DVector::zeros(n);
     let mut covar = DMatrix::zeros(n, n);
     for c in 0..n {
-        let values: Vec<f64> = rows.iter().map(|&t| x.at(t, c)).filter(|v| !v.is_nan()).collect();
+        let values: Vec<f64> = rows
+            .iter()
+            .map(|&t| x.at(t, c))
+            .filter(|v| !v.is_nan())
+            .collect();
         if values.is_empty() {
             return Err(invalid("every asset needs at least one observation"));
         }
@@ -410,9 +470,15 @@ fn ecm(x: &Mat) -> BuiltinResult<(Vec<f64>, Mat)> {
             }
             let mut extra = DMatrix::zeros(n, n);
             if !hidden.is_empty() {
-                let soo = DMatrix::from_fn(observed.len(), observed.len(), |a, b| covar[(observed[a], observed[b])]);
-                let smo = DMatrix::from_fn(hidden.len(), observed.len(), |a, b| covar[(hidden[a], observed[b])]);
-                let smm = DMatrix::from_fn(hidden.len(), hidden.len(), |a, b| covar[(hidden[a], hidden[b])]);
+                let soo = DMatrix::from_fn(observed.len(), observed.len(), |a, b| {
+                    covar[(observed[a], observed[b])]
+                });
+                let smo = DMatrix::from_fn(hidden.len(), observed.len(), |a, b| {
+                    covar[(hidden[a], observed[b])]
+                });
+                let smm = DMatrix::from_fn(hidden.len(), hidden.len(), |a, b| {
+                    covar[(hidden[a], hidden[b])]
+                });
                 let gain = if observed.is_empty() {
                     DMatrix::zeros(hidden.len(), 0)
                 } else {
@@ -422,7 +488,9 @@ fn ecm(x: &Mat) -> BuiltinResult<(Vec<f64>, Mat)> {
                         .map_err(|e| invalid(format!("ECM step failed: {e}")))?;
                     &smo * inv
                 };
-                let deviation = DVector::from_fn(observed.len(), |a, _| x.at(t, observed[a]) - mean[observed[a]]);
+                let deviation = DVector::from_fn(observed.len(), |a, _| {
+                    x.at(t, observed[a]) - mean[observed[a]]
+                });
                 let conditional = if observed.is_empty() {
                     DVector::zeros(hidden.len())
                 } else {
@@ -431,7 +499,11 @@ fn ecm(x: &Mat) -> BuiltinResult<(Vec<f64>, Mat)> {
                 for (a, &h) in hidden.iter().enumerate() {
                     filled[h] = mean[h] + conditional[a];
                 }
-                let residual = if observed.is_empty() { smm.clone() } else { &smm - &gain * smo.transpose() };
+                let residual = if observed.is_empty() {
+                    smm.clone()
+                } else {
+                    &smm - &gain * smo.transpose()
+                };
                 for (a, &ha) in hidden.iter().enumerate() {
                     for (b, &hb) in hidden.iter().enumerate() {
                         extra[(ha, hb)] = residual[(a, b)];

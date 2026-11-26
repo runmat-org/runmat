@@ -77,7 +77,10 @@ pub(super) fn model_object(
         ("__RunMatTreePredictor", tree_predictor_tensor(&fit.nodes)?),
         ("__RunMatTreeThreshold", tree_threshold_tensor(&fit.nodes)?),
         ("CutCategories", cut_categories),
-        ("__RunMatTreeTextLevels", text_levels_value(&spec.text_levels)?),
+        (
+            "__RunMatTreeTextLevels",
+            text_levels_value(&spec.text_levels)?,
+        ),
         ("__RunMatTreeCategorySide", category_sides),
         ("__RunMatTreeNodeClass", tree_class_tensor(&fit.nodes)?),
         (

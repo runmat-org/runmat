@@ -21,7 +21,10 @@ impl Call<'_> {
 
     fn require(&self, count: usize) -> BuiltinResult<()> {
         if self.args.len() < count {
-            return Err(invalid(format!("{}: not enough input arguments", self.name)));
+            return Err(invalid(format!(
+                "{}: not enough input arguments",
+                self.name
+            )));
         }
         Ok(())
     }
@@ -59,6 +62,9 @@ fn opt_num(v: Option<f64>) -> Value {
     v.map_or_else(empty, Value::Num)
 }
 
+/// A limit slot, its new value and the default fill.
+type Limit<'a> = (&'a mut Option<Vec<f64>>, Option<Vec<f64>>, f64);
+
 /// `setAssetList(obj, AssetList)` or `setAssetList(obj, 'a1', 'a2', ...)`.
 pub(super) async fn set_asset_list(mut call: Call<'_>) -> BuiltinResult<Value> {
     match call.args.len() {
@@ -77,9 +83,7 @@ pub(super) async fn set_asset_list(mut call: Call<'_>) -> BuiltinResult<Value> {
         _ => {
             let mut names = Vec::with_capacity(call.args.len());
             for v in &call.args {
-                names.push(
-                    state::text(v)?.ok_or_else(|| invalid("asset names must be text"))?,
-                );
+                names.push(state::text(v)?.ok_or_else(|| invalid("asset names must be text"))?);
             }
             call.port.asset_list = Some(names);
         }
@@ -125,7 +129,8 @@ pub(super) async fn set_asset_moments(mut call: Call<'_>) -> BuiltinResult<Value
     call.set("AssetMean", 0).await?;
     if call.arg(1).is_some() {
         call.set("AssetCovar", 1).await?;
-        if call.arg(1).is_some_and(state::is_empty) && n.is_none() && call.port.asset_mean.is_none() {
+        if call.arg(1).is_some_and(state::is_empty) && n.is_none() && call.port.asset_mean.is_none()
+        {
             call.port.num_assets = None;
         }
     }
@@ -209,15 +214,14 @@ fn group_limit(value: Option<&Value>, rows: usize, label: &str) -> BuiltinResult
 
 /// Append rows to an optional matrix and its limit vectors. A missing limit
 /// on either side becomes -Inf/+Inf for the rows that lack it.
-fn append_rows(
-    matrix: &mut Option<Mat>,
-    limits: [(&mut Option<Vec<f64>>, Option<Vec<f64>>, f64); 2],
-    new: Mat,
-) -> BuiltinResult<()> {
+fn append_rows(matrix: &mut Option<Mat>, limits: [Limit<'_>; 2], new: Mat) -> BuiltinResult<()> {
     let old_rows = matrix.as_ref().map_or(0, |m| m.rows);
     if let Some(old) = matrix.as_ref() {
         if old.cols != new.cols {
-            return Err(invalid(format!("group matrices must have {} columns", old.cols)));
+            return Err(invalid(format!(
+                "group matrices must have {} columns",
+                old.cols
+            )));
         }
     }
     let rows = new.rows;
@@ -245,8 +249,18 @@ pub(super) async fn set_groups(mut call: Call<'_>) -> BuiltinResult<Value> {
     call.port.group_matrix = g;
     call.port.lower_group = group_limit(call.arg(1), rows, "LowerGroup")?;
     call.port.upper_group = group_limit(call.arg(2), rows, "UpperGroup")?;
-    fill_missing(&mut call.port.lower_group, &call.port.upper_group, rows, f64::NEG_INFINITY);
-    fill_missing(&mut call.port.upper_group, &call.port.lower_group, rows, f64::INFINITY);
+    fill_missing(
+        &mut call.port.lower_group,
+        &call.port.upper_group,
+        rows,
+        f64::NEG_INFINITY,
+    );
+    fill_missing(
+        &mut call.port.upper_group,
+        &call.port.lower_group,
+        rows,
+        f64::INFINITY,
+    );
     call.finish(None).await
 }
 
@@ -276,8 +290,18 @@ pub(super) async fn add_groups(mut call: Call<'_>) -> BuiltinResult<Value> {
         g,
     )?;
     let rows = port.group_matrix.as_ref().map_or(0, |g| g.rows);
-    fill_missing(&mut port.lower_group, &port.upper_group, rows, f64::NEG_INFINITY);
-    fill_missing(&mut port.upper_group, &port.lower_group, rows, f64::INFINITY);
+    fill_missing(
+        &mut port.lower_group,
+        &port.upper_group,
+        rows,
+        f64::NEG_INFINITY,
+    );
+    fill_missing(
+        &mut port.upper_group,
+        &port.lower_group,
+        rows,
+        f64::INFINITY,
+    );
     call.finish(None).await
 }
 
@@ -292,8 +316,18 @@ pub(super) async fn set_group_ratio(mut call: Call<'_>) -> BuiltinResult<Value> 
     call.port.group_b = b;
     call.port.lower_ratio = group_limit(call.arg(2), rows, "LowerRatio")?;
     call.port.upper_ratio = group_limit(call.arg(3), rows, "UpperRatio")?;
-    fill_missing(&mut call.port.lower_ratio, &call.port.upper_ratio, rows, f64::NEG_INFINITY);
-    fill_missing(&mut call.port.upper_ratio, &call.port.lower_ratio, rows, f64::INFINITY);
+    fill_missing(
+        &mut call.port.lower_ratio,
+        &call.port.upper_ratio,
+        rows,
+        f64::NEG_INFINITY,
+    );
+    fill_missing(
+        &mut call.port.upper_ratio,
+        &call.port.lower_ratio,
+        rows,
+        f64::INFINITY,
+    );
     call.finish(None).await
 }
 
@@ -324,8 +358,18 @@ pub(super) async fn add_group_ratio(mut call: Call<'_>) -> BuiltinResult<Value> 
         None => b,
     });
     let rows = port.group_a.as_ref().map_or(0, |g| g.rows);
-    fill_missing(&mut port.lower_ratio, &port.upper_ratio, rows, f64::NEG_INFINITY);
-    fill_missing(&mut port.upper_ratio, &port.lower_ratio, rows, f64::INFINITY);
+    fill_missing(
+        &mut port.lower_ratio,
+        &port.upper_ratio,
+        rows,
+        f64::NEG_INFINITY,
+    );
+    fill_missing(
+        &mut port.upper_ratio,
+        &port.lower_ratio,
+        rows,
+        f64::INFINITY,
+    );
     call.finish(None).await
 }
 
@@ -403,18 +447,19 @@ pub(super) async fn set_bounds(mut call: Call<'_>) -> BuiltinResult<Value> {
         .args
         .iter()
         .position(|v| {
-            state::text(v)
-                .ok()
-                .flatten()
-                .is_some_and(|t| t.eq_ignore_ascii_case("BoundType") || t.eq_ignore_ascii_case("NumAssets"))
+            state::text(v).ok().flatten().is_some_and(|t| {
+                t.eq_ignore_ascii_case("BoundType") || t.eq_ignore_ascii_case("NumAssets")
+            })
         })
         .unwrap_or(call.args.len());
     if positional > 2 {
         return Err(invalid("setBounds: too many input arguments"));
     }
     let options = call.args[positional..].to_vec();
-    if options.len() % 2 != 0 {
-        return Err(invalid("setBounds: name-value arguments must come in pairs"));
+    if !options.len().is_multiple_of(2) {
+        return Err(invalid(
+            "setBounds: name-value arguments must come in pairs",
+        ));
     }
     let mut count = None;
     let mut bound_type = None;
@@ -471,7 +516,11 @@ pub(super) async fn set_conditional_budget(mut call: Call<'_>) -> BuiltinResult<
     call.at_most(2)?;
     call.set("ConditionalBudgetThreshold", 0).await?;
     call.set("ConditionalUpperBudget", 1).await?;
-    if call.port.cond_upper_budget.is_some_and(|b| b.is_nan() || b == f64::NEG_INFINITY) {
+    if call
+        .port
+        .cond_upper_budget
+        .is_some_and(|b| b.is_nan() || b == f64::NEG_INFINITY)
+    {
         return Err(invalid("ConditionalUpperBudget cannot be NaN or -Inf"));
     }
     establish(&mut call.port, None)?;
@@ -560,7 +609,10 @@ pub(super) async fn set_solver(mut call: Call<'_>) -> BuiltinResult<Value> {
     let rest = call.args[1..].to_vec();
     let options = if solver == &"lcprog" {
         let mut fields = vec![
-            ("MaxIter", Value::Num(1.0 + (call.port.num_assets.unwrap_or(1) as f64).powi(3))),
+            (
+                "MaxIter",
+                Value::Num(1.0 + (call.port.num_assets.unwrap_or(1) as f64).powi(3)),
+            ),
             ("TieBreak", state::char_value("first")),
             ("TolPiv", Value::Num(1e-9)),
         ];
@@ -576,7 +628,11 @@ pub(super) async fn set_solver(mut call: Call<'_>) -> BuiltinResult<Value> {
     } else if rest.len() == 1 {
         rest[0].clone()
     } else {
-        let algorithm = if solver == &"quadprog" { "interior-point-convex" } else { "sqp" };
+        let algorithm = if solver == &"quadprog" {
+            "interior-point-convex"
+        } else {
+            "sqp"
+        };
         let mut args = vec![
             state::char_value(solver),
             state::char_value("Algorithm"),
@@ -608,8 +664,10 @@ pub(super) async fn set_solver_minlp(mut call: Call<'_>) -> BuiltinResult<Value>
         unreachable!("MINLP defaults are a struct")
     };
     let rest = &call.args[1..];
-    if rest.len() % 2 != 0 {
-        return Err(invalid("setSolverMINLP: name-value arguments must come in pairs"));
+    if !rest.len().is_multiple_of(2) {
+        return Err(invalid(
+            "setSolverMINLP: name-value arguments must come in pairs",
+        ));
     }
     for pair in rest.chunks(2) {
         let name = state::text(&pair[0])?.unwrap_or_default();

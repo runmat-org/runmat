@@ -1,6 +1,6 @@
 use super::super::{
-    DynamicPropertyDef, NativeObjectPayload, ObjectInstance,
-    ObjectPayload, SelectedObjectClassFacts, SharedObjectPayload,
+    DynamicPropertyDef, NativeObjectPayload, ObjectInstance, ObjectPayload,
+    SelectedObjectClassFacts, SharedObjectPayload,
 };
 use crate::SharedClassIdentity;
 use crate::{

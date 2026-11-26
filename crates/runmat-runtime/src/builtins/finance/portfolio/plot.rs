@@ -33,9 +33,16 @@ pub(super) async fn plot_frontier(call_args: Call<'_>) -> BuiltinResult<Value> {
     let n = port.n()?;
     let (mut risks, mut returns) = match args.len() {
         0 | 1 => {
-            let numeric = args.first().map(|v| state::matrix(v, "NumPorts")).transpose()?.flatten();
+            let numeric = args
+                .first()
+                .map(|v| state::matrix(v, "NumPorts"))
+                .transpose()?
+                .flatten();
             let ports: Vec<Vec<f64>> = match numeric {
-                Some(m) if m.rows == n && (n > 1 || m.cols > 1 || args.len() == 1 && m.data.len() > 1) => {
+                Some(m)
+                    if m.rows == n
+                        && (n > 1 || m.cols > 1 || args.len() == 1 && m.data.len() > 1) =>
+                {
                     (0..m.cols).map(|c| m.col(c).to_vec()).collect()
                 }
                 other => {
@@ -48,14 +55,19 @@ pub(super) async fn plot_frontier(call_args: Call<'_>) -> BuiltinResult<Value> {
             };
             (
                 ports.iter().map(|x| port_risk(port, x)).collect::<Vec<_>>(),
-                ports.iter().map(|x| port_return(port, x)).collect::<Vec<_>>(),
+                ports
+                    .iter()
+                    .map(|x| port_return(port, x))
+                    .collect::<Vec<_>>(),
             )
         }
         2 => {
             let r = state::vector(&args[0], "PortfolioRisks")?.unwrap_or_default();
             let m = state::vector(&args[1], "PortfolioReturns")?.unwrap_or_default();
             if r.len() != m.len() {
-                return Err(invalid("PortfolioRisks and PortfolioReturns must have the same size"));
+                return Err(invalid(
+                    "PortfolioRisks and PortfolioReturns must have the same size",
+                ));
             }
             (r, m)
         }
@@ -99,7 +111,12 @@ pub(super) async fn plot_frontier(call_args: Call<'_>) -> BuiltinResult<Value> {
         &with_axes(vec![char_value("Standard Deviation of Portfolio Returns")]),
     )
     .await?;
-    call(runtime, "ylabel", &with_axes(vec![char_value("Mean of Portfolio Returns")])).await?;
+    call(
+        runtime,
+        "ylabel",
+        &with_axes(vec![char_value("Mean of Portfolio Returns")]),
+    )
+    .await?;
     let mut handles = vec![line];
     if let Some(x0) = &port.init_port {
         let ax = match &parent {
@@ -127,7 +144,12 @@ pub(super) async fn plot_frontier(call_args: Call<'_>) -> BuiltinResult<Value> {
         call(
             runtime,
             "text",
-            &[ax.clone(), Value::Num(r0), Value::Num(m0), char_value("  Initial Portfolio")],
+            &[
+                ax.clone(),
+                Value::Num(r0),
+                Value::Num(m0),
+                char_value("  Initial Portfolio"),
+            ],
         )
         .await?;
         if !was_held {

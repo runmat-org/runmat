@@ -42,13 +42,12 @@ pub(super) async fn apply_name_value(
     port: &mut Port,
     args: &[Value],
 ) -> BuiltinResult<()> {
-    if args.len() % 2 != 0 {
+    if !args.len().is_multiple_of(2) {
         return Err(invalid("expected property name-value pairs"));
     }
     let mut count = None;
     for pair in args.chunks(2) {
-        let name = state::text(&pair[0])?
-            .ok_or_else(|| invalid("property names must be text"))?;
+        let name = state::text(&pair[0])?.ok_or_else(|| invalid("property names must be text"))?;
         let property =
             property_for(&name).ok_or_else(|| invalid(format!("unknown property '{name}'")))?;
         let value = &pair[1];
@@ -132,8 +131,8 @@ pub(super) async fn assign(
             port.default_asset_prefix = state::text(value)?.unwrap_or_else(|| "Asset".into())
         }
         "uppercaseAssetList" => {
-            port.uppercase_asset_list = state::scalar(value, "uppercaseAssetList")?
-                .is_some_and(|v| v != 0.0)
+            port.uppercase_asset_list =
+                state::scalar(value, "uppercaseAssetList")?.is_some_and(|v| v != 0.0)
         }
         other => return Err(invalid(format!("unknown property '{other}'"))),
     }
@@ -312,32 +311,43 @@ pub(super) fn establish(port: &mut Port, requested: Option<usize>) -> BuiltinRes
         (&port.buy_cost, "BuyCost"),
         (&port.sell_cost, "SellCost"),
     ] {
-        if value.as_ref().is_some_and(|v| v.iter().any(|x| !x.is_finite())) {
+        if value
+            .as_ref()
+            .is_some_and(|v| v.iter().any(|x| !x.is_finite()))
+        {
             return Err(invalid(format!("{label} must be finite")));
         }
     }
     if port
         .cond_threshold
         .as_ref()
-        .is_some_and(|v| v.iter().any(|x| *x == f64::NEG_INFINITY))
+        .is_some_and(|v| v.contains(&f64::NEG_INFINITY))
     {
         return Err(invalid("ConditionalBudgetThreshold cannot be -Inf"));
     }
     if port.has_bounds_conditional()
-        && port
-            .lower_bound
-            .as_ref()
-            .is_some_and(|lb| lb.iter().zip(port.bound_type.as_ref().unwrap()).any(|(l, c)| *c && *l < 0.0))
+        && port.lower_bound.as_ref().is_some_and(|lb| {
+            lb.iter()
+                .zip(port.bound_type.as_ref().unwrap())
+                .any(|(l, c)| *c && *l < 0.0)
+        })
     {
         return Err(invalid("conditional bounds cannot be negative"));
     }
-    pair_rows(&port.a_inequality, &port.b_inequality, "AInequality", "bInequality")?;
+    pair_rows(
+        &port.a_inequality,
+        &port.b_inequality,
+        "AInequality",
+        "bInequality",
+    )?;
     pair_rows(&port.a_equality, &port.b_equality, "AEquality", "bEquality")?;
     expand_rows(&port.group_matrix, &mut port.lower_group, "LowerGroup")?;
     expand_rows(&port.group_matrix, &mut port.upper_group, "UpperGroup")?;
     if let (Some(a), Some(b)) = (&port.group_a, &port.group_b) {
         if a.rows != b.rows {
-            return Err(invalid("GroupA and GroupB must have the same number of rows"));
+            return Err(invalid(
+                "GroupA and GroupB must have the same number of rows",
+            ));
         }
     }
     expand_rows(&port.group_a, &mut port.lower_ratio, "LowerRatio")?;
@@ -358,7 +368,9 @@ fn validate_scalars(port: &Port) -> BuiltinResult<()> {
         (port.tracking_error, "TrackingError"),
     ] {
         if value.is_some_and(|v| !(v.is_finite() && v >= 0.0)) {
-            return Err(invalid(format!("{label} must be a nonnegative finite scalar")));
+            return Err(invalid(format!(
+                "{label} must be a nonnegative finite scalar"
+            )));
         }
     }
     if let (Some(lo), Some(hi)) = (port.min_num_assets, port.max_num_assets) {
@@ -366,9 +378,14 @@ fn validate_scalars(port: &Port) -> BuiltinResult<()> {
             return Err(invalid("MinNumAssets must not exceed MaxNumAssets"));
         }
     }
-    for value in [port.min_num_assets, port.max_num_assets].into_iter().flatten() {
+    for value in [port.min_num_assets, port.max_num_assets]
+        .into_iter()
+        .flatten()
+    {
         if value < 0.0 || value.fract() != 0.0 {
-            return Err(invalid("MinNumAssets and MaxNumAssets must be nonnegative integers"));
+            return Err(invalid(
+                "MinNumAssets and MaxNumAssets must be nonnegative integers",
+            ));
         }
     }
     Ok(())

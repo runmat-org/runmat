@@ -8,9 +8,12 @@ use runmat_value::Value;
 use super::fitctree_invalid;
 use crate::BuiltinResult;
 
+/// Observation labels and, for categoricals, the declared levels.
+type TextLabels = (Vec<Option<String>>, Option<Vec<String>>);
+
 /// Labels of a text-typed column, `None` for a non-text value. `None`
 /// entries are missing observations.
-fn labels(value: &Value) -> BuiltinResult<Option<(Vec<Option<String>>, Option<Vec<String>>)>> {
+fn labels(value: &Value) -> BuiltinResult<Option<TextLabels>> {
     match value {
         Value::StringArray(array) => Ok(Some((
             array
@@ -26,17 +29,16 @@ fn labels(value: &Value) -> BuiltinResult<Option<(Vec<Option<String>>, Option<Ve
             for cell in cells.data().iter() {
                 match cell {
                     Value::CharArray(chars) if chars.rows <= 1 => {
-                        let text = crate::builtins::strings::core::compat::scalar_text(cell, "fitctree")?;
+                        let text =
+                            crate::builtins::strings::core::compat::scalar_text(cell, "fitctree")?;
                         out.push(Some(text).filter(|t| !t.is_empty()));
                     }
                     Value::String(_) => out.push(
                         crate::builtins::strings::core::compat::scalar_text(cell, "fitctree").ok(),
                     ),
-                    _ => {
-                        return Err(fitctree_invalid(
-                            "fitctree: cell array predictors must be cell arrays of character vectors",
-                        ))
-                    }
+                    _ => return Err(fitctree_invalid(
+                        "fitctree: cell array predictors must be cell arrays of character vectors",
+                    )),
                 }
             }
             Ok(Some((out, None)))

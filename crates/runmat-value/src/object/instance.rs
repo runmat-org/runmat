@@ -1,6 +1,6 @@
 use super::{
-    DynamicPropertyDef, ObjectPayload, SelectedObjectClassFacts,
-    SharedObjectPayload, UnboundedObjectBuilder,
+    DynamicPropertyDef, ObjectPayload, SelectedObjectClassFacts, SharedObjectPayload,
+    UnboundedObjectBuilder,
 };
 use crate::{ExactHostAllocationPermit, ExactHostNumericAllocationError, ExactOrderedMap, Value};
 use runmat_types::ClassIdentity;

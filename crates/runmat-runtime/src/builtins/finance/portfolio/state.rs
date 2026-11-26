@@ -246,8 +246,9 @@ impl Port {
 
     /// Asset count, failing when no property establishes it.
     pub(super) fn n(&self) -> BuiltinResult<usize> {
-        self.num_assets
-            .ok_or_else(|| invalid("NumAssets is not set; set the asset moments or NumAssets first"))
+        self.num_assets.ok_or_else(|| {
+            invalid("NumAssets is not set; set the asset moments or NumAssets first")
+        })
     }
 
     pub(super) fn has_bounds_conditional(&self) -> bool {
@@ -261,7 +262,8 @@ impl Port {
     }
 
     pub(super) fn has_costs(&self) -> bool {
-        let nonzero = |v: &Option<Vec<f64>>| v.as_ref().is_some_and(|v| v.iter().any(|c| *c != 0.0));
+        let nonzero =
+            |v: &Option<Vec<f64>>| v.as_ref().is_some_and(|v| v.iter().any(|c| *c != 0.0));
         nonzero(&self.buy_cost) || nonzero(&self.sell_cost)
     }
 
@@ -314,8 +316,7 @@ impl Port {
             &get("ConditionalBudgetThreshold")?,
             "ConditionalBudgetThreshold",
         )?;
-        port.cond_upper_budget =
-            scalar(&get("ConditionalUpperBudget")?, "ConditionalUpperBudget")?;
+        port.cond_upper_budget = scalar(&get("ConditionalUpperBudget")?, "ConditionalUpperBudget")?;
         port.bound_type = bound_types(runtime, &get("BoundType")?).await?;
         port.solver_type = text(&get("solverType")?)?.unwrap_or_else(|| "quadprog".into());
         port.solver_options = get("solverOptions")?;
@@ -332,8 +333,9 @@ impl Port {
         let opt_col = |v: &Option<Vec<f64>>| -> BuiltinResult<Value> {
             v.as_ref().map_or_else(|| Ok(empty()), |v| column(v))
         };
-        let opt_mat =
-            |m: &Option<Mat>| -> BuiltinResult<Value> { m.as_ref().map_or_else(|| Ok(empty()), Mat::value) };
+        let opt_mat = |m: &Option<Mat>| -> BuiltinResult<Value> {
+            m.as_ref().map_or_else(|| Ok(empty()), Mat::value)
+        };
         let opt_num = |v: Option<f64>| v.map_or_else(empty, Value::Num);
         let asset_list = match &self.asset_list {
             None => empty(),
@@ -410,17 +412,17 @@ impl Port {
             ("UpperRatio", opt_col(&self.upper_ratio)?),
             ("MinNumAssets", opt_num(self.min_num_assets)),
             ("MaxNumAssets", opt_num(self.max_num_assets)),
-            (
-                "ConditionalBudgetThreshold",
-                opt_col(&self.cond_threshold)?,
-            ),
+            ("ConditionalBudgetThreshold", opt_col(&self.cond_threshold)?),
             ("ConditionalUpperBudget", opt_num(self.cond_upper_budget)),
             ("BoundType", bound_type),
             ("solverType", char_value(&self.solver_type)),
             ("solverOptions", self.solver_options.clone()),
             ("solverTypeMINLP", char_value(&self.solver_type_minlp)),
             ("solverOptionsMINLP", self.solver_options_minlp.clone()),
-            ("defaultforAssetList", char_value(&self.default_asset_prefix)),
+            (
+                "defaultforAssetList",
+                char_value(&self.default_asset_prefix),
+            ),
             ("uppercaseAssetList", Value::Bool(self.uppercase_asset_list)),
         ];
         let borrowed: Vec<(&str, &Value)> = fields.iter().map(|(n, v)| (*n, v)).collect();
@@ -441,7 +443,9 @@ pub(super) fn struct_value(fields: Vec<(&str, Value)>) -> Value {
 /// Real numeric data of a value as a column-major matrix.
 pub(super) fn numeric(value: &Value, label: &str) -> BuiltinResult<Option<Mat>> {
     let m = numeric_with_missing(value, label)?;
-    if m.as_ref().is_some_and(|m| m.data.iter().any(|v| v.is_nan())) {
+    if m.as_ref()
+        .is_some_and(|m| m.data.iter().any(|v| v.is_nan()))
+    {
         return Err(invalid(format!("{label} must not contain NaN values")));
     }
     Ok(m)
@@ -462,7 +466,11 @@ pub(super) fn numeric_with_missing(value: &Value, label: &str) -> BuiltinResult<
                 return Err(invalid(format!("{label} must be a vector or matrix")));
             }
             let data = t.as_f64_slice().map(<[f64]>::to_vec).ok_or_else(bad)?;
-            (shape.first().copied().unwrap_or(1), shape.get(1).copied().unwrap_or(1), data)
+            (
+                shape.first().copied().unwrap_or(1),
+                shape.get(1).copied().unwrap_or(1),
+                data,
+            )
         }
         _ => return Err(bad()),
     };
@@ -509,9 +517,7 @@ pub(super) fn text_list(value: &Value) -> BuiltinResult<Option<Vec<String>>> {
                 if is_empty(cell) {
                     continue;
                 }
-                out.push(
-                    text(cell)?.ok_or_else(|| invalid("asset names must be text"))?,
-                );
+                out.push(text(cell)?.ok_or_else(|| invalid("asset names must be text"))?);
             }
             Ok(if out.is_empty() { None } else { Some(out) })
         }
@@ -555,10 +561,14 @@ pub(super) async fn texts(
     value: &Value,
 ) -> BuiltinResult<Option<Vec<String>>> {
     match value {
-        Value::Object(object) => match crate::builtins::table::categorical_observation_labels(object) {
-            Ok(labels) => Ok(Some(labels.into_iter().map(Option::unwrap_or_default).collect())),
-            Err(_) => text_list(&call(runtime, "cellstr", std::slice::from_ref(value)).await?),
-        },
+        Value::Object(object) => {
+            match crate::builtins::table::categorical_observation_labels(object) {
+                Ok(labels) => Ok(Some(
+                    labels.into_iter().map(Option::unwrap_or_default).collect(),
+                )),
+                Err(_) => text_list(&call(runtime, "cellstr", std::slice::from_ref(value)).await?),
+            }
+        }
         Value::CharArray(chars) if chars.rows > 1 => {
             text_list(&call(runtime, "cellstr", std::slice::from_ref(value)).await?)
         }

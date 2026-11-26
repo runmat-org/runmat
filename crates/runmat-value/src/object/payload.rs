@@ -2,8 +2,7 @@ use runmat_execution::resource::ExactShared;
 use std::rc::Rc;
 
 use super::{
-    BootstrappedValueClass, DynamicPropertyDef, NativeObjectPayload,
-    SelectedObjectClassFacts,
+    BootstrappedValueClass, DynamicPropertyDef, NativeObjectPayload, SelectedObjectClassFacts,
 };
 use crate::{ExactHostAllocationClaim, ExactOrderedMap, SharedClassIdentity, Value};
 
@@ -25,7 +24,6 @@ pub(super) struct ObjectPayload {
 }
 
 impl ObjectPayload {
-
     pub(super) fn can_begin_unbounded_edit(&self) -> bool {
         !self.class_name.has_retained_claim()
             && self.payload_claim.is_none()

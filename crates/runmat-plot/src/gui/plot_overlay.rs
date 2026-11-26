@@ -373,15 +373,9 @@ impl PlotOverlay {
             .and_then(|(is_x, labels)| if is_x { Some(labels) } else { None });
 
         if let Some(labels) = explicit_tick_labels {
-            labels
-                .iter()
-                .map(|label| label.to_string())
-                .collect()
+            labels.iter().map(|label| label.to_string()).collect()
         } else if let Some(labels) = categorical_tick_labels {
-            labels
-                .iter()
-                .map(|label| label.to_string())
-                .collect()
+            labels.iter().map(|label| label.to_string()).collect()
         } else if let Some((x_min, x_max, _y_min, _y_max)) =
             plot_renderer.overlay_display_bounds_for_axes(axes_index)
         {
@@ -440,9 +434,7 @@ impl PlotOverlay {
         let max_label_width = if let Some(labels) = categorical.or(explicit_labels) {
             labels
                 .iter()
-                .map(|label| {
-                    Self::approx_text_width_points(&label.to_string(), tick_font_size)
-                })
+                .map(|label| Self::approx_text_width_points(&label.to_string(), tick_font_size))
                 .fold(0.0_f32, f32::max)
         } else if let Some((_x_min, _x_max, y_min, y_max)) =
             plot_renderer.overlay_display_bounds_for_axes(axes_index)
@@ -4427,7 +4419,6 @@ impl PlotOverlay {
 #[path = "figure_menu_overlay.rs"]
 mod figure_menu_overlay;
 use figure_menu_overlay::{paint_menu_bar, MenuWidgetState, OpenContextPopup};
-
 
 fn hit_rect(rect: Rect) -> [f32; 4] {
     [rect.min.x, rect.min.y, rect.max.x, rect.max.y]

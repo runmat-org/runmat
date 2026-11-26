@@ -254,12 +254,40 @@ method!(ADD_EQUALITY_CATALOG_ENTRY, "addEquality", "portfolio.addequality", "Add
 method!(ADD_GROUP_RATIO_CATALOG_ENTRY, "addGroupRatio", "portfolio.addgroupratio", "Add group ratio constraints.", "`obj = addGroupRatio(obj,GroupA,GroupB,LowerRatio,UpperRatio)` appends rows to the group ratio constraints `(GroupB*Port).*LowerRatio <= GroupA*Port <= (GroupB*Port).*UpperRatio`.", ["obj = addGroupRatio(obj,GroupA,GroupB,LowerRatio)", "obj = addGroupRatio(obj,GroupA,GroupB,LowerRatio,UpperRatio)"]);
 method!(ADD_GROUPS_CATALOG_ENTRY, "addGroups", "portfolio.addgroups", "Add group constraints.", "`obj = addGroups(obj,GroupMatrix,LowerGroup,UpperGroup)` appends rows to the group constraints `LowerGroup <= GroupMatrix*Port <= UpperGroup`. A scalar limit expands to every new group.", ["obj = addGroups(obj,GroupMatrix,LowerGroup)", "obj = addGroups(obj,GroupMatrix,LowerGroup,UpperGroup)"]);
 method!(ADD_INEQUALITY_CATALOG_ENTRY, "addInequality", "portfolio.addinequality", "Add linear inequality constraints.", "`obj = addInequality(obj,AInequality,bInequality)` appends rows to the linear inequality constraints `AInequality*Port <= bInequality`.", ["obj = addInequality(obj,AInequality,bInequality)"]);
-method!(GET_BOUNDS_CATALOG_ENTRY, "getBounds", "portfolio.getbounds", "Get the lower and upper bounds.", "`[LowerBound,UpperBound] = getBounds(obj)` returns the bound vectors.", ["[LowerBound,UpperBound] = getBounds(obj)"]);
-method!(GET_BUDGET_CATALOG_ENTRY, "getBudget", "portfolio.getbudget", "Get the budget limits.", "`[LowerBudget,UpperBudget] = getBudget(obj)` returns the budget limits.", ["[LowerBudget,UpperBudget] = getBudget(obj)"]);
-method!(GET_COSTS_CATALOG_ENTRY, "getCosts", "portfolio.getcosts", "Get the buy and sell costs.", "`[BuyCost,SellCost] = getCosts(obj)` returns the proportional transaction costs.", ["[BuyCost,SellCost] = getCosts(obj)"]);
+method!(
+    GET_BOUNDS_CATALOG_ENTRY,
+    "getBounds",
+    "portfolio.getbounds",
+    "Get the lower and upper bounds.",
+    "`[LowerBound,UpperBound] = getBounds(obj)` returns the bound vectors.",
+    ["[LowerBound,UpperBound] = getBounds(obj)"]
+);
+method!(
+    GET_BUDGET_CATALOG_ENTRY,
+    "getBudget",
+    "portfolio.getbudget",
+    "Get the budget limits.",
+    "`[LowerBudget,UpperBudget] = getBudget(obj)` returns the budget limits.",
+    ["[LowerBudget,UpperBudget] = getBudget(obj)"]
+);
+method!(
+    GET_COSTS_CATALOG_ENTRY,
+    "getCosts",
+    "portfolio.getcosts",
+    "Get the buy and sell costs.",
+    "`[BuyCost,SellCost] = getCosts(obj)` returns the proportional transaction costs.",
+    ["[BuyCost,SellCost] = getCosts(obj)"]
+);
 method!(GET_EQUALITY_CATALOG_ENTRY, "getEquality", "portfolio.getequality", "Get the linear equality constraints.", "`[AEquality,bEquality] = getEquality(obj)` returns the equality constraint matrix and right-hand side.", ["[AEquality,bEquality] = getEquality(obj)"]);
 method!(GET_GROUP_RATIO_CATALOG_ENTRY, "getGroupRatio", "portfolio.getgroupratio", "Get the group ratio constraints.", "`[GroupA,GroupB,LowerRatio,UpperRatio] = getGroupRatio(obj)` returns the group ratio constraints.", ["[GroupA,GroupB,LowerRatio,UpperRatio] = getGroupRatio(obj)"]);
-method!(GET_GROUPS_CATALOG_ENTRY, "getGroups", "portfolio.getgroups", "Get the group constraints.", "`[GroupMatrix,LowerGroup,UpperGroup] = getGroups(obj)` returns the group constraints.", ["[GroupMatrix,LowerGroup,UpperGroup] = getGroups(obj)"]);
+method!(
+    GET_GROUPS_CATALOG_ENTRY,
+    "getGroups",
+    "portfolio.getgroups",
+    "Get the group constraints.",
+    "`[GroupMatrix,LowerGroup,UpperGroup] = getGroups(obj)` returns the group constraints.",
+    ["[GroupMatrix,LowerGroup,UpperGroup] = getGroups(obj)"]
+);
 method!(GET_INEQUALITY_CATALOG_ENTRY, "getInequality", "portfolio.getinequality", "Get the linear inequality constraints.", "`[AInequality,bInequality] = getInequality(obj)` returns the inequality constraint matrix and right-hand side.", ["[AInequality,bInequality] = getInequality(obj)"]);
 method!(GET_ONE_WAY_TURNOVER_CATALOG_ENTRY, "getOneWayTurnover", "portfolio.getonewayturnover", "Get the one-way turnover limits.", "`[BuyTurnover,SellTurnover] = getOneWayTurnover(obj)` returns the purchase and sale turnover limits.", ["[BuyTurnover,SellTurnover] = getOneWayTurnover(obj)"]);
 method!(SET_GROUPS_CATALOG_ENTRY, "setGroups", "portfolio.setgroups", "Set group constraints.", "`obj = setGroups(obj,GroupMatrix,LowerGroup,UpperGroup)` replaces the group constraints `LowerGroup <= GroupMatrix*Port <= UpperGroup`. A scalar limit expands to every group; `[]` removes the constraints.", ["obj = setGroups(obj,GroupMatrix,LowerGroup)", "obj = setGroups(obj,GroupMatrix,LowerGroup,UpperGroup)"]);
@@ -284,7 +312,14 @@ method!(PLOT_FRONTIER_CATALOG_ENTRY, "plotFrontier", "portfolio.plotfrontier", "
 method!(ESTIMATE_MAX_SHARPE_RATIO_CATALOG_ENTRY, "estimateMaxSharpeRatio", "portfolio.estimatemaxsharperatio", "Estimate the efficient portfolio with the maximum Sharpe ratio.", "`[pwgt,pbuy,psell] = estimateMaxSharpeRatio(obj,'Method',m,'TolX',tol)` maximizes `(return - RiskFreeRate)/risk` (RiskFreeRate 0 when unset). 'direct' (default) solves one problem after the substitution `y = k*x`; 'iterative' searches the frontier by return with step tolerance TolX (default 1e-6). Problems with conditional bounds or asset-count limits use the iterative search. When the maximum return is below RiskFreeRate, the maximum-return portfolio is returned.", ["[pwgt,pbuy,psell] = estimateMaxSharpeRatio(obj)", "[pwgt,pbuy,psell] = estimateMaxSharpeRatio(___,Name,Value)"]);
 method!(ESTIMATE_PORT_MOMENTS_CATALOG_ENTRY, "estimatePortMoments", "portfolio.estimateportmoments", "Estimate portfolio risks and returns.", "`[prsk,pret] = estimatePortMoments(obj,pwgt)` returns the standard deviation and the mean of each portfolio's return.", ["[prsk,pret] = estimatePortMoments(obj,pwgt)"]);
 method!(ESTIMATE_PORT_RETURN_CATALOG_ENTRY, "estimatePortReturn", "portfolio.estimateportreturn", "Estimate portfolio returns.", "`pret = estimatePortReturn(obj,pwgt)` returns `RiskFreeRate*(1-sum(pwgt)) + AssetMean'*pwgt` less buy and sell costs relative to InitPort, one element per column of pwgt.", ["pret = estimatePortReturn(obj,pwgt)"]);
-method!(ESTIMATE_PORT_RISK_CATALOG_ENTRY, "estimatePortRisk", "portfolio.estimateportrisk", "Estimate portfolio risks.", "`prsk = estimatePortRisk(obj,pwgt)` returns `sqrt(diag(pwgt'*AssetCovar*pwgt))`.", ["prsk = estimatePortRisk(obj,pwgt)"]);
+method!(
+    ESTIMATE_PORT_RISK_CATALOG_ENTRY,
+    "estimatePortRisk",
+    "portfolio.estimateportrisk",
+    "Estimate portfolio risks.",
+    "`prsk = estimatePortRisk(obj,pwgt)` returns `sqrt(diag(pwgt'*AssetCovar*pwgt))`.",
+    ["prsk = estimatePortRisk(obj,pwgt)"]
+);
 method!(ESTIMATE_CUSTOM_OBJECTIVE_PORTFOLIO_CATALOG_ENTRY, "estimateCustomObjectivePortfolio", "portfolio.estimatecustomobjectiveportfolio", "Optimize a custom objective over the portfolio set.", "`[pwgt,pbuy,psell,exitflag] = estimateCustomObjectivePortfolio(obj,fun,Name,Value)` minimizes (or, with `ObjectiveSense` \"maximize\", maximizes) `fun(Port)` over the constraints of obj with fmincon. `TargetReturn` adds a net return floor and `TargetVolatility` a risk limit; `InitialPoint` defaults to equal weights. With conditional bounds, asset-count limits or a conditional budget, a branch and bound over fmincon relaxations solves the mixed-integer problem; the objective must then be convex. `exitflag` is an `OptimizationExitflag` member (such as `OptimalSolution`) for continuous problems and an integer for mixed-integer problems.", ["[pwgt,pbuy,psell,exitflag] = estimateCustomObjectivePortfolio(obj,fun)", "[pwgt,pbuy,psell,exitflag] = estimateCustomObjectivePortfolio(___,Name,Value)"]);
 method!(SET_SOLVER_CATALOG_ENTRY, "setSolver", "portfolio.setsolver", "Choose the solver for continuous problems.", "`obj = setSolver(obj,solverType,Name,Value)` or `setSolver(obj,solverType,options)` sets `solverType` ('quadprog' (default), 'lcprog' or 'fmincon') and `solverOptions`. For quadprog and fmincon the options are an optimoptions object; for lcprog a structure with MaxIter, TieBreak and TolPiv.", ["obj = setSolver(obj,solverType)", "obj = setSolver(obj,solverType,Name,Value)", "obj = setSolver(obj,solverType,optimoptions)"]);
 method!(SET_SOLVER_MINLP_CATALOG_ENTRY, "setSolverMINLP", "portfolio.setsolverminlp", "Choose the solver for mixed-integer problems.", "`obj = setSolverMINLP(obj,solverTypeMINLP,Name,Value)` sets `solverTypeMINLP` ('OuterApproximation' (default), 'ExtendedCP' or 'TrustRegionCP') and the options structure `solverOptionsMINLP` with the documented defaults (MaxIterations 1000, AbsoluteGapTolerance 1e-7, RelativeGapTolerance 1e-5, ...). Mixed-integer problems arise from conditional bounds, asset-count limits and the conditional budget.", ["obj = setSolverMINLP(obj,solverTypeMINLP)", "obj = setSolverMINLP(___,Name,Value)"]);

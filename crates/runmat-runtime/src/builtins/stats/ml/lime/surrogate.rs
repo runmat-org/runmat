@@ -522,7 +522,11 @@ fn regression_linear_object(
         ("Regularization", Value::string("ridge (L2)".to_string())),
         ("FittedLoss", Value::string("mse".to_string())),
     ];
-    object(runtime, &crate::builtins::stats::ml::model_classes::REGRESSION_LINEAR, &fields)
+    object(
+        runtime,
+        &crate::builtins::stats::ml::model_classes::REGRESSION_LINEAR,
+        &fields,
+    )
 }
 
 fn regression_tree_object(
@@ -611,7 +615,11 @@ fn regression_tree_object(
         ("NodeMean", column(&means)?),
         ("ModelParameters", Value::Struct(parameters.finish())),
     ];
-    object(runtime, &crate::builtins::stats::ml::model_classes::REGRESSION_TREE, &fields)
+    object(
+        runtime,
+        &crate::builtins::stats::ml::model_classes::REGRESSION_TREE,
+        &fields,
+    )
 }
 
 /// Category values of a categorical split side: the predictor's numeric

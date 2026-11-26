@@ -33,7 +33,9 @@ pub(crate) fn publish_member(flag: Flag, runtime: &RuntimeContext) -> BuiltinRes
         },
         invalid: &runmat_builtins::OPTIMPROBLEM_ERROR_INVALID_INPUT,
     };
-    Ok(publish(flag, policy, Some(runtime))?.into_value_and_lease().0)
+    Ok(publish(flag, policy, Some(runtime))?
+        .into_value_and_lease()
+        .0)
 }
 pub(super) fn read(
     value: &Value,

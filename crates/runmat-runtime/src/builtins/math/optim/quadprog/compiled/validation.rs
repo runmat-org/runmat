@@ -99,8 +99,7 @@ impl Default for SuppliedModel<KeepPoint> {
     }
 }
 
-impl SuppliedModel<KeepPoint> {
-}
+impl SuppliedModel<KeepPoint> {}
 
 impl<P: PointProjection> Validation for SuppliedModel<P> {
     async fn project_solution(

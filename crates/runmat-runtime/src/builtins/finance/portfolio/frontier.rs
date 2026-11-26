@@ -31,7 +31,9 @@ pub(super) fn port_return(port: &Port, x: &[f64]) -> f64 {
 }
 
 pub(super) fn port_risk(port: &Port, x: &[f64]) -> f64 {
-    let Some(c) = &port.asset_covar else { return f64::NAN };
+    let Some(c) = &port.asset_covar else {
+        return f64::NAN;
+    };
     let n = x.len();
     let mut v = 0.0;
     for i in 0..n {
@@ -186,7 +188,9 @@ pub(super) async fn estimate_frontier_limits(call: Call<'_>) -> BuiltinResult<Va
     }
     let choice = match call.args.first() {
         None => "both".to_string(),
-        Some(v) => state::text(v)?.unwrap_or_else(|| "both".into()).to_ascii_lowercase(),
+        Some(v) => state::text(v)?
+            .unwrap_or_else(|| "both".into())
+            .to_ascii_lowercase(),
     };
     let model = Model::build(&call.port, false)?;
     let s = solver(&call);
@@ -233,10 +237,18 @@ pub(super) async fn estimate_frontier_by_risk(call: Call<'_>) -> BuiltinResult<V
         if !name.eq_ignore_ascii_case("Method") || pair.len() < 2 {
             return Err(invalid(format!("unknown name-value argument '{name}'")));
         }
-        iterative = match state::text(&pair[1])?.unwrap_or_default().to_ascii_lowercase().as_str() {
+        iterative = match state::text(&pair[1])?
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str()
+        {
             "direct" => false,
             "iterative" => true,
-            other => return Err(invalid(format!("Method must be 'direct' or 'iterative', not '{other}'"))),
+            other => {
+                return Err(invalid(format!(
+                    "Method must be 'direct' or 'iterative', not '{other}'"
+                )))
+            }
         };
     }
     let model = Model::build(&call.port, false)?;
@@ -291,14 +303,22 @@ async fn risk_by_bisection(
 pub(super) async fn estimate_max_sharpe_ratio(call: Call<'_>) -> BuiltinResult<Value> {
     let mut direct = true;
     let mut tol_x = 1e-6;
-    if call.args.len() % 2 != 0 {
-        return Err(invalid("estimateMaxSharpeRatio: name-value arguments must come in pairs"));
+    if !call.args.len().is_multiple_of(2) {
+        return Err(invalid(
+            "estimateMaxSharpeRatio: name-value arguments must come in pairs",
+        ));
     }
     for pair in call.args.chunks(2) {
-        let name = state::text(&pair[0])?.unwrap_or_default().to_ascii_lowercase();
+        let name = state::text(&pair[0])?
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         match name.as_str() {
             "method" => {
-                direct = match state::text(&pair[1])?.unwrap_or_default().to_ascii_lowercase().as_str() {
+                direct = match state::text(&pair[1])?
+                    .unwrap_or_default()
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
                     "direct" => true,
                     "iterative" => false,
                     other => {
@@ -448,7 +468,11 @@ async fn sharpe_iterative(
     let ratio = (5f64.sqrt() - 1.0) / 2.0;
     let mut c = b - ratio * (b - a);
     let mut d = a + ratio * (b - a);
-    let at = |t: f64| async move { s.by_return(model, limits, &[t]).await.map(|mut v| v.remove(0)) };
+    let at = |t: f64| async move {
+        s.by_return(model, limits, &[t])
+            .await
+            .map(|mut v| v.remove(0))
+    };
     let mut xc = at(c).await?;
     let mut xd = at(d).await?;
     let mut best = if sharpe(&limits.min) > sharpe(&limits.max) {
@@ -482,7 +506,9 @@ async fn sharpe_iterative(
 /// `estimateCustomObjectivePortfolio(obj, fun, Name, Value)`.
 pub(super) async fn estimate_custom_objective_portfolio(call: Call<'_>) -> BuiltinResult<Value> {
     let Some(fun) = call.args.first().cloned() else {
-        return Err(invalid("estimateCustomObjectivePortfolio requires a function handle"));
+        return Err(invalid(
+            "estimateCustomObjectivePortfolio requires a function handle",
+        ));
     };
     if !matches!(fun, Value::FunctionHandle(_) | Value::Closure(_)) {
         return Err(invalid("fun must be a function handle"));
@@ -493,14 +519,20 @@ pub(super) async fn estimate_custom_objective_portfolio(call: Call<'_>) -> Built
     let mut target_volatility = None;
     let mut initial = None;
     let rest = &call.args[1..];
-    if rest.len() % 2 != 0 {
+    if !rest.len().is_multiple_of(2) {
         return Err(invalid("name-value arguments must come in pairs"));
     }
     for pair in rest.chunks(2) {
-        let name = state::text(&pair[0])?.unwrap_or_default().to_ascii_lowercase();
+        let name = state::text(&pair[0])?
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         match name.as_str() {
             "objectivesense" => {
-                maximize = match state::text(&pair[1])?.unwrap_or_default().to_ascii_lowercase().as_str() {
+                maximize = match state::text(&pair[1])?
+                    .unwrap_or_default()
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
                     "minimize" => false,
                     "maximize" => true,
                     other => {
@@ -560,37 +592,50 @@ pub(super) async fn estimate_custom_objective_portfolio(call: Call<'_>) -> Built
     } else {
         crate::call::closures::closure_value(
             "__runmat_portfolio_objective".into(),
-            vec![fun, Value::Num(n as f64), Value::Num(if maximize { -1.0 } else { 1.0 })],
+            vec![
+                fun,
+                Value::Num(n as f64),
+                Value::Num(if maximize { -1.0 } else { 1.0 }),
+            ],
         )
     };
     let nonlcon = match (&covar, call.port.tracking_error, target_volatility) {
-        (Some(c), te, vol) if te.is_some() || vol.is_some() => crate::call::closures::closure_value(
-            "__runmat_portfolio_nonlcon".into(),
-            vec![
-                c.value()?,
-                column(&call.port.tracking_port.clone().unwrap_or_else(|| vec![0.0; n]))?,
-                Value::Num(te.map_or(-1.0, |t| t * t)),
-                Value::Num(vol.map_or(-1.0, |v| v * v)),
-            ],
-        ),
+        (Some(c), te, vol) if te.is_some() || vol.is_some() => {
+            crate::call::closures::closure_value(
+                "__runmat_portfolio_nonlcon".into(),
+                vec![
+                    c.value()?,
+                    column(
+                        &call
+                            .port
+                            .tracking_port
+                            .clone()
+                            .unwrap_or_else(|| vec![0.0; n]),
+                    )?,
+                    Value::Num(te.map_or(-1.0, |t| t * t)),
+                    Value::Num(vol.map_or(-1.0, |v| v * v)),
+                ],
+            )
+        }
         _ => empty(),
     };
-    let options = if call.port.solver_type == "fmincon" && !state::is_empty(&call.port.solver_options) {
-        call.port.solver_options.clone()
-    } else {
-        super::call(
-            call.runtime,
-            "optimoptions",
-            &[
-                state::char_value("fmincon"),
-                state::char_value("Algorithm"),
-                state::char_value("sqp"),
-                state::char_value("Display"),
-                state::char_value("off"),
-            ],
-        )
-        .await?
-    };
+    let options =
+        if call.port.solver_type == "fmincon" && !state::is_empty(&call.port.solver_options) {
+            call.port.solver_options.clone()
+        } else {
+            super::call(
+                call.runtime,
+                "optimoptions",
+                &[
+                    state::char_value("fmincon"),
+                    state::char_value("Algorithm"),
+                    state::char_value("sqp"),
+                    state::char_value("Display"),
+                    state::char_value("off"),
+                ],
+            )
+            .await?
+        };
     let problem = CustomProblem {
         objective,
         nonlcon,
@@ -600,7 +645,9 @@ pub(super) async fn estimate_custom_objective_portfolio(call: Call<'_>) -> Built
     if !model.binaries.is_empty() {
         // Mixed-integer problems: branch and bound over fmincon relaxations;
         // the page returns an integer exitflag here.
-        let outcome = solver(&call).branch_and_bound(&model, &Relax::Custom(&problem)).await?;
+        let outcome = solver(&call)
+            .branch_and_bound(&model, &Relax::Custom(&problem))
+            .await?;
         let Outcome::Solved(mut z, _) = outcome else {
             return Err(crate::build_runtime_error(
                 "Portfolio: the portfolio set is empty (the constraints are infeasible)",
@@ -613,14 +660,18 @@ pub(super) async fn estimate_custom_objective_portfolio(call: Call<'_>) -> Built
         values.push(Value::Num(1.0));
         return Ok(outputs(values));
     }
-    let (z, flag) = problem.solve(call.runtime, &model, &model.lb, &model.ub).await?;
+    let (z, flag) = problem
+        .solve(call.runtime, &model, &model.lb, &model.ub)
+        .await?;
     let mut values = weights_values(&call.port, &[clean(&z[..n])])?;
     values.push(exitflag_member(flag, call.runtime)?);
     Ok(outputs(values))
 }
 
 fn clean(x: &[f64]) -> Vec<f64> {
-    x.iter().map(|v| if v.abs() < 1e-12 { 0.0 } else { *v }).collect()
+    x.iter()
+        .map(|v| if v.abs() < 1e-12 { 0.0 } else { *v })
+        .collect()
 }
 
 /// The continuous exitflag: fmincon's integer flag as the documented
@@ -730,15 +781,11 @@ pub(super) async fn custom_objective_callback(
     let sense = state::scalar(&sense, "sense")?.unwrap_or(1.0);
     let z = state::vector(&z, "z")?.unwrap_or_default();
     let x = column(&z[..n.min(z.len())])?;
-    let value = crate::builtins::math::optim::common::call_function_in_context(
-        Some(runtime),
-        &fun,
-        [x],
-        1,
-    )
-    .await?
-    .value()
-    .clone();
+    let value =
+        crate::builtins::math::optim::common::call_function_in_context(Some(runtime), &fun, [x], 1)
+            .await?
+            .value()
+            .clone();
     let f = state::scalar(&value, "objective value")?
         .ok_or_else(|| invalid("the objective must return a real scalar"))?;
     Ok(Value::Num(sense * f))

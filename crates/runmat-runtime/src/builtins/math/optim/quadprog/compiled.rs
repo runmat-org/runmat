@@ -41,7 +41,6 @@ impl Prepared {
     pub(in crate::builtins::math::optim) fn algorithm(&self) -> runmat_builtins::OptimAlgorithm {
         self.controls.algorithm
     }
-
 }
 pub(in crate::builtins::math::optim) async fn prepare(
     problem: Problem,

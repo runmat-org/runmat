@@ -65,8 +65,7 @@ impl Default for SuppliedRows<KeepPoint> {
         }
     }
 }
-impl SuppliedRows<KeepPoint> {
-}
+impl SuppliedRows<KeepPoint> {}
 impl<P: PointProjection> Validation for SuppliedRows<P> {
     fn requires_exact_point(&self) -> bool {
         self.exact_point
