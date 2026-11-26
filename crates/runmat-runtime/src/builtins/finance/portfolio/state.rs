@@ -440,6 +440,15 @@ pub(super) fn struct_value(fields: Vec<(&str, Value)>) -> Value {
 
 /// Real numeric data of a value as a column-major matrix.
 pub(super) fn numeric(value: &Value, label: &str) -> BuiltinResult<Option<Mat>> {
+    let m = numeric_with_missing(value, label)?;
+    if m.as_ref().is_some_and(|m| m.data.iter().any(|v| v.is_nan())) {
+        return Err(invalid(format!("{label} must not contain NaN values")));
+    }
+    Ok(m)
+}
+
+/// Real numeric data where NaN marks a missing value (asset returns).
+pub(super) fn numeric_with_missing(value: &Value, label: &str) -> BuiltinResult<Option<Mat>> {
     if is_empty(value) {
         return Ok(None);
     }
@@ -457,9 +466,6 @@ pub(super) fn numeric(value: &Value, label: &str) -> BuiltinResult<Option<Mat>> 
         }
         _ => return Err(bad()),
     };
-    if data.iter().any(|v| v.is_nan()) {
-        return Err(invalid(format!("{label} must not contain NaN values")));
-    }
     Ok(Some(Mat { rows, cols, data }))
 }
 
@@ -549,7 +555,10 @@ pub(super) async fn texts(
     value: &Value,
 ) -> BuiltinResult<Option<Vec<String>>> {
     match value {
-        Value::Object(_) => text_list(&call(runtime, "cellstr", std::slice::from_ref(value)).await?),
+        Value::Object(object) => match crate::builtins::table::categorical_observation_labels(object) {
+            Ok(labels) => Ok(Some(labels.into_iter().map(Option::unwrap_or_default).collect())),
+            Err(_) => text_list(&call(runtime, "cellstr", std::slice::from_ref(value)).await?),
+        },
         Value::CharArray(chars) if chars.rows > 1 => {
             text_list(&call(runtime, "cellstr", std::slice::from_ref(value)).await?)
         }

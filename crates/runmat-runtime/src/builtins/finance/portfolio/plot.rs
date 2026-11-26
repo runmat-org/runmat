@@ -106,8 +106,9 @@ pub(super) async fn plot_frontier(call_args: Call<'_>) -> BuiltinResult<Value> {
             Some(ax) => ax.clone(),
             None => call(runtime, "gca", &[]).await?,
         };
-        let held = call(runtime, "ishold", std::slice::from_ref(&ax)).await?;
-        let was_held = matches!(held, Value::Bool(true));
+        // `ishold(ax)` is `NextPlot == "add"`.
+        let next = call(runtime, "get", &[ax.clone(), char_value("NextPlot")]).await?;
+        let was_held = super::state::text(&next)?.is_some_and(|t| t.eq_ignore_ascii_case("add"));
         call(runtime, "hold", &[ax.clone(), char_value("on")]).await?;
         let (r0, m0) = (port_risk(port, x0), port_return(port, x0));
         let marker = call(

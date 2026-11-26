@@ -81,7 +81,14 @@ impl Solver<'_> {
         let risk = port_risk(self.port, &x);
         let limit = risk * (1.0 + 1e-7) + 1e-10;
         match self.solve(model, Goal::MaxReturnAtRisk(limit)).await {
-            Ok(better) if port_return(self.port, &better) > port_return(self.port, &x) => Ok(better),
+            // Keep the tie-break only when the conic solve stays at the
+            // minimum risk; otherwise its tolerance would move the point.
+            Ok(better)
+                if port_return(self.port, &better) > port_return(self.port, &x)
+                    && port_risk(self.port, &better) <= limit =>
+            {
+                Ok(better)
+            }
             _ => Ok(x),
         }
     }
@@ -394,6 +401,7 @@ async fn sharpe_direct(s: &Solver<'_>, model: &Model) -> BuiltinResult<Option<Ve
         lb: lb.clone(),
         ub: ub.clone(),
         binaries: Vec::new(),
+        holding: Vec::new(),
         ret: vec![0.0; nv],
         ret0: 0.0,
         covar: model.covar.clone(),
@@ -593,13 +601,14 @@ pub(super) async fn estimate_custom_objective_portfolio(call: Call<'_>) -> Built
         // Mixed-integer problems: branch and bound over fmincon relaxations;
         // the page returns an integer exitflag here.
         let outcome = solver(&call).branch_and_bound(&model, &Relax::Custom(&problem)).await?;
-        let Outcome::Solved(z, _) = outcome else {
+        let Outcome::Solved(mut z, _) = outcome else {
             return Err(crate::build_runtime_error(
                 "Portfolio: the portfolio set is empty (the constraints are infeasible)",
             )
             .with_identifier("RunMat:Portfolio:InfeasibleSet")
             .build());
         };
+        model.zero_unheld(&mut z);
         let mut values = weights_values(&call.port, &[clean(&z[..n])])?;
         values.push(Value::Num(1.0));
         return Ok(outputs(values));

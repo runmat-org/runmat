@@ -71,6 +71,8 @@ pub(super) struct Model {
     pub lb: Vec<f64>,
     pub ub: Vec<f64>,
     pub binaries: Vec<usize>,
+    /// (weight, holding indicator) pairs: indicator 0 forces the weight to 0.
+    pub holding: Vec<(usize, usize)>,
     /// Net return coefficients and constant: `ret . z + ret0`.
     pub ret: Vec<f64>,
     pub ret0: f64,
@@ -92,6 +94,79 @@ pub(super) fn covariance_factor(covar: &Mat) -> Mat {
         }
     }
     out
+}
+
+/// Move solver round-off (at most 1e-6) in a fixed budget onto the held
+/// asset with the most room inside its bounds, so `sum(x)` equals the
+/// budget to machine precision.
+fn polish_budget(port: &Port, x: &mut [f64]) {
+    let (Some(lo), Some(hi)) = (port.lower_budget, port.upper_budget) else {
+        return;
+    };
+    if lo != hi {
+        return;
+    }
+    let residual = lo - x.iter().sum::<f64>();
+    if residual == 0.0 || residual.abs() > 1e-6 {
+        return;
+    }
+    let n = x.len();
+    let lower = port.lower_bound.clone().unwrap_or_else(|| vec![f64::NEG_INFINITY; n]);
+    let upper = port.upper_bound.clone().unwrap_or_else(|| vec![f64::INFINITY; n]);
+    let room = |i: usize| {
+        if residual > 0.0 {
+            upper[i] - x[i]
+        } else {
+            x[i] - lower[i]
+        }
+    };
+    if let Some(i) = (0..n)
+        .filter(|&i| x[i] != 0.0)
+        .max_by(|&a, &b| room(a).total_cmp(&room(b)))
+        .filter(|&i| room(i) >= residual.abs())
+    {
+        x[i] += residual;
+    }
+}
+
+/// Whether the asset bounds alone rule out the budget: the bounds' sum
+/// lies above the upper budget or below the lower budget.
+pub(super) fn budget_excludes_bounds(port: &Port, n: usize) -> bool {
+    let lower = port.lower_bound.clone().unwrap_or_else(|| vec![f64::NEG_INFINITY; n]);
+    let upper = port.upper_bound.clone().unwrap_or_else(|| vec![f64::INFINITY; n]);
+    let tol = 1e-12;
+    let low: f64 = lower.iter().sum();
+    let high: f64 = upper.iter().sum();
+    port.upper_budget.is_some_and(|u| low > u + tol) || port.lower_budget.is_some_and(|l| high < l - tol)
+}
+
+/// Bounds tightened by the budget: `x_i <= U - sum_{j!=i} lb_j` and
+/// `x_i >= L - sum_{j!=i} ub_j` where those sums are finite.
+fn implied_bounds(
+    lower: &[f64],
+    upper: &[f64],
+    lower_budget: Option<f64>,
+    upper_budget: Option<f64>,
+) -> (Vec<f64>, Vec<f64>) {
+    let lower_sum: f64 = lower.iter().sum();
+    let upper_sum: f64 = upper.iter().sum();
+    let mut lo = lower.to_vec();
+    let mut hi = upper.to_vec();
+    for i in 0..lower.len() {
+        if let Some(u) = upper_budget.filter(|u| u.is_finite()) {
+            let others = lower_sum - lower[i];
+            if others.is_finite() {
+                hi[i] = hi[i].min(u - others);
+            }
+        }
+        if let Some(l) = lower_budget.filter(|l| l.is_finite()) {
+            let others = upper_sum - upper[i];
+            if others.is_finite() {
+                lo[i] = lo[i].max(l - others);
+            }
+        }
+    }
+    (lo, hi)
 }
 
 pub(super) fn min_eigenvalue(covar: &Mat) -> f64 {
@@ -132,6 +207,7 @@ impl Model {
             lb: vec![f64::NEG_INFINITY; nv],
             ub: vec![f64::INFINITY; nv],
             binaries: Vec::new(),
+            holding: Vec::new(),
             ret: vec![0.0; nv],
             ret0: port.risk_free_rate.unwrap_or(0.0),
             covar: port.asset_covar.clone(),
@@ -253,11 +329,19 @@ impl Model {
                 model.ineq.push((sells, t));
             }
         }
-        // Holding indicators.
+        // Holding indicators. An unbounded side of an asset takes the bound
+        // the budget implies from the other assets' bounds (long-only
+        // portfolios with a budget of 1 hold at most 1 in any asset).
+        let (lower, upper) = if card {
+            implied_bounds(&lower, &upper, port.lower_budget, port.upper_budget)
+        } else {
+            (lower, upper)
+        };
         if card {
             for i in 0..n {
                 let d = db + i;
                 model.binaries.push(d);
+                model.holding.push((xb + i, d));
                 model.lb[d] = 0.0;
                 model.ub[d] = 1.0;
                 let (lo, hi) = (lower[i], upper[i]);
@@ -387,6 +471,16 @@ impl Model {
         }
     }
 
+    /// A weight whose holding indicator is 0 is exactly 0; drop the
+    /// relaxation's round-off.
+    pub(super) fn zero_unheld(&self, z: &mut [f64]) {
+        for &(x, d) in &self.holding {
+            if z[d] < 0.5 {
+                z[x] = 0.0;
+            }
+        }
+    }
+
     pub(super) fn net_return(&self, z: &[f64]) -> f64 {
         self.ret.iter().zip(z).map(|(a, b)| a * b).sum::<f64>() + self.ret0
     }
@@ -446,13 +540,20 @@ impl Solver<'_> {
         if matches!(goal, Goal::MaxReturn | Goal::MinRiskAtReturn(_) | Goal::MaxReturnAtRisk(_)) {
             Model::require_mean(self.port)?;
         }
-        let outcome = if model.binaries.is_empty() {
+        let outcome = if budget_excludes_bounds(self.port, model.n) {
+            Outcome::Infeasible
+        } else if model.binaries.is_empty() {
             self.relaxation(model, goal, &model.lb, &model.ub).await?
         } else {
             self.branch_and_bound(model, &Relax::Goal(goal)).await?
         };
         match outcome {
-            Outcome::Solved(z, _) => Ok(z[..model.n].to_vec()),
+            Outcome::Solved(mut z, _) => {
+                model.zero_unheld(&mut z);
+                let mut x = z[..model.n].to_vec();
+                polish_budget(self.port, &mut x);
+                Ok(x)
+            }
             Outcome::Infeasible => Err(crate::build_runtime_error(
                 "Portfolio: the portfolio set is empty (the constraints are infeasible)",
             )
@@ -499,8 +600,16 @@ impl Solver<'_> {
                 break;
             }
             let node = match relax {
-                Relax::Goal(goal) => self.relaxation(model, *goal, &lb, &ub).await?,
-                Relax::Custom(problem) => problem.relaxation(self.runtime, model, &lb, &ub).await?,
+                Relax::Goal(goal) => self.relaxation(model, *goal, &lb, &ub).await,
+                Relax::Custom(problem) => problem.relaxation(self.runtime, model, &lb, &ub).await,
+            };
+            // A node the solver cannot certify (for example an infeasible
+            // fixing that linprog/quadprog report as unverified) is pruned;
+            // unboundedness still stops the search.
+            let node = match node {
+                Ok(node) => node,
+                Err(e) if e.identifier() == Some("RunMat:Portfolio:UnboundedSet") => return Err(e),
+                Err(_) => continue,
             };
             let Outcome::Solved(z, objective) = node else {
                 continue;
@@ -530,6 +639,12 @@ impl Solver<'_> {
                 Some((j, _)) => {
                     let mut down = (lb.clone(), ub.clone());
                     down.1[j] = 0.0;
+                    // An unheld asset's weight is fixed at exactly 0, so the
+                    // solver leaves no round-off in it.
+                    for &(x, _) in model.holding.iter().filter(|(_, d)| *d == j) {
+                        down.0[x] = 0.0;
+                        down.1[x] = 0.0;
+                    }
                     let mut up = (lb, ub);
                     up.0[j] = 1.0;
                     if z[j] >= 0.5 {
@@ -580,12 +695,13 @@ impl Solver<'_> {
                 return Ok(self.port.solver_options.clone());
             }
         }
-        super::call(
-            self.runtime,
-            "optimoptions",
-            &[char_value(solver), char_value("Display"), char_value("off")],
-        )
-        .await
+        let mut args = vec![char_value(solver), char_value("Display"), char_value("off")];
+        if solver == "quadprog" {
+            // Tighter than quadprog's 1e-8 default so the budget equality
+            // survives checkFeasibility's 1e-8 test after branch and bound.
+            args.extend([char_value("ConstraintTolerance"), Value::Num(1e-10)]);
+        }
+        super::call(self.runtime, "optimoptions", &args).await
     }
 
     fn linear_args(

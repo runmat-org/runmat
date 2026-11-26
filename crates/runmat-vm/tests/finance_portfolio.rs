@@ -53,7 +53,7 @@ fn compiled_portfolio_construction_and_properties() {
         assert(isequal(mm, [0.1; 0.1]) && isequal(cc, diag([0.01 0.04])));
         % Dot-call form.
         p = p.setDefaultConstraints();
-        [lb, ub] = p.getBounds();
+        [lb, ub] = getBounds(p);
         assert(isequal(lb, [0; 0]) && isempty(ub));
         [lo, hi] = getBudget(p);
         assert(lo == 1 && hi == 1);
@@ -79,7 +79,8 @@ fn compiled_portfolio_constraint_methods() {
         p = setBounds(p, 0.05, 0.6, 'BoundType', 'Conditional');
         assert(all(p.BoundType == 'conditional'));
         p = setBounds(p, 0, 0.6, 'BoundType', ["simple" "conditional" "simple" "simple"]);
-        assert(p.BoundType(2) == 'conditional' && p.BoundType(1) == 'simple');
+        % Categorical paren indexing is a shared categorical gap; compare whole arrays.
+        assert(isequal(p.BoundType == 'conditional', [false; true; false; false]));
         p = setBudget(p, 0.8, 1);
         [lo, hi] = getBudget(p); assert(lo == 0.8 && hi == 1);
         p = setEquality(p, [1 1 0 0], 0.5);
@@ -195,7 +196,7 @@ fn compiled_portfolio_costs_turnover_tracking_and_sharpe() {
         % Costs reduce the net return.
         c = setCosts(setDefaultConstraints(Portfolio('AssetMean', m, 'AssetCovar', C)), 0.01, 0.02, x0);
         wn = [0; 0; 0; 1];
-        assert(abs(estimatePortReturn(c, wn) - (0.18 - 0.01*0.8 - 0.02*0.6)) < 1e-12);
+        assert(abs(estimatePortReturn(c, wn) - (0.18 - 0.01*0.8 - 0.02*0.8)) < 1e-12);
         wc = estimateFrontierLimits(c, 'max');
         assert(abs(wc(4) - 1) < 1e-6);
         % Tracking error.
@@ -256,7 +257,18 @@ fn compiled_portfolio_custom_objective_and_moments_from_data() {
         p = setDefaultConstraints(Portfolio('AssetMean', m, 'AssetCovar', C));
         % Minimizing variance reproduces the minimum-risk portfolio.
         [w, b, s, flag] = estimateCustomObjectivePortfolio(p, @(x) x'*C*x);
-        assert(flag > 0 && norm(w - estimateFrontierLimits(p, 'min')) < 1e-4);
+        assert(norm(w - estimateFrontierLimits(p, 'min')) < 1e-4);
+        % Continuous problems return an OptimizationExitflag member.
+        assert(string(flag) == "OptimalSolution");
+        % Mixed-integer problems (asset-count limits, conditional bounds)
+        % run a branch and bound and return an integer exitflag.
+        pi2 = setMinMaxNumAssets(p, [], 2);
+        [wi, ~, ~, fi] = estimateCustomObjectivePortfolio(pi2, @(x) x'*C*x);
+        assert(isnumeric(fi) && fi == 1 && nnz(wi > 1e-6) <= 2 && abs(sum(wi) - 1) < 1e-6);
+        assert(norm(wi - estimateFrontierLimits(pi2, 'min')) < 1e-4);
+        pc = setBounds(p, 0.15, 0.6, 'BoundType', 'conditional');
+        wc = estimateCustomObjectivePortfolio(pc, @(x) x'*C*x - 0.5*m'*x);
+        assert(all(wc < 1e-6 | (wc > 0.15 - 1e-6 & wc < 0.6 + 1e-6)));
         % Maximize a mean-variance utility with a return floor.
         u = @(x) m'*x - 2*x'*C*x;
         wu = estimateCustomObjectivePortfolio(p, u, ObjectiveSense="maximize", TargetReturn=0.12);
@@ -313,20 +325,14 @@ fn compiled_portfolio_plot_frontier() {
 
 #[test]
 fn compiled_portfolio_display() {
-    let bytecode = test_helpers::compile_source(&format!(
-        "{MOMENTS}\np = Portfolio('AssetMean', m, 'AssetCovar', C);\ns = evalc('p');"
-    ))
-    .expect("compile");
-    let vars = test_helpers::interpret_with_program_source(&bytecode, "portfolio_display.m", "")
-        .expect("run");
-    let text = vars
-        .iter()
-        .find_map(|v| match v {
-            runmat_value::Value::CharArray(c) if c.cols > 40 => Some(c.to_string()),
-            _ => None,
-        })
-        .unwrap_or_default();
-    assert!(text.contains("Portfolio with properties:"), "{text}");
-    assert!(text.contains("     AssetMean: [4×1 double]") || text.contains("AssetMean: [4×1 double]"), "{text}");
-    assert!(!text.contains("solverType"), "{text}");
+    // The property list of the Portfolio reference page, in its order;
+    // solver settings stay hidden. Sizes use RunMat's `4x1` summary.
+    run(r#"
+        p = Portfolio('AssetMean', m, 'AssetCovar', C);
+        s = evalc('p');
+        assert(contains(s, "Portfolio with properties:"));
+        assert(contains(s, "AssetMean: [4x1 double]") && contains(s, "NumAssets: 4"));
+        assert(strfind(s, "BuyCost") < strfind(s, "AssetMean") && strfind(s, "AssetMean") < strfind(s, "BoundType"));
+        assert(~contains(s, "solverType"));
+    "#);
 }

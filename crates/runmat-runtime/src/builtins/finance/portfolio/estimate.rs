@@ -177,8 +177,11 @@ pub(super) async fn estimate_bounds(call: Call<'_>) -> BuiltinResult<Value> {
     };
     let mut glb = vec![f64::NEG_INFINITY; n];
     let mut gub = vec![f64::INFINITY; n];
-    let mut empty_set = false;
+    let mut empty_set = super::solver::budget_excludes_bounds(&call.port, n);
     'assets: for i in 0..n {
+        if empty_set {
+            break;
+        }
         for (sign, slot) in [(-1.0, 0), (1.0, 1)] {
             let known = if slot == 0 { base.lb[i] } else { base.ub[i] };
             if !exact && known.is_finite() {
@@ -261,7 +264,7 @@ pub(super) async fn estimate_asset_moments(mut call: Call<'_>) -> BuiltinResult<
         }
         _ => (data.clone(), None),
     };
-    let x = state::matrix(&matrix_value, "AssetReturns").or_else(|_| {
+    let x = state::numeric_with_missing(&matrix_value, "AssetReturns").or_else(|_| {
         Err(invalid("AssetReturns must be a numeric matrix, table or timetable"))
     })?;
     let x = x.ok_or_else(|| invalid("AssetReturns must not be empty"))?;
