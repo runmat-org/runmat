@@ -167,7 +167,9 @@ pub mod fs {
 /// Ensure an in-process acceleration provider is registered for tests,
 /// invoking the supplied closure with the provider trait object.
 pub(crate) struct GlobalStateTestGuard {
+    // Field order is drop order: release this lock before the GC test lock.
     _guard: Option<MutexGuard<'static, ()>>,
+    _gc: Option<runmat_gc::GcTestLock>,
 }
 
 thread_local! {
@@ -179,23 +181,32 @@ thread_local! {
 /// The guard is re-entrant on the current thread because RNG tests can invoke
 /// acceleration-provider test helpers. Tests on different threads still
 /// serialize on the same mutex.
+///
+/// The outermost guard first takes the GC test lock (`runmat_gc::gc_test_lock`).
+/// Tests nest `gc_test_guard` and this guard in both orders; taking the GC
+/// lock first here gives the two locks one acquisition order, so two tests
+/// that nest them differently cannot deadlock.
 pub(crate) fn global_state_test_guard() -> GlobalStateTestGuard {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-    let guard = GLOBAL_STATE_TEST_DEPTH.with(|depth| {
+    let (guard, gc) = GLOBAL_STATE_TEST_DEPTH.with(|depth| {
         let current = depth.get();
-        let guard = if current == 0 {
-            Some(
-                LOCK.get_or_init(|| Mutex::new(()))
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner()),
-            )
+        let held = if current == 0 {
+            let gc = runmat_gc::gc_test_lock();
+            let guard = LOCK
+                .get_or_init(|| Mutex::new(()))
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            (Some(guard), Some(gc))
         } else {
-            None
+            (None, None)
         };
         depth.set(current + 1);
-        guard
+        held
     });
-    GlobalStateTestGuard { _guard: guard }
+    GlobalStateTestGuard {
+        _guard: guard,
+        _gc: gc,
+    }
 }
 
 impl Drop for GlobalStateTestGuard {
