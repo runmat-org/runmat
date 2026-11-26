@@ -87,6 +87,7 @@ const FAMILY: &[&str] = &[
     "lime",
     "mle",
     "nearest",
+    "Portfolio",
     "storedInteger",
 ];
 
@@ -427,6 +428,31 @@ async fn numerics_family_forms_classes_and_errors_execute_in_browser() {
              s = [-2.1 -0.9 -0.4 -0.2 0.0 0.1 0.3 0.4 0.6 0.9 1.3 2.2 4.8 -6.5 0.2 -0.1 0.5 -0.6 1.1 -1.4];\n\
              p = mle(s(1:10), Distribution=\"Stable\", Options=statset(\"MaxIter\", 20, \"MaxFunEvals\", 40));\n\
              assert(isequal(size(p), [1 4]) && p(1) > 0 && p(1) <= 2 && p(3) > 0);\n",
+        ),
+        (
+            "portfolio_forms.m",
+            "m = [0.05; 0.1; 0.12; 0.18];\n\
+             C = [0.0064 0.00408 0.00192 0; 0.00408 0.0289 0.0204 0.0119; 0.00192 0.0204 0.0576 0.0336; 0 0.0119 0.0336 0.1225];\n\
+             p = setDefaultConstraints(Portfolio('AssetMean', m, 'AssetCovar', C));\n\
+             wq = estimateFrontier(p, 4);\n\
+             wl = estimateFrontier(setSolver(p, 'lcprog', 'TieBreak', 'last'), 4);\n\
+             assert(max(abs(wq(:) - wl(:))) < 1e-6);\n\
+             [a, b] = p.getBounds();\n\
+             assert(isequal(a, zeros(4,1)) && isempty(b));\n\
+             [risk, ret] = p.estimatePortMoments(wq);\n\
+             assert(all(diff(risk) > 0) && all(diff(ret) > 0));\n\
+             w2 = estimateFrontierLimits(setMinMaxNumAssets(p, 2, 2), 'min');\n\
+             assert(nnz(w2) == 2 && abs(sum(w2) - 1) < 1e-9);\n\
+             bad = setGroups(setBounds(p, 0, 0.4), [1 1 0 0], 0.9, 1);\n\
+             expectError(@() estimateFrontierLimits(bad, 'min'), 'RunMat:Portfolio:InfeasibleSet');\n\
+             expectError(@() estimateFrontierLimits(setSolver(bad, 'lcprog'), 'min'), 'RunMat:Portfolio:InfeasibleSet');\n\
+             [x, fval, flag] = linprog([1;1], [], [], [1 1], 3, [0;0], [1;1]);\n\
+             assert(flag == -2 && isempty(x));\n\
+             [~, ~, flag] = quadprog(2*C, zeros(4,1), [], [], ones(1,4), 1, zeros(4,1), 0.2*ones(4,1));\n\
+             assert(flag == -2);\n\
+             f = @(w) -(m' * w) / sqrt(w' * C * w);\n\
+             [w, fv, ef] = estimateCustomObjectivePortfolio(p, f);\n\
+             assert(ef == \"OptimalSolution\" && ef ~= 'NoFeasiblePointFound');\n",
         ),
     ];
     for (name, program) in programs {

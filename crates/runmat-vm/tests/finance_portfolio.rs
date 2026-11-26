@@ -336,3 +336,99 @@ fn compiled_portfolio_display() {
         assert(~contains(s, "solverType"));
     "#);
 }
+
+#[test]
+fn compiled_portfolio_lcprog_matches_quadprog() {
+    // setSolver(p,'lcprog') solves the minimum-risk problems with Lemke's
+    // complementary pivoting; the weights match quadprog on the same problems.
+    // https://www.mathworks.com/help/finance/portfolio.setsolver.html
+    run(r#"
+        p = Portfolio('AssetMean', m, 'AssetCovar', C);
+        p = setDefaultConstraints(p);
+        q = setSolver(p, 'quadprog');
+        for tb = ["first", "last", "random"]
+            l = setSolver(p, 'lcprog', 'TieBreak', tb);
+            wq = estimateFrontier(q, 6);
+            wl = estimateFrontier(l, 6);
+            assert(max(abs(wq(:) - wl(:))) < 1e-6);
+            assert(abs(estimatePortRisk(l, estimateFrontierLimits(l, 'min')) - estimatePortRisk(q, estimateFrontierLimits(q, 'min'))) < 1e-9);
+        end
+        % Bounds, a group constraint and a target return.
+        p2 = setBounds(p, 0.05, 0.6);
+        p2 = setGroups(p2, [1 1 0 0], [], 0.5);
+        wq = estimateFrontierByReturn(setSolver(p2, 'quadprog'), [0.09 0.12]);
+        wl = estimateFrontierByReturn(setSolver(p2, 'lcprog'), [0.09 0.12]);
+        assert(max(abs(wq(:) - wl(:))) < 1e-6);
+        % Turnover adds buy/sell variables.
+        p3 = setTurnover(setInitPort(p, [0.25;0.25;0.25;0.25]), 0.3);
+        wq = estimateFrontierLimits(setSolver(p3, 'quadprog'), 'min');
+        wl = estimateFrontierLimits(setSolver(p3, 'lcprog', 'MaxIter', 5000, 'TolPiv', 1e-10), 'min');
+        assert(max(abs(wq - wl)) < 1e-6 && abs(sum(wl) - 1) < 1e-9);
+        % Mixed-integer: asset-count limits run branch and bound on lcprog relaxations.
+        p4 = setMinMaxNumAssets(p, 2, 2);
+        wq = estimateFrontierLimits(setSolver(p4, 'quadprog'), 'min');
+        wl = estimateFrontierLimits(setSolver(p4, 'lcprog'), 'min');
+        assert(max(abs(wq - wl)) < 1e-6 && nnz(wl) == 2);
+        % An empty set is reported as infeasible; bad options are errors.
+        bad = setSolver(setGroups(setBounds(p, 0, 0.4), [1 1 0 0], 0.9, 1), 'lcprog');
+        try
+            estimateFrontierLimits(bad, 'min');
+            assert(false);
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:Portfolio:InfeasibleSet'));
+        end
+        try
+            setSolver(p, 'lcprog', 'Bogus', 1);
+            assert(false);
+        catch err
+            assert(contains(err.message, 'Bogus'));
+        end
+        try
+            estimateFrontierLimits(setSolver(p, 'lcprog', 'TieBreak', 'middle'), 'min');
+            assert(false);
+        catch err
+            assert(contains(err.message, 'TieBreak'));
+        end
+        l = setSolver(p, 'lcprog', 'MaxIter', 1);
+        try
+            estimateFrontierLimits(l, 'min');
+            assert(false);
+        catch err
+            assert(contains(err.message, 'lcprog'));
+        end
+    "#);
+}
+
+#[test]
+fn compiled_dot_calls_keep_the_requested_output_count() {
+    // obj.method(...) passes nargout to builtin-registered class methods as
+    // method(obj, ...) does: Portfolio and the problem-based OptimizationProblem.
+    // Enumeration members compare with text naming them
+    // (https://www.mathworks.com/help/matlab/matlab_oop/operations-on-enumerations.html).
+    run(r#"
+        p = Portfolio('AssetMean', m, 'AssetCovar', C, 'LowerBound', 0, 'UpperBound', 0.5, 'Budget', 1);
+        [a, b] = p.getBounds();
+        assert(isequal(a, zeros(4,1)) && isequal(b, 0.5*ones(4,1)));
+        [lb, ub] = getBounds(p);
+        assert(isequal(a, lb) && isequal(b, ub));
+        w = p.estimateFrontierLimits('min');
+        [risk, ret] = p.estimatePortMoments(w);
+        [risk2, ret2] = estimatePortMoments(p, w);
+        assert(risk == risk2 && ret == ret2);
+        [lo, hi] = p.getBudget();
+        assert(lo == 1 && hi == 1);
+
+        x = optimvar('x', 2, 'LowerBound', 0, 'UpperBound', 4);
+        prob = optimproblem('Objective', -x(1) - 2*x(2));
+        prob.Constraints.c = x(1) + x(2) <= 5;
+        [sol, fval, exitflag] = prob.solve();
+        [sol2, fval2, exitflag2] = solve(prob);
+        assert(abs(fval - fval2) < 1e-9 && abs(fval + 9) < 1e-6);
+        assert(exitflag == "OptimalSolution" && exitflag == 'OptimalSolution');
+        assert("OptimalSolution" == exitflag && ~(exitflag ~= "OptimalSolution"));
+        assert(exitflag ~= "NoFeasiblePointFound" && ~(exitflag == "NoSuchMember"));
+        assert(isequal(exitflag == ["OptimalSolution", "SolverLimitExceeded"], [true false]));
+        assert(isequal(exitflag ~= {'OptimalSolution'; 'NoFeasiblePointFound'}, [false; true]));
+        assert(exitflag == exitflag2);
+    "#);
+}
