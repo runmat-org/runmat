@@ -1359,6 +1359,61 @@ fn is_runtime_webgpu_adapter_unavailable(status: &GpuStatusPayload) -> bool {
         .unwrap_or(false)
 }
 
+/// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+/// suppressed; ans takes the first output the callee assigned, and a
+/// no-output callee runs without error. periodogram plots at nargout 0.
+/// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+/// https://www.mathworks.com/help/matlab/ref/ans.html,
+/// https://www.mathworks.com/help/signal/ref/periodogram.html
+#[wasm_bindgen_test(async)]
+async fn statement_calls_run_at_nargout_zero_in_browser() {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct StatementExecution {
+        error: Option<shared::ExecError>,
+        figures_touched: Vec<u32>,
+    }
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let executed: StatementExecution = shared::execute_script_payload(
+        &runtime,
+        r#"
+twice(4);
+assert(ans == 8, 'suppressed call sets ans');
+seen()
+assert(ans == 0, 'callee sees nargout 0');
+ans = 5;
+noout();
+noout
+h = @noout;
+h();
+maybe(0);
+assert(ans == 5, 'unassigned first output leaves ans');
+k = @() 9;
+k();
+assert(ans == 9, 'anonymous statement value is ans');
+max([1 9 3]);
+assert(ans == 9, 'builtin statement sets ans');
+periodogram(sin(2*pi*4*(0:63)/32));
+function noout()
+end
+function r = twice(x)
+r = 2 * x;
+end
+function r = maybe(x)
+if x
+r = 1;
+end
+end
+function r = seen()
+r = nargout;
+end
+"#,
+    )
+    .await;
+    assert!(executed.error.is_none(), "{:?}", executed.error);
+    assert_eq!(executed.figures_touched.len(), 1, "periodogram plots once");
+}
+
 #[wasm_bindgen_test(async)]
 async fn impedance_loop_executes_without_runtime_error() {
     shared::assert_impedance_loop_executes_without_runtime_error().await;
