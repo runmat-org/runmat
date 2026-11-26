@@ -6,7 +6,7 @@ use super::support::{call, PathGuard};
 use crate::builtins::common::path_search::search_directories;
 use crate::builtins::common::path_state::PATH_LIST_SEPARATOR;
 
-fn locked() -> (std::sync::MutexGuard<'static, ()>, PathGuard) {
+fn locked() -> (runmat_filesystem::ProviderOverrideGuard, PathGuard) {
     let lock = runmat_filesystem::provider_override_lock();
     (lock, PathGuard::new())
 }

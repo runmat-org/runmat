@@ -147,7 +147,6 @@ pub(crate) async fn nominal_getlabels(
     runtime: Option<crate::context::RuntimeContext>,
     value: Value,
 ) -> BuiltinResult<RootedValue> {
-    use crate::context::host_allocation::{HostAllocationPolicy, HostAllocationReceipt};
     let source = RootedValue::in_optional_context(value, runtime.as_ref())?;
     let Value::Object(object) = source.value() else {
         return Err(invalid_argument("getlabels requires a nominal array"));
@@ -155,18 +154,30 @@ pub(crate) async fn nominal_getlabels(
     if !object.is_class(NOMINAL_CLASS) {
         return Err(invalid_argument("getlabels requires a nominal array"));
     }
+    category_label_cell(runtime.as_ref(), object, false)
+}
+
+/// The category labels of a categorical or nominal array as a cell array of
+/// character vectors: a row for `getlabels`, a column for `categories`.
+pub(crate) fn category_label_cell(
+    runtime: Option<&crate::context::RuntimeContext>,
+    object: &ObjectInstance,
+    column: bool,
+) -> BuiltinResult<RootedValue> {
+    use crate::context::host_allocation::{HostAllocationPolicy, HostAllocationReceipt};
     let Some(Value::StringArray(dictionary)) = object.property("Categories") else {
-        return Err(invalid_variable("nominal: missing level dictionary"));
+        return Err(invalid_variable("categorical: missing category dictionary"));
     };
     dictionary.validate_layout().map_err(invalid_variable)?;
     let label = |index: usize| {
         dictionary.data()[index]
             .as_str()
             .filter(|label| !label.is_empty())
-            .ok_or_else(|| invalid_variable("nominal: invalid level label"))
+            .ok_or_else(|| invalid_variable("categorical: invalid category label"))
     };
     let count = dictionary.data().len();
-    if let Some(runtime) = runtime.as_ref() {
+    let shape = if column { [count, 1] } else { [1, count] };
+    if let Some(runtime) = runtime {
         let managed = HostAllocationReceipt::policy(Some(runtime))
             .map_err(|cause| nominal_label_allocation(runtime, cause))?
             == HostAllocationPolicy::Managed;
@@ -206,13 +217,13 @@ pub(crate) async fn nominal_getlabels(
                 .map(Value::CharArray)
             },
         )?;
-        return crate::execution::structure::cell::from_rooted_values(runtime, &[1, count], values);
+        return crate::execution::structure::cell::from_rooted_values(runtime, &shape, values);
     }
     let values = (0..count)
         .map(|index| label(index).map(|text| Value::CharArray(CharArray::new_row(text))))
         .collect::<BuiltinResult<Vec<_>>>()?;
     RootedValue::in_optional_context(
-        Value::Cell(CellArray::new(values, 1, count).map_err(invalid_variable)?),
+        Value::Cell(CellArray::new(values, shape[0], shape[1]).map_err(invalid_variable)?),
         None,
     )
 }
@@ -313,7 +324,7 @@ pub(crate) async fn nominal_subsref(
         value,
         path,
         |value, step| async move {
-            let Value::Object(mut object) = value else {
+            let Value::Object(object) = value else {
                 return Err(invalid_argument("nominal.subsref requires a nominal array"));
             };
             if !object.is_class(NOMINAL_CLASS) {
@@ -322,44 +333,15 @@ pub(crate) async fn nominal_subsref(
             if step.kind() != crate::object::indexing::ObjectIndexKind::Paren {
                 return Err(invalid_index("nominal supports parenthesis array indexing"));
             }
-            let Some(Value::Tensor(codes)) = object.property("Codes") else {
-                return Err(invalid_variable("nominal: missing observation codes"));
-            };
-            let plan = match runtime_for_read.as_ref() {
-                Some(runtime) => {
-                    crate::object::indexing::plan_for_shape_in_context(
-                        runtime,
-                        codes.shape(),
-                        &step,
-                        false,
-                    )
-                    .await?
-                }
-                None => {
-                    crate::object::indexing::plan_for_shape(codes.shape(), &step, false).await?
-                }
-            };
-            let selected = crate::indexing::read_slice::read_tensor_array_from_plan_in_context(
-                runtime_for_read.as_ref(),
-                codes,
-                &plan,
-            )?;
-            crate::execution::object::replacement::replace_property(
-                runtime_for_read.as_ref(),
-                &mut object,
-                "Codes",
-                Value::Tensor(selected),
-                |_, cause| {
-                    crate::context::host_allocation::host_allocation_runtime_error(
-                        runtime_for_read.as_ref(),
-                        "RunMat:nominal:AllocationFailed",
-                        "nominal subset publication failed",
-                        cause,
-                    )
-                },
-                invalid_variable,
-            )?;
-            RootedValue::in_optional_context(Value::Object(object), runtime_for_read.as_ref())
+            let runtime = runtime_for_read.as_ref();
+            let selected = crate::builtins::table::containers::categorical_paren_read(
+                runtime,
+                object,
+                &step,
+                "nominal.subsref",
+            )
+            .await?;
+            RootedValue::in_optional_context(selected, runtime)
         },
         None,
     )

@@ -255,6 +255,8 @@ async fn data_family_documented_forms_execute_in_browser() {
         ("zoned_datetime_forms.m", ZONED_DATETIME_FORMS),
         ("grouptransform_forms.m", GROUPTRANSFORM_FORMS),
         ("nominal_forms.m", NOMINAL_FORMS),
+        ("categorical_indexing_forms.m", CATEGORICAL_INDEXING_FORMS),
+        ("timetable_dimension_forms.m", TIMETABLE_DIMENSION_FORMS),
     ];
     let mut failures = Vec::new();
     for (name, program) in programs {

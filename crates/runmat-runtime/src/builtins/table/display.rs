@@ -443,3 +443,81 @@ pub(super) fn trim_float(mut text: String) -> String {
     }
     text
 }
+
+/// Display text of a categorical or nominal array (categorical.html): each
+/// element shows its category name, undefined elements show `<undefined>`,
+/// and columns are padded to a common width. Returns `None` for other values.
+pub fn categorical_display_text(value: &Value) -> BuiltinResult<Option<String>> {
+    let Value::Object(object) = value else {
+        return Ok(None);
+    };
+    if !is_categorical_operand(value) {
+        return Ok(None);
+    }
+    let labels = categorical_observation_labels(object)?;
+    let shape = categorical_display_shape(object, labels.len());
+    if labels.is_empty() {
+        return Ok(Some(format!(
+            "{} empty {} array",
+            shape
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("×"),
+            object.class_name()
+        )));
+    }
+    let grid =
+        crate::builtins::common::format::text_grid::TextGrid::column_major(&shape, labels.len());
+    let mut widths = vec![0; grid.scratch_columns()];
+    let mut text = String::new();
+    grid.write(
+        &mut text,
+        &mut widths,
+        |out, index| {
+            let label = labels.get(index).ok_or_else(|| {
+                invalid_variable("categorical: display index is outside the array")
+            })?;
+            out.write_str(label.as_deref().unwrap_or("<undefined>"))
+                .map_err(|_| invalid_variable("categorical: unable to write display text"))
+        },
+        || invalid_variable("categorical: unable to write display text"),
+    )?;
+    Ok(Some(text))
+}
+
+/// One-line summary of a categorical or nominal array inside a container:
+/// the label of a scalar, otherwise `[m×n categorical]`.
+pub fn categorical_summary(value: &Value) -> BuiltinResult<Option<String>> {
+    let Value::Object(object) = value else {
+        return Ok(None);
+    };
+    if !is_categorical_operand(value) {
+        return Ok(None);
+    }
+    let labels = categorical_observation_labels(object)?;
+    if labels.len() == 1 {
+        return Ok(Some(
+            labels[0]
+                .clone()
+                .unwrap_or_else(|| "<undefined>".to_owned()),
+        ));
+    }
+    let shape = categorical_display_shape(object, labels.len());
+    Ok(Some(format!(
+        "[{} {}]",
+        shape
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("×"),
+        object.class_name()
+    )))
+}
+
+fn categorical_display_shape(object: &ObjectInstance, len: usize) -> Vec<usize> {
+    match object.property("Codes") {
+        Some(Value::Tensor(codes)) if codes.shape().len() >= 2 => codes.shape().to_vec(),
+        _ => vec![len, usize::from(len > 0)],
+    }
+}

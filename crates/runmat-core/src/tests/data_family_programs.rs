@@ -402,7 +402,7 @@ X = {'r' 'b' 'g'; 'g' 'r' 'b'; 'b' 'r' 'g'};
 labels = {'blue', 'green', 'red'};
 colors = nominal(X, labels);
 if ~(strcmp(class(colors), 'nominal') && isequal(size(colors), [3 3])), f{end+1} = 'class and size'; end
-if ~isequal(cellstr(colors), {'red' 'blue' 'green'; 'green' 'red' 'blue'; 'blue' 'red' 'green'}), f{end+1} = sprintf('labels %s', strjoin(cellstr(colors(:))', ',')); end
+if ~isequal(cellstr(colors), {'red' 'blue' 'green'; 'green' 'red' 'blue'; 'blue' 'red' 'green'}), c = cellstr(colors); f{end+1} = sprintf('labels %s %s %s', class(c), mat2str(size(c)), strjoin(c(:)', ',')); end
 if ~isequal(colors == 'red', logical([1 0 0; 0 1 0; 0 1 0])), f{end+1} = 'eq'; end
 if ~isequal(ismember(colors, {'red', 'blue'}), logical([1 1 0; 0 1 1; 1 1 0])), f{end+1} = 'ismember cellstr'; end
 if ~isequal(ismember(colors, "green"), logical([0 0 1; 1 0 0; 0 0 1])), f{end+1} = 'ismember string'; end
@@ -455,6 +455,89 @@ if ~isequal(cellstr(changed), {'green' 'blue' 'green'; 'green' 'red' 'blue'; 're
 [g, gn] = grp2idx(colors(:));
 if ~(isequal(g, [3; 2; 1; 1; 3; 3; 2; 1; 2]) && isequal(gn, {'blue'; 'green'; 'red'})), f{end+1} = 'grp2idx'; end
 assert(isempty(f), strjoin(f, ', '));"#;
+
+/// categorical paren indexing, assignment, deletion and `categories`
+/// (www.mathworks.com/help/matlab/ref/categorical.html,
+/// .../matlab_prog/add-and-remove-categories.html,
+/// .../ref/categorical.categories.html).
+pub(crate) const CATEGORICAL_INDEXING_FORMS: &str = r#"f = {};
+A = categorical({'red' 'blue' 'red' 'green'});
+if ~isequal(categories(A), {'blue'; 'green'; 'red'}), f{end+1} = 'categories'; end
+B = A([2 4]);
+if ~(isa(B, 'categorical') && isequal(size(B), [1 2]) && isequal(cellstr(B), {'blue' 'green'}) && isequal(categories(B), categories(A))), f{end+1} = 'select'; end
+if ~isequal(cellstr(A(end)), {'green'}), f{end+1} = 'end'; end
+if ~isequal(cellstr(A(logical([1 0 1 0]))), {'red' 'red'}), f{end+1} = 'logical select'; end
+if ~(isequal(size(A(:)), [4 1]) && isequal(cellstr(A(2:end)), {'blue' 'red' 'green'})), f{end+1} = 'colon and range'; end
+c = categorical({'x'; 'y'});
+if ~isequal(cellstr(c(2)), {'y'}), f{end+1} = 'column linear'; end
+if ~(isequal(c, categorical({'x'; 'y'})) && ~isequal(c, categorical({'y'; 'x'}))), f{end+1} = 'isequal'; end
+txt = evalc('disp(c)');
+if ~(contains(txt, 'x') && contains(txt, 'y') && ~contains(txt, 'props')), f{end+1} = sprintf('display %s', txt); end
+txt = evalc('c');
+if contains(txt, 'props'), f{end+1} = sprintf('variable display %s', txt); end
+A(2) = 'green';
+if ~(isequal(cellstr(A), {'red' 'green' 'red' 'green'}) && isequal(categories(A), {'blue'; 'green'; 'red'})), f{end+1} = 'assign existing'; end
+A(1) = "purple";
+if ~(isequal(cellstr(A), {'purple' 'green' 'red' 'green'}) && isequal(categories(A), {'blue'; 'green'; 'red'; 'purple'})), f{end+1} = 'assign new category'; end
+A([3 4]) = {'cyan', 'blue'};
+if ~(isequal(cellstr(A), {'purple' 'green' 'cyan' 'blue'}) && isequal(categories(A), {'blue'; 'green'; 'red'; 'purple'; 'cyan'})), f{end+1} = 'assign cellstr'; end
+A(2) = '';
+if ~isequal(ismissing(A), [false true false false]), f{end+1} = 'assign undefined'; end
+A(6) = 'red';
+if ~(isequal(size(A), [1 6]) && isequal(ismissing(A), [false true false false true false])), f{end+1} = 'growth'; end
+A([2 5]) = [];
+if ~(isequal(cellstr(A), {'purple' 'cyan' 'blue' 'red'}) && numel(categories(A)) == 5), f{end+1} = 'delete'; end
+C = categorical({'x' 'y'});
+A(1:2) = C;
+if ~(isequal(cellstr(A), {'x' 'y' 'blue' 'red'}) && isequal(categories(A), {'blue'; 'green'; 'red'; 'purple'; 'cyan'; 'x'; 'y'})), f{end+1} = 'assign categorical'; end
+M = categorical([1 2; 3 1], [1 2 3], {'lo', 'mid', 'hi'});
+M(2, :) = 'mid';
+if ~isequal(cellstr(M), {'lo' 'mid'; 'mid' 'mid'}), f{end+1} = 'matrix row'; end
+P = categorical({'a' 'b'}, {'a' 'b'}, 'Protected', true);
+P(1) = 'b';
+if ~isequal(cellstr(P), {'b' 'b'}), f{end+1} = 'protected existing'; end
+try
+    P(2) = 'c';
+    f{end+1} = 'protected new category accepted';
+catch
+end
+O = categorical({'lo' 'hi'}, {'lo' 'hi'}, 'Ordinal', true);
+O(1) = 'hi';
+if ~(isordinal(O) && isequal(cellstr(O), {'hi' 'hi'})), f{end+1} = 'ordinal existing'; end
+try
+    O(1) = 'mid';
+    f{end+1} = 'ordinal new category accepted';
+catch
+end
+try
+    A(1) = 5;
+    f{end+1} = 'numeric value accepted';
+catch
+end
+E = categorical({});
+if ~(iscell(categories(E)) && isequal(size(categories(E)), [0 1])), f{end+1} = 'empty categories'; end
+assert(isempty(f), strjoin(f, ', '));"#;
+
+/// Timetable dimension names follow the row-times input or variable
+/// (www.mathworks.com/help/matlab/ref/timetable.html, table2timetable.html,
+/// timetable2table.html).
+pub(crate) const TIMETABLE_DIMENSION_FORMS: &str = r#"MeasurementTime = datetime(2024, 1, 1) + hours(0:2)';
+Temp = [37.3; 39.1; 42.3];
+TT = timetable(MeasurementTime, Temp);
+assert(isequal(TT.Properties.DimensionNames, {'MeasurementTime', 'Variables'}), strjoin(TT.Properties.DimensionNames, ','));
+assert(isequal(TT.MeasurementTime, MeasurementTime));
+S = TT(2:3, :);
+assert(isequal(S.Properties.DimensionNames{1}, 'MeasurementTime'));
+T = timetable2table(TT);
+assert(isequal(T.Properties.VariableNames, {'MeasurementTime', 'Temp'}));
+R = table2timetable(T);
+assert(isequal(R.Properties.DimensionNames{1}, 'MeasurementTime'));
+N = timetable(Temp, 'RowTimes', MeasurementTime);
+assert(isequal(N.Properties.DimensionNames{1}, 'Time'));
+G = timetable(Temp, 'SampleRate', 1);
+assert(isequal(G.Properties.DimensionNames{1}, 'Time'));
+E = timetable(datetime(2024, 1, 1) + hours(0:2)', Temp);
+assert(isequal(E.Properties.DimensionNames{1}, 'Time'));"#;
 
 /// parquetwrite: every name-value option and the documented type mappings,
 /// including row names, LIST cells, nested tables and timetables, zoned and

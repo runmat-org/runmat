@@ -175,7 +175,7 @@ pub(super) fn publish(
     let Value::Object(object) = &mut result else {
         unreachable!("canonical timetable constructor")
     };
-    set_timetable_row_times(runtime, object, Some(times))?;
+    set_timetable_row_times(runtime, object, Some(times), None)?;
     if dimensions != ["Time", DEFAULT_VARIABLE_DIM_NAME] {
         let properties = table_public_properties(object)?;
         let dimensions =

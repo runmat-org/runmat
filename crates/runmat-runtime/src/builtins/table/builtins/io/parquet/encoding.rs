@@ -1299,7 +1299,7 @@ mod tests {
         let Value::Object(object) = &mut source else {
             panic!("expected timetable");
         };
-        set_timetable_row_times(None, object, Some(row_times)).unwrap();
+        set_timetable_row_times(None, object, Some(row_times), None).unwrap();
         let properties = table_public_properties(object).unwrap();
         let dimensions = Value::StringArray(
             runmat_value::StringArray::new(

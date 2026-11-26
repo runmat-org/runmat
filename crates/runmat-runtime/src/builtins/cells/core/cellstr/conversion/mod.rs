@@ -61,7 +61,8 @@ fn categorical(object: &runmat_value::ObjectInstance) -> crate::BuiltinResult<Va
             ))
         })
         .collect();
-    runmat_value::CellArray::new_with_shape(cells, shape)
+    // Labels come in column-major element order (cellstr.html: same size as A).
+    runmat_value::CellArray::from_column_major(cells, shape)
         .map(Value::Cell)
         .map_err(super::error::internal)
 }

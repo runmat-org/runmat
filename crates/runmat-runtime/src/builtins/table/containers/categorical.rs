@@ -2,6 +2,7 @@ use super::*;
 use crate::builtins::table::display::trim_float;
 use runmat_value::{NumericScalar, StringElement};
 
+mod assign;
 mod labels;
 mod levels;
 mod level_queries;
@@ -13,9 +14,11 @@ mod row_append;
 #[cfg(any(test, feature = "portfolio-qualification"))]
 mod static_levels;
 pub(crate) use self::labels::{categorical_label_view, CategoricalLabelView};
+pub(crate) use assign::{categorical_paren_assign, categorical_paren_read};
 pub(crate) use clip::clip_categorical;
 pub(crate) use concat::{
-    categorical_concat_codes, categorical_concat_finish, is_categorical_operand,
+    categorical_concat_codes, categorical_concat_finish, categorical_values_equal,
+    is_categorical_operand,
 };
 pub(crate) use dictionary::{
     append_categorical_category, categorical_bin_column, categorical_bin_column_with_shape,

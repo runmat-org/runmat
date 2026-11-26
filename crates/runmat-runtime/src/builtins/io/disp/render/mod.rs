@@ -286,6 +286,19 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
             RenderMode::Nested => vec![crate::builtins::table::table_summary_text(value)
                 .unwrap_or_else(|_| value.to_string())],
         },
+        Value::Object(_) if crate::builtins::table::is_categorical_operand(value) => match mode {
+            RenderMode::TopLevel => crate::builtins::table::categorical_display_text(value)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| value.to_string())
+                .lines()
+                .map(|line| line.to_string())
+                .collect(),
+            RenderMode::Nested => vec![crate::builtins::table::categorical_summary(value)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| value.to_string())],
+        },
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => match mode {
             RenderMode::TopLevel => crate::builtins::datetime::datetime_display_text(value)
                 .map(|text| text.unwrap_or_else(|| value.to_string()))

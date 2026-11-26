@@ -445,6 +445,12 @@ pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), cra
                 .flatten()
                 .unwrap_or_else(|| value.to_string())
         }
+        Value::Object(_) if crate::builtins::table::is_categorical_operand(value) => {
+            crate::builtins::table::categorical_display_text(value)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| value.to_string())
+        }
         _ => value.to_string(),
     };
     record_value_text(label, value, value_text)

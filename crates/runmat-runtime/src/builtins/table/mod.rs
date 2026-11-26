@@ -24,15 +24,17 @@ pub(crate) use self::containers::{
     categorical_concat_finish, categorical_declared_levels, categorical_extrema_to_value,
     categorical_from_args, categorical_label_view, categorical_labels,
     categorical_levels_for_observations, categorical_max_evaluate, categorical_min_evaluate,
-    categorical_observation_labels, is_categorical_operand, timetable_row_times,
-    CategoricalComparison,
+    categorical_observation_labels, categorical_values_equal, is_categorical_operand,
+    timetable_row_times, CategoricalComparison,
 };
 #[cfg(any(test, feature = "portfolio-qualification"))]
 pub(crate) use self::containers::{
     categorical_from_static_levels_in_captured_context, CategoricalLabelView,
 };
+pub use self::display::{
+    categorical_display_text, categorical_summary, table_display_text, table_summary_text,
+};
 pub(crate) use self::display::{categorical_label_at, ManagedTablePreview};
-pub use self::display::{table_display_text, table_summary_text};
 use self::facade::*;
 pub use self::metadata::*;
 pub(crate) use self::object::sortrows_table_view;

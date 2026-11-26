@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// provider callback cannot invert it while another fixture is active.
 pub(super) struct MatTestStateGuard {
     _workspace: std::sync::MutexGuard<'static, ()>,
-    _filesystem: std::sync::MutexGuard<'static, ()>,
+    _filesystem: runmat_filesystem::ProviderOverrideGuard,
     _global: crate::builtins::common::test_support::AccelTestGuard,
 }
 

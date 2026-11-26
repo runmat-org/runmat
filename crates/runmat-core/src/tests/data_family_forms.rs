@@ -113,6 +113,21 @@ fn nominal_documented_forms() {
     run_clean(&mut session, NOMINAL_FORMS);
 }
 
+/// categorical paren indexing, assignment and deletion, and `categories`
+/// (www.mathworks.com/help/matlab/ref/categorical.html).
+#[test]
+fn categorical_indexing_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, CATEGORICAL_INDEXING_FORMS);
+}
+
+/// timetable dimension names (www.mathworks.com/help/matlab/ref/timetable.html).
+#[test]
+fn timetable_dimension_names() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, TIMETABLE_DIMENSION_FORMS);
+}
+
 /// parquetwrite documented options and type mappings, and row names read
 /// back (www.mathworks.com/help/matlab/ref/parquetwrite.html).
 #[test]

@@ -99,7 +99,7 @@ fn workspace_guard() -> std::sync::MutexGuard<'static, ()> {
 
 fn test_guard() -> (
     std::sync::MutexGuard<'static, ()>,
-    std::sync::MutexGuard<'static, ()>,
+    runmat_filesystem::ProviderOverrideGuard,
 ) {
     let fs_lock = runmat_filesystem::provider_override_lock();
     let workspace = workspace_guard();

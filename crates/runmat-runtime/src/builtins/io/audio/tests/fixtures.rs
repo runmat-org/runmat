@@ -3,7 +3,7 @@ use super::*;
 pub(super) struct AudioFileFixture {
     pub(super) path: PathBuf,
     _owner: runmat_filesystem::ProviderGuard,
-    _lock: std::sync::MutexGuard<'static, ()>,
+    _lock: runmat_filesystem::ProviderOverrideGuard,
 }
 
 pub(super) fn audio_file(ext: &str, bytes: &[u8]) -> AudioFileFixture {

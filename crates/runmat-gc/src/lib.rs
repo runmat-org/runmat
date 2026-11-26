@@ -1562,6 +1562,13 @@ impl Drop for GcTestLock {
     }
 }
 
+/// Whether the current thread holds the GC test lock. A fixture that must take
+/// a lock ordered before it (the filesystem provider lock) skips that lock when
+/// the thread already holds this one, rather than inverting the order.
+pub fn gc_test_lock_held() -> bool {
+    GC_TEST_LOCK_HELD.with(|held| held.borrow().0 > 0)
+}
+
 /// Takes the GC test lock (re-entrant on this thread) without resetting the heap.
 pub fn gc_test_lock() -> GcTestLock {
     enter_gc_test_lock();

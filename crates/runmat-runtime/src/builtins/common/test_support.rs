@@ -167,9 +167,11 @@ pub mod fs {
 /// Ensure an in-process acceleration provider is registered for tests,
 /// invoking the supplied closure with the provider trait object.
 pub(crate) struct GlobalStateTestGuard {
-    // Field order is drop order: release this lock before the GC test lock.
+    // Field order is drop order: this lock, then the GC test lock, then the
+    // filesystem provider lock (the reverse of acquisition).
     _guard: Option<MutexGuard<'static, ()>>,
     _gc: Option<runmat_gc::GcTestLock>,
+    _provider: Option<runmat_filesystem::ProviderOverrideGuard>,
 }
 
 thread_local! {
@@ -188,21 +190,28 @@ thread_local! {
 /// that nest them differently cannot deadlock.
 ///
 /// Lock order: `runmat_filesystem::provider_override_lock` first, then the GC
-/// test lock, then this guard. A test that needs the provider lock takes it
-/// before this guard or `gc_test_guard`.
+/// test lock, then this guard. The outermost guard takes all three in that
+/// order, so a test inside it can still call helpers that take the provider
+/// lock (it is re-entrant on one thread). Without the provider lock here,
+/// `with_test_provider` around a file helper would hold the GC lock while
+/// waiting for the provider lock, against a test holding them in order.
 pub(crate) fn global_state_test_guard() -> GlobalStateTestGuard {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-    let (guard, gc) = GLOBAL_STATE_TEST_DEPTH.with(|depth| {
+    let (guard, gc, provider) = GLOBAL_STATE_TEST_DEPTH.with(|depth| {
         let current = depth.get();
         let held = if current == 0 {
+            // A thread that already holds the GC test lock chose that order;
+            // taking the provider lock after it would invert the order.
+            let provider =
+                (!runmat_gc::gc_test_lock_held()).then(runmat_filesystem::provider_override_lock);
             let gc = runmat_gc::gc_test_lock();
             let guard = LOCK
                 .get_or_init(|| Mutex::new(()))
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            (Some(guard), Some(gc))
+            (Some(guard), Some(gc), provider)
         } else {
-            (None, None)
+            (None, None, None)
         };
         depth.set(current + 1);
         held
@@ -210,6 +219,7 @@ pub(crate) fn global_state_test_guard() -> GlobalStateTestGuard {
     GlobalStateTestGuard {
         _guard: guard,
         _gc: gc,
+        _provider: provider,
     }
 }
 

@@ -224,6 +224,13 @@ pub(crate) fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
                     == crate::object::resolve::enumeration_member_name(b)
         }
 
+        (left @ Value::Object(a), right @ Value::Object(b))
+            if crate::builtins::table::is_categorical_operand(left)
+                && crate::builtins::table::is_categorical_operand(right) =>
+        {
+            crate::builtins::table::categorical_values_equal(a, b, nan_equal)
+        }
+
         (a @ Value::Object(_), b @ Value::Object(_))
             if crate::builtins::datetime::is_datetime_object(a)
                 && crate::builtins::datetime::is_datetime_object(b) =>
