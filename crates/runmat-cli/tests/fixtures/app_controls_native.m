@@ -87,6 +87,28 @@ assert(e(1) == 0 && e(2) == 0 && e(3) > 20 && e(4) > 10 && isempty(art.Children)
 assert(pick.Selected && pick.SelectionHighlight && pick.HitTest && strcmp(pick.BusyAction, 'queue'));
 drawnow;
 disp('app-controls-native-classic-properties');
+% A uipanel in an ordinary figure, a control moved into it, and controls
+% whose Style changed after creation (R2026a UIControl Style, uipanel).
+f5 = figure('Name', 'Classic panel', 'Position', [700 260 380 220]);
+pn = uipanel(f5, 'Title', 'Options', 'Position', [10 10 200 200]);
+mv = uicontrol(f5, 'String', 'Moved in', 'Position', [20 20 120 26]);
+mv.Parent = pn;
+assert(isequal(mv.Parent, pn));
+sw = uicontrol(pn, 'String', 'Red|Green|Blue', 'Callback', 'disp(1)', 'Position', [20 120 150 24]);
+sw.Style = 'popupmenu';
+sw.Value = 2;
+assert(strcmp(sw.Style, 'popupmenu') && strcmp(sw.Callback, 'disp(1)'));
+cb = uicontrol(f5, 'String', 'Now a checkbox', 'Position', [220 150 150 24]);
+cb.Style = 'checkbox';
+cb.Value = 1;
+sl = uicontrol(f5, 'Style', 'text', 'String', 'slider', 'Position', [220 100 150 20]);
+sl.Style = 'slider';
+sl.Value = 0.3;
+ed = uicontrol(f5, 'String', 'Edit me', 'Position', [220 50 150 24]);
+ed.Style = 'edit';
+assert(strcmp(ed.String, 'Edit me') && sl.Value == 0.3 && cb.Value == 1);
+drawnow;
+disp('app-controls-native-classic-panel');
 % uibutton Icon and IconAlignment (R2026a Button properties): predefined
 % icons, a truecolor array, an image file and an icon-only grayscale array.
 bf = uifigure('Name', 'Button icons', 'Position', [20 300 640 350]);

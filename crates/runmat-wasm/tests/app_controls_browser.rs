@@ -346,6 +346,85 @@ drawnow;
 }
 
 #[wasm_bindgen_test(async)]
+async fn classic_uicontrol_properties_style_changes_and_panels_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "f6 = figure('Name', 'Classic properties', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    // Every R2026a UIControl property reads on every style and sets back to
+    // the value read.
+    let probe = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+styles = {'pushbutton', 'togglebutton', 'checkbox', 'radiobutton', 'edit', 'text', 'slider', 'listbox', 'popupmenu'};
+props = {'Style','String','Value','Min','Max','SliderStep','ListboxTop','Enable','Tooltip','TooltipString', ...
+  'ContextMenu','UIContextMenu','Callback','ButtonDownFcn','KeyPressFcn','KeyReleaseFcn','CreateFcn','DeleteFcn', ...
+  'Interruptible','BusyAction','BeingDeleted','HitTest','Parent','Children','HandleVisibility','Position', ...
+  'InnerPosition','OuterPosition','Units','Extent','FontName','FontSize','FontWeight','FontAngle','FontUnits', ...
+  'ForegroundColor','BackgroundColor','CData','HorizontalAlignment','Type','Tag','UserData','Visible', ...
+  'Selected','SelectionHighlight'};
+readonly = {'Type', 'Extent', 'BeingDeleted'};
+for s = 1:numel(styles)
+    c = uicontrol(f6, 'Style', styles{s}, 'String', 'One', 'Value', 1, 'Position', [10 10 80 20]);
+    for k = 1:numel(props)
+        v = get(c, props{k});
+        if ~any(strcmp(props{k}, readonly))
+            set(c, props{k}, v);
+        end
+    end
+    delete(c);
+end
+"#,
+    )
+    .await;
+    assert!(probe.error.is_none(), "{:?}", probe.error);
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+[cx, cy] = meshgrid(linspace(0, 1, 48), linspace(0, 1, 32));
+art = uicontrol(f6, 'String', 'CData', 'CData', cat(3, cx, cy, 1 - cx), 'Position', [20 380 120 80]);
+red = uicontrol(f6, 'String', 'Red text', 'ForegroundColor', [0.8 0.1 0.1], 'Position', [160 420 120 30]);
+pick = uicontrol(f6, 'String', 'Selected', 'Selected', 'on', 'Position', [160 380 120 30]);
+wide = uicontrol(f6, 'Style', 'text', 'Units', 'normalized', 'Position', [0.03 0.7 0.45 0.05], ...
+    'String', 'Normalized text, 12 pixels', 'FontUnits', 'pixels', 'FontSize', 12, 'TooltipString', 'Units: normalized');
+wide.ButtonDownFcn = @(src, event) disp('down');
+red.KeyPressFcn = @(src, event) disp(event.Key);
+e = red.Extent;
+assert(e(3) > 20 && e(4) > 10 && isempty(art.Children) && strcmp(wide.Units, 'normalized'));
+assert(pick.Selected && pick.SelectionHighlight && pick.HitTest && strcmp(pick.BusyAction, 'queue'));
+pn = uipanel(f6, 'Title', 'Options', 'Position', [20 20 260 300]);
+mv = uicontrol(f6, 'String', 'Moved in', 'Position', [20 20 120 26]);
+mv.Parent = pn;
+assert(isequal(mv.Parent, pn));
+sw = uicontrol(pn, 'String', 'Red|Green|Blue', 'Callback', 'disp(1)', 'Position', [20 200 150 24]);
+sw.Style = 'popupmenu';
+sw.Value = 2;
+assert(strcmp(sw.Style, 'popupmenu') && strcmp(sw.Callback, 'disp(1)'));
+cb = uicontrol(f6, 'String', 'Now a checkbox', 'Position', [320 300 150 24]);
+cb.Style = 'checkbox';
+cb.Value = 1;
+sl = uicontrol(f6, 'Style', 'text', 'String', 'slider', 'Position', [320 250 150 20]);
+sl.Style = 'slider';
+sl.Value = 0.3;
+ed = uicontrol(f6, 'String', 'Edit me', 'Position', [320 200 150 24]);
+ed.Style = 'edit';
+lb = uicontrol(f6, 'String', {'One', 'Two', 'Three'}, 'Position', [320 80 150 90]);
+lb.Style = 'listbox';
+assert(isempty(lb.Value) || lb.Value == 0);
+lb.Value = 1;
+assert(strcmp(ed.String, 'Edit me') && sl.Value == 0.3 && cb.Value == 1 && lb.Value == 1);
+set(f6, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uicontrol-properties-browser").await;
+}
+
+#[wasm_bindgen_test(async)]
 async fn button_icons_render_in_every_alignment_in_a_browser_figure() {
     let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
     let (canvas, surface) = bound_app_figure(
