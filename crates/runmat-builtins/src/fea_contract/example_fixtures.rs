@@ -359,12 +359,12 @@ pub const BOX_STUDY: BuiltinExampleFixture =
                 content: BuiltinFixtureContent::Utf8(BOX_BREP),
             },
             BuiltinFilesystemEntry::File {
-                relative_path: "materials.module",
-                content: BuiltinFixtureContent::Utf8(BOX_MATERIALS_MODULE),
-            },
-            BuiltinFilesystemEntry::File {
                 relative_path: "box_static.fea",
                 content: BuiltinFixtureContent::Utf8(BOX_STATIC_FEA),
+            },
+            BuiltinFilesystemEntry::File {
+                relative_path: "materials.module",
+                content: BuiltinFixtureContent::Utf8(BOX_MATERIALS_MODULE),
             },
         ],
     });
