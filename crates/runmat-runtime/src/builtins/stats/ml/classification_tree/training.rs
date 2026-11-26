@@ -89,7 +89,12 @@ fn best_split(
     for col in 0..classification_tree_matrix_dimensions(&spec.x).1 {
         if spec.categorical[col] {
             if let Some(candidate) = categorical::best_categorical_split(spec, rows, col) {
-                if candidate.gain > best.as_ref().map(|b: &SplitCandidate| b.gain).unwrap_or(-1.0) {
+                if candidate.gain
+                    > best
+                        .as_ref()
+                        .map(|b: &SplitCandidate| b.gain)
+                        .unwrap_or(-1.0)
+                {
                     best = Some(candidate);
                 }
             }

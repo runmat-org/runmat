@@ -326,7 +326,7 @@ pub(super) fn is_mixed_metric(name: &str) -> bool {
 }
 
 fn pairs(args: Vec<Value>) -> BuiltinResult<Vec<(String, Value)>> {
-    if args.len() % 2 != 0 {
+    if !args.len().is_multiple_of(2) {
         return Err(invalid("name-value arguments must come in pairs"));
     }
     let mut out = Vec::with_capacity(args.len() / 2);
@@ -434,7 +434,7 @@ impl FitControls {
             field(fields, name)
                 .ok_or_else(|| invalid(format!("the lime object has no stored {name}")))
         };
-        let is_empty = |value: &Value| matches!(value, Value::Tensor(tensor) if tensor.len() == 0);
+        let is_empty = |value: &Value| matches!(value, Value::Tensor(tensor) if tensor.is_empty());
         let mut controls = FitControls::default();
         let distance = get(FIELDS[0])?;
         controls.distance = match distance {

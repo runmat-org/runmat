@@ -168,7 +168,11 @@ fn predictors_for_prediction(value: Value, predictor_names: &[String]) -> Builti
 
 /// Routing table of categorical splits: (0-based node, level, 0 = left / 1 = right).
 fn category_sides(object: &ObjectInstance) -> BuiltinResult<Vec<(usize, f64, usize)>> {
-    if object.properties().get("__RunMatTreeCategorySide").is_none() {
+    if object
+        .properties()
+        .get("__RunMatTreeCategorySide")
+        .is_none()
+    {
         return Ok(Vec::new());
     }
     let table = matrix_property(object, "__RunMatTreeCategorySide")?;

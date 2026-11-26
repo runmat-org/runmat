@@ -211,7 +211,9 @@ pub(super) fn best_categorical_split(
                 .rposition(|total| *total > 0.0)
                 .unwrap_or(0);
             let mut order: Vec<usize> = (0..count).collect();
-            order.sort_by(|a, b| probabilities(&levels[*a])[target].total_cmp(&probabilities(&levels[*b])[target]));
+            order.sort_by(|a, b| {
+                probabilities(&levels[*a])[target].total_cmp(&probabilities(&levels[*b])[target])
+            });
             ordered_prefixes(&order, &mut candidates);
         }
         CategoricalAlgorithm::Exact => {
@@ -220,7 +222,11 @@ pub(super) fn best_categorical_split(
             }
             // Level 0 stays on the right: every partition once.
             for code in 1u64..(1u64 << (count - 1)) {
-                candidates.push((0..count).map(|l| l > 0 && code >> (l - 1) & 1 == 1).collect());
+                candidates.push(
+                    (0..count)
+                        .map(|l| l > 0 && code >> (l - 1) & 1 == 1)
+                        .collect(),
+                );
             }
         }
         CategoricalAlgorithm::PullLeft => {
@@ -315,7 +321,10 @@ fn partition_gain(spec: &FitSpec, levels: &[Level], left: &[bool]) -> Option<f64
         } else {
             (&mut right_counts, &mut right_len)
         };
-        counts.iter_mut().zip(&level.counts).for_each(|(t, c)| *t += c);
+        counts
+            .iter_mut()
+            .zip(&level.counts)
+            .for_each(|(t, c)| *t += c);
         *len += level.rows.len();
     }
     let left_weight: f64 = left_counts.iter().sum();
@@ -327,7 +336,11 @@ fn partition_gain(spec: &FitSpec, levels: &[Level], left: &[bool]) -> Option<f64
     {
         return None;
     }
-    let parent: Vec<f64> = left_counts.iter().zip(&right_counts).map(|(l, r)| l + r).collect();
+    let parent: Vec<f64> = left_counts
+        .iter()
+        .zip(&right_counts)
+        .map(|(l, r)| l + r)
+        .collect();
     let total = left_weight + right_weight;
     let criterion = spec.options.split_criterion;
     Some(
@@ -344,11 +357,17 @@ fn first_principal_component(
     classes: usize,
     probabilities: &dyn Fn(&Level) -> Vec<f64>,
 ) -> Vec<f64> {
-    let total: f64 = levels.iter().map(|level| level.weight).sum::<f64>().max(EPS);
+    let total: f64 = levels
+        .iter()
+        .map(|level| level.weight)
+        .sum::<f64>()
+        .max(EPS);
     let rows: Vec<Vec<f64>> = levels.iter().map(probabilities).collect();
     let mut mean = vec![0.0; classes];
     for (row, level) in rows.iter().zip(levels) {
-        mean.iter_mut().zip(row).for_each(|(m, p)| *m += level.weight * p / total);
+        mean.iter_mut()
+            .zip(row)
+            .for_each(|(m, p)| *m += level.weight * p / total);
     }
     let mut covariance = vec![0.0; classes * classes];
     for (row, level) in rows.iter().zip(levels) {
@@ -363,7 +382,9 @@ fn first_principal_component(
     for _ in 0..200 {
         let mut next = vec![0.0; classes];
         for i in 0..classes {
-            next[i] = (0..classes).map(|j| covariance[i * classes + j] * vector[j]).sum();
+            next[i] = (0..classes)
+                .map(|j| covariance[i * classes + j] * vector[j])
+                .sum();
         }
         let norm = next.iter().map(|v| v * v).sum::<f64>().sqrt();
         if norm <= EPS {

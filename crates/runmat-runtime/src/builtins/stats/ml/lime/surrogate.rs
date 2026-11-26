@@ -601,9 +601,7 @@ fn regression_tree_object(
         ("CutPoint", column(&cut_point)?),
         (
             "CutCategories",
-            Value::Cell(
-                runmat_value::CellArray::new(cut_categories, count, 2).map_err(invalid)?,
-            ),
+            Value::Cell(runmat_value::CellArray::new(cut_categories, count, 2).map_err(invalid)?),
         ),
         (
             "Children",

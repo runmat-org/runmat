@@ -3434,8 +3434,7 @@ impl PlotOverlay {
             // Stack the blocks: each line of the title takes 19 px and each
             // line of the subtitle 16 px, centred as one block in the band.
             let first_h = (1 + Self::extra_title_lines(Some(first_text))) as f32 * 19.0 * scale;
-            let second_h =
-                (1 + Self::extra_title_lines(Some(second_text))) as f32 * 16.0 * scale;
+            let second_h = (1 + Self::extra_title_lines(Some(second_text))) as f32 * 16.0 * scale;
             let top = center.y - (first_h + second_h) / 2.0;
             Self::paint_styled_text(
                 ui.painter(),

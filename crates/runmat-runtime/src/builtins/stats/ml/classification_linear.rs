@@ -59,8 +59,7 @@ use values::{
     beta_value, char_rows, columns_to_tensor, columns_to_tensor_predict, dot_row,
     ensure_integer_tensor_exact, ensure_integer_tensor_exact_predict, logical_scalar,
     nonnegative_scalar, numeric_scalar, numeric_vector, positive_integer, predict_scalar_text,
-    row_tensor,
-    rows_to_tensor, scalar_text, sigmoid, soft_threshold, text_list, vector_values,
+    row_tensor, rows_to_tensor, scalar_text, sigmoid, soft_threshold, text_list, vector_values,
     vector_values_predict, x_value,
 };
 

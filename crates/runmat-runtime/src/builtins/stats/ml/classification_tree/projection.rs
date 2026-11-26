@@ -22,7 +22,11 @@ pub(super) fn model_object(
         vec![1, categorical_indices.len()]
     };
     let categorical = Value::Tensor(Tensor::new(categorical_indices, categorical_shape).map_err(
-        |err| fitctree_internal(format!("fitctree: categorical predictor shape error: {err}")),
+        |err| {
+            fitctree_internal(format!(
+                "fitctree: categorical predictor shape error: {err}"
+            ))
+        },
     )?);
     let (cut_categories, category_sides) = tree_category_values(&fit.nodes)?;
     let mut params = runmat_value::UnboundedStructValueBuilder::new();
@@ -94,8 +98,14 @@ pub(super) fn model_object(
 fn tree_category_values(nodes: &[Node]) -> BuiltinResult<(Value, Value)> {
     let internal = |err: String| fitctree_internal(format!("fitctree: {err}"));
     let row = |values: &[f64]| -> BuiltinResult<Value> {
-        let shape = if values.is_empty() { vec![0, 0] } else { vec![1, values.len()] };
-        Ok(Value::Tensor(Tensor::new(values.to_vec(), shape).map_err(internal)?))
+        let shape = if values.is_empty() {
+            vec![0, 0]
+        } else {
+            vec![1, values.len()]
+        };
+        Ok(Value::Tensor(
+            Tensor::new(values.to_vec(), shape).map_err(internal)?,
+        ))
     };
     let mut cells = Vec::with_capacity(nodes.len() * 2);
     let mut sides: Vec<[f64; 3]> = Vec::new();

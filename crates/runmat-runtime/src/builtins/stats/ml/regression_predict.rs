@@ -62,7 +62,10 @@ fn text_option(rest: &[Value]) -> BuiltinResult<bool> {
     while index < rest.len() {
         let name = scalar_text(&rest[index]);
         let value = rest.get(index + 1).and_then(scalar_text);
-        match (name.as_deref().map(str::to_ascii_lowercase).as_deref(), value) {
+        match (
+            name.as_deref().map(str::to_ascii_lowercase).as_deref(),
+            value,
+        ) {
             (Some("observationsin"), Some(value)) => match value.to_ascii_lowercase().as_str() {
                 "rows" => columns = false,
                 "columns" => columns = true,
@@ -87,7 +90,11 @@ fn scalar_text(value: &Value) -> Option<String> {
     tensor::value_to_string(value)
 }
 
-fn predict_linear(object: &ObjectInstance, xnew: Value, rest: &[Value]) -> BuiltinResult<Vec<Value>> {
+fn predict_linear(
+    object: &ObjectInstance,
+    xnew: Value,
+    rest: &[Value],
+) -> BuiltinResult<Vec<Value>> {
     let columns = text_option(rest)?;
     let beta = numbers(object, "Beta")?;
     let bias = numbers(object, "Bias")?.first().copied().unwrap_or(0.0);
@@ -154,8 +161,7 @@ async fn predict_tree(
     if cut_predictor.len() != count || cut_point.len() != count || children.len() != 2 * count {
         return Err(predict_invalid("predict: tree metadata is inconsistent"));
     }
-    let categories: Vec<(Vec<Entry>, Vec<Entry>)> = match object.properties().get("CutCategories")
-    {
+    let categories: Vec<(Vec<Entry>, Vec<Entry>)> = match object.properties().get("CutCategories") {
         Some(Value::Cell(cell)) if cell.data().len() == 2 * count => (0..count)
             .map(|node| {
                 (
@@ -177,7 +183,9 @@ async fn predict_tree(
                 break;
             }
             let Some(p) = names.iter().position(|name| *name == cut_predictor[node]) else {
-                return Err(predict_invalid("predict: tree cut predictor is not a predictor"));
+                return Err(predict_invalid(
+                    "predict: tree cut predictor is not a predictor",
+                ));
             };
             let value = &columns[p][obs];
             let left = if cut_point[node].is_finite() {
@@ -259,10 +267,14 @@ async fn observation_columns(
             let runtime = runtime.ok_or_else(|| {
                 predict_invalid("predict: categorical table predictors need an execution context")
             })?;
-            let keys = crate::call_builtin_async_in_context(runtime, "string", std::slice::from_ref(value))
-                .await?
-                .value()
-                .clone();
+            let keys = crate::call_builtin_async_in_context(
+                runtime,
+                "string",
+                std::slice::from_ref(value),
+            )
+            .await?
+            .value()
+            .clone();
             columns.push(match keys {
                 Value::StringArray(array) => array
                     .data()
@@ -270,7 +282,11 @@ async fn observation_columns(
                     .map(|element| Entry::Text(element.as_str().map(str::to_string)))
                     .collect(),
                 Value::String(element) => vec![Entry::Text(element.as_str().map(str::to_string))],
-                _ => return Err(predict_invalid(format!("predict: predictor '{name}' must convert to text"))),
+                _ => {
+                    return Err(predict_invalid(format!(
+                        "predict: predictor '{name}' must convert to text"
+                    )))
+                }
             });
         }
         return Ok(columns);

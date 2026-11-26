@@ -393,6 +393,10 @@ async fn numerics_family_forms_classes_and_errors_execute_in_browser() {
              s = lime(@(T) 10*T.Weight + 5*(T.Origin == \"EU\"), tbl, 'Type', 'regression', 'NumSyntheticData', 500);\n\
              s = fit(s, tbl(2,:), 2, 'Distance', 'ofd');\n\
              assert(s.CategoricalPredictors == 2 && istable(s.SyntheticData));\n\
+             assert(abs(predict(r.SimpleModel, [0.5 -0.5]) - r.SimpleModelFitted) < 1e-10);\n\
+             assert(abs(predict(l.SimpleModel, [0 0 0]) - l.SimpleModelFitted) < 1e-12);\n\
+             t = fitctree([repmat([1;2;3], 20, 1), randn(60,1)], repmat([1;2;1], 20, 1), 'CategoricalPredictors', 1);\n\
+             assert(isequal(predict(t, [1 0; 2 0; 3 0]), [1; 2; 1]));\n\
              fig = plot(c);\n\
              assert(numel(findobj(gca, 'Type', 'bar')) == 1);\n\
              expectError(@() lime(f, X), 'RunMat:lime:InvalidArgument');\n\

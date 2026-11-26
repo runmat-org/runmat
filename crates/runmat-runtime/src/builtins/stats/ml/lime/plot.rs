@@ -20,7 +20,7 @@ pub(crate) async fn plot_lime(
     let runtime =
         runtime.ok_or_else(|| invalid("plot of a lime object requires an execution context"))?;
     let fields = Fields::read(results)?;
-    if matches!(fields.get("SimpleModel"), Value::Tensor(t) if t.len() == 0) {
+    if matches!(fields.get("SimpleModel"), Value::Tensor(t) if t.is_empty()) {
         return Err(invalid(
             "the lime object has no simple model; fit one with fit(results,queryPoint,numImportantPredictors)",
         ));

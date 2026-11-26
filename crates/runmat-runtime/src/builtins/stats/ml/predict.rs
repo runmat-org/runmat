@@ -155,8 +155,7 @@ async fn predict_statistical(
         }
         Value::Object(object) if super::regression_predict::is_regression_model(&object) => {
             let rest: Vec<Value> = rest.view().iter().cloned().collect();
-            super::regression_predict::predict_regression_object(runtime, object, xnew, &rest)
-                .await
+            super::regression_predict::predict_regression_object(runtime, object, xnew, &rest).await
         }
         other => predict_linear_model_dispatch(other, xnew, rest.view()),
     }

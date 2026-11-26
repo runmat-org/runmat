@@ -83,7 +83,15 @@ fn build_matrix_fit_spec(
         None => vec![1.0; x_rows],
     };
     let defaults = Vec::new();
-    finalize_fit_spec(x, labels, predictor_names, response_name, weights, &defaults, options)
+    finalize_fit_spec(
+        x,
+        labels,
+        predictor_names,
+        response_name,
+        weights,
+        &defaults,
+        options,
+    )
 }
 
 fn build_table_fit_spec(
@@ -199,7 +207,15 @@ fn build_table_fit_spec(
         }
         None => vec![1.0; classification_tree_matrix_dimensions(&x).0],
     };
-    finalize_fit_spec(x, labels, predictor_names, response_name, weights, &defaults, options)
+    finalize_fit_spec(
+        x,
+        labels,
+        predictor_names,
+        response_name,
+        weights,
+        &defaults,
+        options,
+    )
 }
 
 fn finalize_fit_spec(

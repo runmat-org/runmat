@@ -174,12 +174,13 @@ fn train_for_lambda(spec: &FitSpec, lambda: f64) -> BuiltinResult<TrainedModel> 
             bias = 0.0;
         }
         // BetaTolerance: ||B_t - B_{t-1}||_2 / ||B_t||_2 with B = [beta; bias].
-        let (change, norm) = beta.iter().chain([&bias]).zip(&previous).fold(
-            (0.0f64, 0.0f64),
-            |(change, norm), (now, before)| {
+        let (change, norm) = beta
+            .iter()
+            .chain([&bias])
+            .zip(&previous)
+            .fold((0.0f64, 0.0f64), |(change, norm), (now, before)| {
                 (change + (now - before).powi(2), norm + now * now)
-            },
-        );
+            });
         if norm > 0.0 && change.sqrt() < spec.options.beta_tolerance * norm.sqrt() {
             break;
         }
