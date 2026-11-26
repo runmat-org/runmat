@@ -17,14 +17,10 @@ use crate::execution::RootedValue;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 mod file_datastore;
-#[cfg(not(target_arch = "wasm32"))]
-mod file_set;
-#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod file_set;
 pub(super) use file_set::prepare_parquet_input;
 pub(in crate::builtins::table) mod input;
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) mod parquet_datastore;
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use parquet_datastore::{
     needs_prepared_store, prepare_metadata_store, rewind_read_size_store, scalar_store_rewinds,
 };
@@ -47,18 +43,12 @@ pub(crate) async fn try_read_parquet_metadata(
     if !object.is_class(PARQUET_DATASTORE_CLASS) || object.parquet_datastore_cursor().is_none() {
         return None;
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    return Some(match field {
+    Some(match field {
         "Files" | "Folders" => {
             parquet_datastore::read_inventory_property(runtime, handle, field).await
         }
         _ => parquet_datastore::read_variable_property(runtime, handle, field).await,
-    });
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = (runtime, handle);
-        Some(Err(parquet_native_required(field)))
-    }
+    })
 }
 
 #[runtime_builtin(
@@ -73,13 +63,7 @@ pub(crate) async fn parquet_read_builtin(
     requested: Option<usize>,
     receiver: Value,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    #[cfg(not(target_arch = "wasm32"))]
-    return parquet_datastore::cursor::methods::read(runtime, requested, receiver).await;
-    #[cfg(target_arch = "wasm32")]
-    {
-        drop((runtime, requested, receiver));
-        Err(parquet_native_required("read"))
-    }
+    parquet_datastore::cursor::methods::read(runtime, requested, receiver).await
 }
 
 #[runtime_builtin(
@@ -94,13 +78,7 @@ pub(crate) async fn parquet_hasdata_builtin(
     requested: Option<usize>,
     receiver: Value,
 ) -> BuiltinResult<Value> {
-    #[cfg(not(target_arch = "wasm32"))]
-    return parquet_datastore::cursor::methods::has_data(runtime, requested, receiver).await;
-    #[cfg(target_arch = "wasm32")]
-    {
-        drop((runtime, requested, receiver));
-        Err(parquet_native_required("hasdata"))
-    }
+    parquet_datastore::cursor::methods::has_data(runtime, requested, receiver).await
 }
 
 #[runtime_builtin(
@@ -115,13 +93,7 @@ pub(crate) async fn parquet_preview_builtin(
     requested: Option<usize>,
     receiver: Value,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    #[cfg(not(target_arch = "wasm32"))]
-    return parquet_datastore::cursor::methods::preview(runtime, requested, receiver).await;
-    #[cfg(target_arch = "wasm32")]
-    {
-        drop((runtime, requested, receiver));
-        Err(parquet_native_required("preview"))
-    }
+    parquet_datastore::cursor::methods::preview(runtime, requested, receiver).await
 }
 
 #[runtime_builtin(
@@ -136,22 +108,7 @@ pub(crate) async fn parquet_reset_builtin(
     requested: Option<usize>,
     receiver: Value,
 ) -> BuiltinResult<Value> {
-    #[cfg(not(target_arch = "wasm32"))]
-    return parquet_datastore::cursor::methods::reset(runtime, requested, receiver).await;
-    #[cfg(target_arch = "wasm32")]
-    {
-        drop((runtime, requested, receiver));
-        Err(parquet_native_required("reset"))
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn parquet_native_required(caller: &'static str) -> RuntimeError {
-    error(
-        caller,
-        "RunMat:parquetDatastore:NativeHostRequired",
-        "Parquet datastore cursor methods require a native host",
-    )
+    parquet_datastore::cursor::methods::reset(runtime, requested, receiver).await
 }
 
 #[runtime_builtin(
@@ -175,17 +132,8 @@ pub(crate) fn tall_builtin(runtime: Option<RuntimeContext>, source: Value) -> Bu
     }
     if matches!(&source, Value::HandleObject(handle) if handle.class_name.is(PARQUET_DATASTORE_CLASS))
     {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let plan = parquet_datastore::capture(runtime, &captured, &source)?;
-            return publish_plan(runtime, &captured, plan);
-        }
-        #[cfg(target_arch = "wasm32")]
-        return Err(error(
-            "tall",
-            "RunMat:tall:UnsupportedSource",
-            "Parquet datastore decoding requires a native host",
-        ));
+        let plan = parquet_datastore::capture(runtime, &captured, &source)?;
+        return publish_plan(runtime, &captured, plan);
     }
     let datastore =
         matches!(&source, Value::Object(object) if object.is_class(ARRAY_DATASTORE_CLASS));
@@ -508,7 +456,6 @@ pub(crate) async fn gather_tall(
             check()?;
             result
         }
-        #[cfg(not(target_arch = "wasm32"))]
         DeferredTallEvaluation::ParquetDatastore {
             descriptor,
             input_generation,
@@ -525,14 +472,6 @@ pub(crate) async fn gather_tall(
                     suffix_rows,
                 ))
                 .await?
-        }
-        #[cfg(target_arch = "wasm32")]
-        DeferredTallEvaluation::ParquetDatastore { .. } => {
-            return Err(error(
-                "gather",
-                "RunMat:tall:UnsupportedSource",
-                "Parquet datastore decoding requires a native host",
-            ));
         }
     };
     captured

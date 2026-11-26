@@ -181,17 +181,29 @@ Native providers map these to local manifest and chunk files. Remote providers m
 
 ## Remote Locations in the Browser
 
-File functions take `s3://`, `gs://`, `wasbs://` and `runmat-server://` locations in the browser as well as natively. In the browser the run's worker sends synchronous requests straight to the storage service. `hdfs://` is available only in RunMat Desktop and the CLI. The browser and native backends share one set of folder and file rules (a folder is a key prefix with an optional `key/` marker object, a file rename copies and deletes, pinned reads check the recorded version); only the transport differs.
+File functions take `s3://`, `gs://`, `wasbs://`, `hdfs://`, `runmat-server://` and `http(s)://` locations in the browser as well as natively. In the browser the run's worker sends synchronous requests straight to the storage service. The browser and native backends share one set of folder and file rules (a folder is a key prefix with an optional `key/` marker object, a file rename copies and deletes, pinned reads check the recorded version); only the transport differs.
 
 | Scheme | How requests are authorized | Host settings |
 |---|---|---|
 | `s3://`, `gs://` | The RunMat server signs each request with the storage connection that the project's organization keeps for the bucket (`POST /v1/storage/sign`). The page never holds the key. | `initRunMat({ remoteLocations: { serverUrl, token, projectId } })` |
 | `wasbs://`, `wasb://` | A shared access signature (SAS) token is appended to every request. | `remoteLocations.azureSasToken`, or `AZURE_STORAGE_SAS_TOKEN`; `AZURE_STORAGE_BLOB_ENDPOINT` for an emulator or custom domain |
+| `hdfs://` | The name node's WebHDFS REST API (`/webhdfs/v1`); data moves to and from the data node the name node names. Clusters with simple authentication take the user name. | `remoteLocations.webhdfsUrl` (or `RUNMAT_WEBHDFS_URL`); without it, `hdfs://host/path` uses `http://host:9870`, and `hdfs:///path` is refused. `remoteLocations.hadoopUserName` (or `HADOOP_USER_NAME`) |
 | `runmat-server://` | The signed-in session token. | `remoteLocations: { serverUrl, token }` |
+| `http://`, `https://` (other hosts) | None: internet files are read anonymously and are read only. Writes and deletes fail with "read only"; folders cannot be listed, so wildcards do not apply. | None |
+
+`https://` object URLs of S3 and Azure Blob storage are the same locations as their scheme form, natively and in the browser, and use that scheme's settings:
+
+| URL | Same location as |
+|---|---|
+| `https://bucket.s3.region.amazonaws.com/key`, `https://bucket.s3.amazonaws.com/key`, `https://bucket.s3-region.amazonaws.com/key` (virtual-host style) | `s3://bucket/key` |
+| `https://s3.region.amazonaws.com/bucket/key`, `https://s3.amazonaws.com/bucket/key` (path style) | `s3://bucket/key` |
+| `https://account.blob.core.windows.net/container/key` (and other `*.blob.core.*` clouds) | `wasbs://container@account.blob.core.windows.net/key` (`http://` maps to `wasb://`) |
+
+Natively, the region in an S3 URL's host applies when `AWS_DEFAULT_REGION` and `AWS_REGION` are unset. Messages name the location in its scheme form. URLs with a query string (for example a presigned URL) are refused.
 
 An organization admin adds a storage connection in Settings → Organization → Storage (Add bucket), or with `PUT /v1/orgs/{org_id}/storage-connections/{s3|gs}/{bucket}`: the endpoint (omit it for the provider's public endpoint), the region, `read_only` or `read_write` access, and an access key (an S3 access key, or a Cloud Storage HMAC key). The server seals the secret with its credential encryption key and never returns it. Members of the project's organization can then ask for signed URLs, which last 300 seconds by default and 900 at most. The server refuses writes through a read-only connection (403), buckets without a connection (404), and callers outside the organization.
 
-Each bucket or container must allow the page's origin (CORS). Without the rule, the browser blocks every request and the file function reports a network or CORS failure.
+Each bucket, container, HDFS cluster or web server must allow the page's origin (CORS). On HDFS, set `hadoop.http.cross-origin.enabled` (with `hadoop.http.filter.initializers` naming `org.apache.hadoop.security.HttpCrossOriginFilterInitializer`) on the name node and the data nodes, allowing `GET`, `PUT`, `DELETE` and the `Content-Type` header. A web server that serves internet files allows `GET`, `HEAD` and the `Range` header. Without the rule, the browser blocks every request and the file function reports a network or CORS failure.
 
 | Rule | Value |
 |---|---|
@@ -200,7 +212,9 @@ Each bucket or container must allow the page's origin (CORS). Without the rule, 
 | Allowed headers | `Range`, `If-Match`, `If-None-Match`, `Content-Type`; Azure also `x-ms-*` |
 | Exposed headers | `ETag`, `Content-Length`, `Content-Range`, `Last-Modified`; S3 also `x-amz-version-id`, Azure also `x-ms-*` |
 
-`ETag` must be exposed for pinned reads: a run pins each remote input to its ETag, and reads send it as `If-Match`, so an object that changes during the run fails the read.
+`ETag` must be exposed for pinned reads: a run pins each remote input to its ETag, and reads send it as `If-Match`, so an object that changes during the run fails the read. HDFS files and internet files without an exposed `ETag` are pinned to their modification time and length (`Last-Modified` on the web), checked before and after each read.
+
+Parquet works in the browser as natively: `parquetread`, `parquetwrite`, `parquetinfo` and `parquetDatastore` (with `tall`) on local files and on every location above. The browser build reads and writes the Snappy, Gzip, Brotli, Zstandard and uncompressed codecs, and also reads LZ4 (raw and frame) files. `readall(ds, UseParallel=true)` needs local Parquet workers, which the browser does not have; it fails with `RunMat:readall:ParallelUnavailable`.
 
 A SAS token in the page is a bearer credential. Scope it to one container and give it an expiry.
 

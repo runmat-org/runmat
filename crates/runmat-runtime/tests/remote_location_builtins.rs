@@ -663,3 +663,162 @@ fn serve_project_for_browser_tests() {
     }
     server.shutdown();
 }
+
+#[path = "../../runmat-filesystem/tests/support/web_server.rs"]
+mod web_server;
+
+/// Internet `http(s)://` locations for parquetread, parquetinfo,
+/// parquetDatastore and tall: read only. With `RUNMAT_TEST_WEB_FIXTURE_OUT`
+/// set, the test also leaves `a.parquet` in that folder for the browser
+/// suite's web server.
+#[test]
+fn internet_parquet_locations() {
+    use futures::executor::block_on;
+    use runmat_filesystem::pinned::{remote_input_entries, InputManifest};
+    use runmat_filesystem::CapturedReadScope;
+    use runmat_runtime::context::RuntimeContext;
+    use std::path::Path;
+    use std::rc::Rc;
+
+    let dir = tempfile::tempdir().unwrap();
+    let files = web_server::Files::default();
+    for (name, csv) in [("a", "x,y\n1,10\n2,20\n3,30\n"), ("b", "x,y\n4,40\n5,50\n")] {
+        let csv_path = dir.path().join(format!("{name}.csv"));
+        let pq_path = dir.path().join(format!("{name}.parquet"));
+        std::fs::write(&csv_path, csv).unwrap();
+        let table = call(
+            "readtable",
+            &[Value::from(csv_path.to_string_lossy().to_string())],
+        )
+        .unwrap();
+        call(
+            "parquetwrite",
+            &[Value::from(pq_path.to_string_lossy().to_string()), table],
+        )
+        .unwrap();
+        let bytes = std::fs::read(&pq_path).unwrap();
+        if let Ok(out) = std::env::var("RUNMAT_TEST_WEB_FIXTURE_OUT") {
+            std::fs::create_dir_all(&out).unwrap();
+            std::fs::write(Path::new(&out).join(format!("{name}.parquet")), &bytes).unwrap();
+        }
+        files
+            .lock()
+            .unwrap()
+            .insert(format!("/pq/{name}.parquet"), bytes);
+    }
+    let base = web_server::serve(files);
+    let url_a = format!("{base}/pq/a.parquet");
+    let url_b = format!("{base}/pq/b.parquet");
+    let mut failures = Vec::new();
+    let mut check = |label: &str, outcome: Result<(), String>| {
+        if let Err(message) = outcome {
+            failures.push(format!("{label}: {message}"));
+        }
+    };
+
+    check(
+        "parquetread",
+        (|| {
+            let table = call("parquetread", &[Value::from(url_a.clone())])?;
+            match call("height", &[table])? {
+                Value::Num(3.0) => Ok(()),
+                other => Err(format!("height {other:?}")),
+            }
+        })(),
+    );
+    check(
+        "parquetinfo",
+        (|| {
+            let info = call("parquetinfo", &[Value::from(url_b.clone())])?;
+            let rows = call("getfield", &[info, Value::from("NumRows")])?;
+            match rows {
+                Value::Num(2.0) => Ok(()),
+                other => Err(format!("NumRows {other:?}")),
+            }
+        })(),
+    );
+    check(
+        "parquetwrite refused",
+        (|| {
+            let table = call("parquetread", &[Value::from(url_a.clone())])?;
+            match call(
+                "parquetwrite",
+                &[Value::from(format!("{base}/pq/c.parquet")), table],
+            ) {
+                Err(message) if message.contains("read only") => Ok(()),
+                other => Err(format!("expected a read-only error, got {other:?}")),
+            }
+        })(),
+    );
+
+    let context = RuntimeContext::new(Rc::new(
+        runmat_runtime::execution::RuntimeExecutionService::new(),
+    ));
+    let call_in = |name: &'static str, args: Vec<Value>| {
+        let context = &context;
+        async move {
+            runmat_runtime::call_builtin_async_in_context(context, name, &args)
+                .await
+                .map(|value| value.value().clone())
+                .map_err(|err| {
+                    let mut text = format!("{name}: {}", err.message());
+                    let mut source = std::error::Error::source(&err);
+                    while let Some(cause) = source {
+                        text.push_str(&format!(" <- {cause}"));
+                        source = cause.source();
+                    }
+                    text
+                })
+        }
+    };
+    check(
+        "tall+parquetDatastore over internet files",
+        (|| {
+            let mut entries = block_on(remote_input_entries(&url_a)).map_err(|e| e.to_string())?;
+            entries.extend(block_on(remote_input_entries(&url_b)).map_err(|e| e.to_string())?);
+            let (scope, _) =
+                CapturedReadScope::capture(&[Path::new(".")], None).map_err(|e| e.to_string())?;
+            let inputs = scope
+                .pin_inputs(InputManifest {
+                    snapshot_id: "web-inputs".into(),
+                    entries,
+                })
+                .map_err(|e| e.to_string())?;
+            let run = scope.pinned(inputs).map_err(|e| e.to_string())?;
+            block_on(run.run(async {
+                let locations = Value::Cell(
+                    runmat_value::CellArray::new(
+                        vec![Value::from(url_a.clone()), Value::from(url_b.clone())],
+                        1,
+                        2,
+                    )
+                    .map_err(|e| e.to_string())?,
+                );
+                let ds = call_in("parquetDatastore", vec![locations]).await?;
+                let tall = call_in("tall", vec![ds.clone()]).await?;
+                let table = call_in("gather", vec![tall]).await?;
+                let height = call_in("height", vec![table]).await?;
+                if height != Value::Num(5.0) {
+                    return Err(format!("tall height {height:?}"));
+                }
+                let all = call_in("readall", vec![ds]).await?;
+                match call_in("height", vec![all]).await? {
+                    Value::Num(5.0) => Ok(()),
+                    other => Err(format!("readall height {other:?}")),
+                }
+            }))
+            .map_err(|e| e.to_string())?
+        })(),
+    );
+    check(
+        "wildcards need a listing",
+        (|| match call(
+            "parquetDatastore",
+            &[Value::from(format!("{base}/pq/*.parquet"))],
+        ) {
+            Err(_) => Ok(()),
+            Ok(other) => Err(format!("expected an error, got {other:?}")),
+        })(),
+    );
+    assert!(failures.is_empty(), "failures:\n{}", failures.join("\n"));
+}

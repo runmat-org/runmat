@@ -63,11 +63,9 @@ pub(in crate::builtins::table) fn validate_parquet_constructor_location(
                 && paths.data().iter().all(
                     |path| matches!(path, Value::CharArray(chars) if valid_path_char_row(chars)),
                 ),
-            // The native FileSet owner authenticates session, snapshot and cursor
+            // The FileSet owner authenticates session, snapshot and cursor
             // after the constructor admits the class spelling here.
-            Value::HandleObject(handle) if cfg!(not(target_arch = "wasm32")) => {
-                handle.class_name.is(runmat_builtins::FILE_SET_CLASS)
-            }
+            Value::HandleObject(handle) => handle.class_name.is(runmat_builtins::FILE_SET_CLASS),
             _ => false,
         };
     if valid {
@@ -103,7 +101,6 @@ pub(super) fn resolve_authored_locations(
     resolve_specs(input, locations, false)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn resolve_parquet_locations(
     input: &SelectedPinnedInputView,
     locations: &[String],
