@@ -201,7 +201,9 @@ mod tests {
     static DIGITS_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     fn lock_digits() -> MutexGuard<'static, ()> {
-        let guard = DIGITS_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let guard = DIGITS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         set_current_digits_for_test(DEFAULT_DIGITS);
         guard
     }
