@@ -125,3 +125,28 @@ fn dynamic_member_expression_and_indexing_parse() {
         other => panic!("expected indexed dynamic member expression assignment, got {other:?}"),
     }
 }
+
+/// Cell literals separate elements by whitespace as well as commas, and rows
+/// by semicolons or newlines, as matrix literals do
+/// (www.mathworks.com/help/matlab/matlab_prog/create-a-cell-array.html).
+#[test]
+fn cell_literal_whitespace_separated_elements() {
+    let cases = [
+        ("C = {'r' 'b' 'g'; 'g' 'r' 'b'};", 2, 3),
+        ("C = {1 2 3};", 1, 3),
+        ("C = {[1 2] -3, x'};", 1, 3),
+        ("C = {1 2\n3 4};", 2, 2),
+        ("C = {@sin \"a\" {1 2}};", 1, 3),
+        ("C = {a - b};", 1, 1),
+    ];
+    for (source, row_count, width) in cases {
+        let program = parse(source).unwrap();
+        match &program.body[0] {
+            Stmt::Assign(_, Expr::Cell(rows, _), _, _) => {
+                assert_eq!(rows.len(), row_count, "{source}");
+                assert!(rows.iter().all(|row| row.len() == width), "{source}");
+            }
+            other => panic!("{source}: expected cell assignment, got {other:?}"),
+        }
+    }
+}

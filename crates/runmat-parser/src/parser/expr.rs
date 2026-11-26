@@ -600,57 +600,7 @@ impl Parser {
             if self.peek_token() == Some(&Token::RBracket) {
                 break;
             }
-            let mut row = Vec::new();
-            row.push(self.parse_matrix_expr()?);
-            loop {
-                // A line break inside brackets ends the row, as a semicolon
-                // does (a `...` continuation never reaches the parser).
-                if self.peek_token() == Some(&Token::Newline) {
-                    break;
-                }
-                if self.consume(&Token::Comma) {
-                    if matches!(
-                        self.peek_token(),
-                        Some(Token::Newline | Token::Semicolon | Token::RBracket)
-                    ) {
-                        break;
-                    }
-                    row.push(self.parse_matrix_expr()?);
-                    continue;
-                }
-                if matches!(
-                    self.peek_token(),
-                    Some(Token::Semicolon) | Some(Token::RBracket)
-                ) {
-                    break;
-                }
-                match self.peek_token() {
-                    Some(token)
-                        if token.can_be_identifier()
-                            || matches!(
-                                token,
-                                Token::Integer
-                                    | Token::RadixInteger
-                                    | Token::Float
-                                    | Token::Str
-                                    | Token::LParen
-                                    | Token::LBracket
-                                    | Token::LBrace
-                                    | Token::At
-                                    | Token::Plus
-                                    | Token::Minus
-                                    | Token::Colon
-                                    | Token::True
-                                    | Token::False
-                            ) =>
-                    {
-                        row.push(self.parse_matrix_expr()?);
-                    }
-                    _ => {
-                        break;
-                    }
-                }
-            }
+            let row = self.parse_literal_row(Token::RBracket)?;
             rows.push(row);
             if self.consume(&Token::Semicolon) || self.consume(&Token::Newline) {
                 self.skip_newlines();
@@ -664,6 +614,53 @@ impl Parser {
         }
         self.skip_newlines();
         Ok(Expr::Tensor(rows, Span::default()))
+    }
+
+    /// One row of a matrix or cell literal. Elements separate by commas or
+    /// whitespace; the row ends at `;`, a line break (a `...` continuation
+    /// never reaches the parser) or the closing token. A trailing comma
+    /// before the row end is allowed.
+    fn parse_literal_row(&mut self, close: Token) -> Result<Vec<Expr>, SyntaxError> {
+        let mut row = vec![self.parse_matrix_expr()?];
+        loop {
+            if self.peek_token() == Some(&Token::Newline) {
+                break;
+            }
+            if self.consume(&Token::Comma) {
+                match self.peek_token() {
+                    Some(Token::Newline | Token::Semicolon) => break,
+                    Some(token) if *token == close => break,
+                    _ => {}
+                }
+                row.push(self.parse_matrix_expr()?);
+                continue;
+            }
+            match self.peek_token() {
+                Some(token)
+                    if token.can_be_identifier()
+                        || matches!(
+                            token,
+                            Token::Integer
+                                | Token::RadixInteger
+                                | Token::Float
+                                | Token::Str
+                                | Token::LParen
+                                | Token::LBracket
+                                | Token::LBrace
+                                | Token::At
+                                | Token::Plus
+                                | Token::Minus
+                                | Token::Colon
+                                | Token::True
+                                | Token::False
+                        ) =>
+                {
+                    row.push(self.parse_matrix_expr()?);
+                }
+                _ => break,
+            }
+        }
+        Ok(row)
     }
 
     fn parse_matrix_expr(&mut self) -> Result<Expr, SyntaxError> {
@@ -685,11 +682,9 @@ impl Parser {
             if self.peek_token() == Some(&Token::RBrace) {
                 break;
             }
-            let mut row = Vec::new();
-            row.push(self.parse_nested_expr()?);
-            while self.consume(&Token::Comma) {
-                row.push(self.parse_nested_expr()?);
-            }
+            // Elements separate by commas or whitespace, rows by semicolons
+            // or line breaks, exactly as in a matrix literal.
+            let row = self.parse_literal_row(Token::RBrace)?;
             rows.push(row);
             // A line break inside braces ends the row, as a semicolon does.
             if self.consume(&Token::Semicolon) || self.consume(&Token::Newline) {
