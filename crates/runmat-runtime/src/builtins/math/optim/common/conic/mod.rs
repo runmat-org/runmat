@@ -11,6 +11,7 @@ pub(crate) mod linear;
 #[cfg(test)]
 pub(crate) mod quadratic_cap;
 pub(crate) use recovery::certify as propose_exact_candidates;
+mod farkas_repair;
 mod recovery;
 mod role;
 pub(crate) use role::LinearRowRole;

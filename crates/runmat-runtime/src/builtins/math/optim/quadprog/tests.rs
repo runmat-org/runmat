@@ -370,3 +370,43 @@ fn finite_workspace_policy_rejects_before_argument_work_or_capacity() {
     assert_eq!(before.live_claimed_bytes, after.live_claimed_bytes);
     assert_eq!(before.live_reserved_bytes, after.live_reserved_bytes);
 }
+
+/// "-2: Problem is infeasible." for every algorithm
+/// (https://www.mathworks.com/help/optim/ug/quadprog.html, exitflag table).
+/// These are the branch-and-bound nodes of an asset-count-limited portfolio:
+/// fixed-at-zero assets leave the budget unreachable.
+#[test]
+fn infeasible_branch_and_bound_nodes_report_minus_two() {
+    let c = [
+        0.0064, 0.00408, 0.00192, 0.0, 0.00408, 0.0289, 0.0204, 0.0119, 0.00192, 0.0204, 0.0576,
+        0.0336, 0.0, 0.0119, 0.0336, 0.1225,
+    ];
+    let h = matrix(c.iter().map(|v| 2.0 * v).collect(), 4, 4);
+    let zero = empty();
+    let cases = [
+        // Every asset fixed at zero.
+        (zero.clone(), zero.clone(), vec![0.0; 4], vec![0.0; 4]),
+        // Upper bounds sum to 0.8 < 1.
+        (zero.clone(), zero.clone(), vec![0.0; 4], vec![0.2; 4]),
+        // Two assets fixed at zero and the other two capped by x1 + x2 <= 0.5.
+        (
+            matrix(vec![1.0, 1.0, 0.0, 0.0], 1, 4),
+            Value::Num(0.5),
+            vec![0.0; 4],
+            vec![1.0, 1.0, 0.0, 0.0],
+        ),
+    ];
+    for (a, b, lb, ub) in cases {
+        let result = run(vec![
+            h.clone(),
+            matrix(vec![0.0; 4], 4, 1),
+            a,
+            b,
+            matrix(vec![1.0; 4], 1, 4),
+            Value::Num(1.0),
+            matrix(lb, 4, 1),
+            matrix(ub, 4, 1),
+        ]);
+        assert_eq!(values(&result[2]), vec![-2.0], "{:?}", field(&result[3], "message"));
+    }
+}

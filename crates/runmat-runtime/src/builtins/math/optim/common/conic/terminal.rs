@@ -58,12 +58,8 @@ where
         Some(certificates) => certificates.infeasibility_certificate(cooperation).await?,
         None => None,
     };
-    Ok(super::recovery::checked_owned(
-        z,
-        model.identity,
-        cooperation,
-        initial,
-        async |candidate: &[BigRational], cooperation: &mut ScalarCooperation| {
+    let mut accept =
+        async |candidate: &[BigRational], cooperation: &mut ScalarCooperation| -> BuiltinResult<bool> {
             let mut offset = 0;
             for cone in model.cones {
                 let size = dimension(cone).expect("validated layout");
@@ -101,10 +97,19 @@ where
                 return Ok(false);
             }
             domain(candidate, cooperation).await
-        },
-    )
-    .await?
-    .is_some())
+        };
+    if super::recovery::checked_owned(z, model.identity, cooperation, initial, &mut accept)
+        .await?
+        .is_some()
+    {
+        return Ok(true);
+    }
+    // Componentwise rounding cannot reproduce a certificate that combines
+    // rows with unequal weights; solve for one exactly on the numerical support.
+    match super::farkas_repair::propose(model, z, cooperation).await? {
+        Some(candidate) => accept(&candidate, cooperation).await,
+        None => Ok(false),
+    }
 }
 
 pub(crate) async fn descent_ray(
