@@ -95,13 +95,20 @@ pub struct CapturedWorkerAttachments {
 }
 
 impl CapturedWorkerAttachments {
-    /// Verify an ordinary data receipt before passing it into an isolated
-    /// Script Runtime whose assignment has not been installed yet.
+    /// Verify a Script receipt before passing it into an isolated Script
+    /// Runtime whose assignment has not been installed yet. The receipt is
+    /// the certified hook inventory: staged files with their hook sources, or
+    /// the empty inventory when the job attached nothing.
     pub fn is_script_data_for(&self, assignment: &ProgramExecutionAssignment, job: JobId) -> bool {
         self.invocation.assignment.as_ref() == Some(assignment)
             && self.invocation.job == Some(job)
-            && self.root.is_some()
-            && self.task_hooks.is_empty()
+            && self.complete_graph_hook_inventory
+    }
+
+    /// Whether this receipt owns staged attachment files. A certified empty
+    /// hook inventory has none.
+    pub fn has_staged_root(&self) -> bool {
+        self.root.is_some()
     }
 
     /// Called by the host after captured-byte admission and private staging.
@@ -237,7 +244,7 @@ impl RuntimeContext {
                 .build()
         };
         if !self.service_ports().accepts_script_attachment_filesystem()
-            || !attachments.task_hooks.is_empty()
+            || !attachments.complete_graph_hook_inventory
             || attachments.invocation.job.is_none()
             || !attachments
                 .invocation

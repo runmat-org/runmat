@@ -497,7 +497,6 @@ async fn execute_host_selected_graph_request(
         .is_some_and(|inventory| {
             attached_task_hooks.is_some()
                 || pool_attachments.is_some()
-                || script_grant.is_some()
                 || !inventory.is_certified_empty_graph_hook_inventory_for(
                     request.assignment.as_ref(),
                     request.job_id,
@@ -557,9 +556,8 @@ async fn execute_host_selected_graph_request(
         });
     }
     let materializes_attachments = attached_task_hooks.is_some() || pool_attachments.is_some();
-    let has_graph_hook_inventory = (attached_task_hooks.is_some()
-        || empty_attachment_inventory.is_some())
-        && script_grant.is_none();
+    let has_graph_hook_inventory =
+        attached_task_hooks.is_some() || empty_attachment_inventory.is_some();
     if shared_hook_roots.is_some() && (!has_graph_hook_inventory || pool_attachments.is_some()) {
         return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
             message: "shared hook directories lack the original Graph attachment decision".into(),

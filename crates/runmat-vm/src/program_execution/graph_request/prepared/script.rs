@@ -56,8 +56,16 @@ impl ScriptWorkerHost {
             attachments,
         } = ports;
         let runtime = parent.fork_selected_script_worker()?;
+        // Staged files get the Script's read-only filesystem grant. The empty
+        // inventory has no files; it only certifies that no hook was attached.
         let attachments = attachments
-            .map(|receipt| runtime.enter_selected_script_attachments(receipt))
+            .map(|receipt| {
+                if receipt.has_staged_root() {
+                    runtime.enter_selected_script_attachments(receipt)
+                } else {
+                    Ok(runtime.enter_worker_attachments(Some(receipt)))
+                }
+            })
             .transpose()?;
         let runtime = match local_job {
             #[cfg(not(target_arch = "wasm32"))]

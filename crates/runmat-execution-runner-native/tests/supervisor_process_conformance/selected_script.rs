@@ -237,6 +237,9 @@ async fn execute_pinned_attachments(session: &mut RunMatSession) {
         (
             "/pinned_attachment_script.m",
             br#"
+global scriptHookTrace;
+startupSeen = isequal(scriptHookTrace, 'startup');
+clear scriptHookTrace;
 root = getAttachedFilesFolder();
 entry = getAttachedFilesFolder('payload.bin');
 assert(strcmp(entry,fullfile(root,'payload.bin')));
@@ -265,9 +268,19 @@ clear root entry fid tree openMessage unexpectedOutput;
         ),
         ("/payload.bin", &[0, 255, 128]),
         ("/assets/inner/nested.bin", &[17, 0]),
+        // A Script job runs attached task hooks like a Function job:
+        // Startup before the script, Finish after it succeeds.
         (
             "/taskStartup.m",
-            b"error('RunMat:ScriptTest:UnexpectedHook');",
+            b"function taskStartup(task), global scriptHookTrace; current = getCurrentTask(); assert(strcmp(task.ID, current.ID)); scriptHookTrace = 'startup'; end",
+        ),
+        (
+            "/taskFinish.m",
+            b"function taskFinish(task), current = getCurrentTask(); assert(strcmp(task.ID, current.ID)); fprintf(1, 'script-finish=%s', task.ID); end",
+        ),
+        (
+            "/fails/taskFinish.m",
+            b"function taskFinish(task), error('RunMat:ScriptTest:FinishRan', 'finish reached'); end",
         ),
     ];
     let provider: Arc<dyn FsProvider> = Arc::new(MemoryFsProvider::new());
@@ -293,18 +306,25 @@ clear root entry fid tree openMessage unexpectedOutput;
         SourceInput::Text {
             name: "selected-script-attached-files.m".into(),
             text: r#"
-rejected = false;
-try
-    shouldNotSubmit = batch('/pinned_attachment_script','AttachedFiles','/taskStartup.m','Workspace',struct('input',5));
-catch
-    rejected = true;
-end
-assert(rejected && ~exist('shouldNotSubmit','var'));
-scriptJob = batch(parcluster('Processes'),'/pinned_attachment_script','AttachedFiles',{'/payload.bin','/assets'},'Workspace',struct('input',5));
+scriptJob = batch(parcluster('Processes'),'/pinned_attachment_script','AttachedFiles',{'/payload.bin','/assets','/taskStartup.m','/taskFinish.m'},'Workspace',struct('input',5));
 wait(scriptJob);
-attachmentResult = load(scriptJob,'attachmentTotal');
+attachmentResult = load(scriptJob,'attachmentTotal','startupSeen');
 assert(attachmentResult.attachmentTotal == 405);
+assert(attachmentResult.startupSeen, 'taskStartup did not run before the Script');
 assert(~exist('attachmentTotal','var'));
+plainJob = batch(parcluster('Processes'),'/pinned_attachment_script','AttachedFiles',{'/payload.bin','/assets'},'Workspace',struct('input',5));
+wait(plainJob);
+plainResult = load(plainJob,'attachmentTotal','startupSeen');
+assert(plainResult.attachmentTotal == 405 && ~plainResult.startupSeen);
+finishJob = batch(parcluster('Processes'),'/pinned_attachment_script','AttachedFiles',{'/payload.bin','/assets','/fails/taskFinish.m'},'Workspace',struct('input',5));
+try; wait(finishJob); catch; end
+finishIdentifier = '';
+try
+    load(finishJob);
+catch err
+    finishIdentifier = err.identifier;
+end
+assert(strcmp(finishIdentifier,'RunMat:ScriptTest:FinishRan'), finishIdentifier);
 "#.into(),
         },
         session.compat_mode(),
@@ -330,5 +350,7 @@ assert(~exist('attachmentTotal','var'));
         "{:?}",
         result.diagnostics
     );
-    println!("selected native Script batch read pinned binary and folder attachments through its original worker");
+    println!(
+        "selected native Script batch read pinned attachments and ran its attached task hooks"
+    );
 }

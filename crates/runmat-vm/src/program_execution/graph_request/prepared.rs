@@ -325,8 +325,7 @@ pub async fn execute_prepared_graph_request_with_task_hooks(
     let selected = std::rc::Rc::new(selected);
     let request = admitted.request();
     if task_hooks.is_some()
-        && (script_host.is_some()
-            || request.job_id.is_none()
+        && (request.job_id.is_none()
             || !request.assignment.as_ref().is_some_and(|assignment| {
                 assignment.backend == runmat_execution::PoolBackend::LocalProcesses
             }))
@@ -398,9 +397,25 @@ pub async fn execute_prepared_graph_request_with_task_hooks(
     };
     drop(active_runtime);
     if let Some(host) = script_host {
-        return host
+        let response = host
             .execute(&admitted, &selected, &selected_runtime, values)
             .await;
+        // Finish runs only after the Script succeeds, as for a Function job.
+        if !matches!(response, ProgramExecutionResponse::GraphSuccess { .. }) {
+            return response;
+        }
+        drop(_selected_bound_invoker);
+        if let Err(error) = invoke_task_hook(
+            &mut task_hooks,
+            WorkerTaskHook::Finish,
+            &selected_runtime,
+            &job,
+        )
+        .await
+        {
+            return graph_runtime_failure_response(error, &selected_runtime, &selected);
+        }
+        return response;
     }
     let prepared_scope = match selected_runtime.prepare_poll_scope() {
         Ok(scope) => scope,
