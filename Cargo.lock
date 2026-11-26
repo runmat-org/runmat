@@ -9504,6 +9504,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "ttf-parser",
  "url",
  "uuid",
  "wasm-bindgen",
