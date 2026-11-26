@@ -540,7 +540,8 @@ impl PlotOverlay {
                 28.0
             };
             // A multi-line title (sprintf with \n, or a cell of lines) needs a line per row.
-            let extra = Self::extra_title_lines(title) as f32 * 19.0;
+            let extra = Self::extra_title_lines(title) as f32 * 19.0
+                + Self::extra_title_lines(subtitle) as f32 * 16.0;
             ((base + extra) * scale).min(outer_h * 0.22)
         } else {
             0.0
@@ -631,7 +632,8 @@ impl PlotOverlay {
             } else {
                 28.0
             };
-            let extra = Self::extra_title_lines(title) as f32 * 19.0;
+            let extra = Self::extra_title_lines(title) as f32 * 19.0
+                + Self::extra_title_lines(subtitle) as f32 * 16.0;
             ((base + extra) * scale).min(outer.height().max(1.0) * 0.22)
         } else {
             0.0
@@ -3429,9 +3431,15 @@ impl PlotOverlay {
         if let Some((second_text, second_style)) = second {
             let first_style = first_style.cloned().unwrap_or_default();
             let second_style = second_style.cloned().unwrap_or_default();
+            // Stack the blocks: each line of the title takes 19 px and each
+            // line of the subtitle 16 px, centred as one block in the band.
+            let first_h = (1 + Self::extra_title_lines(Some(first_text))) as f32 * 19.0 * scale;
+            let second_h =
+                (1 + Self::extra_title_lines(Some(second_text))) as f32 * 16.0 * scale;
+            let top = center.y - (first_h + second_h) / 2.0;
             Self::paint_styled_text(
                 ui.painter(),
-                egui::pos2(center.x, center.y - 8.0 * scale),
+                egui::pos2(center.x, top + first_h / 2.0),
                 Align2::CENTER_CENTER,
                 first_text,
                 Self::style_font_size(&first_style, 16.0, scale),
@@ -3440,7 +3448,7 @@ impl PlotOverlay {
             );
             Self::paint_styled_text(
                 ui.painter(),
-                egui::pos2(center.x, center.y + 9.0 * scale),
+                egui::pos2(center.x, top + first_h + second_h / 2.0),
                 Align2::CENTER_CENTER,
                 second_text,
                 Self::style_font_size(&second_style, 13.0, scale),
