@@ -4,7 +4,7 @@
 //! reads: Value to the toggle kind, the choice state or the classic range;
 //! SliderStep and ListboxTop to the choice state or the range; edit text to
 //! the edit-field owner; the Callback to the callback queue under the new
-//! style's role.
+//! style's role, or to the control itself for 'text', which has no role.
 
 use super::activation::{self, PreparedAction};
 use super::*;
@@ -20,6 +20,9 @@ pub(super) struct Restyle {
     /// the old role to clear and the prepared new one (none for a style
     /// without a value change and without a Callback).
     callback: Option<(Option<GraphicsCallbackKind>, Option<PreparedAction>)>,
+    /// The Callback a 'text' control holds unregistered after the change
+    /// (`None` inside: none held). Absent when the hold does not change.
+    parked: Option<Option<callbacks::PlotCallableToken>>,
 }
 
 impl Restyle {
@@ -55,7 +58,8 @@ impl Restyle {
                 entry
                     .action
                     .as_ref()
-                    .and_then(|action| action.token.clone()),
+                    .and_then(|action| action.token.clone())
+                    .or_else(|| entry.properties.parked_callback.clone()),
                 grouped,
             )
         };
@@ -87,18 +91,17 @@ impl Restyle {
             })
             .transpose()?;
         let callback = token
+            .as_ref()
             .map(|token| token.resolve_in_context(runtime))
             .transpose()?;
         if let Some(callback) = &callback {
             classic::validate_callback(next, callback, name)?;
         }
         let (old_role, new_role) = (classic::callback_role(from), classic::callback_role(next));
-        if new_role.is_none() && callback.is_some() {
-            return Err(failure(
-                name,
-                "a text control has no Callback; clear Callback before changing Style to 'text'",
-            ));
-        }
+        // 'text' holds the Callback with no role; a clickable style
+        // registers it again.
+        let parked = (old_role.is_none() != new_role.is_none())
+            .then(|| token.filter(|_| new_role.is_none()));
         let callback = if old_role == new_role {
             None
         } else {
@@ -113,6 +116,7 @@ impl Restyle {
             next,
             authored,
             callback,
+            parked,
         }))
     }
 
@@ -228,6 +232,9 @@ impl Restyle {
         selection: &GraphicsPropertySelection,
         name: &'static str,
     ) -> BuiltinResult<bool> {
+        if let Some(parked) = self.parked {
+            activation::park(runtime, selection, parked, name)?;
+        }
         let Some((old_role, action)) = self.callback else {
             return Ok(false);
         };

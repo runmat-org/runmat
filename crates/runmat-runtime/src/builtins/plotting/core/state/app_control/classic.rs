@@ -34,6 +34,9 @@ pub(super) struct ControlRange {
     pub(super) hit_test: bool,
     pub(super) selected: bool,
     pub(super) selection_highlight: bool,
+    /// Enable 'inactive': painted enabled, no input (projected into
+    /// `AppClassicInput::inactive`; `frame.enabled` stays true).
+    pub(super) inactive: bool,
     /// The parent's size in pixels when this copy was read for an edit
     /// (normalized Units). Not a language property.
     pub(super) parent_size: [f64; 2],
@@ -54,6 +57,7 @@ impl Default for ControlRange {
             hit_test: true,
             selected: false,
             selection_highlight: true,
+            inactive: false,
             parent_size: [560.0, 420.0],
         }
     }
@@ -351,6 +355,15 @@ pub(super) fn read(
             None => text(&frame.tooltip),
         },
         "foregroundcolor" => super::color(frame.font_color, name)?,
+        // [] when the theme supplies the color, as set accepts.
+        "backgroundcolor" => super::color(frame.background_color, name)?,
+        "enable" if range.inactive => text("inactive"),
+        "enable" => switch(frame.enabled),
+        "horizontalalignment" => text(match frame.alignment {
+            runmat_plot::plots::app_control::AppTextAlignment::Left => "left",
+            runmat_plot::plots::app_control::AppTextAlignment::Center => "center",
+            runmat_plot::plots::app_control::AppTextAlignment::Right => "right",
+        }),
         "interruptible" => switch(range.interruptible),
         "busyaction" => text(if range.busy_cancel { "cancel" } else { "queue" }),
         "hittest" => switch(range.hit_test),
@@ -372,6 +385,7 @@ pub(super) fn project_input(
         key_release: callbacks[2],
         hit_test_off: !range.hit_test,
         highlighted: range.selected && range.selection_highlight,
+        inactive: range.inactive,
     };
 }
 

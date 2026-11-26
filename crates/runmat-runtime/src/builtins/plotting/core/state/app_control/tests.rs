@@ -2525,21 +2525,53 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             assert_eq!(click(c), Some(true));
             assert_eq!(executions.get(), before + 5, "push Callback ran again");
 
-            // A text control has no Callback (open: MATLAB keeps it).
-            assert!(restyle(c, &[Value::from("Style"), Value::from("text")]).is_err());
-            assign(c, "Callback", Value::from("")).unwrap();
+            // A text control keeps its Callback with no queue role (R2026a
+            // UIControl Callback); it never runs.
             restyle(c, &[Value::from("Style"), Value::from("text")]).unwrap();
-            assert_eq!(property(c, "Callback"), char_row(""));
-            assign(c, "Callback", Value::from("")).unwrap();
-            assert!(assign(c, "Callback", Value::from("42")).is_err());
+            assert_eq!(property(c, "Callback"), Value::from("42"));
             assert_eq!(click(c), None);
-            // Value 1 (Max) stayed with the control: the toggle starts down.
+            assign(c, "Callback", Value::from("")).unwrap();
+            assert_eq!(property(c, "Callback"), char_row(""));
+            assign(c, "Callback", Value::from("42")).unwrap();
+            assert_eq!(property(c, "Callback"), Value::from("42"));
+            assert_eq!(click(c), None);
+            assert_eq!(executions.get(), before + 5, "a text Callback never runs");
+            // Value 1 (Max) stayed with the control: the toggle starts down,
+            // and the held Callback is registered under the toggle's role.
             restyle(c, &[Value::from("Style"), Value::from("togglebutton")]).unwrap();
             assert_eq!(property(c, "Value"), Value::Num(1.0));
-            assign(c, "Callback", Value::from("42")).unwrap();
+            assert_eq!(property(c, "Callback"), Value::from("42"));
             assert_eq!(click(c), Some(true));
             assert_eq!(property(c, "Value"), Value::Num(0.0));
             assert_eq!(executions.get(), before + 6, "toggle Callback ran");
+
+            // Enable 'inactive' (R2026a UIControl Enable): the frame paints
+            // enabled, takes no input, and the press runs nothing.
+            assign(c, "Enable", Value::from("inactive")).unwrap();
+            assert_eq!(property(c, "Enable"), char_row("inactive"));
+            {
+                let selection = selected(c);
+                let guard = registry();
+                let state = selection.validate(&guard).unwrap();
+                let slot = owned_slot(&runtime, &selection, state, "test").unwrap();
+                let frame = state
+                    .figure
+                    .app_control_frames()
+                    .iter()
+                    .find(|frame| frame.slot == slot)
+                    .unwrap();
+                assert!(frame.enabled && frame.classic_input.inactive && !frame.takes_input());
+            }
+            assert_ne!(click(c), Some(true));
+            assert_eq!(
+                executions.get(),
+                before + 6,
+                "an inactive control runs nothing"
+            );
+            assign(c, "Enable", Value::from("on")).unwrap();
+            assert_eq!(property(c, "Enable"), Value::Bool(true));
+            assert_eq!(click(c), Some(true));
+            assert_eq!(executions.get(), before + 7);
 
             // A failed change leaves the control as it was.
             assert!(restyle(c, &[Value::from("Style"), Value::from("frame")]).is_err());

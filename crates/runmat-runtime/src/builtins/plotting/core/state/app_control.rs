@@ -261,6 +261,9 @@ struct ControlProperties {
     /// The authored button Icon value; the frame holds the prepared icon.
     icon: Option<callbacks::GraphicsValueToken>,
     classic_range: Option<classic::ControlRange>,
+    /// The Callback of a classic style with no callback role ('text'),
+    /// held with no queue registration; see [`activation::park`].
+    parked_callback: Option<callbacks::PlotCallableToken>,
     edit_field: Option<edit_field::EditFieldState>,
     /// A classic Style change away from 'edit' retires the edit-field state.
     drop_edit_field: bool,
@@ -302,6 +305,8 @@ impl ControlProperties {
             classic_range: self
                 .classic_range
                 .and_then(|range| current.classic_range.replace(range)),
+            // `activation::park` owns the held Callback.
+            parked_callback: None,
             edit_field: if self.drop_edit_field {
                 current.edit_field.take()
             } else {
@@ -469,7 +474,8 @@ pub(super) fn action_matches(
                     || (role == GraphicsCallbackKind::AppEditorDraft
                         && frame.kind == AppControlKind::TextEditField))
                 && (!activating
-                    || ((frame.enabled || role == GraphicsCallbackKind::AppControlButtonDown)
+                    || ((frame.takes_input()
+                        || role == GraphicsCallbackKind::AppControlButtonDown)
                         && visible_in_hierarchy(state.figure.app_control_frames(), slot)))
         })
 }
@@ -598,7 +604,7 @@ async fn create(
 ) -> BuiltinResult<RootedValue> {
     const NAME: &str = "app control";
     let work = CoordinateWork::admit(Some(runtime), NAME)?;
-    let parent = select_control_parent(runtime, parent, frame.kind, NAME)?;
+    let parent = select_control_parent_for_class(runtime, parent, frame.kind, None, NAME)?;
     create_with_action(
         runtime,
         &work,
@@ -616,15 +622,6 @@ async fn create(
         NAME,
     )
     .await
-}
-
-fn select_control_parent(
-    runtime: &RuntimeContext,
-    parent: &Value,
-    kind: AppControlKind,
-    name: &'static str,
-) -> BuiltinResult<SelectedAppFigure> {
-    select_control_parent_for_class(runtime, parent, kind, None, name)
 }
 
 fn select_control_parent_for_class(
@@ -1125,7 +1122,13 @@ pub(crate) fn read(
         (
             entry.class,
             frame,
-            action.as_ref().and_then(|action| action.token.clone()),
+            action
+                .as_ref()
+                .and_then(|action| action.token.clone())
+                .or_else(|| {
+                    name.filter(|name| name.eq_ignore_ascii_case("Callback"))
+                        .and(entry.properties.parked_callback.clone())
+                }),
             label_value,
             parent,
             measured_geometry,
@@ -1212,9 +1215,9 @@ pub(crate) fn read(
                 None => Value::CharArray(runmat_value::CharArray::new_row("")),
             }
         }
-        // A classic text control has no Callback registration: it reads ''.
+        // A classic text control reads the Callback it holds unregistered.
         "callback" if class == runmat_types::standard::UI_CONTROL => {
-            Value::CharArray(runmat_value::CharArray::new_row(""))
+            activation::read_action(runtime, action)?
         }
         "buttondownfcn" | "keypressfcn" | "keyreleasefcn"
             if class == runmat_types::standard::UI_CONTROL =>
@@ -1232,6 +1235,7 @@ pub(crate) fn read(
         }
         property @ ("text" | "tooltip" | "userdata")
             if frame.kind.has_styled_text()
+                || (property != "text" && frame.kind.has_text_style())
                 || (property == "userdata" && frame.kind == AppControlKind::GridLayout) =>
         {
             match label_value {
@@ -1352,17 +1356,29 @@ pub(crate) fn read(
                 frame.label_text_style.vertical_alignment.as_str(),
             ))
         }
-        "fontangle" if frame.kind.has_styled_text() => Value::CharArray(
+        "interpreter"
+            if class != runmat_types::standard::UI_CONTROL
+                && frame.kind == AppControlKind::Label =>
+        {
+            Value::CharArray(runmat_value::CharArray::new_row(
+                frame
+                    .label_text_style
+                    .interpreter
+                    .unwrap_or(runmat_plot::plots::text_markup::TextInterpreter::None)
+                    .as_str(),
+            ))
+        }
+        "fontangle" if frame.kind.has_text_style() => Value::CharArray(
             runmat_value::CharArray::new_row(if frame.label_text_style.italic {
                 "italic"
             } else {
                 "normal"
             }),
         ),
-        "fontweight" if frame.kind.has_styled_text() => Value::CharArray(
+        "fontweight" if frame.kind.has_text_style() => Value::CharArray(
             runmat_value::CharArray::new_row(frame.label_text_style.font_weight.as_str()),
         ),
-        "fontname" if frame.kind.has_styled_text() => {
+        "fontname" if frame.kind.has_text_style() => {
             Value::CharArray(runmat_value::CharArray::new_row(
                 frame
                     .label_text_style

@@ -9,6 +9,8 @@ pub mod plot_overlay;
 pub mod app_control;
 pub(crate) mod ordered_axes;
 pub(crate) mod ui_font;
+#[path = "../gui/text_markup.rs"]
+pub(crate) mod text_markup;
 
 #[path = "../gui/legend_placement.rs"]
 pub(crate) mod legend_placement;

@@ -26,15 +26,17 @@ pub(super) async fn selected(
                 "Parent reassignment requires a live supported control",
             )
         })?;
-    let parent = select_control_parent(runtime, parent, root.kind, name)?;
-    let classic_control = {
+    // The class decides which edit fields an ordinary Figure admits.
+    let class = {
         let guard = registry();
         child
             .validate(&guard)
             .ok()
             .and_then(|state| state.app_controls.get(&slot))
-            .is_some_and(|entry| entry.class == runmat_types::standard::UI_CONTROL)
+            .map(|entry| entry.class)
     };
+    let classic_control = class == Some(runmat_types::standard::UI_CONTROL);
+    let parent = select_control_parent_for_class(runtime, parent, root.kind, class, name)?;
     if classic_control {
         // A uicontrol's Parent is a Figure, Panel, ButtonGroup or Tab.
         classic::validate_parent(&parent, name)?;

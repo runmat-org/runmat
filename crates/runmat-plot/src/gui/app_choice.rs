@@ -54,7 +54,7 @@ pub(super) fn paint(
         return ChoicePaint::none();
     }
     let id = layer.with(frame.slot);
-    let live = interactive && frame.enabled;
+    let live = interactive && frame.takes_input();
     let mut painter = ui.painter().with_clip_rect(clip);
     if !frame.enabled {
         painter.multiply_opacity(0.5);

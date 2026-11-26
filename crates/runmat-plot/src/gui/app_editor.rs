@@ -161,7 +161,7 @@ impl AppEditors {
         let region = [clip.min.x, clip.min.y, clip.max.x, clip.max.y];
         let input_mode = frame.editor_input;
         let multiline = input_mode == AppEditorInputMode::Multiline;
-        let enabled = frame.enabled
+        let enabled = frame.takes_input()
             && geometry.record_editor_with_mode(binding.receiver.clone(), region, input_mode);
         let interactive = enabled
             && self.epoch.is_some()
@@ -245,6 +245,8 @@ impl AppEditors {
         };
         let colors = crate::overlay::app_control::ControlColors::for_visuals(ui.visuals());
         let (background, text_color) = colors.edit_field_colors(frame);
+        let mut layouter =
+            crate::overlay::app_control::edit_field_layouter(frame, text_color, multiline);
         let response = ui
             .scope_builder(egui::UiBuilder::new().max_rect(bounds), |ui| {
                 ui.set_clip_rect(clip);
@@ -265,6 +267,7 @@ impl AppEditors {
                     frame,
                     false,
                 ))
+                .layouter(&mut layouter)
                 // Center single-line text in the field box with the Desktop's inset.
                 .min_size(bounds.size())
                 .vertical_align(

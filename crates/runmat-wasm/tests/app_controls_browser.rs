@@ -354,8 +354,8 @@ async fn classic_uicontrol_properties_style_changes_and_panels_in_a_browser_figu
     )
     .await;
     // Every R2026a UIControl property reads on every style and sets back to
-    // the value read, except the open gaps listed in the lane notes (pinned
-    // here so a fix or a new gap fails this test).
+    // the value read; Enable 'inactive' on every style; a text control keeps
+    // its Callback across Style changes.
     let probe = shared::execute_script_with_runtime(
         &runtime,
         r#"
@@ -381,10 +381,21 @@ for s = 1:numel(styles)
         end
     end
     delete(c);
+    % Enable 'inactive': painted enabled, no input.
+    c = uicontrol(f6, 'Style', styles{s}, 'String', 'One', 'Enable', 'inactive');
+    if ~strcmp(c.Enable, 'inactive')
+        fails{end + 1} = [styles{s} ':inactive'];
+    end
+    delete(c);
 end
-known = {'checkbox:HorizontalAlignment', 'edit:Tooltip', 'edit:Parent', 'edit:FontName', ...
-    'edit:FontWeight', 'edit:FontAngle', 'edit:UserData', 'text:BackgroundColor'};
-assert(numel(fails) == numel(known) && all(ismember(fails, known)));
+t = uicontrol(f6, 'Style', 'text', 'String', 'T', 'Callback', 'disp(3)');
+t.Style = 'pushbutton';
+t.Style = 'text';
+if ~strcmp(t.Callback, 'disp(3)')
+    fails{end + 1} = 'text:Callback';
+end
+delete(t);
+assert(isempty(fails), strjoin(fails, ', '));
 "#,
     )
     .await;
@@ -432,6 +443,61 @@ drawnow;
     assert!(run.error.is_none(), "{:?}", run.error);
     shot(&canvas, surface, "uicontrol-properties-browser").await;
 }
+
+/// TeX markup (R2026a text Interpreter 'tex', the plot text default) in
+/// a plot's title, labels, legend and text, and uilabel Interpreter 'tex'.
+#[wasm_bindgen_test(async)]
+async fn tex_markup_renders_in_plot_text_and_uilabels_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "tf = figure('Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(&runtime, TEX_PLOT_SCRIPT).await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "tex-plot-text-browser").await;
+
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "lf = uifigure('Name', 'TeX labels', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(&runtime, TEX_LABEL_SCRIPT).await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "tex-uilabel-browser").await;
+}
+
+const TEX_PLOT_SCRIPT: &str = r#"
+x = linspace(0, 2*pi, 100);
+plot(x, sin(x), x, cos(x).^2);
+title('\alpha^2 + \beta_{ij} \leq \infty, {\bf bold} {\it italic} {\color{red}red}');
+xlabel('\theta (rad), x_{max} = 2\pi');
+ylabel('\sigma^{2}_{n} \pm \Delta');
+legend('sin(\omega t)', 'cos^2(\omega t)');
+text(0.6, -0.5, '\fontsize{16}e^{i\pi} = -1, H_2O, \color[rgb]{0 0.5 0.5}\Omega \rightarrow \int');
+t = text(3.5, 0.6, 'none: x^2_i \alpha');
+t.Interpreter = 'none';
+assert(strcmp(t.Interpreter, 'none'));
+set(tf, 'Visible', 'on');
+drawnow;
+"#;
+
+const TEX_LABEL_SCRIPT: &str = r#"
+a = uilabel(lf, 'Text', 'E = mc^2, \alpha \rightarrow \Omega', 'Interpreter', 'tex', 'FontSize', 20, 'Position', [30 380 580 40]);
+b = uilabel(lf, 'Text', 'H_2O {\bf bold} {\it italic} {\color{blue}blue} x^{n+1}_{i}', 'Interpreter', 'tex', 'FontSize', 20, 'Position', [30 320 580 40]);
+c = uilabel(lf, 'Text', 'Interpreter none: x^2_i \alpha', 'FontSize', 20, 'Position', [30 260 580 40]);
+assert(strcmp(a.Interpreter, 'tex') && strcmp(c.Interpreter, 'none'));
+try
+    c.Interpreter = 'latex';
+    error('latex accepted');
+catch e
+    assert(contains(e.message, 'not available'));
+end
+set(lf, 'Visible', 'on');
+drawnow;
+"#;
 
 #[wasm_bindgen_test(async)]
 async fn button_icons_render_in_every_alignment_in_a_browser_figure() {

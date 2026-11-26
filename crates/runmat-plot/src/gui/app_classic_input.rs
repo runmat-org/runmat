@@ -26,7 +26,7 @@ pub(super) fn gesture(
                     Event::PointerButton { pos, button, pressed: true, .. }
                         if clipped.contains(*pos)
                             && (*button == PointerButton::Secondary
-                                || (*button == PointerButton::Primary && !frame.enabled))
+                                || (*button == PointerButton::Primary && !frame.takes_input()))
                 )
             })
         });

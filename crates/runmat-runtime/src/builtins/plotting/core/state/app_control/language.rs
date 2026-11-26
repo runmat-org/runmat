@@ -445,12 +445,16 @@ async fn construct(
         });
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
+    let mut parked_callback = None;
     let action = if grouped_radio {
         None
     } else if classic {
         match classic::callback_role(kind) {
             Some(role) => activation::prepare_role(runtime, role, edited.callback, name)?,
-            None => None,
+            None => {
+                parked_callback = activation::retain_callback(runtime, edited.callback, name)?;
+                None
+            }
         }
     } else {
         activation::prepare(runtime, kind, edited.callback, name)?
@@ -467,7 +471,8 @@ async fn construct(
         .map(|(role, value)| activation::prepare_role(runtime, *role, Some(value), name))
         .filter_map(Result::transpose)
         .collect::<BuiltinResult<Vec<_>>>()?;
-    let properties = edited.prepare_properties(runtime, name)?;
+    let mut properties = edited.prepare_properties(runtime, name)?;
+    properties.parked_callback = parked_callback;
     let prepared = PreparedControl {
         class,
         frame,
@@ -633,13 +638,17 @@ pub(crate) async fn set(
         let classic_callback = classic_range.is_some()
             && key.eq_ignore_ascii_case("Callback")
             && classic::supports_callback(kind);
-        // A classic text control takes only the empty Callback it reads.
+        // A classic text control holds its Callback with no queue role.
         if classic_range.is_some()
             && key.eq_ignore_ascii_case("Callback")
             && classic::callback_role(kind).is_none()
-            && activation::is_empty(&args[1])
         {
-            return Ok(());
+            let token = activation::retain_callback(runtime, Some(&args[1]), name)?;
+            work.check()?;
+            selection
+                .ensure_current()
+                .map_err(|error| map_figure_error(name, error))?;
+            return activation::park(runtime, selection, token, name);
         }
         let modern_callback =
             (classic_range.is_none() || !kind.is_edit_field()) && callback_matches(&key, kind);
@@ -913,6 +922,8 @@ impl EditedControl<'_> {
             user_data: retain_label_value(runtime, self.label_user_data, name)?,
             icon: retain_label_value(runtime, self.label_icon, name)?,
             classic_range: self.classic_range,
+            // Set by the constructor, or by `activation::park`.
+            parked_callback: None,
             edit_field: self.edit_field,
             drop_edit_field: false,
             #[cfg(any(test, feature = "app-ui"))]
@@ -1042,6 +1053,28 @@ fn edit<'a>(
                     frame.background_color = color;
                 }
             }
+            // R2026a UIControl Enable: 'on', 'off' or 'inactive' (painted
+            // as enabled, takes no input).
+            "enable" if classic => {
+                let range = classic_range.as_mut().expect("classic control has a range");
+                range.inactive =
+                    text(value, 8, name).is_ok_and(|text| text.eq_ignore_ascii_case("inactive"));
+                frame.enabled = range.inactive || on_off(value, name)?;
+                classic_range_changed = true;
+            }
+            "horizontalalignment" if classic => {
+                frame.alignment = match text(value, 8, name)?.to_ascii_lowercase().as_str() {
+                    "left" => AppTextAlignment::Left,
+                    "center" => AppTextAlignment::Center,
+                    "right" => AppTextAlignment::Right,
+                    _ => {
+                        return Err(failure(
+                            name,
+                            "alignment must be 'left', 'center' or 'right'",
+                        ))
+                    }
+                };
+            }
             "interruptible" | "hittest" | "selected" | "selectionhighlight" if classic => {
                 let on = on_off(value, name)?;
                 let range = classic_range.as_mut().expect("classic control has a range");
@@ -1103,7 +1136,7 @@ fn edit<'a>(
                 }
             }
             "callback" if classic && activation::is_empty(value) => {}
-            "callback" if classic && classic::supports_callback(frame.kind) => {
+            "callback" if classic && classic::style_name(frame.kind).is_some() => {
                 classic::validate_callback(frame.kind, value, name)?;
                 edited.callback = Some(value);
             }
@@ -1129,12 +1162,12 @@ fn edit<'a>(
                 frame.text = label_text::display(value, name)?;
                 edited.label_text = Some(value);
             }
-            "tooltip" if frame.kind.has_styled_text() => {
+            "tooltip" if frame.kind.has_text_style() => {
                 frame.tooltip = label_text::display(value, name)?;
                 edited.label_tooltip = Some(value);
             }
             "userdata"
-                if frame.kind.has_styled_text() || frame.kind == AppControlKind::GridLayout =>
+                if frame.kind.has_text_style() || frame.kind == AppControlKind::GridLayout =>
             {
                 edited.label_user_data = Some(value);
             }
@@ -1282,7 +1315,28 @@ fn edit<'a>(
                         }
                     };
             }
-            "fontangle" if frame.kind.has_styled_text() => {
+            // R2026a uilabel Interpreter. LaTeX math layout is not
+            // available yet and is refused rather than painted as written.
+            "interpreter" if !classic && frame.kind == AppControlKind::Label => {
+                use runmat_plot::plots::text_markup::TextInterpreter;
+                frame.label_text_style.interpreter = match TextInterpreter::parse(&text(
+                    value, 8, name,
+                )?) {
+                    Some(TextInterpreter::None) => None,
+                    Some(interpreter @ TextInterpreter::Tex) => Some(interpreter),
+                    Some(TextInterpreter::Latex | TextInterpreter::Html) => return Err(failure(
+                        name,
+                        "Interpreter 'latex' and 'html' are not available yet; use 'tex' or 'none'",
+                    )),
+                    None => {
+                        return Err(failure(
+                            name,
+                            "Interpreter must be 'none', 'tex', 'latex' or 'html'",
+                        ))
+                    }
+                };
+            }
+            "fontangle" if frame.kind.has_text_style() => {
                 frame.label_text_style.italic =
                     match text(value, 6, name)?.to_ascii_lowercase().as_str() {
                         "normal" => false,
@@ -1290,7 +1344,7 @@ fn edit<'a>(
                         _ => return Err(failure(name, "FontAngle must be 'normal' or 'italic'")),
                     };
             }
-            "fontweight" if frame.kind.has_styled_text() => {
+            "fontweight" if frame.kind.has_text_style() => {
                 frame.label_text_style.font_weight =
                     match text(value, 6, name)?.to_ascii_lowercase().as_str() {
                         "normal" => AppFontWeight::Normal,
@@ -1298,7 +1352,7 @@ fn edit<'a>(
                         _ => return Err(failure(name, "FontWeight must be 'normal' or 'bold'")),
                     };
             }
-            "fontname" if frame.kind.has_styled_text() => {
+            "fontname" if frame.kind.has_text_style() => {
                 let font = text(value, MAX_APP_LABEL_FONT_NAME_BYTES, name)?;
                 if !valid_app_label_font_name(&font) {
                     return Err(failure(

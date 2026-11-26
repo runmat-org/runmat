@@ -72,6 +72,28 @@ pub fn paint_tree(
 /// Paint an edit field's box and committed text with no input. Every host
 /// paints a field this way unless its selected editor binding painted the
 /// live editor, so native and browser fields share one look.
+/// Lays out edit-field text with the control's font (FontName and
+/// FontWeight through [`control_font`]), its FontAngle and the field color.
+/// Live and passive edit fields both use it, so they measure alike.
+pub(crate) fn edit_field_layouter(
+    frame: &AppControlFrame,
+    color: Color32,
+    multiline: bool,
+) -> impl FnMut(&egui::Ui, &str, f32) -> std::sync::Arc<egui::Galley> + '_ {
+    move |ui: &egui::Ui, text: &str, wrap_width: f32| {
+        let font = control_font(ui.ctx(), frame, false);
+        let mut job = if multiline {
+            egui::text::LayoutJob::simple(text.to_owned(), font, color, wrap_width)
+        } else {
+            egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color)
+        };
+        if let Some(section) = job.sections.first_mut() {
+            section.format.italics = frame.label_text_style.italic;
+        }
+        ui.fonts(|fonts| fonts.layout_job(job))
+    }
+}
+
 pub(crate) fn paint_passive_edit_field(
     ui: &mut egui::Ui,
     frame: &AppControlFrame,
@@ -94,8 +116,10 @@ pub(crate) fn paint_passive_edit_field(
         }
         colors.apply_field_visuals(ui.visuals_mut());
         let mut text = frame.text.as_str();
-        let edit = if frame.editor_input == crate::plots::app_control::AppEditorInputMode::Multiline
-        {
+        let multiline =
+            frame.editor_input == crate::plots::app_control::AppEditorInputMode::Multiline;
+        let mut layouter = edit_field_layouter(frame, text_color, multiline);
+        let edit = if multiline {
             egui::TextEdit::multiline(&mut text).desired_rows(1)
         } else {
             egui::TextEdit::singleline(&mut text)
@@ -105,6 +129,7 @@ pub(crate) fn paint_passive_edit_field(
             edit.id(layer.with(("passive-edit-field", frame.slot)))
                 .hint_text(frame.placeholder.as_str())
                 .font(control_font(ui.ctx(), frame, false))
+                .layouter(&mut layouter)
                 // Center single-line text in the field box with the Desktop's inset.
                 .min_size(bounds.size())
                 .vertical_align(
@@ -282,13 +307,13 @@ pub(crate) fn paint_tree_with_editors(
             if self.track_tooltip && ui.rect_contains_pointer(clipped) {
                 // Paint order selects the topmost control. Disabled controls
                 // can still offer tooltips without a click target.
-                self.tooltip = (frame.kind.has_styled_text() && !frame.tooltip.is_empty())
+                self.tooltip = (frame.kind.has_text_style() && !frame.tooltip.is_empty())
                     .then_some((clipped, frame.tooltip.as_str()));
             }
             let reports_button_down =
                 frame.classic_input.button_down && !frame.classic_input.hit_test_off;
             if (frame.kind.is_pressable()
-                && frame.enabled
+                && frame.takes_input()
                 && !frame.classic_input.hit_test_off
                 && frame
                     .choice
@@ -1060,7 +1085,7 @@ fn paint_clipped(
     let marked_choice = radio || matches!(frame.kind, AppControlKind::CheckBox { .. });
     let panel = frame.kind.has_panel_body();
     let pressed = matches!(frame.kind, AppControlKind::StateButton { value: true });
-    let response = (frame.kind.is_pressable() && interactive && frame.enabled)
+    let response = (frame.kind.is_pressable() && interactive && frame.takes_input())
         .then(|| ui.interact(clip, layer.with(frame.slot), Sense::click()));
     // A released state button uses the outline face; a pressed state button
     // and a push button use the filled face.
@@ -1386,6 +1411,29 @@ fn control_galley(
                     - text_fill_expansion(frame, Some(&font)).x)
                     .max(1.0)
             });
+        let interpreter = frame
+            .label_text_style
+            .interpreter
+            .filter(|interpreter| *interpreter != crate::plots::text_markup::TextInterpreter::None);
+        if let Some(interpreter) = interpreter {
+            // uilabel Interpreter: the shared markup layout, with the
+            // label's font as the base and its bold face for bold runs.
+            let ctx = painter.ctx();
+            let mut base = crate::overlay::text_markup::MarkupBase::new(font.size, color, false);
+            base.italic = frame.label_text_style.italic;
+            base.family = font.family.clone();
+            base.bold_family =
+                Some(crate::overlay::ui_font::control_bold_font(ctx, font.size).family);
+            let markup = crate::overlay::text_markup::parsed(ctx, &frame.text, interpreter);
+            let (job, _) = crate::overlay::text_markup::jobs(
+                ctx,
+                &markup,
+                &base,
+                horizontal_alignment(frame.alignment),
+                wrap_width,
+            );
+            return painter.layout_job(job);
+        }
         let mut job = egui::text::LayoutJob::simple(frame.text.clone(), font, color, wrap_width);
         job.halign = horizontal_alignment(frame.alignment);
         job.sections[0].format.italics = frame.label_text_style.italic;

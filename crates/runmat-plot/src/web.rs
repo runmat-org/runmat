@@ -2517,7 +2517,7 @@ impl WebRenderer {
                                 matches!(receiver.kind(), runmat_value::GraphicsReceiverKind::AppControl { slot, .. } if slot == field.slot)
                             }) else { return false; };
                             let region = [clip.min.x, clip.min.y, clip.max.x, clip.max.y];
-                            if field.enabled && geometry.record_editor(receiver.clone(), region) {
+                            if field.takes_input() && geometry.record_editor(receiver.clone(), region) {
                                 geometry.record_input(field.slot, region);
                             }
                             false

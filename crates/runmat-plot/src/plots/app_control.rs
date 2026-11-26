@@ -244,6 +244,9 @@ pub struct AppLabelTextStyle {
     pub font_weight: AppFontWeight,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_name: Option<String>,
+    /// uilabel Interpreter; `None` is the default, 'none'.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interpreter: Option<super::text_markup::TextInterpreter>,
 }
 
 impl AppLabelTextStyle {
@@ -331,6 +334,9 @@ pub struct AppClassicInput {
     pub key_release: bool,
     /// HitTest 'off': pointer presses never select this control.
     pub hit_test_off: bool,
+    /// Enable 'inactive': the control paints as enabled and takes no
+    /// pointer or key input; a left press reports ButtonDown.
+    pub inactive: bool,
     /// Selected and SelectionHighlight are both 'on': paint the selection
     /// outline.
     pub highlighted: bool,
@@ -548,7 +554,8 @@ impl AppControlFrame {
                 .iter()
                 .enumerate()
                 .all(|(i, child)| !self.grid_child_order[..i].contains(child))
-            && (self.kind.has_styled_text() || self.label_text_style.is_default())
+            && (self.kind.has_text_style() || self.label_text_style.is_default())
+            && (self.kind == AppControlKind::Label || self.label_text_style.interpreter.is_none())
             && self
                 .label_text_style
                 .font_name
@@ -574,7 +581,7 @@ impl AppControlFrame {
                 (Some(choice), kind) => choice.fits(kind),
                 (None, kind) => !kind.has_choice(),
             }
-            && (self.kind.has_styled_text() || self.tooltip.is_empty())
+            && (self.kind.has_text_style() || self.tooltip.is_empty())
             && [self.font_color, self.background_color]
                 .iter()
                 .flatten()
@@ -596,6 +603,12 @@ impl AppControlFrame {
         debug_assert_eq!(self.kind, AppControlKind::Label);
         self.font_color
             .unwrap_or_else(|| palette().map(|channel| f64::from(channel) / 255.0))
+    }
+
+    /// Whether pointer and key gestures reach the control. A disabled or
+    /// inactive control takes no input; an inactive one paints as enabled.
+    pub fn takes_input(&self) -> bool {
+        self.enabled && !self.classic_input.inactive
     }
 
     pub fn retained_payload_bytes(&self) -> Option<usize> {
@@ -737,6 +750,12 @@ impl AppControlKind {
                 Self::Label | Self::CheckBox { .. } | Self::RadioButton { .. }
             )
             || self.has_choice()
+    }
+
+    /// Controls whose text takes FontName, FontWeight, FontAngle and a
+    /// Tooltip: the styled-text controls and the edit fields.
+    pub fn has_text_style(self) -> bool {
+        self.has_styled_text() || self.is_edit_field()
     }
 
     /// These controls expose InnerPosition as an alias of Position.

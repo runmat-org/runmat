@@ -77,7 +77,27 @@ pub(super) fn prepare_role(
     value: Option<&Value>,
     name: &'static str,
 ) -> BuiltinResult<Option<PreparedAction>> {
-    let token = value
+    let token = retain_callback(runtime, value, name)?;
+    if (role.is_app_control_input()
+        || matches!(
+            role,
+            GraphicsCallbackKind::AppButtonPushed | GraphicsCallbackKind::AppEditorDraft
+        ))
+        && token.is_none()
+    {
+        return Ok(None);
+    }
+    prepare_token(runtime, role, token, name)
+}
+
+/// Retain a Callback property value: a function handle, a callback cell or
+/// command text. An empty value retains nothing.
+pub(super) fn retain_callback(
+    runtime: &RuntimeContext,
+    value: Option<&Value>,
+    name: &'static str,
+) -> BuiltinResult<Option<callbacks::PlotCallableToken>> {
+    value
         .filter(|value| !is_empty(value))
         .map(|value| {
             match value {
@@ -97,16 +117,16 @@ pub(super) fn prepare_role(
             }
             callbacks::retain_behavior_in_context(Some(runtime), value.clone(), name)
         })
-        .transpose()?;
-    if (role.is_app_control_input()
-        || matches!(
-            role,
-            GraphicsCallbackKind::AppButtonPushed | GraphicsCallbackKind::AppEditorDraft
-        ))
-        && token.is_none()
-    {
-        return Ok(None);
-    }
+        .transpose()
+}
+
+/// Prepare the queue registration of a retained Callback under `role`.
+pub(super) fn prepare_token(
+    runtime: &RuntimeContext,
+    role: GraphicsCallbackKind,
+    token: Option<callbacks::PlotCallableToken>,
+    name: &'static str,
+) -> BuiltinResult<Option<PreparedAction>> {
     let queue = runtime
         .service_ports()
         .graphics_callback_queue()
@@ -209,6 +229,38 @@ pub(super) fn install(
             )
         },
     )?;
+    retirement.arm();
+    drop(old);
+    Ok(())
+}
+
+/// Store a classic text control's Callback. R2026a UIControl keeps the
+/// Callback value on every style; a text control never runs it, so the
+/// value is held by the control with no queue role. A Style change to a
+/// clickable style registers it under that style's role.
+pub(super) fn park(
+    runtime: &RuntimeContext,
+    selection: &GraphicsPropertySelection,
+    token: Option<callbacks::PlotCallableToken>,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
+    let old = {
+        let mut guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|error| map_figure_error(name, error))?;
+        let slot = owned_slot(runtime, selection, state, name)?;
+        let state = guard
+            .figures
+            .get_mut(&selection.figure_handle())
+            .expect("validated figure");
+        let entry = state
+            .app_controls
+            .get_mut(&slot)
+            .expect("validated control");
+        std::mem::replace(&mut entry.properties.parked_callback, token)
+    };
     retirement.arm();
     drop(old);
     Ok(())

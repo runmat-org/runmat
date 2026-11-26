@@ -48,6 +48,11 @@ pub(crate) fn add_ui_fonts(fonts: &mut FontDefinitions) {
         family.extend(fallback.iter().cloned());
         fonts.families.insert(FontFamily::Name(name.into()), family);
     }
+    // Plot text keeps egui's proportional face and falls back to the UI face
+    // for glyphs it lacks (arrows and math symbols in TeX markup).
+    if let Some(proportional) = fonts.families.get_mut(&FontFamily::Proportional) {
+        proportional.push(UI_FONT.to_owned());
+    }
 }
 
 /// The font a control paints with when its FontName is not set: the UI face

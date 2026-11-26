@@ -10,6 +10,7 @@ use crate::overlay::cad_overlay::{CadOverlayActions, CadOverlayRenderInput, CadO
 use crate::plots::app_geometry::{
     AppGeometrySurface, ContextPopup, SecondaryContact, SecondaryContacts, SecondaryMap,
 };
+use crate::plots::text_markup::TextInterpreter;
 use crate::plots::TextStyle;
 use crate::styling::{ModernDarkTheme, PlotThemeConfig, ThemeVariant};
 use egui::{Align2, Color32, Context, FontId, Pos2, Rect, Stroke};
@@ -202,6 +203,34 @@ impl PlotOverlay {
             .unwrap_or(false)
     }
 
+    /// The markup base of plot text: its size, color, FontWeight and
+    /// FontAngle. Runs inherit it.
+    fn style_markup_base(
+        style: &TextStyle,
+        font_size: f32,
+        color: Color32,
+        scale: f32,
+    ) -> crate::overlay::text_markup::MarkupBase {
+        let mut base = crate::overlay::text_markup::MarkupBase::new(
+            font_size,
+            color,
+            Self::style_is_bold(style),
+        );
+        base.italic = style
+            .font_angle
+            .as_deref()
+            .is_some_and(|angle| angle.eq_ignore_ascii_case("italic"));
+        base.point_scale = scale;
+        base
+    }
+
+    fn style_interpreter(style: &TextStyle) -> TextInterpreter {
+        TextInterpreter::for_plot_text(style.interpreter.as_deref())
+    }
+
+    /// Paint plot text with its Interpreter (TeX by default) and style.
+    /// One fill per glyph: a drop shadow doubles text on a light page, so
+    /// plot text draws without one.
     #[allow(clippy::too_many_arguments)]
     fn paint_styled_text(
         painter: &egui::Painter,
@@ -210,14 +239,21 @@ impl PlotOverlay {
         text: &str,
         font_size: f32,
         color: Color32,
-        bold: bool,
-    ) {
-        // One fill per glyph: a drop shadow doubles text on a light page, so plot
-        // text draws without one.
-        let font = FontId::proportional(font_size);
-        for &offset in crate::overlay::text_fill_offsets(bold) {
-            painter.text(pos + offset, align, text, font.clone(), color);
-        }
+        style: &TextStyle,
+    ) -> Rect {
+        crate::overlay::text_markup::paint_text(
+            painter,
+            pos,
+            align,
+            text,
+            Self::style_interpreter(style),
+            &Self::style_markup_base(
+                style,
+                font_size,
+                color,
+                style.font_size.map_or(1.0, |points| font_size / points),
+            ),
+        )
     }
 
     fn label_stride(labels: &[String], axis_span_px: f32, font_size_px: f32) -> usize {
@@ -1951,6 +1987,7 @@ impl PlotOverlay {
                             ui,
                             panel_layout.y_label_rect,
                             y_label,
+                            plot_renderer.overlay_y_label_style_for_axes(i),
                             config.font_scale,
                         );
                     }
@@ -2129,6 +2166,7 @@ impl PlotOverlay {
                         ui,
                         panel_layout.y_label_rect,
                         y_label,
+                        plot_renderer.overlay_y_label_style_for_axes(0),
                         config.font_scale,
                     );
                 }
@@ -3056,7 +3094,18 @@ impl PlotOverlay {
                 );
                 return;
             }
-            ui.painter().text(pos, anchor, text, font_id, text_color);
+            // Tick labels take the TeX default of TickLabelInterpreter.
+            let mut base =
+                crate::overlay::text_markup::MarkupBase::new(font_id.size, text_color, false);
+            base.family = font_id.family;
+            crate::overlay::text_markup::paint_text(
+                ui.painter(),
+                pos,
+                anchor,
+                &text,
+                TextInterpreter::Tex,
+                &base,
+            );
             return;
         }
 
@@ -3309,7 +3358,7 @@ impl PlotOverlay {
                     label,
                     Self::style_font_size(&style, 12.0, scale),
                     Self::style_color(&style, col_x),
-                    Self::style_is_bold(&style),
+                    &style,
                 );
             }
         }
@@ -3328,7 +3377,7 @@ impl PlotOverlay {
                     label,
                     Self::style_font_size(&style, 12.0, scale),
                     Self::style_color(&style, col_y),
-                    Self::style_is_bold(&style),
+                    &style,
                 );
             }
         }
@@ -3346,7 +3395,7 @@ impl PlotOverlay {
                     label,
                     Self::style_font_size(&style, 12.0, scale),
                     Self::style_color(&style, col_z),
-                    Self::style_is_bold(&style),
+                    &style,
                 );
             }
         }
@@ -3396,7 +3445,7 @@ impl PlotOverlay {
                 line,
                 font_size,
                 Self::style_color(&style, self.theme_text_color()),
-                Self::style_is_bold(&style),
+                &style,
             );
         }
     }
@@ -3438,7 +3487,7 @@ impl PlotOverlay {
                 first_text,
                 Self::style_font_size(&first_style, 16.0, scale),
                 Self::style_color(&first_style, self.theme_text_color()),
-                Self::style_is_bold(&first_style),
+                &first_style,
             );
             Self::paint_styled_text(
                 ui.painter(),
@@ -3447,7 +3496,7 @@ impl PlotOverlay {
                 second_text,
                 Self::style_font_size(&second_style, 13.0, scale),
                 Self::style_color(&second_style, self.theme_text_color()),
-                Self::style_is_bold(&second_style),
+                &second_style,
             );
         } else {
             self.draw_title_in_rect(ui, rect, first_text, first_style, scale);
@@ -3570,6 +3619,11 @@ impl PlotOverlay {
             scale,
             location.as_deref(),
             &obstacles,
+            TextInterpreter::for_plot_text(
+                plot_renderer
+                    .overlay_legend_style_for_axes(axes_index)
+                    .and_then(|style| style.interpreter.as_deref()),
+            ),
         );
     }
 
@@ -3581,6 +3635,7 @@ impl PlotOverlay {
         scale: f32,
         location: Option<&str>,
         obstacles: &super::legend_placement::Obstacles,
+        interpreter: TextInterpreter,
     ) {
         if entries.is_empty() {
             return;
@@ -3610,14 +3665,18 @@ impl PlotOverlay {
         let swatch_w = 14.0 * scale;
         let text_x_gap = 18.0 * scale;
         // Size the box to its longest label (MATLAB's legend fits its text), within the axes.
-        let label_font = FontId::proportional(11.0 * scale);
+        let label_base =
+            crate::overlay::text_markup::MarkupBase::new(11.0 * scale, legend_text, false);
         let widest_label = entries
             .iter()
             .map(|e| {
-                ui.painter()
-                    .layout_no_wrap(e.label.clone(), label_font.clone(), legend_text)
-                    .size()
-                    .x
+                crate::overlay::text_markup::measure_text(
+                    ui.ctx(),
+                    &e.label,
+                    interpreter,
+                    &label_base,
+                )
+                .x
             })
             .fold(0.0_f32, f32::max);
         let legend_w = (text_x_gap + widest_label + pad)
@@ -3713,12 +3772,13 @@ impl PlotOverlay {
                     );
                 }
             }
-            ui.painter().text(
+            crate::overlay::text_markup::paint_text(
+                ui.painter(),
                 egui::pos2(x + text_x_gap, y),
                 Align2::LEFT_CENTER,
                 &e.label,
-                label_font.clone(),
-                legend_text,
+                interpreter,
+                &label_base,
             );
             y += row_h;
         }
@@ -3974,37 +4034,63 @@ impl PlotOverlay {
     ) {
         let scale = scale.max(0.75);
         let text_color = self.theme_text_color();
-        ui.painter().text(
+        // Size and color stay the axes label defaults; the label's
+        // Interpreter, FontWeight and FontAngle apply.
+        let style = plot_renderer
+            .overlay_x_label_style_for_axes(axes_index)
+            .cloned()
+            .unwrap_or_default();
+        crate::overlay::text_markup::paint_text(
+            ui.painter(),
             Pos2::new(
                 rect.center().x,
                 self.x_label_center_y(plot_renderer, axes_index, rect, scale),
             ),
             Align2::CENTER_CENTER,
             label,
-            FontId::proportional(14.0 * scale),
-            text_color,
+            Self::style_interpreter(&style),
+            &Self::style_markup_base(&style, 14.0 * scale, text_color, scale),
         );
     }
 
-    fn draw_y_label_in_rect(&self, ui: &mut egui::Ui, rect: Rect, label: &str, scale: f32) {
+    fn draw_y_label_in_rect(
+        &self,
+        ui: &mut egui::Ui,
+        rect: Rect,
+        label: &str,
+        style: Option<&TextStyle>,
+        scale: f32,
+    ) {
         let scale = scale.max(0.75);
         let text_color = self.theme_text_color();
-        let galley = ui.fonts(|fonts| {
-            fonts.layout_no_wrap(
-                label.to_owned(),
-                FontId::proportional(Self::Y_LABEL_FONT_POINTS * scale),
-                text_color,
-            )
-        });
+        let style = style.cloned().unwrap_or_default();
+        let markup =
+            crate::overlay::text_markup::parsed(ui.ctx(), label, Self::style_interpreter(&style));
+        let (galley, bold) = crate::overlay::text_markup::layout(
+            ui.ctx(),
+            &markup,
+            &Self::style_markup_base(&style, Self::Y_LABEL_FONT_POINTS * scale, text_color, scale),
+            egui::Align::Center,
+            f32::INFINITY,
+        );
         let size = galley.size();
         // Sit in the band's left zone reserved by `estimate_y_axis_band_width`, so the title
         // never reaches the tick labels however wide they are.
         let center = Pos2::new(rect.min.x + 2.0 * scale + size.y * 0.5, rect.center().y);
         let pos = Pos2::new(center.x - size.y * 0.5, center.y + size.x * 0.5);
-        let mut shape = egui::epaint::TextShape::new(pos, galley, text_color);
-        shape.angle = -std::f32::consts::FRAC_PI_2;
-        shape.override_text_color = Some(text_color);
-        ui.painter().add(shape);
+        // Rotated a quarter turn; bold runs add their fills along the
+        // rotated axes.
+        let mut shapes = vec![(egui::Vec2::ZERO, galley)];
+        if let Some(bold) = bold {
+            for &offset in &crate::overlay::text_fill_offsets(true)[1..] {
+                shapes.push((egui::vec2(offset.y, -offset.x), bold.clone()));
+            }
+        }
+        for (offset, galley) in shapes {
+            let mut shape = egui::epaint::TextShape::new(pos + offset, galley, text_color);
+            shape.angle = -std::f32::consts::FRAC_PI_2;
+            ui.painter().add(shape);
+        }
     }
 
     fn project_world_to_screen(
@@ -4134,7 +4220,7 @@ impl PlotOverlay {
                 &text,
                 font_size,
                 color,
-                Self::style_is_bold(&style),
+                &style,
             );
         }
     }
