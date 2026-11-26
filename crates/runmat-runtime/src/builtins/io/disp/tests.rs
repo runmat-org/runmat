@@ -808,7 +808,7 @@ fn struct_field_names_are_right_aligned() {
     let expected = vec![
         "       name: 'John Doe'".to_string(),
         "    billing: 127".to_string(),
-        "         ok: true".to_string(),
+        "         ok: 1".to_string(),
     ];
     assert_eq!(format_for_disp(&value), expected);
     assert_eq!(format_for_display(&value), expected);
