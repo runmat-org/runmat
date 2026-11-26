@@ -36,6 +36,7 @@ pub mod drawing;
 pub mod evaluate;
 pub mod ids;
 pub mod index;
+pub mod m_import;
 pub mod kernel_seams;
 pub mod metering;
 pub mod model;

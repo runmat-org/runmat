@@ -252,6 +252,16 @@ pub enum Stmt {
         wildcard: bool,
         span: Span,
     },
+    /// `import * as arm from "arm.part"` or `import { oak, wall_t as t } from "shop.module"`:
+    /// names from a RunMat design file or module. The quoted `from` path tells it apart from
+    /// MATLAB's `import pkg.fn`.
+    ImportFrom {
+        /// The path as written, without its quotes.
+        from: String,
+        from_span: Span,
+        names: ImportFromNames,
+        span: Span,
+    },
     ClassDef {
         attributes: Vec<Attr>,
         name: String,
@@ -259,6 +269,48 @@ pub enum Stmt {
         members: Vec<ClassMember>,
         span: Span,
     },
+}
+
+/// What an `import … from "…"` line brings into the workspace.
+#[derive(Debug, PartialEq, Clone)]
+pub enum ImportFromNames {
+    /// `* as arm`: the whole file under one name.
+    Namespace { alias: String, alias_span: Span },
+    /// `{ oak, wall_t as t }`.
+    Named(Vec<ImportFromName>),
+}
+
+/// One name of `import { … } from "…"`.
+#[derive(Debug, PartialEq, Clone)]
+pub struct ImportFromName {
+    /// The name the file exports.
+    pub name: String,
+    pub name_span: Span,
+    /// `as t`: the workspace name, when it differs.
+    pub alias: Option<(String, Span)>,
+}
+
+impl ImportFromName {
+    /// The workspace variable this name binds.
+    pub fn local(&self) -> &str {
+        self.alias.as_ref().map_or(&self.name, |(alias, _)| alias)
+    }
+}
+
+impl ImportFromNames {
+    /// Each workspace variable the import binds, with its span.
+    pub fn locals(&self) -> Vec<(&str, Span)> {
+        match self {
+            ImportFromNames::Namespace { alias, alias_span } => vec![(alias.as_str(), *alias_span)],
+            ImportFromNames::Named(names) => names
+                .iter()
+                .map(|n| match &n.alias {
+                    Some((alias, span)) => (alias.as_str(), *span),
+                    None => (n.name.as_str(), n.name_span),
+                })
+                .collect(),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Clone)]
@@ -288,6 +340,7 @@ impl Stmt {
             | Stmt::TryCatch { span, .. }
             | Stmt::Function { span, .. }
             | Stmt::Import { span, .. }
+            | Stmt::ImportFrom { span, .. }
             | Stmt::ClassDef { span, .. } => *span,
         }
     }

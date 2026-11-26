@@ -2546,6 +2546,9 @@ impl LoweringCtx {
                 wildcard: *wildcard,
                 span,
             }),
+            AstStmt::ImportFrom { from, names, .. } => {
+                return self.lower_stmt_hir(&import_from_assignment(from, names, span));
+            }
             AstStmt::Function { .. } | AstStmt::ClassDef { .. } => return Ok(None),
             AstStmt::Switch {
                 expr,
@@ -4418,5 +4421,43 @@ fn binary_op(op: BinOp) -> OperatorKind {
         BinOp::LessEqual => OperatorKind::LessEqual,
         BinOp::Greater => OperatorKind::Greater,
         BinOp::GreaterEqual => OperatorKind::GreaterEqual,
+    }
+}
+
+/// The builtin an `import … from "…"` line calls: `__runmat_import_from(from)` gives the whole
+/// file, `__runmat_import_from(from, name, …)` one value per name.
+pub const IMPORT_FROM_BUILTIN: &str = "__runmat_import_from";
+
+/// `import * as arm from "arm.part"` as `arm = __runmat_import_from("arm.part")`, and
+/// `import { a, b as c } from "m.module"` as `[a, c] = __runmat_import_from("m.module", "a", "b")`.
+/// The statement is never displayed.
+fn import_from_assignment(
+    from: &str,
+    names: &runmat_parser::ImportFromNames,
+    span: runmat_parser::Span,
+) -> AstStmt {
+    let text = |t: &str| AstExpr::String(format!("\"{}\"", t.replace('"', "\"\"")), span);
+    let mut args = vec![text(from)];
+    match names {
+        runmat_parser::ImportFromNames::Namespace { alias, .. } => {
+            let call = AstExpr::FuncCall(IMPORT_FROM_BUILTIN.to_string(), args, span);
+            AstStmt::Assign(alias.clone(), call, true, span)
+        }
+        runmat_parser::ImportFromNames::Named(list) => {
+            args.extend(list.iter().map(|n| text(&n.name)));
+            let call = AstExpr::FuncCall(IMPORT_FROM_BUILTIN.to_string(), args, span);
+            if let [only] = list.as_slice() {
+                return AstStmt::Assign(only.local().to_string(), call, true, span);
+            }
+            let targets = list
+                .iter()
+                .map(|n| {
+                    runmat_parser::MultiAssignTarget::LValue(runmat_parser::LValue::Var(
+                        n.local().to_string(),
+                    ))
+                })
+                .collect();
+            AstStmt::MultiAssign(targets, call, true, span)
+        }
     }
 }

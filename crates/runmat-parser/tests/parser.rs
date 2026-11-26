@@ -211,6 +211,30 @@ fn strip_stmt(stmt: &Stmt) -> Stmt {
             wildcard: *wildcard,
             span: Span::default(),
         },
+        Stmt::ImportFrom { from, names, .. } => Stmt::ImportFrom {
+            from: from.clone(),
+            from_span: Span::default(),
+            names: match names {
+                runmat_parser::ImportFromNames::Namespace { alias, .. } => {
+                    runmat_parser::ImportFromNames::Namespace {
+                        alias: alias.clone(),
+                        alias_span: Span::default(),
+                    }
+                }
+                runmat_parser::ImportFromNames::Named(list) => {
+                    runmat_parser::ImportFromNames::Named(
+                        list.iter()
+                            .map(|n| runmat_parser::ImportFromName {
+                                name: n.name.clone(),
+                                name_span: Span::default(),
+                                alias: n.alias.as_ref().map(|(a, _)| (a.clone(), Span::default())),
+                            })
+                            .collect(),
+                    )
+                }
+            },
+            span: Span::default(),
+        },
         Stmt::ClassDef {
             attributes,
             name,

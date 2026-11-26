@@ -36,6 +36,29 @@ The Desktop and the browser run the function in the RunMat runtime and regenerat
 
 The agent uses runs to answer what-if questions ("how heavy is the arm at 3.5 mm?") without proposing an edit, and `design.export` with `set` writes geometry at chosen inputs, such as a STEP file for a study.
 
+## Reading a design in a script
+
+A `.m` script or function imports a part, an assembly or a module with the same import line a design file uses:
+
+```matlab
+import * as arm from "mechanical/arm/arm.part"
+import { carbon_fiber, wall_t as t } from "materials.module"
+
+L = arm.inputs.length;                 % 0.0882 (m)
+rho = carbon_fiber.mass_density;       % kg/m^3
+fprintf("arm: %.1f g\n", arm.mass * 1e3);
+```
+
+- **Paths** are relative to the folder of the file that holds the import; at the command line, to the working folder. `./` and `../` work.
+- **`import * as arm`** binds `arm` to a struct of the whole file. A module gives one field per exported input and material. A part or an assembly gives `path`, `inputs` (each public input at its default) and `materials` (the materials it imports). It also gives `mass`, `volume`, `cg` (1×3) and `inertia` (3×3, about `cg`) when RunMat can regenerate the design in process, which the Desktop and the CLI do.
+- **`import { a, b as c }`** binds each name to its value. A part offers its public inputs and the materials it imports; a module offers what it exports.
+- **Values are in SI units:** an input of `88.2 mm` reads as `0.0882`. A material is a struct of its properties, with groups as nested structs (`steel.elastic.youngs_modulus`) and `color` and `source` as text.
+- **Errors:** a missing file, a name the file doesn't offer, or a feature definition, profile, table or rule (which have no value in `.m` code) stops the script at the import line, with a message such as *import: `materials.module` has no `wal_t`: it offers `carbon_fiber`, `wall_t`; did you mean `wall_t`?*
+- **MATLAB's `import pkg.fn` and `import pkg.*`** keep their meaning. RunMat reads a line as a design import only when it has `* as` or `{ … }` and a quoted `from` path.
+- **In the editor,** hover on an imported name shows its kind, its `///` comment and its value; completion offers a file's names inside `{ }` and a struct's fields after `arm.` or `arm.inputs.`; go to definition opens the declaration. An import whose file or name doesn't resolve is marked on the line.
+
+The import reads a design at its defaults. To regenerate it at other input values, use `cad.evaluate`, below.
+
 ## Sweeps from a script
 
 The `cad` functions call the same tools from MATLAB-language code [not yet in the current release](pending:design.tools.cad-matlab-api).

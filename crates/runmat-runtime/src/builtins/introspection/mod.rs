@@ -32,6 +32,7 @@ pub mod localfunctions;
 pub mod make_anon;
 pub mod memoize;
 pub(crate) mod metaclass;
+pub mod import_from;
 pub mod mfilename;
 pub mod new_handle_object;
 pub mod new_object;

@@ -1,0 +1,544 @@
+//! `import * as arm from "arm.part"` and `import { oak } from "lib/shop.module"` in `.m` code, in
+//! the editor: hover, completion, go to definition and diagnostics.
+//!
+//! Each import line is read on its own, so the rest of a script may be mid-edit. Names resolve
+//! through [`runmat_cad::m_import`], the resolution the runtime uses, against open documents
+//! first and then the files on disk.
+
+use std::collections::BTreeMap;
+
+use runmat_cad::m_import::{self, Export, MValue};
+use runmat_language::shared::resolve::ModuleFiles;
+use runmat_parser::{ImportFromNames, Stmt};
+
+/// Open documents by path, then the disk.
+pub struct ImportFiles<'a> {
+    pub open: &'a BTreeMap<String, String>,
+}
+
+impl ModuleFiles for ImportFiles<'_> {
+    fn text(&self, path: &str) -> Option<String> {
+        if let Some(text) = self.open.get(path) {
+            return Some(text.clone());
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            std::fs::read_to_string(path).ok()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            None
+        }
+    }
+}
+
+/// One `import … from "…"` line, with byte ranges in the document.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImportLine {
+    pub from: String,
+    pub from_range: (usize, usize),
+    /// `* as arm`: the alias and its range.
+    pub namespace: Option<(String, (usize, usize))>,
+    /// `{ wall_t as t }`: `(name, local, name range, local range)`.
+    pub names: Vec<(String, String, (usize, usize), (usize, usize))>,
+    /// The whole line.
+    pub range: (usize, usize),
+}
+
+/// The import lines of `text` that parse.
+pub fn import_lines(text: &str) -> Vec<ImportLine> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for line in text.split_inclusive('\n') {
+        let offset = start;
+        start += line.len();
+        let trimmed = line.trim_start();
+        if !trimmed.starts_with("import") || !trimmed.contains("from") {
+            continue;
+        }
+        let Ok(program) = runmat_parser::parse(line) else {
+            continue;
+        };
+        let Some(Stmt::ImportFrom {
+            from,
+            from_span,
+            names,
+            span,
+        }) = program.body.into_iter().next()
+        else {
+            continue;
+        };
+        let at = |s: runmat_parser::Span| (offset + s.start, offset + s.end);
+        let (namespace, names) = match names {
+            ImportFromNames::Namespace { alias, alias_span } => {
+                (Some((alias, at(alias_span))), Vec::new())
+            }
+            ImportFromNames::Named(list) => (
+                None,
+                list.into_iter()
+                    .map(|n| {
+                        let local = n.local().to_string();
+                        let local_range = n.alias.as_ref().map_or(at(n.name_span), |(_, s)| at(*s));
+                        (n.name, local, at(n.name_span), local_range)
+                    })
+                    .collect(),
+            ),
+        };
+        out.push(ImportLine {
+            from,
+            from_range: at(from_span),
+            namespace,
+            names,
+            range: at(span),
+        });
+    }
+    out
+}
+
+/// The identifier around `offset` and the dotted names before it (`arm.inputs.length` with the
+/// cursor on `length` gives `["arm", "inputs", "length"]`), with the last name's range.
+fn chain_at(text: &str, offset: usize) -> Option<(Vec<String>, (usize, usize))> {
+    let bytes = text.as_bytes();
+    let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let offset = offset.min(bytes.len());
+    let mut start = offset;
+    while start > 0 && is_ident(bytes[start - 1]) {
+        start -= 1;
+    }
+    let mut end = offset;
+    while end < bytes.len() && is_ident(bytes[end]) {
+        end += 1;
+    }
+    let mut chain = vec![text[start..end].to_string()];
+    let mut at = start;
+    while at > 0 && bytes[at - 1] == b'.' {
+        let mut s = at - 1;
+        while s > 0 && is_ident(bytes[s - 1]) {
+            s -= 1;
+        }
+        if s == at - 1 {
+            break;
+        }
+        chain.insert(0, text[s..at - 1].to_string());
+        at = s;
+    }
+    Some((chain, (start, end)))
+}
+
+fn contains(range: (usize, usize), offset: usize) -> bool {
+    range.0 <= offset && offset <= range.1
+}
+
+/// What a dotted name under the cursor refers to.
+enum Target {
+    /// A whole imported file.
+    File { from: String, path: String },
+    /// One name the file offers.
+    Name(Export),
+    /// A field of a value (a material property): the export and the path into its value.
+    Field(Export, Vec<String>),
+}
+
+fn resolve_chain(
+    lines: &[ImportLine],
+    chain: &[String],
+    importer: &str,
+    files: &dyn ModuleFiles,
+) -> Option<Target> {
+    let first = chain.first()?;
+    for line in lines {
+        if let Some((alias, _)) = &line.namespace {
+            if alias != first {
+                continue;
+            }
+            let path = m_import::target(files, importer, &line.from).ok()?;
+            let exports = m_import::exports(files, importer, &line.from).ok()?;
+            let rest = &chain[1..];
+            let Some(next) = rest.first() else {
+                return Some(Target::File {
+                    from: line.from.clone(),
+                    path,
+                });
+            };
+            let is_module = path.ends_with(".module");
+            let (export, deeper) = if is_module {
+                (exports.into_iter().find(|e| &e.name == next)?, &rest[1..])
+            } else {
+                let kind = match next.as_str() {
+                    "inputs" => "input",
+                    "materials" => "material",
+                    _ => return None,
+                };
+                let name = rest.get(1)?;
+                (
+                    exports
+                        .into_iter()
+                        .find(|e| e.kind == kind && &e.name == name)?,
+                    &rest[2..],
+                )
+            };
+            return Some(if deeper.is_empty() {
+                Target::Name(export)
+            } else {
+                Target::Field(export, deeper.to_vec())
+            });
+        }
+        if let Some((name, ..)) = line.names.iter().find(|(_, local, ..)| local == first) {
+            let export = m_import::exports(files, importer, &line.from)
+                .ok()?
+                .into_iter()
+                .find(|e| &e.name == name)?;
+            return Some(if chain.len() == 1 {
+                Target::Name(export)
+            } else {
+                Target::Field(export, chain[1..].to_vec())
+            });
+        }
+    }
+    None
+}
+
+/// The target under `offset`: a name inside an import line, the path of one, or a use of an
+/// imported name.
+fn target_at(text: &str, offset: usize, importer: &str, files: &dyn ModuleFiles) -> Option<Target> {
+    let lines = import_lines(text);
+    for line in &lines {
+        if contains(line.from_range, offset) {
+            let path = m_import::target(files, importer, &line.from).ok()?;
+            return Some(Target::File {
+                from: line.from.clone(),
+                path,
+            });
+        }
+        if !contains(line.range, offset) {
+            continue;
+        }
+        if let Some((_, range)) = &line.namespace {
+            if contains(*range, offset) {
+                let path = m_import::target(files, importer, &line.from).ok()?;
+                return Some(Target::File {
+                    from: line.from.clone(),
+                    path,
+                });
+            }
+        }
+        for (name, _, name_range, local_range) in &line.names {
+            if contains(*name_range, offset) || contains(*local_range, offset) {
+                let export = m_import::exports(files, importer, &line.from)
+                    .ok()?
+                    .into_iter()
+                    .find(|e| &e.name == name)?;
+                return Some(Target::Name(export));
+            }
+        }
+        return None;
+    }
+    let (chain, _) = chain_at(text, offset)?;
+    resolve_chain(&lines, &chain, importer, files)
+}
+
+fn show(value: &MValue) -> String {
+    match value {
+        MValue::Number(n) => format!("{n}"),
+        MValue::Text(t) => format!("\"{t}\""),
+        MValue::Matrix(rows, cols, _) => format!("{rows}×{cols} matrix"),
+        MValue::Record(fields) => {
+            let inner: Vec<String> = fields
+                .iter()
+                .map(|(k, v)| format!("{k} = {}", show(v)))
+                .collect();
+            format!("{{ {} }}", inner.join(", "))
+        }
+    }
+}
+
+fn export_markdown(e: &Export) -> String {
+    let mut out = format!("**{}** `{}` from `{}`", e.kind, e.name, e.file);
+    if let Some(doc) = &e.doc {
+        out.push_str(&format!("\n\n{doc}"));
+    }
+    match &e.value {
+        Ok(v) => out.push_str(&format!("\n\nIn `.m` (SI units): `{}`", show(v))),
+        Err(why) => out.push_str(&format!("\n\n{why}")),
+    }
+    out
+}
+
+/// Hover Markdown for the name or import path under `offset`.
+pub fn hover(text: &str, offset: usize, importer: &str, files: &dyn ModuleFiles) -> Option<String> {
+    match target_at(text, offset, importer, files)? {
+        Target::File { from, path } => {
+            let exports = m_import::exports(files, importer, &from).ok()?;
+            let mut out = format!("`{path}` (imported as \"{from}\")");
+            if !path.ends_with(".module") {
+                out.push_str(
+                    "\n\nFields: `path`, `inputs`, `materials`; `mass`, `volume`, `cg` and `inertia` when RunMat can regenerate it.",
+                );
+            }
+            for e in exports.iter().filter(|e| e.value.is_ok()) {
+                out.push_str(&format!("\n- {} `{}`", e.kind, e.name));
+            }
+            Some(out)
+        }
+        Target::Name(export) => Some(export_markdown(&export)),
+        Target::Field(export, path) => {
+            let mut value = export.value.as_ref().ok()?;
+            for key in &path {
+                value = value.field(key)?;
+            }
+            Some(format!(
+                "`{}` of {} `{}` from `{}`: `{}`",
+                path.join("."),
+                export.kind,
+                export.name,
+                export.file,
+                show(value)
+            ))
+        }
+    }
+}
+
+/// Where the name under `offset` is declared: the file and the name's byte range there.
+pub fn definition(
+    text: &str,
+    offset: usize,
+    importer: &str,
+    files: &dyn ModuleFiles,
+) -> Option<(String, Option<(usize, usize)>)> {
+    match target_at(text, offset, importer, files)? {
+        Target::File { path, .. } => Some((path, None)),
+        Target::Name(e) | Target::Field(e, _) => Some((e.file, e.at)),
+    }
+}
+
+/// A completion item's label and detail.
+pub type Completion = (String, String);
+
+/// Names to complete at `offset`: inside an import's `{ … }`, the names its file offers; after
+/// `arm.` (and `arm.inputs.`), the fields there.
+pub fn completion(
+    text: &str,
+    offset: usize,
+    importer: &str,
+    files: &dyn ModuleFiles,
+) -> Vec<Completion> {
+    let offset = offset.min(text.len());
+    let line_start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = text[offset..].find('\n').map_or(text.len(), |i| offset + i);
+    let line = &text[line_start..line_end];
+    let before = &text[line_start..offset];
+    if line.trim_start().starts_with("import") && before.contains('{') && !before.contains('}') {
+        let Some(from) = quoted_from(line) else {
+            return Vec::new();
+        };
+        return m_import::exports(files, importer, &from)
+            .map(|all| {
+                all.into_iter()
+                    .filter(|e| e.value.is_ok())
+                    .map(|e| (e.name.clone(), e.kind.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+    let Some((chain, _)) = chain_at(text, offset) else {
+        return Vec::new();
+    };
+    if chain.len() < 2 {
+        return Vec::new();
+    }
+    let parent = &chain[..chain.len() - 1];
+    let lines = import_lines(text);
+    // `arm.` on a part: its fields.
+    if parent.len() == 1 {
+        if let Some(line) = lines
+            .iter()
+            .find(|l| l.namespace.as_ref().is_some_and(|(a, _)| a == &parent[0]))
+        {
+            let Ok(path) = m_import::target(files, importer, &line.from) else {
+                return Vec::new();
+            };
+            if !path.ends_with(".module") {
+                return [
+                    "path",
+                    "inputs",
+                    "materials",
+                    "mass",
+                    "volume",
+                    "cg",
+                    "inertia",
+                ]
+                .iter()
+                .map(|f| (f.to_string(), format!("field of {path}")))
+                .collect();
+            }
+            return m_import::exports(files, importer, &line.from)
+                .map(|all| {
+                    all.into_iter()
+                        .filter(|e| e.value.is_ok())
+                        .map(|e| (e.name, e.kind))
+                        .collect()
+                })
+                .unwrap_or_default();
+        }
+    }
+    // `arm.inputs.`: one kind of a part's names.
+    if parent.len() == 2 {
+        if let Some(line) = lines
+            .iter()
+            .find(|l| l.namespace.as_ref().is_some_and(|(a, _)| a == &parent[0]))
+        {
+            let kind = match parent[1].as_str() {
+                "inputs" => "input",
+                "materials" => "material",
+                _ => "",
+            };
+            if !kind.is_empty() {
+                return m_import::exports(files, importer, &line.from)
+                    .map(|all| {
+                        all.into_iter()
+                            .filter(|e| e.kind == kind && e.value.is_ok())
+                            .map(|e| (e.name, e.kind))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+            }
+        }
+    }
+    // A record's fields (a material's properties).
+    let value = match resolve_chain(&lines, parent, importer, files) {
+        Some(Target::Name(e)) => e.value.ok(),
+        Some(Target::Field(e, path)) => e.value.ok().and_then(|v| {
+            let mut at = &v;
+            for key in &path {
+                at = at.field(key)?;
+            }
+            Some(at.clone())
+        }),
+        _ => None,
+    };
+    match value {
+        Some(MValue::Record(fields)) => fields.into_iter().map(|(k, v)| (k, show(&v))).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The text between `from "` and the next `"` on a line.
+fn quoted_from(line: &str) -> Option<String> {
+    let at = line.find("from")?;
+    let rest = &line[at + 4..];
+    let open = rest.find('"')?;
+    let close = rest[open + 1..].find('"')?;
+    Some(rest[open + 1..open + 1 + close].to_string())
+}
+
+/// Import lines whose file or names don't resolve: `(byte range, message)`.
+pub fn diagnostics(
+    text: &str,
+    importer: &str,
+    files: &dyn ModuleFiles,
+) -> Vec<((usize, usize), String)> {
+    let mut out = Vec::new();
+    for line in import_lines(text) {
+        if let Err(e) = m_import::target(files, importer, &line.from) {
+            out.push((line.from_range, e));
+            continue;
+        }
+        for (name, _, range, _) in &line.names {
+            if let Err(e) = m_import::named(files, importer, &line.from, name) {
+                out.push((*range, e));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn files() -> BTreeMap<String, String> {
+        BTreeMap::from([
+            (
+                "/w/lib/shop.module".to_string(),
+                "/// Kiln-dried oak.\nmaterial oak = { mass_density = 700 kg/m^3 }\ninput wall_t : length = 3 mm\n".to_string(),
+            ),
+            (
+                "/w/arm.part".to_string(),
+                "import { oak } from \"./lib/shop.module\"\n\npart arm {\n    input length : length = 88.2 mm\n}\n".to_string(),
+            ),
+        ])
+    }
+
+    const SCRIPT: &str = "import * as arm from \"arm.part\"\nimport { oak, wall_t as t } from \"lib/shop.module\"\nimport pkg.*\nx = arm.inputs.length + t;\nd = oak.mass_density;\n";
+
+    #[test]
+    fn hover_shows_an_imported_names_kind_doc_and_value() {
+        let open = files();
+        let f = ImportFiles { open: &open };
+        let at = SCRIPT.find("t;").unwrap();
+        let h = hover(SCRIPT, at, "/w/run.m", &f).unwrap();
+        assert!(
+            h.contains("**input** `wall_t`") && h.contains("0.003"),
+            "{h}"
+        );
+        let at = SCRIPT.find("oak,").unwrap() + 1;
+        let h = hover(SCRIPT, at, "/w/run.m", &f).unwrap();
+        assert!(
+            h.contains("Kiln-dried oak.") && h.contains("mass_density = 700"),
+            "{h}"
+        );
+        let at = SCRIPT.find("length +").unwrap() + 2;
+        let h = hover(SCRIPT, at, "/w/run.m", &f).unwrap();
+        assert!(h.contains("**input** `length` from `/w/arm.part`"), "{h}");
+        // MATLAB's own import line and unrelated names have no import hover.
+        assert!(hover(SCRIPT, SCRIPT.find("pkg").unwrap(), "/w/run.m", &f).is_none());
+        assert!(hover(SCRIPT, SCRIPT.find("x =").unwrap(), "/w/run.m", &f).is_none());
+    }
+
+    #[test]
+    fn completion_offers_a_files_names_and_a_parts_fields() {
+        let open = files();
+        let f = ImportFiles { open: &open };
+        let text = "import { w } from \"lib/shop.module\"\nimport * as arm from \"arm.part\"\narm.inputs.l\narm.\n";
+        let labels = |items: Vec<Completion>| items.into_iter().map(|(l, _)| l).collect::<Vec<_>>();
+        let inside = text.find("w }").unwrap() + 1;
+        assert_eq!(
+            labels(completion(text, inside, "/w/run.m", &f)),
+            ["oak", "wall_t"]
+        );
+        let after_inputs = text.find("arm.inputs.l").unwrap() + "arm.inputs.l".len();
+        assert_eq!(
+            labels(completion(text, after_inputs, "/w/run.m", &f)),
+            ["length"]
+        );
+        let after_arm = text.rfind("arm.").unwrap() + 4;
+        let fields = labels(completion(text, after_arm, "/w/run.m", &f));
+        assert!(fields.contains(&"inputs".to_string()) && fields.contains(&"mass".to_string()));
+    }
+
+    #[test]
+    fn definition_opens_the_declaration_and_diagnostics_name_what_is_missing() {
+        let open = files();
+        let f = ImportFiles { open: &open };
+        let at = SCRIPT.find("t;").unwrap();
+        let (file, range) = definition(SCRIPT, at, "/w/run.m", &f).unwrap();
+        assert_eq!(file, "/w/lib/shop.module");
+        let (s, e) = range.unwrap();
+        assert_eq!(&open[&file][s..e], "wall_t");
+        let at = SCRIPT.find("length +").unwrap();
+        let (file, range) = definition(SCRIPT, at, "/w/run.m", &f).unwrap();
+        let (s, e) = range.unwrap();
+        assert_eq!(
+            (file.as_str(), &open[&file][s..e]),
+            ("/w/arm.part", "length")
+        );
+
+        let bad =
+            "import { oak, wal_t } from \"lib/shop.module\"\nimport * as g from \"gone.part\"\n";
+        let d = diagnostics(bad, "/w/run.m", &f);
+        assert_eq!(d.len(), 2, "{d:?}");
+        assert_eq!(&bad[d[0].0 .0..d[0].0 .1], "wal_t");
+        assert!(d[0].1.contains("did you mean `wall_t`"), "{}", d[0].1);
+        assert!(d[1].1.contains("no file `/w/gone.part`"), "{}", d[1].1);
+    }
+}

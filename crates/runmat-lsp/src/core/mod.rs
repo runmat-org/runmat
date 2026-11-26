@@ -10,6 +10,7 @@ pub mod position;
 pub mod project;
 pub mod semantic;
 pub mod semantic_tokens;
+pub mod m_imports;
 pub mod material_fixes;
 pub mod suggestion_fixes;
 pub mod unit_fixes;

@@ -201,7 +201,7 @@ fn exported_in(
 
 /// The export nearest `name` when it is a plausible misspelling: at most a third of its letters
 /// off.
-fn closest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+pub fn closest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     let limit = (name.chars().count().max(3) / 3).max(1);
     candidates
         .filter(|c| *c != name)

@@ -847,3 +847,47 @@ z = x * 5
     let output = run_runmat(&["run", script_path.to_str().unwrap()]);
     assert!(output.status.success());
 }
+
+#[test]
+fn a_script_imports_a_modules_values_and_matlab_imports_still_work() {
+    let temp_dir = TempDir::new().unwrap();
+    let lib = temp_dir.path().join("lib");
+    let scripts = temp_dir.path().join("scripts");
+    fs::create_dir_all(&lib).unwrap();
+    fs::create_dir_all(&scripts).unwrap();
+    fs::write(
+        lib.join("shop.module"),
+        "material oak = { mass_density = 700 kg/m^3 }\ninput wall_t : length = 3 mm\n",
+    )
+    .unwrap();
+    let script = scripts.join("run.m");
+    fs::write(
+        &script,
+        "import * as shop from \"../lib/shop.module\"\nimport { wall_t as t, oak } from \"../lib/shop.module\"\nfprintf(\"wall %g mm\\n\", t * 1000);\nfprintf(\"oak %g\\n\", shop.oak.mass_density + oak.mass_density);\n",
+    )
+    .unwrap();
+    let output = run_runmat(&[script.to_str().unwrap()]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(stdout.contains("wall 3 mm"), "{stdout}");
+    assert!(stdout.contains("oak 1400"), "{stdout}");
+
+    let missing = scripts.join("missing.m");
+    fs::write(
+        &missing,
+        "import { wal_t } from \"../lib/shop.module\"\ndisp(wal_t)\n",
+    )
+    .unwrap();
+    let output = run_runmat(&[missing.to_str().unwrap()]);
+    let all = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output.status.success(), "{all}");
+    assert!(all.contains("did you mean `wall_t`"), "{all}");
+}

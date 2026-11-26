@@ -289,6 +289,7 @@ mod kernel {
     use std::sync::{Arc, Mutex};
 
     use runmat_cad_wasm::exchange::study;
+    use runmat_cad_wasm::mass::MassReport;
     use runmat_cad_wasm::runtime::Files;
     use runmat_geometry_io::{ImportSource, OcctKernel};
 
@@ -341,6 +342,12 @@ mod kernel {
                 runmat_cad_wasm::kernel::name()
             ));
         }
+        with_imports(files, || study::study_geometry(root, files, None))
+    }
+
+    /// Runs `f` with the STEP files `files` holds as the kernel's imports; the caller holds
+    /// `EVALUATION`.
+    fn with_imports<T>(files: &Files, f: impl FnOnce() -> T) -> T {
         let mut imports = BTreeMap::new();
         for (path, text) in files {
             if !(path.ends_with(".step") || path.ends_with(".stp")) {
@@ -355,9 +362,52 @@ mod kernel {
             }
         }
         *IMPORTS.lock().unwrap_or_else(|e| e.into_inner()) = imports;
-        let bytes = study::study_geometry(root, files, None);
+        let out = f();
         IMPORTS.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        bytes
+        out
+    }
+
+    /// The mass properties of the part or assembly `root` (text `text`) in its default
+    /// configuration.
+    pub(super) fn mass(root: &str, text: &str, files: &Files) -> Result<MassReport, String> {
+        let _evaluation = EVALUATION.lock().unwrap_or_else(|e| e.into_inner());
+        install();
+        if runmat_cad_wasm::kernel::name() != "occt" {
+            return Err(format!(
+                "the design kernel installed in this process is `{}`, not OCCT",
+                runmat_cad_wasm::kernel::name()
+            ));
+        }
+        with_imports(files, || {
+            if root.ends_with(".assembly") {
+                runmat_cad_wasm::mass::assembly_mass(root, text, files, None)
+            } else {
+                runmat_cad_wasm::mass::part_mass(root, text, files, None)
+            }
+        })
+    }
+}
+
+/// The mass properties of the part or assembly at `path`, whose text is `text`, in its default
+/// configuration; its dependencies are read through the provider's async API. Only a native
+/// build with the OCCT kernel regenerates in process, so elsewhere this is an error.
+pub async fn design_mass_async(
+    path: &Path,
+    text: String,
+) -> Result<runmat_cad_wasm::mass::MassReport, String> {
+    #[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
+    {
+        let root = design_path(path);
+        let files = closure::capture(&root, text.clone()).await;
+        kernel::mass(&root, &text, &files).map_err(|message| evaluation_error(path, &message))
+    }
+    #[cfg(not(all(not(target_arch = "wasm32"), feature = "occt-native")))]
+    {
+        let _ = text;
+        Err(evaluation_error(
+            path,
+            kernel_unavailable().unwrap_or("this build has no OCCT design kernel"),
+        ))
     }
 }
 
