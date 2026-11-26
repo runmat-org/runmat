@@ -1522,3 +1522,44 @@ end
         "unassigned parallel calls did not set ans. stdout: {stdout} stderr: {stderr}"
     );
 }
+
+/// `wait` is an executor intrinsic for futures; a timer receiver still
+/// reaches its own class method. (The GPU device method is covered by the
+/// runtime test `wait_by_name_reaches_the_device_method`, since this host
+/// may have no GPU provider.)
+#[test]
+fn wait_reaches_timer_and_gpu_device_methods() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let script = root.join("wait_receivers.m");
+    fs::write(
+        &script,
+        r#"
+t = timer('TimerFcn', @(src, evt) disp('TIMER_TICK'), 'StartDelay', 0.2);
+start(t);
+wait(t);
+assert(strcmp(t.Running, 'off'), 'wait(timer) returns after the timer stops');
+delete(t);
+f = parfeval(@() 3, 1);
+wait(f);
+assert(strcmp(f.State, 'finished'), 'wait(future)');
+fprintf('WAIT_RECEIVERS_OK\n');
+"#,
+    )
+    .expect("write wait script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success()
+            && stdout.contains("TIMER_TICK")
+            && stdout.contains("WAIT_RECEIVERS_OK"),
+        "wait did not reach the receiver's method. stdout: {stdout} stderr: {stderr}"
+    );
+}

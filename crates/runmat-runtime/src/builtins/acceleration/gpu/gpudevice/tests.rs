@@ -520,6 +520,27 @@ mod native {
         });
     }
 
+    /// `wait(d)` by name is how the VM's future-wait instruction falls back
+    /// for a receiver that is not a future: the device's own method runs.
+    #[test]
+    fn wait_by_name_reaches_the_device_method() {
+        fixture(|runtime, supervisor, host| {
+            let value = call(&runtime, &supervisor, &host, vec![]).unwrap();
+            let outputs = host
+                .block_on(supervisor.drive_until(runtime.scope(
+                    crate::call_builtin_sequence_async_with_outputs_in_context(
+                        &runtime,
+                        "wait",
+                        &[value.value().clone()],
+                        0,
+                    ),
+                )))
+                .unwrap();
+            assert!(outputs.value().is_empty());
+            assert_eq!(DEVICE.waits.load(Ordering::SeqCst), 1);
+        });
+    }
+
     #[test]
     fn wait_rejects_already_stopped_before_installing_provider_work() {
         use runmat_execution::{cancellation::CancellationSource, CancellationReason};
