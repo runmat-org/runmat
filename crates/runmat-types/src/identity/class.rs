@@ -318,6 +318,9 @@ pub mod standard {
         StaticClassIdentity::new("ClassificationLinear");
     pub const CVPARTITION: StaticClassIdentity = StaticClassIdentity::new("cvpartition");
     pub const LIME: StaticClassIdentity = StaticClassIdentity::new("lime");
+    pub const REGRESSION_LINEAR: StaticClassIdentity =
+        StaticClassIdentity::new("RegressionLinear");
+    pub const REGRESSION_TREE: StaticClassIdentity = StaticClassIdentity::new("RegressionTree");
     pub const PROBABILITY_DISTRIBUTION: StaticClassIdentity =
         StaticClassIdentity::new("ProbabilityDistribution");
     pub const CALENDAR_DURATION: StaticClassIdentity = StaticClassIdentity::new("calendarDuration");

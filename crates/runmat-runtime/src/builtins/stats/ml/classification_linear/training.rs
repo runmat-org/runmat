@@ -70,12 +70,9 @@ pub(super) fn fit_models(
         ("__RunMatLinearClassKind", class_kind),
         ("ModelParameters", parameters),
     ];
-    let object = crate::execution::object::construct_object_from_borrowed_fields(
-        runtime,
-        runmat_types::standard::CLASSIFICATION_LINEAR.display_name(),
-        fields.iter().map(|(name, value)| (*name, value)),
-    )?;
-    let (object, _object_roots) = object.into_value_and_lease();
+    let borrowed: Vec<(&str, &Value)> = fields.iter().map(|(name, value)| (*name, value)).collect();
+    let object = crate::builtins::stats::ml::model_classes::CLASSIFICATION_LINEAR
+        .construct(runtime, &borrowed)?;
     let Value::Object(object) = object else {
         unreachable!("object constructor publishes Object")
     };

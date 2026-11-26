@@ -13,13 +13,11 @@ mod optimization_exitflag;
 mod optimization_model;
 mod optimization_problem;
 mod optimization_variable;
-mod portfolio;
 pub use arrays::{
     CALENDAR_DAYS_PROPERTY, CALENDAR_MONTHS_PROPERTY, DATETIME_SERIAL_PROPERTY,
     DLARRAY_DATA_PROPERTY, DURATION_DAYS_PROPERTY,
 };
 pub use layers::*;
-pub use portfolio::{PortfolioCall, PortfolioProperty};
 
 /// Borrow the immutable shape protocol without rebuilding class/member
 /// declarations on each runtime structural query.

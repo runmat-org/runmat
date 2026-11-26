@@ -522,7 +522,7 @@ fn regression_linear_object(
         ("Regularization", Value::string("ridge (L2)".to_string())),
         ("FittedLoss", Value::string("mse".to_string())),
     ];
-    object(runtime, "RegressionLinear", &fields)
+    object(runtime, &crate::builtins::stats::ml::model_classes::REGRESSION_LINEAR, &fields)
 }
 
 fn regression_tree_object(
@@ -611,7 +611,7 @@ fn regression_tree_object(
         ("NodeMean", column(&means)?),
         ("ModelParameters", Value::Struct(parameters.finish())),
     ];
-    object(runtime, "RegressionTree", &fields)
+    object(runtime, &crate::builtins::stats::ml::model_classes::REGRESSION_TREE, &fields)
 }
 
 /// Category values of a categorical split side: the predictor's numeric
@@ -635,13 +635,13 @@ fn level_set(schema: &Schema, predictor: usize, codes: &[usize]) -> BuiltinResul
     }
 }
 
-fn object(runtime: &RuntimeContext, class: &str, fields: &[(&str, Value)]) -> BuiltinResult<Value> {
-    let object = crate::execution::object::construct_object_from_borrowed_fields(
-        Some(runtime),
-        class,
-        fields.iter().map(|(name, value)| (*name, value)),
-    )?;
-    Ok(object.into_value_and_lease().0)
+fn object(
+    runtime: &RuntimeContext,
+    class: &'static crate::class_registry::model_class::ModelClass,
+    fields: &[(&str, Value)],
+) -> BuiltinResult<Value> {
+    let borrowed: Vec<(&str, &Value)> = fields.iter().map(|(name, value)| (*name, value)).collect();
+    class.construct(Some(runtime), &borrowed)
 }
 
 pub(super) fn empty() -> Value {

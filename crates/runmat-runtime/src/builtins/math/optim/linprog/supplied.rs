@@ -19,14 +19,14 @@ pub(in crate::builtins) enum Feasibility {
 
 /// Original rows retained in their normal LP order for an authentic
 /// continuous cap supplied by another optimizer client.
-#[cfg(any(test, feature = "portfolio-qualification"))]
+#[cfg(test)]
 pub(in crate::builtins) struct LinearRows {
     model: super::model::ConicModel,
     cones: Vec<clarabel::solver::SupportedConeT<f64>>,
     identity: runmat_builtins::BuiltinCatalogIdentity,
 }
 
-#[cfg(any(test, feature = "portfolio-qualification"))]
+#[cfg(test)]
 impl LinearRows {
     pub(in crate::builtins) async fn new(
         problem: Problem,

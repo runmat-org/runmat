@@ -226,7 +226,7 @@ impl PlotOverlay {
         }
         let max_chars = labels
             .iter()
-            .map(|label| truncate_label(label, 14).chars().count())
+            .map(|label| label.to_string().chars().count())
             .max()
             .unwrap_or(0) as f32;
         let estimated_label_width = (max_chars * font_size_px * 0.55).max(font_size_px * 2.0);
@@ -375,12 +375,12 @@ impl PlotOverlay {
         if let Some(labels) = explicit_tick_labels {
             labels
                 .iter()
-                .map(|label| truncate_label(label, 14))
+                .map(|label| label.to_string())
                 .collect()
         } else if let Some(labels) = categorical_tick_labels {
             labels
                 .iter()
-                .map(|label| truncate_label(label, 14))
+                .map(|label| label.to_string())
                 .collect()
         } else if let Some((x_min, x_max, _y_min, _y_max)) =
             plot_renderer.overlay_display_bounds_for_axes(axes_index)
@@ -441,7 +441,7 @@ impl PlotOverlay {
             labels
                 .iter()
                 .map(|label| {
-                    Self::approx_text_width_points(&truncate_label(label, 14), tick_font_size)
+                    Self::approx_text_width_points(&label.to_string(), tick_font_size)
                 })
                 .fold(0.0_f32, f32::max)
         } else if let Some((_x_min, _x_max, y_min, y_max)) =
@@ -2672,7 +2672,7 @@ impl PlotOverlay {
                             ui,
                             Pos2::new(x_screen, border_bottom + label_offset),
                             Align2::CENTER_CENTER,
-                            truncate_label(&label, 14),
+                            label.to_string(),
                             tick_font.clone(),
                             label_color,
                             x_tick_angle,
@@ -2708,7 +2708,7 @@ impl PlotOverlay {
                             ],
                             Stroke::new(1.0_f32, axis_color),
                         );
-                        let text = truncate_label(label, 14);
+                        let text = label.to_string();
                         Self::draw_tick_label(
                             ui,
                             Pos2::new(x_screen, border_bottom + label_offset),
@@ -2757,7 +2757,7 @@ impl PlotOverlay {
                         ui,
                         Pos2::new(y_label_x, y_screen),
                         Align2::CENTER_CENTER,
-                        truncate_label(&label, 14),
+                        label.to_string(),
                         tick_font.clone(),
                         label_color,
                         y_tick_angle,
@@ -2795,7 +2795,7 @@ impl PlotOverlay {
                             ],
                             Stroke::new(1.0_f32, axis_color),
                         );
-                        let text = truncate_label(label, 14);
+                        let text = label.to_string();
                         Self::draw_tick_label(
                             ui,
                             Pos2::new(y_label_x, y_screen),
@@ -2846,7 +2846,7 @@ impl PlotOverlay {
                             Stroke::new(1.0_f32, axis_color),
                         );
                         // Label
-                        let text = truncate_label(label, 14);
+                        let text = label.to_string();
                         Self::draw_tick_label(
                             ui,
                             Pos2::new(x_screen, border_bottom + label_offset),
@@ -2887,7 +2887,7 @@ impl PlotOverlay {
                             Stroke::new(1.0_f32, axis_color),
                         );
                         // Label
-                        let text = truncate_label(label, 14);
+                        let text = label.to_string();
                         Self::draw_tick_label(
                             ui,
                             Pos2::new(y_label_x, y_screen),
@@ -4428,20 +4428,6 @@ impl PlotOverlay {
 mod figure_menu_overlay;
 use figure_menu_overlay::{paint_menu_bar, MenuWidgetState, OpenContextPopup};
 
-fn truncate_label(label: &str, max_len: usize) -> String {
-    if label.chars().count() <= max_len {
-        return label.to_string();
-    }
-    let mut out = String::new();
-    for (i, ch) in label.chars().enumerate() {
-        if i >= max_len - 1 {
-            break;
-        }
-        out.push(ch);
-    }
-    out.push('…');
-    out
-}
 
 fn hit_rect(rect: Rect) -> [f32; 4] {
     [rect.min.x, rect.min.y, rect.max.x, rect.max.y]

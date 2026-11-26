@@ -2,7 +2,7 @@ use runmat_execution::resource::ExactShared;
 use std::rc::Rc;
 
 use super::{
-    native::PORTFOLIO_COVARIANCE, BootstrappedValueClass, DynamicPropertyDef, NativeObjectPayload,
+    BootstrappedValueClass, DynamicPropertyDef, NativeObjectPayload,
     SelectedObjectClassFacts,
 };
 use crate::{ExactHostAllocationClaim, ExactOrderedMap, SharedClassIdentity, Value};
@@ -25,18 +25,6 @@ pub(super) struct ObjectPayload {
 }
 
 impl ObjectPayload {
-    pub(super) fn discard_stale_portfolio_covariance(&mut self) {
-        if let Some(NativeObjectPayload::AuthoredPortfolio(state)) = &mut self.native_payload {
-            let candidate = self.properties.get(PORTFOLIO_COVARIANCE);
-            if state
-                .0
-                .as_ref()
-                .is_some_and(|certificate| !certificate.binds_property(candidate))
-            {
-                state.0 = None;
-            }
-        }
-    }
 
     pub(super) fn can_begin_unbounded_edit(&self) -> bool {
         !self.class_name.has_retained_claim()
@@ -80,13 +68,11 @@ impl SharedObjectPayload {
         ExactShared::<ObjectPayload>::requested_bytes()
     }
 
-    pub(super) fn unbounded(mut payload: ObjectPayload) -> Self {
-        payload.discard_stale_portfolio_covariance();
+    pub(super) fn unbounded(payload: ObjectPayload) -> Self {
         Self(ExactShared::new(payload))
     }
 
-    pub(super) fn admitted(mut payload: ObjectPayload) -> Option<Self> {
-        payload.discard_stale_portfolio_covariance();
+    pub(super) fn admitted(payload: ObjectPayload) -> Option<Self> {
         match ExactShared::try_new(payload) {
             Ok(payload) => Some(Self(payload)),
             Err(payload) => {

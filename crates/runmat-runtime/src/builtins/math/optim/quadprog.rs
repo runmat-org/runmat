@@ -15,7 +15,7 @@ mod output;
 mod parse;
 mod psd;
 mod solve;
-#[cfg(any(test, feature = "portfolio-qualification"))]
+#[cfg(test)]
 pub(in crate::builtins) mod supplied;
 #[cfg(test)]
 mod tests;
@@ -25,7 +25,7 @@ const NAME: &str = "quadprog";
 const ALGORITHM: &str = "interior-point-convex";
 type Matrix = CscMatrix<f64>;
 
-#[cfg(any(test, feature = "portfolio-qualification"))]
+#[cfg(test)]
 pub(in crate::builtins) async fn certify_covariance(
     upper: &Matrix,
     cooperation: &mut ScalarCooperation,

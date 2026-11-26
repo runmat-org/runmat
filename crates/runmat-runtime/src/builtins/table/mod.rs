@@ -26,7 +26,7 @@ pub(crate) use self::containers::{
     categorical_min_evaluate, categorical_observation_labels, timetable_row_times,
     CategoricalComparison,
 };
-#[cfg(any(test, feature = "portfolio-qualification"))]
+#[cfg(test)]
 pub(crate) use self::containers::{
     categorical_from_static_levels_in_captured_context, CategoricalLabelView,
 };

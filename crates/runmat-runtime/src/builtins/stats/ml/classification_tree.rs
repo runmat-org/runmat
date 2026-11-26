@@ -42,6 +42,7 @@ mod admission;
 mod options;
 mod prediction;
 mod projection;
+mod text_predictors;
 use admission::{build_fit_spec, classification_tree_matrix_dimensions, is_table_value};
 use options::{decode_option, parse_fit_options, parse_formula, FitctreeAction};
 pub(crate) use prediction::predict_classification_tree_object;
@@ -176,6 +177,9 @@ struct FitSpec {
     weights: Vec<f64>,
     /// One flag per predictor: split by category partitions.
     categorical: Vec<bool>,
+    /// Levels of text-typed table predictors (string, categorical, cellstr),
+    /// empty for numeric ones. `x` holds 1-based level codes for them.
+    text_levels: Vec<Vec<String>>,
     options: FitOptions,
 }
 

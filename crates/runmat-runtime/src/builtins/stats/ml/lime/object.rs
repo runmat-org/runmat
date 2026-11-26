@@ -3,73 +3,42 @@
 
 use std::collections::HashMap;
 
-use runmat_types::{standard, MemberAccess, MemberName};
+use runmat_types::standard;
 use runmat_value::Value;
 
 use super::invalid;
-use crate::class_registry::{ClassRegistration, RuntimeClass, RuntimeProperty};
+use crate::class_registry::model_class::{ModelClass, ModelDisplay};
 use crate::context::RuntimeContext;
 use crate::BuiltinResult;
 
+/// Public properties in the order the lime display lists them.
 pub(super) const PROPERTIES: [&str; 14] = [
     "BlackboxModel",
-    "CategoricalPredictors",
     "DataLocality",
-    "NumImportantPredictors",
-    "NumSyntheticData",
-    "QueryPoint",
+    "CategoricalPredictors",
     "Type",
     "X",
-    "BlackboxFitted",
-    "Fitted",
-    "ImportantPredictors",
-    "SimpleModel",
-    "SimpleModelFitted",
+    "QueryPoint",
+    "NumImportantPredictors",
+    "NumSyntheticData",
     "SyntheticData",
+    "Fitted",
+    "SimpleModel",
+    "ImportantPredictors",
+    "BlackboxFitted",
+    "SimpleModelFitted",
 ];
 pub(super) const OPTIONS: &str = "__runmat_lime_options";
 pub(super) const PLOT_NAMES: &str = "__runmat_lime_plot_names";
 pub(super) const PLOT_VALUES: &str = "__runmat_lime_plot_values";
 
-static REGISTERED: ClassRegistration = ClassRegistration::new(standard::LIME);
-
-fn ensure_class() {
-    REGISTERED.ensure(|| {
-        let mut properties = HashMap::new();
-        let private = [OPTIONS, PLOT_NAMES, PLOT_VALUES];
-        for name in PROPERTIES.iter().chain(private.iter()) {
-            let member: MemberName = (*name).into();
-            properties.insert(
-                member.clone(),
-                RuntimeProperty {
-                    display: None,
-                    name: member,
-                    is_static: false,
-                    is_constant: false,
-                    is_dependent: false,
-                    get_access: if private.contains(name) {
-                        MemberAccess::Private
-                    } else {
-                        MemberAccess::Public
-                    },
-                    set_access: MemberAccess::Private,
-                    default_value: None,
-                },
-            );
-        }
-        crate::class_registry::register_builtin_class(
-            standard::LIME,
-            RuntimeClass {
-                display: None,
-                name: standard::LIME.into(),
-                parent: None,
-                properties,
-                methods: HashMap::new(),
-                events: Default::default(),
-            },
-        );
-    });
-}
+static CLASS: ModelClass = ModelClass {
+    class: standard::LIME,
+    hidden: &[],
+    settable: false,
+    methods: &["fit", "plot"],
+    display: ModelDisplay::Properties,
+};
 
 pub(crate) fn is_lime_object(value: &Value) -> bool {
     matches!(value, Value::Object(object) if object.class_name().is(standard::LIME))
@@ -115,7 +84,6 @@ impl Fields {
     }
 
     pub(super) fn build(&self, runtime: &RuntimeContext) -> BuiltinResult<Value> {
-        ensure_class();
         let order: Vec<(&str, &Value)> = PROPERTIES
             .iter()
             .chain([OPTIONS, PLOT_NAMES, PLOT_VALUES].iter())
@@ -128,11 +96,6 @@ impl Fields {
                 )
             })
             .collect();
-        let object = crate::execution::object::construct_object_from_borrowed_fields(
-            Some(runtime),
-            standard::LIME.display_name(),
-            order.into_iter(),
-        )?;
-        Ok(object.into_value_and_lease().0)
+        CLASS.construct(Some(runtime), &order)
     }
 }

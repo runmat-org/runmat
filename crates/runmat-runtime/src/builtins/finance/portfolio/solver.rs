@@ -1,0 +1,761 @@
+//! The Portfolio optimization model and its solution on the shared solvers.
+//!
+//! Variables are the asset weights `x`, then (when turnover limits or costs
+//! apply) the purchases `b` and sales `s` with `x = InitPort + b - s`, then
+//! the binary holding indicators for conditional bounds and asset-count
+//! limits, then the indicators and products of the conditional budget.
+//! Continuous problems go to `quadprog` (minimum risk), `linprog` (maximum
+//! return) or `coneprog` (any problem with a tracking-error or risk cone).
+//! Problems with binary variables run a branch and bound whose relaxations
+//! use the same solvers.
+
+use nalgebra::{DMatrix, SymmetricEigen};
+use runmat_value::{CellArray, Value};
+
+use super::state::{char_value, column, struct_value, Mat, Port};
+use super::{call_n, invalid, warn};
+use crate::context::RuntimeContext;
+use crate::{BuiltinResult, RuntimeError};
+
+/// Documented defaults of `setSolverMINLP` for a Portfolio object.
+pub(super) fn default_minlp_options() -> Value {
+    struct_value(vec![
+        ("MaxIterations", Value::Num(1000.0)),
+        ("AbsoluteGapTolerance", Value::Num(1e-7)),
+        ("RelativeGapTolerance", Value::Num(1e-5)),
+        ("NonlinearScalingFactor", Value::Num(1000.0)),
+        ("ObjectiveScalingFactor", Value::Num(1000.0)),
+        ("Display", char_value("off")),
+        ("CutGeneration", char_value("basic")),
+        ("CutSelectionHeuristic", char_value("quantile")),
+        ("QuantileThreshold", Value::Num(0.6)),
+        ("MaxIterationsInactiveCut", Value::Num(15.0)),
+        ("ActiveCutTolerance", Value::Num(1e-7)),
+        ("ExtendedFormulation", Value::Bool(false)),
+        ("NumInnerCuts", Value::Num(10.0)),
+        ("NumInitialOuterCuts", Value::Num(10.0)),
+        ("NumIterationsEarlyIntegerConvergence", Value::Num(30.0)),
+        ("TrustRegionStartIteration", Value::Num(2.0)),
+        ("ShrinkRatio", Value::Num(0.75)),
+        ("InitialDelta", Value::Num(0.5)),
+        ("DeltaLimit", Value::Num(1e6)),
+        ("DeltaLowerBound", Value::Num(0.01)),
+    ])
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Goal {
+    MinRisk,
+    MaxReturn,
+    /// Minimum risk with net return at least the target.
+    MinRiskAtReturn(f64),
+    /// Maximum net return with risk at most the target.
+    MaxReturnAtRisk(f64),
+}
+
+/// `||a z - b|| <= d'z - gamma`.
+#[derive(Clone, Debug)]
+pub(super) struct Cone {
+    pub a: Mat,
+    pub b: Vec<f64>,
+    pub d: Vec<f64>,
+    pub gamma: f64,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Model {
+    pub n: usize,
+    pub nv: usize,
+    pub ineq: Vec<(Vec<f64>, f64)>,
+    pub eq: Vec<(Vec<f64>, f64)>,
+    pub lb: Vec<f64>,
+    pub ub: Vec<f64>,
+    pub binaries: Vec<usize>,
+    /// Net return coefficients and constant: `ret . z + ret0`.
+    pub ret: Vec<f64>,
+    pub ret0: f64,
+    pub covar: Option<Mat>,
+    /// `L` with `AssetCovar = L L'`.
+    pub factor: Option<Mat>,
+    pub cones: Vec<Cone>,
+}
+
+pub(super) fn covariance_factor(covar: &Mat) -> Mat {
+    let n = covar.rows;
+    let m = DMatrix::from_column_slice(n, n, &covar.data);
+    let eig = SymmetricEigen::new((&m + m.transpose()) * 0.5);
+    let mut out = Mat::zeros(n, n);
+    for k in 0..n {
+        let scale = eig.eigenvalues[k].max(0.0).sqrt();
+        for i in 0..n {
+            out.set(i, k, eig.eigenvectors[(i, k)] * scale);
+        }
+    }
+    out
+}
+
+pub(super) fn min_eigenvalue(covar: &Mat) -> f64 {
+    let n = covar.rows;
+    let m = DMatrix::from_column_slice(n, n, &covar.data);
+    SymmetricEigen::new((&m + m.transpose()) * 0.5)
+        .eigenvalues
+        .iter()
+        .copied()
+        .fold(f64::INFINITY, f64::min)
+}
+
+impl Model {
+    /// The feasible set of `port`. `relaxed` drops the mixed-integer parts
+    /// (estimateBounds ignores them).
+    pub(super) fn build(port: &Port, relaxed: bool) -> BuiltinResult<Self> {
+        let n = port.n()?;
+        let x0 = port.init(n);
+        let trade = port.turnover.is_some()
+            || port.buy_turnover.is_some()
+            || port.sell_turnover.is_some()
+            || port.has_costs();
+        let card = !relaxed
+            && (port.has_bounds_conditional()
+                || port.min_num_assets.is_some()
+                || port.max_num_assets.is_some());
+        let cond_budget = !relaxed && port.cond_upper_budget.is_some();
+        let (xb, bb, sb) = (0, n, 2 * n);
+        let db = if trade { 3 * n } else { n };
+        let cb = db + if card { n } else { 0 };
+        let yb = cb + if cond_budget { n } else { 0 };
+        let nv = yb + if cond_budget { n } else { 0 };
+        let mut model = Model {
+            n,
+            nv,
+            ineq: Vec::new(),
+            eq: Vec::new(),
+            lb: vec![f64::NEG_INFINITY; nv],
+            ub: vec![f64::INFINITY; nv],
+            binaries: Vec::new(),
+            ret: vec![0.0; nv],
+            ret0: port.risk_free_rate.unwrap_or(0.0),
+            covar: port.asset_covar.clone(),
+            factor: port.asset_covar.as_ref().map(covariance_factor),
+            cones: Vec::new(),
+        };
+        let unit = |i: usize| {
+            let mut r = vec![0.0; nv];
+            r[i] = 1.0;
+            r
+        };
+        let row_x = |coeffs: &[f64]| {
+            let mut r = vec![0.0; nv];
+            r[xb..xb + n].copy_from_slice(coeffs);
+            r
+        };
+        let rf = model.ret0;
+        if let Some(mean) = &port.asset_mean {
+            for i in 0..n {
+                model.ret[xb + i] = mean[i] - rf;
+            }
+        }
+        // Bounds.
+        let lower = port.lower_bound.clone().unwrap_or_else(|| vec![f64::NEG_INFINITY; n]);
+        let upper = port.upper_bound.clone().unwrap_or_else(|| vec![f64::INFINITY; n]);
+        let conditional = port.bound_type.clone().unwrap_or_else(|| vec![false; n]);
+        for i in 0..n {
+            if card && conditional[i] {
+                model.lb[xb + i] = lower[i].min(0.0);
+                model.ub[xb + i] = upper[i].max(0.0);
+            } else {
+                model.lb[xb + i] = lower[i];
+                model.ub[xb + i] = upper[i];
+            }
+        }
+        // Budget.
+        let ones = vec![1.0; n];
+        if let Some(lb) = port.lower_budget {
+            if port.upper_budget == Some(lb) {
+                model.eq.push((row_x(&ones), lb));
+            } else {
+                model.ineq.push((row_x(&ones.iter().map(|v| -v).collect::<Vec<_>>()), -lb));
+            }
+        }
+        if let Some(ub) = port.upper_budget {
+            if port.lower_budget != Some(ub) {
+                model.ineq.push((row_x(&ones), ub));
+            }
+        }
+        // General linear constraints.
+        if let (Some(a), Some(b)) = (&port.a_inequality, &port.b_inequality) {
+            for r in 0..a.rows {
+                model.ineq.push((row_x(&a.row(r)), b[r]));
+            }
+        }
+        if let (Some(a), Some(b)) = (&port.a_equality, &port.b_equality) {
+            for r in 0..a.rows {
+                model.eq.push((row_x(&a.row(r)), b[r]));
+            }
+        }
+        // Group bounds.
+        if let Some(g) = &port.group_matrix {
+            for r in 0..g.rows {
+                let coeffs = g.row(r);
+                if let Some(lo) = port.lower_group.as_ref().map(|v| v[r]).filter(|v| v.is_finite()) {
+                    model
+                        .ineq
+                        .push((row_x(&coeffs.iter().map(|v| -v).collect::<Vec<_>>()), -lo));
+                }
+                if let Some(hi) = port.upper_group.as_ref().map(|v| v[r]).filter(|v| v.is_finite()) {
+                    model.ineq.push((row_x(&coeffs), hi));
+                }
+            }
+        }
+        // Group ratios: (GroupB x) .* LowerRatio <= GroupA x <= (GroupB x) .* UpperRatio.
+        if let (Some(ga), Some(gb)) = (&port.group_a, &port.group_b) {
+            for r in 0..ga.rows {
+                let a = ga.row(r);
+                let b = gb.row(r);
+                if let Some(lo) = port.lower_ratio.as_ref().map(|v| v[r]).filter(|v| v.is_finite()) {
+                    let c: Vec<f64> = (0..n).map(|i| lo * b[i] - a[i]).collect();
+                    model.ineq.push((row_x(&c), 0.0));
+                }
+                if let Some(hi) = port.upper_ratio.as_ref().map(|v| v[r]).filter(|v| v.is_finite()) {
+                    let c: Vec<f64> = (0..n).map(|i| a[i] - hi * b[i]).collect();
+                    model.ineq.push((row_x(&c), 0.0));
+                }
+            }
+        }
+        // Trades: x - b + s = x0, b, s >= 0.
+        if trade {
+            let buy = port.buy_cost.clone().unwrap_or_else(|| vec![0.0; n]);
+            let sell = port.sell_cost.clone().unwrap_or_else(|| vec![0.0; n]);
+            for i in 0..n {
+                let mut r = vec![0.0; nv];
+                r[xb + i] = 1.0;
+                r[bb + i] = -1.0;
+                r[sb + i] = 1.0;
+                model.eq.push((r, x0[i]));
+                model.lb[bb + i] = 0.0;
+                model.lb[sb + i] = 0.0;
+                model.ret[bb + i] = -buy[i];
+                model.ret[sb + i] = -sell[i];
+            }
+            let mut buys = vec![0.0; nv];
+            let mut sells = vec![0.0; nv];
+            for i in 0..n {
+                buys[bb + i] = 1.0;
+                sells[sb + i] = 1.0;
+            }
+            if let Some(t) = port.turnover {
+                let both: Vec<f64> = buys.iter().zip(&sells).map(|(a, b)| a + b).collect();
+                model.ineq.push((both, 2.0 * t));
+            }
+            if let Some(t) = port.buy_turnover {
+                model.ineq.push((buys.clone(), t));
+            }
+            if let Some(t) = port.sell_turnover {
+                model.ineq.push((sells, t));
+            }
+        }
+        // Holding indicators.
+        if card {
+            for i in 0..n {
+                let d = db + i;
+                model.binaries.push(d);
+                model.lb[d] = 0.0;
+                model.ub[d] = 1.0;
+                let (lo, hi) = (lower[i], upper[i]);
+                if conditional[i] {
+                    if lo < 0.0 {
+                        return Err(invalid("conditional bounds cannot be negative"));
+                    }
+                    if !hi.is_finite() {
+                        return Err(invalid(
+                            "conditional bounds and asset-count limits require finite upper bounds",
+                        ));
+                    }
+                    // x_i = 0 or lo <= x_i <= hi.
+                    let mut r = unit(xb + i);
+                    r[d] = -hi;
+                    model.ineq.push((r, 0.0));
+                    let mut r = unit(xb + i).iter().map(|v| -v).collect::<Vec<_>>();
+                    r[d] = lo.max(0.0);
+                    model.ineq.push((r, 0.0));
+                } else if lo > 0.0 || hi < 0.0 {
+                    // Zero is outside the bounds: the asset is always held.
+                    model.lb[d] = 1.0;
+                } else {
+                    if !hi.is_finite() || !lo.is_finite() {
+                        return Err(invalid(
+                            "asset-count limits require finite bounds on every asset",
+                        ));
+                    }
+                    let mut r = unit(xb + i);
+                    r[d] = -hi;
+                    model.ineq.push((r, 0.0));
+                    let mut r = unit(xb + i).iter().map(|v| -v).collect::<Vec<_>>();
+                    r[d] = lo;
+                    model.ineq.push((r, 0.0));
+                }
+            }
+            let mut count = vec![0.0; nv];
+            for i in 0..n {
+                count[db + i] = 1.0;
+            }
+            if let Some(max) = port.max_num_assets {
+                model.ineq.push((count.clone(), max));
+            }
+            if let Some(min) = port.min_num_assets {
+                model.ineq.push((count.iter().map(|v| -v).collect(), -min));
+            }
+        }
+        // Conditional budget: the sum of weights at or above their threshold
+        // is at most ConditionalUpperBudget.
+        if cond_budget {
+            let theta = port
+                .cond_threshold
+                .clone()
+                .unwrap_or_else(|| vec![f64::INFINITY; n]);
+            let beta = port.cond_upper_budget.unwrap_or(f64::INFINITY);
+            let mut total = vec![0.0; nv];
+            for i in 0..n {
+                let (lo, hi) = (model.lb[xb + i], model.ub[xb + i]);
+                let (d, y) = (cb + i, yb + i);
+                model.lb[d] = 0.0;
+                model.ub[d] = 1.0;
+                model.lb[y] = f64::NEG_INFINITY;
+                if !theta[i].is_finite() || hi < theta[i] {
+                    // The asset can never reach its threshold.
+                    model.ub[d] = 0.0;
+                    model.lb[y] = 0.0;
+                    model.ub[y] = 0.0;
+                    continue;
+                }
+                if !lo.is_finite() || !hi.is_finite() {
+                    return Err(invalid(
+                        "the conditional budget requires finite lower and upper bounds; use setBounds",
+                    ));
+                }
+                model.binaries.push(d);
+                // x_i >= theta_i forces d_i = 1: x_i <= theta_i + (hi - theta_i) d_i.
+                let mut r = unit(xb + i);
+                r[d] = -(hi - theta[i]);
+                model.ineq.push((r, theta[i] - 1e-9));
+                // y_i = d_i x_i.
+                let mut r = unit(y);
+                r[d] = -hi;
+                model.ineq.push((r, 0.0));
+                let mut r = unit(y).iter().map(|v| -v).collect::<Vec<_>>();
+                r[d] = lo;
+                model.ineq.push((r, 0.0));
+                let mut r = unit(y);
+                r[xb + i] = -1.0;
+                r[d] = -lo;
+                model.ineq.push((r, -lo));
+                let mut r = unit(y).iter().map(|v| -v).collect::<Vec<_>>();
+                r[xb + i] = 1.0;
+                r[d] = hi;
+                model.ineq.push((r, hi));
+                total[y] = 1.0;
+            }
+            model.ineq.push((total, beta));
+        }
+        // Tracking error: ||L'(x - xT)|| <= TrackingError.
+        if let Some(te) = port.tracking_error {
+            let factor = model
+                .factor
+                .clone()
+                .ok_or_else(|| invalid("a tracking-error constraint requires AssetCovar"))?;
+            let target = port.tracking_port.clone().unwrap_or_else(|| vec![0.0; n]);
+            model.cones.push(model.risk_cone(&factor, &target, te));
+        }
+        Ok(model)
+    }
+
+    /// `||L'(x - center)|| <= limit` as a cone over all variables.
+    fn risk_cone(&self, factor: &Mat, center: &[f64], limit: f64) -> Cone {
+        let k = factor.cols;
+        let mut a = Mat::zeros(k, self.nv);
+        let mut b = vec![0.0; k];
+        for j in 0..k {
+            for i in 0..self.n {
+                a.set(j, i, factor.at(i, j));
+                b[j] += factor.at(i, j) * center[i];
+            }
+        }
+        Cone {
+            a,
+            b,
+            d: vec![0.0; self.nv],
+            gamma: -limit,
+        }
+    }
+
+    pub(super) fn net_return(&self, z: &[f64]) -> f64 {
+        self.ret.iter().zip(z).map(|(a, b)| a * b).sum::<f64>() + self.ret0
+    }
+
+    pub(super) fn variance(&self, x: &[f64]) -> f64 {
+        let Some(c) = &self.covar else { return f64::NAN };
+        let mut v = 0.0;
+        for i in 0..self.n {
+            for j in 0..self.n {
+                v += x[i] * c.at(i, j) * x[j];
+            }
+        }
+        v
+    }
+
+    fn require_covariance(&self) -> BuiltinResult<()> {
+        if self.covar.is_none() {
+            return Err(invalid("AssetCovar is not set; use setAssetMoments or estimateAssetMoments"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn require_mean(port: &Port) -> BuiltinResult<()> {
+        if port.asset_mean.is_none() {
+            return Err(invalid("AssetMean is not set; use setAssetMoments or estimateAssetMoments"));
+        }
+        Ok(())
+    }
+}
+
+pub(super) enum Outcome {
+    Solved(Vec<f64>, f64),
+    Infeasible,
+}
+
+pub(super) struct Solver<'a> {
+    pub runtime: &'a RuntimeContext,
+    pub port: &'a Port,
+}
+
+impl Solver<'_> {
+    /// Weights of the optimal portfolio for `goal`.
+    pub(super) async fn solve(&self, model: &Model, goal: Goal) -> BuiltinResult<Vec<f64>> {
+        match goal {
+            Goal::MinRisk | Goal::MinRiskAtReturn(_) | Goal::MaxReturnAtRisk(_) => {
+                model.require_covariance()?
+            }
+            Goal::MaxReturn => {}
+        }
+        if matches!(goal, Goal::MaxReturn | Goal::MinRiskAtReturn(_) | Goal::MaxReturnAtRisk(_)) {
+            Model::require_mean(self.port)?;
+        }
+        let outcome = if model.binaries.is_empty() {
+            self.relaxation(model, goal, &model.lb, &model.ub).await?
+        } else {
+            self.branch_and_bound(model, goal).await?
+        };
+        match outcome {
+            Outcome::Solved(z, _) => Ok(z[..model.n].to_vec()),
+            Outcome::Infeasible => Err(crate::build_runtime_error(
+                "Portfolio: the portfolio set is empty (the constraints are infeasible)",
+            )
+            .with_identifier("RunMat:Portfolio:InfeasibleSet")
+            .build()),
+        }
+    }
+
+    async fn branch_and_bound(&self, model: &Model, goal: Goal) -> BuiltinResult<Outcome> {
+        let options = &self.port.solver_options_minlp;
+        let field = |name: &str, default: f64| match options {
+            Value::Struct(s) => s
+                .fields
+                .get(name)
+                .and_then(|v| match v {
+                    Value::Num(n) => Some(*n),
+                    _ => None,
+                })
+                .unwrap_or(default),
+            _ => default,
+        };
+        let max_iterations = field("MaxIterations", 1000.0) as usize;
+        let abs_gap = field("AbsoluteGapTolerance", 1e-7);
+        let rel_gap = field("RelativeGapTolerance", 1e-5);
+        let mut stack = vec![(model.lb.clone(), model.ub.clone())];
+        let mut best: Option<(Vec<f64>, f64)> = None;
+        let mut iterations = 0;
+        while let Some((lb, ub)) = stack.pop() {
+            iterations += 1;
+            if iterations > max_iterations {
+                if best.is_none() {
+                    return Err(invalid(
+                        "the mixed-integer solver reached MaxIterations without a feasible portfolio",
+                    ));
+                }
+                warn(
+                    "RunMat:Portfolio:MaxIterations",
+                    "the mixed-integer solver reached MaxIterations; the portfolio may not be optimal",
+                )?;
+                break;
+            }
+            let Outcome::Solved(z, objective) = self.relaxation(model, goal, &lb, &ub).await? else {
+                continue;
+            };
+            if let Some((_, incumbent)) = &best {
+                let gap = abs_gap.max(rel_gap * incumbent.abs());
+                if objective >= incumbent - gap {
+                    continue;
+                }
+            }
+            let branch = model
+                .binaries
+                .iter()
+                .copied()
+                .filter(|&j| lb[j] != ub[j])
+                .map(|j| (j, (z[j] - z[j].round()).abs()))
+                .filter(|(_, frac)| *frac > 1e-6)
+                .max_by(|a, b| a.1.total_cmp(&b.1));
+            match branch {
+                None => {
+                    let mut z = z;
+                    for &j in &model.binaries {
+                        z[j] = z[j].round();
+                    }
+                    best = Some((z, objective));
+                }
+                Some((j, _)) => {
+                    let mut down = (lb.clone(), ub.clone());
+                    down.1[j] = 0.0;
+                    let mut up = (lb, ub);
+                    up.0[j] = 1.0;
+                    if z[j] >= 0.5 {
+                        stack.push(down);
+                        stack.push(up);
+                    } else {
+                        stack.push(up);
+                        stack.push(down);
+                    }
+                }
+            }
+        }
+        Ok(best.map_or(Outcome::Infeasible, |(z, objective)| Outcome::Solved(z, objective)))
+    }
+
+    /// The continuous problem over the given variable bounds.
+    pub(super) async fn relaxation(
+        &self,
+        model: &Model,
+        goal: Goal,
+        lb: &[f64],
+        ub: &[f64],
+    ) -> BuiltinResult<Outcome> {
+        let mut ineq = model.ineq.clone();
+        let mut cones = model.cones.clone();
+        if let Goal::MinRiskAtReturn(target) = goal {
+            ineq.push((model.ret.iter().map(|v| -v).collect(), model.ret0 - target));
+        }
+        if let Goal::MaxReturnAtRisk(target) = goal {
+            let factor = model.factor.clone().expect("covariance checked");
+            cones.push(model.risk_cone(&factor, &vec![0.0; model.n], target));
+        }
+        let minimize_risk = matches!(goal, Goal::MinRisk | Goal::MinRiskAtReturn(_));
+        if cones.is_empty() {
+            if minimize_risk {
+                self.quadratic(model, &ineq, lb, ub).await
+            } else {
+                self.linear(model, &ineq, lb, ub).await
+            }
+        } else {
+            self.conic(model, &ineq, cones, lb, ub, minimize_risk).await
+        }
+    }
+
+    async fn options(&self, solver: &str) -> BuiltinResult<Value> {
+        if solver == "quadprog" && self.port.solver_type == "quadprog" {
+            if let Value::Struct(_) | Value::Object(_) = self.port.solver_options {
+                return Ok(self.port.solver_options.clone());
+            }
+        }
+        super::call(
+            self.runtime,
+            "optimoptions",
+            &[char_value(solver), char_value("Display"), char_value("off")],
+        )
+        .await
+    }
+
+    fn linear_args(
+        &self,
+        nv: usize,
+        ineq: &[(Vec<f64>, f64)],
+        eq: &[(Vec<f64>, f64)],
+        lb: &[f64],
+        ub: &[f64],
+    ) -> BuiltinResult<Vec<Value>> {
+        let stack = |rows: &[(Vec<f64>, f64)]| -> BuiltinResult<(Value, Value)> {
+            if rows.is_empty() {
+                return Ok((super::state::empty(), super::state::empty()));
+            }
+            let mut m = Mat::zeros(rows.len(), nv);
+            for (r, (coeffs, _)) in rows.iter().enumerate() {
+                for (c, v) in coeffs.iter().enumerate() {
+                    m.set(r, c, *v);
+                }
+            }
+            let rhs: Vec<f64> = rows.iter().map(|(_, b)| *b).collect();
+            Ok((m.value()?, column(&rhs)?))
+        };
+        let (a, b) = stack(ineq)?;
+        let (aeq, beq) = stack(eq)?;
+        Ok(vec![a, b, aeq, beq, column(lb)?, column(ub)?])
+    }
+
+    async fn quadratic(
+        &self,
+        model: &Model,
+        ineq: &[(Vec<f64>, f64)],
+        lb: &[f64],
+        ub: &[f64],
+    ) -> BuiltinResult<Outcome> {
+        let covar = model.covar.as_ref().expect("covariance checked");
+        let mut h = Mat::zeros(model.nv, model.nv);
+        for i in 0..model.n {
+            for j in 0..model.n {
+                h.set(i, j, covar.at(i, j) + covar.at(j, i));
+            }
+        }
+        let mut args = vec![h.value()?, column(&vec![0.0; model.nv])?];
+        args.extend(self.linear_args(model.nv, ineq, &model.eq, lb, ub)?);
+        args.push(super::state::empty());
+        args.push(self.options("quadprog").await?);
+        let out = call_n(self.runtime, "quadprog", &args, 3).await?;
+        self.outcome(model, &out, "quadprog", |z| model.variance(z))
+    }
+
+    async fn linear(
+        &self,
+        model: &Model,
+        ineq: &[(Vec<f64>, f64)],
+        lb: &[f64],
+        ub: &[f64],
+    ) -> BuiltinResult<Outcome> {
+        let f: Vec<f64> = model.ret.iter().map(|v| -v).collect();
+        let mut args = vec![column(&f)?];
+        args.extend(self.linear_args(model.nv, ineq, &model.eq, lb, ub)?);
+        args.push(self.options("linprog").await?);
+        let out = call_n(self.runtime, "linprog", &args, 3).await?;
+        self.outcome(model, &out, "linprog", |z| -model.net_return(z))
+    }
+
+    async fn conic(
+        &self,
+        model: &Model,
+        ineq: &[(Vec<f64>, f64)],
+        mut cones: Vec<Cone>,
+        lb: &[f64],
+        ub: &[f64],
+        minimize_risk: bool,
+    ) -> BuiltinResult<Outcome> {
+        // Minimizing risk adds t >= ||L'x|| and minimizes t.
+        let nv = model.nv + usize::from(minimize_risk);
+        let widen = |row: &[f64]| {
+            let mut r = row.to_vec();
+            r.resize(nv, 0.0);
+            r
+        };
+        let mut f = vec![0.0; nv];
+        let (mut lb, mut ub) = (lb.to_vec(), ub.to_vec());
+        if minimize_risk {
+            let factor = model.factor.clone().expect("covariance checked");
+            let mut cone = model.risk_cone(&factor, &vec![0.0; model.n], 0.0);
+            cone.d.push(1.0);
+            let mut a = Mat::zeros(cone.a.rows, nv);
+            for r in 0..cone.a.rows {
+                for c in 0..model.nv {
+                    a.set(r, c, cone.a.at(r, c));
+                }
+            }
+            cone.a = a;
+            cone.gamma = 0.0;
+            for existing in cones.iter_mut() {
+                let mut a = Mat::zeros(existing.a.rows, nv);
+                for r in 0..existing.a.rows {
+                    for c in 0..model.nv {
+                        a.set(r, c, existing.a.at(r, c));
+                    }
+                }
+                existing.a = a;
+                existing.d.push(0.0);
+            }
+            cones.push(cone);
+            f[nv - 1] = 1.0;
+            lb.push(0.0);
+            ub.push(f64::INFINITY);
+        } else {
+            for (i, v) in model.ret.iter().enumerate() {
+                f[i] = -v;
+            }
+        }
+        let mut soc = Vec::with_capacity(cones.len());
+        for cone in &cones {
+            soc.push(
+                super::call(
+                    self.runtime,
+                    "secondordercone",
+                    &[
+                        cone.a.value()?,
+                        column(&cone.b)?,
+                        column(&cone.d)?,
+                        Value::Num(cone.gamma),
+                    ],
+                )
+                .await?,
+            );
+        }
+        let count = soc.len();
+        let soc = Value::Cell(CellArray::new(soc, 1, count).map_err(invalid)?);
+        let ineq: Vec<(Vec<f64>, f64)> = ineq.iter().map(|(r, b)| (widen(r), *b)).collect();
+        let eq: Vec<(Vec<f64>, f64)> = model.eq.iter().map(|(r, b)| (widen(r), *b)).collect();
+        let mut args = vec![column(&f)?, soc];
+        args.extend(self.linear_args(nv, &ineq, &eq, &lb, &ub)?);
+        args.push(self.options("coneprog").await?);
+        let out = call_n(self.runtime, "coneprog", &args, 3).await?;
+        if minimize_risk {
+            self.outcome(model, &out, "coneprog", |z| model.variance(z))
+        } else {
+            self.outcome(model, &out, "coneprog", |z| -model.net_return(z))
+        }
+    }
+
+    fn outcome(
+        &self,
+        model: &Model,
+        out: &[Value],
+        solver: &str,
+        objective: impl Fn(&[f64]) -> f64,
+    ) -> BuiltinResult<Outcome> {
+        let flag = match out.get(2) {
+            Some(Value::Num(v)) => *v,
+            Some(Value::Int(i)) => i.to_f64(),
+            _ => 1.0,
+        };
+        if flag == -2.0 {
+            return Ok(Outcome::Infeasible);
+        }
+        if flag == -3.0 {
+            return Err(unbounded());
+        }
+        if flag <= 0.0 {
+            return Err(invalid(format!(
+                "{solver} did not converge on the portfolio problem (exitflag {flag})"
+            )));
+        }
+        let mut z = super::state::vector(&out[0], "solution")?.unwrap_or_default();
+        z.truncate(model.nv);
+        // Remove solver round-off below the feasibility tolerance.
+        for v in z.iter_mut().take(model.n) {
+            if v.abs() < 1e-12 {
+                *v = 0.0;
+            }
+        }
+        let value = objective(&z);
+        Ok(Outcome::Solved(z, value))
+    }
+}
+
+pub(super) fn unbounded() -> RuntimeError {
+    crate::build_runtime_error(
+        "Portfolio: the portfolio set is unbounded; set bounds or a budget (for example with setDefaultConstraints)",
+    )
+    .with_identifier("RunMat:Portfolio:UnboundedSet")
+    .build()
+}

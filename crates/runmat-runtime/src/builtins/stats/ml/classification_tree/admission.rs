@@ -177,14 +177,23 @@ fn build_table_fit_spec(
         ));
     }
     let mut columns = Vec::with_capacity(predictor_names.len());
-    // Logical table variables are categorical by default (fitctree page).
+    // Logical and text-typed table variables (string, categorical, cellstr)
+    // are categorical by default (fitctree page).
     let mut defaults = Vec::with_capacity(predictor_names.len());
+    let mut text_levels = Vec::with_capacity(predictor_names.len());
     for name in &predictor_names {
         let value = variables.fields.get(name).ok_or_else(|| {
             fitctree_invalid(format!(
                 "fitctree: predictor variable '{name}' is not in the table"
             ))
         })?;
+        if let Some((levels, codes)) = super::text_predictors::encode(value, None)? {
+            defaults.push(true);
+            text_levels.push(levels);
+            columns.push(codes);
+            continue;
+        }
+        text_levels.push(Vec::new());
         defaults.push(matches!(value, Value::Bool(_) | Value::LogicalArray(_)));
         let tensor = tensor::value_into_tensor_for(FITCTREE_NAME, value.clone()).map_err(|_| {
             fitctree_invalid(format!(
@@ -207,7 +216,7 @@ fn build_table_fit_spec(
         }
         None => vec![1.0; classification_tree_matrix_dimensions(&x).0],
     };
-    finalize_fit_spec(
+    let mut spec = finalize_fit_spec(
         x,
         labels,
         predictor_names,
@@ -215,7 +224,9 @@ fn build_table_fit_spec(
         weights,
         &defaults,
         options,
-    )
+    )?;
+    spec.text_levels = text_levels;
+    Ok(spec)
 }
 
 fn finalize_fit_spec(
@@ -336,6 +347,7 @@ fn finalize_fit_spec(
         response_name,
         weights: clean_weights,
         categorical,
+        text_levels: Vec::new(),
         options,
     })
 }

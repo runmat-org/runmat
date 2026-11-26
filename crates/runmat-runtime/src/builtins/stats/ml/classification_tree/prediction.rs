@@ -11,7 +11,8 @@ pub(crate) fn predict_classification_tree_object(
         ));
     }
     let predictor_names = string_property(&object, "PredictorNames")?;
-    let x = predictors_for_prediction(xnew, &predictor_names)?;
+    let text_levels = text_levels_property(&object);
+    let x = predictors_for_prediction(xnew, &predictor_names, &text_levels)?;
     let children = matrix_property(&object, "__RunMatTreeChildren")?;
     let predictors = numeric_property(&object, "__RunMatTreePredictor")?;
     let thresholds = numeric_property(&object, "__RunMatTreeThreshold")?;
@@ -132,16 +133,30 @@ fn checked_one_based_index(value: f64, len: usize, label: &str) -> BuiltinResult
     Ok(index)
 }
 
-fn predictors_for_prediction(value: Value, predictor_names: &[String]) -> BuiltinResult<Tensor> {
+fn predictors_for_prediction(
+    value: Value,
+    predictor_names: &[String],
+    text_levels: &[Vec<String>],
+) -> BuiltinResult<Tensor> {
     if let Value::Object(object) = &value {
         if is_tabular_object(object) {
             let variables = table_variables(object)
                 .map_err(|err| predict_invalid(format!("predict: {err}")))?;
             let mut columns = Vec::with_capacity(predictor_names.len());
-            for name in predictor_names {
+            for (index, name) in predictor_names.iter().enumerate() {
                 let raw = variables.fields.get(name).ok_or_else(|| {
                     predict_invalid(format!("predict: missing predictor '{name}'"))
                 })?;
+                let known = text_levels.get(index).filter(|levels| !levels.is_empty());
+                if let Some(known) = known {
+                    let (_, codes) = super::text_predictors::encode(raw, Some(known))
+                        .map_err(|err| predict_invalid(format!("predict: {}", err.message)))?
+                        .ok_or_else(|| {
+                            predict_invalid(format!("predict: predictor '{name}' must be text"))
+                        })?;
+                    columns.push(codes);
+                    continue;
+                }
                 let tensor =
                     tensor::value_into_tensor_for(PREDICT_NAME, raw.clone()).map_err(|_| {
                         predict_invalid(format!("predict: predictor '{name}' must be numeric"))
@@ -186,4 +201,24 @@ fn category_sides(object: &ObjectInstance) -> BuiltinResult<Vec<(usize, f64, usi
             )
         })
         .collect())
+}
+
+/// Levels of text-typed predictors stored by fitctree (none for models
+/// fitted on numeric data).
+fn text_levels_property(object: &ObjectInstance) -> Vec<Vec<String>> {
+    match object.properties().get("__RunMatTreeTextLevels") {
+        Some(Value::Cell(cells)) => cells
+            .data
+            .iter()
+            .map(|cell| match cell {
+                Value::StringArray(array) => array
+                    .data()
+                    .iter()
+                    .filter_map(|s| s.as_str().map(str::to_owned))
+                    .collect(),
+                _ => Vec::new(),
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
 }

@@ -31,3 +31,4 @@ pub mod ridge;
 pub mod tsne;
 pub mod nlparci;
 pub mod lime;
+pub(crate) mod model_classes;

@@ -27,6 +27,7 @@ mod registration;
 mod retained;
 mod revision;
 mod selected;
+pub(crate) mod model_class;
 pub use object_literal::construct_class_literal_in_context;
 pub mod declaration;
 pub use event_data::{
@@ -80,10 +81,7 @@ pub(crate) fn receiver_property_declaration(
     }
 }
 
-/// Resolve an ordinary value's declared property without granting another
-/// class definition authority over a staged native receiver. Portfolio can
-/// read and replace its declared stored properties before it has a named
-/// language constructor. These writes do not run constructor validation.
+/// Resolve an ordinary value's declared property.
 pub(crate) fn lookup_value_receiver_property(
     object: &runmat_value::ObjectInstance,
     name: &MemberName,
@@ -91,30 +89,8 @@ pub(crate) fn lookup_value_receiver_property(
     runmat_value::SelectedReceiverPropertyDeclaration,
     ClassIdentity,
 )> {
-    if !object.is_authored_portfolio() {
-        return lookup_property(object.class_name(), name)
-            .map(|(property, owner)| (receiver_property_declaration(property), owner));
-    }
-    let (declaration_index, property) = runmat_builtins::PortfolioProperty::stored_member(&name.0)?;
-    object.property(property.name())?;
-    let attrs = property.attributes();
-    Some((
-        runmat_value::SelectedReceiverPropertyDeclaration {
-            display: Some(runmat_types::PropertyDisplayFacts {
-                declaration_index,
-                is_hidden: Some(attrs.is_hidden),
-                is_abstract: None,
-            }),
-            is_static: attrs.is_static,
-            is_constant: attrs.is_constant,
-            is_dependent: attrs.is_dependent,
-            get_access: attrs.get_access,
-            set_access: attrs.set_access,
-            // These declarations refer to values stored on this receiver.
-            constant: None,
-        },
-        object.class_name().clone(),
-    ))
+    lookup_property(object.class_name(), name)
+        .map(|(property, owner)| (receiver_property_declaration(property), owner))
 }
 
 #[derive(Debug, Clone)]

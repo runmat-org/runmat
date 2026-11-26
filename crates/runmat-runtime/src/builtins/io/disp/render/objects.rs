@@ -156,6 +156,11 @@ fn registered_builtin_display_lines(value: &Value) -> Option<Vec<String>> {
     }
     rows.sort_unstable_by_key(|(index, _, _)| *index);
     let class = header_class_name(object.class_name().display_name());
+    if let Some(shown) =
+        crate::class_registry::model_class::compact_display(object.class_name().display_name())
+    {
+        return Some(compact_model_lines(class, shown, &rows));
+    }
     if rows.is_empty() {
         return Some(vec![format!("  {class} with no properties.")]);
     }
@@ -169,6 +174,28 @@ fn registered_builtin_display_lines(value: &Value) -> Option<Vec<String>> {
         append_member_lines(&mut lines, &format!("{name:>width$}"), stored);
     }
     Some(lines)
+}
+
+/// The fitted-model display: the class name, the model's summary
+/// properties right-aligned, then the property and method link line.
+fn compact_model_lines(class: &str, shown: &[&str], rows: &[(usize, &str, &Value)]) -> Vec<String> {
+    let rows: Vec<_> = shown
+        .iter()
+        .filter_map(|name| rows.iter().find(|(_, row, _)| row == name))
+        .collect();
+    let width = rows
+        .iter()
+        .map(|(_, name, _)| name.chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut lines = vec![format!("  {class}")];
+    for (_, name, stored) in rows {
+        append_member_lines(&mut lines, &format!("{name:>width$}"), stored);
+    }
+    lines.push(String::new());
+    lines.push(String::new());
+    lines.push("  Properties, Methods".to_string());
+    lines
 }
 
 /// The documented display header names the class without its package

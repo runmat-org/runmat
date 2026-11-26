@@ -1549,3 +1549,29 @@ fn compiled_lime_owner_forms() {
     )
     .expect("fitctree categorical splits, fitclinear tolerances and regression simple-model predict");
 }
+
+#[test]
+fn compiled_fitctree_text_table_predictors() {
+    execute_source_with_text(
+        r#"
+        color = ["red"; "blue"; "red"; "green"; "blue"; "green"; "red"; "blue"];
+        shape = {'sq'; 'sq'; 'ci'; 'ci'; 'sq'; 'ci'; 'sq'; 'ci'};
+        size_ = categorical({'S'; 'L'; 'S'; 'L'; 'L'; 'S'; 'S'; 'L'});
+        y = [1; 0; 1; 0; 0; 0; 1; 0];
+        T = table(color, shape, size_, y);
+        t = fitctree(T, 'y', 'MinParentSize', 2);
+        assert(isequal(t.CategoricalPredictors, [1 2 3]));
+        p = predict(t, T);
+        assert(isequal(p, y));
+        % An unseen level stops at the node and predicts its majority class.
+        U = table("purple", {'sq'}, categorical({'S'}), 0, 'VariableNames', {'color', 'shape', 'size_', 'y'});
+        q = predict(t, U);
+        assert(isscalar(q));
+        % Model display uses the fitted-model summary.
+        s = evalc('t');
+        assert(contains(s, 'ClassificationTree') && contains(s, 'ResponseName') && contains(s, 'Properties, Methods'));
+        assert(~contains(s, '__RunMat'));
+        "#,
+    )
+    .expect("fitctree with string, cellstr and categorical predictors");
+}

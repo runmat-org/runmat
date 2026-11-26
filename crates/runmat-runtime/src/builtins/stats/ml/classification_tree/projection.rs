@@ -77,6 +77,7 @@ pub(super) fn model_object(
         ("__RunMatTreePredictor", tree_predictor_tensor(&fit.nodes)?),
         ("__RunMatTreeThreshold", tree_threshold_tensor(&fit.nodes)?),
         ("CutCategories", cut_categories),
+        ("__RunMatTreeTextLevels", text_levels_value(&spec.text_levels)?),
         ("__RunMatTreeCategorySide", category_sides),
         ("__RunMatTreeNodeClass", tree_class_tensor(&fit.nodes)?),
         (
@@ -84,12 +85,8 @@ pub(super) fn model_object(
             tree_prob_tensor(&fit.nodes, spec.class_names.len())?,
         ),
     ];
-    let object = crate::execution::object::construct_object_from_borrowed_fields(
-        runtime,
-        runmat_types::standard::CLASSIFICATION_TREE.display_name(),
-        fields.iter().map(|(name, value)| (*name, value)),
-    )?;
-    Ok(object.into_value_and_lease().0)
+    let borrowed: Vec<(&str, &Value)> = fields.iter().map(|(name, value)| (*name, value)).collect();
+    crate::builtins::stats::ml::model_classes::CLASSIFICATION_TREE.construct(runtime, &borrowed)
 }
 
 /// `CutCategories` (n-by-2 cell: left and right level values of categorical
@@ -133,4 +130,21 @@ fn tree_category_values(nodes: &[Node]) -> BuiltinResult<(Value, Value)> {
     }
     let table = Value::Tensor(Tensor::new(data, vec![sides.len(), 3]).map_err(internal)?);
     Ok((cut_categories, table))
+}
+
+/// Levels of text-typed predictors: a 1-by-p cell of string rows (empty
+/// for numeric predictors).
+fn text_levels_value(levels: &[Vec<String>]) -> BuiltinResult<Value> {
+    let cells = levels
+        .iter()
+        .map(|levels| {
+            runmat_value::StringArray::new(levels.clone(), vec![1, levels.len()])
+                .map(Value::StringArray)
+                .map_err(|err| fitctree_internal(format!("fitctree: {err}")))
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let count = cells.len();
+    runmat_value::CellArray::new(cells, 1, count)
+        .map(Value::Cell)
+        .map_err(|err| fitctree_internal(format!("fitctree: {err}")))
 }
