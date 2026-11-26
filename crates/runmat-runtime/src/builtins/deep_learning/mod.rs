@@ -5,6 +5,7 @@ mod arguments;
 pub(crate) mod autodiff;
 mod class_registration;
 mod contracts;
+pub(crate) mod display;
 mod errors;
 pub(crate) mod graph;
 mod layer_helpers;

@@ -701,7 +701,7 @@ pub(super) async fn global_average_pooling_1d_layer_builtin(
     )?;
     layer_object(
         GLOBAL_AVERAGE_POOLING_1D_LAYER_CLASS,
-        "Global Average Pooling 1D",
+        "1-D Global Average Pooling",
         vec![],
         admitted_layer_options(rest, "globalAveragePooling1dLayer").await?,
         "globalAveragePooling1dLayer",
@@ -942,7 +942,7 @@ pub(super) async fn convolution_1d_layer_builtin(
     let num_filters = metadata_size(&num_filters, "convolution1dLayer", "numFilters")?;
     layer_object(
         CONVOLUTION_1D_LAYER_CLASS,
-        "Convolution 1D",
+        "1-D Convolution",
         vec![
             ("FilterSize", Value::Num(filter_size as f64)),
             ("NumFilters", Value::Num(num_filters as f64)),

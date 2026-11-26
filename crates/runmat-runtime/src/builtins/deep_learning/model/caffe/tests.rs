@@ -1387,3 +1387,116 @@ fn caffe_v2_parameter_preflight_rejects_ambiguous_or_inconsistent_checkpoints() 
         Err(Unsupported("Caffe V1 checkpoint layers are unsupported"))
     ));
 }
+
+/// The R2026a importCaffeLayers and importCaffeNetwork "digitsnet" examples
+/// (https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importcaffelayers.html,
+/// https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importcaffenetwork.html).
+/// The MathWorks example files ship only with MATLAB, so this deployment is
+/// authored from the documented layer list with deterministic weights.
+#[test]
+fn caffe_digitsnet_doc_examples_publish_the_documented_layers() {
+    use crate::builtins::deep_learning::display::display_lines;
+    use crate::dispatcher::{call_builtin_async, call_builtin_async_with_outputs};
+    use futures::executor::block_on;
+
+    const DIGITSNET: &str = r#"
+      name: "digitsnet"
+      layer { name: "testdata" type: "Input" top: "data"
+        input_param { shape { dim: 1 dim: 1 dim: 28 dim: 28 } } }
+      layer { name: "conv1" type: "Convolution" bottom: "data" top: "conv1"
+        convolution_param { num_output: 20 kernel_size: 5 stride: 1 } }
+      layer { name: "relu1" type: "ReLU" bottom: "conv1" top: "conv1" }
+      layer { name: "pool1" type: "Pooling" bottom: "conv1" top: "pool1"
+        pooling_param { pool: MAX kernel_size: 2 stride: 2 } }
+      layer { name: "ip1" type: "InnerProduct" bottom: "pool1" top: "ip1"
+        inner_product_param { num_output: 10 } }
+      layer { name: "loss" type: "Softmax" bottom: "ip1" top: "loss" }
+    "#;
+    let directory = tempfile::tempdir().unwrap();
+    let protofile = directory.path().join("digitsnet.prototxt");
+    let datafile = directory.path().join("digits_iter_10000.caffemodel");
+    std::fs::write(&protofile, DIGITSNET).unwrap();
+    let ramp = |count: usize, scale: f32| {
+        (0..count)
+            .map(|index| ((index % 13) as f32 - 6.0) * scale)
+            .collect::<Vec<_>>()
+    };
+    let conv = layer_record(
+        b"conv1",
+        b"Convolution",
+        &[
+            packed_single(&[20, 1, 5, 5], &ramp(500, 0.01)),
+            packed_single(&[20], &ramp(20, 0.001)),
+        ],
+    );
+    let dense = single_layer(b"ip1", 2880, 10, &ramp(28_800, 0.001), &ramp(10, 0.01));
+    std::fs::write(&datafile, [conv, dense].concat()).unwrap();
+    let protofile = Value::string(protofile.to_string_lossy().into_owned());
+
+    // layers = importCaffeLayers(protofile)
+    let layers = block_on(call_builtin_async(
+        "importCaffeLayers",
+        &[protofile.clone()],
+    ))
+    .unwrap()
+    .value()
+    .clone();
+    assert_eq!(
+        display_lines(&layers).unwrap(),
+        [
+            "  1×7 Layer array with layers:",
+            "",
+            "     1   'testdata'   Image Input             28×28×1 images with 'none' normalization",
+            "     2   'conv1'      2-D Convolution         20 5×5 convolutions with stride [1  1] and padding [0  0  0  0]",
+            "     3   'relu1'      ReLU                    ReLU",
+            "     4   'pool1'      2-D Max Pooling         2×2 max pooling with stride [2  2] and padding [0  0  0  0]",
+            "     5   'ip1'        Fully Connected         Fully connected layer with output size 10",
+            "     6   'loss'       Softmax                 Softmax",
+            "     7   'output'     Classification Output   crossentropyex with 'class1', 'class2', and 8 other classes",
+        ]
+    );
+
+    // net = importCaffeNetwork(protofile,datafile)
+    let net = block_on(call_builtin_async(
+        NETWORK,
+        &[
+            protofile,
+            Value::string(datafile.to_string_lossy().into_owned()),
+        ],
+    ))
+    .unwrap()
+    .value()
+    .clone();
+    let Value::Object(object) = &net else {
+        panic!("SeriesNetwork")
+    };
+    assert!(object
+        .class_name()
+        .is(crate::builtins::deep_learning::model::SERIES_NETWORK_CLASS));
+    let Some(Value::ObjectArray(column)) = object.property("Layers") else {
+        panic!("typed layer column")
+    };
+    assert_eq!(column.shape(), [7, 1]);
+    let names = display_lines(&Value::ObjectArray(column.clone())).unwrap();
+    assert!(names[2].contains("'testdata'") && names[8].contains("'ClassificationOutput'"));
+    let image = Value::Tensor(
+        Tensor::new(
+            ramp(784, 1.0).into_iter().map(f64::from).collect(),
+            vec![28, 28],
+        )
+        .unwrap(),
+    );
+    let result = block_on(call_builtin_async_with_outputs(
+        "classify",
+        &[net.clone(), image],
+        2,
+    ))
+    .unwrap();
+    let Value::OutputList(outputs) = result.value() else {
+        panic!("label and scores")
+    };
+    let Value::Tensor(scores) = &outputs[1] else {
+        panic!("scores")
+    };
+    assert_eq!(scores.shape(), [1, 10]);
+}

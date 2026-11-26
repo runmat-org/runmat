@@ -502,6 +502,9 @@ pub async fn emit_statement_value(
     {
         return record_value_text(label, &host_value, lines?.join("\n"));
     }
+    if let Some(lines) = crate::builtins::deep_learning::display::display_lines(&host_value) {
+        return record_value_text(label, &host_value, lines.join("\n"));
+    }
     record_value_output(label, &host_value)?;
     Ok(())
 }

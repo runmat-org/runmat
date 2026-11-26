@@ -1,0 +1,555 @@
+//! Command-window display of layer objects and Layer arrays.
+//!
+//! Follows the R2026a layer reference displays: a scalar layer prints
+//! `<Class> with properties:` with the documented property groups, and a
+//! Layer array prints one row per layer with its index, name, type and
+//! description. References: inputLayer, dropoutLayer and gruLayer
+//! (https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/nnet.cnn.layer.inputlayer.html,
+//! .../nnet.cnn.layer.dropoutlayer.html, .../nnet.cnn.layer.grulayer.html).
+
+use runmat_builtins::DeepLearningLayerKind as K;
+use runmat_value::{ObjectInstance, Value};
+
+const SHOW_ALL: &str = "  Show all properties";
+
+/// One display group: an optional heading and its property names.
+type Group = (Option<&'static str>, Vec<String>);
+
+/// Property groups of one scalar layer display. The first group has no
+/// heading. `compact` is true when the display omits some public properties
+/// and therefore ends with the "Show all properties" line.
+struct Layout {
+    groups: &'static [(Option<&'static str>, &'static [&'static str])],
+    compact: bool,
+}
+
+const RECURRENT_HEAD: &[&str] = &[
+    "Name",
+    "InputNames",
+    "OutputNames",
+    "NumInputs",
+    "NumOutputs",
+    "HasStateInputs",
+    "HasStateOutputs",
+];
+
+fn layout(kind: K) -> Option<Layout> {
+    let layout = match kind {
+        K::Input => Layout {
+            groups: &[(None, &["Name", "InputSize", "InputFormat"])],
+            compact: false,
+        },
+        K::Dropout => Layout {
+            groups: &[
+                (None, &["Name"]),
+                (Some("Hyperparameters"), &["Probability"]),
+            ],
+            compact: false,
+        },
+        K::Gru => Layout {
+            groups: &[
+                (None, RECURRENT_HEAD),
+                (
+                    Some("Hyperparameters"),
+                    &[
+                        "InputSize",
+                        "NumHiddenUnits",
+                        "OutputMode",
+                        "StateActivationFunction",
+                        "GateActivationFunction",
+                        "ResetGateMode",
+                    ],
+                ),
+                (
+                    Some("Learnable Parameters"),
+                    &["InputWeights", "RecurrentWeights", "Bias"],
+                ),
+                (Some("State Parameters"), &["HiddenState"]),
+            ],
+            compact: true,
+        },
+        K::Lstm | K::Bilstm => Layout {
+            groups: &[
+                (None, RECURRENT_HEAD),
+                (
+                    Some("Hyperparameters"),
+                    &[
+                        "InputSize",
+                        "NumHiddenUnits",
+                        "OutputMode",
+                        "StateActivationFunction",
+                        "GateActivationFunction",
+                    ],
+                ),
+                (
+                    Some("Learnable Parameters"),
+                    &["InputWeights", "RecurrentWeights", "Bias"],
+                ),
+                (Some("State Parameters"), &["HiddenState", "CellState"]),
+            ],
+            compact: true,
+        },
+        _ => return None,
+    };
+    Some(layout)
+}
+
+fn layer_kind(object: &ObjectInstance) -> Option<K> {
+    K::from_identity(object.class_name())
+}
+
+fn short_class(object: &ObjectInstance) -> String {
+    let qualified = object.class_name().to_string();
+    qualified
+        .rsplit('.')
+        .next()
+        .unwrap_or(qualified.as_str())
+        .to_owned()
+}
+
+fn text(value: &Value) -> Option<String> {
+    match value {
+        Value::CharArray(chars) if chars.data().is_empty() => Some(String::new()),
+        Value::CharArray(chars) => chars.row_string(),
+        Value::String(runmat_value::StringElement::Text(text)) => Some(text.to_string()),
+        _ => None,
+    }
+}
+
+/// Layer names display as character vectors whichever text class stores them.
+fn display_value(name: &str, value: &Value) -> Value {
+    if name == "Name" {
+        if let Some(text) = text(value) {
+            return Value::CharArray(runmat_value::CharArray::new_row(&text));
+        }
+    }
+    value.clone()
+}
+
+/// Scalar layer display, or `None` for values this owner does not display.
+pub(crate) fn layer_lines(object: &ObjectInstance) -> Option<Vec<String>> {
+    let kind = layer_kind(object)?;
+    let mut lines = vec![
+        format!("  {} with properties:", short_class(object)),
+        String::new(),
+    ];
+    let (groups, compact): (Vec<Group>, bool) = match layout(kind) {
+        Some(layout) => (
+            layout
+                .groups
+                .iter()
+                .map(|(heading, names)| {
+                    (
+                        *heading,
+                        names.iter().map(|name| (*name).to_owned()).collect(),
+                    )
+                })
+                .collect(),
+            layout.compact,
+        ),
+        None => (vec![(None, generic_names(object))], false),
+    };
+    let width = groups
+        .iter()
+        .flat_map(|(_, names)| names.iter())
+        .filter(|name| object.property(name).is_some())
+        .map(|name| name.chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut first = true;
+    for (heading, names) in groups {
+        let present = names
+            .iter()
+            .filter_map(|name| object.property(name).map(|value| (name.as_str(), value)))
+            .collect::<Vec<_>>();
+        if present.is_empty() {
+            continue;
+        }
+        if let Some(heading) = heading {
+            if !first {
+                lines.push(String::new());
+            }
+            lines.push(format!("   {heading}"));
+        }
+        first = false;
+        for (name, value) in present {
+            let padded = format!("{name:>width$}");
+            if let Some(row) = inline_row(value) {
+                lines.push(format!("    {padded}: {row}"));
+                continue;
+            }
+            lines.extend(crate::builtins::io::disp::format_member_lines(
+                &padded,
+                &display_value(name, value),
+            ));
+        }
+    }
+    if compact {
+        lines.push(String::new());
+        lines.push(SHOW_ALL.to_owned());
+    }
+    Some(lines)
+}
+
+/// Short real row vectors (sizes, strides, paddings) display inline as in
+/// the documented layer displays, e.g. `InputSize: [64 3 NaN]`.
+fn inline_row(value: &Value) -> Option<String> {
+    const MAX_INLINE: usize = 10;
+    let Value::Tensor(tensor) = value else {
+        return None;
+    };
+    let shape = tensor.shape();
+    if shape.len() != 2 || shape[0] != 1 || !(2..=MAX_INLINE).contains(&shape[1]) {
+        return None;
+    }
+    let values = tensor.materialize_f64();
+    let integral = values
+        .iter()
+        .all(|value| !value.is_finite() || value.fract() == 0.0);
+    let cells = values
+        .iter()
+        .map(|value| {
+            if value.is_nan() {
+                "NaN".to_owned()
+            } else if value.is_infinite() {
+                if *value > 0.0 { "Inf" } else { "-Inf" }.to_owned()
+            } else if integral {
+                format!("{}", *value as i64)
+            } else {
+                format!("{value:.4}")
+            }
+        })
+        .collect::<Vec<_>>();
+    Some(format!("[{}]", cells.join(" ")))
+}
+
+/// Public properties of a layer without a documented compact layout: Name
+/// first, then the remaining public properties in stored order.
+fn generic_names(object: &ObjectInstance) -> Vec<String> {
+    let mut names = vec!["Name".to_owned()];
+    names.extend(
+        object
+            .properties()
+            .keys()
+            .filter(|name| {
+                !name.starts_with('_') && !matches!(*name, "Name" | "Type" | "Description")
+            })
+            .map(str::to_owned),
+    );
+    names
+}
+
+fn numbers(value: &Value) -> Option<Vec<f64>> {
+    match value {
+        Value::Num(number) => Some(vec![*number]),
+        Value::Tensor(tensor) => Some(tensor.materialize_f64()),
+        _ => None,
+    }
+}
+
+fn number(value: Option<&Value>) -> Option<f64> {
+    value.and_then(numbers).and_then(|values| match values[..] {
+        [value] => Some(value),
+        _ => None,
+    })
+}
+
+fn format_count(value: f64) -> String {
+    if value.is_finite() && value.fract() == 0.0 {
+        format!("{}", value as i64)
+    } else {
+        format!("{value}")
+    }
+}
+
+fn times(values: &[f64]) -> String {
+    values
+        .iter()
+        .map(|value| format_count(*value))
+        .collect::<Vec<_>>()
+        .join("×")
+}
+
+fn bracket(values: &[f64]) -> String {
+    format!(
+        "[{}]",
+        values
+            .iter()
+            .map(|value| format_count(*value))
+            .collect::<Vec<_>>()
+            .join("  ")
+    )
+}
+
+fn padding(object: &ObjectInstance) -> Option<String> {
+    let mut values = numbers(object.property("PaddingSize")?)?;
+    if values.len() == 2 {
+        values = vec![values[0], values[0], values[1], values[1]];
+    }
+    Some(bracket(&values))
+}
+
+fn class_names(object: &ObjectInstance) -> Option<Vec<String>> {
+    let classes = object.property("Classes")?;
+    if matches!(classes, Value::String(_) | Value::CharArray(_)) {
+        return None;
+    }
+    let Value::Object(classes) = classes else {
+        return None;
+    };
+    crate::builtins::table::categorical_observation_labels(classes)
+        .ok()
+        .map(|labels| labels.into_iter().flatten().collect())
+}
+
+/// The generated description shown in a Layer array row when the layer's
+/// own Description is empty.
+fn generated_description(kind: K, object: &ObjectInstance) -> Option<String> {
+    let description = match kind {
+        K::ImageInput => {
+            let size = numbers(object.property("InputSize")?)?;
+            let normalization = object
+                .property("Normalization")
+                .and_then(text)
+                .unwrap_or_else(|| "zerocenter".to_owned());
+            format!(
+                "{} images with '{normalization}' normalization",
+                times(&size)
+            )
+        }
+        K::SequenceInput => {
+            let size = numbers(object.property("InputSize")?)?;
+            if size.len() == 1 {
+                format!("Sequence input with {} channels", format_count(size[0]))
+            } else {
+                format!("Sequence input with {} inputs", times(&size))
+            }
+        }
+        K::FeatureInput => {
+            let size = number(object.property("InputSize"))?;
+            format!("{} features", format_count(size))
+        }
+        K::Convolution2D => {
+            let filters = number(object.property("NumFilters"))?;
+            let size = numbers(object.property("FilterSize")?)?;
+            let stride = numbers(object.property("Stride")?)?;
+            format!(
+                "{} {} convolutions with stride {} and padding {}",
+                format_count(filters),
+                times(&size),
+                bracket(&stride),
+                padding(object)?
+            )
+        }
+        K::MaxPooling2D | K::AveragePooling2D => {
+            let size = numbers(object.property("PoolSize")?)?;
+            let stride = numbers(object.property("Stride")?)?;
+            let method = if kind == K::MaxPooling2D {
+                "max"
+            } else {
+                "average"
+            };
+            format!(
+                "{} {method} pooling with stride {} and padding {}",
+                times(&size),
+                bracket(&stride),
+                padding(object)?
+            )
+        }
+        K::FullyConnected => {
+            let size = number(object.property("OutputSize"))?;
+            format!(
+                "Fully connected layer with output size {}",
+                format_count(size)
+            )
+        }
+        K::Dropout => {
+            let probability = number(object.property("Probability"))?;
+            format!("{}% dropout", format_count(probability * 100.0))
+        }
+        K::Gru | K::Lstm | K::Bilstm => {
+            let units = number(object.property("NumHiddenUnits"))?;
+            let label = match kind {
+                K::Gru => "GRU",
+                K::Lstm => "LSTM",
+                _ => "BiLSTM",
+            };
+            format!("{label} with {} hidden units", format_count(units))
+        }
+        K::ClassificationOutput => match class_names(object) {
+            Some(names) if names.len() > 2 => format!(
+                "crossentropyex with '{}', '{}', and {} other classes",
+                names[0],
+                names[1],
+                names.len() - 2
+            ),
+            Some(names) if !names.is_empty() => format!(
+                "crossentropyex with {}",
+                names
+                    .iter()
+                    .map(|name| format!("'{name}'"))
+                    .collect::<Vec<_>>()
+                    .join(" and ")
+            ),
+            _ => "crossentropyex".to_owned(),
+        },
+        K::RegressionOutput => "mean-squared-error".to_owned(),
+        _ => object.property("Type").and_then(text)?,
+    };
+    Some(description)
+}
+
+fn row_fields(object: &ObjectInstance) -> Option<(String, String, String)> {
+    let kind = layer_kind(object)?;
+    let name = object.property("Name").and_then(text).unwrap_or_default();
+    let kind_text = object.property("Type").and_then(text).unwrap_or_default();
+    let description = object
+        .property("Description")
+        .and_then(text)
+        .filter(|text| !text.is_empty())
+        .or_else(|| generated_description(kind, object))
+        .unwrap_or_else(|| kind_text.clone());
+    Some((format!("'{name}'"), kind_text, description))
+}
+
+/// Layer array display: `<m>×<n> Layer array with layers:` and one row per
+/// layer in linear order.
+pub(crate) fn layer_array_lines(shape: &[usize], layers: &[Value]) -> Option<Vec<String>> {
+    if layers.is_empty() {
+        return None;
+    }
+    let rows = layers
+        .iter()
+        .map(|layer| match layer {
+            Value::Object(object) => row_fields(object),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let dims = shape
+        .iter()
+        .map(usize::to_string)
+        .collect::<Vec<_>>()
+        .join("×");
+    let name_width = rows.iter().map(|row| row.0.chars().count()).max()?;
+    let type_width = rows.iter().map(|row| row.1.chars().count()).max()?;
+    let index_width = layers.len().to_string().len().max(1) + 5;
+    let mut lines = vec![format!("  {dims} Layer array with layers:"), String::new()];
+    for (index, (name, kind, description)) in rows.into_iter().enumerate() {
+        let name_pad = name_width - name.chars().count();
+        let type_pad = type_width - kind.chars().count();
+        lines.push(format!(
+            "{:>index_width$}   {name}{}   {kind}{}   {description}",
+            index + 1,
+            " ".repeat(name_pad),
+            " ".repeat(type_pad),
+        ));
+    }
+    Some(lines)
+}
+
+/// Display lines for a layer object or a Layer array; `None` for any other
+/// value, which keeps its own renderer.
+pub(crate) fn display_lines(value: &Value) -> Option<Vec<String>> {
+    match value {
+        Value::Object(object) => layer_lines(object),
+        Value::ObjectArray(array) => layer_array_lines(array.shape(), array.data()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dispatcher::call_builtin_async;
+    use futures::executor::block_on;
+
+    fn call(name: &str, args: &[Value]) -> Value {
+        block_on(call_builtin_async(name, args))
+            .unwrap()
+            .value()
+            .clone()
+    }
+
+    fn row(values: &[f64]) -> Value {
+        Value::Tensor(runmat_value::Tensor::new(values.to_vec(), vec![1, values.len()]).unwrap())
+    }
+
+    // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/nnet.cnn.layer.inputlayer.html
+    #[test]
+    fn input_layer_displays_documented_properties() {
+        let layer = call(
+            "inputLayer",
+            &[row(&[64., 3., f64::NAN]), Value::string("SCB")],
+        );
+        assert_eq!(
+            display_lines(&layer).unwrap(),
+            [
+                "  InputLayer with properties:",
+                "",
+                "           Name: ''",
+                "      InputSize: [64 3 NaN]",
+                "    InputFormat: 'SCB'",
+            ]
+        );
+    }
+
+    // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/nnet.cnn.layer.dropoutlayer.html
+    #[test]
+    fn dropout_layer_displays_hyperparameters() {
+        let layer = call(
+            "dropoutLayer",
+            &[Value::string("Name"), Value::string("drop1")],
+        );
+        assert_eq!(
+            display_lines(&layer).unwrap(),
+            [
+                "  DropoutLayer with properties:",
+                "",
+                "           Name: 'drop1'",
+                "",
+                "   Hyperparameters",
+                "    Probability: 0.5000",
+            ]
+        );
+    }
+
+    // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/nnet.cnn.layer.grulayer.html
+    #[test]
+    fn gru_layer_displays_documented_groups_and_array_rows() {
+        let layer = call(
+            "gruLayer",
+            &[
+                Value::Num(100.),
+                Value::string("Name"),
+                Value::string("gru1"),
+            ],
+        );
+        let lines = display_lines(&layer).unwrap();
+        assert_eq!(lines[0], "  GRULayer with properties:");
+        assert_eq!(lines[2], "                       Name: 'gru1'");
+        assert!(lines.contains(&"   Hyperparameters".to_owned()));
+        assert!(lines.contains(&"             NumHiddenUnits: 100".to_owned()));
+        assert!(lines.contains(&"              ResetGateMode: 'after-multiplication'".to_owned()));
+        assert!(lines.contains(&"   Learnable Parameters".to_owned()));
+        assert!(lines.contains(&"   State Parameters".to_owned()));
+        assert_eq!(lines.last().unwrap(), SHOW_ALL);
+
+        let layers = [
+            call("sequenceInputLayer", &[Value::Num(12.)]),
+            call("gruLayer", &[Value::Num(100.)]),
+            call("fullyConnectedLayer", &[Value::Num(9.)]),
+            call("softmaxLayer", &[]),
+        ];
+        assert_eq!(
+            layer_array_lines(&[4, 1], &layers).unwrap(),
+            [
+                "  4×1 Layer array with layers:",
+                "",
+                "     1   ''   Sequence Input    Sequence input with 12 channels",
+                "     2   ''   GRU               GRU with 100 hidden units",
+                "     3   ''   Fully Connected   Fully connected layer with output size 9",
+                "     4   ''   Softmax           Softmax",
+            ]
+        );
+    }
+}

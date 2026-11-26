@@ -136,7 +136,8 @@ async fn disp_builtin(
     let host_value = gather_if_needed_async(&value)
         .await
         .map_err(disp_gather_error)?;
-    let lines = format_for_disp(&host_value);
+    let lines = crate::builtins::deep_learning::display::display_lines(&host_value)
+        .unwrap_or_else(|| format_for_disp(&host_value));
 
     if !lines.is_empty() {
         let body = lines.join("\n");
