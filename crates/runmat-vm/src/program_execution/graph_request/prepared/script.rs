@@ -159,17 +159,34 @@ impl ScriptWorkerHost {
         })
     }
 
-    pub(super) async fn execute(
+    /// Run the Script, then `finish` (the job's taskFinish hook) after a
+    /// successful Script and before this worker retires its workspace. The
+    /// Script worker Runtime still holds the job's attached hook inventory
+    /// then; it is released with this host.
+    pub(super) async fn execute<F, Fut>(
         mut self: Box<Self>,
         admitted: &ArchiveAdmittedGraphExecutionRequest,
         selected: &SelectedWorkerGraph,
         runtime: &RuntimeContext,
         values: RootedValues,
-    ) -> ProgramExecutionResponse {
+        finish: F,
+    ) -> ProgramExecutionResponse
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<(), runmat_runtime::RuntimeError>>,
+    {
         #[cfg(not(target_arch = "wasm32"))]
         let supervisor = Rc::clone(&self.supervisor);
         let execution = async {
             let result = self.execute_body(admitted, selected, runtime, values).await;
+            let result = if matches!(result, ProgramExecutionResponse::GraphSuccess { .. }) {
+                match finish().await {
+                    Ok(()) => result,
+                    Err(error) => graph_runtime_failure_response(error, runtime, selected),
+                }
+            } else {
+                result
+            };
             match self.lifecycle.retire_workspace_and_drain(runtime).await {
                 Ok(()) => result,
                 Err(error)

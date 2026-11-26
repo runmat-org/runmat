@@ -402,20 +402,21 @@ pub async fn execute_prepared_graph_request_with_task_hooks(
     };
     drop(active_runtime);
     if let Some(host) = script_host {
-        let response = host
-            .execute(&admitted, &selected, &selected_runtime, values)
+        // Finish runs only after the Script succeeds, as for a Function job,
+        // and inside the Script host: its Runtime holds the attached hook
+        // inventory until the host retires.
+        let task_hooks = &mut task_hooks;
+        let job = &job;
+        let finish_runtime = hook_runtime.clone();
+        return host
+            .execute(&admitted, &selected, &selected_runtime, values, move || {
+                drop(_selected_bound_invoker);
+                async move {
+                    invoke_task_hook(task_hooks, WorkerTaskHook::Finish, &finish_runtime, job)
+                        .await
+                }
+            })
             .await;
-        // Finish runs only after the Script succeeds, as for a Function job.
-        if !matches!(response, ProgramExecutionResponse::GraphSuccess { .. }) {
-            return response;
-        }
-        drop(_selected_bound_invoker);
-        if let Err(error) =
-            invoke_task_hook(&mut task_hooks, WorkerTaskHook::Finish, &hook_runtime, &job).await
-        {
-            return graph_runtime_failure_response(error, &selected_runtime, &selected);
-        }
-        return response;
     }
     let prepared_scope = match selected_runtime.prepare_poll_scope() {
         Ok(scope) => scope,
