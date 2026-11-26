@@ -19,6 +19,9 @@ fn matlab_mode_rejects_the_excludes_extension() {
 
 #[test]
 fn all_integer_classes_are_exact_and_mode_gated() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let directory = tempdir().expect("directory");
     let codes: Vec<u32> = directory
         .path()

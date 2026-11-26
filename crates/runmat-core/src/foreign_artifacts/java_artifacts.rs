@@ -160,6 +160,9 @@ mod tests {
 
     #[test]
     fn exact_java_artifact_produces_manifest_object_and_aot_bundle() {
+        // Real-disk reads go through the process-wide filesystem provider, which
+        // other tests replace while they hold this lock.
+        let _fs_lock = runmat_filesystem::provider_override_lock();
         let (_temp, project) = project();
         let prepared = prepare(&project, false).unwrap();
         assert_eq!(prepared.objects.len(), 1);
@@ -204,6 +207,9 @@ mod tests {
 
     #[test]
     fn artifact_changed_after_freeze_is_rejected() {
+        // Real-disk reads go through the process-wide filesystem provider, which
+        // other tests replace while they hold this lock.
+        let _fs_lock = runmat_filesystem::provider_override_lock();
         let (_temp, project) = project();
         std::fs::write(&project.java_artifacts[0].path, b"changed").unwrap();
         let error = prepare(&project, false)
@@ -216,6 +222,9 @@ mod tests {
 
     #[test]
     fn all_execution_modes_share_logical_artifact_order() {
+        // Real-disk reads go through the process-wide filesystem provider, which
+        // other tests replace while they hold this lock.
+        let _fs_lock = runmat_filesystem::provider_override_lock();
         let (_temp, mut project) = project();
         project.java_artifacts[0].name = "zeta".into();
         let alpha_path = project.workspace_root.join("lib/alpha.jar");

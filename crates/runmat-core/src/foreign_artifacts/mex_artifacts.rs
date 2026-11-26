@@ -210,6 +210,9 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
 
     #[test]
     fn exact_project_artifact_produces_adjacent_objects_and_aot_bundle() {
+        // Real-disk reads go through the process-wide filesystem provider, which
+        // other tests replace while they hold this lock.
+        let _fs_lock = runmat_filesystem::provider_override_lock();
         let (_temp, project) = project();
         let prepared = prepare(&project).unwrap();
         assert_eq!(prepared.objects.len(), 2);
@@ -247,6 +250,9 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
 
     #[test]
     fn artifact_changed_after_freeze_is_rejected() {
+        // Real-disk reads go through the process-wide filesystem provider, which
+        // other tests replace while they hold this lock.
+        let _fs_lock = runmat_filesystem::provider_override_lock();
         let (_temp, project) = project();
         std::fs::write(&project.mex_artifacts[0].module_path, b"changed").unwrap();
         let error = prepare(&project).err().expect("changed artifact must fail");

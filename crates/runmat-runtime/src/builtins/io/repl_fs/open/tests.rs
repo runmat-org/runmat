@@ -190,6 +190,9 @@ fn corrupt_figure_archive_preserves_openfig_error_without_mat_fallthrough() {
 
 #[test]
 fn open_mat_file_returns_loaded_struct() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let _guard = workspace_guard();
     ensure_test_resolver();
     let dir = tempdir().expect("tempdir");

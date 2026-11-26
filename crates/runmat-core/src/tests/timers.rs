@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn timer_constructs_finds_starts_and_deletes_through_vm() {
-    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap();
+    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source = r#"
         t = timer('Name', 'clientTimer', 'Tag', 'clientBatch', 'TimerFcn', @(src, evt) 0);
@@ -48,7 +48,7 @@ fn timer_constructs_finds_starts_and_deletes_through_vm() {
 
 #[test]
 fn timer_text_callback_executes_in_the_session_base_workspace() {
-    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap();
+    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source = r#"
         text_counter = 0;
@@ -81,7 +81,7 @@ fn timer_text_callback_executes_in_the_session_base_workspace() {
 
 #[test]
 fn delayed_timer_text_callback_uses_the_committed_session_function_registry() {
-    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap();
+    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let admit = r#"
         delayed_counter = 10;
@@ -151,7 +151,7 @@ fn delayed_timer_text_callback_uses_the_committed_session_function_registry() {
 
 #[test]
 fn timer_text_callback_error_keeps_its_callback_source_frame() {
-    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap();
+    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let outcome = execute_text_request(
         &mut session,
@@ -181,7 +181,7 @@ fn timer_text_callback_error_keeps_its_callback_source_frame() {
 
 #[test]
 fn delayed_text_callback_from_failed_foreground_generation_is_invalidated() {
-    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap();
+    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let admitted = execute_text_request_named_source(
         &mut session,
@@ -233,7 +233,7 @@ fn delayed_text_callback_from_failed_foreground_generation_is_invalidated() {
 
 #[test]
 fn admitted_pending_callback_finishes_once_after_its_generation_is_invalidated() {
-    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap();
+    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let admitted = execute_text_request_named_source(
         &mut session,
@@ -289,7 +289,7 @@ fn admitted_pending_callback_finishes_once_after_its_generation_is_invalidated()
 
 #[test]
 fn timer_absolute_startat_datevec_dispatches_in_matlab_mode() {
-    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap();
+    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source = r#"
         t = timer('TimerFcn', @(src, evt) 0);
@@ -319,7 +319,7 @@ fn timer_absolute_startat_datevec_dispatches_in_matlab_mode() {
 
 #[test]
 fn timer_member_method_start_works_through_vm() {
-    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap();
+    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source = r#"
         t = timer('TimerFcn', @(src, evt) 0);
@@ -349,7 +349,7 @@ fn timer_member_method_start_works_through_vm() {
 
 #[test]
 fn timer_rejects_invalid_post_construction_assignments_through_vm() {
-    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap();
+    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     for (source, expected) in [
         ("t = timer; t.Period = 0;", "Period must be a finite scalar"),
         (
@@ -375,7 +375,7 @@ fn timer_rejects_invalid_post_construction_assignments_through_vm() {
 fn timer_property_setters_publish_to_the_live_handle_through_vm() {
     use runmat_value::Value;
 
-    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap();
+    let _timer_lock = TIMER_CORE_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source = r#"
         t = timer;

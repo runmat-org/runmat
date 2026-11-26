@@ -641,6 +641,9 @@ mod tests {
 
     #[test]
     fn captured_section_and_helper_use_worker_project_origin() {
+        // Real-disk reads go through the process-wide filesystem provider, which
+        // other tests replace while they hold this lock.
+        let _fs_lock = runmat_filesystem::provider_override_lock();
         let worker = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(worker.path().join("src")).unwrap();
         std::fs::write(

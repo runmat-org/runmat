@@ -731,6 +731,7 @@ impl GarbageCollector {
         // Clear dirty cards; keep remembered set for next minor cycle
         WRITE_BARRIERS.clear_after_minor_gc();
         self.collection_epoch.fetch_add(1, Ordering::AcqRel);
+        COLLECTION_COMPLETED_HERE.with(|completed| completed.set(true));
         // Retiring an owning payload may invoke a provider callback that
         // allocates. Heap bookkeeping is complete; do not hold its entry gate.
         drop(collection_guard);
@@ -809,6 +810,7 @@ impl GarbageCollector {
         drop(collector);
         drop(allocator);
         self.collection_epoch.fetch_add(1, Ordering::AcqRel);
+        COLLECTION_COMPLETED_HERE.with(|completed| completed.set(true));
         drop(collection_guard);
         drop(admission);
         drop(retired);
@@ -952,11 +954,57 @@ pub fn gc_allocate(value: Value) -> Result<GcHandle> {
 
 pub fn gc_collect_minor() -> Result<usize> {
     // Stage external roots inside GC and perform unified minor collection
-    GC.collect_minor()
+    collect_in_test_heap(|| GC.collect_minor())
 }
 
 pub fn gc_collect_major() -> Result<usize> {
-    GC.collect_major()
+    collect_in_test_heap(|| GC.collect_major())
+}
+
+thread_local! {
+    /// Set while this thread holds a [`GcTestGuard`].
+    static HOLDS_TEST_HEAP_GUARD: Cell<bool> = const { Cell::new(false) };
+    /// Set by a collection that completed on this thread.
+    static COLLECTION_COMPLETED_HERE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// How long a guarded test's collection waits for other threads to release
+/// their roots, borrows and allocations before it reports the deferral.
+#[cfg(not(target_arch = "wasm32"))]
+const TEST_COLLECTION_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A collection defers while another thread holds roots, borrows a value or
+/// allocates. Tests that hold the GC test guard assert what a collection
+/// frees, so on their thread a collection deferred only by other threads waits
+/// until it can run. Other threads' values stay intact, and a deferral the
+/// test causes itself (its own value borrow) returns at once.
+fn collect_in_test_heap(collect: impl Fn() -> Result<usize>) -> Result<usize> {
+    if !HOLDS_TEST_HEAP_GUARD.with(Cell::get) {
+        return collect();
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        collect()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let deadline = std::time::Instant::now() + TEST_COLLECTION_WAIT;
+        loop {
+            COLLECTION_COMPLETED_HERE.with(|completed| completed.set(false));
+            let collected = collect()?;
+            if COLLECTION_COMPLETED_HERE.with(Cell::get) {
+                return Ok(collected);
+            }
+            let own_borrow = THREAD_BORROW_STATE.with(|state| {
+                let state = state.get();
+                state.shared != 0 || state.mutable
+            });
+            if own_borrow || std::time::Instant::now() >= deadline {
+                return Ok(collected);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
 }
 
 pub fn gc_add_root(root: GcHandle) -> Result<()> {
@@ -1510,38 +1558,48 @@ pub fn gc_reset_for_test() -> Result<()> {
     Ok(())
 }
 
-/// Serializes tests that use the process-wide GC heap. Collection skips while another thread
-/// allocates, borrows or holds roots, so a test that asserts what a collection frees must not
-/// share the heap with another test.
+/// Serializes the tests that assert what a collection frees. Other tests keep using the
+/// process-wide heap meanwhile: the guard never resets it, and a guarded collection waits for
+/// other threads' roots, borrows and allocations to clear (see `collect_in_test_heap`).
 static GC_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Exclusive use of a clean GC heap for one test, held until the guard drops. Tests that need
-/// both this guard and `runmat_filesystem::provider_override_lock` take the provider lock first.
-#[must_use = "the GC heap is exclusive only while the guard is held"]
+/// Collection authority for one test, held until the guard drops: collections on the guard's
+/// thread complete instead of deferring to other threads, and the default configuration is in
+/// force. Tests that need both this guard and `runmat_filesystem::provider_override_lock` take
+/// the provider lock first.
+///
+/// The heap is shared with tests running on other threads, so the guard never resets it:
+/// a reset would free the values those tests hold and clear their root registrations.
+#[must_use = "collections complete only while the guard is held"]
 pub struct GcTestGuard {
     _lock: std::sync::MutexGuard<'static, ()>,
 }
 
 impl Drop for GcTestGuard {
     fn drop(&mut self) {
-        // Leave a clean heap for the next test; the lock is released after the reset.
-        let _ = gc_reset_for_test();
+        HOLDS_TEST_HEAP_GUARD.with(|held| held.set(false));
+        // Release this test's garbage and restore the default configuration; the lock is
+        // released afterwards.
+        let _ = gc_configure(GcConfig::default());
+        let _ = GC.collect_major();
     }
 }
 
-/// Takes the GC test lock and resets the heap. Async tests hold the guard across their awaits;
-/// synchronous tests can use [`gc_test_context`].
+/// Takes the GC test lock. Async tests hold the guard across their awaits on the same
+/// thread; synchronous tests can use [`gc_test_context`].
 pub fn gc_test_guard() -> GcTestGuard {
-    // A test that panicked while holding the lock leaves nothing to recover but the heap,
-    // which the reset below clears.
+    // A test that panicked while holding the lock left only its own garbage behind.
     let lock = GC_TEST_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    gc_reset_for_test().expect("GC reset should succeed");
+    // A test that changed the generation count and leaked live values keeps its
+    // topology; the default thresholds still apply.
+    let _ = gc_configure(GcConfig::default());
+    HOLDS_TEST_HEAP_GUARD.with(|held| held.set(true));
     GcTestGuard { _lock: lock }
 }
 
-/// Runs `test_fn` with exclusive use of a clean GC heap.
+/// Runs `test_fn` with the GC test guard held.
 pub fn gc_test_context<F, R>(test_fn: F) -> R
 where
     F: FnOnce() -> R,
@@ -1997,6 +2055,8 @@ mod tests {
     #[test]
     fn reconfigure_can_change_generation_count_before_first_allocation() {
         gc_test_context(|| {
+            // An empty heap is this test's subject; the guard does not reset it.
+            gc_reset_for_test().expect("empty heap");
             let mut config = gc_get_config();
             config.num_generations = 2;
 

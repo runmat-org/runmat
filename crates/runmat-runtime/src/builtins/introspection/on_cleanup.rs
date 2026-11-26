@@ -598,7 +598,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn cleanup_create_a_explicit_delete_b_uses_only_queue_admission_command() {
-        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap();
+        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, supervisor, _host) = hosted_fixture_runtime();
         let binding = crate::user_functions::test_support::exact_local_binding(&runtime, 7);
         let registration = runtime.enter();
@@ -641,7 +641,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn queued_b_drained_c_keeps_b_not_the_drain_command() {
-        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap();
+        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, supervisor, _host) = hosted_fixture_runtime();
         let binding = crate::user_functions::test_support::exact_local_binding(&runtime, 7);
         let registration = runtime.enter();
@@ -689,7 +689,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn synchronous_accepted_future_drop_reports_abandonment_after_owned_retirement() {
-        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap();
+        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, supervisor, _host) =
             synchronous_retirement_runtime(SynchronousSubmitRetirement::Accept);
         let binding = crate::user_functions::test_support::exact_local_binding(&runtime, 7);
@@ -721,7 +721,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn synchronous_rejection_preserves_original_error_and_failed_attribution() {
-        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap();
+        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, supervisor, _host) =
             synchronous_retirement_runtime(SynchronousSubmitRetirement::Reject);
         let binding = crate::user_functions::test_support::exact_local_binding(&runtime, 7);
@@ -764,7 +764,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn synchronous_ready_then_rejected_port_reports_error_without_callback_replay() {
-        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap();
+        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, supervisor, _host) =
             synchronous_retirement_runtime(SynchronousSubmitRetirement::PollReadyThenReject);
         let binding = crate::user_functions::test_support::exact_local_binding(&runtime, 7);
@@ -814,7 +814,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn same_poll_task_cancellation_wins_over_ready_callback_without_early_root_retirement() {
-        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap();
+        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, supervisor, _host) = hosted_fixture_runtime();
         let binding = crate::user_functions::test_support::exact_local_binding(&runtime, 7);
         let registration = runtime.enter();
@@ -880,7 +880,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn on_cleanup_accepts_function_handles_and_runs_once_on_delete() {
-        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap();
+        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, supervisor, _host) = hosted_fixture_runtime();
         let _entry = runtime.enter();
         let binding = crate::user_functions::test_support::exact_local_binding(&runtime, 7);
@@ -912,7 +912,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn delete_method_invalidates_cleanup_handle() {
-        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap();
+        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, supervisor, _host) = hosted_fixture_runtime();
         let _entry = runtime.enter();
         let binding = crate::user_functions::test_support::exact_local_binding(&runtime, 7);
@@ -984,7 +984,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn cancel_prevents_later_cleanup() {
-        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap();
+        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, supervisor, _host) = hosted_fixture_runtime();
         let _entry = runtime.enter();
         let binding = crate::user_functions::test_support::exact_local_binding(&runtime, 7);
@@ -1041,7 +1041,7 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn rejects_numeric_and_non_function_handle_callbacks() {
-        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap();
+        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for callback in [Value::Num(1.0), Value::Int(runmat_value::IntValue::I64(1))] {
             let err = block_on(on_cleanup_builtin(callback)).expect_err("expected error");
             assert_eq!(err.identifier(), Some("RunMat:onCleanup:InvalidCallback"));
@@ -1270,7 +1270,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn valid_callback_in_bare_context_fails_before_object_admission() {
-        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap();
+        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let runtime = crate::user_functions::test_support::exact_fixture_runtime();
         let _entry = runtime.enter();
         let callback =
@@ -1286,7 +1286,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn workspace_cleanup_walks_cells() {
-        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap();
+        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, supervisor, _host) = hosted_fixture_runtime();
         let _entry = runtime.enter();
         let binding = crate::user_functions::test_support::exact_local_binding(&runtime, 7);
@@ -1329,7 +1329,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn workspace_cleanup_walks_structs_objects_and_output_lists() {
-        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap();
+        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, supervisor, _host) = hosted_fixture_runtime();
         let _entry = runtime.enter();
         let a = crate::user_functions::test_support::exact_local_binding(&runtime, 7);
@@ -1395,7 +1395,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn public_returned_root_retirement_wakes_idle_host_once() {
-        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap();
+        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, supervisor, _host) = hosted_fixture_runtime();
         let creation = CommandProfilingRoot::new();
         let creation_runtime = runtime.clone().with_command_profiling(creation.receipt());
@@ -1487,7 +1487,7 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test::wasm_bindgen_test(async)]
     async fn browser_hosted_delete_drains_callback_without_inline_fallback() {
-        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap();
+        let _lock = ON_CLEANUP_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let runtime = crate::user_functions::test_support::exact_fixture_runtime();
         let supervisor = std::rc::Rc::new(crate::context::BrowserLocalTaskSupervisor::new());
         let ports = runtime

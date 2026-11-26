@@ -9078,6 +9078,9 @@ roots = ["."]
 
 #[test]
 fn execute_outcome_reports_invalid_graph_declared_source() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     std::fs::create_dir_all(tmp.path().join("helpers")).expect("create helper dir");
     std::fs::write(
@@ -9135,6 +9138,9 @@ fn inline_source_display_names_do_not_require_host_path_syntax() {
 
 #[test]
 fn execute_outcome_load_statement_assigns_workspace_bindings_with_semicolon() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let mat_path = tmp.path().join("data.mat");
     let source_path = tmp.path().join("main.m");
@@ -9158,6 +9164,9 @@ fn execute_outcome_load_statement_assigns_workspace_bindings_with_semicolon() {
 
 #[test]
 fn execute_outcome_load_statement_assigns_workspace_bindings_without_semicolon() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let mat_path = tmp.path().join("data.mat");
     let source_path = tmp.path().join("main.m");
@@ -9181,6 +9190,9 @@ fn execute_outcome_load_statement_assigns_workspace_bindings_without_semicolon()
 
 #[test]
 fn execute_load_statement_assigns_workspace_bindings_with_semicolon() {
+    // save and load reach the disk through the process-wide filesystem
+    // provider, which other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let mat_path = tmp.path().join("data.mat");
     let mat_path_literal = mat_path.to_string_lossy().replace('\\', "\\\\");
