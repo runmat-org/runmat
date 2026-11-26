@@ -10,7 +10,9 @@
 //!   (`POST /v1/storage/sign`) with the organization's storage connection, so
 //!   the page never holds the key ([`signed`]);
 //! - `wasbs://`: a shared access signature (SAS) token set by the host is
-//!   appended to every URL ([`sas`]).
+//!   appended to every URL ([`sas`]);
+//! - `hdfs://`: the name node's WebHDFS REST API ([`webhdfs`]);
+//! - `https://` internet locations: `HEAD` and ranged `GET` ([`web`]).
 //!
 //! The bucket must allow the page's origin (CORS): methods GET, HEAD, PUT and
 //! DELETE; request headers `Range`, `If-Match`, `If-None-Match` and
@@ -22,8 +24,13 @@ pub(crate) use super::objects::{ListPage, ObjectApi, ObjectHead};
 
 #[cfg(target_arch = "wasm32")]
 mod http;
+pub(crate) mod http_date;
 pub(crate) mod listing;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod sas;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod signed;
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod web;
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod webhdfs;

@@ -522,6 +522,8 @@ export interface RunMatRemoteLocations {
   token?: string;
   projectId?: string;
   azureSasToken?: string;
+  webhdfsUrl?: string;
+  hadoopUserName?: string;
 }
 
 export interface RunMatInitOptions {
@@ -548,8 +550,13 @@ export interface RunMatInitOptions {
    * (the server must allow this page's origin, CORS). `projectId`: the open
    * project; the server signs `s3://` and `gs://` requests with its
    * organization's storage connections. `azureSasToken`: a SAS token for
-   * `wasbs://` locations (scope it to one container, with an expiry). Each
-   * bucket or container must allow this page's origin (CORS).
+   * `wasbs://` locations (scope it to one container, with an expiry).
+   * `webhdfsUrl`: the name node's WebHDFS address for `hdfs://` locations
+   * (without it, `hdfs://host/path` uses `http://host:9870`); `hadoopUserName`:
+   * the user on clusters with simple authentication. Each bucket, container or
+   * cluster must allow this page's origin (CORS). `https://` S3 and Azure Blob
+   * object URLs use the `s3://` and `wasbs://` settings; other `http(s)://`
+   * URLs are read anonymously and read only.
    */
   remoteLocations?: RunMatRemoteLocations;
   packageCache?: IndexedDbPackageCacheOptions & {

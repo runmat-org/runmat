@@ -5,12 +5,16 @@ use wasm_bindgen::prelude::*;
 use super::session::RunMatWasm;
 use crate::wire::errors::js_error;
 
-/// `{ serverUrl, token, projectId, azureSasToken }`: the signed-in session's
+/// `{ serverUrl, token, projectId, azureSasToken, webhdfsUrl, hadoopUserName }`:
+/// the signed-in session's
 /// RunMat server and token, used by `runmat-server://org/project/...`
 /// locations (`RUNMAT_SERVER_URL`, `RUNMAT_API_KEY`); the open project, whose
 /// organization's storage connections sign `s3://` and `gs://` requests
 /// (`RUNMAT_STORAGE_PROJECT`); and a SAS token for `wasbs://`
-/// (`AZURE_STORAGE_SAS_TOKEN`). A missing or empty field clears its setting.
+/// (`AZURE_STORAGE_SAS_TOKEN`); the WebHDFS address and user for `hdfs://`
+/// (`RUNMAT_WEBHDFS_URL`, `HADOOP_USER_NAME`; without an address,
+/// `hdfs://host/path` uses `http://host:9870`). A missing or empty field
+/// clears its setting.
 /// `setenv` in a program overrides none of these: host settings come first.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn apply_remote_locations(remote: &JsValue) {
@@ -28,6 +32,8 @@ pub(crate) fn apply_remote_locations(remote: &JsValue) {
     set_remote_setting("RUNMAT_API_KEY", text("token"));
     set_remote_setting("RUNMAT_STORAGE_PROJECT", text("projectId"));
     set_remote_setting("AZURE_STORAGE_SAS_TOKEN", text("azureSasToken"));
+    set_remote_setting("RUNMAT_WEBHDFS_URL", text("webhdfsUrl"));
+    set_remote_setting("HADOOP_USER_NAME", text("hadoopUserName"));
 }
 
 #[wasm_bindgen]
