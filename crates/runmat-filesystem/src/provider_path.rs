@@ -2,7 +2,7 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Weak};
 
-use crate::{provider_state_lock, FsProvider};
+use crate::FsProvider;
 
 /// Paths resolved by the existing invocation/host selection, plus its
 /// exact filesystem owner. A cloned provider alone cannot distinguish two
@@ -155,10 +155,7 @@ fn snapshot_provider() -> io::Result<(Arc<dyn FsProvider>, Option<PathBuf>)> {
     if let Some(selected) = crate::captured_read::snapshot() {
         return Ok(selected);
     }
-    let state = provider_state_lock()
-        .read()
-        .expect("filesystem provider lock poisoned");
-    Ok((state.provider.clone(), state.current_dir_override.clone()))
+    Ok(crate::ambient_state())
 }
 
 fn captured_cwd(virtual_dir: Option<PathBuf>) -> io::Result<PathBuf> {

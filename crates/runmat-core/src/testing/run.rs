@@ -641,6 +641,9 @@ mod tests {
 
     #[test]
     fn captured_section_and_helper_use_worker_project_origin() {
+        let _files = runmat_filesystem::pin_thread_provider(std::sync::Arc::new(
+            runmat_filesystem::NativeFsProvider,
+        ));
         let worker = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(worker.path().join("src")).unwrap();
         std::fs::write(

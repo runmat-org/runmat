@@ -21,6 +21,13 @@ pub struct MirCall {
     pub workspace_first_name: Option<runmat_types::SymbolName>,
     #[serde(default)]
     pub bare_identifier: bool,
+    /// Set on the call of an unsuppressed expression statement that has no
+    /// statement output of its own (it requests no outputs, or names a
+    /// no-auto-output builtin). When the workspace-first name resolves to a variable at
+    /// run time, the statement displays that variable under its own name, as
+    /// `x` does for any variable `x`.
+    #[serde(default)]
+    pub statement_echo: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_script_secret: Option<LocalScriptSecretUse>,
     /// Only a resolved free call has this layout. Dotted subscript paths

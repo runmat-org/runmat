@@ -1018,6 +1018,94 @@ struct ProviderState {
 }
 
 static PROVIDER_STATE: OnceCell<RwLock<ProviderState>> = OnceCell::new();
+
+thread_local! {
+    static THREAD_PROVIDER: std::cell::RefCell<Option<ThreadProvider>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[derive(Clone)]
+struct ThreadProvider {
+    provider: Arc<dyn FsProvider>,
+    current_dir_override: Option<PathBuf>,
+}
+
+/// The ambient provider and virtual CWD for the calling thread: a provider
+/// pinned to this thread with [`pin_thread_provider`], otherwise the
+/// process-wide provider.
+pub(crate) fn ambient_state() -> (Arc<dyn FsProvider>, Option<PathBuf>) {
+    if let Some(pinned) = THREAD_PROVIDER.with(|slot| slot.borrow().clone()) {
+        return (pinned.provider, pinned.current_dir_override);
+    }
+    let state = provider_state_lock()
+        .read()
+        .expect("filesystem provider lock poisoned");
+    (state.provider.clone(), state.current_dir_override.clone())
+}
+
+/// Pin an ambient provider to the calling thread. Operations that capture
+/// their provider on this thread use it instead of the process-wide provider,
+/// so a process-wide swap by other code (for example a test installing a mock
+/// filesystem) does not reach them. A selected Runtime invocation or captured
+/// read scope still takes precedence, as it does over the process provider.
+/// The guard restores the thread's previous ambient provider when dropped and
+/// cannot leave the thread.
+pub fn pin_thread_provider(provider: Arc<dyn FsProvider>) -> ThreadProviderGuard {
+    let current_dir_override = provider.current_dir_override();
+    let previous = THREAD_PROVIDER.with(|slot| {
+        slot.borrow_mut().replace(ThreadProvider {
+            provider,
+            current_dir_override,
+        })
+    });
+    ThreadProviderGuard {
+        previous,
+        _thread: std::marker::PhantomData,
+    }
+}
+
+pub struct ThreadProviderGuard {
+    previous: Option<ThreadProvider>,
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+impl Drop for ThreadProviderGuard {
+    fn drop(&mut self) {
+        let previous = self.previous.take();
+        THREAD_PROVIDER.with(|slot| *slot.borrow_mut() = previous);
+    }
+}
+
+/// Publish a virtual CWD to the ambient owner that `provider` came from.
+fn publish_ambient_dir(provider: &Arc<dyn FsProvider>, directory: PathBuf) -> io::Result<()> {
+    let changed = || {
+        io::Error::new(
+            ErrorKind::Interrupted,
+            "filesystem provider changed before working-directory publication",
+        )
+    };
+    let pinned = THREAD_PROVIDER.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        slot.as_mut().map(|pinned| {
+            if !Arc::ptr_eq(&pinned.provider, provider) {
+                return Err(changed());
+            }
+            pinned.current_dir_override = Some(directory.clone());
+            Ok(())
+        })
+    });
+    if let Some(result) = pinned {
+        return result;
+    }
+    let mut state = provider_state_lock()
+        .write()
+        .expect("filesystem provider lock poisoned");
+    if !Arc::ptr_eq(&state.provider, provider) {
+        return Err(changed());
+    }
+    state.current_dir_override = Some(directory);
+    Ok(())
+}
 static PROVIDER_OVERRIDE_LOCK: OnceCell<Mutex<()>> = OnceCell::new();
 
 fn provider_state_lock() -> &'static RwLock<ProviderState> {
@@ -1053,11 +1141,7 @@ fn current_dir_override() -> Option<PathBuf> {
     if let Some((_, directory)) = captured_read::snapshot() {
         return directory;
     }
-    provider_state_lock()
-        .read()
-        .expect("filesystem provider lock poisoned")
-        .current_dir_override
-        .clone()
+    ambient_state().1
 }
 
 #[cfg(test)]
@@ -1131,11 +1215,7 @@ pub fn current_provider() -> Arc<dyn FsProvider> {
     if let Some((provider, _)) = captured_read::snapshot() {
         return provider;
     }
-    provider_state_lock()
-        .read()
-        .expect("filesystem provider lock poisoned")
-        .provider
-        .clone()
+    ambient_state().0
 }
 
 /// Capture the installed provider and its effective working directory as one
@@ -1155,12 +1235,7 @@ pub fn current_provider_with_current_dir() -> io::Result<(Arc<dyn FsProvider>, P
             directory.ok_or_else(captured_read::missing_directory)?,
         ));
     }
-    let (provider, virtual_dir) = {
-        let state = provider_state_lock()
-            .read()
-            .expect("filesystem provider lock poisoned");
-        (state.provider.clone(), state.current_dir_override.clone())
-    };
+    let (provider, virtual_dir) = ambient_state();
     let dir = match virtual_dir {
         Some(dir) => dir,
         None => {
@@ -1276,12 +1351,7 @@ pub async fn set_current_dir_async(path: impl AsRef<Path>) -> io::Result<()> {
     if captured_read::set_local_directory(path.as_ref()).await? {
         return Ok(());
     }
-    let (provider, selected_dir) = {
-        let state = provider_state_lock()
-            .read()
-            .expect("filesystem provider lock poisoned");
-        (state.provider.clone(), state.current_dir_override.clone())
-    };
+    let (provider, selected_dir) = ambient_state();
     if let Some(base) = selected_dir {
         let mut target = PathBuf::from(path.as_ref());
         if !provider.path_namespace().is_absolute(&target) {
@@ -1298,17 +1368,7 @@ pub async fn set_current_dir_async(path: impl AsRef<Path>) -> io::Result<()> {
                 format!("Not a directory: {}", canonical.display()),
             ));
         }
-        let mut state = provider_state_lock()
-            .write()
-            .expect("filesystem provider lock poisoned");
-        if !Arc::ptr_eq(&state.provider, &provider) {
-            return Err(io::Error::new(
-                ErrorKind::Interrupted,
-                "filesystem provider changed before working-directory publication",
-            ));
-        }
-        state.current_dir_override = Some(canonical);
-        Ok(())
+        publish_ambient_dir(&provider, canonical)
     } else {
         #[cfg(not(target_arch = "wasm32"))]
         {

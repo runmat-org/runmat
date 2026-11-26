@@ -10,6 +10,7 @@ pub(super) async fn dispatch(
         sequence_register,
         context,
         imports,
+        span,
         source_id,
         source_ref,
         call_arg_spans,
@@ -25,7 +26,16 @@ pub(super) async fn dispatch(
             bare_identifier,
             arg_count,
             out_count,
+            statement_echo,
         } => {
+            let command_span = calls::selected_build_tool_command_span(
+                &context.runtime,
+                identity,
+                *out_count,
+                source_ref,
+                span,
+                *arg_count,
+            );
             let args = crate::call::builtins::collect_call_args(stack, *arg_count)?;
             let sequence = handle_workspace_first_prepared_call(
                 calls::WorkspaceFirstCallContext {
@@ -36,8 +46,10 @@ pub(super) async fn dispatch(
                     fallback_policy: *fallback_policy,
                     bare_identifier: *bare_identifier,
                     out_count: *out_count,
+                    statement_echo: *statement_echo,
                     source_id,
                     source_ref,
+                    command_span,
                     call_arg_spans: call_arg_spans.as_ref().cloned(),
                     current_function_name,
                     imports: imports.as_slice(),
@@ -70,8 +82,10 @@ pub(super) async fn dispatch(
                     fallback_policy: *fallback_policy,
                     bare_identifier: *bare_identifier,
                     out_count,
+                    statement_echo: false,
                     source_id,
                     source_ref,
+                    command_span: None,
                     call_arg_spans: call_arg_spans.as_ref().cloned(),
                     current_function_name,
                     imports: imports.as_slice(),

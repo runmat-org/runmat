@@ -16,6 +16,29 @@ impl LoweringCtx {
         requested_outputs: RequestedOutputCount,
         indexing_context: runmat_types::ObjectIndexingContext,
     ) -> Result<Option<HirExpr>, HirError> {
+        // An unbound dotted name such as `matlab.buildtool.Task` names a
+        // namespace function or class: MATLAB calls it with no arguments,
+        // exactly as `matlab.buildtool.Task()` does.
+        if matches!(expression, AstExpr::Member(..)) {
+            if let Some(qualified) = self
+                .unbound_qualified_member_base(expression)
+                .filter(|qualified| is_builtin(qualified))
+            {
+                let span = expression.span();
+                let call = self.call_for_name(
+                    &qualified,
+                    Vec::new(),
+                    CallSyntax::Plain,
+                    requested_outputs,
+                    span,
+                )?;
+                return Ok(Some(HirExpr {
+                    id: self.alloc_expr_id(),
+                    kind: HirExprKind::Call(call),
+                    span,
+                }));
+            }
+        }
         let mut steps = Vec::new();
         let root = self.collect_subscript_chain(expression, &mut steps)?;
         let component_count = steps

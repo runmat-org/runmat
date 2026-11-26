@@ -582,6 +582,9 @@ mod deal_tests;
 #[cfg(test)]
 #[path = "deopt_projection_tests.rs"]
 mod projection_tests;
+#[cfg(test)]
+#[path = "deopt_ignored_tests.rs"]
+mod ignored_tests;
 
 #[cfg(test)]
 mod tests {

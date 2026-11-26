@@ -345,3 +345,23 @@ fn test_multi_assign_emits_each_variable() {
     let stdout = collect_stdout_texts(&result);
     assert_eq!(stdout, vec!["a = 1", "b = 2"]);
 }
+
+/// A zero-output statement call whose name a workspace variable claims at run
+/// time displays that variable under its name when the statement is
+/// unsuppressed, and displays nothing when it ends in a semicolon.
+#[test]
+fn test_zero_output_name_resolved_to_variable_follows_statement_suppression() {
+    let name = "buildtool";
+    let mut engine = gc_test_context(RunMatSession::new).unwrap();
+    let shown = runmat_core::execute_text_request_for_testing(
+        &mut engine,
+        &format!("eval('{name} = 8;');\n{name}"),
+    )
+    .unwrap();
+    assert_eq!(collect_stdout_texts(&shown), vec![format!("{name} = 8")]);
+    let suppressed =
+        runmat_core::execute_text_request_for_testing(&mut engine, &format!("{name};")).unwrap();
+    assert!(collect_stdout_texts(&suppressed).is_empty());
+    let later = runmat_core::execute_text_request_for_testing(&mut engine, name).unwrap();
+    assert_eq!(collect_stdout_texts(&later), vec![format!("{name} = 8")]);
+}

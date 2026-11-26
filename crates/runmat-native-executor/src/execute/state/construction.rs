@@ -512,7 +512,6 @@ impl HostState {
             locals,
             values: BTreeMap::new(),
             liveness: None,
-            transient_ordered_product: ordered_inputs.is_some(),
             roots,
             last_error: None,
             host_failure: None,

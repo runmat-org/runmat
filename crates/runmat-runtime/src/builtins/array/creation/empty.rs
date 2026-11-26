@@ -252,6 +252,37 @@ fn split_class_arg(
 }
 
 async fn parse_shape(args: &crate::call::BuiltinArguments) -> BuiltinResult<Vec<usize>> {
+    let values: Vec<Value> = args.iter().cloned().collect();
+    parse_shape_values(&values).await
+}
+
+/// `ClassName.empty(n)`, `ClassName.empty(sz1,...,szN)` and `ClassName.empty(sz)`
+/// for a registered class without its own static `empty` method (the method
+/// lookup selects an authored one first): an object array of the class with the
+/// requested empty size. `None` when `name` is not `Class.empty` for a
+/// registered class.
+pub(crate) async fn registered_class_empty(
+    name: &str,
+    args: &crate::call::BuiltinArguments,
+) -> Option<BuiltinResult<Value>> {
+    let (class, method) = name.rsplit_once('.')?;
+    if method != crate::object::resolve::CLASS_EMPTY_METHOD {
+        return None;
+    }
+    let class = runmat_types::ClassIdentity::new(class).ok()?;
+    crate::class_registry::get_class(&class)?;
+    Some(
+        async {
+            let shape = parse_shape(args).await?;
+            runmat_value::ObjectArray::empty(class, shape)
+                .map(Value::ObjectArray)
+                .map_err(internal_error)
+        }
+        .await,
+    )
+}
+
+async fn parse_shape_values(args: &[Value]) -> BuiltinResult<Vec<usize>> {
     let mut shape = if args.is_empty() {
         vec![0, 0]
     } else if args.len() == 1 {

@@ -629,6 +629,26 @@ pub(crate) fn replace_task_action_at(
     normalize_task_with_actions(runtime, task, None, Some(assigned.value()))
 }
 
+/// MATLAB task names (R2024b and later) use letters, digits, underscores,
+/// dashes and periods, of any length, and do not start with a dash.
+#[cfg(not(target_arch = "wasm32"))]
+fn validate_task_name(name: &str) -> BuiltinResult<()> {
+    let valid = !name.is_empty()
+        && !name.starts_with('-')
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'));
+    if valid {
+        Ok(())
+    } else {
+        Err(crate::build_runtime_error(format!(
+            "invalid task name `{name}`: use letters, digits, underscores, dashes and periods, and do not start with a dash"
+        ))
+        .with_identifier("RunMat:buildplan:InvalidTaskName")
+        .build())
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn normalize_task_with_actions(
     runtime: &RuntimeContext,
@@ -640,6 +660,9 @@ fn normalize_task_with_actions(
     validate_task_index_receiver(runtime, value)?;
     let task = task_object(value)?;
     let name = key.unwrap_or(task_name(task)?);
+    if key.is_some() {
+        validate_task_name(name)?;
+    }
     let description = value_text_scalar_string(task_property(task, "Description")?)
         .ok_or_else(|| invalid("Description must be a string scalar or character row"))?;
     let dependencies = decode_task_names(task_property(task, "Dependencies")?, "Dependencies")?;
@@ -906,7 +929,8 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                     parent,
                     properties: fields
                         .iter()
-                        .map(|name| {
+                        .enumerate()
+                        .map(|(declaration_index, name)| {
                             let writable = identity == PLAN && *name == "DefaultTasks"
                                 || cfg!(not(target_arch = "wasm32"))
                                     && identity == TASK
@@ -917,7 +941,11 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                                 name.clone(),
                                 RuntimeProperty {
                                     name,
-                                    display: None,
+                                    display: Some(runmat_types::PropertyDisplayFacts {
+                                        declaration_index,
+                                        is_hidden: Some(!visible),
+                                        is_abstract: Some(false),
+                                    }),
                                     is_static: false,
                                     is_constant: false,
                                     is_dependent: false,
@@ -962,13 +990,18 @@ pub(crate) fn builtin_build_plan_definition() -> RuntimeClass {
         properties: class
             .properties
             .into_iter()
-            .map(|property| {
+            .enumerate()
+            .map(|(declaration_index, property)| {
                 let name = property.name;
                 (
                     name.clone(),
                     RuntimeProperty {
                         name,
-                        display: None,
+                        display: Some(runmat_types::PropertyDisplayFacts {
+                            declaration_index,
+                            is_hidden: Some(property.attributes.is_hidden),
+                            is_abstract: Some(false),
+                        }),
                         is_static: false,
                         is_constant: false,
                         is_dependent: false,

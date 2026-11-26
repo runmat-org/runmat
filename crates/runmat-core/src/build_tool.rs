@@ -39,6 +39,38 @@ pub use project::{
 };
 pub use runmat_parser::build_tool::{BuildToolAction, BuildToolCommand};
 
+/// The starter build file that `buildtool -init` writes: tasks built from
+/// the `matlab.buildtool.tasks` classes.
+pub const STARTER_BUILD_FILE: &str = "\
+function plan = buildfile
+import matlab.buildtool.tasks.*
+
+plan = buildplan(localfunctions);
+
+plan(\"clean\") = CleanTask;
+plan(\"check\") = CodeIssuesTask;
+plan(\"test\") = TestTask;
+
+plan.DefaultTasks = [\"check\" \"test\"];
+end
+";
+
+/// `buildtool -init`: create `buildfile.m` in the current folder unless one
+/// is already there. Returns the created path.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn create_starter_build_file() -> Result<std::path::PathBuf, String> {
+    let folder = runmat_filesystem::current_dir().map_err(|error| error.to_string())?;
+    let path = folder.join("buildfile.m");
+    match runmat_filesystem::atomic_create_new_async(&path, STARTER_BUILD_FILE).await {
+        Ok(runmat_filesystem::AtomicCreateResult::Published { .. }) => Ok(path),
+        Ok(runmat_filesystem::AtomicCreateResult::Existing(_)) => Err(format!(
+            "A build file already exists in the current folder: {}",
+            path.display()
+        )),
+        Err(error) => Err(format!("cannot create {}: {error}", path.display())),
+    }
+}
+
 /// The foreground BuildFile command's result after successful execution.
 pub enum BuildToolOutcome {
     Ran,

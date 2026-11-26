@@ -220,12 +220,7 @@ impl NativeExecutor {
         }
         self.require_runtime_services(&runtime)?;
         if self.ordered_inputs.contains_key(&function) {
-            self.require_ordered_rooted_entry(
-                &runtime,
-                &deoptimization,
-                osr_target.is_some(),
-                workspace.is_some(),
-            )?;
+            self.require_ordered_rooted_entry(&runtime, osr_target.is_some(), workspace.is_some())?;
         }
         let retained_captures = self.retained_capture_arguments(function, &arguments)?;
         // Match the profile's original logical ingress before ABI preparation:
