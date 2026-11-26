@@ -2,11 +2,11 @@ use super::*;
 
 #[test]
 fn public_print_keeps_selected_snapshot_across_pending_stage_and_scene_clear() {
+    let _fs = fs::provider_override_lock();
     let _plot = crate::builtins::plotting::tests::lock_plot_registry();
     crate::builtins::plotting::tests::ensure_plot_test_env();
     super::super::super::state::reset_hold_state_for_run();
     let _ = super::super::super::state::clear_figure(None);
-    let _fs = fs::provider_override_lock();
     futures::executor::block_on(crate::builtins::plotting::plot::plot_builtin(vec![
         Value::Tensor(runmat_value::Tensor::new(vec![0.0, 1.0, 2.0], vec![3]).unwrap()),
         Value::Tensor(runmat_value::Tensor::new(vec![1.0, 3.0, 2.0], vec![3]).unwrap()),
@@ -53,11 +53,11 @@ fn public_print_keeps_selected_snapshot_across_pending_stage_and_scene_clear() {
 
 #[test]
 fn cancelled_public_print_drops_pending_stage_without_publication_or_replay() {
+    let _fs = fs::provider_override_lock();
     let _plot = crate::builtins::plotting::tests::lock_plot_registry();
     crate::builtins::plotting::tests::ensure_plot_test_env();
     super::super::super::state::reset_hold_state_for_run();
     let _ = super::super::super::state::clear_figure(None);
-    let _fs = fs::provider_override_lock();
     futures::executor::block_on(crate::builtins::plotting::plot::plot_builtin(vec![
         Value::Tensor(runmat_value::Tensor::new(vec![0.0, 1.0], vec![2]).unwrap()),
         Value::Tensor(runmat_value::Tensor::new(vec![1.0, 2.0], vec![2]).unwrap()),
@@ -109,11 +109,11 @@ fn cancelled_public_print_drops_pending_stage_without_publication_or_replay() {
 
 #[test]
 fn revoked_selected_print_lease_after_pending_write_prevents_publication() {
+    let _fs = fs::provider_override_lock();
     let _plot = crate::builtins::plotting::tests::lock_plot_registry();
     crate::builtins::plotting::tests::ensure_plot_test_env();
     super::super::super::state::reset_hold_state_for_run();
     let _ = super::super::super::state::clear_figure(None);
-    let _fs = fs::provider_override_lock();
     futures::executor::block_on(crate::builtins::plotting::plot::plot_builtin(vec![
         Value::Tensor(runmat_value::Tensor::new(vec![0.0, 1.0], vec![2]).unwrap()),
         Value::Tensor(runmat_value::Tensor::new(vec![1.0, 2.0], vec![2]).unwrap()),

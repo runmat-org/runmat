@@ -301,8 +301,8 @@ impl runmat_accelerate_api::AccelProvider for NumericDownloadProvider {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn explicit_gpu_mapped_rhs_is_gated_then_gathered_once_in_runmat_mode() {
-    let _accel_lock = crate::builtins::common::test_support::accel_test_lock();
     let _fs_lock = vfs::provider_override_lock();
+    let _accel_lock = crate::builtins::common::test_support::accel_test_lock();
     let gpu = Box::leak(Box::new(NumericDownloadProvider {
         owner: runmat_accelerate_api::test_support::TestAllocationOwner::new(),
         downloads: AtomicUsize::new(0),

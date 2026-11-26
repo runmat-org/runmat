@@ -1657,7 +1657,7 @@ fn datetime_supports_indexing_and_comparison() {
         crate::builtins::common::test_support::builtin_arguments(vec![lhs, rhs]),
     ))
     .expect("lt");
-    assert_eq!(cmp, Value::Num(1.0));
+    assert_eq!(cmp, Value::Bool(true));
 }
 
 #[test]

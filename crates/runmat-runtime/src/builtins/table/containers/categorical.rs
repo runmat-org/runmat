@@ -6,6 +6,7 @@ mod labels;
 mod levels;
 mod level_queries;
 mod clip;
+mod concat;
 mod dictionary;
 mod mat;
 mod row_append;
@@ -13,6 +14,9 @@ mod row_append;
 mod static_levels;
 pub(crate) use self::labels::{categorical_label_view, CategoricalLabelView};
 pub(crate) use clip::clip_categorical;
+pub(crate) use concat::{
+    categorical_concat_codes, categorical_concat_finish, is_categorical_operand,
+};
 pub(crate) use dictionary::{
     append_categorical_category, categorical_bin_column, categorical_bin_column_with_shape,
 };

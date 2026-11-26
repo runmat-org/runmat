@@ -221,6 +221,16 @@ async fn cat_builtin(
         return managed::testing_objects(context.as_ref(), dim_zero, inputs.view());
     }
 
+    if inputs
+        .iter()
+        .any(crate::builtins::table::is_categorical_operand)
+    {
+        if like.explicit {
+            return Err(cat_err("cat: 'like' does not support categorical arrays"));
+        }
+        return cat_categorical(dim_zero, inputs, &like, context.as_ref());
+    }
+
     if !inputs.iter().any(|value| matches!(value, Value::Cell(_))) {
         if let Some(class) = managed::authored_object_class(inputs.view()) {
             if like.explicit {
@@ -350,6 +360,12 @@ fn cat_host_values(
     like: &LikeSpec,
     context: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<Value> {
+    if inputs
+        .iter()
+        .any(crate::builtins::table::is_categorical_operand)
+    {
+        return cat_categorical(dim_zero, inputs, like, context);
+    }
     let category = determine_category(inputs.view(), like)?;
     if let Some(context) = context {
         let policy = HostAllocationReceipt::policy(Some(context))
@@ -373,6 +389,21 @@ fn cat_host_values(
         CatCategory::Numeric => cat_numeric_tensors(dim_zero, inputs, like),
         CatCategory::Symbolic => symbolic::concatenate(dim_zero, inputs.iter()),
     }
+}
+
+/// Categorical and nominal operands: the categorical owner plans the result
+/// categories and codes, and the numeric owner concatenates the codes.
+fn cat_categorical(
+    dim_zero: usize,
+    inputs: BuiltinArguments,
+    like: &LikeSpec,
+    context: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<Value> {
+    let values: Vec<Value> = inputs.iter().cloned().collect();
+    let (plan, codes) = crate::builtins::table::categorical_concat_codes(&values)?;
+    let codes = BuiltinArguments::from_borrowed(&codes, None)?;
+    let codes = cat_host_values(dim_zero, codes, like, context)?;
+    crate::builtins::table::categorical_concat_finish(plan, codes)
 }
 
 fn determine_category(

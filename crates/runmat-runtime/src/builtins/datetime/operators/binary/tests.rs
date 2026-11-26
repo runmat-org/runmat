@@ -63,17 +63,17 @@ fn missing_and_infinite_equality_are_complementary_without_changing_double_or_fi
         let rhs = scalar(right);
         assert_eq!(
             invoke(Op::Eq, vec![lhs.clone(), rhs.clone()]).unwrap(),
-            Value::Num(if expected { 1. } else { 0. })
+            Value::Bool(expected)
         );
         assert_eq!(
             invoke(Op::Ne, vec![lhs, rhs]).unwrap(),
-            Value::Num(if expected { 0. } else { 1. })
+            Value::Bool(!expected)
         );
     }
     for op in [Op::Lt, Op::Le, Op::Gt, Op::Ge] {
         assert_eq!(
             invoke(op, vec![scalar(f64::NAN), scalar(0.)]).unwrap(),
-            Value::Num(0.)
+            Value::Bool(false)
         );
     }
 }
@@ -212,14 +212,14 @@ fn full_empty_geometry_native_single_input_and_scalar_or_exact_only_are_retained
         assert_eq!(difference.as_f64_slice().unwrap(), vec![0.; count]);
         for op in OPERATIONS {
             let output = invoke(op, vec![lhs.clone(), Value::Num(1.)]).unwrap();
-            let tensor = if op.is_comparison() {
-                let Value::Tensor(tensor) = output else {
-                    panic!("nonscalar double output")
+            if op.is_comparison() {
+                let Value::LogicalArray(array) = output else {
+                    panic!("nonscalar logical output")
                 };
-                tensor
-            } else {
-                serial_tensor(&output)
-            };
+                assert_eq!(array.shape.to_vec(), shape);
+                continue;
+            }
+            let tensor = serial_tensor(&output);
             assert_eq!(tensor.shape(), shape);
             assert!(
                 tensor.as_f64_slice().is_some(),
@@ -235,7 +235,7 @@ fn full_empty_geometry_native_single_input_and_scalar_or_exact_only_are_retained
     .unwrap();
     assert_eq!(
         invoke(Op::Eq, vec![scalar_single, Value::Num(1.)]).unwrap(),
-        Value::Num(1.)
+        Value::Bool(true)
     );
     let lhs = date(vec![1., 2.], vec![2, 1]);
     let rhs = Value::Tensor(Tensor::new(vec![1., 2., 3.], vec![1, 3]).unwrap());
@@ -306,7 +306,7 @@ fn actual_selected_context_borrowed_arguments_output_preflight_and_cancellation_
         let output =
             futures::executor::block_on(invoke_owned(op, Some(runtime.clone()), args)).unwrap();
         if op.is_comparison() {
-            assert!(matches!(output, Value::Num(_)));
+            assert!(matches!(output, Value::Bool(_)));
         } else {
             assert!(is_datetime_object(&output));
         }

@@ -95,11 +95,11 @@ fn method_inventory_default_contracts_documentation_and_class_declaration_are_jo
     }
 }
 #[test]
-fn operation_specific_rhs_classes_and_actual_double_results_are_proven_without_name_dispatch() {
+fn operation_specific_rhs_classes_and_logical_comparison_results_are_proven_without_name_dispatch() {
     let scalar = ShapeFact::Scalar;
     for operation in OPERATIONS {
         let lhs = inference::datetime(scalar.clone());
-        for (rhs_class, allowed, double) in [
+        for (rhs_class, allowed, comparison) in [
             (
                 standard::DATETIME,
                 operation != DatetimeBinaryOperation::Plus,
@@ -120,11 +120,8 @@ fn operation_specific_rhs_classes_and_actual_double_results_are_proven_without_n
             let result = call(operation, vec![lhs.clone(), rhs], 1);
             assert_eq!(result.diagnostics.is_empty(), allowed);
             if allowed {
-                if double {
-                    assert_eq!(
-                        result.outputs[0].numeric().unwrap().class,
-                        NumericClass::Double
-                    );
+                if comparison {
+                    assert_eq!(result.outputs[0].kind, ValueKindFact::Logical);
                 } else {
                     let ValueKindFact::Object(object) = &result.outputs[0].kind else {
                         panic!("datetime output")
@@ -232,7 +229,6 @@ fn operation_specific_rhs_classes_and_actual_double_results_are_proven_without_n
         .remove(standard::DATETIME_INSTANT_NANOS_PROPERTY);
     let civil_scalar = inference::datetime(scalar.clone());
     let numeric_scalar = number(scalar);
-    let double = numeric_scalar.kind.clone();
     let logical_scalar = ValueFact::scalar(ValueKindFact::Logical);
     for operation in OPERATIONS
         .into_iter()
@@ -251,9 +247,9 @@ fn operation_specific_rhs_classes_and_actual_double_results_are_proven_without_n
             (&zoned_array, &unknown_residency, ValueKindFact::Unknown),
             (&zoned_array, &unknown_properties, ValueKindFact::Unknown),
             (&zoned_array, &zoned_scalar, ValueKindFact::Logical),
-            (&civil, &civil_scalar, double.clone()),
-            (&civil, &numeric_scalar, double.clone()),
-            (&civil, &logical_scalar, double.clone()),
+            (&civil, &civil_scalar, ValueKindFact::Logical),
+            (&civil, &numeric_scalar, ValueKindFact::Logical),
+            (&civil, &logical_scalar, ValueKindFact::Logical),
         ] {
             let result = call(operation, vec![lhs.clone(), rhs.clone()], 1);
             assert!(result.diagnostics.is_empty());

@@ -39,8 +39,8 @@ impl AccelProvider for CountedAccel {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn advertised_revoked_lease_rejects_read_and_write_before_gather_or_effect() {
-    let _accel = crate::builtins::common::test_support::accel_test_lock();
     let _filesystem = fs_test_guard();
+    let _accel = crate::builtins::common::test_support::accel_test_lock();
     let selected = Arc::new(RevocableProvider {
         memory: runmat_filesystem::MemoryFsProvider::with_current_dir(selected_dir()),
         valid: Arc::new(AtomicBool::new(false)),

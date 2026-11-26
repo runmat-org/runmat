@@ -225,6 +225,17 @@ pub(super) fn tensor_or_scalar(data: Vec<f64>, shape: Vec<usize>) -> BuiltinResu
     }
 }
 
+/// Comparison results: a logical scalar or a logical array of `shape`.
+pub(super) fn logical_or_scalar(data: Vec<bool>, shape: Vec<usize>) -> BuiltinResult<Value> {
+    if data.len() == 1 {
+        Ok(Value::Bool(data[0]))
+    } else {
+        runmat_value::LogicalArray::new(data.into_iter().map(u8::from).collect(), shape)
+            .map(Value::LogicalArray)
+            .map_err(|err| datetime_error(format!("datetime: {err}")))
+    }
+}
+
 pub(super) fn numeric_or_datetime_serial_tensor(
     runtime: Option<&crate::context::RuntimeContext>,
     value: Value,

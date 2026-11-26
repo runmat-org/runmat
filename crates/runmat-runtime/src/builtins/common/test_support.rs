@@ -186,6 +186,10 @@ thread_local! {
 /// Tests nest `gc_test_guard` and this guard in both orders; taking the GC
 /// lock first here gives the two locks one acquisition order, so two tests
 /// that nest them differently cannot deadlock.
+///
+/// Lock order: `runmat_filesystem::provider_override_lock` first, then the GC
+/// test lock, then this guard. A test that needs the provider lock takes it
+/// before this guard or `gc_test_guard`.
 pub(crate) fn global_state_test_guard() -> GlobalStateTestGuard {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     let (guard, gc) = GLOBAL_STATE_TEST_DEPTH.with(|depth| {

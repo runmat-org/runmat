@@ -75,7 +75,7 @@ fn every_residual_identity_has_required_default_full_documentation_and_honest_fr
     }
 }
 #[test]
-fn typed_calendar_facts_distinguish_datetime_addition_double_comparison_and_wrong_classes() {
+fn typed_calendar_facts_distinguish_datetime_addition_logical_comparison_and_wrong_classes() {
     use CalendarResidualOperation as Op;
     let row = ShapeFact::Shaped {
         dims: vec![DimensionFact::Known(1), DimensionFact::Known(3)],
@@ -96,7 +96,7 @@ fn typed_calendar_facts_distinguish_datetime_addition_double_comparison_and_wron
     for op in [Op::Eq, Op::Ne] {
         let result = call(op, vec![lhs.clone(), lhs.clone()], 1);
         assert!(
-            matches!(&result.outputs[0].kind,ValueKindFact::Numeric(n) if n.class==NumericClass::Double)
+            matches!(&result.outputs[0].kind, ValueKindFact::Logical)
         );
     }
     let col = ShapeFact::Shaped {

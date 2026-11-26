@@ -17,8 +17,8 @@ pub(super) struct MatTestStateGuard {
 }
 
 pub(super) fn state_guard() -> MatTestStateGuard {
-    let global = crate::builtins::common::test_support::accel_test_lock();
     let filesystem = runmat_filesystem::provider_override_lock();
+    let global = crate::builtins::common::test_support::accel_test_lock();
     let workspace = crate::workspace::test_guard();
     MatTestStateGuard {
         _workspace: workspace,

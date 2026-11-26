@@ -178,7 +178,14 @@ TT = timetable(t, num, flag);
 assert(isequal(string(TT.Properties.VariableNames), ["num" "flag"]), strjoin(string(TT.Properties.VariableNames)));
 T = table(num, flag + 0, 'RowNames', {'r1', 'r2'});
 assert(isequal(string(T.Properties.VariableNames), ["num" "Var2"]), strjoin(string(T.Properties.VariableNames)));
-assert(isequal(string(timetable(num, 'RowTimes', t).Properties.VariableNames), "num"));"#;
+assert(isequal(string(timetable(num, 'RowTimes', t).Properties.VariableNames), "num"));
+% VariableNames and DimensionNames read as cell arrays of character vectors (table.html "Properties").
+S = table([7; 8], [1; 2], 'VariableNames', ["a" "b"]);
+names = S.Properties.VariableNames;
+assert(iscellstr(names) && isequal(names, {'a', 'b'}) && strcmp(names{2}, 'b'));
+assert(isequal(S.Properties.DimensionNames, {'Row', 'Variables'}));
+assert(iscellstr(TT.Properties.VariableNames) && strcmp(TT.Properties.VariableNames{1}, 'num'));
+assert(isequal(TT.Properties.DimensionNames, {'t', 'Variables'}));"#;
 
 pub(crate) const EXTRACT_MISSING: &str = r#"assert(ismissing(extract(string(missing), digitsPattern)));
 r = extract(["a1b2"; missing; "c3d4"], digitsPattern);
@@ -287,6 +294,12 @@ if ~(ft == t), f{end+1} = 'text input'; end
 d = dateshift(u, 'start', 'day');
 if ~(hour(d) == 0 && day(d) == 10 && strcmp(d.TimeZone, 'America/New_York')), f{end+1} = 'dateshift'; end
 if ~(isbetween(u, t, t + hours(2)) && ~isbetween(t - hours(1), t, u)), f{end+1} = 'isbetween'; end
+% Relational operators return logical values (datetime.html "Comparison").
+a = datetime(2024, 1, 1) + days(0:2); b = datetime(2024, 1, 2);
+if ~(islogical(a >= b) && isequal(a >= b, [false true true]) && islogical(a > b) && islogical(a < b) && islogical(a <= b) && islogical(a == b) && islogical(a ~= b)), f{end+1} = 'unzoned comparison class'; end
+if ~(islogical(b >= b) && isscalar(b >= b) && (b >= b)), f{end+1} = 'scalar comparison class'; end
+if ~(islogical(t >= t) && islogical([t t] < t)), f{end+1} = 'zoned comparison class'; end
+if ~(islogical(calmonths(1) == calmonths(1)) && isequal(calmonths([1 2]) ~= calmonths(1), [false true])), f{end+1} = 'calendarDuration comparison class'; end
 assert(isempty(f), strjoin(f, ', '));
 try
     t - datetime(2024, 1, 1);

@@ -160,32 +160,6 @@ fn output_shape(request: &CallRequest, diagnostics: &mut Vec<InferenceDiagnostic
     }
     ShapeFact::Unknown
 }
-pub(super) fn double(shape: ShapeFact) -> ValueFact {
-    if shape.element_count() == Some(1) {
-        ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
-        }))
-    } else if shape.is_definitely_nonscalar() || shape.element_count().is_some() {
-        ValueFact::proven(
-            ValueKindFact::Numeric(NumericFact {
-                class: NumericClass::Double,
-                domain: NumericDomain::Real,
-            }),
-            shape,
-            StorageFact::Dense,
-        )
-    } else {
-        ValueFact::proven(
-            ValueKindFact::Numeric(NumericFact {
-                class: NumericClass::Double,
-                domain: NumericDomain::Real,
-            }),
-            ShapeFact::Unknown,
-            StorageFact::Unknown,
-        )
-    }
-}
 /// `t1 - t2` of two datetimes is the elapsed time between them, a duration.
 fn elapsed_duration(shape: ShapeFact) -> ValueFact {
     let mut value = ValueFact::proven(
@@ -231,26 +205,29 @@ fn unknown_host(shape: ShapeFact) -> ValueFact {
     value
 }
 
+fn logical(shape: ShapeFact) -> ValueFact {
+    let storage = if shape.element_count() == Some(1) {
+        StorageFact::Scalar
+    } else if shape.element_count().is_some() || shape.is_definitely_nonscalar() {
+        StorageFact::Dense
+    } else {
+        StorageFact::Unknown
+    };
+    ValueFact::proven(ValueKindFact::Logical, shape, storage)
+}
 fn comparison_output(arguments: &[ValueFact], shape: ShapeFact) -> ValueFact {
     let [lhs, rhs] = arguments else {
         return unknown_host(shape);
     };
     match (backing_of(lhs), backing_of(rhs)) {
         (DatetimeBacking::Zoned(_), DatetimeBacking::Zoned(_)) => {
-            let storage = if shape.element_count() == Some(1) {
-                StorageFact::Scalar
-            } else if shape.element_count().is_some() || shape.is_definitely_nonscalar() {
-                StorageFact::Dense
-            } else {
-                StorageFact::Unknown
-            };
-            ValueFact::proven(ValueKindFact::Logical, shape, storage)
+            logical(shape)
         }
-        (DatetimeBacking::Civil(_), DatetimeBacking::Civil(_)) => double(shape),
+        (DatetimeBacking::Civil(_), DatetimeBacking::Civil(_)) => logical(shape),
         (DatetimeBacking::Civil(_), _)
             if matches!(operand(rhs), Operand::Numeric | Operand::Logical) =>
         {
-            double(shape)
+            logical(shape)
         }
         _ => unknown_host(shape),
     }

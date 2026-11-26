@@ -109,24 +109,17 @@ fn compare(lhs: &Value, rhs: &Value, operation: DatetimeBinaryOperation) -> Buil
     let out = left_values
         .iter()
         .zip(right_values.iter())
-        .map(|(&left, &right)| {
-            let matches = match operation {
-                DatetimeBinaryOperation::Eq => super::calendar_component_equal(left, right),
-                DatetimeBinaryOperation::Ne => !super::calendar_component_equal(left, right),
-                DatetimeBinaryOperation::Lt => left < right,
-                DatetimeBinaryOperation::Le => left <= right,
-                DatetimeBinaryOperation::Gt => left > right,
-                DatetimeBinaryOperation::Ge => left >= right,
-                _ => unreachable!("only comparison operations enter comparison kernel"),
-            };
-            if matches {
-                1.0
-            } else {
-                0.0
-            }
+        .map(|(&left, &right)| match operation {
+            DatetimeBinaryOperation::Eq => super::calendar_component_equal(left, right),
+            DatetimeBinaryOperation::Ne => !super::calendar_component_equal(left, right),
+            DatetimeBinaryOperation::Lt => left < right,
+            DatetimeBinaryOperation::Le => left <= right,
+            DatetimeBinaryOperation::Gt => left > right,
+            DatetimeBinaryOperation::Ge => left >= right,
+            _ => unreachable!("only comparison operations enter comparison kernel"),
         })
         .collect();
-    tensor_or_scalar(out, shape)
+    logical_or_scalar(out, shape)
 }
 
 fn compare_zoned(
