@@ -989,36 +989,6 @@ impl LoweringCtx {
         Ok(None)
     }
 
-    /// A statement call whose callee is a value: a variable called with
-    /// parentheses or a dotted member call. Dotted calls to catalogued
-    /// no-output methods keep their run-time output selection.
-    fn suppressed_call_through_value(&self, expr: &AstExpr) -> bool {
-        match expr {
-            AstExpr::FuncCall(name, _, _) => self.lookup_binding(name).is_some(),
-            AstExpr::Index(base, _, _) => {
-                matches!(base.as_ref(), AstExpr::Ident(name, _) if self.lookup_binding(name).is_some())
-            }
-            AstExpr::DottedInvoke(base, member, _, _) | AstExpr::MethodCall(base, member, _, _) => {
-                self.expr_rooted_at_binding(base)
-                    && !runmat_builtins::builtin_method_may_have_no_statement_output(member)
-            }
-            _ => false,
-        }
-    }
-
-    /// Whether a member or index chain starts at a variable (`s` in `s.a.g`),
-    /// as opposed to a class or package name (`uint8.empty`).
-    fn expr_rooted_at_binding(&self, expr: &AstExpr) -> bool {
-        match expr {
-            AstExpr::Ident(name, _) => self.lookup_binding(name).is_some(),
-            AstExpr::Member(base, _, _)
-            | AstExpr::MemberDynamic(base, _, _)
-            | AstExpr::Index(base, _, _)
-            | AstExpr::IndexCell(base, _, _) => self.expr_rooted_at_binding(base),
-            _ => false,
-        }
-    }
-
     fn requested_outputs_for_expr_stmt(
         &self,
         expr: &AstExpr,
@@ -1105,7 +1075,10 @@ impl LoweringCtx {
                 workspace_first_name: None,
                 bare_identifier: false,
             })
-        } else if !needs_dynamic_call_dispatch && requested_outputs.known_count() == Some(1) {
+        } else if !needs_dynamic_call_dispatch
+            && requested_outputs.known_count() == Some(1)
+            && indexing_context != runmat_types::ObjectIndexingContext::Statement
+        {
             HirExprKind::Index(
                 Box::new(base),
                 IndexingSemantics {
@@ -2424,14 +2397,12 @@ impl LoweringCtx {
                     external_binding_effect,
                     Some(runmat_builtins::BuiltinWorkspaceEffect::LoadsExternalBindings)
                 );
-                // A semicolon hides display. A suppressed named call runs with
-                // nargout = 0 (MIR selects it; a value it returns anyway sets
-                // ans). A suppressed call through a variable or a dotted
-                // member requests no outputs, so a no-output callee such as
-                // `h();` or `s.g();` runs without error.
-                let requested_outputs = if loads_external_bindings
-                    || (*suppressed && self.suppressed_call_through_value(expr))
-                {
+                // A semicolon hides display only. A call statement runs with
+                // nargout = 0 whether displayed or suppressed: MIR selects it
+                // for named calls, and a call through a variable or a dotted
+                // member (`h()`, `s.g()`) is a statement subscript chain that
+                // the executor invokes with nargout = 0 or indexes for a value.
+                let requested_outputs = if loads_external_bindings {
                     RequestedOutputCount::Zero
                 } else {
                     self.requested_outputs_for_expr_stmt(expr)?
@@ -3194,14 +3165,14 @@ impl LoweringCtx {
                         // prepared sequence and rooted function ABI as named
                         // `[varargout{1:nargout}] = ...` forwarding.
                         let body_span = body.span();
-                        let destination = AstStmt::MultiAssign(
+                        let forwarding = AstStmt::MultiAssign(
                             vec![runmat_parser::MultiAssignTarget::LValue(
                                 runmat_parser::LValue::IndexCell(
                                     Box::new(AstExpr::Ident(output_name, body_span)),
                                     vec![AstExpr::Range(
                                         Box::new(AstExpr::Number("1".into(), body_span)),
                                         None,
-                                        Box::new(AstExpr::Ident(nargout_name, body_span)),
+                                        Box::new(AstExpr::Ident(nargout_name.clone(), body_span)),
                                         body_span,
                                     )],
                                 ),
@@ -3210,6 +3181,23 @@ impl LoweringCtx {
                             true,
                             body_span,
                         );
+                        // Called with nargout = 0 (a statement `f()` / `f();`),
+                        // the body runs as a statement: a call body runs at
+                        // nargout = 0, and its value, when it has one, is the
+                        // frame's ans, which the caller receives as the
+                        // optional first output.
+                        let destination = AstStmt::If {
+                            cond: AstExpr::Binary(
+                                Box::new(AstExpr::Ident(nargout_name, body_span)),
+                                runmat_parser::BinOp::Equal,
+                                Box::new(AstExpr::Number("0".into(), body_span)),
+                                body_span,
+                            ),
+                            then_body: vec![AstStmt::ExprStmt(*body.clone(), true, body_span)],
+                            elseif_blocks: Vec::new(),
+                            else_body: Some(vec![forwarding]),
+                            span: body_span,
+                        };
                         let stmt = ctx.lower_stmt_hir(&destination)?.ok_or_else(|| {
                             HirError::new("anonymous result forwarding produced no statement")
                         })?;

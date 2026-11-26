@@ -89,28 +89,38 @@ impl MirRvalue {
     pub fn may_have_automatic_statement_result(&self) -> bool {
         use runmat_types::{CallSyntax, CallableIdentity, ObjectIndexingContext, SequenceUse};
         match self {
-            Self::Call(call) => {
-                call.syntax == CallSyntax::Plain
-                    && !call.bare_identifier
-                    && match call.requested_outputs.known_count() {
-                        Some(1) => matches!(&call.callee,
+            Self::Call(call) => match call.requested_outputs.known_count() {
+                Some(1) => {
+                    call.syntax == CallSyntax::Plain
+                        && !call.bare_identifier
+                        && matches!(&call.callee,
                             crate::MirCallee::Static(CallableIdentity::DynamicName(name))
-                                if runmat_builtins::builtin_method_may_have_no_statement_output(&name.0)),
-                        Some(0) => call.statement_nargout_zero(),
-                        _ => false,
-                    }
-            }
+                                if runmat_builtins::builtin_method_may_have_no_statement_output(&name.0))
+                }
+                Some(0) => call.statement_nargout_zero(),
+                _ => false,
+            },
+            // A statement whose last step may invoke a callable (`h()`,
+            // `s.g()`, `s.f(2)`) calls it with nargout = 0; when the step
+            // indexes a value instead (`x(2)`), the value is the result.
             Self::SubscriptChain(chain) => {
                 chain.context == ObjectIndexingContext::Statement
                     && chain.sequence_use == SequenceUse::RequireSingle
-                    && matches!(chain.steps.last(),
-                    Some(crate::MirSubscriptStep::DottedInvoke { member, arguments, .. })
-                        if runmat_builtins::builtin_method_may_have_no_statement_output(&member.0)
-                            && !arguments.iter().any(|argument| match argument {
-                            crate::MirDottedInvokeArgument::Contextual(_) => true,
-                            crate::MirDottedInvokeArgument::Call(region) => region.contains_unscoped_end(),
-                            crate::MirDottedInvokeArgument::Colon => false,
-                        }))
+                    && match chain.steps.last() {
+                        Some(crate::MirSubscriptStep::DottedInvoke { arguments, .. }) => {
+                            !arguments.iter().any(|argument| match argument {
+                                crate::MirDottedInvokeArgument::Contextual(_) => true,
+                                crate::MirDottedInvokeArgument::Call(region) => {
+                                    region.contains_unscoped_end()
+                                }
+                                crate::MirDottedInvokeArgument::Colon => false,
+                            })
+                        }
+                        Some(crate::MirSubscriptStep::Index(indexing)) => {
+                            indexing.kind == runmat_hir::IndexKind::Paren
+                        }
+                        _ => false,
+                    }
             }
             _ => false,
         }

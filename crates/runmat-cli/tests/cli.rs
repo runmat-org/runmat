@@ -152,6 +152,47 @@ fn script_output_contract_values_are_rendered_once() {
     }
 }
 
+/// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+/// suppressed; ans takes the callee's first output when it assigned one and
+/// is shown only without a semicolon. Indexing that is not a call sets ans.
+/// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+/// https://www.mathworks.com/help/matlab/ref/ans.html
+#[test]
+fn script_statement_calls_run_at_nargout_zero() {
+    const FUNCTIONS: &str = "function noout()\nend\n\
+        function r = twice(x)\nr = 2 * x;\nend\n\
+        function r = maybe(x)\nif x\nr = 1;\nend\nend\n\
+        function r = seen()\nr = nargout;\nend\n";
+    for (statements, expected) in [
+        ("twice(4)", "ans = 8\n"),
+        ("twice(4);\ndisp(ans)", "8\n"),
+        ("seen()", "ans = 0\n"),
+        ("noout()\nnoout;\nnoout", ""),
+        ("h = @noout;\nh()\nh();", ""),
+        ("5;\nmaybe(0)\nmaybe(0);\ndisp(ans)", "5\n"),
+        ("maybe(1)", "ans = 1\n"),
+        ("k = @() 9;\nk()", "ans = 9\n"),
+        ("s.f = @() 7;\ns.f();\ndisp(ans)", "7\n"),
+        ("x = [10 20 30];\nx(2);\ndisp(ans)\nx(3)", "20\nans = 30\n"),
+        ("c = {6, 7};\nc{1};\ndisp(ans)", "6\n"),
+        ("s.f = 4;\ns.f;\ndisp(ans)", "4\n"),
+        ("5;\ntic\ntic;\ndisp(ans)", "5\n"),
+    ] {
+        let source = format!("{statements}\n{FUNCTIONS}");
+        let output = run_output_contract_script(&source, false);
+        assert!(
+            output.status.success(),
+            "{statements}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "{statements}"
+        );
+    }
+}
+
 #[test]
 fn script_output_contract_verbose_result_is_diagnostic_only() {
     let output = run_output_contract_script("x = 42", true);

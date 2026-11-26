@@ -346,23 +346,44 @@ fn test_multi_assign_emits_each_variable() {
     assert_eq!(stdout, vec!["a = 1", "b = 2"]);
 }
 
-/// A suppressed dotted call requests no outputs and displays nothing; the
-/// displayed form assigns and shows ans.
+/// A call statement runs at nargout = 0, displayed or suppressed (MATLAB
+/// R2026a, https://www.mathworks.com/help/matlab/ref/nargout.html Tips): a
+/// no-output callee runs without error and leaves ans unchanged; a callee
+/// that assigns its first output sets ans, shown only without a semicolon.
 #[test]
-fn test_suppressed_dotted_call_requests_no_outputs() {
+fn test_statement_calls_run_at_nargout_zero() {
     let mut engine = gc_test_context(RunMatSession::new).unwrap();
     let result = runmat_core::execute_text_request_for_testing(
         &mut engine,
-        "5;\ns.f = @() 7;\ns.f();\nh = @noout;\nh();\ns.g = @noout;\ns.g();\nfunction noout()\nend\n",
+        "5;\nh = @noout;\nh();\ns.g = @noout;\ns.g();\nfunction noout()\nend\n",
     )
     .unwrap();
-    assert!(result.value.is_none());
     assert!(collect_stdout_texts(&result).is_empty());
     let result = runmat_core::execute_text_request_for_testing(&mut engine, "ans").unwrap();
     assert_eq!(result.value.as_ref().unwrap().to_string(), "5");
 
+    let result =
+        runmat_core::execute_text_request_for_testing(&mut engine, "h()\ns.g()\n").unwrap();
+    assert!(collect_stdout_texts(&result).is_empty());
+
+    let result =
+        runmat_core::execute_text_request_for_testing(&mut engine, "s.f = @() 7;\ns.f();\n")
+            .unwrap();
+    assert!(collect_stdout_texts(&result).is_empty());
+    let result = runmat_core::execute_text_request_for_testing(&mut engine, "ans").unwrap();
+    assert_eq!(result.value.as_ref().unwrap().to_string(), "7");
+
     let result = runmat_core::execute_text_request_for_testing(&mut engine, "s.f()").unwrap();
     assert_eq!(collect_stdout_texts(&result), vec!["ans = 7"]);
+
+    let result = runmat_core::execute_text_request_for_testing(
+        &mut engine,
+        "x = [10 20 30];\nx(2);\nfirst = ans;\nx(3)\n",
+    )
+    .unwrap();
+    assert_eq!(collect_stdout_texts(&result), vec!["ans = 30"]);
+    let result = runmat_core::execute_text_request_for_testing(&mut engine, "first").unwrap();
+    assert_eq!(result.value.as_ref().unwrap().to_string(), "20");
 }
 
 /// A semicolon changes display only: `f();` calls a builtin with nargout = 0.

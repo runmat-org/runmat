@@ -1052,7 +1052,7 @@ pub fn execute_retained_callable_for_statement_in_context<'a>(
                         }
                     }
                     target => {
-                        let output = execute_retained_callable_descriptor(
+                        let output = execution::execute_with_zero_output_result(
                             Some(runtime),
                             CallableDescriptor {
                                 target,
@@ -1060,6 +1060,7 @@ pub fn execute_retained_callable_for_statement_in_context<'a>(
                                 requested_outputs,
                                 metadata,
                             },
+                            execution::ZeroOutputResult::OptionalFirst,
                         )
                         .await?;
                         if requested_outputs == 0 {

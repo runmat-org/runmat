@@ -14,15 +14,17 @@ enum Route<'a> {
 struct Prepared<'a> {
     selected: CallableDescriptor<BuiltinArguments>,
     route: Route<'a>,
+    zero_output: super::super::execution::ZeroOutputResult,
 }
 pub(super) fn run<'a>(
     owner: &'a RepeatableCallable,
     runtime: Option<&'a RuntimeContext>,
     arguments: BuiltinArguments,
     requested_outputs: usize,
+    zero_output: super::super::execution::ZeroOutputResult,
 ) -> impl Future<Output = Result<RootedValueSequence, RuntimeError>> + 'a {
     crate::execution::after_result(
-        prepare(owner, runtime, arguments, requested_outputs),
+        prepare(owner, runtime, arguments, requested_outputs, zero_output),
         execute,
     )
 }
@@ -31,6 +33,7 @@ async fn prepare<'a>(
     runtime: Option<&'a RuntimeContext>,
     arguments: BuiltinArguments,
     requested_outputs: usize,
+    zero_output: super::super::execution::ZeroOutputResult,
 ) -> Result<Prepared<'a>, RuntimeError> {
     let mut selected = owner.selected.clone();
     selected.requested_outputs = requested_outputs;
@@ -52,16 +55,29 @@ async fn prepare<'a>(
     } else {
         Route::Local(runtime)
     };
-    Ok(Prepared { selected, route })
+    Ok(Prepared {
+        selected,
+        route,
+        zero_output,
+    })
 }
 fn execute<'a>(
     prepared: Prepared<'a>,
 ) -> impl Future<Output = Result<RootedValueSequence, RuntimeError>> + 'a {
-    let Prepared { selected, route } = prepared;
+    let Prepared {
+        selected,
+        route,
+        zero_output,
+    } = prepared;
     match route {
-        Route::Local(runtime) => Either::Left(super::super::execute_retained_callable_descriptor(
-            runtime, selected,
-        )),
+        Route::Local(runtime) => Either::Left(async move {
+            let work =
+                super::super::execution::execute_with_zero_output_result(runtime, selected, zero_output);
+            match runtime {
+                Some(runtime) => runtime.scope(work).await,
+                None => work.await,
+            }
+        }),
         Route::Graph {
             runtime,
             program,

@@ -1011,7 +1011,76 @@ async fn invoke_semantic_function_with_owned_inputs(
             }
         }
     };
+    let FunctionFrameCompletion {
+        values: result_vars,
+        assigned_slots,
+        ans_slot,
+    } = result_vars;
     let result_vars = result_vars.values();
+    if requested_outputs == 0 {
+        // MATLAB calls a statement `f()` / `f();` with nargout = 0. The
+        // function still returns its first output when its body assigned it
+        // (the first fixed output, or varargout{1} when it has none); that
+        // value becomes ans. A function that did not assign it returns nothing.
+        // An anonymous function forwards its body's outputs through one
+        // sequence output; at nargout = 0 its body ran as a statement, whose
+        // value (if any) is the frame's ans.
+        let first = match func.output_slots.first() {
+            _ if func.source_role == runmat_types::FunctionSourceRole::Anonymous => ans_slot
+                .filter(|slot| assigned_slots.contains(slot))
+                .and_then(|slot| result_vars.get(slot).cloned()),
+            Some(slot) => assigned_slots
+                .contains(slot)
+                .then(|| result_vars.get(*slot).cloned())
+                .flatten(),
+            None => func
+                .varargout_slot
+                .filter(|slot| assigned_slots.contains(slot))
+                .and_then(|slot| result_vars.get(slot).cloned())
+                .map(|varargout| match varargout {
+                    Value::Cell(cell) => {
+                        runmat_runtime::object::cell::expand_all_cell_values(&cell)
+                            .map(|values| values.into_iter().next())
+                    }
+                    _ => Ok(None),
+                })
+                .transpose()?
+                .flatten(),
+        };
+        let updated_captures = func
+            .capture_slots
+            .iter()
+            .map(|slot| result_vars.get(*slot).cloned().unwrap_or(Value::Num(0.0)))
+            .collect::<Vec<_>>();
+        let outputs = match first {
+            Some(value) => runmat_value::ValueSequence::single(value)
+                .map_err(runmat_runtime::sequence::sequence_error_to_runtime)?,
+            None => runmat_value::ValueSequence::empty(),
+        };
+        let outputs = runmat_runtime::execution::RootedValueSequence::new(outputs)
+            .map_err(|error| error.into_runtime_error())?;
+        let updated_captures = runmat_runtime::execution::RootedValues::new(updated_captures)
+            .map_err(|error| error.into_runtime_error())?;
+        return Ok((outputs, updated_captures));
+    }
+    // A caller that requested the first output needs it assigned; the frame's
+    // placeholder in an unassigned slot is not a language value.
+    if let Some(slot) = func.output_slots.first() {
+        if !assigned_slots.contains(slot) && Some(*slot) != constructor_instance_slot {
+            let name = func
+                .var_names
+                .get(slot)
+                .map(String::as_str)
+                .unwrap_or("output");
+            return Err(mex(
+                "UnassignedOutputs",
+                &format!(
+                    "Output argument \"{name}\" (and possibly others) not assigned a value in the execution with \"{}\" function.",
+                    func.display_name
+                ),
+            ));
+        }
+    }
     let fixed_outputs = func
         .output_slots
         .iter()
@@ -2529,6 +2598,7 @@ async fn interpret_function_with_counts_in_context(
         InterpreterVars::from_owned(vars),
     )
     .await
+    .map(|completion| completion.values)
 }
 
 /// Exact selected function frame, including its invocation-local arity and
@@ -2571,10 +2641,20 @@ fn function_execution_name<'a>(
     }
 }
 
+/// A completed function frame: its final slot values and the slots the
+/// function body actually assigned. A call made with nargout = 0 reads the
+/// assignment of the first output to decide whether it returns a value.
+struct FunctionFrameCompletion {
+    values: runmat_runtime::execution::RootedValues,
+    assigned_slots: HashSet<usize>,
+    /// The frame's statement result, when a statement assigned it.
+    ans_slot: Option<usize>,
+}
+
 async fn interpret_function_with_counts_in_context_with_driver(
     mut invocation: FunctionExecutionInvocation<'_>,
     vars: InterpreterVars,
-) -> Result<runmat_runtime::execution::RootedValues, RuntimeError> {
+) -> Result<FunctionFrameCompletion, RuntimeError> {
     let runtime = invocation.runtime.with_invocation_arity(invocation.arity);
     let (runtime, workspace_activation) =
         crate::runtime::workspace_service::VmWorkspaceService::install(runtime, None);
@@ -2595,7 +2675,7 @@ async fn interpret_function_with_counts_in_context_with_driver(
 async fn interpret_function_with_counts_in_context_inner(
     invocation: FunctionExecutionInvocation<'_>,
     vars: InterpreterVars,
-) -> Result<runmat_runtime::execution::RootedValues, RuntimeError> {
+) -> Result<FunctionFrameCompletion, RuntimeError> {
     let FunctionExecutionInvocation {
         bytecode,
         name,
@@ -2642,6 +2722,8 @@ async fn interpret_function_with_counts_in_context_inner(
     let res = Box::pin(run_interpreter_owned(Box::new(state))).await;
     let res = match res {
         Ok(InterpreterOutcome::Completed(completion)) => completion.with_owned(|completion| {
+            let assigned_slots = completion.assigned_slots;
+            let ans_slot = completion.ans_slot;
             let values = completion.values.into_owned().map_err(|_| {
                 mex(
                     "InterpreterCompletion",
@@ -2650,6 +2732,11 @@ async fn interpret_function_with_counts_in_context_inner(
             })?;
             runmat_runtime::execution::RootedValues::new(values)
                 .map_err(|error| error.into_runtime_error())
+                .map(|values| FunctionFrameCompletion {
+                    values,
+                    assigned_slots,
+                    ans_slot,
+                })
         }),
         Err(error) => {
             let error = attach_span_from_pc(bytecode, error);

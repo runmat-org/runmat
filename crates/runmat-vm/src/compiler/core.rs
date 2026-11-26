@@ -3124,11 +3124,11 @@ impl Compiler {
     fn compile_mir_return(&mut self, values: &[MirOperand]) -> Result<(), CompileError> {
         match values.len() {
             0 => Ok(()),
-            1 => {
-                self.compile_mir_operand(&values[0])?;
-                self.emit(Instr::ReturnValue);
-                Ok(())
-            }
+            // Function outputs are read from the frame's output slots by the
+            // caller, which decides from the requested count whether an
+            // unassigned output is an error (nargout >= 1) or simply absent
+            // (a statement call at nargout = 0). Loading the output here
+            // would fail for an unassigned output before the caller decides.
             _ => {
                 self.emit(Instr::Return);
                 Ok(())

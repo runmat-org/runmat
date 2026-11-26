@@ -512,48 +512,70 @@ async fn ordinary_commands_share_the_compiler_owned_ans_binding() {
         &[false]
     };
     for &jit in modes {
-        for (index, (source, expected)) in [
-            ("1 + 1\nans + 1\n", Some(3.0)),
-            ("1 + 1\nans = 7;\n", Some(7.0)),
-            ("1 + 1\nanswer = 42;\nanswer\n", Some(2.0)),
-            // A semicolon hides display only: suppressed statements with a
-            // first output set ans, zero-output calls and named variables do not.
-            ("1 + 1;\ndisp(7)\n", Some(2.0)),
-            ("answer = 42;\nanswer\n", None),
-            ("1 + 1\nclear ans\n", None),
-            ("1 + 1;\nans + 1;\n", Some(3.0)),
-            ("sin(0);\n", Some(0.0)),
-            // A suppressed call through a variable requests no outputs, so
-            // a no-output function handle runs without error.
-            ("x = [10 20 30];\nx(2);\n", None),
-            ("5;\nx = 3;\nx;\n", Some(5.0)),
-            ("2 + 2;\nfprintf('');\n", Some(4.0)),
-            ("2 + 2;\nnoout;\nfunction noout()\nend\n", Some(4.0)),
-            (
-                "y = twice(3);\ntwice(4);\nfunction r = twice(x)\nr = 2 * x;\nend\n",
-                Some(8.0),
-            ),
-            // A suppressed dotted call requests no outputs: a no-output
-            // callee runs without error and ans is left unchanged.
-            ("5;\ns.f = @() 7;\ns.f();\n", Some(5.0)),
-            (
-                "2 + 2;\ns.g = @noout;\ns.g();\nfunction noout()\nend\n",
-                Some(4.0),
-            ),
-            // A suppressed builtin runs with nargout = 0: a value it returns
-            // anyway assigns ans; freqz plots at nargout 0 and returns nothing.
-            ("max([1 9 3]);\n", Some(9.0)),
-            ("5;\nfreqz([1 1], 1);\n", Some(5.0)),
-            (
-                "5;\nh = @noout;\nh();\nfunction noout()\nend\n",
-                Some(5.0),
-            ),
+        // MATLAB R2026a: an expression statement that is a call (`f()`,
+        // `f(x)`, `f;`, `obj.m()`) calls with nargout = 0, displayed or
+        // suppressed; ans takes the callee's first output when it assigned
+        // one. Indexing that is not a call (`x(2)`, `s.f`, `c{1}`) sets ans.
+        // https://www.mathworks.com/help/matlab/ref/ans.html
+        // https://www.mathworks.com/help/matlab/ref/nargout.html
+        const NOOUT: &str = "function noout()\nend\n";
+        let cases: Vec<(String, Option<f64>, bool)> = [
+            ("1 + 1\nans + 1\n", Some(3.0), true),
+            ("1 + 1\nans = 7;\n", Some(7.0), false),
+            ("1 + 1\nanswer = 42;\nanswer\n", Some(2.0), false),
+            ("1 + 1;\ndisp(7)\n", Some(2.0), false),
+            ("answer = 42;\nanswer\n", None, false),
+            ("1 + 1\nclear ans\n", None, false),
+            ("1 + 1;\nans + 1;\n", Some(3.0), true),
+            ("5;\nx = 3;\nx;\n", Some(5.0), false),
         ]
         .into_iter()
-        .enumerate()
-        {
-            // Index 6 is the suppressed form taken to native execution.
-            let hot = jit && (index == 0 || index == 6);
+        .map(|(source, expected, hot)| (source.to_owned(), expected, hot))
+        .chain(
+            [
+                ("sin(0)", "", Some(0.0)),
+                ("x(2)", "x = [10 20 30];\n", Some(20.0)),
+                ("s.f", "s.f = 4;\n", Some(4.0)),
+                ("c{1}", "c = {6, 7};\n", Some(6.0)),
+                ("fprintf('')", "2 + 2;\n", Some(4.0)),
+                ("noout", "2 + 2;\n", Some(4.0)),
+                ("noout()", "2 + 2;\n", Some(4.0)),
+                ("twice(4)", "", Some(8.0)),
+                ("maybe(0)", "5;\n", Some(5.0)),
+                ("maybe(1)", "5;\n", Some(1.0)),
+                ("vout(3)", "", Some(3.0)),
+                ("seen()", "", Some(0.0)),
+                ("s.f()", "s.f = @() 7;\n", Some(7.0)),
+                ("s.g()", "2 + 2;\ns.g = @noout;\n", Some(4.0)),
+                ("h()", "5;\nh = @noout;\n", Some(5.0)),
+                ("k()", "k = @() 9;\n", Some(9.0)),
+                ("max([1 9 3])", "", Some(9.0)),
+                ("freqz([1 1], 1)", "5;\n", Some(5.0)),
+                ("tic", "5;\n", Some(5.0)),
+            ]
+            .into_iter()
+            .flat_map(|(statement, setup, expected)| {
+                let functions = format!(
+                    "{NOOUT}function r = twice(x)\nr = 2 * x;\nend\n\
+                     function r = maybe(x)\nif x\nr = 1;\nend\nend\n\
+                     function varargout = vout(x)\nvarargout{{1}} = x;\nend\n\
+                     function r = seen()\nr = nargout;\nend\n"
+                );
+                [";", ""].into_iter().map(move |terminator| {
+                    (
+                        format!("{setup}{statement}{terminator}\n{functions}"),
+                        expected,
+                        // The suppressed and displayed `x(2)` forms are also
+                        // taken to native execution.
+                        statement == "x(2)" || statement == "twice(4)",
+                    )
+                })
+            }),
+        )
+        .collect();
+        for (source, expected, hot) in cases {
+            let source = source.as_str();
+            let hot = jit && hot;
             let mut session = RunMatSession::with_options(jit, false).unwrap();
             for _ in 0..if hot { 12 } else { 1 } {
                 let request = runmat_core::abi::ExecutionRequest::for_source(

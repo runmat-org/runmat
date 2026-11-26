@@ -2098,30 +2098,24 @@ fn expr_stmt_output_policy_controls_binding_call_lowering_shape() {
         .find(|function| function.id == entry)
         .unwrap();
 
-    let HirStmtKind::ExprStmt(expr_unsuppressed, false) = &function.body.statements[1].kind else {
-        panic!("expected unsuppressed expression statement");
-    };
-    let HirExprKind::Index(_, indexing) = &expr_unsuppressed.kind else {
-        panic!("unsuppressed expression statement should lower as paren indexing");
-    };
-    assert!(matches!(indexing.kind, IndexKind::Paren));
-    assert!(matches!(
-        indexing.result_context,
-        IndexResultContext::ReadSingle
-    ));
-
-    let HirStmtKind::ExprStmt(expr_suppressed, true) = &function.body.statements[2].kind else {
-        panic!("expected semicolon-suppressed expression statement");
-    };
-    let HirExprKind::SubscriptChain(chain) = &expr_suppressed.kind else {
-        panic!("suppressed bound parentheses must retain the actual receiver route");
-    };
-    assert!(matches!(&chain.root.kind, HirExprKind::Binding(_)));
-    assert_eq!(chain.sequence_use, runmat_types::SequenceUse::Discard);
-    assert_eq!(
-        chain.context,
-        runmat_types::ObjectIndexingContext::Statement
-    );
+    // A call statement through a variable runs at nargout = 0 whether
+    // displayed or suppressed: both forms are the same statement subscript
+    // chain, which the executor invokes (a callable) or indexes (a value).
+    for (index, suppressed) in [(1, false), (2, true)] {
+        let HirStmtKind::ExprStmt(expr, flag) = &function.body.statements[index].kind else {
+            panic!("expected expression statement");
+        };
+        assert_eq!(*flag, suppressed);
+        let HirExprKind::SubscriptChain(chain) = &expr.kind else {
+            panic!("bound parentheses must retain the actual receiver route");
+        };
+        assert!(matches!(&chain.root.kind, HirExprKind::Binding(_)));
+        assert_eq!(chain.sequence_use, runmat_types::SequenceUse::RequireSingle);
+        assert_eq!(
+            chain.context,
+            runmat_types::ObjectIndexingContext::Statement
+        );
+    }
 }
 
 #[test]

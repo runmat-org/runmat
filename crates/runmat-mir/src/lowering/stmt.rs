@@ -181,15 +181,14 @@ pub(crate) fn lower_stmt_with_replacements(
                 && value.has_statement_result()
             {
                 if let Some(ans) = ctx.statement_ans_local()? {
-                    // `f();` calls a named callee with nargout = 0, as MATLAB
-                    // does; a value it returns anyway assigns ans silently.
-                    if *suppressed {
-                        if let MirRvalue::Call(call) = &mut value {
-                            if call.requested_outputs.known_count() == Some(1)
-                                && call.statement_nargout_zero()
-                            {
-                                call.requested_outputs = RequestedOutputCount::Zero;
-                            }
+                    // `f()` and `f();` call a named callee with nargout = 0, as
+                    // MATLAB does; the callee's first output, when it returns
+                    // one, assigns ans. The semicolon changes display only.
+                    if let MirRvalue::Call(call) = &mut value {
+                        if call.requested_outputs.known_count() == Some(1)
+                            && call.statement_nargout_zero()
+                        {
+                            call.requested_outputs = RequestedOutputCount::Zero;
                         }
                     }
                     if value.may_have_automatic_statement_result() {

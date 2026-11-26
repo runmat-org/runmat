@@ -14,13 +14,16 @@ pub(super) fn validate(instructions: &[Instr]) -> Result<(), String> {
         } = instruction
         {
             let exact_name = match requested_outputs {
-                // A suppressed named call at nargout = 0.
+                // A named statement call at nargout = 0.
                 0 => {
                     workspace_name.is_none()
                         && matches!(
                             identity,
                             runmat_types::CallableIdentity::Builtin(_)
                                 | runmat_types::CallableIdentity::DynamicName(_)
+                                | runmat_types::CallableIdentity::BoundFunction(_)
+                                | runmat_types::CallableIdentity::ExternalFunction { .. }
+                                | runmat_types::CallableIdentity::ExternalName(_)
                         )
                 }
                 1 => {
