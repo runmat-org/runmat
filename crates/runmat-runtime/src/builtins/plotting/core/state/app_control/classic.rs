@@ -121,7 +121,7 @@ impl Units {
     }
 
     /// A pixel rectangle `[left bottom width height]` in these units.
-    pub(super) fn from_pixels(self, rect: [f64; 4], parent_size: [f64; 2]) -> [f64; 4] {
+    pub(super) fn pixels_in_units(self, rect: [f64; 4], parent_size: [f64; 2]) -> [f64; 4] {
         let [x, y] = self.scale(parent_size);
         [rect[0] / x, rect[1] / y, rect[2] / x, rect[3] / y]
     }
@@ -185,7 +185,7 @@ impl FontUnits {
         }
     }
 
-    pub(super) fn from_points(self, points: f64, control_height_pixels: f64) -> f64 {
+    pub(super) fn points_in_units(self, points: f64, control_height_pixels: f64) -> f64 {
         points / self.points(control_height_pixels)
     }
 
@@ -318,14 +318,14 @@ pub(super) fn read(
     let switch = Value::Bool;
     Ok(Some(match property.to_ascii_lowercase().as_str() {
         "position" | "innerposition" | "outerposition" => {
-            row(range.units.from_pixels(frame.position, parent_size))?
+            row(range.units.pixels_in_units(frame.position, parent_size))?
         }
         "units" => text(range.units.as_str()),
         "fontunits" => text(range.font_units.as_str()),
         "fontsize" => Value::Num(
             range
                 .font_units
-                .from_points(frame.points, frame.position[3]),
+                .points_in_units(frame.points, frame.position[3]),
         ),
         "extent" => {
             let size = if frame.font_size_set {
@@ -336,7 +336,7 @@ pub(super) fn read(
             let [width, height] = text_extent(&frame.text, size);
             row(range
                 .units
-                .from_pixels([0.0, 0.0, width, height], parent_size))?
+                .pixels_in_units([0.0, 0.0, width, height], parent_size))?
         }
         "cdata" => match tooltip {
             Some(value) => value.resolve_in_context(Some(runtime)).ok_or_else(|| {

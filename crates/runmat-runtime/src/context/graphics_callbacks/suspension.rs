@@ -225,7 +225,7 @@ impl RuntimeGraphicsCallbackQueue {
                     runtime,
                     &suspension.receiver,
                 )
-                .map_or(true, |policy| policy.interruptible)
+                .is_none_or(|policy| policy.interruptible)
             }
             SuspensionSource::Host { .. } => true,
         };
