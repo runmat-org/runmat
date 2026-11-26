@@ -6159,7 +6159,7 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_missing_mir_method_call_receiver_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
@@ -6177,7 +6177,7 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_invalid_mir_method_call_callee_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
@@ -6224,7 +6224,7 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_imported_mir_method_call_callee_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
@@ -6367,7 +6367,7 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_multisegment_external_mir_method_call_callee_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
@@ -6416,7 +6416,7 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_empty_method_name_mir_method_call_callee_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
@@ -6462,7 +6462,7 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_whitespace_method_name_mir_method_call_callee_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;
@@ -6509,7 +6509,7 @@ y = x^[1 2; 3 4];\n",
 
     #[test]
     fn compile_rejects_whitespace_single_segment_external_mir_method_call_callee_with_identifier() {
-        let ast = runmat_parser::parse("max(1);").expect("parse");
+        let ast = runmat_parser::parse("y = max(1);").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
         let mut mir = lower_assembly(&hir.assembly).expect("lower MIR");
         let entrypoint = hir.assembly.entrypoints[0].id;

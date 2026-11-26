@@ -535,6 +535,7 @@ mod native {
                         0,
                     ),
                 )))
+                .unwrap()
                 .unwrap();
             assert!(outputs.value().is_empty());
             assert_eq!(DEVICE.waits.load(Ordering::SeqCst), 1);

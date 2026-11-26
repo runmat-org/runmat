@@ -359,10 +359,15 @@ pub async fn execute_prepared_graph_request_with_task_hooks(
         ),
         Err(error) => return failure(format!("worker rejected graph input: {error}")),
     };
+    // A Script job's attached hook inventory belongs to its isolated Script
+    // worker Runtime; a Function job's belongs to the selected Runtime.
+    let hook_runtime = script_host
+        .as_ref()
+        .map_or_else(|| selected_runtime.clone(), |host| host.runtime.clone());
     if let Err(error) = invoke_task_hook(
         &mut task_hooks,
         WorkerTaskHook::Startup,
-        &selected_runtime,
+        &hook_runtime,
         &job,
     )
     .await
@@ -408,7 +413,7 @@ pub async fn execute_prepared_graph_request_with_task_hooks(
         if let Err(error) = invoke_task_hook(
             &mut task_hooks,
             WorkerTaskHook::Finish,
-            &selected_runtime,
+            &hook_runtime,
             &job,
         )
         .await
