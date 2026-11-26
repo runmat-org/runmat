@@ -433,6 +433,9 @@ e = BrowserDefaults8.empty(0, 2);
 assert(isa(e, 'BrowserDefaults8') && isequal(size(e), [0 2]));
 s.a = 1;
 s
+u.id = 1;
+u.label = {};
+u
 h = BrowserHolder8()
 "#,
     )
@@ -441,6 +444,10 @@ h = BrowserHolder8()
     let stdout = shared::stdout_text(&payload);
     assert!(
         stdout.contains("s =\n  struct with fields:\n\n    a: 1"),
+        "{stdout:?}"
+    );
+    assert!(
+        stdout.contains("u =\n  struct with fields:\n\n       id: 1\n    label: {0×0 cell}"),
         "{stdout:?}"
     );
     assert!(

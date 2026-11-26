@@ -365,10 +365,12 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
         Value::StructArray(array) => vec![array.to_string()],
         Value::Cell(cell) => match mode {
             RenderMode::TopLevel => format_cell(cell),
-            RenderMode::Nested => vec![format!(
-                "{} cell",
-                dims_to_string(&canonical_dims(&cell.shape))
-            )],
+            RenderMode::Nested => {
+                let mut line = String::new();
+                write_nested_cell_summary(&mut line, &cell.shape)
+                    .expect("writing a cell summary to a String");
+                vec![line]
+            }
         },
         // A nested object member shows its size and full class name in
         // brackets, as the documented display does: `Child: [1×1 pkg.Inner]`.

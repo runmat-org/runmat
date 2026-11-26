@@ -68,7 +68,7 @@ fn statement_struct_output_uses_the_command_window_field_renderer() {
     );
     let value = Value::Struct(fields.finish());
     let body =
-        "    iterations: 3\n    algorithm: 'quasi-newton'\n    identifier: 18446744073709551615";
+        "    iterations: 3\n     algorithm: 'quasi-newton'\n    identifier: 18446744073709551615";
     for (label, expected) in [
         (
             Some("output"),

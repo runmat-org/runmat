@@ -792,3 +792,58 @@ fn disp_rejects_extra_arguments() {
     .expect_err("expected error");
     assert!(err.contains("too many input arguments"));
 }
+
+/// Field names are right-aligned so the colons line up. MATLAB documentation,
+/// "Structure Arrays" (matlab_prog/create-a-structure-array), "Create Scalar
+/// Structure" prints `       name: 'John Doe'`, `    billing: 127`,
+/// `       test: [3×3 double]`.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
+fn struct_field_names_are_right_aligned() {
+    let mut sv = runmat_value::UnboundedStructValueBuilder::new();
+    sv.insert("name", Value::CharArray(CharArray::new_row("John Doe")));
+    sv.insert("billing", Value::Num(127.0));
+    sv.insert("ok", Value::Bool(true));
+    let value = Value::Struct(sv.finish());
+    let expected = vec![
+        "       name: 'John Doe'".to_string(),
+        "    billing: 127".to_string(),
+        "         ok: true".to_string(),
+    ];
+    assert_eq!(format_for_disp(&value), expected);
+    assert_eq!(format_for_display(&value), expected);
+}
+
+/// A cell inside a struct field or a cell shows its size in braces. MATLAB
+/// documentation, `cell` (ref/cell), "Create Cell Array": the row
+/// `{'text'}    {5×10×2 double}    {3×1 cell}`.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
+fn nested_cells_show_size_in_braces() {
+    let empty = make_cell(Vec::new(), 0, 0).expect("empty cell");
+    let column = make_cell(
+        vec![Value::Num(11.0), Value::Num(22.0), Value::Num(33.0)],
+        3,
+        1,
+    )
+    .expect("column cell");
+    let mut sv = runmat_value::UnboundedStructValueBuilder::new();
+    sv.insert("c", empty.clone());
+    sv.insert("items", column.clone());
+    assert_eq!(
+        format_for_disp(&Value::Struct(sv.finish())),
+        vec![
+            "        c: {0×0 cell}".to_string(),
+            "    items: {3×1 cell}".to_string(),
+        ]
+    );
+    let outer = make_cell(vec![Value::Num(1.0), empty, column], 1, 3).expect("outer cell");
+    assert_eq!(
+        format_for_disp(&outer),
+        vec!["    [1]  {0×0 cell}  {3×1 cell}".to_string()]
+    );
+    assert_eq!(
+        render_value(&make_cell(Vec::new(), 0, 0).unwrap(), RenderMode::Nested),
+        vec!["{0×0 cell}".to_string()]
+    );
+}

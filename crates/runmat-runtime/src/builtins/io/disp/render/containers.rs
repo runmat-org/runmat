@@ -214,11 +214,25 @@ pub(super) fn format_struct(struct_value: &StructValue) -> Vec<String> {
     if struct_value.fields.is_empty() {
         return vec!["struct with no fields.".to_string()];
     }
+    // Field names are right-aligned so the colons line up, as the struct
+    // display in the MATLAB documentation prints them ("Create Scalar
+    // Structure": `   name: 'John Doe'` above `billing: 127`).
+    let width = struct_name_width(struct_value);
     let mut lines = Vec::new();
     for (name, field_value) in &struct_value.fields {
-        append_member_lines(&mut lines, name, field_value);
+        append_member_lines(&mut lines, &format!("{name:>width$}"), field_value);
     }
     lines
+}
+
+/// Width of the longest field name, in characters.
+fn struct_name_width(struct_value: &StructValue) -> usize {
+    struct_value
+        .fields
+        .keys()
+        .map(|name| name.chars().count())
+        .max()
+        .unwrap_or(0)
 }
 
 /// Shared member-value layout for stored struct fields and admitted object
@@ -229,7 +243,7 @@ pub(super) fn append_member_lines(lines: &mut Vec<String>, name: &str, value: &V
         for row in 0..preview.rows() {
             let mut line = String::new();
             preview
-                .write_member_line(&mut line, name, row, presentation)
+                .write_member_line(&mut line, name, 0, row, presentation)
                 .expect("writing a valid stored member to a String");
             lines.push(line);
         }
@@ -301,12 +315,13 @@ impl<'a> NestedMember<'a> {
         &self,
         out: &mut dyn Write,
         name: &str,
+        width: usize,
         row: usize,
         presentation: runmat_value::DisplayPresentation,
     ) -> fmt::Result {
         if row == 0 {
             write_spaces(out, STRUCT_FIELD_INDENT)?;
-            write!(out, "{name}: ")?;
+            write!(out, "{name:>width$}: ")?;
         } else {
             write_spaces(out, STRUCT_CONTINUATION_INDENT)?;
         }
@@ -370,10 +385,7 @@ impl<'a> NestedMember<'a> {
             }
             Value::Struct(_) => out.write_str("[1x1 struct]"),
             Value::StructArray(array) => write!(out, "{array}"),
-            Value::Cell(array) => {
-                write_dimensions(out, &array.shape)?;
-                out.write_str(" cell")
-            }
+            Value::Cell(array) => write_nested_cell_summary(out, &array.shape),
             // A nested object array member shows its size and full class
             // name in brackets: `Tasks: [1×1 matlab.buildtool.Task]`.
             Value::ObjectArray(array) => {
@@ -408,11 +420,12 @@ impl<'a> StructPreview<'a> {
         if self.0.fields.is_empty() {
             return out.write_str("struct with no fields.\n");
         }
+        let width = struct_name_width(self.0);
         with_preview_lines(out, ending, |out| {
             for (name, value) in &self.0.fields {
                 let member = NestedMember::new(value).ok_or(fmt::Error)?;
                 for row in 0..member.rows() {
-                    member.write_member_line(out, name, row, presentation)?;
+                    member.write_member_line(out, name, width, row, presentation)?;
                     out.write_char('\n')?;
                 }
             }
@@ -508,6 +521,15 @@ impl<'a> CellPreview<'a> {
             Ok(())
         })
     }
+}
+
+/// A cell held inside a cell or a struct field shows its size in braces,
+/// as the cell array display in the MATLAB documentation prints it
+/// (`cell`, "Create Cell Array": `{3×1 cell}`; an empty one is `{0×0 cell}`).
+pub(super) fn write_nested_cell_summary(out: &mut dyn Write, shape: &[usize]) -> fmt::Result {
+    out.write_char('{')?;
+    write_dimensions_separated(out, shape, '×')?;
+    out.write_str(" cell}")
 }
 
 fn write_shaped_summary(out: &mut dyn Write, shape: &[usize], label: &str) -> fmt::Result {
@@ -629,7 +651,7 @@ fn write_cell_summary(
         }
         Value::Struct(_) => out.write_str("[1x1 struct]"),
         Value::StructArray(array) => write_shaped_summary(out, array.shape(), "struct"),
-        Value::Cell(inner) => write_shaped_summary(out, &inner.shape, "cell"),
+        Value::Cell(inner) => write_nested_cell_summary(out, &inner.shape),
         Value::ScopedFunctionHandle(_)
         | Value::FunctionHandle(_)
         | Value::ExternalFunctionHandle(_)

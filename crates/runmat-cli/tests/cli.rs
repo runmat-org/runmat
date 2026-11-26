@@ -238,11 +238,14 @@ fn classdef_array_defaults_empty_and_struct_display() {
          assert(isa(f, 'Defaults8') && isequal(size(f), [0 3]));\n\
          s.a = 1;\n\
          s\n\
+         u.id = 1;\n\
+         u.label = {};\n\
+         u\n\
          t = struct()\n\
          h = Holder8\n",
     )
     .unwrap();
-    let expected = "s =\n  struct with fields:\n\n    a: 1\nt =\n  struct with no fields.\nh =\n  Holder8 with properties:\n\n    Child: [1×1 Defaults8]\n";
+    let expected = "s =\n  struct with fields:\n\n    a: 1\nu =\n  struct with fields:\n\n       id: 1\n    label: {0×0 cell}\nt =\n  struct with no fields.\nh =\n  Holder8 with properties:\n\n    Child: [1×1 Defaults8]\n";
     for jit in [false, true] {
         let mut args = Vec::new();
         if !jit {

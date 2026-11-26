@@ -526,7 +526,7 @@ fn write_member(
     presentation: DisplayPresentation,
 ) -> fmt::Result {
     for row in 0..member.rows() {
-        member.write_member_line(out, name, row, presentation)?;
+        member.write_member_line(out, name, 0, row, presentation)?;
         out.write_char('\n')?;
     }
     Ok(())
