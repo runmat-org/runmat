@@ -743,39 +743,28 @@ fn execute_terminator(
                     "native return cannot satisfy the requested output window".into(),
                 ));
             }
-            let fixed_outputs = if state.function.abi.fixed_outputs.is_empty()
-                && state.function.abi.varargout.is_none()
-            {
-                values
-                    .iter()
-                    .map(|value| state.arena.get(value_for(state, *value)?).cloned())
-                    .collect::<NativeExecutorResult<Vec<_>>>()?
-            } else {
-                let output_locals = state.function.abi.fixed_outputs.clone();
-                output_locals
+            let outputs = if requested_outputs == 0 {
+                // A call statement: the optional first output, when the
+                // window (one value at nargout 0) can hold it.
+                optional_first_output(state, terminator)?
+                    .filter(|_| call.result_capacity >= 1)
                     .into_iter()
-                    .map(|local| return_local_value(state, terminator, local))
-                    .collect::<NativeExecutorResult<Vec<_>>>()?
+                    .collect::<Vec<_>>()
+            } else {
+                function_return_outputs(state, terminator, values, requested_outputs)?
             };
-            let varargout = state
-                .function
-                .abi
-                .varargout
-                .map(|local| return_local_value(state, terminator, local))
-                .transpose()?;
-            let outputs = runmat_runtime::call::function_abi::collect_function_outputs(
-                &state.function.name,
-                &fixed_outputs,
-                varargout.as_ref(),
-                requested_outputs,
-            )?;
+            let produced = if requested_outputs == 0 {
+                outputs.len() as u32
+            } else {
+                call.requested_outputs
+            };
             for (index, value) in outputs.into_iter().enumerate() {
                 let reference = state.arena.insert(value, Some(&state.runtime))?;
                 // SAFETY: NativeCall validation guarantees a writable result
                 // slice of result_capacity elements for this invocation.
                 unsafe { *call.results.add(index) = reference };
             }
-            *exit = NativeExit::completed(call.requested_outputs);
+            *exit = NativeExit::completed(produced);
             Ok(NativeSiteOutcome::exit())
         }
         NativeTerminatorKind::Unreachable => Err(NativeExecutorError::Host(
@@ -852,6 +841,104 @@ fn execute_terminator(
 
 fn parallel_region_token(region: runmat_types::ParallelRegionId) -> u64 {
     (u64::from(region.0.function.0) << 32) | u64::from(region.0.ordinal)
+}
+
+/// The outputs a caller that requested `requested_outputs` (>= 1) receives.
+fn function_return_outputs(
+    state: &mut HostState,
+    terminator: &NativeTerminator,
+    values: &[runmat_native_codegen::NativeValueId],
+    requested_outputs: usize,
+) -> NativeExecutorResult<Vec<runmat_value::Value>> {
+    let fixed_outputs = if state.function.abi.fixed_outputs.is_empty()
+        && state.function.abi.varargout.is_none()
+    {
+        values
+            .iter()
+            .map(|value| state.arena.get(value_for(state, *value)?).cloned())
+            .collect::<NativeExecutorResult<Vec<_>>>()?
+    } else {
+        let output_locals = state.function.abi.fixed_outputs.clone();
+        output_locals
+            .into_iter()
+            .map(|local| return_local_value(state, terminator, local))
+            .collect::<NativeExecutorResult<Vec<_>>>()?
+    };
+    let varargout = state
+        .function
+        .abi
+        .varargout
+        .map(|local| return_local_value(state, terminator, local))
+        .transpose()?;
+    Ok(runmat_runtime::call::function_abi::collect_function_outputs(
+        &state.function.name,
+        &fixed_outputs,
+        varargout.as_ref(),
+        requested_outputs,
+    )?)
+}
+
+/// MATLAB R2026a (https://www.mathworks.com/help/matlab/ref/nargout.html
+/// Tips): a function called at nargout 0 returns its first output when its
+/// body assigned it: the first fixed output, else varargout{1}. An anonymous
+/// function ran its body as a statement at nargout 0; the frame's ans is that
+/// value. A function that assigned nothing returns nothing.
+fn optional_first_output(
+    state: &mut HostState,
+    terminator: &NativeTerminator,
+) -> NativeExecutorResult<Option<runmat_value::Value>> {
+    if state.function.source_role == runmat_types::FunctionSourceRole::Anonymous {
+        let ans = state
+            .function
+            .locals
+            .iter()
+            .find(|local| local.name.as_deref() == Some("ans"))
+            .map(|local| local.id);
+        return match ans {
+            Some(local) => assigned_local_value(state, terminator, local),
+            None => Ok(None),
+        };
+    }
+    if let Some(first) = state.function.abi.fixed_outputs.first().copied() {
+        return assigned_local_value(state, terminator, first);
+    }
+    let Some(varargout) = state.function.abi.varargout else {
+        return Ok(None);
+    };
+    Ok(match assigned_local_value(state, terminator, varargout)? {
+        Some(runmat_value::Value::Cell(cell)) => {
+            runmat_runtime::object::cell::expand_all_cell_values(&cell)?
+                .into_iter()
+                .next()
+        }
+        _ => None,
+    })
+}
+
+/// The value of an output local the body assigned, or None while it still
+/// holds the frame's unassigned (null) reference.
+fn assigned_local_value(
+    state: &mut HostState,
+    terminator: &NativeTerminator,
+    local: runmat_native_codegen::NativeLocalId,
+) -> NativeExecutorResult<Option<runmat_value::Value>> {
+    if let Some(reference) = state.declared_session_reference(local.0 as usize)? {
+        if reference.is_null() {
+            return Ok(None);
+        }
+        return state.arena.get(reference).cloned().map(Some);
+    }
+    let reference = terminator
+        .frame_state
+        .locals
+        .iter()
+        .find(|candidate| candidate.local == local)
+        .and_then(|candidate| state.values.get(&candidate.value).copied())
+        .filter(|reference| !reference.is_null());
+    match reference {
+        Some(reference) => state.arena.get(reference).cloned().map(Some),
+        None => Ok(None),
+    }
 }
 
 fn return_local_value(
