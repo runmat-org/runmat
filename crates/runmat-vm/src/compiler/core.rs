@@ -1284,9 +1284,9 @@ impl Compiler {
                         self.emit(Instr::Pop);
                         Ok(())
                     }
-                    runmat_mir::MirStatementOutputSource::AutomaticCall { ans } => {
+                    runmat_mir::MirStatementOutputSource::AutomaticCall { ans, display } => {
                         let ans_slot = self.mir_local_slot(ans)?;
-                        self.emit(Instr::PublishAutomaticStatement { ans_slot });
+                        self.emit(Instr::PublishAutomaticStatement { ans_slot, display });
                         Ok(())
                     }
                 }

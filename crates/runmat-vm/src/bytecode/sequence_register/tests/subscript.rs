@@ -126,7 +126,10 @@ fn dotted_invocation_requires_matching_immediate_execution_segment() {
         Instr::LoadConst(1.0),
         finish.clone(),
         statement_path(runmat_types::ObjectIndexingContext::AutomaticStatement),
-        Instr::PublishAutomaticStatement { ans_slot: 1 },
+        Instr::PublishAutomaticStatement {
+            ans_slot: 1,
+            display: true,
+        },
         Instr::Return,
     ];
     assert!(validate_sequence_register_flow(&automatic).is_ok());

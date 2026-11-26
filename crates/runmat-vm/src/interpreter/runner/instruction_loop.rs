@@ -795,8 +795,8 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                 !matches!(label, crate::bytecode::EmitLabel::InternalCapture)
                     && vars.get(*var_index).is_some()
             }
-            Instr::PublishAutomaticStatement { .. } => {
-                sequence_register.automatic_statement_has_value()
+            Instr::PublishAutomaticStatement { display, .. } => {
+                *display && sequence_register.automatic_statement_has_value()
             }
             _ => false,
         } && context.runtime.stops_on_debugger_event(
@@ -1349,6 +1349,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             | Instr::Await
             | Instr::FetchOutputs { .. }
             | Instr::FetchNext { .. }
+            | Instr::WaitFutures { .. }
             | Instr::EnsurePool(_)
             | Instr::CurrentPool(_)
             | Instr::CallBuiltinMulti(_, _, _)

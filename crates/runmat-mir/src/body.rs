@@ -119,7 +119,7 @@ impl MirBody {
                                 }
                                 previous_expression = None;
                             }
-                            MirStatementOutputSource::AutomaticCall { ans } => {
+                            MirStatementOutputSource::AutomaticCall { ans, .. } => {
                                 if output.label != MirStatementOutputLabel::Ans
                                     || previous_expression != Some((statement.span, None, true))
                                     || !self.locals.iter().any(|local| {

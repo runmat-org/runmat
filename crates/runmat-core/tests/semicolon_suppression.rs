@@ -345,3 +345,20 @@ fn test_multi_assign_emits_each_variable() {
     let stdout = collect_stdout_texts(&result);
     assert_eq!(stdout, vec!["a = 1", "b = 2"]);
 }
+
+/// A suppressed call whose output count is chosen at run time (a dotted
+/// call through a struct field) assigns ans and displays nothing.
+#[test]
+fn test_suppressed_dotted_call_assigns_ans_silently() {
+    let mut engine = gc_test_context(RunMatSession::new).unwrap();
+    let result =
+        runmat_core::execute_text_request_for_testing(&mut engine, "s.f = @() 7;\ns.f();\n")
+            .unwrap();
+    assert!(result.value.is_none());
+    assert!(collect_stdout_texts(&result).is_empty());
+    let result = runmat_core::execute_text_request_for_testing(&mut engine, "ans").unwrap();
+    assert_eq!(result.value.as_ref().unwrap().to_string(), "7");
+
+    let result = runmat_core::execute_text_request_for_testing(&mut engine, "s.f()").unwrap();
+    assert_eq!(collect_stdout_texts(&result), vec!["ans = 7"]);
+}

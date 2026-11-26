@@ -302,7 +302,9 @@ pub enum MirStatementOutputSource {
     Local(MirLocalId),
     /// The immediately preceding selected call can complete without a
     /// value. Only a scalar completion assigns and displays this ans slot.
-    AutomaticCall { ans: MirLocalId },
+    /// `display` is false for a suppressed statement: the completion still
+    /// assigns ans, and nothing is shown.
+    AutomaticCall { ans: MirLocalId, display: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

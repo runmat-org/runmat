@@ -1455,17 +1455,57 @@ try
 catch
 end
 assert(ans.NumWorkers == 2, 'gcp ans inside try');
+% A semicolon hides display only; the suppressed forms set ans as well.
+clear ans
+gcp;
+assert(strcmp(class(ans), class(pool)) && ans.NumWorkers == 2, 'suppressed gcp ans');
+parfeval(@plus, 1, 2, 3);
+assert(fetchOutputs(ans) == 5, 'suppressed parfeval ans');
 % A reduction whose other operand is a function call.
 r = 0;
 parfor i = 1:6
     r = r + twice(i);
 end
 assert(r == 42, 'reduction with a call operand');
+% wait on futures: wait(F), wait(F,state), tf = wait(F,state,timeout).
+f = parfeval(@pause, 0, 0.2);
+5;
+wait(f);
+assert(ans == 5, 'wait(f) leaves ans unchanged');
+assert(strcmp(f.State, 'finished'), 'wait(f) returns after the future finishes');
+fs = [parfeval(@plus, 1, 1, 1), parfeval(@plus, 1, 2, 2)];
+wait(fs, 'finished');
+assert(isequal(fetchOutputs(fs), [2; 4]), 'wait on a future array');
+slow = parfeval(@pause, 0, 3);
+wait(slow, 'running');
+assert(~strcmp(slow.State, 'queued'), 'wait(f,''running'')');
+assert(~wait(slow, 'finished', 0.1), 'timed wait reports false before the timeout');
+assert(wait(slow, 'finished', 60), 'timed wait reports true when finished');
+bad = parfeval(@error, 0, 'Wait:Expected', 'future failure');
+wait(bad);
+caught = false;
+try
+    fetchOutputs(bad);
+catch err
+    caught = contains(err.message, 'future failure');
+end
+assert(caught, 'wait does not raise a future error; fetchOutputs does');
+stateError = '';
+try
+    wait(f, 'queued');
+catch err
+    stateError = err.identifier;
+end
+assert(strcmp(stateError, 'RunMat:wait:InvalidState'), stateError);
 delete(pool);
 batch(@plus, 1, {1, 2})
 wait(ans);
 o = fetchOutputs(ans);
 assert(o{1} == 3, 'batch ans');
+batch(@plus, 1, {2, 2});
+wait(ans);
+o = fetchOutputs(ans);
+assert(o{1} == 4, 'suppressed batch ans');
 fprintf('PARALLEL_ANS_OK\n');
 
 function y = twice(x)

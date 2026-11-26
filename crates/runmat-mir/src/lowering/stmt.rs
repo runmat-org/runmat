@@ -171,13 +171,21 @@ pub(crate) fn lower_stmt_with_replacements(
             }
             stmts.extend(effect_stmts_for_rvalue(&value, stmt.span));
             let mut output_source = MirStatementOutputSource::Expression;
-            if !secret && !*suppressed
+            // A semicolon hides display only: a suppressed call statement
+            // with a first output still assigns ans.
+            if !secret
                 && expr.emits_statement_output()
                 && !matches!(expr.kind, HirExprKind::Binding(_))
             {
                 if let Some(ans) = ctx.statement_ans_local()? {
                     if value.may_have_automatic_statement_result() {
-                        output_source = MirStatementOutputSource::AutomaticCall { ans };
+                        // The executor decides at run time whether this call
+                        // produced a value. A suppressed statement publishes
+                        // that value to ans without displaying it.
+                        output_source = MirStatementOutputSource::AutomaticCall {
+                            ans,
+                            display: !*suppressed,
+                        };
                     } else {
                         // Evaluate once, then publish through the ordinary binding
                         // assignment used by every executor. The temporary is also
@@ -205,7 +213,11 @@ pub(crate) fn lower_stmt_with_replacements(
                 kind: MirStmtKind::Expr(value),
                 span: stmt.span,
             });
-            if !secret && !*suppressed && expr.emits_statement_output() {
+            let silent_publication = matches!(
+                output_source,
+                MirStatementOutputSource::AutomaticCall { display: false, .. }
+            );
+            if !secret && (!*suppressed || silent_publication) && expr.emits_statement_output() {
                 let label = match &expr.kind {
                     HirExprKind::Binding(binding) => MirStatementOutputLabel::Binding(*binding),
                     _ => MirStatementOutputLabel::Ans,

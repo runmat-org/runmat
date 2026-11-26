@@ -2394,7 +2394,9 @@ impl LoweringCtx {
                     external_binding_effect,
                     Some(runmat_builtins::BuiltinWorkspaceEffect::LoadsExternalBindings)
                 );
-                let requested_outputs = if *suppressed || loads_external_bindings {
+                // A semicolon only hides display. MATLAB calls the statement
+                // with nargout = 0 either way and sets ans from a first output.
+                let requested_outputs = if loads_external_bindings {
                     RequestedOutputCount::Zero
                 } else {
                     self.requested_outputs_for_expr_stmt(expr)?
@@ -2407,8 +2409,8 @@ impl LoweringCtx {
                 // Establish this scope's result binding only after resolving
                 // the expression: an initial read of ans is still undefined.
                 // Named-variable display and no-output calls never assign ans.
-                if !*suppressed
-                    && lowered.emits_statement_output()
+                // A suppressed statement assigns ans exactly like a displayed one.
+                if lowered.emits_statement_output()
                     && !matches!(lowered.kind, HirExprKind::Binding(_))
                 {
                     let binding = self.define_binding(

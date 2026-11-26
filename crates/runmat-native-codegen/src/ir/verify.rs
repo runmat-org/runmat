@@ -424,7 +424,7 @@ fn verify_function(
                     }
                 }
                 NativeOperation::Statement(MirStmtKind::StatementOutput(output)) => {
-                    if let MirStatementOutputSource::AutomaticCall { ans } = output.source {
+                    if let MirStatementOutputSource::AutomaticCall { ans, .. } = output.source {
                         let producer = position.checked_sub(2).and_then(|index| block.instructions.get(index));
                         if output.label != MirStatementOutputLabel::Ans
                             || function.locals.get(ans.0).and_then(|local| local.name.as_deref()) != Some("ans")
@@ -1829,7 +1829,7 @@ fn statement_output_locals(
         MirStmtKind::PlaceMutation(mutation) => root_local(&mutation.place).into_iter().collect(),
         MirStmtKind::WorkspaceEffect { bindings, .. } => bindings.clone(),
         MirStmtKind::StatementOutput(output) => match output.source {
-            runmat_mir::MirStatementOutputSource::AutomaticCall { ans } => vec![ans],
+            runmat_mir::MirStatementOutputSource::AutomaticCall { ans, .. } => vec![ans],
             _ => Vec::new(),
         },
         MirStmtKind::Expr(_) | MirStmtKind::EnvironmentEffect(_) => Vec::new(),
@@ -1968,7 +1968,7 @@ fn expected_output_count(instruction: &NativeInstruction) -> NativeCodegenResult
                     roots.extend(bindings.iter().copied());
                 }
                 runmat_mir::MirStmtKind::StatementOutput(output) => {
-                    if let runmat_mir::MirStatementOutputSource::AutomaticCall { ans } =
+                    if let runmat_mir::MirStatementOutputSource::AutomaticCall { ans, .. } =
                         output.source
                     {
                         roots.insert(ans);

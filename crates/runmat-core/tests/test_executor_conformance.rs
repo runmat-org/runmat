@@ -516,15 +516,36 @@ async fn ordinary_commands_share_the_compiler_owned_ans_binding() {
             ("1 + 1\nans + 1\n", Some(3.0)),
             ("1 + 1\nans = 7;\n", Some(7.0)),
             ("1 + 1\nanswer = 42;\nanswer\n", Some(2.0)),
-            ("1 + 1;\ndisp(7)\n", None),
+            // A semicolon hides display only: suppressed statements with a
+            // first output set ans, zero-output calls and named variables do not.
+            ("1 + 1;\ndisp(7)\n", Some(2.0)),
             ("answer = 42;\nanswer\n", None),
             ("1 + 1\nclear ans\n", None),
+            ("1 + 1;\nans + 1;\n", Some(3.0)),
+            ("sin(0);\n", Some(0.0)),
+            ("x = [10 20 30];\nx(2);\n", Some(20.0)),
+            ("5;\nx = 3;\nx;\n", Some(5.0)),
+            ("2 + 2;\nfprintf('');\n", Some(4.0)),
+            ("2 + 2;\nnoout;\nfunction noout()\nend\n", Some(4.0)),
+            (
+                "y = twice(3);\ntwice(4);\nfunction r = twice(x)\nr = 2 * x;\nend\n",
+                Some(8.0),
+            ),
+            // Dotted calls select their output count at run time: a value
+            // assigns ans silently, a no-output callee leaves it unchanged.
+            ("s.f = @() 7;\ns.f();\n", Some(7.0)),
+            (
+                "2 + 2;\ns.g = @noout;\ns.g();\nfunction noout()\nend\n",
+                Some(4.0),
+            ),
         ]
         .into_iter()
         .enumerate()
         {
+            // Index 6 is the suppressed form taken to native execution.
+            let hot = jit && (index == 0 || index == 6);
             let mut session = RunMatSession::with_options(jit, false).unwrap();
-            for _ in 0..if jit && index == 0 { 12 } else { 1 } {
+            for _ in 0..if hot { 12 } else { 1 } {
                 let request = runmat_core::abi::ExecutionRequest::for_source(
                     runmat_core::abi::SourceInput::Text {
                         name: "<ans-command>".into(),
@@ -546,10 +567,10 @@ async fn ordinary_commands_share_the_compiler_owned_ans_binding() {
                     "jit={jit}, {source}"
                 );
             }
-            if jit && index == 0 {
+            if hot {
                 assert!(
                     session.stats().jit_compiled > 0,
-                    "ordinary ans never reached native execution"
+                    "ordinary ans never reached native execution: {source}"
                 );
             }
         }
