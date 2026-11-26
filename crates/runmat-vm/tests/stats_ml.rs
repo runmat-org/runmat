@@ -5,7 +5,9 @@ mod test_helpers;
 use test_helpers::execute_source;
 
 /// Run with the program source registered, so `table(A, B)` names its
-/// variables from the argument text as a script run does.
+/// variables from the argument text as a script run does. Same result type
+/// as the shared `execute_source` helper.
+#[allow(clippy::result_large_err)]
 fn execute_source_with_text(
     source: &str,
 ) -> Result<runmat_runtime::execution::RootedValues, runmat_runtime::RuntimeError> {
