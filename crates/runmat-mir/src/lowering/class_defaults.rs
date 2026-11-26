@@ -128,10 +128,7 @@ fn project_matrix(rows: &[Vec<HirExpr>]) -> Option<MirClassDefaultLiteral> {
         }
         projected.push(items);
     }
-    let any_text = projected
-        .iter()
-        .flatten()
-        .any(|item| literal_has_text(item));
+    let any_text = projected.iter().flatten().any(literal_has_text);
     let mut row_grids = Vec::with_capacity(projected.len());
     for items in projected {
         let mut blocks = Vec::with_capacity(items.len());

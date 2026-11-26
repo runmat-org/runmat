@@ -444,7 +444,9 @@ h = BrowserHolder8()
         "{stdout:?}"
     );
     assert!(
-        stdout.contains("h =\n  BrowserHolder8 with properties:\n\n    Child: [1×1 BrowserDefaults8]"),
+        stdout.contains(
+            "h =\n  BrowserHolder8 with properties:\n\n    Child: [1×1 BrowserDefaults8]"
+        ),
         "{stdout:?}"
     );
     runtime.dispose();
