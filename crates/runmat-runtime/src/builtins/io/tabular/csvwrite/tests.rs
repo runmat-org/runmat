@@ -33,7 +33,7 @@ use crate::builtins::common::test_support;
 mod cooperation;
 
 fn csvwrite_builtin(filename: Value, data: Value, rest: Vec<Value>) -> BuiltinResult<Value> {
-    let _provider_lock = runmat_filesystem::provider_override_lock();
+    let _provider_lock = test_support::provider_override_test_lock();
     futures::executor::block_on(super::csvwrite_builtin(
         None,
         filename,
@@ -191,6 +191,7 @@ fn csvwrite_honours_offsets() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn csvwrite_handles_gpu_tensors() {
+    let _filesystem = test_support::filesystem_state_test_guard();
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     test_support::with_test_provider(|provider| {
         let path = temp_path("csv");

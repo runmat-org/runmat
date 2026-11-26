@@ -174,6 +174,7 @@ pub(crate) struct GlobalStateTestGuard {
 
 thread_local! {
     static GLOBAL_STATE_TEST_DEPTH: Cell<usize> = const { Cell::new(0) };
+    static FILESYSTEM_STATE_TEST_DEPTH: Cell<usize> = const { Cell::new(0) };
 }
 
 /// Serialize tests that mutate process-wide runtime state.
@@ -232,21 +233,44 @@ fn register_test_lock_order() {
 /// filesystem provider and also touch acceleration, GC or other process-wide
 /// state take this guard instead of the two locks. Inside it, take
 /// `accel_test_lock`, `with_test_provider` or `gc_test_context` as needed
-/// (they are re-entrant), but not `provider_override_lock` again.
+/// (they are re-entrant). Test helpers that serialize on the provider lock
+/// take [`provider_override_test_lock`], which is a no-op inside this guard;
+/// a direct `provider_override_lock` call inside it panics on the lock order.
+///
+/// The guard is re-entrant on the current thread.
 #[must_use = "the locks are held only while the guard is held"]
 pub struct FilesystemStateTestGuard {
     // Field order is drop order: release the later locks before the provider lock.
     _state: GlobalStateTestGuard,
-    _provider: MutexGuard<'static, ()>,
+    _provider: Option<MutexGuard<'static, ()>>,
+}
+
+impl Drop for FilesystemStateTestGuard {
+    fn drop(&mut self) {
+        FILESYSTEM_STATE_TEST_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    }
 }
 
 pub fn filesystem_state_test_guard() -> FilesystemStateTestGuard {
     register_test_lock_order();
-    let provider = runmat_filesystem::provider_override_lock();
+    let provider = provider_override_test_lock();
     let state = global_state_test_guard();
+    FILESYSTEM_STATE_TEST_DEPTH.with(|depth| depth.set(depth.get() + 1));
     FilesystemStateTestGuard {
         _state: state,
         _provider: provider,
+    }
+}
+
+/// The filesystem provider lock for test helpers that wrap one builtin call.
+/// Returns `None` when this thread already holds it through
+/// [`filesystem_state_test_guard`], so a test can take the provider lock
+/// before the global test-state lock and still call such helpers.
+pub fn provider_override_test_lock() -> Option<MutexGuard<'static, ()>> {
+    if FILESYSTEM_STATE_TEST_DEPTH.with(Cell::get) > 0 {
+        None
+    } else {
+        Some(runmat_filesystem::provider_override_lock())
     }
 }
 
