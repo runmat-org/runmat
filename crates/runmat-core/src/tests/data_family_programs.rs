@@ -269,9 +269,13 @@ if ~(hour(z) == 6 && z == t && strcmp(z.TimeZone, 'UTC')), f{end+1} = 'rezone ke
 k = datetime(t);
 if ~(k == t && strcmp(k.TimeZone, 'America/New_York')), f{end+1} = 'copy'; end
 n = datetime(t, 'TimeZone', '');
-if ~(isempty(char(n.TimeZone)) && hour(n) == 1 && minute(n) == 30), f{end+1} = 'drop zone keeps the clock'; end
+if ~(ischar(n.TimeZone) && isequal(size(n.TimeZone), [0 0]) && hour(n) == 1 && minute(n) == 30), f{end+1} = 'drop zone keeps the clock'; end
+if ~(ischar(t.TimeZone) && isempty(datetime(2024, 1, 1).TimeZone) && ischar(datetime(2024, 1, 1).TimeZone)), f{end+1} = 'TimeZone is char'; end
 p = datetime(2024, 1, 1, 0, 0, 12.5, 'TimeZone', 'Europe/Paris');
 if ~(abs(second(p) - 12.5) < 1e-4), f{end+1} = 'fractional second'; end
+ns = datetime(1710000040.123456789, 'ConvertFrom', 'posixtime', 'TimeZone', 'UTC') + seconds(1e-9 * [0 1]);
+if ~(abs(second(ns(1)) - 40.123456789) < 2e-7 && second(ns(2)) > second(ns(1))), f{end+1} = sprintf('nanosecond second %.9f', second(ns(1))); end
+if ~(abs(second(datetime(2024, 1, 1, 0, 0, 59.999999, 'TimeZone', 'UTC')) - 59.999999) < 1e-9), f{end+1} = 'microsecond second'; end
 if ~(weekday(t) == 1), f{end+1} = 'weekday'; end
 if ~(isequal(datevec(t), [2024 3 10 1 30 0])), f{end+1} = 'datevec'; end
 if ~(abs(datenum(t) - datenum(2024, 3, 10, 1, 30, 0)) < 1e-9), f{end+1} = 'datenum'; end
@@ -290,3 +294,134 @@ try
 catch err
     assert(contains(err.message, 'time zone'), err.message);
 end"#;
+
+/// grouptransform: every documented form (www.mathworks.com/help/matlab/ref/grouptransform.html):
+/// the six named methods, function handles (scalar broadcast and one row per
+/// observation), ReplaceValues, [B,BG], several grouping vectors, numeric bin
+/// counts and edges with IncludedEdge, datetime unit and calendar bins, scalar
+/// duration and calendarDuration widths, duration edges, tables (datavars) and
+/// timetables. Rows with a missing grouping value form one group.
+pub(crate) const GROUPTRANSFORM_FORMS: &str = r#"f = {};
+A = [1; 2; 3; 10; 20; 30]; g = [1; 1; 1; 2; 2; 2];
+if ~isequal(grouptransform(A, g, 'meancenter'), [-1; 0; 1; -10; 0; 10]), f{end+1} = 'meancenter'; end
+if ~(max(abs(grouptransform(A, g, 'zscore') - [-1; 0; 1; -1; 0; 1])) < 1e-12), f{end+1} = 'zscore'; end
+if ~(max(abs(grouptransform(A, g, "norm") - [A(1:3) / norm(A(1:3)); A(4:6) / norm(A(4:6))])) < 1e-12), f{end+1} = 'norm'; end
+if ~(max(abs(grouptransform(A, g, 'rescale') - [0; 0.5; 1; 0; 0.5; 1])) < 1e-12), f{end+1} = 'rescale'; end
+M = [1; NaN; 3; 10; NaN; 30];
+if ~isequal(grouptransform(M, g, 'meanfill'), [1; 2; 3; 10; 20; 30]), f{end+1} = 'meanfill'; end
+if ~isequal(grouptransform(M, g, 'linearfill'), [1; 2; 3; 10; 20; 30]), f{end+1} = 'linearfill'; end
+if ~isequal(grouptransform(A, g, @max), [3; 3; 3; 30; 30; 30]), f{end+1} = 'scalar broadcast'; end
+if ~isequal(grouptransform(A, g, @(x) x - min(x)), [0; 1; 2; 0; 10; 20]), f{end+1} = 'row per observation'; end
+gi = [2; 1; 2; 1; 2; 1];
+if ~isequal(grouptransform(A, gi, @(x) x - x(1)), [0; 0; 2; 8; 19; 28]), f{end+1} = 'source row order'; end
+B = grouptransform(A, g, 'meancenter', 'ReplaceValues', false);
+if ~isequal(B, [A, [-1; 0; 1; -10; 0; 10]]), f{end+1} = 'ReplaceValues false'; end
+C = grouptransform([A, 2 * A], g, 'meancenter');
+if ~isequal(C, [-1 -2; 0 0; 1 2; -10 -20; 0 0; 10 20]), f{end+1} = 'matrix data'; end
+[B, BG] = grouptransform(A, g, 'meancenter');
+if ~isequal(BG, g), f{end+1} = 'BG one vector'; end
+h = [1; 2; 1; 2; 1; 2];
+[B, BG] = grouptransform(A, [g, h], @sum);
+if ~(iscell(BG) && numel(BG) == 2 && isequal(BG{2}, h) && isequal(B, [4; 2; 4; 40; 20; 40])), f{end+1} = 'BG several vectors'; end
+[B, BG] = grouptransform([1; 2; 3; 4], [1; 2; 6; 7], 2, 'meancenter');
+if ~isequal(B, [-0.5; 0.5; -0.5; 0.5]), f{end+1} = sprintf('bin count %s', mat2str(B')); end
+if ~isequal(grouptransform([1; 2; 3; 4], [0; 5; 10; 15], [0 5 10 15], @numel), [1; 1; 2; 2]), f{end+1} = 'edges left'; end
+if ~isequal(grouptransform([1; 2; 3; 4], [0; 5; 10; 15], [0 5 10 15], @numel, 'IncludedEdge', 'right'), [2; 2; 1; 1]), f{end+1} = 'edges right'; end
+if ~isequal(grouptransform([1; 2; 3; 4], [1; NaN; 1; NaN], 'meancenter'), [-1; -1; 1; 1]), f{end+1} = 'missing group'; end
+if ~isequal(grouptransform([1; 2; 3; 4], categorical(["a"; "b"; missing; missing]), @numel), [1; 1; 2; 2]), f{end+1} = 'undefined group'; end
+T = table([1; 1; 2; 2], [1; 3; 10; 30], [2; 4; 6; 8], 'VariableNames', {'g', 'x', 'y'});
+G = grouptransform(T, 'g', 'meancenter');
+if ~(istable(G) && isequal(G.g, T.g) && isequal(G.x, [-1; 1; -10; 10]) && isequal(G.y, [-1; 1; -1; 1])), f{end+1} = 'table'; end
+G = grouptransform(T, 'g', 'meancenter', 'x');
+if ~(isequal(G.y, T.y) && isequal(G.x, [-1; 1; -10; 10])), f{end+1} = 'datavars'; end
+G = grouptransform(T, "g", "meancenter", ReplaceValues=false);
+if ~(width(G) == 5 && isequal(G.meancenter_x, [-1; 1; -10; 10]) && isequal(G.x, T.x)), f{end+1} = 'table append'; end
+TT = timetable(datetime(2024, 1, 1) + days(0:3)', [1; 1; 2; 2], [1; 3; 10; 30], 'VariableNames', {'g', 'x'});
+G = grouptransform(TT, 'g', 'meancenter');
+if ~(istimetable(G) && isequal(G.x, [-1; 1; -10; 10]) && isequal(G.Properties.RowTimes, TT.Properties.RowTimes)), f{end+1} = 'timetable'; end
+T2 = table(datetime(2024, 1, 1) + hours([0; 1; 25; 26]), [1; 3; 10; 30], 'VariableNames', {'t', 'x'});
+G = grouptransform(T2, 't', 'day', 'meancenter');
+if ~(isequal(G.x, [-1; 1; -10; 10]) && any(strcmp(G.Properties.VariableNames, 'day_t'))), f{end+1} = 'day bins'; end
+G = grouptransform(T2, 't', 'dayname', 'meancenter');
+if ~(isequal(G.x, [-1; 1; -10; 10]) && isequal(string(G.dayname_t), ["Monday"; "Monday"; "Tuesday"; "Tuesday"])), f{end+1} = 'dayname'; end
+G = grouptransform(T2, 't', hours(12), 'meancenter');
+if ~(isequal(G.x, [-1; 1; -10; 10]) && any(strcmp(G.Properties.VariableNames, 'disc_t'))), f{end+1} = 'duration width'; end
+[B, BG] = grouptransform([1; 3; 10; 30], hours([0; 1; 25; 26]), hours([0 12 24 36]), 'meancenter');
+if ~(isequal(B, [-1; 1; -10; 10]) && iscategorical(BG)), f{end+1} = 'duration edges'; end
+if ~isequal(grouptransform([1; 3; 10; 30], hours([0; 1; 25; 26]), 'day', 'meancenter'), [-1; 1; -10; 10]), f{end+1} = 'duration day unit'; end
+if ~isequal(grouptransform([1; 3; 10; 30], hours([0; 1; 25; 26]), hours(24), 'meancenter'), [-1; 1; -10; 10]), f{end+1} = 'duration width on durations'; end
+assert(isempty(f), strjoin(f, ', '));
+try
+    grouptransform(A, g, 'nosuchmethod');
+    error('expected an unknown method to fail');
+catch err
+    assert(contains(err.message, 'grouptransform'), err.message);
+end
+try
+    grouptransform(A, g, @(x) x(1:2));
+    error('expected a wrong-height result to fail');
+catch err
+    assert(contains(err.message, 'one row'), err.message);
+end"#;
+
+/// nominal: the page's first example, labels, eq against text and cellstr
+/// (www.mathworks.com/help/stats/nominal.html). The remaining documented
+/// forms (mergelevels, ismember, edges, levels and the other object
+/// functions) are open; see design-coord/073/lanes/data.md round 8.
+pub(crate) const NOMINAL_FORMS: &str = r#"f = {};
+X = {'r' 'b' 'g'; 'g' 'r' 'b'; 'b' 'r' 'g'};
+labels = {'blue', 'green', 'red'};
+colors = nominal(X, labels);
+if ~(strcmp(class(colors), 'nominal') && isequal(size(colors), [3 3])), f{end+1} = 'class and size'; end
+if ~isequal(cellstr(colors(:, 1))', {'red' 'green' 'blue'}), f{end+1} = sprintf('labels %s', strjoin(cellstr(colors(:))', ',')); end
+if ~isequal(colors == 'red', logical([1 0 0; 0 1 0; 0 1 0])), f{end+1} = 'eq'; end
+assert(isempty(f), strjoin(f, ', '));"#;
+
+/// parquetwrite: every name-value option and the documented type mappings,
+/// including row names, LIST cells, nested tables and timetables, zoned and
+/// unzoned datetimes, durations and categoricals
+/// (www.mathworks.com/help/matlab/ref/parquetwrite.html and
+/// .../import_export/datatype-mappings-matlab-parquet.html). Runs natively and
+/// in the browser against the shared filesystem; each file must carry the
+/// Parquet magic at both ends.
+pub(crate) const PARQUETWRITE_FORMS: &str = r#"d = '@DIR@';
+T = table([1; 2; 3], ["a"; "b"; missing], datetime(2024, 1, 1) + days(0:2)', hours([1; 2; NaN]), categorical(["x"; "y"; "x"]), int16([1; -2; 3]), ...
+    'VariableNames', {'n', 's', 't', 'h', 'c', 'i'}, 'RowNames', {'r1', 'r2', 'r3'});
+T.list = {[1 2]; []; 3};
+T.words = {["p" "q"]; string(missing); "z"};
+T.inner = table([4; 5; 6], 'VariableNames', {'q'});
+T.when = timetable(hours([1; 2; 3]), [7; 8; 9]);
+files = {};
+files{end+1} = fullfile(d, 'forms_default.parquet');
+parquetwrite(files{end}, T);
+files{end+1} = fullfile(d, 'forms_options.parquet');
+parquetwrite(files{end}, T, 'VariableCompression', 'brotli', 'VariableEncoding', 'plain', 'RowGroupHeights', 2, 'Version', '1.0');
+files{end+1} = fullfile(d, 'forms_names.parquet');
+parquetwrite(files{end}, T, VariableNames=["N" "S" "T" "H" "C" "I" "L" "W" "In" "Wh"], RowGroupHeights=[1 2], ...
+    VariableCompression=["gzip" "uncompressed" "snappy" "gzip" "snappy" "snappy" "snappy" "snappy" "snappy" "snappy"]);
+TT = timetable(datetime(2024, 3, 10, 'TimeZone', 'America/New_York') + hours(0:2)', [1; 2; 3]);
+files{end+1} = fullfile(d, 'forms_timetable.parquet');
+parquetwrite(files{end}, TT, 'VariableEncoding', 'dictionary');
+for k = 1:numel(files)
+    fid = fopen(files{k}, 'r');
+    b = fread(fid, Inf, 'uint8=>char')';
+    fclose(fid);
+    assert(numel(b) > 8 && strcmp(b(1:4), 'PAR1') && strcmp(b(end-3:end), 'PAR1'), files{k});
+end
+try
+    parquetwrite(fullfile(d, 'bad.parquet'), T, 'RowGroupHeights', [1 1]);
+    error('expected RowGroupHeights that do not sum to the height to fail');
+catch err
+    assert(contains(err.message, 'RowGroupHeights'), err.message);
+end"#;
+
+/// parquetwrite row names and flat columns read back through parquetread
+/// (native only: parquetread decodes in native hosts).
+pub(crate) const PARQUETWRITE_READBACK: &str = r#"d = '@DIR@';
+T = table([1; 2], ["a"; "b"], 'VariableNames', {'n', 's'}, 'RowNames', {'r1', 'r2'});
+f = fullfile(d, 'rows.parquet');
+parquetwrite(f, T);
+R = parquetread(f);
+names = string(R.Properties.VariableNames);
+assert(numel(names) == 3 && startsWith(names(1), "Row") && isequal(names(2:3), ["n" "s"]), strjoin(names, ","));
+assert(isequal(string(R.(char(names(1)))), ["r1"; "r2"]) && isequal(R.n, [1; 2]));"#;

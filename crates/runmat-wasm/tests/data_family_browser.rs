@@ -253,6 +253,8 @@ async fn data_family_documented_forms_execute_in_browser() {
         ("data_defects_round_four.m", DATA_DEFECTS_ROUND_FOUR),
         ("duration_forms.m", DURATION_FORMS),
         ("zoned_datetime_forms.m", ZONED_DATETIME_FORMS),
+        ("grouptransform_forms.m", GROUPTRANSFORM_FORMS),
+        ("nominal_forms.m", NOMINAL_FORMS),
     ];
     let mut failures = Vec::new();
     for (name, program) in programs {

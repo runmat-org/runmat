@@ -98,3 +98,31 @@ fn zoned_datetime_components_and_arithmetic() {
     let mut session = RunMatSession::with_options(false, false).expect("session");
     run_clean(&mut session, ZONED_DATETIME_FORMS);
 }
+
+/// grouptransform documented forms (www.mathworks.com/help/matlab/ref/grouptransform.html).
+#[test]
+fn grouptransform_documented_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, GROUPTRANSFORM_FORMS);
+}
+
+/// nominal documented forms (www.mathworks.com/help/stats/nominal.html).
+#[test]
+fn nominal_documented_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, NOMINAL_FORMS);
+}
+
+/// parquetwrite documented options and type mappings, and row names read
+/// back (www.mathworks.com/help/matlab/ref/parquetwrite.html).
+#[test]
+fn parquetwrite_documented_forms() {
+    let dir = tempfile::TempDir::new().expect("output folder");
+    let folder = dir.path().to_string_lossy().replace('\'', "''");
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, &PARQUETWRITE_FORMS.replace("@DIR@", &folder));
+    run_clean(
+        &mut session,
+        &PARQUETWRITE_READBACK.replace("@DIR@", &folder),
+    );
+}
