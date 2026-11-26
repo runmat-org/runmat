@@ -270,6 +270,14 @@ fn warm_native_foreground_plan_keeps_its_frame_with_parallel_intrinsics() {
     );
 }
 
+/// The same unit with the parallel call inline (no local function) is
+/// admitted to native code and re-enters it on every later attempt.
+#[cfg(all(not(target_arch = "wasm32"), feature = "jit"))]
+#[test]
+fn warm_native_foreground_plan_runs_with_an_inline_parallel_intrinsic() {
+    run_warm_native_foreground_plan("if false\n    pool = gcp('nocreate');\nend\n", true);
+}
+
 #[cfg(all(not(target_arch = "wasm32"), feature = "jit"))]
 fn run_warm_native_foreground_plan(parallel_suffix: &str, require_native: bool) {
     use runmat_value::Value;
