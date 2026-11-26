@@ -220,9 +220,7 @@ fn comparison_output(arguments: &[ValueFact], shape: ShapeFact) -> ValueFact {
         return unknown_host(shape);
     };
     match (backing_of(lhs), backing_of(rhs)) {
-        (DatetimeBacking::Zoned(_), DatetimeBacking::Zoned(_)) => {
-            logical(shape)
-        }
+        (DatetimeBacking::Zoned(_), DatetimeBacking::Zoned(_)) => logical(shape),
         (DatetimeBacking::Civil(_), DatetimeBacking::Civil(_)) => logical(shape),
         (DatetimeBacking::Civil(_), _)
             if matches!(operand(rhs), Operand::Numeric | Operand::Logical) =>

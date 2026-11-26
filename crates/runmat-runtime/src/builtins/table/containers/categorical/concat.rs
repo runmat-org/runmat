@@ -37,7 +37,7 @@ fn operand(value: &Value) -> BuiltinResult<Operand<'_>> {
         Value::Object(object) if has_category_storage(object) => {
             categorical_label_view(object).map(Operand::Categorical)
         }
-        Value::Tensor(tensor) if tensor.len() == 0 => Ok(Operand::Empty),
+        Value::Tensor(tensor) if tensor.is_empty() => Ok(Operand::Empty),
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => Ok(Operand::Labels(
             categorical_labels(value)?,
             value_shape_or_column(value)?,
@@ -71,7 +71,10 @@ fn defined_label(label: &StringElement) -> Option<&str> {
 pub(crate) fn categorical_concat_codes(
     inputs: &[Value],
 ) -> BuiltinResult<(CategoricalConcat, Vec<Value>)> {
-    let operands = inputs.iter().map(operand).collect::<BuiltinResult<Vec<_>>>()?;
+    let operands = inputs
+        .iter()
+        .map(operand)
+        .collect::<BuiltinResult<Vec<_>>>()?;
     let mut prototype: Option<(&ObjectInstance, bool)> = None;
     let mut protected = false;
     let mut categories: Vec<String> = Vec::new();
@@ -84,7 +87,10 @@ pub(crate) fn categorical_concat_codes(
             unreachable!("categorical operand is an object")
         };
         let own = categorical_categories(object)?;
-        let own_protected = matches!(object.properties().get("Protected"), Some(Value::Bool(true)));
+        let own_protected = matches!(
+            object.properties().get("Protected"),
+            Some(Value::Bool(true))
+        );
         match prototype {
             None => {
                 prototype = Some((object, view.is_ordinal()));
@@ -171,7 +177,10 @@ pub(crate) fn categorical_concat_codes(
                 Tensor::new(data, view.shape().to_vec())
             }
             Operand::Labels(labels, shape) => Tensor::new(
-                labels.iter().map(|label| code_of(defined_label(label))).collect(),
+                labels
+                    .iter()
+                    .map(|label| code_of(defined_label(label)))
+                    .collect(),
                 shape.clone(),
             ),
         };

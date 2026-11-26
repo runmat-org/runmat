@@ -20,11 +20,11 @@ mod tests;
 
 pub(crate) use self::binary::{finish_binary_owned, plan_binary, TabularBinaryPlan};
 pub(crate) use self::containers::{
-    categorical_categories, categorical_compare, categorical_concat_codes, categorical_concat_finish,
-    is_categorical_operand, categorical_declared_levels,
-    categorical_extrema_to_value, categorical_from_args, categorical_label_view,
-    categorical_labels, categorical_levels_for_observations, categorical_max_evaluate,
-    categorical_min_evaluate, categorical_observation_labels, timetable_row_times,
+    categorical_categories, categorical_compare, categorical_concat_codes,
+    categorical_concat_finish, categorical_declared_levels, categorical_extrema_to_value,
+    categorical_from_args, categorical_label_view, categorical_labels,
+    categorical_levels_for_observations, categorical_max_evaluate, categorical_min_evaluate,
+    categorical_observation_labels, is_categorical_operand, timetable_row_times,
     CategoricalComparison,
 };
 #[cfg(any(test, feature = "portfolio-qualification"))]

@@ -95,9 +95,7 @@ fn typed_calendar_facts_distinguish_datetime_addition_logical_comparison_and_wro
     }
     for op in [Op::Eq, Op::Ne] {
         let result = call(op, vec![lhs.clone(), lhs.clone()], 1);
-        assert!(
-            matches!(&result.outputs[0].kind, ValueKindFact::Logical)
-        );
+        assert!(matches!(&result.outputs[0].kind, ValueKindFact::Logical));
     }
     let col = ShapeFact::Shaped {
         dims: vec![DimensionFact::Known(3), DimensionFact::Known(1)],

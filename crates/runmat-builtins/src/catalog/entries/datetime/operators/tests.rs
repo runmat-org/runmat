@@ -95,7 +95,8 @@ fn method_inventory_default_contracts_documentation_and_class_declaration_are_jo
     }
 }
 #[test]
-fn operation_specific_rhs_classes_and_logical_comparison_results_are_proven_without_name_dispatch() {
+fn operation_specific_rhs_classes_and_logical_comparison_results_are_proven_without_name_dispatch()
+{
     let scalar = ShapeFact::Scalar;
     for operation in OPERATIONS {
         let lhs = inference::datetime(scalar.clone());

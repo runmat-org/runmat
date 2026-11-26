@@ -183,11 +183,6 @@ async fn project_by_arithmetic(
 }
 
 async fn edges_up_to(lo: &Value, width: &Value, count: usize) -> BuiltinResult<Value> {
-    let steps = Tensor::new(
-        (0..=count).map(|step| step as f64).collect(),
-        vec![1, count + 1],
-    )
-    .map_err(invalid)?;
     let offsets = if class_is(width, standard::CALENDAR_DURATION) {
         // k * calmonths(m) + caldays(d), kept as calendar units so each edge
         // is computed from lo by calendar arithmetic.
@@ -209,7 +204,17 @@ async fn edges_up_to(lo: &Value, width: &Value, count: usize) -> BuiltinResult<V
             scale(&days)?,
         )?
     } else {
-        call("times", &[Value::Tensor(steps), width.clone()]).await?
+        // k * w for a scalar duration width, built as one duration array.
+        let days = duration_tensor_from_duration_value(width)?
+            .as_f64_slice()
+            .and_then(|data| data.first().copied())
+            .ok_or_else(|| invalid("grouptransform: invalid duration bin storage"))?;
+        let offsets = Tensor::new(
+            (0..=count).map(|step| step as f64 * days).collect(),
+            vec![1, count + 1],
+        )
+        .map_err(invalid)?;
+        duration_object_from_days_tensor(None, offsets, "hh:mm:ss")?
     };
     call("plus", &[lo.clone(), offsets]).await
 }

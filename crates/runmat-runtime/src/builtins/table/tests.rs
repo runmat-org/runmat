@@ -3097,7 +3097,7 @@ fn array2table_supports_current_names_and_properties_rules() {
         vec![
             Value::from("VariableNames"),
             Value::StringArray(
-                StringArray::new(vec!["Rows".into(), "B".into()], vec![1, 2]).unwrap(),
+                StringArray::new(vec!["Row".into(), "B".into()], vec![1, 2]).unwrap(),
             ),
         ],
         vec![

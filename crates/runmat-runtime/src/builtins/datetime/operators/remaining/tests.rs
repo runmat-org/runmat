@@ -55,10 +55,7 @@ fn calendar_components_shapes_and_logical_comparison_handle_missing_and_infinite
             run(Op::Eq, vec![lhs.clone(), rhs.clone()]).value(),
             &Value::Bool(equal)
         );
-        assert_eq!(
-            run(Op::Ne, vec![lhs, rhs]).value(),
-            &Value::Bool(!equal)
-        );
+        assert_eq!(run(Op::Ne, vec![lhs, rhs]).value(), &Value::Bool(!equal));
     }
     let lhs = scalar(1., 2.);
     let rhs = calendar_value(vec![2., 3.], vec![4., 5.], vec![1, 2]);
