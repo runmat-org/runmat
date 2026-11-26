@@ -2529,6 +2529,9 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             assert!(restyle(c, &[Value::from("Style"), Value::from("text")]).is_err());
             assign(c, "Callback", Value::from("")).unwrap();
             restyle(c, &[Value::from("Style"), Value::from("text")]).unwrap();
+            assert_eq!(property(c, "Callback"), char_row(""));
+            assign(c, "Callback", Value::from("")).unwrap();
+            assert!(assign(c, "Callback", Value::from("42")).is_err());
             assert_eq!(click(c), None);
             // Value 1 (Max) stayed with the control: the toggle starts down.
             restyle(c, &[Value::from("Style"), Value::from("togglebutton")]).unwrap();

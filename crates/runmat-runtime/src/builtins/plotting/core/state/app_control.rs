@@ -1212,6 +1212,10 @@ pub(crate) fn read(
                 None => Value::CharArray(runmat_value::CharArray::new_row("")),
             }
         }
+        // A classic text control has no Callback registration: it reads ''.
+        "callback" if class == runmat_types::standard::UI_CONTROL => {
+            Value::CharArray(runmat_value::CharArray::new_row(""))
+        }
         "buttondownfcn" | "keypressfcn" | "keyreleasefcn"
             if class == runmat_types::standard::UI_CONTROL =>
         {

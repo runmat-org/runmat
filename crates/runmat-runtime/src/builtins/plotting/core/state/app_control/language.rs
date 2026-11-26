@@ -633,6 +633,14 @@ pub(crate) async fn set(
         let classic_callback = classic_range.is_some()
             && key.eq_ignore_ascii_case("Callback")
             && classic::supports_callback(kind);
+        // A classic text control takes only the empty Callback it reads.
+        if classic_range.is_some()
+            && key.eq_ignore_ascii_case("Callback")
+            && classic::callback_role(kind).is_none()
+            && activation::is_empty(&args[1])
+        {
+            return Ok(());
+        }
         let modern_callback =
             (classic_range.is_none() || !kind.is_edit_field()) && callback_matches(&key, kind);
         if !classic_callback && !modern_callback {
@@ -1094,6 +1102,7 @@ fn edit<'a>(
                     classic_range_changed = true;
                 }
             }
+            "callback" if classic && activation::is_empty(value) => {}
             "callback" if classic && classic::supports_callback(frame.kind) => {
                 classic::validate_callback(frame.kind, value, name)?;
                 edited.callback = Some(value);
