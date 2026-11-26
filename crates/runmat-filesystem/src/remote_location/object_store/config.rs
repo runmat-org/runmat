@@ -34,6 +34,7 @@ impl StoreConfig {
                 put(
                     "region",
                     first_setting(&["AWS_DEFAULT_REGION", "AWS_REGION"])
+                        .or_else(|| crate::remote_location::web::s3_url_region(&location.authority))
                         .or_else(|| Some("us-east-1".to_string())),
                 );
                 put(
@@ -88,6 +89,10 @@ HADOOP_HOME, or write the host as hdfs://host:port/path"
                     format!("hdfs://{}", location.authority)
                 };
                 options.push(("name_node", name_node));
+            }
+            RemoteScheme::Web { secure } => {
+                let scheme = if secure { "https" } else { "http" };
+                options.push(("endpoint", format!("{scheme}://{}", location.authority)));
             }
             RemoteScheme::RunmatServer => unreachable!("server projects use their own provider"),
         }
@@ -187,6 +192,12 @@ HADOOP_HOME, or write the host as hdfs://host:port/path"
             RemoteScheme::Hdfs => {
                 let builder = services::HdfsNative::default()
                     .name_node(self.option("name_node").expect("resolved name node"))
+                    .root("/");
+                Operator::new(builder).map_err(map)?.finish()
+            }
+            RemoteScheme::Web { .. } => {
+                let builder = services::Http::default()
+                    .endpoint(self.option("endpoint").expect("web endpoint"))
                     .root("/");
                 Operator::new(builder).map_err(map)?.finish()
             }

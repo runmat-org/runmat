@@ -6603,6 +6603,7 @@ dependencies = [
  "opendal-service-azblob",
  "opendal-service-gcs",
  "opendal-service-hdfs-native",
+ "opendal-service-http",
  "opendal-service-s3",
 ]
 
@@ -6716,6 +6717,18 @@ dependencies = [
  "bytes",
  "futures",
  "hdfs-native",
+ "log",
+ "opendal-core",
+ "serde",
+]
+
+[[package]]
+name = "opendal-service-http"
+version = "0.57.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb6af628a0bf14075b957179444927e1df40dc7addef382b585a05ef015a077b"
+dependencies = [
+ "http 1.4.2",
  "log",
  "opendal-core",
  "serde",

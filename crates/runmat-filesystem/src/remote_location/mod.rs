@@ -16,8 +16,11 @@
 //!   `wasbs://`, `hdfs://`), over one storage operator per bucket;
 //! - `server_project`: `runmat-server://org/project/path`, over the RunMat
 //!   server workspace client ([`crate::RemoteFsProvider`]);
-//! - `browser`: `s3://`, `gs://` and `wasbs://` in the browser, over the
-//!   services' REST APIs (server-signed URLs, or a SAS token).
+//! - `browser`: `s3://`, `gs://`, `wasbs://` and `hdfs://` in the browser,
+//!   over the services' REST APIs (server-signed URLs, a SAS token, WebHDFS);
+//! - `web`: `https://` object URLs (mapped onto `s3://` and `wasbs://`) and
+//!   read-only internet locations (native: the `opendal` HTTP service;
+//!   browser: `HEAD` and ranged `GET`).
 
 #[cfg(any(test, target_arch = "wasm32"))]
 mod browser;
@@ -29,6 +32,7 @@ pub mod credentials;
 mod object_store;
 mod objects;
 mod server_project;
+mod web;
 
 use std::fmt;
 use std::io;
@@ -51,6 +55,10 @@ pub enum RemoteScheme {
     Hdfs,
     /// `runmat-server://org/project/path`
     RunmatServer,
+    /// `https://host[:port]/path` (and `http://`) on the internet: read only,
+    /// no listing. Object URLs of `s3://` and `wasbs://` storage map to those
+    /// schemes instead (see [`RemoteLocation::parse`]).
+    Web { secure: bool },
 }
 
 impl RemoteScheme {
@@ -62,6 +70,8 @@ impl RemoteScheme {
             Self::Wasbs { secure: false } => "wasb",
             Self::Hdfs => "hdfs",
             Self::RunmatServer => "runmat-server",
+            Self::Web { secure: true } => "https",
+            Self::Web { secure: false } => "http",
         }
     }
 }
@@ -80,11 +90,26 @@ pub struct RemoteLocation {
 impl RemoteLocation {
     /// Parse a remote location. `Ok(None)` means the text is not a remote
     /// location (a local path or another URL scheme).
+    ///
+    /// `https://` (and `http://`) URLs are remote locations too:
+    /// - S3 object URLs, virtual-host style
+    ///   (`https://bucket.s3.region.amazonaws.com/key`, also `bucket.s3.amazonaws.com`
+    ///   and `bucket.s3-region.amazonaws.com`) and path style
+    ///   (`https://s3.region.amazonaws.com/bucket/key`), are `s3://bucket/key`;
+    ///   the region in the host is used when no region setting is set;
+    /// - Azure Blob URLs (`https://account.blob.core.windows.net/container/key`,
+    ///   and the other clouds' `*.blob.core.*` hosts) are
+    ///   `wasbs://container@account.blob.core.windows.net/key` (`wasb://` for
+    ///   `http://`);
+    /// - every other `http(s)://` URL is an internet location
+    ///   ([`RemoteScheme::Web`]): read only.
     pub fn parse(text: &str) -> io::Result<Option<Self>> {
         let Some((scheme_text, rest)) = text.split_once(':') else {
             return Ok(None);
         };
         let scheme = match scheme_text.to_ascii_lowercase().as_str() {
+            "https" => return web::parse(text, rest, true).map(Some),
+            "http" => return web::parse(text, rest, false).map(Some),
             "s3" => RemoteScheme::S3,
             "gs" => RemoteScheme::Gs,
             "wasbs" => RemoteScheme::Wasbs { secure: true },
@@ -130,6 +155,7 @@ impl RemoteLocation {
                 }
             }
             RemoteScheme::Hdfs => {}
+            RemoteScheme::Web { .. } => unreachable!("web URLs parse in web::parse"),
             RemoteScheme::RunmatServer => {
                 // runmat-server://org/project/path: the project is the first
                 // path segment.
@@ -213,7 +239,7 @@ pub fn is_remote_location(path: &Path) -> bool {
         text.split_once(':').is_some_and(|(scheme, _)| {
             matches!(
                 scheme.to_ascii_lowercase().as_str(),
-                "s3" | "gs" | "wasbs" | "wasb" | "hdfs" | "runmat-server"
+                "s3" | "gs" | "wasbs" | "wasb" | "hdfs" | "runmat-server" | "http" | "https"
             )
         })
     })
@@ -316,6 +342,10 @@ fn backend_for(location: &RemoteLocation) -> io::Result<Arc<dyn FsProvider>> {
         Signed(browser::signed::SignedBucket),
         #[cfg(target_arch = "wasm32")]
         Sas(browser::sas::SasContainer),
+        #[cfg(target_arch = "wasm32")]
+        WebHdfs(browser::webhdfs::WebHdfsCluster),
+        #[cfg(target_arch = "wasm32")]
+        Web(RemoteLocation),
         Server(server_project::ProjectKey),
     }
     static CACHE: Lazy<Mutex<HashMap<Key, Arc<dyn FsProvider>>>> =
@@ -334,15 +364,9 @@ fn backend_for(location: &RemoteLocation) -> io::Result<Arc<dyn FsProvider>> {
         #[cfg(target_arch = "wasm32")]
         RemoteScheme::Wasbs { .. } => Key::Sas(browser::sas::SasContainer::resolve(location)?),
         #[cfg(target_arch = "wasm32")]
-        RemoteScheme::Hdfs => {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                format!(
-                    "remote location '{location}' is not available in the browser: \
-HDFS has no browser access; read it in RunMat Desktop or the CLI"
-                ),
-            ))
-        }
+        RemoteScheme::Hdfs => Key::WebHdfs(browser::webhdfs::WebHdfsCluster::resolve(location)?),
+        #[cfg(target_arch = "wasm32")]
+        RemoteScheme::Web { .. } => Key::Web(location.with_key(String::new())),
     };
     if let Some(provider) = CACHE
         .lock()
@@ -365,6 +389,14 @@ HDFS has no browser access; read it in RunMat Desktop or the CLI"
         #[cfg(target_arch = "wasm32")]
         Key::Sas(container) => Arc::new(objects::ObjectFsProvider::new(Arc::new(
             browser::sas::SasObjectApi::new(container.clone()),
+        ))),
+        #[cfg(target_arch = "wasm32")]
+        Key::WebHdfs(cluster) => Arc::new(objects::ObjectFsProvider::new(Arc::new(
+            browser::webhdfs::WebHdfsApi::new(cluster.clone()),
+        ))),
+        #[cfg(target_arch = "wasm32")]
+        Key::Web(origin) => Arc::new(objects::ObjectFsProvider::new(Arc::new(
+            objects::ReadOnlyApi::new(browser::web::WebObjectApi::new(origin), origin.clone()),
         ))),
     };
     let mut cache = CACHE.lock().expect("remote location cache poisoned");

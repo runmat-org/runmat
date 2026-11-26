@@ -14,7 +14,7 @@ use std::ops::Range;
 use once_cell::sync::Lazy;
 use opendal::{ErrorKind as StoreErrorKind, Operator};
 
-use super::objects::{ListPage, ObjectApi, ObjectFsProvider, ObjectHead};
+use super::objects::{ListPage, ObjectApi, ObjectFsProvider, ObjectHead, ReadOnlyApi};
 use super::{RemoteLocation, RemoteScheme};
 
 mod config;
@@ -77,10 +77,14 @@ fn store_error(location: &RemoteLocation, err: opendal::Error) -> io::Error {
 pub(crate) fn provider(config: StoreConfig, base: RemoteLocation) -> io::Result<ObjectFsProvider> {
     // Building the HDFS client connects; do it on the storage runtime.
     let operator = block(async move { config.operator() })?;
-    Ok(ObjectFsProvider::new(std::sync::Arc::new(OperatorApi {
+    let api = OperatorApi {
         operator,
         base: base.with_key(String::new()),
-    })))
+    };
+    Ok(ObjectFsProvider::new(match base.scheme {
+        RemoteScheme::Web { .. } => std::sync::Arc::new(ReadOnlyApi::new(api, base)),
+        _ => std::sync::Arc::new(api),
+    }))
 }
 
 /// One operator, with the bucket (or container, or name node) it serves.

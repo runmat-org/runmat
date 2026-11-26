@@ -13,7 +13,8 @@
 //! | `s3://` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_DEFAULT_REGION` (or `AWS_REGION`), `AWS_ENDPOINT_URL_S3` / `AWS_ENDPOINT_URL` |
 //! | `wasbs://` | `MW_WASB_SAS_TOKEN` or `MW_WASB_SECRET_KEY`; also `AZURE_STORAGE_SAS_TOKEN`, `AZURE_STORAGE_KEY`, `AZURE_STORAGE_CONNECTION_STRING`, `AZURE_STORAGE_BLOB_ENDPOINT` |
 //! | `gs://` | `GOOGLE_APPLICATION_CREDENTIALS`, `STORAGE_EMULATOR_HOST` |
-//! | `hdfs://` | `HADOOP_CONF_DIR`, `MATLAB_HADOOP_INSTALL`, `HADOOP_PREFIX`, `HADOOP_HOME` (for the default name node) |
+//! | `hdfs://` | `HADOOP_CONF_DIR`, `MATLAB_HADOOP_INSTALL`, `HADOOP_PREFIX`, `HADOOP_HOME` (for the default name node); in the browser `RUNMAT_WEBHDFS_URL` and `HADOOP_USER_NAME` |
+//! | `http(s)://` | none (internet locations are read anonymously); S3 and Azure Blob object URLs use the `s3://` and `wasbs://` settings |
 //! | `runmat-server://` | `RUNMAT_SERVER_URL`, `RUNMAT_API_KEY` |
 //!
 //! A session whose `setenv` keeps its own environment installs a

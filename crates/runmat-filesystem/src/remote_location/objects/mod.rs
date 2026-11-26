@@ -34,6 +34,8 @@ use crate::{
 };
 
 mod handles;
+mod read_only;
+pub(crate) use read_only::ReadOnlyApi;
 #[cfg(test)]
 mod tests;
 

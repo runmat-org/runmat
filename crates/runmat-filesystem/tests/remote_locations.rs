@@ -210,3 +210,108 @@ fn hdfs_locations() {
     exercise(&format!("hdfs://{name_node}/data"));
     contract(&format!("hdfs://{name_node}/data"));
 }
+
+#[path = "support/web_server.rs"]
+mod web_server;
+
+/// `https://` S3 object URLs, virtual-host and path style, name the same
+/// objects as `s3://` (the endpoint setting points the client at the
+/// emulator).
+#[test]
+fn s3_object_urls() {
+    let Some(endpoint) = env("RUNMAT_TEST_S3_ENDPOINT") else {
+        return;
+    };
+    set_remote_setting("AWS_ENDPOINT_URL", Some(endpoint));
+    set_remote_setting("AWS_ACCESS_KEY_ID", Some("testing".into()));
+    set_remote_setting("AWS_SECRET_ACCESS_KEY", Some("testing".into()));
+    set_remote_setting("AWS_DEFAULT_REGION", Some("us-east-1".into()));
+    let folder = unique("urls");
+    for (index, url_base) in [
+        "https://rmtest.s3.us-east-1.amazonaws.com",
+        "https://rmtest.s3.amazonaws.com",
+        "https://s3.us-east-1.amazonaws.com/rmtest",
+        "https://s3-us-east-1.amazonaws.com/rmtest",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let url = format!("{url_base}/{folder}/f{index}.txt");
+        let scheme = format!("s3://rmtest/{folder}/f{index}.txt");
+        vfs::write(&url, format!("via {url_base}")).unwrap();
+        assert_eq!(
+            vfs::read_to_string(&scheme).unwrap(),
+            format!("via {url_base}")
+        );
+        vfs::write(&scheme, b"back").unwrap();
+        assert_eq!(vfs::read(&url).unwrap(), b"back");
+        assert!(vfs::metadata(format!("{url_base}/{folder}"))
+            .unwrap()
+            .is_dir());
+    }
+    let names: Vec<String> = vfs::read_dir(format!("https://s3.amazonaws.com/rmtest/{folder}"))
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.file_name().to_string_lossy().to_string())
+        .collect();
+    assert_eq!(names.len(), 4, "{names:?}");
+    futures::executor::block_on(vfs::remove_dir_all_async(format!("s3://rmtest/{folder}")))
+        .unwrap();
+}
+
+/// `https://account.blob.core.windows.net/container/path` names the same
+/// blob as `wasbs://container@account.blob.core.windows.net/path`.
+#[test]
+fn azure_blob_object_urls() {
+    let Some(endpoint) = env("RUNMAT_TEST_WASBS_ENDPOINT") else {
+        return;
+    };
+    set_remote_setting("AZURE_STORAGE_BLOB_ENDPOINT", Some(endpoint));
+    set_remote_setting("MW_WASB_SECRET_KEY", env("RUNMAT_TEST_WASBS_KEY"));
+    let folder = unique("urls");
+    let url = format!("https://devstoreaccount1.blob.core.windows.net/rmtest/{folder}/a.txt");
+    let scheme = format!("wasbs://rmtest@devstoreaccount1.blob.core.windows.net/{folder}/a.txt");
+    let short = format!("wasbs://rmtest@devstoreaccount1/{folder}/a.txt");
+    vfs::write(&url, b"blob url").unwrap();
+    assert_eq!(vfs::read(&scheme).unwrap(), b"blob url");
+    assert_eq!(vfs::read(&short).unwrap(), b"blob url");
+    vfs::write(&short, b"again").unwrap();
+    assert_eq!(vfs::read(&url).unwrap(), b"again");
+    vfs::remove_file(&url).unwrap();
+    assert_eq!(vfs::read(&scheme).unwrap_err().kind(), ErrorKind::NotFound);
+}
+
+/// Internet locations: whole and ranged reads, metadata; writes, deletes
+/// and listings are refused.
+#[test]
+fn internet_locations_are_read_only() {
+    let files = web_server::Files::default();
+    let body: Vec<u8> = (0..=255u8).cycle().take(100_000).collect();
+    files
+        .lock()
+        .unwrap()
+        .insert("/data/blob.bin".into(), body.clone());
+    let base = web_server::serve(files);
+    let url = format!("{base}/data/blob.bin");
+
+    assert_eq!(vfs::read(&url).unwrap(), body);
+    let meta = vfs::metadata(&url).unwrap();
+    assert!(meta.is_file());
+    assert_eq!(meta.len(), body.len() as u64);
+    let mut file = OpenOptions::new().read(true).open(&url).unwrap();
+    file.seek(SeekFrom::Start(70_000)).unwrap();
+    let mut tail = Vec::new();
+    file.read_to_end(&mut tail).unwrap();
+    assert_eq!(tail, body[70_000..]);
+
+    let missing = vfs::read(format!("{base}/data/none.bin")).unwrap_err();
+    assert_eq!(missing.kind(), ErrorKind::NotFound, "{missing}");
+
+    let write = vfs::write(&url, b"x").unwrap_err();
+    assert_eq!(write.kind(), ErrorKind::PermissionDenied, "{write}");
+    assert!(write.to_string().contains("read only"), "{write}");
+    let delete = vfs::remove_file(&url).unwrap_err();
+    assert_eq!(delete.kind(), ErrorKind::PermissionDenied, "{delete}");
+    // A web server has no folders to list.
+    assert!(vfs::read_dir(format!("{base}/data")).is_err());
+}

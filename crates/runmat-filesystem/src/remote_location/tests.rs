@@ -62,13 +62,15 @@ fn local_paths_and_other_urls_are_not_remote_locations() {
         "/tmp/a.csv",
         "C:\\data\\a.csv",
         "a.csv",
-        "https://x/y",
         "file:///a",
+        "ftp://x/y",
     ] {
         assert!(RemoteLocation::parse(text).unwrap().is_none(), "{text}");
         assert!(!is_remote_location(Path::new(text)), "{text}");
     }
     assert!(is_remote_location(Path::new("S3://b/k")));
+    // Internet and object URLs are remote locations (see web.rs).
+    assert!(is_remote_location(Path::new("https://x/y")));
 }
 
 #[test]
