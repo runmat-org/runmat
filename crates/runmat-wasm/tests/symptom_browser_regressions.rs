@@ -427,7 +427,7 @@ fclose(fid);
 fid = fopen(fullfile(pwd, 'BrowserHolder8.m'), 'w');
 fprintf(fid, 'classdef BrowserHolder8\n  properties\n    Child\n  end\n  methods\n    function obj = BrowserHolder8()\n      obj.Child = BrowserDefaults8();\n    end\n  end\nend\n');
 fclose(fid);
-d = BrowserDefaults8;
+d = BrowserDefaults8();
 assert(isequal(d.B, [1 2 3]) && iscell(d.D) && islogical(d.E) && isequal(d.G, 1:3));
 e = BrowserDefaults8.empty(0, 2);
 assert(isa(e, 'BrowserDefaults8') && isequal(size(e), [0 2]));
