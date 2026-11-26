@@ -2,9 +2,7 @@ use super::*;
 
 #[test]
 fn readtimetable_selects_first_time_typed_variable_not_first_column() {
-    // Real-disk reads go through the process-wide filesystem provider, which
-    // other tests replace while they hold this lock.
-    let _fs_lock = runmat_filesystem::provider_override_lock();
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     let _compat = crate::compatibility::push_runmat_extensions_enabled(false);
     let path = unique_path("readtimetable_later_time_column").with_extension("csv");
     fs::write(

@@ -89,9 +89,7 @@ fn rejects_multiple_outputs_before_root_resolution() {
 
 #[test]
 fn accepts_trailing_singleton_text_and_numeric_roots() {
-    // Real-disk reads go through the process-wide filesystem provider, which
-    // other tests replace while they hold this lock.
-    let _fs_lock = runmat_filesystem::provider_override_lock();
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     let directory = tempdir().unwrap();
     let text = directory.path().to_string_lossy().into_owned();
     let chars: Vec<char> = text.chars().collect();
@@ -114,9 +112,7 @@ fn accepts_trailing_singleton_text_and_numeric_roots() {
 
 #[test]
 fn distinguishes_missing_roots_from_files() {
-    // Real-disk reads go through the process-wide filesystem provider, which
-    // other tests replace while they hold this lock.
-    let _fs_lock = runmat_filesystem::provider_override_lock();
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     let directory = tempdir().expect("directory");
     let missing = directory.path().join("missing");
     let missing_error = call(vec![Value::String(

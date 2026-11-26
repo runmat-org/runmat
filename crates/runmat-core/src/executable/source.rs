@@ -335,9 +335,9 @@ mod tests {
 
     #[test]
     fn explicit_primary_has_exact_bytes_without_becoming_an_indexed_source() {
-        // Real-disk reads go through the process-wide filesystem provider, which
-        // other tests replace while they hold this lock.
-        let _fs_lock = runmat_filesystem::provider_override_lock();
+        let _files = runmat_filesystem::pin_thread_provider(std::sync::Arc::new(
+            runmat_filesystem::NativeFsProvider,
+        ));
         let fixture = tempfile::tempdir().expect("project fixture");
         std::fs::create_dir_all(fixture.path().join("src")).expect("source root");
         std::fs::create_dir_all(fixture.path().join("scripts")).expect("entrypoint directory");

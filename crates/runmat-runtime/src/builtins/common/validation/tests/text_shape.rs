@@ -39,9 +39,7 @@ fn text_admission_ignores_only_trailing_singletons() {
 
 #[test]
 fn remaining_file_and_folder_consumers_share_row_admission() {
-    // Real-disk reads go through the process-wide filesystem provider, which
-    // other tests replace while they hold this lock.
-    let _fs_lock = runmat_filesystem::provider_override_lock();
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("validator-shape.txt");
     std::fs::write(&file, b"fixture").unwrap();
