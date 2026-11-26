@@ -69,6 +69,7 @@ uuid = { workspace = true, features = ["serde"] }
 tempfile = "3.20"
 tracing = "0.1"
 rusqlite = { version = "0.32", features = ["bundled", "blob"] }
+runmat-gc = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem"] }
@@ -77,7 +78,6 @@ windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem"] }
 libc = "0.2"
 
 [dev-dependencies]
-runmat-gc = { workspace = true }
 runmat-logging = { workspace = true }
 rcgen = "0.14"
 runmat-geometry-fixtures = { workspace = true }
