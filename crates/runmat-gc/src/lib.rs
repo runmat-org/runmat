@@ -976,6 +976,21 @@ const TEST_COLLECTION_WAIT: std::time::Duration = std::time::Duration::from_secs
 /// frees, so on their thread a collection deferred only by other threads waits
 /// until it can run. Other threads' values stay intact, and a deferral the
 /// test causes itself (its own value borrow) returns at once.
+/// Whether another thread's roots, value borrows, allocation or collection
+/// would make a collection on this thread defer.
+#[cfg(not(target_arch = "wasm32"))]
+fn other_threads_block_collection() -> bool {
+    let own_borrows = THREAD_BORROW_STATE.with(|state| {
+        let state = state.get();
+        state.shared + usize::from(state.mutable)
+    });
+    GC.collection_in_progress.load(Ordering::Acquire)
+        || GC.allocation_in_progress.load(Ordering::Acquire) != 0
+        || GC.active_value_borrows.load(Ordering::Acquire) > own_borrows
+        || registered_roots_exist_on_other_threads()
+        || external_roots_exist_on_other_threads()
+}
+
 fn collect_in_test_heap(collect: impl Fn() -> Result<usize>) -> Result<usize> {
     if GC_TEST_LOCK_HELD.with(|held| held.borrow().0 == 0) {
         return collect();
@@ -988,6 +1003,12 @@ fn collect_in_test_heap(collect: impl Fn() -> Result<usize>) -> Result<usize> {
     {
         let deadline = std::time::Instant::now() + TEST_COLLECTION_WAIT;
         loop {
+            // An attempt marks a collection in progress, which fails other threads'
+            // value borrows, so attempt only once the other threads are quiet.
+            if other_threads_block_collection() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                continue;
+            }
             COLLECTION_COMPLETED_HERE.with(|completed| completed.set(false));
             let collected = collect()?;
             if COLLECTION_COMPLETED_HERE.with(Cell::get) {
