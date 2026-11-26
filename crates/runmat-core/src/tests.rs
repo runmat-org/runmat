@@ -18058,11 +18058,10 @@ fn forced_generic_native_executable_lane_matches_values_outputs_and_nested_calls
         ))
         .expect("native reduced-output execution");
         assert_eq!(native, established);
-        if requested_outputs == 0 {
-            assert_output_values(&native, &[]);
-        } else {
-            assert_single_output(&native, runmat_value::Value::Num(35.0));
-        }
+        // At nargout 0 a function still returns the first output it
+        // assigned (MATLAB R2026a,
+        // https://www.mathworks.com/help/matlab/ref/nargout.html Tips).
+        assert_single_output(&native, runmat_value::Value::Num(35.0));
     }
 }
 

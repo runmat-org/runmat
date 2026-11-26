@@ -558,6 +558,13 @@ impl Compiler {
         body.validate_expression_regions().map_err(|error| {
             CompileError::new(format!("invalid MIR expression region: {error}"))
         })?;
+        // A malformed statement chain reports its typed identifier before
+        // the statement-output check classifies the statement by its steps.
+        for statement in body.blocks.iter().flat_map(|block| &block.statements) {
+            if let MirStmtKind::Expr(MirRvalue::SubscriptChain(chain)) = &statement.kind {
+                self.validate_subscript_chain(chain)?;
+            }
+        }
         body.validate_statement_outputs()
             .map_err(|error| CompileError::new(format!("invalid MIR statement output: {error}")))?;
         self.aggregate_proof = None;
@@ -1322,9 +1329,6 @@ impl Compiler {
     }
 
     fn compile_automatic_statement_call(&mut self, value: &MirRvalue) -> Result<(), CompileError> {
-        if let MirRvalue::SubscriptChain(chain) = value {
-            self.validate_subscript_chain(chain)?;
-        }
         if !value.may_have_automatic_statement_result() {
             return Err(self.compile_error("invalid automatic statement call"));
         }

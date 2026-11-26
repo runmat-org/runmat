@@ -51,6 +51,19 @@ pub(super) async fn dispatch(
                     DispatchDecision::FallThrough,
                 )));
             }
+            // The statement route binds the callee as the ordinary call does:
+            // a nested function keeps its static lexical binding.
+            let bound = match identity {
+                runmat_hir::CallableIdentity::BoundFunction(function) => {
+                    calls::selected_static_call_binding(&context.runtime, instr, pc, *function)?
+                        .or_else(|| function_registry.static_binding(*function))
+                }
+                runmat_hir::CallableIdentity::AnonymousFunction(function)
+                | runmat_hir::CallableIdentity::ExternalFunction { function, .. } => {
+                    calls::selected_static_call_binding(&context.runtime, instr, pc, *function)?
+                }
+                _ => None,
+            };
             let invoke = |args| async move {
                 if let Some(workspace_name) = workspace_name {
                     return calls::handle_workspace_first_prepared_call_with_output_use(
@@ -79,7 +92,7 @@ pub(super) async fn dispatch(
                         runtime: &context.runtime,
                         process_driver: context.process_driver.clone(),
                         identity: identity.clone(),
-                        bound: None,
+                        bound: bound.clone(),
                         fallback_policy: *fallback_policy,
                         out_count,
                         source_id,

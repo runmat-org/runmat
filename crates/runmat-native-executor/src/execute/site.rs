@@ -546,6 +546,18 @@ fn execute_statement(
                     instruction.site.point,
                 )?;
             }
+            // A call statement's ans is a statement root: later blocks read
+            // its SSA value (for example the join after an anonymous body's
+            // nargout == 0 branch), so publish the slot it now holds.
+            if let runmat_mir::MirStatementOutputSource::AutomaticCall { ans, .. } = output.source
+            {
+                let value = state.locals.get(ans.0).copied().ok_or_else(|| {
+                    NativeExecutorError::Host("statement ans root is out of bounds".into())
+                })?;
+                for root in &instruction.outputs {
+                    state.values.insert(root.value, value);
+                }
+            }
         }
         MirStmtKind::Expr(_) => {
             state.pending_assign = None;
