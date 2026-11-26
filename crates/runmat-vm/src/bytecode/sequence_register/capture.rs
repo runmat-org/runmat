@@ -121,6 +121,7 @@ fn captured_argument_specs(instruction: &Instr) -> Option<&[ArgumentSpec]> {
         | Instr::SubmitBatch { args: specs }
         | Instr::FetchOutputs { args: specs, .. }
         | Instr::FetchNext { args: specs, .. }
+        | Instr::WaitFutures { args: specs, .. }
         | Instr::EnsurePool(specs)
         | Instr::CurrentPool(specs) => Some(specs),
         _ => None,

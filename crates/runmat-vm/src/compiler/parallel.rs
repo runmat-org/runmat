@@ -21,7 +21,9 @@ impl Compiler {
         let discards_single_result = call.requested_outputs.known_count() == Some(0)
             && !matches!(
                 intrinsic,
-                ParallelExecutorIntrinsic::FetchOutputs | ParallelExecutorIntrinsic::FetchNext
+                ParallelExecutorIntrinsic::FetchOutputs
+                    | ParallelExecutorIntrinsic::FetchNext
+                    | ParallelExecutorIntrinsic::Wait
             );
         match intrinsic {
             ParallelExecutorIntrinsic::EnsurePool => {
@@ -78,6 +80,25 @@ impl Compiler {
                     )
                 })?;
                 self.emit(Instr::FetchNext {
+                    args,
+                    requested_outputs,
+                });
+            }
+            ParallelExecutorIntrinsic::Wait => {
+                if !has_expansion(&call.args) && !matches!(call.args.len(), 1..=3) {
+                    return Err(self
+                        .compile_error(
+                            "wait accepts a job or futures, optional state and optional timeout",
+                        )
+                        .with_identifier("RunMat:wait:UnsupportedOptions"));
+                }
+                let args = self.compile_parallel_arguments(&call.args)?;
+                let requested_outputs = call.requested_outputs.known_count().ok_or_else(|| {
+                    self.compile_error(
+                        "wait output count cannot be derived from an assignment destination",
+                    )
+                })?;
+                self.emit(Instr::WaitFutures {
                     args,
                     requested_outputs,
                 });

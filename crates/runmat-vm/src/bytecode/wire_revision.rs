@@ -265,6 +265,7 @@ fn is_parallel_argument_instruction(instruction: &Instr) -> bool {
             | Instr::CurrentPool(_)
             | Instr::FetchOutputs { .. }
             | Instr::FetchNext { .. }
+            | Instr::WaitFutures { .. }
     )
 }
 

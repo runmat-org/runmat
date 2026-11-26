@@ -84,6 +84,58 @@ async fn dispatch(state: ParallelDispatchState<'_>) -> ParallelDispatchResult {
                 *requested_outputs,
             )?;
         }
+        Instr::WaitFutures {
+            args,
+            requested_outputs,
+        } => {
+            let arguments = build_user_function_expand_multi_args(
+                stack,
+                args,
+                sequence_state,
+                &execution.runtime,
+            )
+            .await?
+            .with_unbounded_values(|values| values)?;
+            let futures = arguments
+                .first()
+                .and_then(runmat_runtime::parallel::future::output_tasks);
+            let Some(futures) = futures else {
+                // Jobs, timers and devices keep their ordinary `wait`.
+                let outputs = crate::call::call_builtin_async_with_outputs(
+                    &execution.runtime,
+                    "wait",
+                    &arguments,
+                    *requested_outputs,
+                )
+                .await?;
+                super::calls::publish_rooted_fixed_outputs(stack, outputs, *requested_outputs)?;
+                return Ok(Some(DispatchHandled::Generic(
+                    DispatchDecision::FallThrough,
+                )));
+            };
+            let (state, timeout) = tasks::future_wait_options(&arguments[1..])?;
+            if *requested_outputs > usize::from(timeout.is_some()) {
+                return Err(crate::interpreter::errors::mex(
+                    "RunMat:wait:TooManyOutputs",
+                    "only tf = wait(F,state,timeout) returns an output",
+                ));
+            }
+            let reached = tasks::wait_futures(execution, &futures, state, timeout).await?;
+            let outputs = if *requested_outputs == 1 {
+                runmat_value::ValueSequence::single(Value::Bool(reached))
+                    .map_err(runmat_runtime::sequence::sequence_error_to_runtime)?
+            } else {
+                runmat_value::ValueSequence::empty()
+            };
+            super::calls::publish_rooted_fixed_outputs(
+                stack,
+                runmat_runtime::execution::RootedValueSequence::in_context(
+                    outputs,
+                    &execution.runtime,
+                )?,
+                *requested_outputs,
+            )?;
+        }
         _ => return Ok(None),
     }
     Ok(Some(DispatchHandled::Generic(

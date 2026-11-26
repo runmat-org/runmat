@@ -175,6 +175,7 @@ macro_rules! with_instruction_function_references {
             | crate::bytecode::Instr::Await
             | crate::bytecode::Instr::FetchOutputs { .. }
             | crate::bytecode::Instr::FetchNext { .. }
+            | crate::bytecode::Instr::WaitFutures { .. }
             | crate::bytecode::Instr::EnsurePool(..)
             | crate::bytecode::Instr::CurrentPool(..)
             | crate::bytecode::Instr::ExecuteParfor { .. }

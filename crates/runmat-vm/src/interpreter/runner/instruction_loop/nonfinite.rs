@@ -91,6 +91,7 @@ pub(super) async fn published_results(
                     | Instr::LoadMemberDynamicSequence { .. }
                     | Instr::FetchOutputs { .. }
                     | Instr::FetchNext { .. }
+                    | Instr::WaitFutures { .. }
             ) =>
         {
             fixed_outputs(instruction, stack)

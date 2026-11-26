@@ -156,6 +156,7 @@ impl Instr {
             | Instr::SubmitBatch { args: specs }
             | Instr::FetchOutputs { args: specs, .. }
             | Instr::FetchNext { args: specs, .. }
+            | Instr::WaitFutures { args: specs, .. }
             | Instr::EnsurePool(specs)
             | Instr::CurrentPool(specs) => {
                 visit_specs(specs, &mut visit);
@@ -213,7 +214,9 @@ impl Instr {
             Instr::EmitStackTop { label } => {
                 visit_label(label, &mut visit);
             }
-            Instr::PublishAutomaticStatement { ans_slot } => visit(*ans_slot, VmSlotAccess::Other),
+            Instr::PublishAutomaticStatement { ans_slot, .. } => {
+                visit(*ans_slot, VmSlotAccess::Other)
+            }
             Instr::CallAutomaticStatement { specs, .. } => visit_specs(specs, &mut visit),
             Instr::CallAuthoredFree { specs, outputs, .. } => {
                 if let super::AuthoredFreeCallOutputs::FromSlot(slot) = outputs {

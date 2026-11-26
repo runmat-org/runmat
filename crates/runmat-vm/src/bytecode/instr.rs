@@ -877,6 +877,8 @@ pub enum Instr {
     },
     PublishAutomaticStatement {
         ans_slot: usize,
+        /// False for a suppressed statement: assign ans, display nothing.
+        display: bool,
     },
     CallAuthoredFree {
         target: AuthoredFreeCallTarget,
@@ -884,6 +886,12 @@ pub enum Instr {
         specs: Vec<runmat_runtime::call::arguments::ArgumentSpec>,
         layout: runmat_types::AuthoredCallLayout,
         outputs: AuthoredFreeCallOutputs,
+    },
+    // `wait` with its MATLAB-facing arguments: futures are driven by this
+    // executor; any other receiver takes the ordinary `wait` call.
+    WaitFutures {
+        args: Vec<ArgumentSpec>,
+        requested_outputs: usize,
     },
 }
 
@@ -1162,6 +1170,10 @@ impl Instr {
                 effect(args.iter().map(ArgumentSpec::stack_operand_count).sum(), 1)
             }
             Instr::FetchNext {
+                args,
+                requested_outputs,
+            }
+            | Instr::WaitFutures {
                 args,
                 requested_outputs,
             }

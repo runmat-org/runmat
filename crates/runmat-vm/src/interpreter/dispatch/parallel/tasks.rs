@@ -924,6 +924,121 @@ pub(super) fn fetch_outputs_options(arguments: &[Value]) -> Result<bool, Runtime
     Ok(uniform_output)
 }
 
+/// The state a future `wait` blocks for.
+#[derive(Clone, Copy)]
+pub(super) enum FutureWaitState {
+    Running,
+    Finished,
+}
+
+/// `wait(F,state)` and `wait(F,state,timeout)`: state is "finished" (the
+/// default) or "running"; timeout is a real nonnegative scalar in seconds.
+pub(super) fn future_wait_options(
+    options: &[Value],
+) -> Result<(FutureWaitState, Option<f64>), RuntimeError> {
+    if options.len() > 2 {
+        return Err(crate::interpreter::errors::mex(
+            "RunMat:wait:UnsupportedOptions",
+            "wait accepts futures, an optional state and an optional timeout",
+        ));
+    }
+    let state = match options.first() {
+        None => FutureWaitState::Finished,
+        Some(value) => {
+            let text = match value {
+                Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
+                    String::try_from(value).ok()
+                }
+                _ => None,
+            };
+            match text.as_deref() {
+                Some(text) if text.eq_ignore_ascii_case("finished") => FutureWaitState::Finished,
+                Some(text) if text.eq_ignore_ascii_case("running") => FutureWaitState::Running,
+                _ => {
+                    return Err(crate::interpreter::errors::mex(
+                        "RunMat:wait:InvalidState",
+                        "future wait state must be \"finished\" or \"running\"",
+                    ))
+                }
+            }
+        }
+    };
+    let timeout = options
+        .get(1)
+        .map(|value| {
+            let seconds = match value {
+                Value::Num(_) | Value::Int(_) | Value::Tensor(_) => {
+                    f64::try_from(value).unwrap_or(f64::NAN)
+                }
+                _ => f64::NAN,
+            };
+            if seconds.is_nan() || seconds < 0.0 {
+                return Err(crate::interpreter::errors::mex(
+                    "RunMat:wait:InvalidTimeout",
+                    "wait timeout must be a real nonnegative scalar in seconds",
+                ));
+            }
+            Ok(seconds)
+        })
+        .transpose()?;
+    Ok((state, timeout))
+}
+
+/// Block until every future reaches `state`, or until `timeout` seconds
+/// pass. A future that failed or was cancelled has finished; `wait` does not
+/// raise its error (fetchOutputs does).
+pub(super) async fn wait_futures(
+    context: &ExecutionContext,
+    tasks: &[runmat_value::SharedTaskHandle],
+    state: FutureWaitState,
+    timeout: Option<f64>,
+) -> Result<bool, RuntimeError> {
+    use runmat_execution::ExecutionHandleState as State;
+    if timeout.is_none() && matches!(state, FutureWaitState::Finished) {
+        // Awaiting drives a future this client runs itself; the result
+        // stays with the future for a later fetch.
+        for task in tasks {
+            if let Err(error) = await_sequence(context, Value::Task(task.clone())).await {
+                if context.runtime.is_cancelled() {
+                    return Err(error);
+                }
+            }
+        }
+        return Ok(true);
+    }
+    let started = runmat_time::Instant::now();
+    loop {
+        let mut reached = true;
+        for task in tasks {
+            let snapshot = context
+                .runtime
+                .execution()
+                .inspect_task(task)
+                .map_err(execution_error)?;
+            let done = match state {
+                FutureWaitState::Running => {
+                    !matches!(snapshot.state, State::Deferred | State::Queued)
+                }
+                FutureWaitState::Finished => matches!(
+                    snapshot.state,
+                    State::Finished | State::Failed | State::Cancelled
+                ),
+            };
+            if !done {
+                reached = false;
+                break;
+            }
+        }
+        if reached {
+            return Ok(true);
+        }
+        if timeout.is_some_and(|timeout| started.elapsed().as_secs_f64() >= timeout) {
+            return Ok(false);
+        }
+        yield_once(context).await?;
+    }
+}
+
 pub(super) fn timeout_seconds(value: Value) -> Result<f64, RuntimeError> {
     let seconds = match value {
         Value::Num(value) => value,
