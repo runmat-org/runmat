@@ -217,9 +217,28 @@ fn with_context_resolver<R>(
     })?)
 }
 
+/// Holds the workspace test lock. Field order is drop order: the workspace
+/// lock, then the provider lock.
 #[cfg(test)]
-pub(crate) fn test_guard() -> std::sync::MutexGuard<'static, ()> {
-    TEST_WORKSPACE_LOCK
+pub(crate) struct WorkspaceTestGuard {
+    _guard: std::sync::MutexGuard<'static, ()>,
+    _provider: Option<runmat_filesystem::ProviderOverrideGuard>,
+}
+
+/// Serialize tests that replace the workspace resolver. Test lock order is
+/// the filesystem provider lock, the GC test lock, the global test-state lock,
+/// then this lock; the guard takes the provider lock first (it is re-entrant)
+/// unless the thread already holds the GC test lock, so a test that takes this
+/// guard and later a provider-ordered guard cannot invert the order.
+#[cfg(test)]
+pub(crate) fn test_guard() -> WorkspaceTestGuard {
+    let provider =
+        (!runmat_gc::gc_test_lock_held()).then(runmat_filesystem::provider_override_lock);
+    let guard = TEST_WORKSPACE_LOCK
         .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
+        .unwrap_or_else(|poison| poison.into_inner());
+    WorkspaceTestGuard {
+        _guard: guard,
+        _provider: provider,
+    }
 }

@@ -93,12 +93,12 @@ fn exist_descriptor_signatures_cover_core_forms() {
     assert!(labels.contains(&"typeID = exist(name, searchType)"));
 }
 
-fn workspace_guard() -> std::sync::MutexGuard<'static, ()> {
+fn workspace_guard() -> crate::workspace::WorkspaceTestGuard {
     crate::workspace::test_guard()
 }
 
 fn test_guard() -> (
-    std::sync::MutexGuard<'static, ()>,
+    crate::workspace::WorkspaceTestGuard,
     runmat_filesystem::ProviderOverrideGuard,
 ) {
     let fs_lock = runmat_filesystem::provider_override_lock();

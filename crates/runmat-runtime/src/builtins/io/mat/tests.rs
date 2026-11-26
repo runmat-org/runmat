@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// process state. Keep this order identical across every MAT test so a
 /// provider callback cannot invert it while another fixture is active.
 pub(super) struct MatTestStateGuard {
-    _workspace: std::sync::MutexGuard<'static, ()>,
+    _workspace: crate::workspace::WorkspaceTestGuard,
     _filesystem: runmat_filesystem::ProviderOverrideGuard,
     _global: crate::builtins::common::test_support::AccelTestGuard,
 }
