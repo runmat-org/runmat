@@ -72,8 +72,9 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry, kind: LayerKind) ->
     }
     for index in 0..required.min(request.arguments.len()) {
         // 2-D filter and pool sizes may be a scalar or a two-element row.
-        let scalar = !kind.is_input()
-            && !(index == 0 && matches!(kind, LayerKind::Convolution2D | LayerKind::MaxPooling2D));
+        let size_row =
+            index == 0 && matches!(kind, LayerKind::Convolution2D | LayerKind::MaxPooling2D);
+        let scalar = !(kind.is_input() || size_row);
         let invalid_image_shape = kind == LayerKind::ImageInput
             && request.arguments[index]
                 .shape

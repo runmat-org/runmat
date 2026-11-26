@@ -89,4 +89,6 @@ pub(super) use gru::GRU;
 mod convolution;
 pub(super) use convolution::CONVOLUTION;
 mod image_layers;
-pub(super) use image_layers::{ADDITION, BATCH_NORMALIZATION, CONVOLUTION_2D, FLATTEN, MAX_POOLING_2D};
+pub(super) use image_layers::{
+    ADDITION, BATCH_NORMALIZATION, CONVOLUTION_2D, FLATTEN, MAX_POOLING_2D,
+};

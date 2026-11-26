@@ -324,8 +324,7 @@ fn reconcile_serialized_network(
             "load: stored host DAG output differs from its terminal port",
         ));
     }
-    let outputs =
-        super::construction::port_names_value(network_class, output_names, FUNCTION)?;
+    let outputs = super::construction::port_names_value(network_class, output_names, FUNCTION)?;
     ports.select(&outputs, FUNCTION)?;
     let state = super::state::reconcile_serialized_table(
         layers,

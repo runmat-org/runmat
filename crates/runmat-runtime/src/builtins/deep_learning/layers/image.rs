@@ -60,7 +60,10 @@ fn padding(value: Option<Value>, function: &'static str) -> BuiltinResult<(Value
         ));
     }
     let values = numeric_values(&value, function, "Padding")?;
-    if values.iter().any(|v| !v.is_finite() || *v < 0.0 || v.fract() != 0.0) {
+    if values
+        .iter()
+        .any(|v| !v.is_finite() || *v < 0.0 || v.fract() != 0.0)
+    {
         return Err(deep_learning_error(
             function,
             format!("{function}: Padding must contain nonnegative integers"),
@@ -104,7 +107,11 @@ pub(in crate::builtins::deep_learning) fn with_generated_description(
         .is_none_or(|value| scalar_text(value, "layer").is_ok_and(|text| text.is_empty()));
     if empty {
         if let Some(text) = super::super::display::default_description(&object) {
-            super::super::arguments::replace_property(&mut object, "Description", character_row(&text))?;
+            super::super::arguments::replace_property(
+                &mut object,
+                "Description",
+                character_row(&text),
+            )?;
         }
     }
     Ok(Value::Object(object))
@@ -139,8 +146,8 @@ pub(in crate::builtins::deep_learning) async fn convolution_2d_layer_builtin(
         .entry(O::BiasInitializer)
         .or_insert_with(|| character_row("zeros"));
     for option in [O::Weights, O::Bias] {
-        if !options.contains_key(&option) {
-            options.insert(option, empty(FUNCTION)?);
+        if let std::collections::btree_map::Entry::Vacant(slot) = options.entry(option) {
+            slot.insert(empty(FUNCTION)?);
         }
     }
     for (option, default) in [
@@ -224,8 +231,8 @@ pub(in crate::builtins::deep_learning) async fn batch_normalization_layer_builti
         .entry(O::NumChannels)
         .or_insert_with(|| character_row("auto"));
     for option in [O::TrainedMean, O::TrainedVariance, O::Offset, O::Scale] {
-        if !options.contains_key(&option) {
-            options.insert(option, empty(FUNCTION)?);
+        if let std::collections::btree_map::Entry::Vacant(slot) = options.entry(option) {
+            slot.insert(empty(FUNCTION)?);
         }
     }
     for (option, default) in [
@@ -307,7 +314,11 @@ pub(in crate::builtins::deep_learning) async fn addition_layer_builtin(
     let layer = match (layer, options.remove(&O::Description)) {
         (Value::Object(mut object), Some(description)) => {
             let text = scalar_text(&description, FUNCTION)?;
-            super::super::arguments::replace_property(&mut object, "Description", character_row(&text))?;
+            super::super::arguments::replace_property(
+                &mut object,
+                "Description",
+                character_row(&text),
+            )?;
             Value::Object(object)
         }
         (layer, _) => layer,

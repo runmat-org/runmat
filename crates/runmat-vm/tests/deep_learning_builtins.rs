@@ -19,10 +19,7 @@ fn deep_learning_r2026a_doc_examples() {
     }
     let folder = directory.path().to_string_lossy().replace('\'', "''");
     for (api, script) in doc_examples::DOC_EXAMPLES {
-        let program = format!(
-            "cd('{folder}');\n{script}\n{}",
-            doc_examples::DISPLAY_CHECK
-        );
+        let program = format!("cd('{folder}');\n{script}\n{}", doc_examples::DISPLAY_CHECK);
         execute_source(&program).unwrap_or_else(|error| panic!("{api} doc example: {error:?}"));
     }
 }

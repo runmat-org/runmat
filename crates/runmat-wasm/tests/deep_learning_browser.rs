@@ -142,7 +142,10 @@ async fn deep_learning_layer_catalog_examples_execute_in_browser() {
             );
             ran += 1;
         }
-        assert!(ran > 0, "{name} has no portable example to run in the browser");
+        assert!(
+            ran > 0,
+            "{name} has no portable example to run in the browser"
+        );
     }
 }
 
