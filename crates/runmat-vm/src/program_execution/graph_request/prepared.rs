@@ -412,8 +412,7 @@ pub async fn execute_prepared_graph_request_with_task_hooks(
             .execute(&admitted, &selected, &selected_runtime, values, move || {
                 drop(_selected_bound_invoker);
                 async move {
-                    invoke_task_hook(task_hooks, WorkerTaskHook::Finish, &finish_runtime, job)
-                        .await
+                    invoke_task_hook(task_hooks, WorkerTaskHook::Finish, &finish_runtime, job).await
                 }
             })
             .await;

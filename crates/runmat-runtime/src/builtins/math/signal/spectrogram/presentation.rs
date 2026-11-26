@@ -3,8 +3,8 @@
 //! time when no output is requested. Numerical forms never enter here.
 use super::*;
 use crate::builtins::plotting::state::{
-    current_figure_handle, presentation_unavailable, register_surface_handle,
-    render_active_plot, with_render_cause, PlotRenderOptions,
+    current_figure_handle, presentation_unavailable, register_surface_handle, render_active_plot,
+    with_render_cause, PlotRenderOptions,
 };
 use runmat_plot::plots::{ColorMap, ShadingMode, SurfacePlot};
 
