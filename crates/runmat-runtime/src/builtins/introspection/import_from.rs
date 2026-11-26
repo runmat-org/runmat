@@ -2,8 +2,9 @@
 //!
 //! The compiler lowers each such line to `__runmat_import_from(from, names…)`. The names resolve
 //! as a design file's imports do ([`runmat_cad::m_import`]), relative to the folder of the script
-//! that holds the import (the working folder at the command line). Values arrive in SI units:
-//! numbers, text, and structs for materials and whole files.
+//! that holds the import (the working folder at the command line), and `//` paths from the
+//! project root, the outermost folder above it that holds a `runmat.toml`. Values arrive in SI
+//! units: numbers, text, and structs for materials and whole files.
 //!
 //! A part or an assembly imported whole also carries its mass properties (`mass`, `volume`,
 //! `cg`, `inertia`) when this process can regenerate it (native builds with the OCCT kernel).
@@ -25,11 +26,17 @@ fn import_error(message: impl Into<String>) -> crate::RuntimeError {
         .build()
 }
 
-/// The script holding the import, as a slash-separated path; empty at the command line, so
-/// paths resolve against the working folder.
+/// The script holding the import, as a slash-separated path. At the command line it is the
+/// working folder (`<folder>/`), so paths resolve against it and `//` finds the project root
+/// above it.
 fn importer() -> String {
     crate::source_context::current_source_info()
         .and_then(|source| source.lexical_file_fullpath_name().map(str::to_owned))
+        .or_else(|| {
+            runmat_filesystem::current_dir()
+                .ok()
+                .map(|dir| format!("{}/", dir.to_string_lossy().trim_end_matches(['/', '\\'])))
+        })
         .map(|path| path.replace('\\', "/"))
         .unwrap_or_default()
 }

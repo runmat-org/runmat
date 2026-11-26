@@ -11,6 +11,10 @@
 //! - a material: a record of its properties in SI units, groups as nested records
 //!   (`oak.mass_density`, `steel.elastic.youngs_modulus`), with `color` and `source` as text.
 //!
+//! A `from` path resolves as in design files: `./` and `../` paths and bare paths from the
+//! importer's folder, and `//` paths from the project root, the outermost folder above the
+//! importer that holds a `runmat.toml`.
+//!
 //! Feature definitions, profiles, tables and rules shape geometry inside design files and have
 //! no `.m` value; naming one is an error that says so. This module reads text only: mass
 //! properties of a design need a kernel and are added by the runtime.
@@ -18,6 +22,7 @@
 use crate::units::{QuantityKindId, Units};
 use crate::value::{Evaluator, NoDynamicValues, ValueEnv, ValueExpr};
 use runmat_language::document::UseItem;
+use runmat_language::semantic::workspace_path::{ancestors, folder_of, normalize, resolve_path};
 use runmat_language::shared::material::Material;
 use runmat_language::shared::resolve::{self, ModuleFiles};
 use runmat_language::shared::{read_module, SharedDecl, SharedKind, SharedValue};
@@ -63,17 +68,85 @@ pub struct Export {
 /// The files `.m` imports can name.
 pub const IMPORTABLE: &[Dialect] = &[Dialect::Module, Dialect::Part, Dialect::Assembly];
 
+/// `files` with `//` paths read from the project root, as design files read them.
+struct ProjectFiles<'a>(&'a dyn ModuleFiles);
+
+impl ModuleFiles for ProjectFiles<'_> {
+    fn text(&self, path: &str) -> Option<String> {
+        self.0.text(path)
+    }
+
+    fn locate(&self, importer: &str, from: &str) -> Option<String> {
+        match from.strip_prefix("//") {
+            Some(rest) => project_root(self.0, importer).map(|root| under(&root, rest)),
+            None => self.0.locate(importer, from),
+        }
+    }
+}
+
+/// The project root seen from `importer`: the outermost folder above it that holds a
+/// `runmat.toml` (the `//` of a `from` path).
+pub fn project_root(files: &dyn ModuleFiles, importer: &str) -> Option<String> {
+    root_markers(importer)
+        .into_iter()
+        .filter(|(_, marker)| files.text(marker).is_some())
+        .map(|(folder, _)| folder)
+        .last()
+}
+
+/// Each folder above `importer`, nearest first, with the `runmat.toml` path that would make it
+/// the project root.
+pub fn root_markers(importer: &str) -> Vec<(String, String)> {
+    let folder = folder_of(importer);
+    // An absolute path (`/w/p`, `C:/w/p`) ends at its root; a relative one at the workspace's.
+    let absolute = folder.starts_with('/') || folder.get(1..2) == Some(":");
+    ancestors(folder)
+        .into_iter()
+        .filter(|at| !(absolute && at.is_empty()))
+        .map(|at| {
+            let marker = under(&at, "runmat.toml");
+            (at, marker)
+        })
+        .collect()
+}
+
+/// The files that can hold what `from` names, seen from `importer`, for a host that supplies
+/// files before they are read: the file itself, or for a `//` path every `runmat.toml` above the
+/// importer and the file under each of those folders.
+pub fn candidates(importer: &str, from: &str) -> Vec<String> {
+    match from.strip_prefix("//") {
+        Some(rest) => root_markers(importer)
+            .into_iter()
+            .flat_map(|(folder, marker)| [marker, under(&folder, rest)])
+            .collect(),
+        None => vec![resolve_path(importer, from)],
+    }
+}
+
+fn under(folder: &str, rest: &str) -> String {
+    if folder.is_empty() {
+        normalize(rest)
+    } else {
+        normalize(&format!("{folder}/{rest}"))
+    }
+}
+
 /// The file `from` names, seen from `importer`, after checking its kind and that it exists.
 pub fn target(files: &dyn ModuleFiles, importer: &str, from: &str) -> Result<String, String> {
+    let files = &ProjectFiles(files);
     let dialect = Dialect::for_path(from);
     if !dialect.is_some_and(|d| IMPORTABLE.contains(&d)) {
         return Err(format!(
             "`{from}` is not a file `.m` code imports from: an import names a `.module`, `.part` or `.assembly` file"
         ));
     }
-    let path = files
-        .locate(importer, from)
-        .ok_or_else(|| format!("`{from}` names no file"))?;
+    let path = files.locate(importer, from).ok_or_else(|| {
+        if from.starts_with("//") {
+            format!("`{from}` is root-relative, and no runmat.toml marks the project root")
+        } else {
+            format!("`{from}` names no file")
+        }
+    })?;
     if files.text(&path).is_none() {
         return Err(format!("no file `{path}` (imported as \"{from}\")"));
     }
@@ -82,6 +155,7 @@ pub fn target(files: &dyn ModuleFiles, importer: &str, from: &str) -> Result<Str
 
 /// Every name the file `from` offers, in source order.
 pub fn exports(files: &dyn ModuleFiles, importer: &str, from: &str) -> Result<Vec<Export>, String> {
+    let files = &ProjectFiles(files);
     let path = target(files, importer, from)?;
     match Dialect::for_path(&path) {
         Some(Dialect::Module) => Ok(module_exports(files, importer, from, &path)),
@@ -92,6 +166,7 @@ pub fn exports(files: &dyn ModuleFiles, importer: &str, from: &str) -> Result<Ve
 /// `import * as x from "…"`: a record of every name with a value, plus `path`, the file's
 /// workspace path.
 pub fn namespace(files: &dyn ModuleFiles, importer: &str, from: &str) -> Result<MValue, String> {
+    let files = &ProjectFiles(files);
     let path = target(files, importer, from)?;
     let all = exports(files, importer, from)?;
     let mut fields = vec![("path".to_string(), MValue::Text(path.clone()))];
@@ -122,6 +197,7 @@ pub fn named(
     from: &str,
     name: &str,
 ) -> Result<MValue, String> {
+    let files = &ProjectFiles(files);
     let all = exports(files, importer, from)?;
     match all.into_iter().find(|e| e.name == name) {
         Some(export) => export.value,
@@ -459,5 +535,40 @@ mod tests {
         assert!(e.contains("`.module`, `.part` or `.assembly`"), "{e}");
         let e = named(&f, "run.m", "mech/arm.part", "hidden").unwrap_err();
         assert!(e.contains("has no `hidden`"), "{e}");
+    }
+
+    #[test]
+    fn root_paths_read_from_the_outermost_folder_holding_runmat_toml() {
+        let shop = files().remove("lib/shop.module").unwrap();
+        let mut f = BTreeMap::from([
+            ("/w/p/runmat.toml".to_string(), String::new()),
+            ("/w/p/tools/runmat.toml".to_string(), String::new()),
+            ("/w/p/lib/shop.module".to_string(), shop),
+            (
+                "/w/p/tools/lib/more.module".to_string(),
+                "export { oak } from \"//lib/shop.module\"\n".to_string(),
+            ),
+        ]);
+        let script = "/w/p/tools/scripts/run.m";
+        assert_eq!(project_root(&f, script).as_deref(), Some("/w/p"));
+        assert_eq!(
+            named(&f, script, "//lib/shop.module", "wall_t"),
+            Ok(MValue::Number(0.003))
+        );
+        // A module's own `//` imports read from the same root.
+        let oak = named(&f, script, "../lib/more.module", "oak").unwrap();
+        assert_eq!(oak.field("mass_density"), Some(&MValue::Number(700.0)));
+        assert_eq!(
+            candidates(script, "//lib/shop.module")[..4],
+            [
+                "/w/p/tools/scripts/runmat.toml",
+                "/w/p/tools/scripts/lib/shop.module",
+                "/w/p/tools/runmat.toml",
+                "/w/p/tools/lib/shop.module",
+            ]
+        );
+        f.retain(|path, _| !path.ends_with("runmat.toml"));
+        let e = named(&f, script, "//lib/shop.module", "oak").unwrap_err();
+        assert!(e.contains("no runmat.toml marks the project root"), "{e}");
     }
 }

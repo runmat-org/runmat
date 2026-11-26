@@ -890,4 +890,36 @@ fn a_script_imports_a_modules_values_and_matlab_imports_still_work() {
     );
     assert!(!output.status.success(), "{all}");
     assert!(all.contains("did you mean `wall_t`"), "{all}");
+
+    // `//` reads from the project root, the folder holding runmat.toml, as in design files.
+    let rooted = scripts.join("rooted.m");
+    fs::write(
+        &rooted,
+        "import { wall_t } from \"//lib/shop.module\"\nfprintf(\"root wall %g mm\\n\", wall_t * 1000);\n",
+    )
+    .unwrap();
+    let output = run_runmat(&[rooted.to_str().unwrap()]);
+    let all = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output.status.success(), "{all}");
+    assert!(
+        all.contains("no runmat.toml marks the project root"),
+        "{all}"
+    );
+    fs::write(
+        temp_dir.path().join("runmat.toml"),
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[sources]\nroots = [\".\"]\n",
+    )
+    .unwrap();
+    let output = run_runmat(&[rooted.to_str().unwrap()]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(stdout.contains("root wall 3 mm"), "{stdout}");
 }

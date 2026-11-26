@@ -49,13 +49,13 @@ rho = carbon_fiber.mass_density;       % kg/m^3
 fprintf("arm: %.1f g\n", arm.mass * 1e3);
 ```
 
-- **Paths** are relative to the folder of the file that holds the import; at the command line, to the working folder. `./` and `../` work.
+- **Paths** resolve as in design files. A plain, `./` or `../` path is relative to the folder of the file that holds the import, or to the working folder at the command line. A `//` path starts at the project root, the outermost folder above that file that holds a `runmat.toml`: `import { oak } from "//lib/shop.module"` reads `lib/shop.module` at the root wherever the script is. Without a `runmat.toml` above it, a `//` import stops the script with *`//lib/shop.module` is root-relative, and no runmat.toml marks the project root*.
 - **`import * as arm`** binds `arm` to a struct of the whole file. A module gives one field per exported input and material. A part or an assembly gives `path`, `inputs` (each public input at its default) and `materials` (the materials it imports). It also gives `mass`, `volume`, `cg` (1×3) and `inertia` (3×3, about `cg`) when RunMat can regenerate the design in process, which the Desktop and the CLI do.
 - **`import { a, b as c }`** binds each name to its value. A part offers its public inputs and the materials it imports; a module offers what it exports.
 - **Values are in SI units:** an input of `88.2 mm` reads as `0.0882`. A material is a struct of its properties, with groups as nested structs (`steel.elastic.youngs_modulus`) and `color` and `source` as text.
 - **Errors:** a missing file, a name the file doesn't offer, or a feature definition, profile, table or rule (which have no value in `.m` code) stops the script at the import line, with a message such as *import: `materials.module` has no `wal_t`: it offers `carbon_fiber`, `wall_t`; did you mean `wall_t`?*
 - **MATLAB's `import pkg.fn` and `import pkg.*`** keep their meaning. RunMat reads a line as a design import only when it has `* as` or `{ … }` and a quoted `from` path.
-- **In the editor,** hover on an imported name shows its kind, its `///` comment and its value; completion offers a file's names inside `{ }` and a struct's fields after `arm.` or `arm.inputs.`; go to definition opens the declaration. An import whose file or name doesn't resolve is marked on the line.
+- **In the editor,** hover on an imported name shows its kind, its `///` comment and its value; completion offers a file's names inside `{ }` and a struct's fields after `arm.` or `arm.inputs.`; go to definition opens the declaration. An import whose file or name doesn't resolve is marked on the line. This works in the Desktop and in the browser, where the editor loads the imported files for the language server.
 
 The import reads a design at its defaults. To regenerate it at other input values, use `cad.evaluate`, below.
 

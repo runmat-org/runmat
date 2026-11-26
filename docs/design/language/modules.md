@@ -98,7 +98,7 @@ assembly fixture {
 | `import * as shop from "./shop.module"`, then `shop.oak`, `shop.boss(h = 8 mm)`, `gauges = shop.steel_gauges` | every name a module exports, each under the namespace |
 
 - **Kinds are not written.** Each imported name keeps the kind its file declares it with, and the editor shows it on hover.
-- **In `.m` code,** `import * as arm from "arm.part"` and `import { oak } from "shop.module"` read a design's inputs and materials, and a module's values and materials, as MATLAB values in SI units. See [Reading a design in a script](/docs/mcad/scripting#reading-a-design-in-a-script).
+- **In `.m` code,** `import * as arm from "arm.part"` and `import { oak } from "//lib/shop.module"` read a design's inputs and materials, and a module's values and materials, as MATLAB values in SI units. Paths, `//` included, resolve as they do here. See [Reading a design in a script](/docs/mcad/scripting#reading-a-design-in-a-script).
 - **In an assembly,** `instance <occurrence> : <design> = { … }` places an imported design. Its record holds the placement, configuration and other occurrence fields, and `overrides = { <target> = { … } }` for descendants. See [Occurrences and mates](/docs/mcad/assembly/mates).
 - **Drawings, interface frames and fasteners** name an imported design by its local name: `model = hinge_mount`, `to = { frame = interface, part = skeleton, name = wing_ref }`, `fastener = { family = hi_lok }`.
 - **Unused imports** of designs are removed when an edit reprints the file.
