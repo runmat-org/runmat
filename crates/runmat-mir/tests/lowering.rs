@@ -2264,7 +2264,12 @@ fn await_statement_lowers_to_await_terminator_with_resume_block() {
         panic!("expected await terminator");
     };
     assert_eq!(resume, body.blocks[1].id);
-    assert_eq!(body.blocks[1].statements.len(), 1);
+    // `await(g);` resumes by assigning its result to ans (a semicolon hides
+    // display only), then runs `y = 1`.
+    assert!(matches!(
+        body.blocks[1].statements.last().map(|statement| &statement.kind),
+        Some(MirStmtKind::Assign { .. })
+    ));
     assert!(matches!(
         body.blocks[1].terminator.kind,
         MirTerminatorKind::Return(_)
