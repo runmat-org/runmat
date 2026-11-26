@@ -1,0 +1,150 @@
+//! Concurrent mutator tests for the safepoint protocol.
+
+use crate::roots::GlobalRoot;
+use crate::{
+    gc_allocate, gc_clone_value, gc_is_reachable_excluding, gc_register_root, gc_safe_region,
+    gc_test_context, gc_unregister_root, GcHandle, GC,
+};
+use runmat_value::{HandleRef, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Barrier};
+use std::thread;
+
+fn handle_root(handle: GcHandle, name: &str) -> Box<GlobalRoot> {
+    Box::new(GlobalRoot::new(
+        vec![Value::HandleObject(HandleRef {
+            class_name: "SafepointRoot".into(),
+            target: handle,
+            valid: true,
+        })],
+        name.into(),
+    ))
+}
+
+#[test]
+fn collection_sees_roots_of_a_thread_in_a_safe_region() {
+    gc_test_context(|| {
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let worker = thread::spawn(move || {
+            let handle = gc_allocate(Value::String("worker-root".into())).unwrap();
+            let root = gc_register_root(handle_root(handle, "worker")).unwrap();
+            ready_tx.send(()).unwrap();
+            gc_safe_region(|| done_rx.recv().unwrap());
+            let live = gc_clone_value(&handle).is_ok();
+            gc_unregister_root(root).unwrap();
+            live
+        });
+        ready_rx.recv().unwrap();
+        let garbage = gc_allocate(Value::String("main-garbage".into())).unwrap();
+        assert_eq!(
+            gc_is_reachable_excluding(garbage, &[]),
+            Some(false),
+            "reachability answers while another thread holds roots"
+        );
+        let collected = crate::gc_collect_major().unwrap();
+        assert!(collected >= 1, "the collection ran instead of deferring");
+        assert!(gc_clone_value(&garbage).is_err(), "unrooted garbage is freed");
+        done_tx.send(()).unwrap();
+        assert!(worker.join().unwrap(), "the worker's rooted value survives");
+    });
+}
+
+#[test]
+fn collection_defers_while_a_thread_holds_an_unrooted_handle() {
+    gc_test_context(|| {
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let release = Arc::new(AtomicBool::new(false));
+        let worker_release = Arc::clone(&release);
+        let worker = thread::spawn(move || {
+            let handle = gc_allocate(Value::String("unrooted".into())).unwrap();
+            ready_tx.send(()).unwrap();
+            // Running mutator code without a safepoint: the handle is valid
+            // until this thread's own next safepoint.
+            while !worker_release.load(Ordering::Acquire) {
+                std::hint::spin_loop();
+            }
+            gc_clone_value(&handle).is_ok()
+        });
+        ready_rx.recv().unwrap();
+        // Bypass the test wait loop: one explicit attempt.
+        assert_eq!(GC.collect_major().unwrap(), 0, "the collection defers");
+        release.store(true, Ordering::Release);
+        assert!(worker.join().unwrap(), "the running thread's handle stays valid");
+        // The worker exited and detached: nothing blocks the next collection.
+        let garbage = gc_allocate(Value::Num(1.0)).unwrap();
+        assert!(GC.collect_major().unwrap() >= 1);
+        assert!(gc_clone_value(&garbage).is_err());
+    });
+}
+
+#[test]
+fn concurrent_mutators_keep_rooted_values_through_collections() {
+    gc_test_context(|| {
+        const THREADS: usize = 8;
+        const ROUNDS: usize = 200;
+        let start = Arc::new(Barrier::new(THREADS));
+        let workers = (0..THREADS)
+            .map(|thread_index| {
+                let start = Arc::clone(&start);
+                thread::spawn(move || {
+                    start.wait();
+                    for round in 0..ROUNDS {
+                        let text = format!("t{thread_index}-r{round}");
+                        let handle = gc_allocate(Value::String(text.clone().into()))
+                            .expect("allocation");
+                        let root = gc_register_root(handle_root(handle, "mutator"))
+                            .expect("register root");
+                        // Garbage, then a collection attempt that parks or
+                        // stops the other mutators.
+                        for _ in 0..4 {
+                            gc_allocate(Value::Num(round as f64)).expect("garbage");
+                        }
+                        if round % 10 == thread_index % 10 {
+                            GC.collect_minor().expect("minor collection");
+                        }
+                        assert_eq!(
+                            gc_clone_value(&handle).expect("rooted value survives"),
+                            Value::String(text.into())
+                        );
+                        gc_unregister_root(root).expect("unregister root");
+                    }
+                })
+            })
+            .collect::<Vec<_>>();
+        for worker in workers {
+            worker.join().expect("mutator thread");
+        }
+    });
+}
+
+#[test]
+fn a_parked_thread_publishes_the_value_it_is_allocating() {
+    gc_test_context(|| {
+        const ROUNDS: usize = 300;
+        let stop = Arc::new(AtomicBool::new(false));
+        let collector_stop = Arc::clone(&stop);
+        let collector = thread::spawn(move || {
+            while !collector_stop.load(Ordering::Acquire) {
+                let _ = GC.collect_minor();
+                thread::yield_now();
+            }
+        });
+        for round in 0..ROUNDS {
+            // `child` is unrooted but is inside the value being allocated, so
+            // a stop at allocation entry must publish it.
+            let child = gc_allocate(Value::Num(round as f64)).unwrap();
+            let parent = gc_allocate(Value::HandleObject(HandleRef {
+                class_name: "Parent".into(),
+                target: child,
+                valid: true,
+            }))
+            .unwrap();
+            let root = gc_register_root(handle_root(parent, "parent")).unwrap();
+            assert_eq!(gc_clone_value(&child).unwrap(), Value::Num(round as f64));
+            gc_unregister_root(root).unwrap();
+        }
+        stop.store(true, Ordering::Release);
+        collector.join().unwrap();
+    });
+}
