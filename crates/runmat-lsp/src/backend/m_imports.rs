@@ -4,14 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use tower_lsp::lsp_types::{
-    CompletionItem, CompletionItemKind, Diagnostic, DiagnosticSeverity, Hover, HoverContents,
-    Location, MarkupContent, MarkupKind, Position, Range, Url,
-};
+use tower_lsp::lsp_types::{CompletionItem, Diagnostic, Hover, Location, Position, Url};
 
 use crate::core::m_imports::{self, ImportFiles};
-use crate::core::position::{offset_to_position, position_to_offset};
-use crate::core::workspace::{path_to_uri, uri_to_path};
+use crate::core::workspace::uri_to_path;
 
 use super::RunMatLanguageServer;
 
@@ -42,15 +38,7 @@ impl RunMatLanguageServer {
         position: &Position,
     ) -> Option<Hover> {
         let (open, importer) = self.import_context(uri).await;
-        let offset = position_to_offset(text, position);
-        let markdown = m_imports::hover(text, offset, &importer, &ImportFiles { open: &open })?;
-        Some(Hover {
-            contents: HoverContents::Markup(MarkupContent {
-                kind: MarkupKind::Markdown,
-                value: markdown,
-            }),
-            range: None,
-        })
+        m_imports::lsp_hover(text, position, &importer, &ImportFiles { open: &open })
     }
 
     pub(super) async fn m_import_completion(
@@ -60,16 +48,7 @@ impl RunMatLanguageServer {
         position: &Position,
     ) -> Vec<CompletionItem> {
         let (open, importer) = self.import_context(uri).await;
-        let offset = position_to_offset(text, position);
-        m_imports::completion(text, offset, &importer, &ImportFiles { open: &open })
-            .into_iter()
-            .map(|(label, detail)| CompletionItem {
-                label,
-                kind: Some(CompletionItemKind::FIELD),
-                detail: Some(detail),
-                ..CompletionItem::default()
-            })
-            .collect()
+        m_imports::lsp_completion(text, position, &importer, &ImportFiles { open: &open })
     }
 
     pub(super) async fn m_import_definition(
@@ -79,43 +58,11 @@ impl RunMatLanguageServer {
         position: &Position,
     ) -> Option<Location> {
         let (open, importer) = self.import_context(uri).await;
-        let files = ImportFiles { open: &open };
-        let offset = position_to_offset(text, position);
-        let (file, at) = m_imports::definition(text, offset, &importer, &files)?;
-        let range = match at {
-            Some((start, end)) => {
-                let target = runmat_language::shared::resolve::ModuleFiles::text(&files, &file)
-                    .unwrap_or_default();
-                Range::new(
-                    offset_to_position(&target, start),
-                    offset_to_position(&target, end),
-                )
-            }
-            None => Range::default(),
-        };
-        Some(Location {
-            uri: path_to_uri(std::path::Path::new(&file))?,
-            range,
-        })
+        m_imports::lsp_definition(text, position, &importer, &ImportFiles { open: &open })
     }
 
     pub(super) async fn m_import_diagnostics(&self, uri: &Url, text: &str) -> Vec<Diagnostic> {
         let (open, importer) = self.import_context(uri).await;
-        m_imports::diagnostics(text, &importer, &ImportFiles { open: &open })
-            .into_iter()
-            .map(|((start, end), message)| Diagnostic {
-                range: Range::new(
-                    offset_to_position(text, start),
-                    offset_to_position(text, end),
-                ),
-                severity: Some(DiagnosticSeverity::ERROR),
-                source: Some("runmat".to_string()),
-                code: Some(tower_lsp::lsp_types::NumberOrString::String(
-                    "import.not_resolved".to_string(),
-                )),
-                message,
-                ..Diagnostic::default()
-            })
-            .collect()
+        m_imports::lsp_diagnostics(text, &importer, &ImportFiles { open: &open })
     }
 }

@@ -2,14 +2,22 @@
 //! the editor: hover, completion, go to definition and diagnostics.
 //!
 //! Each import line is read on its own, so the rest of a script may be mid-edit. Names resolve
-//! through [`runmat_cad::m_import`], the resolution the runtime uses, against open documents
-//! first and then the files on disk.
+//! through [`runmat_cad::m_import`], the resolution the runtime uses (`//` paths from the project
+//! root included), against open documents first and then the files on disk. The browser server
+//! reads no disk: the host supplies the files [`dependencies`] lists.
 
 use std::collections::BTreeMap;
 
+use lsp_types::{
+    CompletionItem, CompletionItemKind, Diagnostic, DiagnosticSeverity, Hover, HoverContents,
+    Location, MarkupContent, MarkupKind, NumberOrString, Position, Range,
+};
 use runmat_cad::m_import::{self, Export, MValue};
 use runmat_language::shared::resolve::ModuleFiles;
 use runmat_parser::{ImportFromNames, Stmt};
+
+use crate::core::position::{offset_to_position, position_to_offset};
+use crate::core::workspace::path_to_uri;
 
 /// Open documents by path, then the disk.
 pub struct ImportFiles<'a> {
@@ -32,6 +40,9 @@ impl ModuleFiles for ImportFiles<'_> {
     }
 }
 
+/// `(name, local, name range, local range)` of one name in `{ wall_t as t }`.
+pub type ImportedName = (String, String, (usize, usize), (usize, usize));
+
 /// One `import … from "…"` line, with byte ranges in the document.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImportLine {
@@ -39,8 +50,8 @@ pub struct ImportLine {
     pub from_range: (usize, usize),
     /// `* as arm`: the alias and its range.
     pub namespace: Option<(String, (usize, usize))>,
-    /// `{ wall_t as t }`: `(name, local, name range, local range)`.
-    pub names: Vec<(String, String, (usize, usize), (usize, usize))>,
+    /// `{ wall_t as t }`: each name imported.
+    pub names: Vec<ImportedName>,
     /// The whole line.
     pub range: (usize, usize),
 }
@@ -452,6 +463,98 @@ pub fn diagnostics(
     out
 }
 
+/// The files the import lines of `text` read, for a host that supplies files before the server
+/// reads them (the browser server reads no disk): each imported file, and for a `//` path every
+/// `runmat.toml` above `importer` with the file under each of those folders.
+pub fn dependencies(text: &str, importer: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in import_lines(text) {
+        for path in m_import::candidates(importer, &line.from) {
+            if !out.contains(&path) {
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
+/// [`hover`] as an LSP hover.
+pub fn lsp_hover(
+    text: &str,
+    position: &Position,
+    importer: &str,
+    files: &dyn ModuleFiles,
+) -> Option<Hover> {
+    let markdown = hover(text, position_to_offset(text, position), importer, files)?;
+    Some(Hover {
+        contents: HoverContents::Markup(MarkupContent {
+            kind: MarkupKind::Markdown,
+            value: markdown,
+        }),
+        range: None,
+    })
+}
+
+/// [`completion`] as LSP completion items.
+pub fn lsp_completion(
+    text: &str,
+    position: &Position,
+    importer: &str,
+    files: &dyn ModuleFiles,
+) -> Vec<CompletionItem> {
+    completion(text, position_to_offset(text, position), importer, files)
+        .into_iter()
+        .map(|(label, detail)| CompletionItem {
+            label,
+            kind: Some(CompletionItemKind::FIELD),
+            detail: Some(detail),
+            ..CompletionItem::default()
+        })
+        .collect()
+}
+
+/// [`definition`] as an LSP location.
+pub fn lsp_definition(
+    text: &str,
+    position: &Position,
+    importer: &str,
+    files: &dyn ModuleFiles,
+) -> Option<Location> {
+    let (file, at) = definition(text, position_to_offset(text, position), importer, files)?;
+    let range = match at {
+        Some((start, end)) => {
+            let target = files.text(&file).unwrap_or_default();
+            Range::new(
+                offset_to_position(&target, start),
+                offset_to_position(&target, end),
+            )
+        }
+        None => Range::default(),
+    };
+    Some(Location {
+        uri: path_to_uri(std::path::Path::new(&file))?,
+        range,
+    })
+}
+
+/// [`diagnostics`] as LSP diagnostics (`import.not_resolved`).
+pub fn lsp_diagnostics(text: &str, importer: &str, files: &dyn ModuleFiles) -> Vec<Diagnostic> {
+    diagnostics(text, importer, files)
+        .into_iter()
+        .map(|((start, end), message)| Diagnostic {
+            range: Range::new(
+                offset_to_position(text, start),
+                offset_to_position(text, end),
+            ),
+            severity: Some(DiagnosticSeverity::ERROR),
+            source: Some("runmat".to_string()),
+            code: Some(NumberOrString::String("import.not_resolved".to_string())),
+            message,
+            ..Diagnostic::default()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -540,5 +643,39 @@ mod tests {
         assert_eq!(&bad[d[0].0 .0..d[0].0 .1], "wal_t");
         assert!(d[0].1.contains("did you mean `wall_t`"), "{}", d[0].1);
         assert!(d[1].1.contains("no file `/w/gone.part`"), "{}", d[1].1);
+    }
+
+    /// The browser server's path: only supplied files, `//` from the project root.
+    #[test]
+    fn root_paths_resolve_from_supplied_files_and_dependencies_name_them() {
+        let script = "import { wall_t } from \"//lib/shop.module\"\ny = wall_t;\n";
+        let importer = "/w/scripts/run.m";
+        let deps = dependencies(script, importer);
+        assert!(deps.contains(&"/w/runmat.toml".to_string()), "{deps:?}");
+        assert!(deps.contains(&"/w/lib/shop.module".to_string()), "{deps:?}");
+        let mut supplied = files();
+        let d = lsp_diagnostics(script, importer, &supplied);
+        assert!(
+            d[0].message
+                .contains("no runmat.toml marks the project root"),
+            "{d:?}"
+        );
+        supplied.insert("/w/runmat.toml".to_string(), String::new());
+        assert!(lsp_diagnostics(script, importer, &supplied).is_empty());
+        let at = Position::new(1, 5);
+        let hover = lsp_hover(script, &at, importer, &supplied).expect("a hover on wall_t");
+        let HoverContents::Markup(markup) = hover.contents else {
+            panic!("markdown hover")
+        };
+        assert!(markup.value.contains("0.003"), "{}", markup.value);
+        let location = lsp_definition(script, &at, importer, &supplied).unwrap();
+        assert!(
+            location.uri.path().ends_with("/w/lib/shop.module"),
+            "{location:?}"
+        );
+        assert_eq!(
+            dependencies("import { a } from \"../lib/x.module\"\n", importer),
+            ["/w/lib/x.module"]
+        );
     }
 }

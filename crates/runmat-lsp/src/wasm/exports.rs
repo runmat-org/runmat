@@ -23,6 +23,7 @@ use crate::core::design::{
 use crate::core::fea::{analyze_fea_source, is_fea_uri, FeaDocumentAnalysis};
 use crate::core::workspace::workspace_symbols_with_project_async;
 
+mod m_imports;
 mod source_workspace;
 #[cfg(target_arch = "wasm32")]
 mod study_geometry;
@@ -432,10 +433,13 @@ fn design_files() -> DesignFiles {
     files
 }
 
-/// The files a design document reads beyond itself (workspace paths), so the host can supply
-/// those that aren't open with `setDesignFiles`.
+/// The files a design document, or an `.m` document's imports, read beyond itself (workspace
+/// paths), so the host can supply those that aren't open with `setDesignFiles`.
 #[wasm_bindgen(js_name = "designDependencies")]
 pub fn design_dependencies_of(uri: String, text: String) -> Result<JsValue, JsValue> {
+    if let Some(paths) = m_imports::dependencies(&uri, &text) {
+        return to_js(&paths);
+    }
     let Some(parsed) = Url::parse(&uri).ok() else {
         return to_js(&Vec::<String>::new());
     };
@@ -623,6 +627,13 @@ pub fn completion(_uri: String, _line: u32, _character: u32) -> Result<JsValue, 
             items: analysis.completion_items(),
         });
     }
+    let imported = m_imports::completion(&_uri, &doc.text, &position);
+    if !imported.is_empty() {
+        return to_js(&CompletionList {
+            is_incomplete: false,
+            items: imported,
+        });
+    }
     let Some(analysis) = doc.analysis.as_ref() else {
         return to_js(&CompletionList {
             is_incomplete: true,
@@ -654,6 +665,9 @@ pub fn hover(_uri: String, _line: u32, _character: u32) -> Result<JsValue, JsVal
         return analysis
             .hover(&doc.text, &position)
             .map_or(Ok(JsValue::NULL), |hover| to_js(&hover));
+    }
+    if let Some(hover) = m_imports::hover(&_uri, &doc.text, &position) {
+        return to_js(&hover);
     }
     let Some(analysis) = doc.analysis.as_ref() else {
         return Ok(JsValue::NULL);
@@ -758,6 +772,9 @@ pub async fn definition(_uri: String, _line: u32, _character: u32) -> Result<JsV
                 .into_iter()
                 .collect::<Vec<_>>(),
         );
+    }
+    if let Some(location) = m_imports::definition(&_uri, &doc.text, &position) {
+        return to_js(&vec![location]);
     }
     let Some(analysis) = doc.analysis.as_ref() else {
         return Ok(JsValue::NULL);
@@ -984,7 +1001,8 @@ pub fn diagnostics(_uri: String) -> Result<JsValue, JsValue> {
     let Some(analysis) = doc.analysis.as_ref() else {
         return to_js(&Vec::<Diagnostic>::new());
     };
-    let diags: Vec<Diagnostic> = diagnostics_for_document(&doc.text, analysis);
+    let mut diags: Vec<Diagnostic> = diagnostics_for_document(&doc.text, analysis);
+    diags.extend(m_imports::diagnostics(&_uri, &doc.text));
     to_js(&diags)
 }
 
