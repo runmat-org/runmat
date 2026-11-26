@@ -29,7 +29,7 @@ pub fn write_dataset(
 ) -> BuiltinResult<()> {
     let path = lease.path();
     let data = WritableData::from_value(builtin, data)?;
-    let file = File::append(path).map_err(|err| {
+    let file = super::descriptors::with_close_on_exec(path, File::append).map_err(|err| {
         io_error(
             builtin,
             format!("{builtin}: unable to open {}", path.display()),
@@ -243,7 +243,7 @@ pub fn write_attribute(
 ) -> BuiltinResult<()> {
     let path = lease.path();
     let data = WritableData::from_value(builtin, data)?;
-    let file = File::append(path).map_err(|err| {
+    let file = super::descriptors::with_close_on_exec(path, File::append).map_err(|err| {
         io_error(
             builtin,
             format!("{builtin}: unable to open {}", path.display()),

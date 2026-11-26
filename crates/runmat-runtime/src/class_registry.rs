@@ -7,9 +7,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
 use std::sync::Once;
-use std::thread::ThreadId;
 
 use runmat_gc_api::{GcHandle, Trace, Tracer};
 use runmat_types::{
@@ -248,8 +246,6 @@ thread_local! {
     static FALLBACK_STATE: RefCell<RuntimeClassState> = RefCell::new(RuntimeClassState::for_session());
     static CONTEXT_STATES: RefCell<Vec<std::rc::Weak<crate::context::RuntimeContextState>>> =
         const { RefCell::new(Vec::new()) };
-    static STATIC_VALUE_THREAD_REGISTRATION: StaticValueThreadRegistration =
-        const { StaticValueThreadRegistration };
 }
 
 #[derive(Debug, Clone)]
@@ -332,46 +328,25 @@ pub(crate) fn register_context_state(state: &std::rc::Rc<crate::context::Runtime
     });
 }
 
-static STATIC_VALUE_THREADS: once_cell::sync::Lazy<Mutex<HashSet<ThreadId>>> =
-    once_cell::sync::Lazy::new(|| Mutex::new(HashSet::new()));
-
-struct StaticValueThreadRegistration;
-
 fn ensure_gc_root_provider() {
     static REGISTER: Once = Once::new();
     REGISTER.call_once(|| {
         runmat_gc::register_external_root_provider(
             "runmat-runtime-class-statics",
             static_property_gc_roots,
-            static_property_values_exist_on_other_threads,
         );
     });
 }
 
-impl Drop for StaticValueThreadRegistration {
-    fn drop(&mut self) {
-        if let Ok(mut threads) = STATIC_VALUE_THREADS.lock() {
-            threads.remove(&std::thread::current().id());
-        }
-    }
-}
-
+/// This thread's static property values are GC roots the collector reads at
+/// the thread's safepoints.
 fn mark_static_values_thread_active() {
-    STATIC_VALUE_THREAD_REGISTRATION.with(|_| {});
-    if let Ok(mut threads) = STATIC_VALUE_THREADS.lock() {
-        threads.insert(std::thread::current().id());
-    }
+    runmat_gc::gc_note_external_roots_on_current_thread();
 }
 
-pub fn static_property_values_exist_on_other_threads() -> bool {
-    let current = std::thread::current().id();
-    STATIC_VALUE_THREADS
-        .lock()
-        .map(|threads| threads.iter().any(|thread_id| *thread_id != current))
-        .unwrap_or(false)
-}
-
-pub fn static_property_gc_roots() -> Vec<GcHandle> {
+/// This thread's static property roots, or `None` while its class state is
+/// mutably borrowed.
+pub fn static_property_gc_roots() -> Option<Vec<GcHandle>> {
     struct RootCollector(Vec<GcHandle>);
     impl Tracer for RootCollector {
         fn mark(&mut self, handle: GcHandle) {
@@ -379,9 +354,8 @@ pub fn static_property_gc_roots() -> Vec<GcHandle> {
         }
     }
     let mut collector = RootCollector(Vec::new());
-    retained::visit_values(&mut |value| value.trace(&mut collector))
-        .expect("static property registry is borrowed during GC root inspection");
-    collector.0
+    retained::visit_values(&mut |value| value.trace(&mut collector))?;
+    Some(collector.0)
 }
 
 fn primitive_class_registry() -> HashMap<ClassIdentity, RegisteredRuntimeClass> {
