@@ -116,7 +116,7 @@ methods! {
 }
 
 /// One method call: the receiver's state and the remaining arguments.
-pub(super) struct Call<'a> {
+struct Call<'a> {
     pub runtime: &'a RuntimeContext,
     pub name: &'static str,
     pub port: Port,
@@ -215,7 +215,7 @@ async fn call_n(
     Ok(
         crate::call_builtin_sequence_async_with_outputs_in_context(runtime, name, args, outputs)
             .await?
-            .values()
+            .as_slice()
             .to_vec(),
     )
 }

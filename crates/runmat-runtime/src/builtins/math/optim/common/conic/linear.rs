@@ -8,12 +8,10 @@ use num_rational::BigRational;
 use num_traits::{Signed, Zero};
 #[cfg(test)]
 mod tests;
-mod contradiction;
-use contradiction::Contradiction;
 #[cfg(test)]
 mod enclosure;
-#[cfg(test)]
-pub(crate) use enclosure::CoordinateEnclosure;
+mod contradiction;
+use contradiction::Contradiction;
 
 #[derive(Clone)]
 pub(crate) struct ExactLowerBound(BigRational);

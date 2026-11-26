@@ -3,7 +3,7 @@
 
 use runmat_value::Value;
 
-use super::solver::{Goal, Model, Outcome, Solver};
+use super::solver::{Goal, Model, Outcome, Relax, Solver};
 use super::state::{self, column, empty, Mat, Port};
 use super::{call_n, invalid, outputs, Call};
 use crate::context::RuntimeContext;
@@ -146,7 +146,7 @@ pub(super) async fn estimate_frontier(call: Call<'_>) -> BuiltinResult<Value> {
         return Err(invalid("estimateFrontier: too many input arguments"));
     }
     let count = match call.args.first() {
-        None => 10,
+        None => 10.0,
         Some(v) => state::scalar(v, "NumPorts")?.unwrap_or(10.0),
     };
     if count < 1.0 || count.fract() != 0.0 {
@@ -528,11 +528,6 @@ pub(super) async fn estimate_custom_objective_portfolio(call: Call<'_>) -> Built
         Model::require_mean(&call.port)?;
     }
     let mut model = Model::build(&call.port, false)?;
-    if !model.binaries.is_empty() {
-        return Err(invalid(
-            "estimateCustomObjectivePortfolio does not yet support conditional bounds, asset-count limits or the conditional budget",
-        ));
-    }
     if let Some(t) = target_return {
         model
             .ineq
@@ -588,20 +583,107 @@ pub(super) async fn estimate_custom_objective_portfolio(call: Call<'_>) -> Built
         )
         .await?
     };
-    let mut args = vec![objective, column(&z0)?];
-    args.extend(linear_args(&model)?);
-    args.push(nonlcon);
-    args.push(options);
-    let out = call_n(call.runtime, "fmincon", &args, 3).await?;
-    let z = state::vector(&out[0], "solution")?.unwrap_or_default();
-    let x: Vec<f64> = z[..n].iter().map(|v| if v.abs() < 1e-12 { 0.0 } else { *v }).collect();
-    let flag = out.get(2).cloned().unwrap_or(Value::Num(1.0));
-    let mut values = weights_values(&call.port, &[x])?;
-    values.push(flag);
+    let problem = CustomProblem {
+        objective,
+        nonlcon,
+        options,
+        start: z0,
+    };
+    if !model.binaries.is_empty() {
+        // Mixed-integer problems: branch and bound over fmincon relaxations;
+        // the page returns an integer exitflag here.
+        let outcome = solver(&call).branch_and_bound(&model, &Relax::Custom(&problem)).await?;
+        let Outcome::Solved(z, _) = outcome else {
+            return Err(crate::build_runtime_error(
+                "Portfolio: the portfolio set is empty (the constraints are infeasible)",
+            )
+            .with_identifier("RunMat:Portfolio:InfeasibleSet")
+            .build());
+        };
+        let mut values = weights_values(&call.port, &[clean(&z[..n])])?;
+        values.push(Value::Num(1.0));
+        return Ok(outputs(values));
+    }
+    let (z, flag) = problem.solve(call.runtime, &model, &model.lb, &model.ub).await?;
+    let mut values = weights_values(&call.port, &[clean(&z[..n])])?;
+    values.push(exitflag_member(flag, call.runtime)?);
     Ok(outputs(values))
 }
 
-fn linear_args(model: &Model) -> BuiltinResult<Vec<Value>> {
+fn clean(x: &[f64]) -> Vec<f64> {
+    x.iter().map(|v| if v.abs() < 1e-12 { 0.0 } else { *v }).collect()
+}
+
+/// The continuous exitflag: fmincon's integer flag as the documented
+/// `OptimizationExitflag` member.
+fn exitflag_member(flag: f64, runtime: &RuntimeContext) -> BuiltinResult<Value> {
+    use runmat_builtins::OptimizationExitflag as Flag;
+    let member = match flag as i64 {
+        1 => Flag::OptimalSolution,
+        2 => Flag::StepSizeBelowTolerance,
+        3 => Flag::FunctionChangeBelowTolerance,
+        4 | 5 => Flag::DirectionTooSmall,
+        0 => Flag::SolverLimitExceeded,
+        -1 => Flag::OutputFcnStop,
+        -2 => Flag::NoFeasiblePointFound,
+        -3 => Flag::ObjectiveLimitReached,
+        _ => return Ok(Value::Num(flag)),
+    };
+    crate::builtins::math::optim::optimmodel::exitflag::publish_member(member, runtime)
+}
+
+/// A custom objective over the portfolio set, solved with fmincon.
+pub(super) struct CustomProblem {
+    objective: Value,
+    nonlcon: Value,
+    options: Value,
+    start: Vec<f64>,
+}
+
+impl CustomProblem {
+    /// fmincon over the bounds `lb`, `ub`: the solution and fmincon's flag.
+    async fn solve(
+        &self,
+        runtime: &RuntimeContext,
+        model: &Model,
+        lb: &[f64],
+        ub: &[f64],
+    ) -> BuiltinResult<(Vec<f64>, f64)> {
+        let start: Vec<f64> = self
+            .start
+            .iter()
+            .zip(lb.iter().zip(ub))
+            .map(|(x, (l, u))| x.max(*l).min(*u))
+            .collect();
+        let mut args = vec![self.objective.clone(), column(&start)?];
+        args.extend(linear_args(model, lb, ub)?);
+        args.push(self.nonlcon.clone());
+        args.push(self.options.clone());
+        let out = call_n(runtime, "fmincon", &args, 3).await?;
+        let z = state::vector(&out[0], "solution")?.unwrap_or_default();
+        let flag = state::scalar(&out[2], "exitflag")?.unwrap_or(1.0);
+        Ok((z, flag))
+    }
+
+    /// One branch-and-bound node; the objective value orders the nodes.
+    pub(super) async fn relaxation(
+        &self,
+        runtime: &RuntimeContext,
+        model: &Model,
+        lb: &[f64],
+        ub: &[f64],
+    ) -> BuiltinResult<Outcome> {
+        let (z, flag) = self.solve(runtime, model, lb, ub).await?;
+        if flag == -2.0 || z.len() != model.nv {
+            return Ok(Outcome::Infeasible);
+        }
+        let fval = call_n(runtime, "feval", &[self.objective.clone(), column(&z)?], 1).await?;
+        let value = state::scalar(&fval[0], "objective")?.unwrap_or(f64::INFINITY);
+        Ok(Outcome::Solved(z, value))
+    }
+}
+
+fn linear_args(model: &Model, lb: &[f64], ub: &[f64]) -> BuiltinResult<Vec<Value>> {
     let stack = |rows: &[(Vec<f64>, f64)]| -> BuiltinResult<(Value, Value)> {
         if rows.is_empty() {
             return Ok((empty(), empty()));
@@ -624,7 +706,7 @@ fn linear_args(model: &Model) -> BuiltinResult<Vec<Value>> {
             column(v)
         }
     };
-    Ok(vec![a, b, aeq, beq, finite(&model.lb)?, finite(&model.ub)?])
+    Ok(vec![a, b, aeq, beq, finite(lb)?, finite(ub)?])
 }
 
 /// `fun(z(1:n)) * sense` for fmincon over the extended variables.

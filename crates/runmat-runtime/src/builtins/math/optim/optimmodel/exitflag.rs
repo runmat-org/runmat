@@ -24,6 +24,17 @@ pub(super) fn publish(
         flag.name(),
     )
 }
+/// Publish `flag` as an `OptimizationExitflag` member for a builtin outside
+/// the problem-based owner (Portfolio's continuous custom objective).
+pub(crate) fn publish_member(flag: Flag, runtime: &RuntimeContext) -> BuiltinResult<Value> {
+    let policy = Policy {
+        identity: runmat_builtins::BuiltinCatalogIdentity {
+            name: "OptimizationExitflag",
+        },
+        invalid: &runmat_builtins::OPTIMPROBLEM_ERROR_INVALID_INPUT,
+    };
+    Ok(publish(flag, policy, Some(runtime))?.into_value_and_lease().0)
+}
 pub(super) fn read(
     value: &Value,
     policy: Policy,

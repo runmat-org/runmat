@@ -11,6 +11,7 @@
 //! page shows them.
 
 use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 
 use runmat_types::{MemberAccess, MemberName, PropertyDisplayFacts, StaticClassIdentity};
 use runmat_value::Value;
@@ -50,7 +51,7 @@ impl ModelClass {
     fn ensure_registered(&'static self, fields: &[(&str, &Value)]) {
         if let ModelDisplay::Compact(shown) = self.display {
             if let Ok(mut map) = compact_displays().lock() {
-                map.insert(self.class.display_name(), shown);
+                map.insert(self.class.display_name().to_string(), shown);
             }
         }
         ClassRegistration::new(self.class).ensure(|| {
@@ -135,6 +136,12 @@ impl ModelClass {
         )?;
         Ok(object.into_value_and_lease().0)
     }
+}
+
+/// Compact fitted-model display lists, keyed by class name.
+fn compact_displays() -> &'static Mutex<HashMap<String, &'static [&'static str]>> {
+    static DISPLAYS: OnceLock<Mutex<HashMap<String, &'static [&'static str]>>> = OnceLock::new();
+    DISPLAYS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// The compact fitted-model display list of a registered model class.

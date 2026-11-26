@@ -6,8 +6,6 @@ use crate::context::output_projection::{InvocationOutputProjection, RequestedOut
 use crate::context::poll_projection::PollProjection;
 
 mod validation;
-#[cfg(test)]
-pub(crate) use validation::validate_bounded_count;
 pub(crate) use validation::{
     validate_bounded_outputs, validate_bounded_outputs_in, validate_fixed_form_outputs,
     validate_fixed_outputs,

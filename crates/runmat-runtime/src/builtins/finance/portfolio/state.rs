@@ -145,7 +145,7 @@ pub(super) fn is_empty(value: &Value) -> bool {
     match value {
         Value::Tensor(t) => t.len() == 0,
         Value::LogicalArray(a) => a.data.is_empty(),
-        Value::Cell(c) => c.data.is_empty(),
+        Value::Cell(c) => c.data().is_empty(),
         Value::CharArray(c) => c.rows * c.cols == 0,
         Value::StringArray(s) => s.data().is_empty(),
         _ => false,
@@ -153,7 +153,7 @@ pub(super) fn is_empty(value: &Value) -> bool {
 }
 
 /// Typed Portfolio state. `None` is an unset (empty) property.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(super) struct Port {
     pub name: Option<Value>,
     pub num_assets: Option<usize>,
@@ -206,7 +206,41 @@ impl Port {
             solver_type_minlp: "OuterApproximation".into(),
             solver_options_minlp: super::solver::default_minlp_options(),
             default_asset_prefix: "Asset".into(),
-            ..Self::default()
+            uppercase_asset_list: false,
+            name: None,
+            num_assets: None,
+            asset_list: None,
+            init_port: None,
+            asset_mean: None,
+            asset_covar: None,
+            risk_free_rate: None,
+            buy_cost: None,
+            sell_cost: None,
+            a_inequality: None,
+            b_inequality: None,
+            a_equality: None,
+            b_equality: None,
+            lower_bound: None,
+            upper_bound: None,
+            lower_budget: None,
+            upper_budget: None,
+            group_matrix: None,
+            lower_group: None,
+            upper_group: None,
+            group_a: None,
+            group_b: None,
+            lower_ratio: None,
+            upper_ratio: None,
+            tracking_error: None,
+            tracking_port: None,
+            turnover: None,
+            buy_turnover: None,
+            sell_turnover: None,
+            min_num_assets: None,
+            max_num_assets: None,
+            cond_threshold: None,
+            cond_upper_budget: None,
+            bound_type: None,
         }
     }
 
@@ -220,15 +254,6 @@ impl Port {
         self.bound_type
             .as_ref()
             .is_some_and(|types| types.iter().any(|c| *c))
-    }
-
-    /// Whether binary variables are needed (conditional bounds or
-    /// cardinality limits or a conditional budget).
-    pub(super) fn is_mixed_integer(&self) -> bool {
-        self.has_bounds_conditional()
-            || self.min_num_assets.is_some()
-            || self.max_num_assets.is_some()
-            || self.cond_upper_budget.is_some()
     }
 
     pub(super) fn init(&self, n: usize) -> Vec<f64> {
@@ -473,8 +498,8 @@ pub(super) fn text_list(value: &Value) -> BuiltinResult<Option<Vec<String>>> {
     }
     match value {
         Value::Cell(cells) => {
-            let mut out = Vec::with_capacity(cells.data.len());
-            for cell in cells.data.iter() {
+            let mut out = Vec::with_capacity(cells.data().len());
+            for cell in cells.data().iter() {
                 if is_empty(cell) {
                     continue;
                 }

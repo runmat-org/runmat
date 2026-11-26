@@ -22,8 +22,8 @@ fn labels(value: &Value) -> BuiltinResult<Option<(Vec<Option<String>>, Option<Ve
         ))),
         Value::String(text) => Ok(Some((vec![text.as_str().map(str::to_owned)], None))),
         Value::Cell(cells) => {
-            let mut out = Vec::with_capacity(cells.data.len());
-            for cell in cells.data.iter() {
+            let mut out = Vec::with_capacity(cells.data().len());
+            for cell in cells.data().iter() {
                 match cell {
                     Value::CharArray(chars) if chars.rows <= 1 => {
                         let text = crate::builtins::strings::core::compat::scalar_text(cell, "fitctree")?;

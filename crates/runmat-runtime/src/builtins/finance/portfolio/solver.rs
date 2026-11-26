@@ -417,6 +417,13 @@ impl Model {
     }
 }
 
+/// The continuous problem solved at each node: a built-in goal or a custom
+/// objective solved with fmincon.
+pub(super) enum Relax<'a> {
+    Goal(Goal),
+    Custom(&'a super::frontier::CustomProblem),
+}
+
 pub(super) enum Outcome {
     Solved(Vec<f64>, f64),
     Infeasible,
@@ -442,7 +449,7 @@ impl Solver<'_> {
         let outcome = if model.binaries.is_empty() {
             self.relaxation(model, goal, &model.lb, &model.ub).await?
         } else {
-            self.branch_and_bound(model, goal).await?
+            self.branch_and_bound(model, &Relax::Goal(goal)).await?
         };
         match outcome {
             Outcome::Solved(z, _) => Ok(z[..model.n].to_vec()),
@@ -454,7 +461,11 @@ impl Solver<'_> {
         }
     }
 
-    async fn branch_and_bound(&self, model: &Model, goal: Goal) -> BuiltinResult<Outcome> {
+    pub(super) async fn branch_and_bound(
+        &self,
+        model: &Model,
+        relax: &Relax<'_>,
+    ) -> BuiltinResult<Outcome> {
         let options = &self.port.solver_options_minlp;
         let field = |name: &str, default: f64| match options {
             Value::Struct(s) => s
@@ -487,7 +498,11 @@ impl Solver<'_> {
                 )?;
                 break;
             }
-            let Outcome::Solved(z, objective) = self.relaxation(model, goal, &lb, &ub).await? else {
+            let node = match relax {
+                Relax::Goal(goal) => self.relaxation(model, *goal, &lb, &ub).await?,
+                Relax::Custom(problem) => problem.relaxation(self.runtime, model, &lb, &ub).await?,
+            };
+            let Outcome::Solved(z, objective) = node else {
                 continue;
             };
             if let Some((_, incumbent)) = &best {

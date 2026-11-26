@@ -26,10 +26,6 @@ pub(crate) use self::containers::{
     categorical_min_evaluate, categorical_observation_labels, timetable_row_times,
     CategoricalComparison,
 };
-#[cfg(test)]
-pub(crate) use self::containers::{
-    categorical_from_static_levels_in_captured_context, CategoricalLabelView,
-};
 pub(crate) use self::display::{categorical_label_at, ManagedTablePreview};
 pub use self::display::{table_display_text, table_summary_text};
 use self::facade::*;

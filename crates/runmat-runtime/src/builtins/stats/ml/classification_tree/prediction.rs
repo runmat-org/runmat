@@ -208,7 +208,7 @@ fn category_sides(object: &ObjectInstance) -> BuiltinResult<Vec<(usize, f64, usi
 fn text_levels_property(object: &ObjectInstance) -> Vec<Vec<String>> {
     match object.properties().get("__RunMatTreeTextLevels") {
         Some(Value::Cell(cells)) => cells
-            .data
+            .data()
             .iter()
             .map(|cell| match cell {
                 Value::StringArray(array) => array
