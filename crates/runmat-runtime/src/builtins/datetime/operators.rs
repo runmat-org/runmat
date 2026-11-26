@@ -60,13 +60,16 @@ pub(super) async fn datetime_read_step(
                 runmat_types::standard::DATETIME_TIME_ZONE_PROPERTY => {
                     let zoned = runmat_value::zoned_datetime::ZonedArray::from_object(&object)
                         .map_err(datetime_error)?;
-                    let value = if zoned.is_some() {
-                        object
-                            .property(runmat_types::standard::DATETIME_TIME_ZONE_PROPERTY)
-                            .expect("validated zone storage")
-                            .clone()
-                    } else {
-                        Value::String(crate::call::argument_text::copy_str("", runtime)?.into())
+                    // The TimeZone property is a character vector; an
+                    // unzoned value reads back as '' (0x0 char).
+                    let value = match zoned {
+                        Some(zoned) => {
+                            Value::CharArray(runmat_value::CharArray::new_row(zoned.zone()))
+                        }
+                        None => Value::CharArray(
+                            runmat_value::CharArray::from_unicode_scalars(Vec::new(), 0, 0)
+                                .map_err(datetime_error)?,
+                        ),
                     };
                     RootedValue::in_optional_context(value, runtime)
                 }

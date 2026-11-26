@@ -169,6 +169,32 @@ pub(in crate::builtins::datetime) async fn map(
             .map_err(|source| never_retry(source.into_runtime_error()))?
     };
     work.check()?;
+    // A zoned array reads its components from the clock times themselves,
+    // which keep nanoseconds; serial dates resolve only about 10 microseconds.
+    if let Value::Object(object) = value {
+        if let Some((clocks, shape)) =
+            super::super::local_clocks_for_zoned_object(object).map_err(never_retry)?
+        {
+            let mut values = Vec::with_capacity(clocks.len());
+            for chunk in clocks.chunks(256) {
+                for clock in chunk {
+                    values.push(clock.as_ref().map_or(f64::NAN, &extract));
+                }
+                work.cooperate(chunk.len() as u64).await?;
+            }
+            work.check()?;
+            if values.len() == 1 {
+                return Ok(Value::Num(values[0]));
+            }
+            let receipt = output::admit(&work, &shape, 0)?;
+            let mut output = output::Output::new(&work, &shape, values.len(), receipt.as_ref())?;
+            for (index, component) in values.into_iter().enumerate() {
+                output.set(index, component);
+            }
+            output.check(&work)?;
+            return output.finish(&work);
+        }
+    }
     let source = SerialView::borrow(value)?;
     if source.len() == 1 {
         work.charge(1).await?;

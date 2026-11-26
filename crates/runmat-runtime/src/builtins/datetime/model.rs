@@ -228,16 +228,34 @@ pub(crate) fn serial_tensor_for_object(obj: &ObjectInstance) -> BuiltinResult<Te
 /// its own TimeZone, the frame in which MATLAB reports the components of a
 /// zoned datetime (hour, day, ymd, datenum, ...). NaT maps to NaN.
 pub(crate) fn local_serial_tensor_for_object(obj: &ObjectInstance) -> BuiltinResult<Tensor> {
+    let Some((clocks, shape)) = local_clocks_for_zoned_object(obj)? else {
+        return serial_tensor_for_object(obj);
+    };
+    let serials = clocks
+        .into_iter()
+        .map(|clock| clock.map_or(f64::NAN, serial_for_clock))
+        .collect();
+    Tensor::new(serials, shape).map_err(|err| datetime_error(format!("datetime: {err}")))
+}
+
+/// The clock times of a zoned array in its own TimeZone at full (nanosecond)
+/// precision, with their shape; `None` for an unzoned array. NaT is `None`.
+/// Components such as `second` read these directly, so they keep the
+/// nanoseconds that a serial date (about 10 microseconds) cannot carry.
+#[allow(clippy::type_complexity)]
+pub(crate) fn local_clocks_for_zoned_object(
+    obj: &ObjectInstance,
+) -> BuiltinResult<Option<(Vec<Option<NaiveDateTime>>, Vec<usize>)>> {
     let Some(zoned) =
         runmat_value::zoned_datetime::ZonedArray::from_object(obj).map_err(datetime_error)?
     else {
-        return serial_tensor_for_object(obj);
+        return Ok(None);
     };
     let calendar = crate::context::ZonedCivilCalendar::capture(zoned.time_zone(), None)?;
-    let mut serials = Vec::with_capacity(zoned.len());
+    let mut clocks = Vec::with_capacity(zoned.len());
     for index in 0..zoned.len() {
-        serials.push(match zoned.at(index).map_err(datetime_error)? {
-            Some(instant) => serial_for_clock(
+        clocks.push(match zoned.at(index).map_err(datetime_error)? {
+            Some(instant) => Some(
                 calendar
                     .at(instant)
                     .ok_or_else(|| {
@@ -245,11 +263,10 @@ pub(crate) fn local_serial_tensor_for_object(obj: &ObjectInstance) -> BuiltinRes
                     })?
                     .naive_local(),
             ),
-            None => f64::NAN,
+            None => None,
         });
     }
-    Tensor::new(serials, zoned.shape().to_vec())
-        .map_err(|err| datetime_error(format!("datetime: {err}")))
+    Ok(Some((clocks, zoned.shape().to_vec())))
 }
 
 /// The serial date of a clock time, chosen among the nearest doubles so that
