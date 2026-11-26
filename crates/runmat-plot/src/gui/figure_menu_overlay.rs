@@ -558,7 +558,10 @@ mod tests {
                 item(1, Some(0), "&Open", true, true),
                 item(2, Some(0), "&Disabled", true, false),
                 item(3, Some(0), "&Hidden", false, true),
-                item(4, None, "O&ther", true, true),
+                // Mid-word mnemonic 'h'. Two siblings with one mnemonic
+                // are ambiguous and never dispatched, so this must not be
+                // "O&ther" ('t', the same as "&Tools").
+                item(4, None, "Ot&her", true, true),
                 item(5, Some(4), "&Inspect", true, true),
                 item(6, Some(0), "&More", true, true),
                 item(7, Some(6), "&Nested", true, true),
