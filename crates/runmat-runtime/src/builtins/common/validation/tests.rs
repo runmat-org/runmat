@@ -790,6 +790,9 @@ fn namedargs2cell_rejects_top_level_integers_and_preserves_integer_fields_exactl
 
 #[test]
 fn validator_surface_accepts_and_rejects_representative_values() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let temp_dir = tempfile::tempdir().unwrap();
     let file_path = temp_dir.path().join("data.txt");
     std::fs::write(&file_path, "ok").unwrap();

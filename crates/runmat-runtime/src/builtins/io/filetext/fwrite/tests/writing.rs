@@ -75,6 +75,9 @@ fn nd_character_payload_flattens_every_page_in_column_first_order() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn borrowed_integer_storage_writes_exact_bytes_for_every_class() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let _guard = registry_guard();
     registry::reset_for_tests();
     let cases = vec![
@@ -142,6 +145,9 @@ fn borrowed_integer_storage_writes_exact_bytes_for_every_class() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn borrowed_character_pages_strings_and_logical_values_write_exact_bytes() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let _guard = registry_guard();
     registry::reset_for_tests();
     let chars = runmat_value::CharArray::from_unicode_scalars_with_shape(
@@ -179,6 +185,9 @@ fn borrowed_character_pages_strings_and_logical_values_write_exact_bytes() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn fwrite_double_precision_writes_native_endian() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let _guard = registry_guard();
     registry::reset_for_tests();
     let path = unique_path("fwrite_double");
@@ -210,6 +219,9 @@ fn fwrite_double_precision_writes_native_endian() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn fwrite_big_endian_uint16() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let _guard = registry_guard();
     registry::reset_for_tests();
     let path = unique_path("fwrite_be");
@@ -237,6 +249,9 @@ fn fwrite_big_endian_uint16() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn fwrite_skip_inserts_padding() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let _guard = registry_guard();
     registry::reset_for_tests();
     let path = unique_path("fwrite_skip");
@@ -263,6 +278,9 @@ fn fwrite_skip_inserts_padding() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn fwrite_gpu_tensor_gathers_before_write() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let _guard = registry_guard();
     registry::reset_for_tests();
     let path = unique_path("fwrite_gpu");
@@ -326,6 +344,9 @@ fn fwrite_gpu_tensor_gathers_before_write() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn fwrite_invalid_precision_errors() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let _guard = registry_guard();
     registry::reset_for_tests();
     let path = unique_path("fwrite_invalid_precision");
@@ -349,6 +370,9 @@ fn fwrite_invalid_precision_errors() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn fwrite_negative_skip_errors() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let _guard = registry_guard();
     registry::reset_for_tests();
     let path = unique_path("fwrite_negative_skip");
@@ -373,6 +397,9 @@ fn fwrite_negative_skip_errors() {
 #[test]
 #[cfg(feature = "wgpu")]
 fn fwrite_wgpu_tensor_roundtrip() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
     let _guard = registry_guard();
     registry::reset_for_tests();

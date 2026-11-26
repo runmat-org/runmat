@@ -22,6 +22,9 @@ fn call(args: Vec<Value>) -> BuiltinResult<Value> {
 
 #[test]
 fn navigation_delivers_exact_typed_position_and_requires_host_support() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let directory = tempdir().unwrap();
     let path = directory.path().join("navigate.m");
     std::fs::write(&path, "value = 1;\n").unwrap();
@@ -100,6 +103,9 @@ fn option_and_host_position_admission_precede_any_resident_download() {
 
 #[test]
 fn opentoline_resolves_file_and_returns_empty_array() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let dir = tempdir().expect("tempdir");
     let path = dir.path().join("target.m");
     std::fs::write(&path, "a = 1;\nb = 2;\n").expect("write file");
@@ -220,6 +226,9 @@ fn opentoline_resident_position_is_gated_without_provider_access() {
 
 #[test]
 fn opentoline_automatically_resident_double_position_gathers_in_strict_mode() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let dir = tempdir().expect("tempdir");
     let path = dir.path().join("target.m");
     std::fs::write(&path, "a = 1;\n").expect("write file");
@@ -245,6 +254,9 @@ fn opentoline_automatically_resident_double_position_gathers_in_strict_mode() {
 
 #[test]
 fn opentoline_accepts_column_and_select_option() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let dir = tempdir().expect("tempdir");
     let path = dir.path().join("target.m");
     std::fs::write(&path, "abcdef\n").expect("write file");
@@ -262,6 +274,9 @@ fn opentoline_accepts_column_and_select_option() {
 
 #[test]
 fn opentoline_command_form_text_line_and_column_are_supported() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let dir = tempdir().expect("tempdir");
     let path = dir.path().join("target.m");
     std::fs::write(&path, "abcdef\n").expect("write file");
@@ -289,6 +304,9 @@ fn opentoline_rejects_missing_file() {
 
 #[test]
 fn opentoline_rejects_invalid_positions_and_options() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let dir = tempdir().expect("tempdir");
     let path = dir.path().join("target.m");
     std::fs::write(&path, "abcdef\n").expect("write file");
@@ -312,6 +330,9 @@ fn opentoline_rejects_invalid_positions_and_options() {
 
 #[test]
 fn opentoline_rejects_too_many_outputs() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let dir = tempdir().expect("tempdir");
     let path = dir.path().join("target.m");
     std::fs::write(&path, "abcdef\n").expect("write file");

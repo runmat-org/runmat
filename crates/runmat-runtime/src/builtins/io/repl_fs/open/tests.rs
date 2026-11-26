@@ -4,6 +4,9 @@ mod selected_context;
 
 #[test]
 fn invalid_names_reject_without_host_or_provider_access() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let resident = Value::GpuTensor(
         crate::builtins::io::repl_fs::test_support::unregistered_numeric_allocation(vec![1, 1])
             .handle,
@@ -147,6 +150,9 @@ impl crate::context::RuntimeBuiltinService for SelectedOpenfigService {
 
 #[test]
 fn figure_archive_uses_the_exact_selected_openfig_binding() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let directory = tempdir().expect("tempdir");
     let path = directory.path().join("selected.fig");
     std::fs::write(&path, b"selected binding fixture").expect("write fixture");
@@ -172,6 +178,9 @@ fn figure_archive_uses_the_exact_selected_openfig_binding() {
 
 #[test]
 fn corrupt_figure_archive_preserves_openfig_error_without_mat_fallthrough() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let directory = tempdir().expect("tempdir");
     let path = directory.path().join("corrupt.fig");
     std::fs::write(&path, b"not a RunMat figure archive").expect("write fixture");
@@ -241,6 +250,9 @@ fn open_variable_name_requests_host_editor() {
 
 #[test]
 fn editor_file_requires_a_host_and_delivers_the_resolved_path() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let directory = tempdir().unwrap();
     let path = directory.path().join("editor.m");
     std::fs::write(&path, "value = 1;\n").unwrap();
@@ -270,6 +282,9 @@ fn editor_file_requires_a_host_and_delivers_the_resolved_path() {
 
 #[test]
 fn zero_output_extension_handler_is_handled_without_viewer_fallthrough() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let _guard = workspace_guard();
     let directory = tempdir().unwrap();
     let path = directory.path().join("custom.audit");
@@ -321,6 +336,9 @@ fn open_resolves_m_file_on_current_path() {
 
 #[test]
 fn open_calls_custom_extension_handler() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let _guard = workspace_guard();
     ensure_test_resolver();
     set_workspace(&[]);
@@ -428,6 +446,9 @@ fn open_accepts_project_and_model_file_classes_as_viewer_requests() {
 
 #[test]
 fn open_preserves_spaces_in_string_filename() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let _guard = workspace_guard();
     ensure_test_resolver();
     set_workspace(&[]);
@@ -456,6 +477,9 @@ fn open_rejects_more_than_one_output() {
 
 #[test]
 fn open_unsupported_file_type_errors() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let _guard = workspace_guard();
     ensure_test_resolver();
     set_workspace(&[]);

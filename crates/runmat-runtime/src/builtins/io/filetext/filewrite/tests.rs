@@ -38,6 +38,9 @@ fn unique_path(prefix: &str) -> PathBuf {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_writes_text_content() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_text");
@@ -64,6 +67,9 @@ fn filewrite_writes_text_content() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_appends_when_requested() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_append");
@@ -85,6 +91,9 @@ fn filewrite_appends_when_requested() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_errors_on_invalid_ascii() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_ascii_error");
@@ -106,6 +115,9 @@ fn filewrite_errors_on_invalid_ascii() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_writes_raw_bytes_from_tensor() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_raw_bytes");
@@ -130,6 +142,9 @@ fn filewrite_writes_raw_bytes_from_tensor() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_writes_raw_bytes_from_typed_integer_storage() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_typed_raw_bytes");
@@ -174,6 +189,9 @@ fn tensor_to_bytes_reads_each_integer_storage_class() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_typed_integer_tensor_range_errors_keep_exact_wide_values() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_typed_integer_range");
@@ -196,6 +214,9 @@ fn filewrite_typed_integer_tensor_range_errors_keep_exact_wide_values() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_numeric_scalar_writes_byte() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_numeric_scalar");
@@ -215,6 +236,9 @@ fn filewrite_numeric_scalar_writes_byte() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_bool_scalar_writes_byte() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_bool_scalar");
@@ -234,6 +258,9 @@ fn filewrite_bool_scalar_writes_byte() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_writes_logical_array_bytes() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_logical_array");
@@ -254,6 +281,9 @@ fn filewrite_writes_logical_array_bytes() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_errors_on_numeric_out_of_range() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_out_of_range");
@@ -275,6 +305,9 @@ fn filewrite_errors_on_numeric_out_of_range() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_errors_on_non_integer_numeric() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_non_integer");
@@ -296,6 +329,9 @@ fn filewrite_errors_on_non_integer_numeric() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_rejects_ascii_numeric_bytes_above_range() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_ascii_bytes");
@@ -318,6 +354,9 @@ fn filewrite_rejects_ascii_numeric_bytes_above_range() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_positional_encoding_argument() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_positional_encoding");
@@ -337,6 +376,9 @@ fn filewrite_positional_encoding_argument() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_utf8_encoding_allows_arbitrary_bytes() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_utf8_numeric");
@@ -357,6 +399,9 @@ fn filewrite_utf8_encoding_allows_arbitrary_bytes() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_rejects_unknown_option() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_unknown_option");
@@ -378,6 +423,9 @@ fn filewrite_rejects_unknown_option() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_rejects_duplicate_encoding() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_duplicate_encoding");
@@ -403,6 +451,9 @@ fn filewrite_rejects_duplicate_encoding() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_rejects_duplicate_writemode() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_duplicate_writemode");
@@ -429,6 +480,9 @@ fn filewrite_rejects_duplicate_writemode() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_rejects_invalid_writemode_value() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_invalid_writemode");
@@ -450,6 +504,9 @@ fn filewrite_rejects_invalid_writemode_value() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_rejects_invalid_encoding_value() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_invalid_encoding");
@@ -471,6 +528,9 @@ fn filewrite_rejects_invalid_encoding_value() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_accepts_char_array_filename() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_char_path");
@@ -495,6 +555,9 @@ fn filewrite_accepts_char_array_filename() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn filewrite_string_array_stores_newlines() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     #[cfg(target_arch = "wasm32")]
     let _filesystem = test_support::filesystem::tempdir().expect("browser fixture");
     let path = unique_path("filewrite_string_array");

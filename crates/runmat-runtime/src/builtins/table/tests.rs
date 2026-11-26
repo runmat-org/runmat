@@ -362,6 +362,9 @@ fn detect_options(path: &Path, args: Vec<Value>) -> StructValue {
 
 #[test]
 fn variable_import_options_modify_real_table_columns_and_preserve_object_identity() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("setvaropts_table_columns");
     fs::write(
         &path,
@@ -637,6 +640,9 @@ fn write_integer_parquet(path: &Path, include_rows: bool) {
 
 #[test]
 fn readtable_imports_headered_numeric_and_text_columns() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("readtable_basic");
     fs::write(&path, "Name,Score\nitem-a,10\nitem-b,12\n").expect("write sample");
     let table = object(read_table(&path, Vec::new()));
@@ -666,6 +672,9 @@ fn readtable_imports_headered_numeric_and_text_columns() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn parquetread_imports_common_column_types() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("parquetread_basic").with_extension("parquet");
     write_sample_parquet(&path);
 
@@ -726,6 +735,9 @@ fn parquetread_imports_common_column_types() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn parquetread_preserves_all_integer_physical_column_classes() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let directory = tempfile::tempdir().expect("owned integer Parquet fixture");
     let path = directory.path().join("integers.parquet");
     for (include_rows, empty_selection) in [(true, false), (true, true), (false, false)] {
@@ -772,6 +784,9 @@ fn parquetread_preserves_all_integer_physical_column_classes() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn parquetread_supports_selected_variables_and_row_groups() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let directory = tempfile::tempdir().expect("owned mixed Parquet fixture");
     let path = directory.path().join("mixed.parquet");
     for (include_rows, empty_selection) in [(true, false), (true, true), (false, true)] {
@@ -841,6 +856,9 @@ fn parquetread_supports_selected_variables_and_row_groups() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn parquetinfo_reports_schema_and_row_groups() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("parquetinfo_basic").with_extension("parquet");
     write_sample_parquet(&path);
 
@@ -881,6 +899,9 @@ fn parquetinfo_reports_schema_and_row_groups() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn canonical_parquet_example_bytes_have_authentic_schema_and_selected_values() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     use runmat_builtins::{BuiltinExampleFixture, BuiltinFilesystemEntry, BuiltinFixtureContent};
     let BuiltinExampleFixture::Filesystem(fixture) = runmat_builtins::PARQUETREAD_CATALOG_ENTRY
         .documentation
@@ -949,6 +970,9 @@ fn canonical_parquet_example_bytes_have_authentic_schema_and_selected_values() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn parquetread_rejects_untyped_rowfilter() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("parquetread_rowfilter").with_extension("parquet");
     write_sample_parquet(&path);
 
@@ -964,6 +988,9 @@ fn parquetread_rejects_untyped_rowfilter() {
 
 #[test]
 fn readtable_auto_does_not_consume_headerless_numeric_rows() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("readtable_headerless_numeric");
     fs::write(&path, "1,2\n3,4\n").expect("write sample");
     let table = object(read_table(&path, Vec::new()));
@@ -984,6 +1011,9 @@ fn readtable_auto_does_not_consume_headerless_numeric_rows() {
 
 #[test]
 fn readtable_rejects_unknown_and_invalid_options() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("readtable_invalid_options");
     fs::write(&path, "A\n1\n").expect("write sample");
     let err = read_table_err(
@@ -1001,6 +1031,9 @@ fn readtable_rejects_unknown_and_invalid_options() {
 
 #[test]
 fn readtable_handles_quoted_delimiters_and_newlines() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("readtable_quoted_newlines");
     fs::write(
         &path,
@@ -1020,6 +1053,9 @@ fn readtable_handles_quoted_delimiters_and_newlines() {
 
 #[test]
 fn readtable_supports_explicit_names_and_missing_tokens() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("readtable_options");
     fs::write(&path, "1,NA\n2,4\n").expect("write sample");
     let names =
@@ -1047,6 +1083,9 @@ fn readtable_supports_explicit_names_and_missing_tokens() {
 
 #[test]
 fn readtable_preserves_variable_names_when_requested() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("readtable_preserve_names");
     fs::write(&path, " daily revenue ,total orders\n100,10\n").expect("write sample");
     let table = object(read_table(
@@ -1154,6 +1193,9 @@ fn write_minimal_xlsx(path: &Path) {
 
 #[test]
 fn readtable_imports_xlsx_sheet_and_range() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("readtable_spreadsheet");
     let path = path.with_extension("xlsx");
     write_minimal_xlsx(&path);
@@ -1266,6 +1308,9 @@ fn table_import_integer_control_gates_match_documented_forms() {
 
 #[test]
 fn documented_table_import_integer_controls_remain_enabled_in_matlab_mode() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("table_import_documented_integer_controls");
     fs::write(&path, "ignored\nA\n9007199254740993\n").expect("write sample");
     let _compat = crate::compatibility::push_runmat_extensions_enabled(false);
@@ -1406,6 +1451,9 @@ fn unregistered_table_allocation(
 
 #[test]
 fn detect_import_options_infers_text_delimiter_names_and_types() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("detect_import_options_text");
     fs::write(
         &path,
@@ -1463,6 +1511,9 @@ fn detect_import_options_infers_text_delimiter_names_and_types() {
 
 #[test]
 fn detect_import_options_struct_can_drive_readmatrix() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("detect_import_options_readmatrix");
     fs::write(&path, "A,B\n1,2\n3,4\n").expect("write sample");
     let options = detect_options(&path, Vec::new());
@@ -1486,6 +1537,9 @@ fn detect_import_options_struct_can_drive_readmatrix() {
 
 #[test]
 fn detect_import_options_strips_bom_from_detected_names() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("detect_import_options_bom");
     fs::write(&path, "\u{FEFF}A,B\n1,2\n3,4\n").expect("write sample");
     let options = detect_options(&path, Vec::new());
@@ -1509,6 +1563,9 @@ fn detect_import_options_strips_bom_from_detected_names() {
 
 #[test]
 fn detect_import_options_preserves_partial_ranges_for_replay() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("detect_import_options_partial_range");
     fs::write(&path, "ID,A,B,C\nr1,1,2,3\nr2,4,5,6\nr3,7,8,9\n").expect("write sample");
 
@@ -1540,6 +1597,9 @@ fn detect_import_options_preserves_partial_ranges_for_replay() {
 
 #[test]
 fn detect_import_options_read_row_names_replays_through_readtable() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("detect_import_options_row_names");
     fs::write(&path, "Row,Name,Score\nr1,item-a,10\nr2,item-b,12\n").expect("write sample");
     let options = detect_options(&path, vec![Value::from("ReadRowNames"), Value::Bool(true)]);
@@ -1572,6 +1632,9 @@ fn detect_import_options_read_row_names_replays_through_readtable() {
 
 #[test]
 fn detect_import_options_encoding_replays_through_readmatrix() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("detect_import_options_encoding_readmatrix");
     fs::write(&path, b"Caf\xe9,Score\n1,2\n3,4\n").expect("write sample");
     let options = detect_options(
@@ -1658,6 +1721,9 @@ fn detect_import_options_replays_through_filesystem_provider() {
 
 #[test]
 fn detect_import_options_honors_overrides_and_range() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("detect_import_options_overrides");
     fs::write(&path, "ignore me\nRaw A|Raw B\n5|yes\n6|no\n").expect("write sample");
     let options = detect_options(
@@ -1736,6 +1802,9 @@ fn spreadsheet_import_options_builds_editable_options_struct() {
 
 #[test]
 fn readtable_consumes_spreadsheet_import_options_struct() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("readtable_spreadsheet_options");
     let path = path.with_extension("xlsx");
     write_minimal_xlsx(&path);
@@ -1778,6 +1847,9 @@ fn readtable_consumes_spreadsheet_import_options_struct() {
 
 #[test]
 fn readtable_default_spreadsheet_options_still_infers_headers() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("readtable_default_spreadsheet_options");
     let path = path.with_extension("xlsx");
     write_minimal_xlsx(&path);
@@ -1796,6 +1868,9 @@ fn readtable_default_spreadsheet_options_still_infers_headers() {
 
 #[test]
 fn readtable_variable_types_coerce_imported_columns() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("readtable_variable_types");
     fs::write(
         &path,
@@ -1845,6 +1920,9 @@ fn readtable_variable_types_coerce_imported_columns() {
 
 #[test]
 fn readtable_preserves_explicit_import_variable_names_when_requested() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("readtable_preserve_explicit_names");
     fs::write(&path, "100,10\n125,12\n").expect("write sample");
     let names = StringArray::new(
@@ -1872,6 +1950,9 @@ fn readtable_preserves_explicit_import_variable_names_when_requested() {
 
 #[test]
 fn readtable_text_type_char_imports_text_columns_as_char_matrix() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("readtable_text_type_char");
     fs::write(&path, "Name\nitem-a\nitem-b\n").expect("write sample");
     let table = object(read_table(
@@ -1892,6 +1973,9 @@ fn readtable_text_type_char_imports_text_columns_as_char_matrix() {
 
 #[test]
 fn readtable_variable_types_cellstr_imports_cell_column() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("readtable_variable_types_cellstr");
     fs::write(&path, "Name\nitem-a\nitem-b\n").expect("write sample");
     let types = StringArray::new(vec!["cellstr".to_string()], vec![1, 1]).unwrap();
@@ -1919,6 +2003,9 @@ fn readtable_variable_types_cellstr_imports_cell_column() {
 
 #[test]
 fn readtable_variable_types_preserve_all_exact_integer_classes() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let cases = [
         ("int8", "127\n-128\n", IntegerStorage::I8(vec![127, -128])),
         (
@@ -5658,6 +5745,9 @@ fn ordinal_min_max_preserve_categorical_results_for_missing_dims_and_indices() {
 
 #[test]
 fn writetable_and_readcell_cover_delimited_interop() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let path = unique_path("writetable_round_trip").with_extension("csv");
     let table = table_from_columns(
         vec!["A".into(), "Name".into()],
@@ -5700,6 +5790,9 @@ fn writetable_and_readcell_cover_delimited_interop() {
 
 #[test]
 fn timetable_rowtimes_option_keeps_all_variables_and_table2timetable_does_not_drop_data() {
+    // Real-disk reads go through the process-wide filesystem provider, which
+    // other tests replace while they hold this lock.
+    let _fs_lock = runmat_filesystem::provider_override_lock();
     let _runmat = crate::compatibility::push_runmat_extensions_enabled(true);
     let a = Value::Tensor(Tensor::new(vec![10.0, 20.0], vec![2, 1]).unwrap());
     let b = Value::Tensor(Tensor::new(vec![30.0, 40.0], vec![2, 1]).unwrap());
