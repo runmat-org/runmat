@@ -14534,18 +14534,14 @@ fn expression_statement_persisted_function_arity_survives_local_function_id_coll
         .compile_input(source)
         .expect("compile mixed persisted and local function statement");
     assert!(
-        prepared
-            .bytecode
-            .instructions
-            .iter()
-            .any(|instr| matches!(
-                instr,
-                runmat_vm::Instr::CallAutomaticStatement {
-                    identity: runmat_hir::CallableIdentity::ExternalFunction { display_name, .. },
-                    requested_outputs: 0,
-                    ..
-                } if display_name == "inc"
-            )),
+        prepared.bytecode.instructions.iter().any(|instr| matches!(
+            instr,
+            runmat_vm::Instr::CallAutomaticStatement {
+                identity: runmat_hir::CallableIdentity::ExternalFunction { display_name, .. },
+                requested_outputs: 0,
+                ..
+            } if display_name == "inc"
+        )),
         "persisted function statement should call `inc` at nargout 0 despite local id reuse"
     );
 
@@ -14710,18 +14706,14 @@ fn expression_statement_one_output_function_keeps_ans_display() {
         .compile_input(source)
         .expect("compile one-output local function statement");
     assert!(
-        prepared
-            .bytecode
-            .instructions
-            .iter()
-            .any(|instr| matches!(
-                instr,
-                runmat_vm::Instr::CallAutomaticStatement {
-                    identity: runmat_hir::CallableIdentity::BoundFunction(_),
-                    requested_outputs: 0,
-                    ..
-                }
-            )),
+        prepared.bytecode.instructions.iter().any(|instr| matches!(
+            instr,
+            runmat_vm::Instr::CallAutomaticStatement {
+                identity: runmat_hir::CallableIdentity::BoundFunction(_),
+                requested_outputs: 0,
+                ..
+            }
+        )),
         "one-output statement call should run at nargout 0 and keep its first output for ans"
     );
 
@@ -14756,18 +14748,14 @@ fn expression_statement_varargout_function_keeps_ans_display() {
         .compile_input(source)
         .expect("compile varargout local function statement");
     assert!(
-        prepared
-            .bytecode
-            .instructions
-            .iter()
-            .any(|instr| matches!(
-                instr,
-                runmat_vm::Instr::CallAutomaticStatement {
-                    identity: runmat_hir::CallableIdentity::BoundFunction(_),
-                    requested_outputs: 0,
-                    ..
-                }
-            )),
+        prepared.bytecode.instructions.iter().any(|instr| matches!(
+            instr,
+            runmat_vm::Instr::CallAutomaticStatement {
+                identity: runmat_hir::CallableIdentity::BoundFunction(_),
+                requested_outputs: 0,
+                ..
+            }
+        )),
         "varargout statement call should run at nargout 0 and keep its first output for ans"
     );
 

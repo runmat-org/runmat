@@ -850,32 +850,33 @@ fn function_return_outputs(
     values: &[runmat_native_codegen::NativeValueId],
     requested_outputs: usize,
 ) -> NativeExecutorResult<Vec<runmat_value::Value>> {
-    let fixed_outputs = if state.function.abi.fixed_outputs.is_empty()
-        && state.function.abi.varargout.is_none()
-    {
-        values
-            .iter()
-            .map(|value| state.arena.get(value_for(state, *value)?).cloned())
-            .collect::<NativeExecutorResult<Vec<_>>>()?
-    } else {
-        let output_locals = state.function.abi.fixed_outputs.clone();
-        output_locals
-            .into_iter()
-            .map(|local| return_local_value(state, terminator, local))
-            .collect::<NativeExecutorResult<Vec<_>>>()?
-    };
+    let fixed_outputs =
+        if state.function.abi.fixed_outputs.is_empty() && state.function.abi.varargout.is_none() {
+            values
+                .iter()
+                .map(|value| state.arena.get(value_for(state, *value)?).cloned())
+                .collect::<NativeExecutorResult<Vec<_>>>()?
+        } else {
+            let output_locals = state.function.abi.fixed_outputs.clone();
+            output_locals
+                .into_iter()
+                .map(|local| return_local_value(state, terminator, local))
+                .collect::<NativeExecutorResult<Vec<_>>>()?
+        };
     let varargout = state
         .function
         .abi
         .varargout
         .map(|local| return_local_value(state, terminator, local))
         .transpose()?;
-    Ok(runmat_runtime::call::function_abi::collect_function_outputs(
-        &state.function.name,
-        &fixed_outputs,
-        varargout.as_ref(),
-        requested_outputs,
-    )?)
+    Ok(
+        runmat_runtime::call::function_abi::collect_function_outputs(
+            &state.function.name,
+            &fixed_outputs,
+            varargout.as_ref(),
+            requested_outputs,
+        )?,
+    )
 }
 
 /// MATLAB R2026a (https://www.mathworks.com/help/matlab/ref/nargout.html

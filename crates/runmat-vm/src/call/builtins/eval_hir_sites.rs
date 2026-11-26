@@ -360,7 +360,9 @@ pub(super) struct AnonymousForwardingBody<'a> {
     pub(super) forwarded: &'a HirExpr,
 }
 
-pub(super) fn anonymous_forwarding_body(function: &HirFunction) -> Option<AnonymousForwardingBody<'_>> {
+pub(super) fn anonymous_forwarding_body(
+    function: &HirFunction,
+) -> Option<AnonymousForwardingBody<'_>> {
     let [statement] = function.body.statements.as_slice() else {
         return None;
     };
@@ -381,9 +383,10 @@ pub(super) fn anonymous_forwarding_body(function: &HirFunction) -> Option<Anonym
     if !statement_branch || !elseif_blocks.is_empty() {
         return None;
     }
-    let ([then_statement], [else_statement]) =
-        (then_body.statements.as_slice(), else_body.statements.as_slice())
-    else {
+    let ([then_statement], [else_statement]) = (
+        then_body.statements.as_slice(),
+        else_body.statements.as_slice(),
+    ) else {
         return None;
     };
     let HirStmtKind::ExprStmt(statement, _) = &then_statement.kind else {
