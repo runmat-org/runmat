@@ -37,7 +37,8 @@ fn implicit_ans_has_one_current_scope_binding_only_after_value_expression() {
         bindings[0].workspace_visibility,
         WorkspaceVisibility::ImplicitAns
     );
-    for source in ["1 + 1;\n", "disp(7)\n", "answer = 42;\nanswer\n"] {
+    // A suppressed value expression (`1 + 1;`) sets ans like a displayed one.
+    for source in ["disp(7)\n", "answer = 42;\nanswer\n"] {
         assert!(
             !lower_semantic(source)
                 .bindings
@@ -575,7 +576,22 @@ fn bare_builtin_identifier_statement_preserves_requested_output_count() {
         call.bare_identifier,
         "bare builtin identifier calls should retain source syntax"
     );
-    assert_eq!(call.requested_outputs, RequestedOutputCount::Zero);
+    // The bare form requests what `rand;` with parentheses requests; MIR
+    // decides whether the statement runs at nargout 0.
+    let explicit = lower_semantic("rand();");
+    let explicit_entry = explicit.modules[0].synthetic_entry_function.unwrap();
+    let explicit_function = explicit
+        .functions
+        .iter()
+        .find(|function| function.id == explicit_entry)
+        .unwrap();
+    let HirStmtKind::ExprStmt(explicit_expr, _) = &explicit_function.body.statements[0].kind else {
+        panic!("expected expression statement");
+    };
+    let HirExprKind::Call(explicit_call) = &explicit_expr.kind else {
+        panic!("expected a call");
+    };
+    assert_eq!(call.requested_outputs, explicit_call.requested_outputs);
 }
 
 #[test]

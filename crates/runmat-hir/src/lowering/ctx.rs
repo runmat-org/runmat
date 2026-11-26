@@ -998,9 +998,23 @@ impl LoweringCtx {
             AstExpr::Index(base, _, _) => {
                 matches!(base.as_ref(), AstExpr::Ident(name, _) if self.lookup_binding(name).is_some())
             }
-            AstExpr::DottedInvoke(_, member, _, _) | AstExpr::MethodCall(_, member, _, _) => {
-                !runmat_builtins::builtin_method_may_have_no_statement_output(member)
+            AstExpr::DottedInvoke(base, member, _, _) | AstExpr::MethodCall(base, member, _, _) => {
+                self.expr_rooted_at_binding(base)
+                    && !runmat_builtins::builtin_method_may_have_no_statement_output(member)
             }
+            _ => false,
+        }
+    }
+
+    /// Whether a member or index chain starts at a variable (`s` in `s.a.g`),
+    /// as opposed to a class or package name (`uint8.empty`).
+    fn expr_rooted_at_binding(&self, expr: &AstExpr) -> bool {
+        match expr {
+            AstExpr::Ident(name, _) => self.lookup_binding(name).is_some(),
+            AstExpr::Member(base, _, _)
+            | AstExpr::MemberDynamic(base, _, _)
+            | AstExpr::Index(base, _, _)
+            | AstExpr::IndexCell(base, _, _) => self.expr_rooted_at_binding(base),
             _ => false,
         }
     }
