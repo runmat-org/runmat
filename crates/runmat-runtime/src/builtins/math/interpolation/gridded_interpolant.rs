@@ -8,6 +8,7 @@
 mod admission;
 mod constructor;
 mod execution;
+mod grid_engine;
 mod methods;
 mod object;
 mod query;
@@ -17,6 +18,7 @@ mod tests;
 use admission::*;
 use constructor::*;
 use execution::*;
+pub(crate) use grid_engine::{evaluate_grid, GridMethod, GridQueries};
 use methods::*;
 use object::*;
 use query::*;

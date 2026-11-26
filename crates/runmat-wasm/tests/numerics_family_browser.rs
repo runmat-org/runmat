@@ -75,6 +75,10 @@ async fn execute(runtime: &runmat_wasm::RunMatWasm, name: &str, program: &str) -
 const FAMILY: &[&str] = &[
     "cast",
     "dist",
+    "fixed.interp1",
+    "fixed.interp2",
+    "fixed.interp3",
+    "fixed.interpn",
     "fma",
     "half",
     "hess",
@@ -354,6 +358,23 @@ async fn numerics_family_forms_classes_and_errors_execute_in_browser() {
              expectError(@() storedInteger(1.5), 'RunMat:storedInteger:InvalidInput');\n",
         ),
         (
+            "fixed_interp_tables.m",
+            "x = [0 1 2 3]; v = [0 10 15 17];\n\
+             assert(isequal(fixed.interp1(x, v, [0.5 2.5 4], \"linear\", 100), [5 16 17]));\n\
+             assert(isequal(fixed.interp1(x, [v' 2*v'], [0.5 1.5]), [5 10; 12.5 25]));\n\
+             h = fixed.interp1(half(x), half(v), half([0.5 9]), 'linear', half(100));\n\
+             assert(isa(h, 'half') && isequal(double(h), [5 17]));\n\
+             [X, Y] = meshgrid(1:3, 1:2); W = 10 * Y + X;\n\
+             assert(isequal(fixed.interp2(X, Y, W, [1.5 2.5], [1 1.5]), [11.5 17.5]));\n\
+             assert(isequal(fixed.interp2(single(W), single([1 3]), single([1; 2]), 'nearest'), single([11 13; 21 23])));\n\
+             [X3, Y3, Z3] = meshgrid(1:3, 1:2, 1:2);\n\
+             assert(isequal(fixed.interp3(100 * Z3 + 10 * Y3 + X3, [1 3], [1 2], [2 1]), [211 123]));\n\
+             assert(isequal(fixed.interpn([0 2; 4 6]), [0 1 2; 2 3 4; 4 5 6]));\n\
+             assert(isequal(fixed.interpn(1:2, 1:3, cat(3, W, -W), 1.5, 2.5), cat(3, 17.5, -17.5)));\n\
+             expectError(@() fixed.interp1(x, single(v), 1), 'RunMat:fixed.interp1:ClassMismatch');\n\
+             expectError(@() fixed.interp2(W, 1, 1, 'next'), 'RunMat:fixed.interp2:InvalidMethod');\n",
+        ),
+        (
             "mle_families_stable.m",
             "x = [0.5 1.2 2.3 0.8 1.9 3.1 1.1 0.7 2.6 1.4 4.2 0.9 1.6 2.0 1.3];\n\
              c = [0 0 1 0 0 1 0 0 0 0 1 0 0 0 0];\n\
@@ -364,6 +385,15 @@ async fn numerics_family_forms_classes_and_errors_execute_in_browser() {
              assert(all(ci(1, :) < p & p < ci(2, :)));\n\
              assert(nll(p) <= nll(p + [1e-3 0]) && nll(p) <= nll(p - [1e-3 0]) && nll(p) <= nll(p .* [1 1.001]));\n\
              assert(numel(mle(x, Distribution=\"rayleigh\", TruncationBounds=[0.2 6])) == 1);\n\
+             yg = ((1 - (1:30) / 31).^(-0.2) - 1) / 0.2;\n\
+             tg = @(q) sum((1 + 1 / q(1)) * log(1 + q(1) * yg / q(2)) + log(q(2))) + 30 * log(1 - (1 + 6 * q(1) / q(2))^(-1 / q(1)));\n\
+             pg = mle(yg, Distribution=\"gp\", TruncationBounds=[0 6]);\n\
+             assert(tg(pg) <= tg(pg + [1e-4 0]) && tg(pg) <= tg(pg - [1e-4 0]) && tg(pg) <= tg(pg + [0 1e-4]) && tg(pg) <= tg(pg - [0 1e-4]));\n\
+             kk = 0:200; xr = x + 2; lam = @(q) q(1)^2 / (2 * q(2)^2);\n\
+             Qm = @(t, q) arrayfun(@(u) sum(exp(-lam(q) + kk * log(lam(q)) - gammaln(kk + 1)) .* cumsum(exp(-u + kk * log(u) - gammaln(kk + 1)))), t.^2 / (2 * q(2)^2));\n\
+             assert(abs(Qm(1, [1 1]) - 0.7328798038) < 1e-9);\n\
+             pr = mle(xr, Distribution=\"rician\", Censoring=c);\n\
+             assert(numel(pr) == 2 && pr(1) > 0 && pr(2) > 0);\n\
              expectError(@() mle(x, Distribution=\"uniform\", Censoring=c), 'RunMat:mle:InvalidArgument');\n\
              expectError(@() mle(x, Distribution=\"burr\", TruncationBounds=[0 9]), 'RunMat:mle:InvalidArgument');\n\
              s = [-2.1 -0.9 -0.4 -0.2 0.0 0.1 0.3 0.4 0.6 0.9 1.3 2.2 4.8 -6.5 0.2 -0.1 0.5 -0.6 1.1 -1.4];\n\

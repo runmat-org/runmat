@@ -92,7 +92,7 @@ pub const HALF_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         summary: "Convert a dense host value to half precision.",
         description: "Use `Y = half(X)` to convert a dense logical, single, double, integer, or half value. Scalars and arrays retain their dimensions. Complex inputs retain both components, even when the imaginary component rounds to zero.",
         keywords: &["half precision", "binary16", "conversion"],
-        related: &["cast", "single", "double", "eps", "realmin", "realmax", "flintmax", "reshape"],
+        related: &["cast", "single", "double", "eps", "realmin", "realmax", "flintmax", "reshape", "fma", "storedInteger", "fixed.interp1", "fixed.interpn"],
         sections: &[BuiltinDocumentationSection {
             heading: "Conversion and storage",
             paragraphs: &[
@@ -106,6 +106,7 @@ pub const HALF_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "Concatenation builds a half array: `[H1 H2]`, `[H; 3]`, `horzcat`, `vertcat` and `cat` widen half operands exactly, concatenate in double and round once to half, so `[half(1) 0.1]` holds `half(0.1)`. Logical, single and double operands join a half array; an integer operand makes the result that integer class, as it does for double.",
                 "`conv`, `conv2` and `colon` (`half(0):0.25:1`) first round single and double operands to half, compute in double and round the result to half; shape options such as `'same'` pass through. `fft`, `ifft`, `fft2`, `ifft2`, `fftn` and `ifftn` return complex half results; size and dimension arguments are unchanged. `chol` returns a half factor and a double failure index `p`; `lu` returns half factors. Plotting functions (`plot`, `scatter`, `bar`, `surf` and the other graphics functions) receive the values widened to double.",
                 "`typecast(H, newtype)` reinterprets the binary16 bit patterns of a real or complex half vector, as for `uint16` data; `typecast(X, \"half\")` and `typecast(X, \"like\", H)` publish the bit patterns as half. For example, `typecast(half(1), \"uint16\")` is `uint16(15360)`.",
+                "Lookup tables: `fixed.interp1`, `fixed.interp2`, `fixed.interp3` and `fixed.interpn` take half sample points, sample values, query points and `extrapval` (all inputs half), interpolate in double and round the result once to half. A half table mixed with single or double inputs raises `RunMat:fixed.interp1:ClassMismatch` (and the matching identifier for the other three). `fma(A,B,C)` rounds `A.*B+C` once to half, and `storedInteger(H)` returns the binary16 encodings as `uint16`.",
             ],
         }],
         examples: &[

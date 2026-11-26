@@ -34,6 +34,11 @@ pub(crate) enum HalfEmulation {
     /// `colon`): each single or double operand is rounded to half first, text
     /// options pass through, logical and integer operands are rejected.
     Combining,
+    /// Lookup tables whose inputs must all share one class
+    /// (`fixed.interp1`, `fixed.interp2`, `fixed.interp3`, `fixed.interpn`):
+    /// every numeric operand must be half, text options pass through, and
+    /// the floating result is rounded to half.
+    SameClass,
     /// Reductions: as `Elementwise`, except that the `"double"` output-type
     /// option keeps the double result.
     Reduction,
@@ -61,6 +66,9 @@ impl HalfEmulation {
             | "fft2" | "ifft2" | "fftn" | "ifftn" | "lu" => Self::Elementwise,
             "horzcat" | "vertcat" | "cat" => Self::Concatenation,
             "conv" | "conv2" | "colon" | "fma" => Self::Combining,
+            "fixed.interp1" | "fixed.interp2" | "fixed.interp3" | "fixed.interpn" => {
+                Self::SameClass
+            }
             "sum" | "prod" | "mean" | "cumsum" | "dot" => Self::Reduction,
             "min" | "max" | "sort" | "chol" => Self::Indexed,
             "eq" | "ne" | "lt" | "le" | "gt" | "ge" | "and" | "or" | "not" | "xor" | "any"
@@ -97,6 +105,19 @@ impl HalfEmulation {
                     ))
                     .with_builtin(name)
                     .with_identifier(format!("RunMat:{name}:InvalidInput"))
+                    .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+                    .build());
+                }
+            }
+        }
+        if self == Self::SameClass {
+            for value in args.iter() {
+                if super::prototype(value).is_none() && !text(value) {
+                    return Err(crate::build_runtime_error(format!(
+                        "{name}: the sample points, sample values, query points and extrapval must all be the same data type"
+                    ))
+                    .with_builtin(name)
+                    .with_identifier(format!("RunMat:{name}:ClassMismatch"))
                     .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
                     .build());
                 }

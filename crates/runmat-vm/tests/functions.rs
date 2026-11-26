@@ -7591,6 +7591,79 @@ fn compiled_half_concatenation_and_double_owner_functions() {
 }
 
 #[test]
+fn compiled_fixed_interp_lookup_tables() {
+    execute_source_with_catalog(
+        r#"
+        % fixed.interp1: methods, default grid, value sets, extrapval clamping.
+        x = [0 1 2 3]; v = [0 10 15 17];
+        assert(isequal(fixed.interp1(x, v, [0.5 2.5 4], "linear", 100), [5 16 17]));
+        assert(isequal(fixed.interp1(x, v, [0.5 2.5 -1], 'linear', -5), [5 16 0]));
+        q = fixed.interp1(x, v, [-1 1.5]);
+        assert(isnan(q(1)) && q(2) == 12.5);
+        assert(isequal(fixed.interp1(x, v, [0.4 0.5 2.2], 'nearest'), [0 10 15]));
+        assert(isequal(fixed.interp1(x, v, [0.4 2.2], 'next'), [10 17]));
+        assert(isequal(fixed.interp1(x, v, [0.4 2.2], 'previous'), [0 15]));
+        assert(isequal(fixed.interp1(v, [1.5 4]), [5 17]));
+        V = [v' 2*v'];
+        assert(isequal(size(fixed.interp1(x, V, 1:500/500:3)), [3 2]));
+        assert(isequal(fixed.interp1(x, V, [0.5 1.5]), [5 10; 12.5 25]));
+        assert(isequal(size(fixed.interp1(x, V, [0.5 1; 1.5 2])), [2 2 2]));
+        assert(isequal(size(fixed.interp1(x, v, [0.5; 1.5])), [2 1]));
+        c = fixed.interp1(x, v + 1i * v, 1.5);
+        assert(c == 12.5 + 12.5i);
+        s = fixed.interp1(single(x), single(v), single(1.5));
+        assert(isa(s, 'single') && s == 12.5);
+        h = fixed.interp1(half(x), half(v), half([0.5 9]), 'linear', half(100));
+        assert(isa(h, 'half') && isequal(double(h), [5 17]));
+        hn = fixed.interp1(half(x), half(v), half(9));
+        assert(isa(hn, 'half') && isnan(double(hn)));
+        % fixed.interp2 / fixed.interp3 on meshgrid data.
+        [X, Y] = meshgrid(1:3, 1:2); W = 10 * Y + X;
+        assert(isequal(fixed.interp2(X, Y, W, [1.5 2.5], [1 1.5]), [11.5 17.5]));
+        assert(isequal(fixed.interp2(1:3, (1:2)', W, [1 3], [1; 1.5; 2]), [11 13; 16 18; 21 23]));
+        assert(isequal(fixed.interp2(W, 2.5, 1.5), 17.5));
+        assert(isequal(fixed.interp2(W, [0 2], [1 1], 'nearest', 50), [23 12]));
+        m = single(magic(3));
+        assert(isequal(fixed.interp2(m, single([1 2]), single([1; 3]), 'nearest'), single([8 1; 4 9])));
+        hq = fixed.interp2(half(W), half(2.5), half(1.5));
+        assert(isa(hq, 'half') && double(hq) == 17.5);
+        [X3, Y3, Z3] = meshgrid(1:3, 1:2, 1:2); W3 = 100 * Z3 + 10 * Y3 + X3;
+        assert(abs(fixed.interp3(X3, Y3, Z3, W3, 2.5, 1.5, 1.25) - 142.5) < 1e-12);
+        assert(isequal(fixed.interp3(W3, [1 3], [1 2], [2 1]), [211 123]));
+        assert(isequal(size(fixed.interp3(W3, [1 2 3], [1; 2], 1.5)), [2 3]));
+        % fixed.interpn on ndgrid data, value sets and refinement.
+        [A1, A2] = ndgrid(1:2, 1:3); U = 10 * A1 + A2;
+        assert(isequal(fixed.interpn(A1, A2, U, [1.5 2], [2.5 3]), [17.5 23]));
+        assert(isequal(fixed.interpn(1:2, 1:3, U, 1.5, 2.5), 17.5));
+        assert(isequal(fixed.interpn(U, [1; 2], [1 3]), [11 13; 21 23]));
+        assert(isequal(fixed.interpn([0 2; 4 6]), [0 1 2; 2 3 4; 4 5 6]));
+        assert(isequal(fixed.interpn(U, 3, 1, 'linear', -100), 11));
+        S = cat(3, U, -U);
+        T = fixed.interpn(1:2, 1:3, S, [1 2], [1 3]);
+        assert(isequal(size(T), [1 2 2]) && isequal(T(:)', [11 23 -11 -23]));
+        assert(isequal(fixed.interpn(0:1, [1 2; 10 20], [0.5 0.25]), [5.5 11; 3.25 6.5]));
+        % Errors.
+        bad = {@() fixed.interp1(x, single(v), 1), 'RunMat:fixed.interp1:ClassMismatch'; ...
+            @() fixed.interp1(half(x), v, 1), 'RunMat:fixed.interp1:ClassMismatch'; ...
+            @() fixed.interp1([0 2 1 3], v, 1), 'RunMat:fixed.interp1:InvalidInput'; ...
+            @() fixed.interp1(x, v, 1, 'spline'), 'RunMat:fixed.interp1:InvalidMethod'; ...
+            @() fixed.interp2(W, 1, 1, 'next'), 'RunMat:fixed.interp2:InvalidMethod'; ...
+            @() fixed.interp2(W, ones(2), ones(3)), 'RunMat:fixed.interp2:InvalidInput'; ...
+            @() fixed.interp1(int8(x), int8(v), int8(1)), 'RunMat:fixed.interp1:InvalidInput'};
+        for k = 1:size(bad, 1)
+            try
+                bad{k, 1}();
+                error('expected failure %d', k);
+            catch err
+                assert(strcmp(err.identifier, bad{k, 2}), sprintf('%d: %s', k, err.identifier));
+            end
+        end
+        "#,
+        "fixed_interp_lookup_tables",
+    );
+}
+
+#[test]
 fn compiled_fma_and_stored_integer() {
     execute_source_with_catalog(
         r#"
