@@ -2645,6 +2645,8 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 property(c, "Children"),
                 Value::Tensor(Tensor::zeros(vec![0, 0]))
             );
+            assign(c, "Children", Value::Tensor(Tensor::zeros(vec![0, 0]))).unwrap();
+            assert!(assign(c, "Children", Value::Num(1.0)).is_err());
             assert_eq!(property(c, "CreateFcn"), char_row(""));
             assert_eq!(property(c, "DeleteFcn"), char_row(""));
             assert_eq!(property(c, "BeingDeleted"), Value::Bool(false));

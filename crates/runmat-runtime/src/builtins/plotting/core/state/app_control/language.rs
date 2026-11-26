@@ -557,6 +557,14 @@ pub(crate) async fn set(
     if args.len() == 2
         && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("Children"))
     {
+        // A uicontrol has no children: Children reads empty, and setting
+        // that same empty value changes nothing.
+        if classic_range.is_some() {
+            return match &args[1] {
+                Value::Tensor(tensor) if tensor.is_empty() => Ok(()),
+                _ => Err(failure(name, "a uicontrol has no children")),
+            };
+        }
         return grid::reorder_children(runtime, &work, selection, &args[1], name).await;
     }
     if args.len() == 2
