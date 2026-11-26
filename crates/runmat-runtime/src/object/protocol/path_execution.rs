@@ -416,7 +416,8 @@ fn read_default_steps<'a, A: std::borrow::Borrow<super::ObjectAccessContext> + '
                 })?;
                 // A statement `h()` / `h();` calls with nargout = 0; the
                 // callee's first output, when it assigned one, becomes ans.
-                let statement_call = steps.len() == 0 && output_use == PathOutputUse::AutomaticStatement;
+                let statement_call =
+                    steps.len() == 0 && output_use == PathOutputUse::AutomaticStatement;
                 let requested_outputs = if statement_call {
                     0
                 } else if steps.len() == 0 {

@@ -170,13 +170,14 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
                         // A statement `obj.m()` / `obj.m();` calls the method
                         // with nargout = 0; its first output, when assigned,
                         // becomes ans.
-                        let values = crate::object::protocol::invoke_resolved_object_method_retained(
-                            runtime,
-                            &method,
-                            arguments,
-                            if automatic { 0 } else { requested_outputs },
-                        )
-                        .await?;
+                        let values =
+                            crate::object::protocol::invoke_resolved_object_method_retained(
+                                runtime,
+                                &method,
+                                arguments,
+                                if automatic { 0 } else { requested_outputs },
+                            )
+                            .await?;
                         if automatic {
                             super::statement_call_output(values).map(Some)
                         } else {

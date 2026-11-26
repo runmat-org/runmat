@@ -2267,7 +2267,10 @@ fn await_statement_lowers_to_await_terminator_with_resume_block() {
     // `await(g);` resumes by assigning its result to ans (a semicolon hides
     // display only), then runs `y = 1`.
     assert!(matches!(
-        body.blocks[1].statements.last().map(|statement| &statement.kind),
+        body.blocks[1]
+            .statements
+            .last()
+            .map(|statement| &statement.kind),
         Some(MirStmtKind::Assign { .. })
     ));
     assert!(matches!(

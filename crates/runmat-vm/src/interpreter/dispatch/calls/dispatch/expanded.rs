@@ -31,22 +31,20 @@ pub(super) async fn dispatch(
             if let (0, runmat_types::CallableIdentity::Builtin(id)) = (out_count, identity) {
                 // A suppressed builtin call runs on the ordinary builtin route
                 // with nargout = 0; a value it returns anyway becomes ans.
-                let result = calls::handle_builtin_statement_call(
-                    calls::BuiltinCallContext {
-                        runtime: &context.runtime,
-                        process_driver: context.process_driver.clone(),
-                        stack,
-                        name: &id.0,
-                        arg_count: specs.len(),
-                        source_id,
-                        call_arg_spans: call_arg_spans.as_ref().cloned(),
-                        imports: imports.as_slice(),
-                        invocation_arity,
-                        function_registry,
-                        current_function_name,
-                        pc,
-                    },
-                )
+                let result = calls::handle_builtin_statement_call(calls::BuiltinCallContext {
+                    runtime: &context.runtime,
+                    process_driver: context.process_driver.clone(),
+                    stack,
+                    name: &id.0,
+                    arg_count: specs.len(),
+                    source_id,
+                    call_arg_spans: call_arg_spans.as_ref().cloned(),
+                    imports: imports.as_slice(),
+                    invocation_arity,
+                    function_registry,
+                    current_function_name,
+                    pc,
+                })
                 .await?;
                 sequence_register.stage_automatic_statement(result)?;
                 return Ok(Some(DispatchHandled::Generic(

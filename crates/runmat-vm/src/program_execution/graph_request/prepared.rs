@@ -410,13 +410,8 @@ pub async fn execute_prepared_graph_request_with_task_hooks(
             return response;
         }
         drop(_selected_bound_invoker);
-        if let Err(error) = invoke_task_hook(
-            &mut task_hooks,
-            WorkerTaskHook::Finish,
-            &hook_runtime,
-            &job,
-        )
-        .await
+        if let Err(error) =
+            invoke_task_hook(&mut task_hooks, WorkerTaskHook::Finish, &hook_runtime, &job).await
         {
             return graph_runtime_failure_response(error, &selected_runtime, &selected);
         }

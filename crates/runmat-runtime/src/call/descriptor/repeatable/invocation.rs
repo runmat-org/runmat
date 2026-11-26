@@ -71,8 +71,11 @@ fn execute<'a>(
     } = prepared;
     match route {
         Route::Local(runtime) => Either::Left(async move {
-            let work =
-                super::super::execution::execute_with_zero_output_result(runtime, selected, zero_output);
+            let work = super::super::execution::execute_with_zero_output_result(
+                runtime,
+                selected,
+                zero_output,
+            );
             match runtime {
                 Some(runtime) => runtime.scope(work).await,
                 None => work.await,

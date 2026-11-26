@@ -254,7 +254,9 @@ pub async fn handle_builtin_statement_call(
     if call_builtins::is_vm_intrinsic_builtin(ctx.name)
         || call_builtins::is_vm_dynamic_workspace_builtin(ctx.name)
     {
-        return handle_builtin_call_multi(ctx, 0).await?.into_optional_first();
+        return handle_builtin_call_multi(ctx, 0)
+            .await?
+            .into_optional_first();
     }
     let BuiltinCallContext {
         runtime,
@@ -277,14 +279,17 @@ pub async fn handle_builtin_statement_call(
     let _access_guard = current_class_context
         .map(|class_name| runmat_runtime::push_class_access_context(Some(class_name)))
         .transpose()?;
-    let sequence = match runmat_runtime::dispatcher::try_call_builtin_sequence_for_statement_in_context(
-        runtime, name, &args,
-    )
-    .await?
-    {
-        Some(sequence) => sequence,
-        None => call_builtins::call_builtin_or_imported(runtime, name, imports, &args, 0).await?,
-    };
+    let sequence =
+        match runmat_runtime::dispatcher::try_call_builtin_sequence_for_statement_in_context(
+            runtime, name, &args,
+        )
+        .await?
+        {
+            Some(sequence) => sequence,
+            None => {
+                call_builtins::call_builtin_or_imported(runtime, name, imports, &args, 0).await?
+            }
+        };
     if let Some(route) = runtime.vm_fusion_host_route() {
         route.retire_builtin_operands(runtime, args)?;
     }
