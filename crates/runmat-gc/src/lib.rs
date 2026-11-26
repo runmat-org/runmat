@@ -962,8 +962,6 @@ pub fn gc_collect_major() -> Result<usize> {
 }
 
 thread_local! {
-    /// Set while this thread holds a [`GcTestGuard`].
-    static HOLDS_TEST_HEAP_GUARD: Cell<bool> = const { Cell::new(false) };
     /// Set by a collection that completed on this thread.
     static COLLECTION_COMPLETED_HERE: Cell<bool> = const { Cell::new(false) };
 }
@@ -974,12 +972,12 @@ thread_local! {
 const TEST_COLLECTION_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// A collection defers while another thread holds roots, borrows a value or
-/// allocates. Tests that hold the GC test guard assert what a collection
+/// allocates. Tests that hold the GC test lock assert what a collection
 /// frees, so on their thread a collection deferred only by other threads waits
 /// until it can run. Other threads' values stay intact, and a deferral the
 /// test causes itself (its own value borrow) returns at once.
 fn collect_in_test_heap(collect: impl Fn() -> Result<usize>) -> Result<usize> {
-    if !HOLDS_TEST_HEAP_GUARD.with(Cell::get) {
+    if GC_TEST_LOCK_HELD.with(|held| held.borrow().0 == 0) {
         return collect();
     }
     #[cfg(target_arch = "wasm32")]
@@ -1563,6 +1561,60 @@ pub fn gc_reset_for_test() -> Result<()> {
 /// other threads' roots, borrows and allocations to clear (see `collect_in_test_heap`).
 static GC_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+thread_local! {
+    /// The GC test lock is re-entrant on its holding thread, so a fixture can take it in
+    /// a fixed order ([`gc_test_lock`]) before an inner [`gc_test_guard`].
+    static GC_TEST_LOCK_HELD: std::cell::RefCell<(usize, Option<std::sync::MutexGuard<'static, ()>>)> =
+        const { std::cell::RefCell::new((0, None)) };
+}
+
+fn enter_gc_test_lock() {
+    GC_TEST_LOCK_HELD.with(|held| {
+        let mut held = held.borrow_mut();
+        if held.0 == 0 {
+            // A test that panicked while holding the lock left only its own garbage.
+            held.1 = Some(
+                GC_TEST_LOCK
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()),
+            );
+        }
+        held.0 += 1;
+    });
+}
+
+fn exit_gc_test_lock() {
+    GC_TEST_LOCK_HELD.with(|held| {
+        let mut held = held.borrow_mut();
+        held.0 = held.0.saturating_sub(1);
+        if held.0 == 0 {
+            held.1 = None;
+        }
+    });
+}
+
+/// Holds the GC test lock without resetting the heap. Process-wide test fixtures take it
+/// before their own lock, so a test that nests [`gc_test_guard`] and such a fixture in
+/// either order acquires the two locks in one order.
+#[must_use = "the GC test lock is held only while the guard is held"]
+pub struct GcTestLock {
+    _not_send: std::marker::PhantomData<*const ()>,
+}
+
+impl Drop for GcTestLock {
+    fn drop(&mut self) {
+        exit_gc_test_lock();
+    }
+}
+
+/// Takes the GC test lock (re-entrant on this thread) without resetting the heap.
+pub fn gc_test_lock() -> GcTestLock {
+    enter_gc_test_lock();
+    GcTestLock {
+        _not_send: std::marker::PhantomData,
+    }
+}
+
 /// Collection authority for one test, held until the guard drops: collections on the guard's
 /// thread complete instead of deferring to other threads, and the default configuration is in
 /// force. Tests that need both this guard and `runmat_filesystem::provider_override_lock` take
@@ -1572,12 +1624,11 @@ static GC_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// a reset would free the values those tests hold and clear their root registrations.
 #[must_use = "collections complete only while the guard is held"]
 pub struct GcTestGuard {
-    _lock: std::sync::MutexGuard<'static, ()>,
+    _lock: GcTestLock,
 }
 
 impl Drop for GcTestGuard {
     fn drop(&mut self) {
-        HOLDS_TEST_HEAP_GUARD.with(|held| held.set(false));
         // Release this test's garbage and restore the default configuration; the lock is
         // released afterwards.
         let _ = gc_configure(GcConfig::default());
@@ -1588,14 +1639,10 @@ impl Drop for GcTestGuard {
 /// Takes the GC test lock. Async tests hold the guard across their awaits on the same
 /// thread; synchronous tests can use [`gc_test_context`].
 pub fn gc_test_guard() -> GcTestGuard {
-    // A test that panicked while holding the lock left only its own garbage behind.
-    let lock = GC_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let lock = gc_test_lock();
     // A test that changed the generation count and leaked live values keeps its
     // topology; the default thresholds still apply.
     let _ = gc_configure(GcConfig::default());
-    HOLDS_TEST_HEAP_GUARD.with(|held| held.set(true));
     GcTestGuard { _lock: lock }
 }
 
