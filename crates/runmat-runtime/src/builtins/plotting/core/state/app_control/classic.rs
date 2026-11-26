@@ -445,21 +445,17 @@ pub(super) fn style_name(kind: AppControlKind) -> Option<&'static str> {
     }
 }
 
-/// Every classic style keeps a Callback (R2026a UIControl properties). A text
-/// control runs it on no gesture: its pointer presses run ButtonDownFcn.
 pub(super) fn supports_callback(kind: AppControlKind) -> bool {
-    style_name(kind).is_some()
+    kind.is_pressable() || kind == AppControlKind::TextEditField
 }
 
 /// The callback role a classic style registers its Callback under. A text
-/// control keeps its Callback under the push role, which no text gesture
-/// activates (`action_matches` admits only the painted kind's own role), so
-/// the value survives a Style change back to a pressable style.
+/// control has none: the selected callback queue admits no role for it.
 pub(super) fn callback_role(kind: AppControlKind) -> Option<runmat_value::GraphicsCallbackKind> {
-    match kind {
-        AppControlKind::Label => Some(runmat_value::GraphicsCallbackKind::AppButtonPushed),
-        kind if supports_callback(kind) => super::action_role(kind),
-        _ => None,
+    if supports_callback(kind) {
+        super::action_role(kind)
+    } else {
+        None
     }
 }
 

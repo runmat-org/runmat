@@ -2525,13 +2525,15 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             assert_eq!(click(c), Some(true));
             assert_eq!(executions.get(), before + 5, "push Callback ran again");
 
-            // A text control keeps the Callback and runs it on no gesture.
+            // A text control has no Callback (open: MATLAB keeps it).
+            assert!(restyle(c, &[Value::from("Style"), Value::from("text")]).is_err());
+            assign(c, "Callback", Value::from("")).unwrap();
             restyle(c, &[Value::from("Style"), Value::from("text")]).unwrap();
-            assert_eq!(property(c, "Callback"), Value::from("42"));
             assert_eq!(click(c), None);
             // Value 1 (Max) stayed with the control: the toggle starts down.
             restyle(c, &[Value::from("Style"), Value::from("togglebutton")]).unwrap();
             assert_eq!(property(c, "Value"), Value::Num(1.0));
+            assign(c, "Callback", Value::from("42")).unwrap();
             assert_eq!(click(c), Some(true));
             assert_eq!(property(c, "Value"), Value::Num(0.0));
             assert_eq!(executions.get(), before + 6, "toggle Callback ran");

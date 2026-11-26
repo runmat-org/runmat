@@ -448,8 +448,10 @@ async fn construct(
     let action = if grouped_radio {
         None
     } else if classic {
-        let role = classic::callback_role(kind).expect("every classic style has a Callback role");
-        activation::prepare_role(runtime, role, edited.callback, name)?
+        match classic::callback_role(kind) {
+            Some(role) => activation::prepare_role(runtime, role, edited.callback, name)?,
+            None => None,
+        }
     } else {
         activation::prepare(runtime, kind, edited.callback, name)?
     };
@@ -651,7 +653,7 @@ pub(crate) async fn set(
         let role = if key.eq_ignore_ascii_case("ValueChangingFcn") {
             GraphicsCallbackKind::AppEditorDraft
         } else if classic_callback {
-            classic::callback_role(kind).expect("every classic style has a Callback role")
+            classic::callback_role(kind).expect("caller checked the classic Callback")
         } else {
             action_role(kind).expect("caller checked the control callback property")
         };

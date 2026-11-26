@@ -32,12 +32,7 @@ pub(super) async fn create(
         || ordinary_tabs
         || container
         || editor)
-        // A classic text control keeps its Callback without a gesture.
-        || (action.is_some()
-            && !(kind.is_pressable()
-                || kind.has_tab_header()
-                || editor
-                || class == runmat_types::standard::UI_CONTROL))
+        || (action.is_some() && !(kind.is_pressable() || kind.has_tab_header() || editor))
         || (draft_action.is_some() && kind != AppControlKind::TextEditField)
         || frame.parent_slot.is_some()
         || frame.grid_cell.is_some()

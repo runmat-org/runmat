@@ -93,14 +93,20 @@ impl Restyle {
             classic::validate_callback(next, callback, name)?;
         }
         let (old_role, new_role) = (classic::callback_role(from), classic::callback_role(next));
+        if new_role.is_none() && callback.is_some() {
+            return Err(failure(
+                name,
+                "a text control has no Callback; clear Callback before changing Style to 'text'",
+            ));
+        }
         let callback = if old_role == new_role {
             None
         } else {
-            let role = new_role.expect("every classic style has a Callback role");
-            Some((
-                old_role,
-                activation::prepare_role(runtime, role, callback.as_ref(), name)?,
-            ))
+            let action = match new_role {
+                Some(role) => activation::prepare_role(runtime, role, callback.as_ref(), name)?,
+                None => None,
+            };
+            Some((old_role, action))
         };
         Ok(Some(Self {
             from,
