@@ -16,7 +16,7 @@ use super::{
     tensor_value,
 };
 
-pub(super) mod image;
+pub(crate) mod image;
 pub(super) mod image_input;
 pub(super) mod spatial;
 
