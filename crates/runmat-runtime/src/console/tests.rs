@@ -70,8 +70,11 @@ fn statement_struct_output_uses_the_command_window_field_renderer() {
     let body =
         "    iterations: 3\n    algorithm: 'quasi-newton'\n    identifier: 18446744073709551615";
     for (label, expected) in [
-        (Some("output"), format!("output =\n{body}\n")),
-        (None, format!("{body}\n")),
+        (
+            Some("output"),
+            format!("output =\n  struct with fields:\n\n{body}\n"),
+        ),
+        (None, format!("  struct with fields:\n\n{body}\n")),
     ] {
         reset_thread_buffer();
         record_value_output(label, &value).unwrap();
