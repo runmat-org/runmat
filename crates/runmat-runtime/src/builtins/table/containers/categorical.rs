@@ -1508,22 +1508,20 @@ struct CategoricalCompareOperand {
 
 fn categorical_compare_base(value: &Value) -> Option<CategoricalCompareBase> {
     match value {
-        Value::Object(object) if object.is_class(CATEGORICAL_CLASS) => {
-            Some(CategoricalCompareBase {
-                categories: categorical_categories(object).ok()?,
-            })
-        }
+        Value::Object(object) if has_category_storage(object) => Some(CategoricalCompareBase {
+            categories: categorical_categories(object).ok()?,
+        }),
         _ => None,
     }
 }
 
 fn validate_categorical_category_compatibility(lhs: &Value, rhs: &Value) -> BuiltinResult<()> {
     let left = match lhs {
-        Value::Object(object) if object.is_class(CATEGORICAL_CLASS) => Some(object),
+        Value::Object(object) if has_category_storage(object) => Some(object),
         _ => None,
     };
     let right = match rhs {
-        Value::Object(object) if object.is_class(CATEGORICAL_CLASS) => Some(object),
+        Value::Object(object) if has_category_storage(object) => Some(object),
         _ => None,
     };
     let (Some(left), Some(right)) = (left, right) else {
@@ -1542,7 +1540,7 @@ fn categorical_compare_operand(
     categories: &[String],
 ) -> BuiltinResult<CategoricalCompareOperand> {
     match value {
-        Value::Object(object) if object.is_class(CATEGORICAL_CLASS) => {
+        Value::Object(object) if has_category_storage(object) => {
             let object_categories = categorical_categories(object)?;
             let codes = categorical_codes(object)?;
             let mapped = (0..codes.len())

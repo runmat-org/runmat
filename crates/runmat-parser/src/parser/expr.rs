@@ -674,13 +674,42 @@ impl Parser {
             if self.peek_token() == Some(&Token::RBrace) {
                 break;
             }
+            // Elements separate by commas or whitespace, rows by semicolons
+            // or newlines, exactly as in a matrix literal: {'r' 'b'; 'g' 'r'}.
             let mut row = Vec::new();
-            row.push(self.parse_nested_expr()?);
-            while self.consume(&Token::Comma) {
-                row.push(self.parse_nested_expr()?);
+            row.push(self.parse_matrix_expr()?);
+            loop {
+                if self.consume(&Token::Comma) {
+                    row.push(self.parse_matrix_expr()?);
+                    continue;
+                }
+                match self.peek_token() {
+                    Some(token)
+                        if token.can_be_identifier()
+                            || matches!(
+                                token,
+                                Token::Integer
+                                    | Token::RadixInteger
+                                    | Token::Float
+                                    | Token::Str
+                                    | Token::LParen
+                                    | Token::LBracket
+                                    | Token::LBrace
+                                    | Token::At
+                                    | Token::Plus
+                                    | Token::Minus
+                                    | Token::Colon
+                                    | Token::True
+                                    | Token::False
+                            ) =>
+                    {
+                        row.push(self.parse_matrix_expr()?);
+                    }
+                    _ => break,
+                }
             }
             rows.push(row);
-            if self.consume(&Token::Semicolon) {
+            if self.consume(&Token::Semicolon) || self.consume(&Token::Newline) {
                 self.skip_newlines();
                 continue;
             } else {

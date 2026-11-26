@@ -748,6 +748,29 @@ async fn convert_to_string_array(
                 .map_err(|flow| remap_string_flow(flow))?;
             convert_to_string_array(gathered, encoding).await
         }
+        // string(C) of a categorical (or nominal) array gives the category
+        // name of each element and <missing> for undefined elements
+        // (www.mathworks.com/help/matlab/ref/string.html, "categorical").
+        Value::Object(object)
+            if object.is_class(runmat_types::standard::CATEGORICAL)
+                || object.is_class(runmat_types::standard::NOMINAL) =>
+        {
+            let labels = crate::builtins::table::categorical_observation_labels(&object)
+                .map_err(|err| string_flow(err.message().to_string()))?;
+            let shape = match object.property("Codes") {
+                Some(Value::Tensor(codes)) => codes.shape().to_vec(),
+                _ => vec![labels.len(), usize::from(!labels.is_empty())],
+            };
+            let elements = labels
+                .into_iter()
+                .map(|label| match label {
+                    Some(text) => runmat_value::StringElement::text(text),
+                    None => runmat_value::StringElement::Missing,
+                })
+                .collect();
+            StringArray::from_elements_unbounded(elements, shape)
+                .map_err(|e| string_flow(format!("string: {e}")))
+        }
         Value::ObjectArray(_) | Value::Object(_) | Value::HandleObject(_) | Value::Listener(_) => Err(string_flow(
             "string: unsupported conversion from handle-based objects. Use class-specific formatters.",
         )),
