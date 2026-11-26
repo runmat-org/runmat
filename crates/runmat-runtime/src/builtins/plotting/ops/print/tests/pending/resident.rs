@@ -2,12 +2,12 @@ use super::*;
 
 #[test]
 fn resident_handle_selects_scene_after_pending_gather_then_retains_it_through_export() {
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _accelerator = crate::builtins::common::test_support::accel_test_lock();
     let _plot = crate::builtins::plotting::tests::lock_plot_registry();
     crate::builtins::plotting::tests::ensure_plot_test_env();
     super::super::super::state::reset_hold_state_for_run();
     let _ = super::super::super::state::clear_figure(None);
-    let _fs = fs::provider_override_lock();
     futures::executor::block_on(crate::builtins::plotting::plot::plot_builtin(vec![
         Value::Tensor(runmat_value::Tensor::new(vec![0.0, 1.0, 2.0], vec![3]).unwrap()),
         Value::Tensor(runmat_value::Tensor::new(vec![1.0, 3.0, 2.0], vec![3]).unwrap()),
@@ -92,12 +92,12 @@ fn resident_handle_selects_scene_after_pending_gather_then_retains_it_through_ex
 
 #[test]
 fn wide_resident_integer_handle_uses_one_authenticated_download() {
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _accelerator = crate::builtins::common::test_support::accel_test_lock();
     let _plot = crate::builtins::plotting::tests::lock_plot_registry();
     crate::builtins::plotting::tests::ensure_plot_test_env();
     super::super::super::state::reset_hold_state_for_run();
     let _ = super::super::super::state::clear_figure(None);
-    let _fs = fs::provider_override_lock();
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     futures::executor::block_on(crate::builtins::plotting::plot::plot_builtin(vec![
         Value::Tensor(runmat_value::Tensor::new(vec![0.0, 1.0], vec![2]).unwrap()),
@@ -171,12 +171,12 @@ fn wide_resident_integer_handle_uses_one_authenticated_download() {
 
 #[test]
 fn cancelled_pending_resident_gather_has_no_stage_or_download_replay() {
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _accelerator = crate::builtins::common::test_support::accel_test_lock();
     let _plot = crate::builtins::plotting::tests::lock_plot_registry();
     crate::builtins::plotting::tests::ensure_plot_test_env();
     super::super::super::state::reset_hold_state_for_run();
     let _ = super::super::super::state::clear_figure(None);
-    let _fs = fs::provider_override_lock();
     futures::executor::block_on(crate::builtins::plotting::plot::plot_builtin(vec![
         Value::Tensor(runmat_value::Tensor::new(vec![0.0, 1.0], vec![2]).unwrap()),
         Value::Tensor(runmat_value::Tensor::new(vec![1.0, 2.0], vec![2]).unwrap()),

@@ -123,9 +123,7 @@ fn is_attached() -> bool {
 /// absence; a stop that begins later counts it as running.
 fn wait_out_current_stop(world: &mut parking_lot::MutexGuard<'_, World>, me: ThreadId) {
     let generation = world.stop_generation;
-    while world.stop_owner.is_some_and(|owner| owner != me)
-        && world.stop_generation == generation
-    {
+    while world.stop_owner.is_some_and(|owner| owner != me) && world.stop_generation == generation {
         WORLD_CHANGED.wait(world);
     }
 }
@@ -156,11 +154,7 @@ pub fn gc_attach_current_thread() {
 /// thread-local state (for example class static values).
 pub fn gc_note_external_roots_on_current_thread() {
     gc_attach_current_thread();
-    if let Some(mutator) = WORLD
-        .lock()
-        .mutators
-        .get_mut(&std::thread::current().id())
-    {
+    if let Some(mutator) = WORLD.lock().mutators.get_mut(&std::thread::current().id()) {
         mutator.external_roots = true;
     }
 }
@@ -172,11 +166,7 @@ pub(crate) fn note_registered_roots(added: usize, removed: usize) {
     if added == removed {
         return;
     }
-    if let Some(mutator) = WORLD
-        .lock()
-        .mutators
-        .get_mut(&std::thread::current().id())
-    {
+    if let Some(mutator) = WORLD.lock().mutators.get_mut(&std::thread::current().id()) {
         mutator.registered_roots = (mutator.registered_roots + added).saturating_sub(removed);
     }
 }
@@ -185,9 +175,18 @@ pub(crate) fn note_registered_roots(added: usize, removed: usize) {
 /// this thread cannot visit.
 pub(crate) fn other_threads_hold_roots() -> bool {
     let me = std::thread::current().id();
-    WORLD.lock().mutators.iter().any(|(id, mutator)| {
-        *id != me && (mutator.registered_roots != 0 || mutator.external_roots)
-    })
+    WORLD
+        .lock()
+        .mutators
+        .iter()
+        .any(|(id, mutator)| *id != me && (mutator.registered_roots != 0 || mutator.external_roots))
+}
+
+/// Whether a thread other than the caller holds registered roots or keeps
+/// roots in an external provider's thread-local state. Visitors that need
+/// every live Value (not handles) answer "unavailable" while this is true.
+pub fn gc_other_threads_hold_roots() -> bool {
+    other_threads_hold_roots()
 }
 
 /// Stop at a safepoint if another thread requested a stop. `extra` names
@@ -349,7 +348,9 @@ fn foreign_roots(world: &World, me: ThreadId) -> Option<Option<Vec<GcHandle>>> {
                 }
                 complete &= published;
             }
-            MutatorState::SafeRegion { complete: published } => complete &= published,
+            MutatorState::SafeRegion {
+                complete: published,
+            } => complete &= published,
         }
     }
     if !complete {
@@ -392,8 +393,7 @@ pub(crate) fn stop_the_world(kind: StopKind) -> Option<StoppedWorld> {
             foreign_roots: foreign,
         });
     }
-    if kind == StopKind::Automatic
-        && now_millis() < AUTOMATIC_BACKOFF_UNTIL.load(Ordering::Acquire)
+    if kind == StopKind::Automatic && now_millis() < AUTOMATIC_BACKOFF_UNTIL.load(Ordering::Acquire)
     {
         return None;
     }

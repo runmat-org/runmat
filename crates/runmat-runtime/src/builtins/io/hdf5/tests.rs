@@ -212,7 +212,8 @@ fn hdf5_round_trips_all_integer_classes_without_f64_conversion() {
         .expect("read integer dataset");
         assert!(matches!(out, Value::Tensor(tensor) if tensor.integer_storage() == Some(&storage)));
 
-        let file = hdf5::File::open(&path).expect("open hdf5 file");
+        let file = super::hdf5_descriptors::with_close_on_exec(&path, hdf5::File::open)
+            .expect("open hdf5 file");
         let dtype = file
             .dataset(format!("/{name}").as_str())
             .expect("dataset")
@@ -287,7 +288,8 @@ fn hdf5_integer_scalar_selection_and_attribute_preserve_native_types() {
         Value::Int(IntValue::U32(u32::MAX)),
     ))
     .expect("write integer attribute");
-    let file = hdf5::File::open(&path).expect("open hdf5 file");
+    let file = super::hdf5_descriptors::with_close_on_exec(&path, hdf5::File::open)
+        .expect("open hdf5 file");
     let dtype = file
         .dataset("/selected")
         .expect("dataset")
@@ -506,7 +508,8 @@ fn h5read_rejects_unsupported_compound_dataset() {
 
     let dir = tempdir().expect("tempdir");
     let path = dir.path().join("compound.h5");
-    let file = hdf5::File::create(&path).expect("file");
+    let file =
+        super::hdf5_descriptors::with_close_on_exec(&path, hdf5::File::create).expect("file");
     file.new_dataset_builder()
         .with_data(&[Pair { a: 1.0, b: 2.0 }])
         .create("/compound")

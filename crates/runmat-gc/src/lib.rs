@@ -38,8 +38,8 @@ pub use admitted_allocation::{
 mod safepoint;
 use safepoint::StopKind;
 pub use safepoint::{
-    gc_attach_current_thread, gc_note_external_roots_on_current_thread, gc_safe_region,
-    gc_safepoint, GcSafeRegion,
+    gc_attach_current_thread, gc_note_external_roots_on_current_thread,
+    gc_other_threads_hold_roots, gc_safe_region, gc_safepoint, GcSafeRegion,
 };
 pub mod stats;
 #[cfg(not(target_arch = "wasm32"))]
@@ -1384,7 +1384,10 @@ pub fn gc_with_reachability_excluding<R>(
     let world = safepoint::stop_the_world(StopKind::Explicit);
     let _admission = ROOT_ADMISSION.read();
     let foreign_roots = world.as_ref().and_then(|world| world.foreign_roots.clone());
-    decide(foreign_roots.and_then(|foreign| reachability_snapshot_excluding(target, excluded, foreign)))
+    decide(
+        foreign_roots
+            .and_then(|foreign| reachability_snapshot_excluding(target, excluded, foreign)),
+    )
 }
 
 fn reachability_snapshot_excluding(
@@ -1621,6 +1624,12 @@ impl Drop for GcTestLock {
     }
 }
 
+/// Whether this thread holds the GC test lock. Lock-order checks for test
+/// fixtures that must be taken before it (the filesystem provider lock) use it.
+pub fn gc_test_lock_held() -> bool {
+    GC_TEST_LOCK_HELD.with(|held| held.borrow().0 > 0)
+}
+
 /// Takes the GC test lock (re-entrant on this thread) without resetting the heap.
 pub fn gc_test_lock() -> GcTestLock {
     enter_gc_test_lock();
@@ -1824,10 +1833,7 @@ mod tests {
     #[test]
     fn registered_external_root_provider_participates_in_collection() {
         gc_test_context(|| {
-            register_external_root_provider(
-                "runmat-gc-test-external-root",
-                test_external_roots,
-            );
+            register_external_root_provider("runmat-gc-test-external-root", test_external_roots);
             let handle = gc_allocate(Value::String("external-root".into())).unwrap();
             TEST_EXTERNAL_ROOT.with(|root| root.set(Some(handle)));
             gc_collect_major().unwrap();

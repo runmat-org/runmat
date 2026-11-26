@@ -44,7 +44,10 @@ fn collection_sees_roots_of_a_thread_in_a_safe_region() {
         );
         let collected = crate::gc_collect_major().unwrap();
         assert!(collected >= 1, "the collection ran instead of deferring");
-        assert!(gc_clone_value(&garbage).is_err(), "unrooted garbage is freed");
+        assert!(
+            gc_clone_value(&garbage).is_err(),
+            "unrooted garbage is freed"
+        );
         done_tx.send(()).unwrap();
         assert!(worker.join().unwrap(), "the worker's rooted value survives");
     });
@@ -70,7 +73,10 @@ fn collection_defers_while_a_thread_holds_an_unrooted_handle() {
         // Bypass the test wait loop: one explicit attempt.
         assert_eq!(GC.collect_major().unwrap(), 0, "the collection defers");
         release.store(true, Ordering::Release);
-        assert!(worker.join().unwrap(), "the running thread's handle stays valid");
+        assert!(
+            worker.join().unwrap(),
+            "the running thread's handle stays valid"
+        );
         // The worker exited and detached: nothing blocks the next collection.
         let garbage = gc_allocate(Value::Num(1.0)).unwrap();
         assert!(GC.collect_major().unwrap() >= 1);
@@ -91,8 +97,8 @@ fn concurrent_mutators_keep_rooted_values_through_collections() {
                     start.wait();
                     for round in 0..ROUNDS {
                         let text = format!("t{thread_index}-r{round}");
-                        let handle = gc_allocate(Value::String(text.clone().into()))
-                            .expect("allocation");
+                        let handle =
+                            gc_allocate(Value::String(text.clone().into())).expect("allocation");
                         let root = gc_register_root(handle_root(handle, "mutator"))
                             .expect("register root");
                         // Garbage, then a collection attempt that parks or
@@ -146,5 +152,38 @@ fn a_parked_thread_publishes_the_value_it_is_allocating() {
         }
         stop.store(true, Ordering::Release);
         collector.join().unwrap();
+    });
+}
+
+#[test]
+fn a_thread_blocked_in_a_safe_region_does_not_delay_a_collection() {
+    gc_test_context(|| {
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let worker = thread::spawn(move || {
+            crate::gc_attach_current_thread();
+            gc_safe_region(|| {
+                ready_tx.send(()).unwrap();
+                done_rx.recv().unwrap();
+            });
+        });
+        ready_rx.recv().unwrap();
+        for round in 0..5 {
+            let garbage = gc_allocate(Value::String(format!("garbage-{round}").into())).unwrap();
+            let started = std::time::Instant::now();
+            let collected = crate::gc_collect_major().unwrap();
+            let elapsed = started.elapsed();
+            assert!(collected >= 1, "round {round}: the collection ran");
+            assert!(
+                gc_clone_value(&garbage).is_err(),
+                "round {round}: garbage is freed"
+            );
+            assert!(
+                elapsed < super::EXPLICIT_STOP_WAIT,
+                "round {round}: the collection took {elapsed:?}; it waited for the blocked thread"
+            );
+        }
+        done_tx.send(()).unwrap();
+        worker.join().unwrap();
     });
 }

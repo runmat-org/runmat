@@ -464,6 +464,7 @@ mod native;
 use native as imp;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::builtins) use native::archive as local_archive;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub(in crate::builtins) use native::descriptors as hdf5_descriptors;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

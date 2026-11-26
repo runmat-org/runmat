@@ -105,6 +105,7 @@ impl RuntimeGraphicsFlushOperation for Paint {
 
 #[test]
 fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _registry = lock_plot_test_registry();
     runmat_gc::gc_test_context(|| {
         reset_plot_state();
@@ -549,7 +550,6 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             use runmat_filesystem::{FsProvider, MemoryFsProvider};
             use std::path::Path;
 
-            let _files_guard = runmat_filesystem::provider_override_lock();
             let files = Arc::new(MemoryFsProvider::with_current_dir("/workspace"));
             let _file_selection = runmat_filesystem::replace_provider(files.clone());
             let put = |path: &str, bytes: &[u8]| {

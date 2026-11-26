@@ -261,9 +261,9 @@ mod pretrained {
     use crate::dispatcher::call_builtin_async_with_outputs;
     /// Fixture HDF5 files are close-on-exec, like the importer's: a program a
     /// concurrent test starts must not inherit their descriptors and locks.
-    fn h5_file(
-        path: &std::path::Path,
-        open: fn(&std::path::Path) -> hdf5::Result<hdf5::File>,
+    fn h5_file<'a>(
+        path: &'a std::path::Path,
+        open: impl FnOnce(&'a std::path::Path) -> hdf5::Result<hdf5::File>,
     ) -> hdf5::File {
         crate::builtins::io::hdf5::hdf5_descriptors::with_close_on_exec(path, open).unwrap()
     }

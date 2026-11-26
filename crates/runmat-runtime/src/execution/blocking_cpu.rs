@@ -52,18 +52,22 @@ fn native_owner() -> Result<Arc<Mutex<mpsc::Sender<OwnedCpuJob>>>, ExecutionServ
         std::thread::Builder::new()
             .name("runmat-blocking-cpu".into())
             .spawn(move || {
-                futures::executor::block_on(async move {
-                    while let Some(job) = receive.next().await {
-                        // Each job owns its inputs, response and reservations.
-                        // Unwinding retires that invocation; it must not close
-                        // the persistent lane or replay any of the failed work.
-                        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run()))
-                            .is_err()
-                        {
-                            log::error!("owned CPU job panicked before publication");
-                        }
+                // The idle wait for the next job is a GC safe region: once a
+                // job has run on this lane the thread is an attached mutator,
+                // and collections on other threads must not wait for it while
+                // it idles. A job's inputs are owned by the job; a GC handle
+                // in them stays rooted by its submitter until the job runs.
+                while let Some(job) =
+                    runmat_gc::gc_safe_region(|| futures::executor::block_on(receive.next()))
+                {
+                    // Each job owns its inputs, response and reservations.
+                    // Unwinding retires that invocation; it must not close
+                    // the persistent lane or replay any of the failed work.
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run())).is_err()
+                    {
+                        log::error!("owned CPU job panicked before publication");
                     }
-                });
+                }
             })
             .map_err(|error| error.to_string())?;
         Ok(Arc::new(Mutex::new(send)))

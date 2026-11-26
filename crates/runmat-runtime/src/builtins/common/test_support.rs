@@ -188,6 +188,7 @@ thread_local! {
 /// that nest them differently cannot deadlock.
 pub(crate) fn global_state_test_guard() -> GlobalStateTestGuard {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    register_test_lock_order();
     let (guard, gc) = GLOBAL_STATE_TEST_DEPTH.with(|depth| {
         let current = depth.get();
         let held = if current == 0 {
@@ -206,6 +207,46 @@ pub(crate) fn global_state_test_guard() -> GlobalStateTestGuard {
     GlobalStateTestGuard {
         _guard: guard,
         _gc: gc,
+    }
+}
+
+/// Test lock order: the filesystem provider lock
+/// (`runmat_filesystem::provider_override_lock`), then the GC test lock, then
+/// the global test-state lock. Once any runtime test guard has run, the
+/// provider lock panics when its thread already holds either later lock.
+fn register_test_lock_order() {
+    fn held_after_provider_lock() -> Option<&'static str> {
+        if GLOBAL_STATE_TEST_DEPTH.with(Cell::get) > 0 {
+            Some("the global test-state lock")
+        } else if runmat_gc::gc_test_lock_held() {
+            Some("the GC test lock")
+        } else {
+            None
+        }
+    }
+    runmat_filesystem::set_provider_override_lock_order_check(held_after_provider_lock);
+}
+
+/// The filesystem provider lock and the global test-state guard (with the GC
+/// test lock), taken in the one supported order. Tests that replace the
+/// filesystem provider and also touch acceleration, GC or other process-wide
+/// state take this guard instead of the two locks. Inside it, take
+/// `accel_test_lock`, `with_test_provider` or `gc_test_context` as needed
+/// (they are re-entrant), but not `provider_override_lock` again.
+#[must_use = "the locks are held only while the guard is held"]
+pub struct FilesystemStateTestGuard {
+    // Field order is drop order: release the later locks before the provider lock.
+    _state: GlobalStateTestGuard,
+    _provider: MutexGuard<'static, ()>,
+}
+
+pub fn filesystem_state_test_guard() -> FilesystemStateTestGuard {
+    register_test_lock_order();
+    let provider = runmat_filesystem::provider_override_lock();
+    let state = global_state_test_guard();
+    FilesystemStateTestGuard {
+        _state: state,
+        _provider: provider,
     }
 }
 

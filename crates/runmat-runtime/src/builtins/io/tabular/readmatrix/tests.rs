@@ -843,9 +843,9 @@ fn readmatrix_like_logical_proto() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn readmatrix_like_gpu_proto() {
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
     test_support::with_test_provider(|provider| {
-        let _fs_lock = runmat_filesystem::provider_override_lock();
         let path = unique_path("readmatrix_like_gpu");
         fs::write(&path, "1,2\n3,4\n").expect("write sample file");
         let proto_tensor = Tensor::new(vec![0.0, 0.0], vec![1, 2]).expect("tensor");
@@ -882,9 +882,9 @@ fn readmatrix_like_gpu_proto() {
 
 #[test]
 fn readmatrix_integer_gpu_like_preserves_wide_storage_and_exact_owner() {
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
     test_support::with_test_provider(|provider| {
-        let _fs_lock = runmat_filesystem::provider_override_lock();
         let path = unique_path("readmatrix_integer_gpu_like");
         fs::write(&path, "9007199254740993,18446744073709551615\n").expect("write sample file");
         let prototype = Tensor::new_integer(IntegerStorage::U64(vec![0]), vec![1, 1])

@@ -73,7 +73,19 @@ impl ProcessCollectiveBroker {
         self.execute_with(request, || false)
     }
 
+    /// A rank blocks here until its whole gang reaches the collective. The
+    /// wait is a GC safe region: requests and responses are encoded payloads
+    /// that hold no GC handles, and collections on other threads must not
+    /// wait for ranks parked at a barrier.
     fn execute_with(
+        &self,
+        request: CollectiveRequest,
+        is_cancelled: impl Fn() -> bool,
+    ) -> Result<CollectiveResponse, String> {
+        runmat_gc::gc_safe_region(|| self.execute_in_safe_region(request, is_cancelled))
+    }
+
+    fn execute_in_safe_region(
         &self,
         request: CollectiveRequest,
         is_cancelled: impl Fn() -> bool,
