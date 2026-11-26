@@ -70,6 +70,23 @@ assert(isequal(lb.Value, [2 4]) && lb.ListboxTop == 1 && pm.Value == 2 && s2.Max
 lb.ListboxTop = 2;
 drawnow;
 disp('app-controls-native-choices');
+% uicontrol properties without a Style of their own (R2026a UIControl
+% properties): CData, ForegroundColor, Selected, Units, FontUnits, Extent.
+f4 = figure('Name', 'Classic properties', 'Position', [700 20 380 220]);
+[cx, cy] = meshgrid(linspace(0, 1, 48), linspace(0, 1, 32));
+art = uicontrol(f4, 'String', 'CData', 'CData', cat(3, cx, cy, 1 - cx), 'Position', [20 120 120 80]);
+red = uicontrol(f4, 'String', 'Red text', 'ForegroundColor', [0.8 0.1 0.1], 'Position', [160 160 120 30]);
+pick = uicontrol(f4, 'String', 'Selected', 'Selected', 'on', 'Position', [160 110 120 30]);
+wide = uicontrol(f4, 'Style', 'text', 'Units', 'normalized', 'Position', [0.05 0.05 0.9 0.15], ...
+    'String', 'Normalized text, 12 pixels', 'FontUnits', 'pixels', 'FontSize', 12, 'TooltipString', 'Units: normalized');
+wide.ButtonDownFcn = @(src, event) disp('down');
+red.KeyPressFcn = @(src, event) disp(event.Key);
+assert(strcmp(wide.Units, 'normalized') && wide.FontSize == 12 && strcmp(wide.TooltipString, 'Units: normalized'));
+e = red.Extent;
+assert(e(1) == 0 && e(2) == 0 && e(3) > 20 && e(4) > 10 && isempty(art.Children) && isequal(size(art.CData), [32 48 3]));
+assert(pick.Selected && pick.SelectionHighlight && pick.HitTest && strcmp(pick.BusyAction, 'queue'));
+drawnow;
+disp('app-controls-native-classic-properties');
 % uibutton Icon and IconAlignment (R2026a Button properties): predefined
 % icons, a truecolor array, an image file and an icon-only grayscale array.
 bf = uifigure('Name', 'Button icons', 'Position', [20 300 640 350]);

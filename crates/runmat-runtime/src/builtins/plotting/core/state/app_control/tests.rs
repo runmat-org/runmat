@@ -2399,6 +2399,197 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         };
         use runmat_value::GraphicsAppControlChoice as Choice;
 
+        // Classic properties without a Style of their own (R2026a UIControl
+        // properties page): Units, FontUnits, Extent, TooltipString, colors,
+        // Children, callback policy, HitTest, selection and the pointer and
+        // key callbacks.
+        {
+            let frame_of = |control: &Value| {
+                let selection = selected(control);
+                let guard = registry();
+                let state = selection.validate(&guard).unwrap();
+                let slot = owned_slot(&runtime, &selection, state, "test").unwrap();
+                state
+                    .figure
+                    .app_control_frames()
+                    .iter()
+                    .find(|frame| frame.slot == slot)
+                    .unwrap()
+                    .clone()
+            };
+            let button = make_classic(&[
+                ordinary.clone(),
+                Value::from("String"),
+                Value::from("Go"),
+                Value::from("ButtonDownFcn"),
+                Value::from("42"),
+                Value::from("Position"),
+                row(&[10.0, 20.0, 96.0, 48.0]),
+            ])
+            .unwrap();
+            let c = button.value();
+            assert!(frame_of(c).classic_input.button_down);
+            assert_eq!(property(c, "ButtonDownFcn"), Value::from("42"));
+            assert_eq!(property(c, "Units"), char_row("pixels"));
+            assign(c, "Units", Value::from("inches")).unwrap();
+            assert_eq!(
+                property(c, "Position"),
+                row(&[10.0 / 96.0, 20.0 / 96.0, 1.0, 0.5])
+            );
+            assign(c, "Position", row(&[1.0, 1.0, 2.0, 0.5])).unwrap();
+            assert_eq!(frame_of(c).position, [96.0, 96.0, 192.0, 48.0]);
+            assign(c, "Units", Value::from("normalized")).unwrap();
+            let Value::Tensor(normalized) = property(c, "Position") else {
+                panic!("normalized Position is numeric");
+            };
+            assert!(
+                normalized.as_f64_slice().unwrap()[2] > 0.0
+                    && normalized.as_f64_slice().unwrap()[2] < 1.0
+            );
+            assign(c, "Units", Value::from("pixels")).unwrap();
+            assign(c, "OuterPosition", row(&[10.0, 20.0, 96.0, 48.0])).unwrap();
+            assert_eq!(property(c, "InnerPosition"), row(&[10.0, 20.0, 96.0, 48.0]));
+            assign(c, "FontSize", Value::Num(12.0)).unwrap();
+            assign(c, "FontUnits", Value::from("pixels")).unwrap();
+            assert_eq!(property(c, "FontSize"), Value::Num(16.0));
+            assign(c, "FontSize", Value::Num(20.0)).unwrap();
+            assert_eq!(frame_of(c).points, 15.0);
+            assign(c, "FontUnits", Value::from("points")).unwrap();
+            let Value::Tensor(short) = property(c, "Extent") else {
+                panic!("Extent is numeric");
+            };
+            assign(c, "String", Value::from("Go further")).unwrap();
+            let Value::Tensor(long) = property(c, "Extent") else {
+                panic!("Extent is numeric");
+            };
+            assert_eq!(
+                (
+                    short.as_f64_slice().unwrap()[0],
+                    short.as_f64_slice().unwrap()[1]
+                ),
+                (0.0, 0.0)
+            );
+            assert!(
+                long.as_f64_slice().unwrap()[2] > short.as_f64_slice().unwrap()[2]
+                    && short.as_f64_slice().unwrap()[2] > 10.0
+            );
+            assert_eq!(
+                long.as_f64_slice().unwrap()[3],
+                short.as_f64_slice().unwrap()[3]
+            );
+            assert!(assign(c, "Extent", row(&[0.0, 0.0, 1.0, 1.0])).is_err());
+            assign(c, "TooltipString", Value::from("Run it")).unwrap();
+            assert_eq!(property(c, "Tooltip"), Value::from("Run it"));
+            assert_eq!(property(c, "TooltipString"), Value::from("Run it"));
+            assert_eq!(frame_of(c).tooltip, "Run it");
+            let background = property(c, "BackgroundColor");
+            assign(c, "BackgroundColor", background.clone()).unwrap();
+            assert_eq!(property(c, "BackgroundColor"), background);
+            assign(c, "ForegroundColor", row(&[1.0, 0.0, 0.0])).unwrap();
+            assert_eq!(property(c, "ForegroundColor"), row(&[1.0, 0.0, 0.0]));
+            assert_eq!(frame_of(c).font_color, Some([1.0, 0.0, 0.0]));
+            assert_eq!(
+                property(c, "Children"),
+                Value::Tensor(Tensor::zeros(vec![0, 0]))
+            );
+            assert_eq!(property(c, "CreateFcn"), char_row(""));
+            assert_eq!(property(c, "DeleteFcn"), char_row(""));
+            assert_eq!(property(c, "BeingDeleted"), Value::Bool(false));
+            assert_eq!(property(c, "Interruptible"), Value::Bool(true));
+            assert_eq!(property(c, "BusyAction"), char_row("queue"));
+            assign(c, "BusyAction", Value::from("cancel")).unwrap();
+            assign(c, "Interruptible", Value::from("off")).unwrap();
+            assert_eq!(property(c, "BusyAction"), char_row("cancel"));
+            assert_eq!(property(c, "Interruptible"), Value::Bool(false));
+            assert_eq!(property(c, "Selected"), Value::Bool(false));
+            assign(c, "Selected", Value::from("on")).unwrap();
+            assert!(frame_of(c).classic_input.highlighted);
+            assign(c, "SelectionHighlight", Value::from("off")).unwrap();
+            assert!(!frame_of(c).classic_input.highlighted);
+            let before = executions.get();
+            gesture(c, Choice::ButtonDown).unwrap();
+            assert_eq!(executions.get(), before + 1, "ButtonDownFcn ran");
+            assign(c, "HitTest", Value::from("off")).unwrap();
+            assert!(frame_of(c).classic_input.hit_test_off);
+            {
+                let selection = selected(c);
+                let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind()
+                else {
+                    panic!("expected a live control");
+                };
+                let scene = {
+                    let guard = registry();
+                    selection.validate(&guard).unwrap().scene_lease.clone()
+                };
+                assert!(
+                    activation::request_choice_activation(
+                        selection.figure_receiver(),
+                        &scene,
+                        slot,
+                        Choice::ButtonDown,
+                    )
+                    .unwrap()
+                    .is_none(),
+                    "HitTest off: a press never selects the control"
+                );
+            }
+            assign(c, "HitTest", Value::from("on")).unwrap();
+            let key = runmat_value::GraphicsAppControlKey {
+                key: "a",
+                character: Some('a'),
+                shift: false,
+                control: false,
+                alt: false,
+                command: false,
+            };
+            assign(c, "KeyPressFcn", Value::from("42")).unwrap();
+            assign(c, "KeyReleaseFcn", Value::from("42")).unwrap();
+            assert!(frame_of(c).classic_input.key_press);
+            let before = executions.get();
+            gesture(
+                c,
+                Choice::Key {
+                    released: false,
+                    key,
+                },
+            )
+            .unwrap();
+            gesture(
+                c,
+                Choice::Key {
+                    released: true,
+                    key,
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                executions.get(),
+                before + 2,
+                "KeyPressFcn and KeyReleaseFcn ran"
+            );
+            assign(c, "KeyPressFcn", Value::from("")).unwrap();
+            assert!(!frame_of(c).classic_input.key_press);
+            assert_eq!(property(c, "KeyPressFcn"), char_row(""));
+            // Parent is settable; an ordinary Figure has no uipanel to move
+            // into, so this keeps the control in its Figure.
+            let figure_object = property(c, "Parent");
+            assign(c, "Parent", figure_object.clone()).unwrap();
+            assert_eq!(frame_of(c).parent_slot, None);
+            assert_eq!(
+                property(c, "CData"),
+                Value::Tensor(Tensor::zeros(vec![0, 0]))
+            );
+            let image = Value::Tensor(Tensor::new(vec![0.5; 4 * 6 * 3], vec![4, 6, 3]).unwrap());
+            assign(c, "CData", image.clone()).unwrap();
+            assert_eq!(property(c, "CData"), image);
+            assert!(
+                frame_of(c).icon.is_some(),
+                "CData is painted on the button face"
+            );
+            assert!(assign(c, "CData", row(&[1.0, 2.0])).is_err());
+            assert!(futures::executor::block_on(try_delete(Some(&runtime), c)).unwrap());
+        }
+
         let slider = make_classic(&[
             ordinary.clone(),
             Value::from("Style"),

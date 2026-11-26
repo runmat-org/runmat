@@ -22,6 +22,13 @@ pub enum GraphicsCallbackKind {
     NativeFigureClose,
     AppEditorInput,
     AppEditorDraft,
+    /// A classic uicontrol ButtonDownFcn: a right-button press, or a
+    /// left-button press while the control is disabled or inactive.
+    AppControlButtonDown,
+    /// A classic uicontrol KeyPressFcn on the control with keyboard focus.
+    AppControlKeyPress,
+    /// A classic uicontrol KeyReleaseFcn on the control with keyboard focus.
+    AppControlKeyRelease,
 }
 
 impl GraphicsCallbackKind {
@@ -30,7 +37,19 @@ impl GraphicsCallbackKind {
     }
 
     pub fn is_app_control(self) -> bool {
-        self.is_app_button() || self.is_app_editor() || self == Self::AppTabSelectionChanged
+        self.is_app_button()
+            || self.is_app_editor()
+            || self.is_app_control_input()
+            || self == Self::AppTabSelectionChanged
+    }
+
+    /// Pointer and key callbacks of a classic uicontrol. They run beside the
+    /// control's Callback and never change its Value.
+    pub fn is_app_control_input(self) -> bool {
+        matches!(
+            self,
+            Self::AppControlButtonDown | Self::AppControlKeyPress | Self::AppControlKeyRelease
+        )
     }
 
     pub fn is_app_editor(self) -> bool {
@@ -140,9 +159,24 @@ pub struct ContextTableInteraction {
     pub column_header: bool,
 }
 
-/// What a pointer gesture chose on a classic slider, list box or pop-up
-/// menu. The painter derives it from its own painted layout; the Runtime
-/// owner applies it to the control's current Value.
+/// A key event on a classic uicontrol with keyboard focus, in the terms of
+/// the MATLAB KeyData event data: `key` is the key name (`'a'`, `'return'`,
+/// `'uparrow'`, `'f5'`), `character` the typed character, if any.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GraphicsAppControlKey {
+    pub key: &'static str,
+    pub character: Option<char>,
+    pub shift: bool,
+    pub control: bool,
+    pub alt: bool,
+    pub command: bool,
+}
+
+/// What a pointer or key gesture did on a classic uicontrol. The painter
+/// derives it from its own painted layout; the Runtime owner applies a
+/// slider, list box or pop-up choice to the control's current Value, and
+/// routes `ButtonDown` and `Key` to the control's ButtonDownFcn,
+/// KeyPressFcn or KeyReleaseFcn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GraphicsAppControlChoice {
     /// The slider thumb was released at this fraction of the track (0 to 1).
@@ -159,6 +193,28 @@ pub enum GraphicsAppControlChoice {
     /// The wheel scrolled a list box so this zero-based item is the first
     /// visible row. It updates ListboxTop and does not run the Callback.
     ListTop(u32),
+    /// A press that runs ButtonDownFcn (see
+    /// [`GraphicsCallbackKind::AppControlButtonDown`]).
+    ButtonDown,
+    /// A key press (`released: false`) or release on the focused control.
+    Key {
+        released: bool,
+        key: GraphicsAppControlKey,
+    },
+}
+
+impl GraphicsAppControlChoice {
+    /// The control callback this gesture runs instead of the Callback, if any.
+    pub fn input_role(&self) -> Option<GraphicsCallbackKind> {
+        match self {
+            Self::ButtonDown => Some(GraphicsCallbackKind::AppControlButtonDown),
+            Self::Key {
+                released: false, ..
+            } => Some(GraphicsCallbackKind::AppControlKeyPress),
+            Self::Key { released: true, .. } => Some(GraphicsCallbackKind::AppControlKeyRelease),
+            _ => None,
+        }
+    }
 }
 
 /// Descriptive host selection, not authority minted by numeric coordinates.
@@ -258,7 +314,11 @@ impl GraphicsCallbackRolePayload {
                     | GraphicsCallbackKind::ZoomButtonDownFilter
             ) | (
                 Self::AppButton { .. },
-                GraphicsCallbackKind::AppButtonPushed | GraphicsCallbackKind::AppButtonValueChanged
+                GraphicsCallbackKind::AppButtonPushed
+                    | GraphicsCallbackKind::AppButtonValueChanged
+                    | GraphicsCallbackKind::AppControlButtonDown
+                    | GraphicsCallbackKind::AppControlKeyPress
+                    | GraphicsCallbackKind::AppControlKeyRelease
             ) | (
                 Self::AppTabSelection { .. },
                 GraphicsCallbackKind::AppTabSelectionChanged

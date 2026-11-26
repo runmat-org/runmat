@@ -22,25 +22,44 @@ pub(super) fn has_icon_kind(kind: AppControlKind) -> bool {
     )
 }
 
-/// Prepare the last Icon in `args` before the frame is edited. `None`: no
-/// Icon was given; `Some(None)`: Icon is ''.
+/// Prepare the last Icon (uibutton) or CData (uicontrol) in `args` before
+/// the frame is edited. `None`: none was given; `Some(None)`: it is '' or [].
+/// CData is a truecolor image array (R2026a UIControl CData); it goes
+/// through the same uistyle icon ingress and texture path as Icon pixels.
 pub(super) async fn prepare_icon(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     args: FunctionArgumentView<'_>,
+    classic: bool,
     name: &'static str,
 ) -> BuiltinResult<Option<Option<UiTableIcon>>> {
+    let property = if classic { "CData" } else { "Icon" };
     let Some(value) = args
         .chunks_exact(2)
         .rfind(|pair| {
             pair.get(0)
                 .and_then(|key| language::text(key, 32, name).ok())
-                .is_some_and(|key| key.eq_ignore_ascii_case("Icon"))
+                .is_some_and(|key| key.eq_ignore_ascii_case(property))
         })
         .and_then(|pair| pair.get(1))
     else {
         return Ok(None);
     };
+    if classic {
+        let shape = match value {
+            Value::Tensor(tensor) => tensor.shape().to_vec(),
+            _ => Vec::new(),
+        };
+        if matches!(value, Value::Tensor(tensor) if tensor.is_empty()) {
+            return Ok(Some(None));
+        }
+        if shape.len() != 3 || shape[2] != 3 {
+            return Err(failure(
+                name,
+                "CData must be an m-by-n-by-3 truecolor image array or []",
+            ));
+        }
+    }
     match ui_style::prepare_icon(runtime, work, value).await? {
         Some(UiTableIcon::Hidden) => Err(failure(
             name,

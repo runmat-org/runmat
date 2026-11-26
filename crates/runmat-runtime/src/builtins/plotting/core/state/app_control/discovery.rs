@@ -495,6 +495,11 @@ pub(super) fn read_children(
         let owner = runtime.local_identity();
         let parent = HierarchyControl::at(state, owner, slot, name)?;
         if !parent.frame.kind.accepts_children() {
+            // A uicontrol has a Children property, and it is always empty.
+            if parent.entry.class == runmat_types::standard::UI_CONTROL {
+                work.check()?;
+                return Ok(Value::Tensor(Tensor::zeros(vec![0, 0])));
+            }
             return Err(failure(name, "control has no Children property"));
         }
         if parent.frame.grid.is_some() {

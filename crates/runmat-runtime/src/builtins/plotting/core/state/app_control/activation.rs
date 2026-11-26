@@ -98,10 +98,12 @@ pub(super) fn prepare_role(
             callbacks::retain_behavior_in_context(Some(runtime), value.clone(), name)
         })
         .transpose()?;
-    if matches!(
-        role,
-        GraphicsCallbackKind::AppButtonPushed | GraphicsCallbackKind::AppEditorDraft
-    ) && token.is_none()
+    if (role.is_app_control_input()
+        || matches!(
+            role,
+            GraphicsCallbackKind::AppButtonPushed | GraphicsCallbackKind::AppEditorDraft
+        ))
+        && token.is_none()
     {
         return Ok(None);
     }
@@ -139,7 +141,7 @@ pub(super) fn prepare_role(
     }))
 }
 
-fn is_empty(value: &Value) -> bool {
+pub(super) fn is_empty(value: &Value) -> bool {
     match value {
         Value::CharArray(value) => value.data().is_empty(),
         Value::String(runmat_value::StringElement::Text(value)) => {
@@ -256,10 +258,33 @@ fn replace_action(
         .expect("validated control");
     let target = if role == GraphicsCallbackKind::AppEditorDraft {
         &mut entry.editor_draft
+    } else if let Some(index) = input_index(role) {
+        &mut entry.input_actions[index]
     } else {
         &mut entry.action
     };
     Ok(std::mem::replace(target, action))
+}
+
+/// The `Entry::input_actions` index of a classic pointer or key callback.
+pub(super) fn input_index(role: GraphicsCallbackKind) -> Option<usize> {
+    match role {
+        GraphicsCallbackKind::AppControlButtonDown => Some(0),
+        GraphicsCallbackKind::AppControlKeyPress => Some(1),
+        GraphicsCallbackKind::AppControlKeyRelease => Some(2),
+        _ => None,
+    }
+}
+
+/// The classic pointer or key callback a property name selects.
+pub(super) fn input_role(property: &str) -> Option<GraphicsCallbackKind> {
+    [
+        ("ButtonDownFcn", GraphicsCallbackKind::AppControlButtonDown),
+        ("KeyPressFcn", GraphicsCallbackKind::AppControlKeyPress),
+        ("KeyReleaseFcn", GraphicsCallbackKind::AppControlKeyRelease),
+    ]
+    .into_iter()
+    .find_map(|(name, role)| property.eq_ignore_ascii_case(name).then_some(role))
 }
 
 /// Submit input from an exact presented surface. A slot alone cannot select
@@ -418,7 +443,26 @@ fn select_activation(
             .iter()
             .find(|frame| frame.slot == slot && frame.kind == AppControlKind::Tab)
             .and_then(|frame| frame.parent_slot);
-        if let Some(group_slot) = tab_group {
+        if let Some(role) = choice.and_then(|choice| choice.input_role()) {
+            let Some(action) =
+                input_index(role).and_then(|index| entry.input_actions[index].as_ref())
+            else {
+                return Ok(None);
+            };
+            if action.role != role || !action_matches(state, id, &entry.receiver, role, true) {
+                return Ok(None);
+            }
+            (
+                action.ingress.clone(),
+                role,
+                GraphicsCallbackRolePayload::AppButton {
+                    figure: figure.clone(),
+                    scene: scene.clone(),
+                    control: entry.receiver.clone(),
+                    choice,
+                },
+            )
+        } else if let Some(group_slot) = tab_group {
             let Some(group) = state.app_controls.get(&group_slot) else {
                 return Ok(None);
             };
@@ -474,9 +518,14 @@ fn select_activation(
 
 pub(super) enum Change {
     Push,
+    /// ButtonDownFcn, KeyPressFcn or KeyReleaseFcn of a classic control.
+    Input(runmat_value::GraphicsAppControlChoice),
     ClassicControl,
     ClassicEditCommand,
-    ValueChanged { previous: Value, value: Value },
+    ValueChanged {
+        previous: Value,
+        value: Value,
+    },
     ValueChanging(Value),
     Tab(tabs::TabChange),
 }
@@ -512,6 +561,8 @@ async fn invoke(
         };
         notify_current(&scene);
         Change::Tab(change)
+    } else if let Some(choice) = choice.filter(|choice| choice.input_role().is_some()) {
+        Change::Input(choice)
     } else if let Some(choice) = choice {
         let (runs_callback, update) = update_frame(
             runtime,
@@ -716,7 +767,10 @@ async fn present_selected_successor(
 
 fn event_data(source: &Value, change: Change, name: &'static str) -> BuiltinResult<RootedValue> {
     let (class, event) = match &change {
-        Change::ClassicControl => {
+        Change::Input(runmat_value::GraphicsAppControlChoice::Key { released, key }) => {
+            return key_event_data(source, *released, key);
+        }
+        Change::ClassicControl | Change::Input(_) => {
             return RootedValue::new(Value::Tensor(Tensor::zeros(vec![0, 0])))
                 .map_err(|source| source.into_runtime_error());
         }
@@ -748,7 +802,9 @@ fn event_data(source: &Value, change: Change, name: &'static str) -> BuiltinResu
         Value::CharArray(runmat_value::CharArray::new_row(event)),
     );
     match change {
-        Change::ClassicControl => unreachable!("classic controls use empty event data"),
+        Change::ClassicControl | Change::Input(_) => {
+            unreachable!("classic controls use empty event data")
+        }
         Change::ClassicEditCommand => unreachable!("classic edit has no admitted event payload"),
         Change::Push => rooted_event(data),
         Change::ValueChanging(value) => {
@@ -774,6 +830,53 @@ fn event_data(source: &Value, change: Change, name: &'static str) -> BuiltinResu
             rooted_event(data)
         }
     }
+}
+
+/// KeyPressFcn and KeyReleaseFcn event data (R2026a UIControl KeyPressFcn:
+/// Character, Modifier, Key, Source and EventName).
+fn key_event_data(
+    source: &Value,
+    released: bool,
+    key: &runmat_value::GraphicsAppControlKey,
+) -> BuiltinResult<RootedValue> {
+    let modifiers: Vec<Value> = [
+        (key.shift, "shift"),
+        (key.control, "control"),
+        (key.alt, "alt"),
+        (key.command, "command"),
+    ]
+    .into_iter()
+    .filter(|(held, _)| *held)
+    .map(|(_, name)| Value::CharArray(runmat_value::CharArray::new_row(name)))
+    .collect();
+    let count = modifiers.len();
+    let modifier = runmat_value::CellArray::new(modifiers, 1, count)
+        .map(Value::Cell)
+        .map_err(|_| failure("app control", "cannot materialize key modifiers"))?;
+    let character = key.character.map(String::from).unwrap_or_default();
+    let mut data = runmat_value::UnboundedObjectBuilder::with_property_capacity(
+        "matlab.ui.eventdata.KeyData",
+        5,
+    );
+    data.insert(
+        "Character".into(),
+        Value::CharArray(runmat_value::CharArray::new_row(&character)),
+    );
+    data.insert("Modifier".into(), modifier);
+    data.insert(
+        "Key".into(),
+        Value::CharArray(runmat_value::CharArray::new_row(key.key)),
+    );
+    data.insert("Source".into(), source.clone());
+    data.insert(
+        "EventName".into(),
+        Value::CharArray(runmat_value::CharArray::new_row(if released {
+            "KeyRelease"
+        } else {
+            "KeyPress"
+        })),
+    );
+    rooted_event(data)
 }
 
 fn rooted_event(data: runmat_value::UnboundedObjectBuilder) -> BuiltinResult<RootedValue> {

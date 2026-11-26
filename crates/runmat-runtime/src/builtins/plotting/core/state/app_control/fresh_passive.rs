@@ -18,6 +18,7 @@ pub(super) async fn create(
         properties,
         action,
         draft_action,
+        input_actions,
         ..
     } = prepared;
     let kind = frame.kind;
@@ -122,7 +123,11 @@ pub(super) async fn create(
             Ok::<_, RuntimeError>(receiver)
         })
         .transpose()?;
-    for action in [action, draft_action].into_iter().flatten() {
+    for action in [action, draft_action]
+        .into_iter()
+        .flatten()
+        .chain(input_actions)
+    {
         activation::install(runtime, child.clone(), action, name)?;
         work.check()?;
     }

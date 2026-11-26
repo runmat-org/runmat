@@ -16,7 +16,9 @@ pub(super) async fn selected(
         .iter()
         .find(|frame| {
             frame.slot == slot
-                && (frame.kind.has_styled_text() || frame.kind == AppControlKind::GridLayout)
+                && (frame.kind.has_styled_text()
+                    || frame.kind == AppControlKind::GridLayout
+                    || classic::style_name(frame.kind).is_some())
         })
         .ok_or_else(|| {
             failure(
@@ -25,6 +27,18 @@ pub(super) async fn selected(
             )
         })?;
     let parent = select_control_parent(runtime, parent, root.kind, name)?;
+    let classic_control = {
+        let guard = registry();
+        child
+            .validate(&guard)
+            .ok()
+            .and_then(|state| state.app_controls.get(&slot))
+            .is_some_and(|entry| entry.class == runmat_types::standard::UI_CONTROL)
+    };
+    if classic_control {
+        // A uicontrol's Parent is a Figure, Panel, ButtonGroup or Tab.
+        classic::validate_parent(&parent, name)?;
+    }
     if !parent
         .selection()
         .figure_receiver()

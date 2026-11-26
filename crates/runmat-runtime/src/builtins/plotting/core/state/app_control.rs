@@ -221,6 +221,9 @@ pub(super) struct Entry {
     layout: Option<LayoutEntry>,
     action: Option<activation::RegisteredAction>,
     editor_draft: Option<activation::RegisteredAction>,
+    /// Classic ButtonDownFcn, KeyPressFcn and KeyReleaseFcn, indexed by
+    /// [`activation::input_index`].
+    input_actions: [Option<activation::RegisteredAction>; 3],
     // Language properties belong to the control. Scene frames contain only
     // the projections needed to paint it.
     properties: ControlProperties,
@@ -433,20 +436,31 @@ pub(super) fn action_matches(
         && state.app_controls.get(&slot).is_some_and(|entry| {
             entry.receiver.shares_lease(control)
                 && (!role.is_app_editor() || entry.properties.edit_field.is_some())
+                // HitTest 'off': presses never select the control.
+                && (role != GraphicsCallbackKind::AppControlButtonDown
+                    || entry
+                        .properties
+                        .classic_range
+                        .is_none_or(|range| range.hit_test))
         })
         && state.figure.app_control_frames().iter().any(|frame| {
             frame.slot == slot
-                && radio_group::group_slot(
-                    state.figure.app_control_frames(),
-                    frame.kind,
-                    frame.parent_slot,
-                )
-                .is_none()
+                && (role.is_app_control_input()
+                    || radio_group::group_slot(
+                        state.figure.app_control_frames(),
+                        frame.kind,
+                        frame.parent_slot,
+                    )
+                    .is_none())
                 && (action_role(frame.kind) == Some(role)
+                    || (role.is_app_control_input()
+                        && state.app_controls.get(&slot).is_some_and(|entry| {
+                            entry.class == runmat_types::standard::UI_CONTROL
+                        }))
                     || (role == GraphicsCallbackKind::AppEditorDraft
                         && frame.kind == AppControlKind::TextEditField))
                 && (!activating
-                    || (frame.enabled
+                    || ((frame.enabled || role == GraphicsCallbackKind::AppControlButtonDown)
                         && visible_in_hierarchy(state.figure.app_control_frames(), slot)))
         })
 }
@@ -463,6 +477,39 @@ pub(super) fn tab_selection_matches(
             || (tab.visible
                 && visible_in_hierarchy(state.figure.app_control_frames(), group.slot)
                 && group.kind.selected_tab() != Some(tab.slot))
+    })
+}
+
+/// Interruptible and BusyAction of a classic uicontrol, read by the callback
+/// dispatcher from the exact live control in its original session. Other
+/// controls have no policy (None): the dispatcher uses the defaults.
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) fn callback_execution_policy(
+    runtime: &RuntimeContext,
+    control: &GraphicsReceiverRef,
+) -> Option<super::app_menu::CallbackExecutionPolicy> {
+    let GraphicsReceiverKind::AppControl { figure, slot } = control.kind() else {
+        return None;
+    };
+    let _scope = runtime.enter();
+    let guard = registry();
+    let entry = guard
+        .figures
+        .get(&FigureHandle::from(figure))?
+        .app_controls
+        .get(&slot)
+        .filter(|entry| {
+            entry.receiver.shares_lease(control)
+                && entry.owner == runtime.local_identity()
+                && entry.class == runmat_types::standard::UI_CONTROL
+        })?;
+    let range = entry.properties.classic_range.unwrap_or_default();
+    Some(super::app_menu::CallbackExecutionPolicy {
+        interruptible: range.interruptible,
+        cancel_when_busy: range.busy_cancel,
     })
 }
 
@@ -553,6 +600,7 @@ async fn create(
             properties: ControlProperties::default(),
             action: None,
             draft_action: None,
+            input_actions: Vec::new(),
             position_supplied: false,
             context_menu: None,
         },
@@ -623,6 +671,8 @@ struct PreparedControl {
     properties: ControlProperties,
     action: Option<activation::PreparedAction>,
     draft_action: Option<activation::PreparedAction>,
+    /// Classic ButtonDownFcn, KeyPressFcn and KeyReleaseFcn.
+    input_actions: Vec<activation::PreparedAction>,
     position_supplied: bool,
     #[cfg(any(
         test,
@@ -687,6 +737,7 @@ fn prepare_control_entry(
             layout,
             action: None,
             editor_draft: None,
+            input_actions: Default::default(),
             properties,
             #[cfg(any(test, feature = "app-ui"))]
             deletion: lifecycle::Deletion::default(),
@@ -713,6 +764,7 @@ async fn create_with_action(
         mut frame,
         action,
         draft_action,
+        input_actions,
         properties,
         position_supplied,
         #[cfg(any(
@@ -833,7 +885,11 @@ async fn create_with_action(
         receiver: Some(receiver.clone()),
         parent: scene.receiver.clone(),
     };
-    for action in [action, draft_action].into_iter().flatten() {
+    for action in [action, draft_action]
+        .into_iter()
+        .flatten()
+        .chain(input_actions)
+    {
         activation::install(runtime, receiver.clone(), action, name)?;
         work.check()?;
     }
@@ -958,7 +1014,17 @@ pub(crate) fn read(
             return Ok(value);
         }
     }
-    let (class, frame, action, label_value, parent, measured_geometry, classic_range, figure_theme) = {
+    let (
+        class,
+        frame,
+        action,
+        label_value,
+        parent,
+        measured_geometry,
+        classic_range,
+        figure_theme,
+        parent_size,
+    ) = {
         let guard = registry();
         let state = selection
             .validate(&guard)
@@ -1008,9 +1074,15 @@ pub(crate) fn read(
                 && state.figure.app_control_frames().iter().any(|group| {
                     Some(group.slot) == frame.parent_slot && group.grid_cell.is_some()
                 }));
+        let classic_parent_size = classic::parent_size(state, frame.parent_slot);
         let entry = &state.app_controls[&slot];
         let action = if name.is_some_and(|name| name.eq_ignore_ascii_case("ValueChangingFcn")) {
             &entry.editor_draft
+        } else if let Some(index) = name
+            .and_then(activation::input_role)
+            .and_then(activation::input_index)
+        {
+            &entry.input_actions[index]
         } else {
             &entry.action
         };
@@ -1022,11 +1094,23 @@ pub(crate) fn read(
             {
                 entry.properties.text.clone()
             }
-            Some(name) if name.eq_ignore_ascii_case("tooltip") => entry.properties.tooltip.clone(),
+            Some(name)
+                if name.eq_ignore_ascii_case("tooltip")
+                    || (entry.class == runmat_types::standard::UI_CONTROL
+                        && name.eq_ignore_ascii_case("tooltipstring")) =>
+            {
+                entry.properties.tooltip.clone()
+            }
             Some(name) if name.eq_ignore_ascii_case("userdata") => {
                 entry.properties.user_data.clone()
             }
-            Some(name) if name.eq_ignore_ascii_case("icon") => entry.properties.icon.clone(),
+            Some(name)
+                if name.eq_ignore_ascii_case("icon")
+                    || (entry.class == runmat_types::standard::UI_CONTROL
+                        && name.eq_ignore_ascii_case("cdata")) =>
+            {
+                entry.properties.icon.clone()
+            }
             _ => None,
         };
         (
@@ -1038,6 +1122,7 @@ pub(crate) fn read(
             measured_geometry,
             entry.properties.classic_range.unwrap_or_default(),
             state.figure.theme_mode,
+            classic_parent_size,
         )
     };
     let name = name.ok_or_else(|| failure(builtin, "select one control property"))?;
@@ -1079,6 +1164,23 @@ pub(crate) fn read(
             .map(Value::Tensor)
             .map_err(|_| failure(builtin, "control position cannot be materialized"));
     }
+    if class == runmat_types::standard::UI_CONTROL {
+        if let Some(value) = classic::read(
+            &frame,
+            &classic_range,
+            parent_size,
+            label_value.as_ref(),
+            runtime,
+            name,
+            builtin,
+        )? {
+            work.check()?;
+            selection
+                .ensure_current()
+                .map_err(|error| map_figure_error(builtin, error))?;
+            return Ok(value);
+        }
+    }
     let value = match name.to_ascii_lowercase().as_str() {
         "style" if class == runmat_types::standard::UI_CONTROL => {
             Value::CharArray(runmat_value::CharArray::new_row(
@@ -1100,6 +1202,11 @@ pub(crate) fn read(
                 Some(action) => activation::read_action(runtime, Some(action))?,
                 None => Value::CharArray(runmat_value::CharArray::new_row("")),
             }
+        }
+        "buttondownfcn" | "keypressfcn" | "keyreleasefcn"
+            if class == runmat_types::standard::UI_CONTROL =>
+        {
+            activation::read_action(runtime, action)?
         }
         "min" if class == runmat_types::standard::UI_CONTROL && classic::has_range(frame.kind) => {
             Value::Num(classic_range.min)

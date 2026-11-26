@@ -117,6 +117,7 @@ pub use object::{
 };
 pub use object::{
     ContextInteractionCoordinates, ContextTableInteraction, GraphicsAppControlChoice,
+    GraphicsAppControlKey,
 };
 pub use object::{
     DatastoreCursorError, FileSetCursor, FileSetSource, ParquetDatastoreCursor,

@@ -12,6 +12,14 @@ use super::{label_text, AppControlKind, BuiltinResult, Value};
 /// list box or pop-up menu its ListboxTop, in [`AppChoiceState`].
 ///
 /// [`AppChoiceState`]: runmat_plot::plots::app_control::AppChoiceState
+///
+/// The same struct owns the classic language properties that have no painted
+/// projection of their own: Units and FontUnits (Position and FontSize stay in
+/// pixels and points in the frame), Interruptible and BusyAction (read by
+/// the callback dispatcher), HitTest, Selected and SelectionHighlight
+/// (projected into [`AppClassicInput`]).
+///
+/// [`AppClassicInput`]: runmat_plot::plots::app_control::AppClassicInput
 #[derive(Clone, Copy)]
 pub(super) struct ControlRange {
     pub(super) min: f64,
@@ -19,6 +27,16 @@ pub(super) struct ControlRange {
     pub(super) stored_value: f64,
     pub(super) slider_step: [f64; 2],
     pub(super) listbox_top: u32,
+    pub(super) units: Units,
+    pub(super) font_units: FontUnits,
+    pub(super) interruptible: bool,
+    pub(super) busy_cancel: bool,
+    pub(super) hit_test: bool,
+    pub(super) selected: bool,
+    pub(super) selection_highlight: bool,
+    /// The parent's size in pixels when this copy was read for an edit
+    /// (normalized Units). Not a language property.
+    pub(super) parent_size: [f64; 2],
 }
 
 impl Default for ControlRange {
@@ -29,8 +47,367 @@ impl Default for ControlRange {
             stored_value: 0.0,
             slider_step: runmat_plot::plots::app_control::DEFAULT_APP_SLIDER_STEP,
             listbox_top: 0,
+            units: Units::Pixels,
+            font_units: FontUnits::Points,
+            interruptible: true,
+            busy_cancel: false,
+            hit_test: true,
+            selected: false,
+            selection_highlight: true,
+            parent_size: [560.0, 420.0],
         }
     }
+}
+
+/// Pixels per inch. RunMat lays out app controls in logical pixels at 96
+/// per inch, as MATLAB does on a standard-resolution display.
+const PIXELS_PER_INCH: f64 = 96.0;
+
+/// uicontrol Units (R2026a UIControl properties: Position and Extent units).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Units {
+    Pixels,
+    Normalized,
+    Inches,
+    Centimeters,
+    Points,
+    Characters,
+}
+
+impl Units {
+    pub(super) fn parse(value: &Value, name: &'static str) -> BuiltinResult<Self> {
+        Ok(
+            match super::language::text(value, 16, name)?
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "pixels" => Self::Pixels,
+                "normalized" => Self::Normalized,
+                "inches" => Self::Inches,
+                "centimeters" => Self::Centimeters,
+                "points" => Self::Points,
+                "characters" => Self::Characters,
+                _ => {
+                    return Err(super::failure(
+                        name,
+                        "Units must be 'pixels', 'normalized', 'inches', 'centimeters', 'points' or 'characters'",
+                    ))
+                }
+            },
+        )
+    }
+
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::Pixels => "pixels",
+            Self::Normalized => "normalized",
+            Self::Inches => "inches",
+            Self::Centimeters => "centimeters",
+            Self::Points => "points",
+            Self::Characters => "characters",
+        }
+    }
+
+    /// Pixels per unit along x and y.
+    fn scale(self, parent_size: [f64; 2]) -> [f64; 2] {
+        match self {
+            Self::Pixels => [1.0, 1.0],
+            Self::Normalized => parent_size,
+            Self::Inches => [PIXELS_PER_INCH; 2],
+            Self::Centimeters => [PIXELS_PER_INCH / 2.54; 2],
+            Self::Points => [PIXELS_PER_INCH / 72.0; 2],
+            Self::Characters => character_size(),
+        }
+    }
+
+    /// A pixel rectangle `[left bottom width height]` in these units.
+    pub(super) fn from_pixels(self, rect: [f64; 4], parent_size: [f64; 2]) -> [f64; 4] {
+        let [x, y] = self.scale(parent_size);
+        [rect[0] / x, rect[1] / y, rect[2] / x, rect[3] / y]
+    }
+
+    /// A rectangle in these units as pixels.
+    pub(super) fn to_pixels(self, rect: [f64; 4], parent_size: [f64; 2]) -> [f64; 4] {
+        let [x, y] = self.scale(parent_size);
+        [rect[0] * x, rect[1] * y, rect[2] * x, rect[3] * y]
+    }
+}
+
+/// uicontrol FontUnits. FontSize is stored in points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FontUnits {
+    Points,
+    Pixels,
+    Inches,
+    Centimeters,
+    Normalized,
+}
+
+impl FontUnits {
+    pub(super) fn parse(value: &Value, name: &'static str) -> BuiltinResult<Self> {
+        Ok(
+            match super::language::text(value, 16, name)?
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "points" => Self::Points,
+                "pixels" => Self::Pixels,
+                "inches" => Self::Inches,
+                "centimeters" => Self::Centimeters,
+                "normalized" => Self::Normalized,
+                _ => return Err(super::failure(
+                    name,
+                    "FontUnits must be 'points', 'pixels', 'inches', 'centimeters' or 'normalized'",
+                )),
+            },
+        )
+    }
+
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::Points => "points",
+            Self::Pixels => "pixels",
+            Self::Inches => "inches",
+            Self::Centimeters => "centimeters",
+            Self::Normalized => "normalized",
+        }
+    }
+
+    /// Points per font unit. Normalized sizes are fractions of the control
+    /// height.
+    fn points(self, control_height_pixels: f64) -> f64 {
+        match self {
+            Self::Points => 1.0,
+            Self::Pixels => 72.0 / PIXELS_PER_INCH,
+            Self::Inches => 72.0,
+            Self::Centimeters => 72.0 / 2.54,
+            Self::Normalized => control_height_pixels * 72.0 / PIXELS_PER_INCH,
+        }
+    }
+
+    pub(super) fn from_points(self, points: f64, control_height_pixels: f64) -> f64 {
+        points / self.points(control_height_pixels)
+    }
+
+    pub(super) fn to_points(self, size: f64, control_height_pixels: f64) -> f64 {
+        size * self.points(control_height_pixels)
+    }
+}
+
+/// One 'characters' unit: the width of the letter x and the line height of
+/// the default UI font at the default control text size.
+fn character_size() -> [f64; 2] {
+    let size = f64::from(runmat_plot::plots::app_control::DEFAULT_APP_CONTROL_TEXT_POINTS);
+    let [width, _] = text_extent("x", size);
+    let [_, height] = text_extent("", size);
+    [width, height]
+}
+
+/// Width and height in pixels of `text` laid out in the UI font (Inter
+/// Regular, the face the hosts paint control text with) at `size` pixels
+/// per em: the widest line by glyph advances with kerning-free spacing, and
+/// one line height per line (ascender - descender + line gap). Empty text
+/// has one line.
+pub(super) fn text_extent(text: &str, size: f64) -> [f64; 2] {
+    let Ok(face) = ttf_parser::Face::parse(runmat_plot::ui_font_data::INTER_REGULAR, 0) else {
+        return [0.0, 0.0];
+    };
+    let scale = size / f64::from(face.units_per_em());
+    let line =
+        f64::from(face.ascender()) - f64::from(face.descender()) + f64::from(face.line_gap());
+    let lines: Vec<&str> = text.split('\n').collect();
+    let width = lines
+        .iter()
+        .map(|line| {
+            line.chars()
+                .map(|ch| {
+                    face.glyph_index(ch)
+                        .or_else(|| face.glyph_index('?'))
+                        .and_then(|glyph| face.glyph_hor_advance(glyph))
+                        .map_or(0.0, f64::from)
+                })
+                .sum::<f64>()
+        })
+        .fold(0.0, f64::max);
+    [width * scale, line * scale * lines.len() as f64]
+}
+
+/// The pixel size of the area a classic control's Position is relative to:
+/// its Panel, ButtonGroup or Tab, or the Figure.
+pub(super) fn parent_size(state: &super::FigureState, parent_slot: Option<u32>) -> [f64; 2] {
+    parent_slot
+        .and_then(|slot| {
+            state
+                .figure
+                .app_control_frames()
+                .iter()
+                .find(|frame| frame.slot == slot)
+        })
+        .map(|frame| [frame.position[2], frame.position[3]])
+        .unwrap_or_else(|| {
+            let position = state.position_for_property();
+            [position[2], position[3]]
+        })
+        .map(|extent| extent.max(1.0))
+}
+
+/// The parent size a constructor's normalized Position refers to: the
+/// explicit parent (positional or a Parent pair), else the current Figure.
+/// An unresolved parent falls back to the default Figure size; the
+/// constructor reports the parent error itself.
+pub(super) fn construction_parent_size(
+    parent: Option<&Value>,
+    args: crate::call::FunctionArgumentView<'_>,
+    name: &'static str,
+) -> [f64; 2] {
+    // Select the parent before taking the registry: selection reads it.
+    let selection = match parent {
+        Some(value) => super::super::super::properties::select_graphics_property(value, name)
+            .ok()
+            .flatten(),
+        None => args
+            .chunks_exact(2)
+            .find(|pair| {
+                super::language::text(&pair[0], 32, name)
+                    .is_ok_and(|key| key.eq_ignore_ascii_case("Parent"))
+            })
+            .and_then(|pair| {
+                super::super::super::properties::select_graphics_property(&pair[1], name)
+                    .ok()
+                    .flatten()
+            }),
+    };
+    let guard = super::registry();
+    let explicit = selection.and_then(|selection| {
+        let state = selection.validate(&guard).ok()?;
+        Some(match selection.receiver().kind() {
+            runmat_value::GraphicsReceiverKind::AppControl { slot, .. } => {
+                parent_size(state, Some(slot))
+            }
+            _ => parent_size(state, None),
+        })
+    });
+    explicit
+        .or_else(|| {
+            guard
+                .figures
+                .get(&guard.current)
+                .map(|state| parent_size(state, None))
+        })
+        .unwrap_or(ControlRange::default().parent_size)
+}
+
+/// Classic properties read through Units, FontUnits and the classic
+/// policy fields. Other properties fall through to the shared reader.
+pub(super) fn read(
+    frame: &runmat_plot::plots::app_control::AppControlFrame,
+    range: &ControlRange,
+    parent_size: [f64; 2],
+    // The authored TooltipString or CData, whichever `property` names.
+    tooltip: Option<&super::callbacks::GraphicsValueToken>,
+    runtime: &super::RuntimeContext,
+    property: &str,
+    name: &'static str,
+) -> BuiltinResult<Option<Value>> {
+    let row = |values: [f64; 4]| {
+        runmat_value::Tensor::new(values.to_vec(), vec![1, 4])
+            .map(Value::Tensor)
+            .map_err(|_| super::failure(name, "control position cannot be materialized"))
+    };
+    let text = |text: &str| Value::CharArray(runmat_value::CharArray::new_row(text));
+    let switch = Value::Bool;
+    Ok(Some(match property.to_ascii_lowercase().as_str() {
+        "position" | "innerposition" | "outerposition" => {
+            row(range.units.from_pixels(frame.position, parent_size))?
+        }
+        "units" => text(range.units.as_str()),
+        "fontunits" => text(range.font_units.as_str()),
+        "fontsize" => Value::Num(
+            range
+                .font_units
+                .from_points(frame.points, frame.position[3]),
+        ),
+        "extent" => {
+            let size = if frame.font_size_set {
+                frame.points
+            } else {
+                f64::from(runmat_plot::plots::app_control::DEFAULT_APP_CONTROL_TEXT_POINTS)
+            };
+            let [width, height] = text_extent(&frame.text, size);
+            row(range
+                .units
+                .from_pixels([0.0, 0.0, width, height], parent_size))?
+        }
+        "cdata" => match tooltip {
+            Some(value) => value.resolve_in_context(Some(runtime)).ok_or_else(|| {
+                super::failure(name, "control value belongs to a retired runtime")
+            })?,
+            None => Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])),
+        },
+        "tooltipstring" => match tooltip {
+            Some(value) => value.resolve_in_context(Some(runtime)).ok_or_else(|| {
+                super::failure(name, "control value belongs to a retired runtime")
+            })?,
+            None => text(&frame.tooltip),
+        },
+        "foregroundcolor" => super::color(frame.font_color, name)?,
+        "interruptible" => switch(range.interruptible),
+        "busyaction" => text(if range.busy_cancel { "cancel" } else { "queue" }),
+        "hittest" => switch(range.hit_test),
+        "selected" => switch(range.selected),
+        "selectionhighlight" => switch(range.selection_highlight),
+        _ => return Ok(None),
+    }))
+}
+
+/// Project the classic routing and highlight properties into the frame.
+pub(super) fn project_input(
+    frame: &mut runmat_plot::plots::app_control::AppControlFrame,
+    range: &ControlRange,
+    callbacks: [bool; 3],
+) {
+    frame.classic_input = runmat_plot::plots::app_control::AppClassicInput {
+        button_down: callbacks[0],
+        key_press: callbacks[1],
+        key_release: callbacks[2],
+        hit_test_off: !range.hit_test,
+        highlighted: range.selected && range.selection_highlight,
+    };
+}
+
+/// After ButtonDownFcn, KeyPressFcn or KeyReleaseFcn changed, publish the
+/// frame flags that tell the host which gestures to report.
+pub(super) async fn sync_input(
+    runtime: &super::RuntimeContext,
+    work: &super::CoordinateWork<'_>,
+    selection: &super::GraphicsPropertySelection,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let (range, callbacks) = {
+        let guard = super::registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|error| super::map_figure_error(name, error))?;
+        let slot = super::owned_slot(runtime, selection, state, name)?;
+        let entry = &state.app_controls[&slot];
+        (
+            entry.properties.classic_range.unwrap_or_default(),
+            std::array::from_fn(|index| entry.input_actions[index].is_some()),
+        )
+    };
+    let defer = runtime.graphics_callback_mutation().is_some();
+    let ((), updated) = super::update_frame(
+        runtime,
+        work,
+        selection,
+        name,
+        |frame| {
+            project_input(frame, &range, callbacks);
+            Ok(())
+        },
+        defer,
+    )?;
+    super::complete_update(runtime, work, updated, defer).await
 }
 
 impl ControlRange {

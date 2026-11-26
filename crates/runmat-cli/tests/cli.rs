@@ -847,6 +847,7 @@ fn public_app_controls_render_on_the_native_window_host() {
             "app-controls-native-created",
             "app-controls-native-classic",
             "app-controls-native-choices",
+            "app-controls-native-classic-properties",
             "app-controls-native-icons",
             "app-controls-native-style",
             "app-controls-native-form",

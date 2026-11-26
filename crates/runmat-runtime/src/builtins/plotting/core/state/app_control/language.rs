@@ -342,15 +342,31 @@ async fn construct(
             args = remaining;
         }
     }
-    let icon = super::button::prepare_icon(runtime, &work, args, name).await?;
+    let icon = super::button::prepare_icon(runtime, &work, args, classic, name).await?;
+    let classic_start = classic.then(|| classic::ControlRange {
+        parent_size: classic::construction_parent_size(parent, args, name),
+        ..Default::default()
+    });
     let edited = edit(
         &mut frame,
         args,
         Some(&mut parent),
         name,
-        classic.then(classic::ControlRange::default),
+        classic_start,
         modern_editor,
     )?;
+    if let Some(start) = classic_start {
+        let callbacks = std::array::from_fn(|index| {
+            edited.input_callbacks.iter().any(|(role, value)| {
+                activation::input_index(*role) == Some(index) && !activation::is_empty(value)
+            })
+        });
+        classic::project_input(
+            &mut frame,
+            &edited.classic_range.unwrap_or(start),
+            callbacks,
+        );
+    }
     if let Some(icon) = icon {
         frame.icon = icon;
     }
@@ -443,6 +459,12 @@ async fn construct(
         edited.editor_draft_callback,
         name,
     )?;
+    let input_actions = edited
+        .input_callbacks
+        .iter()
+        .map(|(role, value)| activation::prepare_role(runtime, *role, Some(value), name))
+        .filter_map(Result::transpose)
+        .collect::<BuiltinResult<Vec<_>>>()?;
     let properties = edited.prepare_properties(runtime, name)?;
     let prepared = PreparedControl {
         class,
@@ -450,6 +472,7 @@ async fn construct(
         properties,
         action,
         draft_action,
+        input_actions,
         position_supplied,
         #[cfg(any(
             test,
@@ -492,6 +515,7 @@ pub(crate) async fn set(
     let work = CoordinateWork::admit(Some(runtime), name)?;
     #[cfg(any(test, feature = "app-ui"))]
     lifecycle::require_live(runtime, selection, name)?;
+    let input_callbacks: [bool; 3];
     let (classic_range, modern_editor) = {
         let guard = registry();
         let state = selection
@@ -500,8 +524,18 @@ pub(crate) async fn set(
         let slot = owned_slot(runtime, selection, state, name)?;
         let entry = &state.app_controls[&slot];
         let classic = entry.class == runmat_types::standard::UI_CONTROL;
+        let parent_slot = state
+            .figure
+            .app_control_frames()
+            .iter()
+            .find(|frame| frame.slot == slot)
+            .and_then(|frame| frame.parent_slot);
+        input_callbacks = std::array::from_fn(|index| entry.input_actions[index].is_some());
         (
-            classic.then(|| entry.properties.classic_range.unwrap_or_default()),
+            classic.then(|| classic::ControlRange {
+                parent_size: classic::parent_size(state, parent_slot),
+                ..entry.properties.classic_range.unwrap_or_default()
+            }),
             (!classic)
                 .then(|| entry.properties.edit_field.clone())
                 .flatten(),
@@ -510,12 +544,6 @@ pub(crate) async fn set(
     if args.len() == 2
         && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("Parent"))
     {
-        if classic_range.is_some() {
-            return Err(failure(
-                name,
-                "classic control reparenting is not available",
-            ));
-        }
         return reparent::selected(runtime, &work, selection, &args[1], name).await;
     }
     if args.len() == 2
@@ -544,6 +572,26 @@ pub(crate) async fn set(
         && edit_field::assign_selected_value(runtime, &work, selection, &args[1]).await?
     {
         return Ok(());
+    }
+    if let Some(role) = (args.len() == 2 && classic_range.is_some())
+        .then(|| text(&args[0], 32, name).ok())
+        .flatten()
+        .and_then(|key| activation::input_role(&key))
+    {
+        let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
+        retirement.arm();
+        let action = activation::prepare_role(runtime, role, Some(&args[1]), name)?;
+        work.check()?;
+        selection
+            .ensure_current()
+            .map_err(|error| map_figure_error(name, error))?;
+        match action {
+            Some(action) => {
+                activation::install(runtime, selection.receiver().clone(), action, name)?
+            }
+            None => activation::clear_action(runtime, selection, role, name)?,
+        }
+        return classic::sync_input(runtime, &work, selection, name).await;
     }
     if args.len() == 2
         && text(&args[0], 32, name).is_ok_and(|key| {
@@ -606,7 +654,8 @@ pub(crate) async fn set(
             None => activation::clear_action(runtime, selection, role, name),
         };
     }
-    let icon = super::button::prepare_icon(runtime, &work, args, name).await?;
+    let icon =
+        super::button::prepare_icon(runtime, &work, args, classic_range.is_some(), name).await?;
     let defer = runtime.graphics_callback_mutation().is_some();
     let ((), updated) = update_frame_with_properties(
         runtime,
@@ -615,6 +664,9 @@ pub(crate) async fn set(
         name,
         |frame| {
             let edited = edit(frame, args, None, name, classic_range, modern_editor)?;
+            if let Some(range) = edited.classic_range.or(classic_range) {
+                classic::project_input(frame, &range, input_callbacks);
+            }
             if let Some(icon) = icon {
                 frame.icon = icon;
             }
@@ -689,6 +741,8 @@ pub(super) fn retain_label_value(
 #[derive(Default)]
 struct EditedControl<'a> {
     callback: Option<&'a Value>,
+    /// Classic ButtonDownFcn, KeyPressFcn and KeyReleaseFcn at construction.
+    input_callbacks: Vec<(GraphicsCallbackKind, &'a Value)>,
     editor_draft_callback: Option<&'a Value>,
     tag: Option<String>,
     handle_visibility: Option<GraphicsHandleVisibility>,
@@ -876,6 +930,93 @@ fn edit<'a>(
             }
             // Classic Style was selected and validated before editing the shared frame.
             "style" if classic && construction_parent.is_some() => {}
+            // Classic properties that convert through Units and FontUnits or
+            // have no painted projection (R2026a UIControl properties).
+            "units" if classic => {
+                classic_range
+                    .as_mut()
+                    .expect("classic control has a range")
+                    .units = classic::Units::parse(value, name)?;
+                classic_range_changed = true;
+            }
+            "fontunits" if classic => {
+                classic_range
+                    .as_mut()
+                    .expect("classic control has a range")
+                    .font_units = classic::FontUnits::parse(value, name)?;
+                classic_range_changed = true;
+            }
+            "position" | "innerposition" | "outerposition" if classic => {
+                let range = classic_range.as_ref().expect("classic control has a range");
+                let rect = range
+                    .units
+                    .to_pixels(numeric_row(value, name)?, range.parent_size);
+                if rect[2] < 0.0 || rect[3] < 0.0 {
+                    return Err(failure(
+                        name,
+                        "Position width and height must be nonnegative",
+                    ));
+                }
+                frame.position = rect;
+            }
+            "fontsize" if classic => {
+                let size = number(value, name)?;
+                let range = classic_range.as_ref().expect("classic control has a range");
+                frame.points = range.font_units.to_points(size, frame.position[3]);
+                frame.font_size_set = true;
+            }
+            // The caller prepared CData through the uistyle icon ingress.
+            "cdata" if classic => {
+                frame.icon_alignment = runmat_plot::plots::app_control::AppIconAlignment::Center;
+                edited.label_icon = Some(value);
+            }
+            "tooltipstring" if classic => {
+                frame.tooltip = label_text::display(value, name)?;
+                edited.label_tooltip = Some(value);
+            }
+            "foregroundcolor" | "backgroundcolor" if classic => {
+                // [] restores the theme color the host paints by default.
+                let color = match value {
+                    Value::Tensor(tensor) if tensor.is_empty() => None,
+                    _ => Some(parse_color(value, name)?),
+                };
+                if key == "foregroundcolor" {
+                    frame.font_color = color;
+                } else {
+                    frame.background_color = color;
+                }
+            }
+            "interruptible" | "hittest" | "selected" | "selectionhighlight" if classic => {
+                let on = on_off(value, name)?;
+                let range = classic_range.as_mut().expect("classic control has a range");
+                match key.as_str() {
+                    "interruptible" => range.interruptible = on,
+                    "hittest" => range.hit_test = on,
+                    "selected" => range.selected = on,
+                    _ => range.selection_highlight = on,
+                }
+                classic_range_changed = true;
+            }
+            "busyaction" if classic => {
+                classic_range
+                    .as_mut()
+                    .expect("classic control has a range")
+                    .busy_cancel = match text(value, 8, name)?.to_ascii_lowercase().as_str() {
+                    "queue" => false,
+                    "cancel" => true,
+                    _ => return Err(failure(name, "BusyAction must be 'queue' or 'cancel'")),
+                };
+                classic_range_changed = true;
+            }
+            "buttondownfcn" | "keypressfcn" | "keyreleasefcn"
+                if classic && construction_parent.is_some() =>
+            {
+                let role = activation::input_role(&key).expect("input callback name");
+                edited.input_callbacks.push((role, value));
+            }
+            "extent" | "type" | "beingdeleted" if classic => {
+                return Err(failure(name, "this property is read-only"));
+            }
             "string" if classic => {
                 if !super::choice::set_items(frame, value, name)? {
                     frame.text = classic::display_string(frame.kind, value, name)?;

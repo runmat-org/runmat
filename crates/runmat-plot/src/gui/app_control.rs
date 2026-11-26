@@ -19,6 +19,8 @@ use runmat_value::GraphicsGridChild;
 mod app_button_icon;
 #[path = "app_choice.rs"]
 mod app_choice;
+#[path = "app_classic_input.rs"]
+mod app_classic_input;
 
 /// Describes a click in the painted frame. The host must resolve this slot
 /// under its original surface/scene/child selection before invoking anything.
@@ -283,12 +285,16 @@ pub(crate) fn paint_tree_with_editors(
                 self.tooltip = (frame.kind.has_styled_text() && !frame.tooltip.is_empty())
                     .then_some((clipped, frame.tooltip.as_str()));
             }
-            if frame.kind.is_pressable()
+            let reports_button_down =
+                frame.classic_input.button_down && !frame.classic_input.hit_test_off;
+            if (frame.kind.is_pressable()
                 && frame.enabled
+                && !frame.classic_input.hit_test_off
                 && frame
                     .choice
                     .as_ref()
-                    .is_none_or(|choice| choice.renderable(frame.kind))
+                    .is_none_or(|choice| choice.renderable(frame.kind)))
+                || (self.interactive && reports_button_down)
             {
                 self.geometry.record_input(
                     frame.slot,
@@ -542,6 +548,27 @@ pub(crate) fn paint_tree_with_editors(
                     self.icon_texture,
                 )
             };
+            let input = if self.interactive && input.is_none() {
+                // ButtonDownFcn and key callbacks of a classic control.
+                app_classic_input::gesture(ui, frame, clipped, self.layer.with(frame.slot)).map(
+                    |choice| {
+                        self.geometry.record_choice(frame.slot, choice);
+                        AppControlActivation {
+                            slot: frame.slot,
+                            choice: Some(choice),
+                        }
+                    },
+                )
+            } else {
+                input
+            };
+            if frame.classic_input.highlighted {
+                app_classic_input::paint_highlight(
+                    &ui.painter().with_clip_rect(clip.expand(4.0)),
+                    bounds,
+                    colors.ring,
+                );
+            }
             if let Some(input) = input {
                 if eligible {
                     // Raw egui click responses don't give a custom widget
@@ -1496,7 +1523,7 @@ pub(crate) const CONTROL_STYLE: ControlStyle = ControlStyle {
     tab_inset: 4.0,
     tab_padding: 12.0,
     focus_width: 2.0,
-    text_size: 14.0,
+    text_size: crate::plots::app_control::DEFAULT_APP_CONTROL_TEXT_POINTS,
     hover_mix: 0.10,
     pressed_mix: 0.20,
     dark_input_fill: 0.30,

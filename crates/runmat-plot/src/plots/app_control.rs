@@ -307,11 +307,33 @@ pub struct AppControlFrame {
     pub icon: Option<super::figure::UiTableIcon>,
     #[serde(skip)]
     pub icon_alignment: AppIconAlignment,
+    /// Classic uicontrol pointer and key routing and selection highlight.
+    #[serde(skip)]
+    pub classic_input: AppClassicInput,
     #[serde(default, skip_serializing_if = "AppLabelTextStyle::is_default")]
     pub label_text_style: AppLabelTextStyle,
     pub wrap: bool,
     pub visible: bool,
     pub enabled: bool,
+}
+
+/// What a classic uicontrol asks its host to report beyond the Callback.
+/// The Runtime owner sets the flags from ButtonDownFcn, KeyPressFcn,
+/// KeyReleaseFcn, HitTest, Selected and SelectionHighlight.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AppClassicInput {
+    /// Report a right-button press, or a left-button press while the
+    /// control is disabled (ButtonDownFcn).
+    pub button_down: bool,
+    /// Report key presses while the control has keyboard focus.
+    pub key_press: bool,
+    /// Report key releases while the control has keyboard focus.
+    pub key_release: bool,
+    /// HitTest 'off': pointer presses never select this control.
+    pub hit_test_off: bool,
+    /// Selected and SelectionHighlight are both 'on': paint the selection
+    /// outline.
+    pub highlighted: bool,
 }
 
 fn bounded_grid_order<'de, D: Deserializer<'de>>(
@@ -322,6 +344,9 @@ fn bounded_grid_order<'de, D: Deserializer<'de>>(
 
 /// Most items a classic list box or pop-up menu presents.
 pub const MAX_APP_CHOICE_ITEMS: usize = 4_096;
+
+/// Control text size, in egui points, when FontSize was not assigned.
+pub const DEFAULT_APP_CONTROL_TEXT_POINTS: f32 = 14.0;
 
 /// The documented default uicontrol SliderStep `[minor major]`.
 pub const DEFAULT_APP_SLIDER_STEP: [f64; 2] = [0.01, 0.1];
@@ -498,6 +523,7 @@ impl AppControlFrame {
             choice: AppChoiceState::defaults(kind),
             icon: None,
             icon_alignment: AppIconAlignment::default(),
+            classic_input: AppClassicInput::default(),
             label_text_style: AppLabelTextStyle::default(),
             wrap: false,
             visible: true,
