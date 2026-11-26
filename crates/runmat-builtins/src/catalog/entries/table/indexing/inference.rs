@@ -226,6 +226,20 @@ pub(super) fn nominal_addlevels(
     nominal_edit(request, entry, 2)
 }
 
+pub(super) fn nominal_mergelevels(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    nominal_edit(request, entry, 3)
+}
+
+pub(super) fn nominal_reorderlevels(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    nominal_edit(request, entry, 2)
+}
+
 pub(super) fn nominal_setlabels(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,

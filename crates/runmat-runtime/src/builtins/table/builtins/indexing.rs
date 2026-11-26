@@ -1,7 +1,7 @@
 use super::*;
 use crate::builtins::table::containers::{
     nominal_add_levels, nominal_drop_levels, nominal_is_level, nominal_level_counts,
-    nominal_levels, nominal_set_labels,
+    nominal_levels, nominal_merge_levels, nominal_reorder_levels, nominal_set_labels,
 };
 use crate::execution::RootedValue;
 use runmat_macros::runtime_builtin;
@@ -38,6 +38,40 @@ pub(crate) async fn nominal_setlabels(
         ));
     }
     nominal_set_labels(runtime.as_ref(), value, labels, rest.first()).await
+}
+
+#[runtime_builtin(
+    name = "nominal.mergelevels",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn nominal_mergelevels(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+    old_levels: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    if rest.len() > 1 {
+        return Err(invalid_argument(
+            "mergelevels accepts oldlevels and one new level",
+        ));
+    }
+    nominal_merge_levels(runtime.as_ref(), value, old_levels, rest.first()).await
+}
+
+#[runtime_builtin(
+    name = "nominal.reorderlevels",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn nominal_reorderlevels(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+    new_levels: Value,
+) -> BuiltinResult<RootedValue> {
+    nominal_reorder_levels(runtime.as_ref(), value, new_levels).await
 }
 
 #[runtime_builtin(

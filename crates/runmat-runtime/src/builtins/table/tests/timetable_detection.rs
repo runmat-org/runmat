@@ -2,6 +2,7 @@ use super::*;
 
 #[test]
 fn readtimetable_selects_first_time_typed_variable_not_first_column() {
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     let _compat = crate::compatibility::push_runmat_extensions_enabled(false);
     let path = unique_path("readtimetable_later_time_column").with_extension("csv");
     fs::write(

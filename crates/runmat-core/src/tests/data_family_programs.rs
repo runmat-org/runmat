@@ -350,6 +350,20 @@ if ~(isequal(G.x, [-1; 1; -10; 10]) && any(strcmp(G.Properties.VariableNames, 'd
 if ~(isequal(B, [-1; 1; -10; 10]) && iscategorical(BG)), f{end+1} = 'duration edges'; end
 if ~isequal(grouptransform([1; 3; 10; 30], hours([0; 1; 25; 26]), 'day', 'meancenter'), [-1; 1; -10; 10]), f{end+1} = 'duration day unit'; end
 if ~isequal(grouptransform([1; 3; 10; 30], hours([0; 1; 25; 26]), hours(24), 'meancenter'), [-1; 1; -10; 10]), f{end+1} = 'duration width on durations'; end
+% calendarDuration widths: calendar months on datetimes, days and time on durations.
+if ~isequal(grouptransform([1; 3; 10; 30], datetime(2024, 1, 15) + calmonths(0:3)', calmonths(2), 'meancenter'), [-1; 1; -10; 10]), f{end+1} = 'calendarDuration width'; end
+if ~isequal(grouptransform([1; 3; 10; 30], hours([0; 1; 25; 26]), caldays(1), 'meancenter'), [-1; 1; -10; 10]), f{end+1} = 'calendarDuration width on durations'; end
+% Widths on zoned datetimes: a duration is elapsed time; caldays(1) follows the zone's clock (23 hours on 10 March 2024).
+z = datetime(2024, 3, 10, 0, 0, 0, 'TimeZone', 'America/New_York') + hours([0; 1; 3; 4]);
+if ~isequal(grouptransform([1; 3; 10; 30], z, hours(2), 'meancenter'), [-1; 1; -10; 10]), f{end+1} = 'zoned duration width'; end
+z = datetime(2024, 3, 9, 12, 0, 0, 'TimeZone', 'America/New_York') + hours([0; 1; 23.5; 25]);
+if ~isequal(grouptransform([1; 3; 10; 30], z, caldays(1), 'meancenter'), [-1; 1; -10; 10]), f{end+1} = 'zoned calendarDuration width'; end
+% Named-zone hour bins are elapsed hours: the repeated fall hour forms two bins, the skipped spring hour none.
+z = datetime(2024, 11, 3, 0, 30, 0, 'TimeZone', 'America/New_York') + hours([0; 1; 2]);
+[B, BG] = grouptransform([1; 3; 10], z, 'hour', @(x) x * 0 + numel(x));
+if ~(isequal(B, [1; 1; 1]) && numel(categories(BG)) == 3), f{end+1} = sprintf('fall hour bins %s', strjoin(categories(BG)', '|')); end
+z = datetime(2024, 3, 10, 1, 30, 0, 'TimeZone', 'America/New_York') + hours([0; 0.25; 1]);
+if ~isequal(grouptransform([1; 3; 10], z, 'hour', @(x) x * 0 + numel(x)), [2; 2; 1]), f{end+1} = 'spring hour bins'; end
 assert(isempty(f), strjoin(f, ', '));
 try
     grouptransform(A, g, 'nosuchmethod');
@@ -364,17 +378,68 @@ catch err
     assert(contains(err.message, 'one row'), err.message);
 end"#;
 
-/// nominal: the page's first example, labels, eq against text and cellstr
-/// (www.mathworks.com/help/stats/nominal.html). The remaining documented
-/// forms (mergelevels, ismember, edges, levels and the other object
-/// functions) are open; see design-coord/073/lanes/data.md round 8.
+/// nominal: every example on the nominal and mergelevels pages and the
+/// documented object functions, construction forms (labels, levels, edges),
+/// comparison, isequal, concatenation, assignment and grp2idx
+/// (www.mathworks.com/help/stats/nominal.html,
+/// www.mathworks.com/help/stats/nominal.mergelevels.html).
 pub(crate) const NOMINAL_FORMS: &str = r#"f = {};
 X = {'r' 'b' 'g'; 'g' 'r' 'b'; 'b' 'r' 'g'};
 labels = {'blue', 'green', 'red'};
 colors = nominal(X, labels);
 if ~(strcmp(class(colors), 'nominal') && isequal(size(colors), [3 3])), f{end+1} = 'class and size'; end
-if ~isequal(cellstr(colors(:, 1))', {'red' 'green' 'blue'}), f{end+1} = sprintf('labels %s', strjoin(cellstr(colors(:))', ',')); end
+if ~isequal(cellstr(colors), {'red' 'blue' 'green'; 'green' 'red' 'blue'; 'blue' 'red' 'green'}), f{end+1} = sprintf('labels %s', strjoin(cellstr(colors(:))', ',')); end
 if ~isequal(colors == 'red', logical([1 0 0; 0 1 0; 0 1 0])), f{end+1} = 'eq'; end
+if ~isequal(ismember(colors, {'red', 'blue'}), logical([1 1 0; 0 1 1; 1 1 0])), f{end+1} = 'ismember cellstr'; end
+if ~isequal(ismember(colors, "green"), logical([0 0 1; 1 0 0; 0 0 1])), f{end+1} = 'ismember string'; end
+L = getlevels(colors);
+if ~(isa(L, 'nominal') && isequal(size(L), [1 3]) && isequal(cellstr(L), labels)), f{end+1} = 'getlevels'; end
+if ~isequal(getlabels(colors), labels), f{end+1} = 'getlabels'; end
+if ~isequal(levelcounts(colors), [1 1 1; 1 0 2; 1 2 0]), f{end+1} = 'levelcounts columns'; end
+if ~isequal(levelcounts(colors, 2), ones(3)), f{end+1} = 'levelcounts dim 2'; end
+if ~isequal(double(colors), [3 1 2; 2 3 1; 1 3 2]), f{end+1} = 'double codes'; end
+% Merge levels (nominal.mergelevels.html).
+merged = mergelevels(colors, {'red', 'blue'}, 'purple');
+if ~isequal(cellstr(merged), {'purple' 'purple' 'green'; 'green' 'purple' 'purple'; 'purple' 'purple' 'green'}), f{end+1} = 'mergelevels values'; end
+M = getlevels(merged);
+if ~(isequal(size(M), [1 2]) && isequal(cellstr(M), {'purple', 'green'})), f{end+1} = 'mergelevels levels'; end
+if ~isequal(levelcounts(merged), [2 3 1; 1 0 2]), f{end+1} = 'mergelevels counts'; end
+text = evalc('summary(merged)');
+if ~(contains(text, 'purple') && contains(text, 'green')), f{end+1} = sprintf('summary %s', text); end
+if ~isequal(getlabels(mergelevels(colors, {'red', 'blue'})), {'red', 'green'}), f{end+1} = 'mergelevels default label'; end
+if ~isequal(getlabels(mergelevels(colors, ["green" "red"], "warm")), {'blue', 'warm'}), f{end+1} = 'mergelevels string'; end
+% Integer data with duplicate labels.
+B = nominal([4 1; 4 2; 1 3; 4 4; 3 4], {'odd', 'even', 'odd', 'even'});
+if ~isequal(cellstr(B), {'even' 'odd'; 'even' 'even'; 'odd' 'odd'; 'even' 'even'; 'odd' 'even'}), f{end+1} = 'duplicate labels'; end
+if ~isequal(getlabels(B), {'odd', 'even'}), f{end+1} = 'duplicate label levels'; end
+% Levels and edges forms.
+A = nominal([3 1 7], {'low', 'high', 'unused'}, [1 3 5]);
+if ~(isequal(getlabels(A), {'low', 'high', 'unused'}) && isequal(isundefined(A), [false false true])), f{end+1} = 'levels form'; end
+E = nominal([0 2 5 9 10 11 -1], {'lo', 'hi'}, [], [0 5 10]);
+if ~isequal(cellstr(E), {'lo' 'lo' 'hi' 'hi' 'hi' '<undefined>' '<undefined>'}), f{end+1} = sprintf('edges %s', strjoin(cellstr(E), ',')); end
+% Level edits.
+added = addlevels(colors, {'cyan'});
+if ~(isequal(getlabels(added), {'blue', 'green', 'red', 'cyan'}) && isequal(levelcounts(added(:)), [3; 3; 3; 0])), f{end+1} = 'addlevels'; end
+dropped = droplevels(colors, {'green'});
+if ~(isequal(getlabels(dropped), {'blue', 'red'}) && isequal(isundefined(dropped), colors == 'green')), f{end+1} = 'droplevels'; end
+reordered = reorderlevels(colors, {'red', 'green', 'blue'});
+if ~(isequal(getlabels(reordered), {'red', 'green', 'blue'}) && isequal(double(reordered), [1 3 2; 2 1 3; 3 1 2]) && isequal(cellstr(reordered), cellstr(colors))), f{end+1} = 'reorderlevels'; end
+relabelled = setlabels(colors, {'B', 'G', 'R'});
+if ~isequal(cellstr(relabelled(1, :)), {'R' 'B' 'G'}), f{end+1} = 'setlabels'; end
+if ~isequal(islevel({'red', 'cyan'}, colors), [true false]), f{end+1} = 'islevel'; end
+% isequal, concatenation, assignment and grouping.
+if ~isequal(colors, nominal(X, labels)), f{end+1} = 'isequal same'; end
+if isequal(colors, merged), f{end+1} = 'isequal different'; end
+row = [colors(1, :) colors(2, :)];
+if ~(isa(row, 'nominal') && isequal(size(row), [1 6]) && isequal(cellstr(row), {'red' 'blue' 'green' 'green' 'red' 'blue'})), f{end+1} = 'horzcat'; end
+both = [colors; colors];
+if ~(isa(both, 'nominal') && isequal(size(both), [6 3])), f{end+1} = 'vertcat'; end
+changed = colors;
+changed(1, 1) = 'green';
+changed(3, :) = {'red'};
+if ~isequal(cellstr(changed), {'green' 'blue' 'green'; 'green' 'red' 'blue'; 'red' 'red' 'red'}), f{end+1} = 'assignment'; end
+[g, gn] = grp2idx(colors(:));
+if ~(isequal(g, [3; 2; 1; 1; 3; 3; 2; 1; 2]) && isequal(gn, {'blue'; 'green'; 'red'})), f{end+1} = 'grp2idx'; end
 assert(isempty(f), strjoin(f, ', '));"#;
 
 /// parquetwrite: every name-value option and the documented type mappings,
@@ -424,4 +489,27 @@ parquetwrite(f, T);
 R = parquetread(f);
 names = string(R.Properties.VariableNames);
 assert(numel(names) == 3 && startsWith(names(1), "Row") && isequal(names(2:3), ["n" "s"]), strjoin(names, ","));
-assert(isequal(string(R.(char(names(1)))), ["r1"; "r2"]) && isequal(R.n, [1; 2]));"#;
+assert(isequal(string(R.(char(names(1)))), ["r1"; "r2"]) && isequal(R.n, [1; 2]));
+% LIST and nested STRUCT columns that parquetwrite produced read back
+% (datatype-mappings-matlab-parquet.html): a list row is a column vector,
+% null items are NaN or missing, nested tables and timetables are tables.
+T = table([1; 2; 3], 'VariableNames', {'n'});
+T.list = {[1 2]; []; [3 NaN]};
+T.flags = {[true false]; true; false};
+T.words = {["p" "q"]; string(missing); "z"};
+T.deep = {{[1 2], 5}; {}; {3}};
+T.inner = table([4; 5; 6], {[1 2]; 3; []}, 'VariableNames', {'q', 'l'});
+T.inner.sub = table(categorical(["u"; "v"; "u"]), 'VariableNames', {'k'});
+T.when = timetable(hours([1; 2; 3]), [7; 8; 9]);
+f = fullfile(d, 'nested.parquet');
+parquetwrite(f, T);
+R = parquetread(f);
+assert(iscell(R.list) && isequal(R.list{1}, [1; 2]) && isempty(R.list{2}) && isequal(isnan(R.list{3}), [false; true]) && R.list{3}(1) == 3, 'numeric LIST');
+assert(isequal(R.flags{1}, [true; false]) && islogical(R.flags{2}) && R.flags{2}, 'logical LIST');
+assert(isequal(R.words{1}, ["p"; "q"]) && ismissing(R.words{2}) && R.words{3} == "z", 'string LIST');
+assert(iscell(R.deep{1}) && isequal(R.deep{1}{1}, [1; 2]) && isequal(R.deep{1}{2}, 5) && isempty(R.deep{2}) && isequal(R.deep{3}{1}, 3), 'nested LIST');
+assert(istable(R.inner) && isequal(R.inner.q, [4; 5; 6]) && isequal(R.inner.l{1}, [1; 2]), 'STRUCT with LIST');
+assert(istable(R.inner.sub) && isequal(cellstr(R.inner.sub.k), {'u'; 'v'; 'u'}), 'deep STRUCT');
+W = R.when;
+names = W.Properties.VariableNames;
+assert(istable(W) && numel(names) == 2 && isequal(W.(names{2}), [7; 8; 9]), sprintf('timetable STRUCT %s', strjoin(names, ',')));"#;

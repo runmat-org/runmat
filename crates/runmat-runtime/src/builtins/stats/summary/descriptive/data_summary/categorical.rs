@@ -2,8 +2,11 @@
 use super::*;
 use crate::builtins::table;
 
+/// Categorical and legacy nominal arrays share the category storage owner;
+/// `summary(A)` of a nominal array counts each level per column
+/// (stats/nominal.html, "Create and Manipulate Nominal Arrays").
 pub(super) fn is_categorical(value: &Value) -> bool {
-    matches!(value, Value::Object(object) if object.is_class(runmat_types::standard::CATEGORICAL))
+    matches!(value, Value::Object(object) if table::categorical_label_view(object).is_ok())
 }
 pub(super) fn shape(value: &Value) -> BuiltinResult<&[usize]> {
     let Value::Object(object) = value else {

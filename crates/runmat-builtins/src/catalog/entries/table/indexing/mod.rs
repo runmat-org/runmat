@@ -27,6 +27,8 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &nominal::ISLEVEL_ENTRY,
     &nominal::ISUNDEFINED_ENTRY,
     &nominal::LEVELCOUNTS_ENTRY,
+    &nominal::MERGELEVELS_ENTRY,
+    &nominal::REORDERLEVELS_ENTRY,
     &nominal::SETLABELS_ENTRY,
     &nominal::SUBSREF_ENTRY,
 ];

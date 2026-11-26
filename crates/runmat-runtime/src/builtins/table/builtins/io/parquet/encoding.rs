@@ -584,6 +584,7 @@ mod tests {
     /// row times and any child type.
     #[test]
     fn parquetwrite_encodes_row_names_lists_and_nested_structs() {
+        let _files = crate::builtins::common::test_support::filesystem::native_files();
         use arrow_array::{LargeListArray, StructArray as Structs};
         use runmat_value::CellArray;
         let call = |name: &str, args: Vec<Value>| {
@@ -779,6 +780,7 @@ mod tests {
 
     #[test]
     fn parquetwrite_emits_exact_columns_and_row_groups() {
+        let _files = crate::builtins::common::test_support::filesystem::native_files();
         let exact = vec![u64::MAX, 1 << 55, 7];
         let data =
             Tensor::from_numeric_storage(NumericStorage::U64(exact.clone()), vec![3, 1]).unwrap();

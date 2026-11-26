@@ -95,6 +95,8 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
                 "getlevels",
                 "isundefined",
                 "levelcounts",
+                "mergelevels",
+                "reorderlevels",
                 "setlabels",
                 "subsref",
             ],

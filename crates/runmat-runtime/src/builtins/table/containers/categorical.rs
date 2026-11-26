@@ -18,7 +18,7 @@ pub(crate) use dictionary::{
 };
 pub(in crate::builtins::table) use levels::{
     nominal_add_levels, nominal_drop_levels, nominal_is_level, nominal_level_counts,
-    nominal_levels, nominal_set_labels,
+    nominal_levels, nominal_merge_levels, nominal_reorder_levels, nominal_set_labels,
 };
 pub(crate) use mat::restore_categorical_mat;
 pub(in crate::builtins::table) use row_append::CategoricalRowAppend;

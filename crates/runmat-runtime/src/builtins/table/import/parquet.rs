@@ -363,7 +363,7 @@ enum ParquetColumnBuilder {
         values: Vec<StringElement>,
     },
     #[cfg(not(target_arch = "wasm32"))]
-    StringLists(Vec<Value>),
+    Lists(nested::ListColumn),
     #[cfg(not(target_arch = "wasm32"))]
     NestedTable(nested::StructColumn),
     #[cfg(not(target_arch = "wasm32"))]
@@ -411,10 +411,8 @@ impl ParquetColumnBuilder {
             DataType::Float64 => Self::Number { values: Vec::new() },
             DataType::Boolean => Self::Logical { values: Vec::new() },
             DataType::Utf8 | DataType::LargeUtf8 => Self::Text { values: Vec::new() },
-            DataType::List(item) | DataType::LargeList(item)
-                if matches!(item.data_type(), DataType::Utf8 | DataType::LargeUtf8) =>
-            {
-                Self::StringLists(Vec::new())
+            DataType::List(item) | DataType::LargeList(item) => {
+                Self::Lists(nested::ListColumn::new(item)?)
             }
             DataType::Struct(fields) => Self::NestedTable(nested::StructColumn::new(fields)?),
             data_type if parquet_category::supports(data_type) => {
@@ -494,7 +492,7 @@ impl ParquetColumnBuilder {
                 _ => unreachable!("parquetread column kind changed within one Arrow array"),
             },
             #[cfg(not(target_arch = "wasm32"))]
-            Self::StringLists(_) | Self::NestedTable(_) => {
+            Self::Lists(_) | Self::NestedTable(_) => {
                 unreachable!("parquetread nested columns do not accept scalar cells")
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -549,12 +547,7 @@ impl ParquetColumnBuilder {
                     .map_err(|err| invalid_variable(format!("parquetread: {err}")))
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Self::StringLists(values) => {
-                let len = values.len();
-                CellArray::new(values, len, 1)
-                    .map(Value::Cell)
-                    .map_err(invalid_variable)
-            }
+            Self::Lists(lists) => lists.finish(runtime, _naming_rule).await,
             #[cfg(not(target_arch = "wasm32"))]
             Self::NestedTable(table) => table.finish(runtime, _naming_rule).await,
             #[cfg(not(target_arch = "wasm32"))]
