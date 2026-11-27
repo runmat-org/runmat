@@ -1,6 +1,7 @@
 //! The dense numeric command-window layout, shared by ordinary and admitted sinks.
 
 use super::*;
+use runmat_value::NumericScalar;
 use runmat_value::DisplayPresentation;
 use std::fmt::{self, Write};
 
@@ -174,11 +175,16 @@ impl<'a> DenseDisplayGrid<'a> {
                 let element = value.numeric_value_at(index).ok_or(fmt::Error)?;
                 match element.into_int_value() {
                     Some(integer) => write_int(out, &integer, presentation.numeric),
-                    None => runmat_value::write_number(
-                        out,
-                        element.materialize_f64(),
-                        presentation.numeric,
-                    ),
+                    None => match element {
+                        NumericScalar::F32(single) => {
+                            runmat_value::write_single_number(out, single, presentation.numeric)
+                        }
+                        other => runmat_value::write_number(
+                            out,
+                            other.materialize_f64(),
+                            presentation.numeric,
+                        ),
+                    },
                 }
             }
             Elements::Complex(value) => value.write_element(out, index, presentation.numeric),

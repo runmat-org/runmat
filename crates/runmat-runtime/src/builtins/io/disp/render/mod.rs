@@ -5,6 +5,7 @@ const MISSING_STRING_TEXT: &str = "<missing>";
 pub(crate) enum DisplayAtom<'a> {
     Text(&'a str),
     Float(f64),
+    Single(f32),
     Integer(IntValue),
     Complex(f64, f64),
 }
@@ -18,6 +19,7 @@ impl DisplayAtom<'_> {
         match self {
             Self::Text(line) => writer.write_str(line),
             Self::Float(number) => runmat_value::write_number(writer, *number, mode),
+            Self::Single(number) => runmat_value::write_single_number(writer, *number, mode),
             Self::Integer(number) => write_int(writer, number, mode),
             Self::Complex(real, imaginary) => {
                 runmat_value::write_complex_number(writer, *real, *imaginary, mode)
@@ -43,7 +45,10 @@ pub(crate) fn display_atom(
             let number = tensor.numeric_value_at(0)?;
             match number.into_int_value() {
                 Some(integer) => DisplayAtom::Integer(integer),
-                None => DisplayAtom::Float(number.materialize_f64()),
+                None => match number {
+                    runmat_value::NumericScalar::F32(single) => DisplayAtom::Single(single),
+                    other => DisplayAtom::Float(other.materialize_f64()),
+                },
             }
         }
         _ => return None,
