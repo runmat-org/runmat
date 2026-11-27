@@ -326,6 +326,7 @@ mod tests {
         set_display_format(FormatMode::Long);
         let _outputs = crate::output_count::push_output_count(Some(1)).expect("output-count scope");
         let err = block_on(format_builtin(
+            None,
             crate::builtins::common::test_support::builtin_arguments(vec![Value::from("hex")]),
         ))
         .expect_err("sink output");
@@ -342,6 +343,7 @@ mod tests {
         )
         .expect("paged char");
         assert!(block_on(format_builtin(
+            None,
             crate::builtins::common::test_support::builtin_arguments(vec![Value::CharArray(paged)])
         ))
         .is_err());
@@ -351,6 +353,7 @@ mod tests {
         )
         .expect("trailing singleton");
         block_on(format_builtin(
+            None,
             crate::builtins::common::test_support::builtin_arguments(vec![Value::CharArray(
                 trailing,
             )]),

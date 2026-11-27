@@ -293,7 +293,9 @@ fn finite_case_insensitive_count_uses_measured_literal_workspace() {
         invoke("count", &[Value::from("word"), regex])
             .unwrap_err()
             .identifier(),
-        Some("RunMat:Placement:InsufficientResourceEvidence")
+        // General regular expressions are funded through the shared regex
+        // owner in finite sessions; this scratch peak exceeds the ledger.
+        Some("RunMat:count:AllocationFailed")
     );
     assert_eq!(ledger.snapshot().live_reserved_bytes, baseline);
 

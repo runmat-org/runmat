@@ -53,7 +53,9 @@ use scalars::tensor_dtype_mat_class;
 
 mod writer;
 pub(in crate::builtins::io::mat) use writer::write_mat_bytes_cooperative;
-pub(super) use writer::{write_mat_file, write_mat_file_with};
+#[cfg(test)]
+pub(super) use writer::write_mat_file;
+pub(super) use writer::write_mat_file_with;
 pub fn encode_workspace_to_mat_bytes(
     entries: &[(String, Value)],
 ) -> impl std::future::Future<Output = BuiltinResult<Vec<u8>>> + '_ {
