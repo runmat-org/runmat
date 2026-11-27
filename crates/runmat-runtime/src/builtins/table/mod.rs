@@ -27,10 +27,6 @@ pub(crate) use self::containers::{
     categorical_observation_labels, categorical_values_equal, is_categorical_operand,
     timetable_row_times, CategoricalComparison,
 };
-#[cfg(any(test, feature = "portfolio-qualification"))]
-pub(crate) use self::containers::{
-    categorical_from_static_levels_in_captured_context, CategoricalLabelView,
-};
 pub use self::display::{
     categorical_display_text, categorical_summary, table_display_text, table_summary_text,
 };
