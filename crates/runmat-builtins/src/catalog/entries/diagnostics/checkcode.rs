@@ -87,7 +87,7 @@ pub const CHECKCODE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             BuiltinDocumentationSection { heading: "Choose which messages to display", paragraphs: &[
                 "Use `'-string'` for a character vector and `'-struct'` for structures. Use `'-notok'` to include messages suppressed by `%#ok`. `'-cyc'` and `'-modcyc'` include McCabe or modified cyclomatic complexity.",
                 "The rules come from RunMat's shared source checker. Its message IDs and wording can differ from MATLAB's. By default, `checkcode` uses the active project analyzer configuration. Use `'-config=factory'` for the built-in rules or `'-config=analysis.json'` to select a RunMat analyzer configuration file. If the specified configuration cannot be read, RunMat warns and uses the factory rules.",
-                "RunMat checks code in plain-text Live Scripts saved as `.m`. It treats Live Editor markup as comments. Binary `.mlx` Live Scripts, `.mlapp` files, and legacy MATLAB settings files are not supported.",
+                "`checkcode` checks `.m` files, Live Scripts (`.mlx`) and apps (`.mlapp`). In a Live Script, text lines are read as comments, so reported line numbers match the Live Editor's numbering.",
             ] },
         ],
         examples: &[BuiltinExample {

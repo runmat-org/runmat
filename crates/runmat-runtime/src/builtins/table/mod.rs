@@ -19,16 +19,14 @@ mod test_support;
 mod tests;
 
 pub(crate) use self::binary::{finish_binary_owned, plan_binary, TabularBinaryPlan};
+#[cfg(any(test, feature = "portfolio-qualification"))]
+pub(crate) use self::containers::categorical_from_static_levels_in_captured_context;
 pub(crate) use self::containers::{
     categorical_categories, categorical_compare, categorical_declared_levels,
     categorical_extrema_to_value, categorical_from_args, categorical_label_view,
     categorical_labels, categorical_levels_for_observations, categorical_max_evaluate,
     categorical_min_evaluate, categorical_observation_labels, timetable_row_times,
-    CategoricalComparison,
-};
-#[cfg(any(test, feature = "portfolio-qualification"))]
-pub(crate) use self::containers::{
-    categorical_from_static_levels_in_captured_context, CategoricalLabelView,
+    CategoricalComparison, CategoricalLabelView,
 };
 pub(crate) use self::display::{categorical_label_at, ManagedTablePreview};
 pub use self::display::{table_display_text, table_summary_text};

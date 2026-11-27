@@ -23,6 +23,9 @@ mod native_audio;
 #[path = "tests/native_data_session.rs"]
 mod native_data_session;
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/native_mat_v73.rs"]
+mod native_mat_v73;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_deal.rs"]
 mod native_deal;
 #[cfg(not(target_arch = "wasm32"))]
