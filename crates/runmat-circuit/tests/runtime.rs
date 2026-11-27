@@ -524,6 +524,20 @@ fn drawn_board_commands_take_canvas_points() {
         vec![],
     );
     added(&out, "pour");
+    // A split plane is a pour for its net on the first inner layer (no layer given), drawn above
+    // the pours already on that layer so it takes its outline out of the plane.
+    let out = run(
+        "board.pour",
+        json!({ "action": "split_plane", "points": square, "net": "net:GND" }),
+        vec![],
+    );
+    added(&out, "layers = [In1.Cu]");
+    added(&out, "priority = 1");
+    // Repour and Shelve act on the pours already there; they draw nothing.
+    let mut r = request("board.pour", json!({ "action": "shelve" }));
+    r.selection = vec![];
+    let err = runtime::edit(LAYOUT, &files[LAYOUT], &files, &r).unwrap_err();
+    assert!(err.message.contains("isn't drawn"), "{}", err.message);
     let out = run(
         "board.keepout",
         json!({ "points": square, "tracks": false, "vias": true, "pads": false, "pours": false, "components": false }),
