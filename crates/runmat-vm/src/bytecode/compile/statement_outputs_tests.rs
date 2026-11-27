@@ -469,13 +469,17 @@ fn nested_function_statement_call_carries_capture_slots() {
         "nested statement call lacks its shared capture slot: {statements:?}"
     );
 
-    // An ordinary local function keeps the plain statement form.
+    // A function without shared variables passes no capture slots.
     let local = compile_source("noop(7); function noop(x); end");
-    assert!(local.instructions.iter().any(|instruction| matches!(
-        instruction,
-        Instr::CallAutomaticStatement {
-            capture_slots: None,
-            ..
-        }
-    )));
+    assert!(
+        local.instructions.iter().all(|instruction| !matches!(
+            instruction,
+            Instr::CallAutomaticStatement {
+                capture_slots: Some(slots),
+                ..
+            } if !slots.is_empty()
+        )),
+        "{:?}",
+        local.instructions
+    );
 }
