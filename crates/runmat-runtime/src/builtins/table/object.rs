@@ -44,7 +44,7 @@ pub(in crate::builtins::table) use selectors::{
     borrowed_text_equals, managed_data_variable_mask, DataVariableMask,
 };
 pub(crate) use structure::publish_variable_changes;
-pub(crate) use structure::table_from_columns_like;
+pub(crate) use structure::{empty_table_with_rows, table_from_columns_like};
 pub(crate) use structure::table_variables_ref;
 pub(super) use structure::{
     into_table_object, into_timetable_object, is_tabular_class,

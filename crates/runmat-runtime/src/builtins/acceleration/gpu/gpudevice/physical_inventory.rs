@@ -389,32 +389,21 @@ async fn table_builtin(
         Some(Value::Cell(cell)) => cell.data().iter().map(|value| String::try_from(value).map_err(|_| error("gpuDeviceTable", "properties must be text names"))).collect::<BuiltinResult<Vec<_>>>()?,
         Some(value) => vec![String::try_from(value).map_err(|_| error("gpuDeviceTable", "properties must be scalar text, a string array or a cell array of character vectors"))?],
     };
-    let supported = [
-        "Index",
-        "Name",
-        "ComputeCapability",
-        "DeviceAvailable",
-        "DeviceSelected",
-        "TotalMemory",
-        "AvailableMemory",
-        "SupportsDouble",
-    ];
-    if properties.is_empty() {
-        return Err(error(
-            "gpuDeviceTable",
-            "an empty custom property list is not yet supported",
-        ));
-    }
+    // Every property `gpuDevice` returns (R2026a gpuDeviceTable page); an
+    // empty list gives a table with one row per device and no variables.
     let mut unique = std::collections::BTreeSet::new();
     for property in &properties {
-        if !supported.contains(&property.as_str()) || !unique.insert(property.clone()) {
-            return Err(error("gpuDeviceTable", format!("property '{property}' is unknown, duplicated or not yet reported by this backend")));
+        if GpuDeviceProperty::from_name(property).is_none() || !unique.insert(property.clone()) {
+            return Err(error("gpuDeviceTable", format!("property '{property}' is not a GPUDevice property or is duplicated")));
         }
     }
     let inventory = snapshot(selected_query, "gpuDeviceTable").await?;
     let mut columns = Vec::with_capacity(properties.len());
     for property in &properties {
         columns.push(column(runtime.as_ref(), &inventory.rows, property)?);
+    }
+    if properties.is_empty() {
+        return crate::builtins::table::empty_table_with_rows(inventory.rows.len());
     }
     crate::builtins::table::table_from_columns(properties, columns)
 }
@@ -424,73 +413,76 @@ pub(super) fn column(
     rows: &[GpuDeviceInventoryRow],
     property: &str,
 ) -> BuiltinResult<Value> {
+    use super::object::DeviceFact;
+    let property = GpuDeviceProperty::from_name(property)
+        .ok_or_else(|| error("gpuDeviceTable", format!("'{property}' is not a GPUDevice property")))?;
     let count = rows.len();
-    match property {
-        "Name" | "ComputeCapability" => {
-            let elements = rows
-                .iter()
-                .map(|row| {
-                    if property == "Name" {
-                        runmat_value::StringElement::from(row.name.clone())
-                    } else {
-                        row.compute_capability
-                            .map(|cap| {
-                                runmat_value::StringElement::from(format!(
-                                    "{}.{}",
-                                    cap.major, cap.minor
-                                ))
-                            })
-                            .unwrap_or_else(runmat_value::StringElement::missing)
-                    }
-                })
-                .collect();
-            Ok(Value::StringArray(
-                runmat_value::StringArray::from_elements_unbounded(elements, vec![count, 1])
-                    .map_err(|cause| error("gpuDeviceTable", cause))?,
-            ))
+    let mut texts = Vec::new();
+    let mut logicals = Vec::new();
+    let mut numbers = Vec::new();
+    let mut width = 1;
+    let mut datetimes = false;
+    for row in rows {
+        let facts;
+        let fact = match &row.support {
+            GpuDeviceSupport::Supported(provider) => {
+                let control = provider.gpu_device_control().ok_or_else(|| {
+                    error("gpuDeviceTable", "device-control facts are unavailable")
+                })?;
+                facts = control.gpu_device_facts();
+                let accessed = runtime.and_then(|runtime| super::object::last_accessed(runtime, *provider));
+                DeviceFact::of(&facts, row.index, is_selected(runtime, row), accessed, property)
+            }
+            _ => DeviceFact::unsupported(&row.name, row.index, property),
+        };
+        let fact = match (property, fact) {
+            (GpuDeviceProperty::Name, _) => DeviceFact::Text(std::borrow::Cow::Borrowed(row.name.as_str())),
+            (GpuDeviceProperty::DeviceAvailable, _) => DeviceFact::Logical(available(runtime, row)),
+            (GpuDeviceProperty::ComputeCapability, _) => {
+                texts.push(row.compute_capability.map_or_else(runmat_value::StringElement::missing, |cap| {
+                    runmat_value::StringElement::from(format!("{}.{}", cap.major, cap.minor))
+                }));
+                continue;
+            }
+            (_, fact) => fact,
+        };
+        match fact {
+            DeviceFact::Text(text) => texts.push(runmat_value::StringElement::from(text.into_owned())),
+            DeviceFact::Logical(value) => logicals.push(u8::from(value)),
+            DeviceFact::Number(value) => numbers.push(value),
+            DeviceFact::Row(values) => {
+                width = 3;
+                numbers.extend(values);
+            }
+            DeviceFact::Datetime(serial) => {
+                datetimes = true;
+                numbers.push(serial);
+            }
         }
-        "DeviceAvailable" | "DeviceSelected" | "SupportsDouble" => {
-            let values = rows
-                .iter()
-                .map(|row| {
-                    let value = match property {
-                        "DeviceAvailable" => available(runtime, row),
-                        "DeviceSelected" => is_selected(runtime, row),
-                        _ => match &row.support {
-                            GpuDeviceSupport::Supported(provider) => provider
-                                .gpu_device_control()
-                                .and_then(|control| control.gpu_device_facts().supports_double)
-                                .ok_or_else(|| {
-                                    error(
-                                        "gpuDeviceTable",
-                                        "SupportsDouble is not reported for every requested device",
-                                    )
-                                })?,
-                            _ => return Err(error(
-                                "gpuDeviceTable",
-                                "SupportsDouble is unavailable for a detected unsupported device",
-                            )),
-                        },
-                    };
-                    Ok(u8::from(value))
-                })
-                .collect::<BuiltinResult<Vec<_>>>()?;
-            Ok(Value::LogicalArray(
-                runmat_value::LogicalArray::new(values, vec![count, 1])
-                    .map_err(|cause| error("gpuDeviceTable", cause))?,
-            ))
+    }
+    let table_error = |cause| error("gpuDeviceTable", cause);
+    match property.fact().kind {
+        runmat_types::ValueKindFact::Character => Ok(Value::StringArray(
+            runmat_value::StringArray::from_elements_unbounded(texts, vec![count, 1])
+                .map_err(table_error)?,
+        )),
+        runmat_types::ValueKindFact::Logical => Ok(Value::LogicalArray(
+            runmat_value::LogicalArray::new(logicals, vec![count, 1]).map_err(table_error)?,
+        )),
+        _ if datetimes || property == GpuDeviceProperty::LastAccessed => {
+            let runtime = runtime.ok_or_else(|| error("gpuDeviceTable", "LastAccessed requires a session"))?;
+            super::object::datetime_column(runtime, numbers)
         }
         _ => {
-            let values = rows.iter().map(|row| {
-                if property == "Index" { return Ok(f64::from(row.index)); }
-                let GpuDeviceSupport::Supported(provider) = &row.support else { return Err(error("gpuDeviceTable", format!("{property} is unavailable for a detected unsupported device"))); };
-                let facts = provider.gpu_device_control().ok_or_else(|| error("gpuDeviceTable", "device-control facts are unavailable"))?.gpu_device_facts();
-                let value = if property == "TotalMemory" { facts.total_memory_bytes } else { facts.available_memory_bytes };
-                value.map(|bytes| bytes as f64).ok_or_else(|| error("gpuDeviceTable", format!("{property} is not measured by this driver; an allocation limit is not a memory measurement")))
-            }).collect::<BuiltinResult<Vec<_>>>()?;
+            // Row-vector properties become count-by-3 matrix variables.
+            let mut data = vec![0.0; count * width];
+            for (row, values) in numbers.chunks(width).enumerate() {
+                for (column, value) in values.iter().enumerate() {
+                    data[row + column * count] = *value;
+                }
+            }
             Ok(Value::Tensor(
-                runmat_value::Tensor::new(values, vec![count, 1])
-                    .map_err(|cause| error("gpuDeviceTable", cause))?,
+                runmat_value::Tensor::new(data, vec![count, width]).map_err(table_error)?,
             ))
         }
     }

@@ -226,6 +226,11 @@ pub fn table_from_columns(names: Vec<String>, columns: Vec<Value>) -> BuiltinRes
     table_from_columns_with_properties(names, columns, None)
 }
 
+/// A table with `height` rows and no variables.
+pub(crate) fn empty_table_with_rows(height: usize) -> BuiltinResult<Value> {
+    table_from_columns_with_class_and_height(TABLE_CLASS, Vec::new(), Vec::new(), None, Some(height))
+}
+
 pub fn table_replace_variables_like(
     source: &ObjectInstance,
     variables: StructValue,

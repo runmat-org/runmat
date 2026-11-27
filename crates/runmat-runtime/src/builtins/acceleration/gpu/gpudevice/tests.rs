@@ -220,9 +220,33 @@ mod native {
             };
             assert!(capabilities.data()[0].is_missing());
             assert_eq!(capabilities.data()[1].as_str(), Some("8.9"));
-            assert!(
-                physical_inventory::column(Some(&runtime), &rows[..1], "AvailableMemory").is_err()
-            );
+            // Unmeasured memory is NaN (the page's unpopulated value), never
+            // an allocation limit.
+            let Value::Tensor(memory) =
+                physical_inventory::column(Some(&runtime), &rows, "AvailableMemory").unwrap()
+            else {
+                panic!("memory column")
+            };
+            assert!(memory.as_f64_slice().unwrap().iter().all(|value| value.is_nan()));
+            let Value::Tensor(block) =
+                physical_inventory::column(Some(&runtime), &rows, "MaxThreadBlockSize").unwrap()
+            else {
+                panic!("block-size column")
+            };
+            assert_eq!(block.shape(), &[2, 3]);
+            let Value::StringArray(modes) =
+                physical_inventory::column(Some(&runtime), &rows, "ComputeMode").unwrap()
+            else {
+                panic!("compute-mode column")
+            };
+            assert_eq!(modes.data()[0].as_str(), Some("Default"));
+            let Value::LogicalArray(supported) =
+                physical_inventory::column(Some(&runtime), &rows, "DeviceSupported").unwrap()
+            else {
+                panic!("supported column")
+            };
+            assert_eq!(supported.data.as_slice(), &[1, 0]);
+            assert!(physical_inventory::column(Some(&runtime), &rows, "NotAProperty").is_err());
             let Value::LogicalArray(selected) =
                 physical_inventory::column(Some(&runtime), &rows, "DeviceSelected").unwrap()
             else {
@@ -279,6 +303,7 @@ mod native {
                 total_memory_bytes: Some(1024),
                 available_memory_bytes: None,
                 supports_double: Some(true),
+                adapter: None,
             }
         }
         fn has_device_scope(&self, scope: DeviceAllocationScope) -> Option<bool> {

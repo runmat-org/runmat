@@ -82,38 +82,31 @@ macro_rules! member {
         pub(super) const $entry: BuiltinCatalogEntry = make_entry($name, $infer, false);
     };
 }
-member!(NAME, infer_name, "__runmat_gpudevice_name", Name);
-member!(INDEX, infer_index, "__runmat_gpudevice_index", Index);
-member!(
-    TOTAL_MEMORY,
-    infer_total,
-    "__runmat_gpudevice_total_memory",
-    TotalMemory
-);
-member!(
-    AVAILABLE_MEMORY,
-    infer_free,
-    "__runmat_gpudevice_available_memory",
-    AvailableMemory
-);
-member!(
-    SUPPORTS_DOUBLE,
-    infer_double,
-    "__runmat_gpudevice_supports_double",
-    SupportsDouble
-);
-member!(
-    AVAILABLE,
-    infer_available,
-    "__runmat_gpudevice_available",
-    DeviceAvailable
-);
-member!(
-    SELECTED,
-    infer_selected,
-    "__runmat_gpudevice_selected",
-    DeviceSelected
-);
+member!(PROPERTY_NAME, infer_name, "__runmat_gpudevice_name", Name);
+member!(PROPERTY_INDEX, infer_index, "__runmat_gpudevice_index", Index);
+member!(PROPERTY_UUID, infer_uuid, "__runmat_gpudevice_uuid", Uuid);
+member!(PROPERTY_SELECTED, infer_selected, "__runmat_gpudevice_selected", DeviceSelected);
+member!(PROPERTY_AVAILABLE, infer_available, "__runmat_gpudevice_available", DeviceAvailable);
+member!(PROPERTY_SUPPORTED, infer_supported, "__runmat_gpudevice_supported", DeviceSupported);
+member!(PROPERTY_LAST_ACCESSED, infer_last_accessed, "__runmat_gpudevice_last_accessed", LastAccessed);
+member!(PROPERTY_TOTAL_MEMORY, infer_total_memory, "__runmat_gpudevice_total_memory", TotalMemory);
+member!(PROPERTY_AVAILABLE_MEMORY, infer_available_memory, "__runmat_gpudevice_available_memory", AvailableMemory);
+member!(PROPERTY_CACHE_POLICY, infer_cache_policy, "__runmat_gpudevice_cache_policy", CachePolicy);
+member!(PROPERTY_GRAPHICS_DRIVER_VERSION, infer_graphics_driver_version, "__runmat_gpudevice_graphics_driver_version", GraphicsDriverVersion);
+member!(PROPERTY_DRIVER_MODEL, infer_driver_model, "__runmat_gpudevice_driver_model", DriverModel);
+member!(PROPERTY_COMPUTE_MODE, infer_compute_mode, "__runmat_gpudevice_compute_mode", ComputeMode);
+member!(PROPERTY_KERNEL_EXECUTION_TIMEOUT, infer_kernel_execution_timeout, "__runmat_gpudevice_kernel_execution_timeout", KernelExecutionTimeout);
+member!(PROPERTY_COMPUTE_CAPABILITY, infer_compute_capability, "__runmat_gpudevice_compute_capability", ComputeCapability);
+member!(PROPERTY_SUPPORTS_DOUBLE, infer_supports_double, "__runmat_gpudevice_supports_double", SupportsDouble);
+member!(PROPERTY_MULTIPROCESSOR_COUNT, infer_multiprocessor_count, "__runmat_gpudevice_multiprocessor_count", MultiprocessorCount);
+member!(PROPERTY_CLOCK_RATE_KHZ, infer_clock_rate_khz, "__runmat_gpudevice_clock_rate_khz", ClockRateKHz);
+member!(PROPERTY_SINGLE_DOUBLE_RATIO, infer_single_double_ratio, "__runmat_gpudevice_single_double_ratio", SingleDoubleRatio);
+member!(PROPERTY_MAX_THREADS_PER_BLOCK, infer_max_threads_per_block, "__runmat_gpudevice_max_threads_per_block", MaxThreadsPerBlock);
+member!(PROPERTY_MAX_SHMEM_PER_BLOCK, infer_max_shmem_per_block, "__runmat_gpudevice_max_shmem_per_block", MaxShmemPerBlock);
+member!(PROPERTY_MAX_THREAD_BLOCK_SIZE, infer_max_thread_block_size, "__runmat_gpudevice_max_thread_block_size", MaxThreadBlockSize);
+member!(PROPERTY_MAX_GRID_SIZE, infer_max_grid_size, "__runmat_gpudevice_max_grid_size", MaxGridSize);
+member!(PROPERTY_SIMD_WIDTH, infer_simd_width, "__runmat_gpudevice_simd_width", SIMDWidth);
+member!(PROPERTY_TOOLKIT_VERSION, infer_toolkit_version, "__runmat_gpudevice_toolkit_version", ToolkitVersion);
 pub(super) const RESET: BuiltinCatalogEntry = make_entry("__runmat_gpudevice_reset", status, true);
 pub(super) const WAIT: BuiltinCatalogEntry = make_entry("__runmat_gpudevice_wait", status, true);
 
