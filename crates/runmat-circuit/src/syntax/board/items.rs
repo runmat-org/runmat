@@ -116,6 +116,7 @@ impl Ctx<'_> {
     /// A route's track: a segment, or an arc through `mid`.
     pub(super) fn track(&self, id: ItemId, net: Option<NetId>, v: &Val) -> Read<Track> {
         let mut f = Fields::of(v, "track")?;
+        f.get("id");
         let layer = self.layers.copper(f.need("layer")?)?;
         let width = len(f.need("width")?)?;
         let geom = if let Some(mid) = f.get("mid") {
@@ -151,6 +152,7 @@ impl Ctx<'_> {
         copper: CopperIndex,
     ) -> Read<Via> {
         let mut f = Fields::of(v, "via")?;
+        f.get("id");
         let (from, to) = match f.get("layers") {
             None => (0, copper.saturating_sub(1)),
             Some(v) => match list(v)? {
@@ -190,6 +192,7 @@ impl Ctx<'_> {
     pub(super) fn pour(&self, id: ItemId, h: &Head) -> Read<Zone> {
         let net = self.head_net(h)?;
         let mut f = Fields::of(need_value(h)?, "pour")?;
+        f.get("id");
         let name = f.or("name", String::new(), text)?;
         let layers = self.copper_list(f.need("layers")?)?;
         let outline = polygon(&mut f)?;
@@ -209,6 +212,7 @@ impl Ctx<'_> {
     pub(super) fn keepout(&self, id: ItemId, h: &Head) -> Read<Keepout> {
         let name = h.name.clone().map(|n| n.0).unwrap_or_default();
         let mut f = Fields::of(need_value(h)?, "keepout")?;
+        f.get("id");
         let outline = polygon(&mut f)?;
         let layers = f.or("layers", Vec::new(), |v| self.copper_list(v))?;
         let rules = KeepoutRules {

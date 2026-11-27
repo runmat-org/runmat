@@ -198,6 +198,9 @@ pub struct BoardStatement {
     pub span: Span,
     pub item: Option<ItemId>,
     pub route: Option<RouteKey>,
+    /// The statement writes its item's id (`id = 12`); an item that writes none is numbered
+    /// by each read.
+    pub written_id: bool,
 }
 
 /// A route statement as the reader found it.

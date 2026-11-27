@@ -218,7 +218,10 @@ pub fn drawn_edit(
                     "click the route's start and at least one more point in the board view".into(),
                 );
             }
-            let net = net(board, values, selection);
+            let net = Some(
+                net(board, values, selection)
+                    .ok_or("pick the route's net: a net, or a pad, track or via on it")?,
+            );
             let layer = layer_value(board, values)?;
             // No width written: the net's width on this layer from its rules (an impedance
             // class's solved width, else its class or board width).
@@ -307,10 +310,16 @@ pub fn drawn_edit(
                     .and_then(serde_json::Value::as_f64)
                     .map_or(0, |p| p as i32)
             };
+            // A pour connects to its net; copper with no net is a fill.
+            let outline = polygon(&pts, if fill { "fill" } else { "pour" })?;
+            let net = net(board, values, selection);
+            if !fill && net.is_none() {
+                return Err("pick the pour's net (copper with no net is a fill)".into());
+            }
             Ok(BoardEdit::Pour {
-                net: net(board, values, selection),
+                net,
                 layers: vec![layer],
-                outline: polygon(&pts, if fill { "fill" } else { "pour" })?,
+                outline,
                 clearance: if fill {
                     None
                 } else {

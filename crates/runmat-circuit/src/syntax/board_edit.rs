@@ -8,7 +8,10 @@
 //! - a changed statement is replaced in place, keeping the comments around it and every value
 //!   that still reads the same as written (`12 mil` stays `12 mil`; [`keep_written`]);
 //! - a removed statement takes its own lines and the comment lines directly above it;
-//! - an added statement goes next to its neighbours of the same kind, in print order.
+//! - an added statement goes next to its neighbours of the same kind, in print order;
+//! - a track, via, pour, keepout, text, graphic or dimension whose text doesn't write its id
+//!   takes `id = …`, so the next read gives it the same id (a hand-written file gains its ids
+//!   on its first edit).
 //!
 //! Statements are compared by kind (footprints with footprints, copper with copper), matched
 //! by printed text and then by site, and kept in order by a longest increasing subsequence, so
@@ -185,6 +188,34 @@ fn after_line_end(source: &str, at: usize) -> Option<usize> {
 fn line_start_before(source: &str, at: usize) -> Option<usize> {
     let start = source[..at].rfind('\n').map_or(0, |i| i + 1);
     source[start..at].trim().is_empty().then_some(start)
+}
+
+/// The ids of the items that write theirs, each with its kind.
+fn item_ids(b: &Board) -> Vec<(u8, ItemId)> {
+    let keys = |k: u8, ids: Vec<ItemId>| ids.into_iter().map(move |id| (k, id));
+    keys(0, b.tracks.keys().copied().collect())
+        .chain(keys(1, b.vias.keys().copied().collect()))
+        .chain(keys(2, b.zones.keys().copied().collect()))
+        .chain(keys(3, b.keepouts.keys().copied().collect()))
+        .chain(keys(4, b.texts.keys().copied().collect()))
+        .chain(keys(5, b.graphics.keys().copied().collect()))
+        .chain(keys(6, b.dimensions.keys().copied().collect()))
+        .collect()
+}
+
+/// Whether the printer writes the item's id in a statement of `group`: copper, vias, pours,
+/// keepouts, texts, graphics and dimensions do; footprints and fiducials go by their names.
+fn carries_id(group: Group) -> bool {
+    matches!(
+        group,
+        Group::Copper
+            | Group::Via
+            | Group::Pour
+            | Group::Keepout
+            | Group::Text
+            | Group::Graphic
+            | Group::Dimension
+    )
 }
 
 /// The minimal edits turning `source` (read as `parsed`) into a source for `new`.
@@ -470,7 +501,10 @@ pub fn diff_board(
     for (&j, &(i, exact)) in &kept {
         let span = parsed.statements[i].span;
         let tail = if comma.contains(&i) { "," } else { "" };
-        if !exact {
+        // An item the printer writes an id for keeps it only once its text writes it: the
+        // next read would number it again, so it takes its id now.
+        let stamp = !parsed.statements[i].written_id && carries_id(parsed.statements[i].group);
+        if !exact || stamp {
             edits.push(TextEdit::replace(
                 span,
                 format!(
@@ -517,7 +551,7 @@ pub fn edit_board<T>(
     let fits = reread
         .board
         .as_ref()
-        .is_some_and(|b| canonical(b) == canonical(&board));
+        .is_some_and(|b| canonical(b) == canonical(&board) && item_ids(b) == item_ids(&board));
     if !fits {
         let text =
             runmat_language::comments::keep_comments(source, &print_board(&board, &parsed.uses));
@@ -720,7 +754,13 @@ pub fn edit_parsed<T>(
     };
     let mut board = old.clone();
     let out = edit(&mut board).map_err(EditFailure::Model)?;
-    if let Some(change) = item_changes(old, &board) {
+    // Only a file whose items all write their ids takes item-only edits: diff_board writes
+    // the ids an older file left out.
+    let all_written = parsed
+        .statements
+        .iter()
+        .all(|s| s.written_id || !carries_id(s.group));
+    if let Some(change) = item_changes(old, &board).filter(|_| all_written) {
         if let Some(edits) = diff_items(source, parsed, old, &board, &change) {
             if let Ok(edited) = apply_edits(source, &edits) {
                 if fits_items(path, source, parsed, &edited, &board, &change) {
@@ -741,7 +781,7 @@ pub fn edit_parsed<T>(
     let fits = reread
         .board
         .as_ref()
-        .is_some_and(|b| canonical(b) == canonical(&board));
+        .is_some_and(|b| canonical(b) == canonical(&board) && item_ids(b) == item_ids(&board));
     if !fits {
         let text =
             runmat_language::comments::keep_comments(source, &print_board(&board, &parsed.uses));

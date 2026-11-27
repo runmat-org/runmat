@@ -11,7 +11,7 @@ use runmat_language::document::UseItem;
 use runmat_language::{parse_source, Dialect};
 use runmat_rules::{SourceKey, SourceOrder};
 use runmat_types::Span;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /* ------------------------------------------------------------------------------------------------
  * Reading
@@ -23,6 +23,57 @@ pub(super) struct Reader<'a> {
     pub(super) source: &'a str,
     pub(super) out: ParsedBoard,
     pub(super) sites: Sites,
+    pub(super) ids: ReadIds,
+}
+
+/// The ids a read gives its items. A track, via, pour, keepout, text, graphic or dimension
+/// writes its id (`id = 12`), so it keeps it through edits, deletes, undo and reopening. A whole
+/// read numbers the items that write none (footprints, fiducials, hand-written copper) after
+/// it, in source order, with the lowest ids no item writes.
+#[derive(Default)]
+pub(super) struct ReadIds {
+    written: BTreeSet<ItemId>,
+    numbered: BTreeSet<ItemId>,
+    /// A whole read: unwritten items hold placeholders from [`PLACEHOLDER`] up until
+    /// [`Reader::number_items`].
+    whole: bool,
+    placeholders: u64,
+    /// In a window: numbered items that gave their id up to a later item that writes it.
+    pub(super) moved: BTreeMap<ItemId, ItemId>,
+}
+
+/// The first placeholder id; written ids stay below it.
+const PLACEHOLDER: u64 = 1 << 62;
+
+impl ReadIds {
+    pub(super) fn whole() -> ReadIds {
+        ReadIds {
+            whole: true,
+            ..ReadIds::default()
+        }
+    }
+}
+
+/// The id an item's record writes, `id = 12`: a whole number from 1.
+pub(super) fn written_id(v: Option<&Val>) -> Option<Read<ItemId>> {
+    let V::Rec(entries) = &v?.v else {
+        return None;
+    };
+    let (_, val) = entries.iter().find(|(k, _)| k == "id")?;
+    Some(
+        whole(val)
+            .ok()
+            .and_then(|n| u64::try_from(n).ok())
+            .filter(|n| *n > 0 && *n < PLACEHOLDER)
+            .map(ItemId)
+            .ok_or_else(|| {
+                diagnostic(
+                    "circuit.value.invalid",
+                    val.span,
+                    "an item's id is a whole number from 1 to 2^62 − 1",
+                )
+            }),
+    )
 }
 
 /// A statement's head: its word, name and value.
@@ -161,6 +212,7 @@ fn read_board(path: &str, source: &str) -> (ParsedBoard, Option<Board>) {
             packages: HashMap::new(),
         },
         sites: Sites::default(),
+        ids: ReadIds::whole(),
     };
     let mut board = None;
     for item in syntax.file().items() {
@@ -179,7 +231,9 @@ fn read_board(path: &str, source: &str) -> (ParsedBoard, Option<Board>) {
                     ));
                     continue;
                 }
-                board = Some(reader.layout(&d));
+                let mut b = reader.layout(&d);
+                reader.number_items(&mut b);
+                board = Some(b);
             }
             Item::Declaration(_) | Item::Error(_) => {}
         }
@@ -292,6 +346,96 @@ impl Reader<'_> {
         }
     }
 
+    /// The id of the item `v` holds: the one it writes, else `reuse`, else the next free one.
+    /// An id written twice is an error; an id an earlier unwritten item was numbered with goes
+    /// to the item that writes it, and the earlier item takes the next free id.
+    pub(super) fn item_id(
+        &mut self,
+        board: &mut Board,
+        v: Option<&Val>,
+        reuse: Option<ItemId>,
+    ) -> ItemId {
+        match written_id(v) {
+            Some(Ok(id)) if !self.ids.written.contains(&id) => {
+                if self.ids.numbered.remove(&id) {
+                    let new = board.alloc();
+                    if let Some(mut item) = super::reparse::take_item(board, id) {
+                        item.set_id(new);
+                        super::reparse::put_item(board, item);
+                    }
+                    if let Some(site) = self.out.sites.remove(&id) {
+                        self.out.sites.insert(new, site);
+                    }
+                    if let Some(s) = self.out.statements.iter_mut().rev().find(|s| s.item == Some(id)) {
+                        s.item = Some(new);
+                    }
+                    self.ids.numbered.insert(new);
+                    self.ids.moved.insert(id, new);
+                }
+                self.ids.written.insert(id);
+                board.next_id = board.next_id.max(id.0 + 1);
+                id
+            }
+            written => {
+                match written {
+                    Some(Ok(id)) => self.out.diagnostics.push(diagnostic(
+                        "circuit.board.invalid",
+                        v.map_or(Span::default(), |v| v.span),
+                        format!("id {} is written on another item; each board item has its own id", id.0),
+                    )),
+                    Some(Err(d)) => self.out.diagnostics.push(d),
+                    None => {}
+                }
+                let reused =
+                    reuse.filter(|r| !self.ids.written.contains(r) && !self.ids.numbered.contains(r));
+                let id = match reused {
+                    Some(id) => id,
+                    None if self.ids.whole => {
+                        self.ids.placeholders += 1;
+                        ItemId(PLACEHOLDER + self.ids.placeholders - 1)
+                    }
+                    None => board.alloc(),
+                };
+                self.ids.numbered.insert(id);
+                id
+            }
+        }
+    }
+
+    /// Ends a whole read: each unwritten item takes the lowest id no item writes, in source
+    /// order, and the board's next id follows every id.
+    pub(super) fn number_items(&mut self, board: &mut Board) {
+        let mut free = (1u64..).map(ItemId).filter(|id| !self.ids.written.contains(id));
+        let mut to: HashMap<ItemId, ItemId> = HashMap::new();
+        for k in 0..self.ids.placeholders {
+            let from = ItemId(PLACEHOLDER + k);
+            let id = free.next().expect("ids below the placeholders");
+            if let Some(mut item) = super::reparse::take_item(board, from) {
+                item.set_id(id);
+                super::reparse::put_item(board, item);
+            }
+            to.insert(from, id);
+        }
+        if to.is_empty() {
+            return;
+        }
+        let sites = std::mem::take(&mut self.out.sites);
+        self.out.sites = sites
+            .into_iter()
+            .map(|(id, site)| (to.get(&id).copied().unwrap_or(id), site))
+            .collect();
+        for s in &mut self.out.statements {
+            if let Some(id) = s.item.as_mut() {
+                if let Some(new) = to.get(id) {
+                    *id = *new;
+                }
+            }
+        }
+        let last = to.values().map(|id| id.0).max().unwrap_or(0);
+        board.next_id = board.next_id.max(last + 1);
+        self.ids.placeholders = 0;
+    }
+
     pub(super) fn record(&mut self, group: Group, site: String, span: Span, item: Option<ItemId>) {
         self.record_in(group, site, span, item, None);
     }
@@ -308,12 +452,14 @@ impl Reader<'_> {
             self.out.sites.insert(id, site.clone());
         }
         self.out.spans.insert(site.clone(), span);
+        let written_id = item.is_some_and(|id| self.ids.written.contains(&id));
         self.out.statements.push(BoardStatement {
             group,
             site,
             span,
             item,
             route,
+            written_id,
         });
     }
 
@@ -770,7 +916,7 @@ impl Reader<'_> {
             words::FOOTPRINT => {
                 let name = h.name.clone().unwrap_or_default().0;
                 let site = self.sites.named(words::FOOTPRINT, &name);
-                let id = reuse.unwrap_or_else(|| board.alloc());
+                let id = self.item_id(board, None, reuse);
                 self.record(Group::Footprint, site, at, Some(id));
                 let r = need_name(h).and_then(|r| ctx.footprint(id, r, need_value(h)?));
                 if let Some(f) = self.note(r) {
@@ -781,7 +927,7 @@ impl Reader<'_> {
             words::FIDUCIAL => {
                 let name = h.name.clone().unwrap_or_default().0;
                 let site = self.sites.named(words::FIDUCIAL, &name);
-                let id = reuse.unwrap_or_else(|| board.alloc());
+                let id = self.item_id(board, None, reuse);
                 self.record(Group::Fiducial, site, at, Some(id));
                 let r = need_name(h).and_then(|name| {
                     let mut f = Fields::of(need_value(h)?, "fiducial")?;
@@ -804,7 +950,7 @@ impl Reader<'_> {
             }
             words::POUR => {
                 let site = self.sites.indexed(words::POUR);
-                let id = reuse.unwrap_or_else(|| board.alloc());
+                let id = self.item_id(board, h.value.as_ref(), reuse);
                 self.record(Group::Pour, site, at, Some(id));
                 let r = ctx.pour(id, h);
                 if let Some(z) = self.note(r) {
@@ -814,7 +960,7 @@ impl Reader<'_> {
             }
             words::KEEPOUT => {
                 let site = self.sites.indexed(words::KEEPOUT);
-                let id = reuse.unwrap_or_else(|| board.alloc());
+                let id = self.item_id(board, h.value.as_ref(), reuse);
                 self.record(Group::Keepout, site, at, Some(id));
                 let r = ctx.keepout(id, h);
                 if let Some(k) = self.note(r) {
@@ -824,10 +970,11 @@ impl Reader<'_> {
             }
             words::TEXT => {
                 let site = self.sites.indexed(words::TEXT);
-                let id = reuse.unwrap_or_else(|| board.alloc());
+                let id = self.item_id(board, h.value.as_ref(), reuse);
                 self.record(Group::Text, site, at, Some(id));
                 let r = need_name(h).and_then(|text| {
                     let mut f = Fields::of(need_value(h)?, "text")?;
+                    f.get("id");
                     let t = BoardText {
                         id,
                         layer: layers.layer(f.need("layer")?)?,
@@ -848,10 +995,11 @@ impl Reader<'_> {
             }
             words::GRAPHIC => {
                 let site = self.sites.indexed(words::GRAPHIC);
-                let id = reuse.unwrap_or_else(|| board.alloc());
+                let id = self.item_id(board, h.value.as_ref(), reuse);
                 self.record(Group::Graphic, site, at, Some(id));
                 let r = need_name(h).and_then(|kind| {
                     let mut f = Fields::of(need_value(h)?, "graphic")?;
+                    f.get("id");
                     let layer = layers.layer(f.need("layer")?)?;
                     let graphic = read_graphic(&kind, &mut f, h.span)?;
                     f.finish()?;
@@ -864,10 +1012,11 @@ impl Reader<'_> {
             }
             words::DIMENSION => {
                 let site = self.sites.indexed(words::DIMENSION);
-                let id = reuse.unwrap_or_else(|| board.alloc());
+                let id = self.item_id(board, h.value.as_ref(), reuse);
                 self.record(Group::Dimension, site, at, Some(id));
                 let r = need_value(h).and_then(|v| {
                     let mut f = Fields::of(v, "dimension")?;
+                    f.get("id");
                     let d = Dimension {
                         id,
                         layer: layers.layer(f.need("layer")?)?,
@@ -967,11 +1116,7 @@ impl Reader<'_> {
         let copper = board.copper_count();
         let mut ids = Vec::with_capacity(elements.len());
         for (k, (list, e)) in elements.into_iter().enumerate() {
-            let id = reuse
-                .get(k)
-                .copied()
-                .flatten()
-                .unwrap_or_else(|| board.alloc());
+            let id = self.item_id(board, Some(e), reuse.get(k).copied().flatten());
             let span = to_file(trim_span(source, e.span));
             let key = Some(RouteKey {
                 net: net_name.clone(),
@@ -997,6 +1142,11 @@ impl Reader<'_> {
                 }
             }
             ids.push(id);
+        }
+        for id in &mut ids {
+            if let Some(new) = self.ids.moved.get(id) {
+                *id = *new;
+            }
         }
         Some(ids)
     }

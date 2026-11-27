@@ -399,6 +399,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
         }
         let d = Zone::new(z.id, "", None, Vec::new(), Polygon::default());
         let mut r = Rec::new();
+        r.put("id", z.id.0.to_string());
         if !z.name.is_empty() {
             r.put("name", name_text(&z.name));
         }
@@ -445,6 +446,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
             continue;
         }
         let mut r = Rec::new();
+        r.put("id", k.id.0.to_string());
         polygon_fields(&mut r, &k.outline);
         if !k.layers.is_empty() {
             let l: Vec<String> = k.layers.iter().map(|l| layers.copper_text(*l)).collect();
@@ -481,7 +483,8 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
             continue;
         }
         let mut r = Rec::new();
-        r.put("layer", layers.layer_text(t.layer))
+        r.put("id", t.id.0.to_string())
+            .put("layer", layers.layer_text(t.layer))
             .pt("at", t.at)
             .len("size", t.size)
             .len("thickness", t.thickness);
@@ -512,7 +515,8 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
             continue;
         }
         let mut r = Rec::new();
-        r.put("layer", layers.layer_text(g.layer));
+        r.put("id", g.id.0.to_string())
+            .put("layer", layers.layer_text(g.layer));
         let (kind, text) = graphic_text(&g.graphic, r);
         push!(
             Group::Graphic,
@@ -532,7 +536,8 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
             continue;
         }
         let mut r = Rec::new();
-        r.put("layer", layers.layer_text(d.layer))
+        r.put("id", d.id.0.to_string())
+            .put("layer", layers.layer_text(d.layer))
             .pt("from", d.a)
             .pt("to", d.b);
         if d.offset != 0 {
@@ -639,7 +644,8 @@ pub fn print_board(board: &Board, uses: &[UseItem]) -> String {
 /// A track's record in its route.
 fn track_text(layers: &Layers, t: &Track) -> String {
     let mut r = Rec::new();
-    r.put("layer", layers.copper_text(t.layer))
+    r.put("id", t.id.0.to_string())
+        .put("layer", layers.copper_text(t.layer))
         .len("width", t.width);
     match t.geom {
         TrackGeom::Segment { a, b } => {
@@ -656,7 +662,8 @@ fn track_text(layers: &Layers, t: &Track) -> String {
 /// A via's record in its route; `copper` is the board's count of copper layers.
 fn via_text(layers: &Layers, v: &Via, copper: CopperIndex) -> String {
     let mut r = Rec::new();
-    r.pt("at", v.at)
+    r.put("id", v.id.0.to_string())
+        .pt("at", v.at)
         .len("size", v.diameter)
         .len("drill", v.drill);
     if v.from != 0 || v.to + 1 != copper {

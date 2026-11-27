@@ -11,7 +11,7 @@ use runmat_circuit::index::{CircuitIndex, EcoIndex};
 use runmat_circuit::runtime::{
     self, CompileOptions, EcoSettings, EditRequest, Files, LAYOUT_SUFFIX,
 };
-use runmat_circuit::syntax::board::{parse_board, print_board};
+use runmat_circuit::syntax::board::{canonical, parse_board, print_board};
 use runmat_circuit::syntax::print_circuit;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -32,7 +32,8 @@ fn project_files() -> [(&'static str, String); 3] {
         "io.circuit",
         "io",
     )];
-    let layout = print_board(&sc.board, &uses);
+    // Numbered in print order: the ids the file has read with since before items wrote them.
+    let layout = print_board(&canonical(&sc.board), &uses);
     [
         ("io.circuit", circuit),
         ("io.circuit.layout", layout),

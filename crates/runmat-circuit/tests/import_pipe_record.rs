@@ -442,9 +442,19 @@ fn the_binary_files_import_the_same_board_as_the_ascii_ones() {
     .map(|(k, v)| (k.to_owned(), v))
     .collect();
     let from_ascii = pipe_record::import(&ascii, "boards/blinky").unwrap();
+    // The same board, whichever order each import gave its items their ids in.
+    let model = |text: &str| {
+        let board = runmat_circuit::syntax::board::parse_board("blinky.circuit.layout", text)
+            .board
+            .expect("the imported layout reads");
+        runmat_circuit::syntax::board::print_board(
+            &runmat_circuit::syntax::board::canonical(&board),
+            &[],
+        )
+    };
     assert_eq!(
-        out.files["boards/blinky.circuit.layout"],
-        from_ascii.files["boards/blinky.circuit.layout"]
+        model(&out.files["boards/blinky.circuit.layout"]),
+        model(&from_ascii.files["boards/blinky.circuit.layout"])
     );
 
     let err = binary::import(

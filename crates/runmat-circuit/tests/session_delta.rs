@@ -6,6 +6,16 @@
 use runmat_circuit::index::CircuitIndex;
 use runmat_circuit::runtime::{self, CompileOptions, Files, Session, Since};
 
+
+/// A route record's line without its id: `{ id = 12, layer = … }` reads `{ layer = … }`.
+fn without_id(line: &str) -> String {
+    let t = line.trim_start();
+    match t.strip_prefix("{ id = ").and_then(|rest| rest.split_once(", ")) {
+        Some((_, rest)) => format!("{{ {rest}"),
+        None => t.to_owned(),
+    }
+}
+
 const CIRCUIT: &str = "/p/io.circuit";
 const LAYOUT: &str = "/p/io.circuit.layout";
 
@@ -47,7 +57,7 @@ fn change_line(text: &str, word: &str, f: impl Fn(&str) -> String) -> String {
     let mut done = false;
     text.split_inclusive('\n')
         .map(|l| {
-            if !done && l.trim_start().starts_with(word) {
+            if !done && without_id(l).starts_with(word) {
                 done = true;
                 f(l)
             } else {
