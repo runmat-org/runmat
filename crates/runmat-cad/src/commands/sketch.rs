@@ -107,6 +107,7 @@ pub(super) fn add(catalog: &mut Catalog) {
         ]),
         entity("sketch.slot", "Slot", "slot", "slot", "Draw a straight, center-point or arc slot.", vec![
             radio("type", "Type", &[("straight", "Straight"), ("center", "Center point"), ("arc", "Arc")]),
+            pt("center", "Arc center").shown("type", &["arc"]),
             pt("start", "Start"),
             pt("end", "End"),
             length("width", "Width", 6.0).positive(),

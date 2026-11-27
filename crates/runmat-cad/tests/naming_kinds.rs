@@ -656,6 +656,8 @@ fn revolve() -> Family {
                     axis: AxisRef::origin(OriginAxis::Z),
                     angle: input("ang"),
                     mode: BodyMode::New,
+                    symmetric: false,
+                    second_angle: None,
                 }),
             ));
         },
@@ -753,6 +755,8 @@ fn groove() -> Family {
                     axis: axis_datum("gaxis"),
                     angle: ValueExpr::deg(360.0),
                     mode: BodyMode::cut(),
+                    symmetric: false,
+                    second_angle: None,
                 }),
             ));
         },

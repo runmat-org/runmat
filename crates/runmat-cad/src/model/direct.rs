@@ -312,6 +312,9 @@ fn feature_value_mut<'a>(
             _ => return None,
         },
         (F::Revolve(r), "angle") => &mut r.angle,
+        (F::Revolve(r), "second_angle") if r.second_angle.is_some() => {
+            r.second_angle.as_mut().expect("checked")
+        }
         (F::Extrude(e), "second.distance") => match e.second.as_mut()? {
             Extent::Blind { distance } => distance,
             _ => return None,

@@ -263,7 +263,22 @@ impl<'a, 'b> Run<'a, 'b> {
             FeatureKind::Revolve(r) => {
                 let (profile, face) = self.profile_source(i, id, "profile", &r.profile)?;
                 let (axis_point, axis_direction) = self.axis(i, id, "axis", &r.axis)?;
-                let angle = self.value(id, "angle", &r.angle, Dimension::ANGLE)?;
+                let mut angle = self.value(id, "angle", &r.angle, Dimension::ANGLE)?;
+                // Mid-plane and two-direction revolves start behind the profile's plane: the
+                // profile turns back about the axis first, then sweeps the whole angle.
+                let back = match &r.second_angle {
+                    Some(second) => self.value(id, "second_angle", second, Dimension::ANGLE)?,
+                    None if r.symmetric => angle / 2.0,
+                    None => 0.0,
+                };
+                let profile = if back == 0.0 {
+                    profile
+                } else {
+                    if r.second_angle.is_some() {
+                        angle += back;
+                    }
+                    turned_profile(profile, axis_point, axis_direction, -back)
+                };
                 let (combine, mut operands) = self.mode_operands(i, id, &r.mode)?;
                 let mut tool = ToolOp::new(
                     ToolShape::Revolve {
@@ -688,4 +703,23 @@ fn profile_face(tool: &mut ToolOp, operands: &mut Vec<usize>, face: Option<Entit
         operand: at as u32,
         entity: h.index,
     });
+}
+
+/// The profile turned by `angle` radians about the axis through `point` along `direction`: its
+/// frame moves, its loops stay as drawn.
+fn turned_profile(
+    mut profile: CanonicalProfile,
+    point: [f64; 3],
+    direction: [f64; 3],
+    angle: f64,
+) -> CanonicalProfile {
+    let f = profile.frame;
+    let turn = |v: [f64; 3]| profiles::rotate(v, direction, angle);
+    let o = [f.origin[0] - point[0], f.origin[1] - point[1], f.origin[2] - point[2]];
+    let o = turn(o);
+    profile.frame.origin = [o[0] + point[0], o[1] + point[1], o[2] + point[2]];
+    profile.frame.x = turn(f.x);
+    profile.frame.y = turn(f.y);
+    profile.frame.z = turn(f.z);
+    profile
 }
