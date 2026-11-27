@@ -75,6 +75,68 @@ const REPLACE_LAYER_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignat
     outputs: &GRAPH,
 }];
 
+const ADD_INPUTS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "lgraph",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Layer graph or dlnetwork to add the layers to.",
+    },
+    BuiltinParamDescriptor {
+        name: "larray",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Layer or Layer array, connected to each other in order.",
+    },
+];
+const ADD_LAYERS_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
+    label: "newgraph = addLayers(lgraph,larray)",
+    inputs: &ADD_INPUTS,
+    outputs: &GRAPH,
+}];
+const CONNECT_INPUTS: [BuiltinParamDescriptor; 3] = [
+    BuiltinParamDescriptor {
+        name: "lgraph",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Layer graph or dlnetwork to connect.",
+    },
+    BuiltinParamDescriptor {
+        name: "s",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Source layer name, or layerName/outputName.",
+    },
+    BuiltinParamDescriptor {
+        name: "d",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Destination layer name, or layerName/inputName.",
+    },
+];
+const CONNECT_LAYERS_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
+    label: "newgraph = connectLayers(lgraph,s,d)",
+    inputs: &CONNECT_INPUTS,
+    outputs: &GRAPH,
+}];
+pub const ADD_LAYERS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &ADD_LAYERS_SIGNATURES,
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &GRAPH_ERRORS,
+};
+pub const CONNECT_LAYERS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &CONNECT_LAYERS_SIGNATURES,
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &GRAPH_ERRORS,
+};
+
 pub const GRAPH_INVALID_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DEEP_LEARNING.INVALID_INPUT",
     identifier: Some("RunMat:deepLearning:InvalidInput"),

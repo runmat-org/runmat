@@ -275,7 +275,7 @@ impl PreparedHostNetwork<'_> {
                         offset: self.parameter(index, ParameterRole::Offset),
                         options,
                     },
-                    Controls::BatchNormalization { epsilon } => {
+                    Controls::BatchNormalization { epsilon, training } => {
                         let (mean, variance) = self
                             .batch_statistics
                             .get(&index)
@@ -288,6 +288,7 @@ impl PreparedHostNetwork<'_> {
                                 variance,
                             },
                             epsilon,
+                            training,
                         }
                     }
                     Controls::Pooling => HostStep::GlobalAveragePooling1d,

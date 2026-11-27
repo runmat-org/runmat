@@ -244,4 +244,28 @@ impl CrossentropyOptions {
             NormalizationFactor::Scalar(value) => Ok(weighted_losses.iter().sum::<f64>() / value),
         }
     }
+
+    /// The derivative of the `Sum` reduction with respect to each weighted
+    /// loss term. Every normalization is linear in those terms.
+    pub(super) fn reduce_coefficients(
+        &self,
+        predictions: &LossPayload,
+        mask: &[f64],
+    ) -> BuiltinResult<Vec<f64>> {
+        let count = predictions.data.len();
+        let uniform = |scale: f64| Ok(vec![scale; count]);
+        match self.normalization {
+            NormalizationFactor::Named(NormalizationMode::AllElements) => {
+                uniform(1.0 / count as f64)
+            }
+            NormalizationFactor::Named(NormalizationMode::BatchSize) => {
+                uniform(1.0 / batch_size(predictions, self.data_format.as_ref())?)
+            }
+            NormalizationFactor::Named(NormalizationMode::MaskIncluded) => Ok(
+                mask_included_coefficients(predictions, mask, self.data_format.as_ref()),
+            ),
+            NormalizationFactor::Named(NormalizationMode::None) => uniform(1.0),
+            NormalizationFactor::Scalar(value) => uniform(1.0 / value),
+        }
+    }
 }

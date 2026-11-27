@@ -338,9 +338,10 @@ impl Encoder {
                     DeepLearningNormalizationAxes::BatchExcluded => 3,
                 });
             }
-            Controls::BatchNormalization { epsilon } => {
+            Controls::BatchNormalization { epsilon, training } => {
                 self.tag(32);
                 self.count(epsilon.to_bits());
+                self.count(u64::from(training));
             }
             Controls::Prelu => self.tag(33),
             Controls::Pooling => self.tag(5),

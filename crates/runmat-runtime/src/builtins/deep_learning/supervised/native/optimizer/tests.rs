@@ -26,6 +26,10 @@ pub(super) fn config(solver: Solver) -> TrainingConfig {
         shuffle: ShuffleMode::Never,
         verbose: false,
         reset_input_normalization: true,
+        validation_data: None,
+        validation: None,
+        validation_frequency: 50,
+        training_progress_plot: false,
     }
 }
 

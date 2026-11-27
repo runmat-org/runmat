@@ -11,6 +11,7 @@ pub(super) mod progress;
 pub(super) mod resources;
 pub(super) mod target;
 pub(super) mod trainer;
+pub(super) mod validation;
 
 #[cfg(test)]
 mod public_recurrent_tests;

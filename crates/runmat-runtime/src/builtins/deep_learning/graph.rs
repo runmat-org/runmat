@@ -227,6 +227,223 @@ pub(super) async fn replace_layer_builtin(
     layer_graph_from_layers(None, &updated, Some(&connections), NAME)
 }
 
+/// A LayerGraph whose layers are listed out of dependency order (for
+/// example a branch added by `addLayers` after the layer that consumes it)
+/// is reordered so every layer follows its producers, as DAGNetwork and
+/// dlnetwork list their layers. Returns `None` when the order is already
+/// topological or the value is not a LayerGraph.
+pub(in crate::builtins::deep_learning) fn topologically_sorted_graph(
+    value: &Value,
+    function: &'static str,
+) -> BuiltinResult<Option<Value>> {
+    let Value::Object(graph) = value else {
+        return Ok(None);
+    };
+    if !graph.class_name().is(super::LAYER_GRAPH_CLASS)
+        || topology::implicit_connections(graph.property("Connections"))
+    {
+        return Ok(None);
+    }
+    let layers = stored_layers(graph, function)?;
+    let names = layer_names(layers, function)?;
+    let (sources, destinations) = topology::connection_endpoints(graph, layers, function)?;
+    let index_of = |endpoint: &str| {
+        let layer = endpoint.split('/').next().unwrap_or_default();
+        names.iter().position(|name| name == layer)
+    };
+    let mut producers = vec![Vec::new(); names.len()];
+    for (source, destination) in sources.iter().zip(&destinations) {
+        if let (Some(from), Some(to)) = (index_of(source), index_of(destination)) {
+            producers[to].push(from);
+        }
+    }
+    // Kahn's algorithm, taking the earliest listed ready layer each time.
+    let mut placed = vec![false; names.len()];
+    let mut order = Vec::with_capacity(names.len());
+    while order.len() < names.len() {
+        let Some(next) = (0..names.len())
+            .find(|&index| !placed[index] && producers[index].iter().all(|&p| placed[p]))
+        else {
+            return Ok(None);
+        };
+        placed[next] = true;
+        order.push(next);
+    }
+    if order
+        .iter()
+        .enumerate()
+        .all(|(position, &index)| position == index)
+    {
+        return Ok(None);
+    }
+    let sorted: Vec<Value> = order.iter().map(|&index| layers[index].clone()).collect();
+    let connections = graph.property("Connections").cloned();
+    layer_graph_from_layers(None, &sorted, connections.as_ref(), function).map(Some)
+}
+
+/// Layers, connection sources and destinations, and whether the input was a
+/// dlnetwork.
+type EditableGraph<'a> = (&'a [Value], Vec<String>, Vec<String>, bool);
+
+/// The layer graph behind a LayerGraph or network edit: its layers and its
+/// connection endpoints, and whether the input was a dlnetwork.
+fn editable_graph<'a>(
+    value: &'a Value,
+    function: &'static str,
+) -> BuiltinResult<EditableGraph<'a>> {
+    let Value::Object(graph) = value else {
+        return Err(graph_error(
+            function,
+            format!("{function}: the first input must be a LayerGraph or dlnetwork"),
+        ));
+    };
+    let network = graph.class_name().is(super::model::DLNETWORK_CLASS);
+    if !(network || graph.class_name().is(super::LAYER_GRAPH_CLASS)) {
+        return Err(graph_error(
+            function,
+            format!("{function}: the first input must be a LayerGraph or dlnetwork"),
+        ));
+    }
+    let layers = stored_layers(graph, function)?;
+    let (sources, destinations) = topology::connection_endpoints(graph, layers, function)?;
+    Ok((layers, sources, destinations, network))
+}
+
+/// Publishes an edited graph as the input's class. An edited dlnetwork is
+/// uninitialized, as R2026a documents; `initialize` completes it.
+async fn publish_edited_graph(
+    runtime: Option<&crate::context::RuntimeContext>,
+    layers: &[Value],
+    sources: Vec<String>,
+    destinations: Vec<String>,
+    network: bool,
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    let connections = topology::connection_rows(sources, destinations, function)?;
+    let graph = layer_graph_from_layers(runtime, layers, Some(&connections), function)?;
+    if !network {
+        return Ok(graph);
+    }
+    let args = [
+        graph,
+        Value::String("Initialize".into()),
+        Value::Bool(false),
+    ];
+    let rooted = match runtime {
+        Some(runtime) => crate::call_builtin_async_in_context(runtime, "dlnetwork", &args).await?,
+        None => crate::call_builtin_async("dlnetwork", &args).await?,
+    };
+    Ok(rooted.value().clone())
+}
+
+/// R2026a `addLayers(lgraph,larray)` and `addLayers(net,larray)`: the
+/// layers are added and connected to each other in order, unconnected to the
+/// existing layers.
+#[runtime_builtin(
+    name = "addLayers",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::deep_learning::graph"
+)]
+pub(super) async fn add_layers_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    const NAME: &str = "addLayers";
+    super::errors::admit_single_output(NAME, &runmat_builtins::GRAPH_INVALID_INPUT)?;
+    if args.len() != 2 {
+        return Err(graph_error(
+            NAME,
+            "addLayers: expected a LayerGraph or dlnetwork and the layers to add",
+        ));
+    }
+    let (layers, mut sources, mut destinations, network) = editable_graph(&args[0], NAME)?;
+    let added = layers_from_value(&args[1], NAME)?;
+    let names = layer_names(layers, NAME)?;
+    let chain = layer_names(added, NAME)?;
+    if chain.iter().any(String::is_empty) {
+        return Err(graph_error(NAME, "addLayers: added layers must have names"));
+    }
+    if chain
+        .iter()
+        .enumerate()
+        .any(|(position, name)| chain[..position].contains(name) || names.contains(name))
+    {
+        return Err(graph_error(
+            NAME,
+            "addLayers: layer names must be unique in the graph",
+        ));
+    }
+    for pair in chain.windows(2) {
+        sources.push(pair[0].clone());
+        destinations.push(pair[1].clone());
+    }
+    let mut updated = layers.to_vec();
+    updated.extend_from_slice(added);
+    publish_edited_graph(
+        runtime.as_ref(),
+        &updated,
+        sources,
+        destinations,
+        network,
+        NAME,
+    )
+    .await
+}
+
+/// R2026a `connectLayers(lgraph,s,d)` and `connectLayers(net,s,d)`: `s`
+/// names a layer or `layer/outputPort`, `d` a layer or `layer/inputPort`
+/// that is not yet connected.
+#[runtime_builtin(
+    name = "connectLayers",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::deep_learning::graph"
+)]
+pub(super) async fn connect_layers_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    const NAME: &str = "connectLayers";
+    super::errors::admit_single_output(NAME, &runmat_builtins::GRAPH_INVALID_INPUT)?;
+    if args.len() != 3 {
+        return Err(graph_error(
+            NAME,
+            "connectLayers: expected a LayerGraph or dlnetwork, a source and a destination",
+        ));
+    }
+    let (layers, mut sources, mut destinations, network) = editable_graph(&args[0], NAME)?;
+    let source = super::scalar_text(&args[1], NAME)?;
+    let destination = super::scalar_text(&args[2], NAME)?;
+    let names = layer_names(layers, NAME)?;
+    for endpoint in [&source, &destination] {
+        let layer = endpoint.split('/').next().unwrap_or_default();
+        if !names.iter().any(|name| name == layer) {
+            return Err(graph_error(
+                NAME,
+                format!("connectLayers: layer '{layer}' does not exist"),
+            ));
+        }
+    }
+    if destinations.contains(&destination) {
+        return Err(graph_error(
+            NAME,
+            format!("connectLayers: destination '{destination}' is already connected"),
+        ));
+    }
+    sources.push(source);
+    destinations.push(destination);
+    publish_edited_graph(
+        runtime.as_ref(),
+        layers,
+        sources,
+        destinations,
+        network,
+        NAME,
+    )
+    .await
+}
+
 #[runtime_builtin(
     name = "analyzeNetwork",
     binding_variant = "default",

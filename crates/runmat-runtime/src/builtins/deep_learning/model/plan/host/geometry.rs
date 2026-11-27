@@ -385,7 +385,16 @@ fn admit_uninitialized_geometry(
 ) -> BuiltinResult<TrainingGeometry> {
     let layers = layers_from_network_ref(source, function)?;
     validate_sequential_topology(layers, function)?;
-    let topology = Topology::admit(layers, topology::connections_value(source), function)?;
+    // Training admits branched graphs through the host DAG route; example
+    // initialization stays chain-only.
+    let (topology, dag) = if matches!(invocation, UninitializedInput::Training { .. }) {
+        Topology::for_inference(layers, topology::connections_value(source), function)?
+    } else {
+        (
+            Topology::admit(layers, topology::connections_value(source), function)?,
+            None,
+        )
+    };
     let ports = ports::from_layers(layers, function)?
         .with_topology(&topology)
         .hidden_inputs()
@@ -423,7 +432,7 @@ fn admit_uninitialized_geometry(
         first_kind,
         input,
         &mut shapes,
-        (&topology, None),
+        (&topology, dag.as_ref()),
         function,
     )?;
     validate_hidden_batches(&steps, &batches, function)?;

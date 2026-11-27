@@ -63,6 +63,9 @@ pub(in crate::builtins::deep_learning) enum HostStep<'a> {
     BatchNormalization {
         channels: super::super::batch_norm::Channels<'a>,
         epsilon: f64,
+        /// Normalize with the mini-batch statistics (`forward`) even when
+        /// no reverse pass is recorded.
+        training: bool,
     },
     Prelu {
         alpha: &'a Tensor,
@@ -218,7 +221,9 @@ impl PinnedStep {
             },
             HostStep::Pooling2d(spec) => Self::Pooling2d(*spec),
             HostStep::FlattenImage(order) => Self::FlattenImage(*order),
-            HostStep::BatchNormalization { channels, epsilon } => Self::BatchNormalization {
+            HostStep::BatchNormalization {
+                channels, epsilon, ..
+            } => Self::BatchNormalization {
                 scale: channels.scale.clone(),
                 offset: channels.offset.clone(),
                 epsilon: *epsilon,

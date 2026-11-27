@@ -58,15 +58,14 @@ impl<'a> TrainingOptionsView<'a> {
                     let _ = super::super::logical_scalar(value, function, "Verbose")?;
                     true
                 }
-                O::Plots | O::LearnRateSchedule => {
-                    scalar_text(value, function)?.eq_ignore_ascii_case("none")
+                O::Plots => {
+                    let plots = scalar_text(value, function)?;
+                    plots.eq_ignore_ascii_case("none")
+                        || plots.eq_ignore_ascii_case("training-progress")
                 }
-                O::L2Regularization => true,
-                O::ValidationData
-                | O::ValidationFrequency
-                | O::LearnRateDropPeriod
-                | O::LearnRateDropFactor
-                | O::GradientThreshold => false,
+                O::LearnRateSchedule => scalar_text(value, function)?.eq_ignore_ascii_case("none"),
+                O::L2Regularization | O::ValidationData | O::ValidationFrequency => true,
+                O::LearnRateDropPeriod | O::LearnRateDropFactor | O::GradientThreshold => false,
             };
             if !admitted {
                 return Err(deep_learning_error(
@@ -102,6 +101,16 @@ pub(super) struct TrainingConfig {
     pub(super) shuffle: ShuffleMode,
     pub(super) verbose: bool,
     pub(super) reset_input_normalization: bool,
+    /// `ValidationData` as given: a `{X,Y}` cell, or a datastore that
+    /// the trainNetwork entry point reads into predictors and responses.
+    pub(super) validation_data: Option<Value>,
+    /// Predictors and responses of the validation data, resolved by the
+    /// entry point before training starts.
+    pub(super) validation: Option<(Value, Value)>,
+    /// Iterations between validations (`ValidationFrequency`, default 50).
+    pub(super) validation_frequency: usize,
+    /// `Plots="training-progress"` draws the loss (and accuracy) curves.
+    pub(super) training_progress_plot: bool,
 }
 
 impl TrainingConfig {
@@ -160,7 +169,22 @@ impl TrainingConfig {
             function,
         )?;
         validate_execution_environment(&options, function)?;
+        let validation_data = options
+            .get(O::ValidationData)
+            .filter(|value| !value_is_empty(value))
+            .cloned();
+        let validation_frequency =
+            positive_option_usize(&options, O::ValidationFrequency, 50, function)?;
+        let training_progress_plot = options
+            .get(O::Plots)
+            .map(|value| scalar_text(value, function))
+            .transpose()?
+            .is_some_and(|plots| plots.eq_ignore_ascii_case("training-progress"));
         Ok(Self {
+            validation_data,
+            validation: None,
+            validation_frequency,
+            training_progress_plot,
             solver,
             max_epochs,
             mini_batch_size,
@@ -332,5 +356,14 @@ fn shuffle_mode(value: &str, function: &'static str) -> BuiltinResult<ShuffleMod
             function,
             format!("{function}: unsupported Shuffle value '{other}'"),
         )),
+    }
+}
+
+/// An unset `ValidationData` is stored as `[]`.
+fn value_is_empty(value: &Value) -> bool {
+    match value {
+        Value::Tensor(tensor) => tensor.is_empty(),
+        Value::Cell(cell) => cell.data().is_empty(),
+        _ => false,
     }
 }

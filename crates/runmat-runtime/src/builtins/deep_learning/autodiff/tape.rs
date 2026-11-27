@@ -257,6 +257,17 @@ pub(super) enum NodeKind {
         input: usize,
         axes: model::plan::axes::AxisPlan,
     },
+    /// An operation of one traced input against constant operands, such as a
+    /// loss against fixed targets. `derivative` holds the derivative of each
+    /// output contribution with respect to each input element. A `reduced`
+    /// output is a scalar whose seed scales every entry; otherwise the output
+    /// has the input's shape and each seed entry scales its own entry.
+    LocalDerivative {
+        input: usize,
+        derivative: Vec<f64>,
+        input_shape: Vec<usize>,
+        reduced: bool,
+    },
 }
 
 pub(in crate::builtins::deep_learning) fn tape_is_active() -> bool {
