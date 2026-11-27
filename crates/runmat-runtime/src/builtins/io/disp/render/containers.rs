@@ -362,7 +362,7 @@ impl<'a> NestedMember<'a> {
             },
             Value::SparseTensor(array) => write!(
                 out,
-                "<sparse {}x{} {} nnz={}>",
+                "<sparse {}×{} {} nnz={}>",
                 array.rows,
                 array.cols,
                 array.class_name(),
@@ -383,7 +383,7 @@ impl<'a> NestedMember<'a> {
                 write_char_row(out, array, row, true)?;
                 out.write_char('\'')
             }
-            Value::Struct(_) => out.write_str("[1x1 struct]"),
+            Value::Struct(_) => out.write_str("[1×1 struct]"),
             Value::StructArray(array) => write!(out, "{array}"),
             Value::Cell(array) => write_nested_cell_summary(out, &array.shape),
             // A nested object array member shows its size and full class
@@ -584,7 +584,7 @@ fn write_cell_summary(
         }
         Value::SparseTensor(sparse) => write!(
             out,
-            "[{}x{} sparse {}]",
+            "[{}×{} sparse {}]",
             sparse.rows,
             sparse.cols,
             sparse.class_name()
@@ -649,7 +649,7 @@ fn write_cell_summary(
                 write_shaped_summary(out, &array.shape, "sym")
             }
         }
-        Value::Struct(_) => out.write_str("[1x1 struct]"),
+        Value::Struct(_) => out.write_str("[1×1 struct]"),
         Value::StructArray(array) => write_shaped_summary(out, array.shape(), "struct"),
         Value::Cell(inner) => write_nested_cell_summary(out, &inner.shape),
         Value::ScopedFunctionHandle(_)

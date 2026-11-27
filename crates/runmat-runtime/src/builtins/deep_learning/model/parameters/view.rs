@@ -144,8 +144,34 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
         };
         if let Some(graph) = graph.filter(|_| index != 0) {
             let inputs = &graph.inputs[index];
-            let first = inferred[inputs[0]];
-            if inputs
+            let mut first = inferred[inputs[0]];
+            if DeepLearningLayerKind::from_identity(layer.class_name())
+                == Some(DeepLearningLayerKind::DepthConcatenation)
+            {
+                // Depth concatenation sums channels; every other extent matches.
+                let mut total = Some(0usize);
+                for &source in inputs {
+                    let candidate = inferred[source];
+                    if (
+                        candidate.spatial_elements,
+                        candidate.image_extents,
+                        candidate.input_geometry,
+                    ) != (
+                        first.spatial_elements,
+                        first.image_extents,
+                        first.input_geometry,
+                    ) {
+                        return Err(deep_learning_error(
+                            function,
+                            "depth concatenation inputs must match except in channels",
+                        ));
+                    }
+                    total = total
+                        .zip(candidate.channels)
+                        .and_then(|(total, channels)| total.checked_add(channels));
+                }
+                first.channels = total;
+            } else if inputs
                 .iter()
                 .skip(1)
                 .any(|&source| inferred[source] != first)
@@ -357,7 +383,9 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
                 })?);
             }
             Some(
-                DeepLearningLayerKind::OnnxFlatten | DeepLearningLayerKind::KerasFlattenCStyle,
+                DeepLearningLayerKind::OnnxFlatten
+                | DeepLearningLayerKind::KerasFlattenCStyle
+                | DeepLearningLayerKind::Flatten,
             ) => {
                 use super::super::execution::host::spatial::image_feature_count;
                 let (Some(spatial), Some(input_channels)) = (image_extents, channels) else {
@@ -498,7 +526,50 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
                 | DeepLearningLayerKind::ClassificationOutput
                 | DeepLearningLayerKind::RegressionOutput,
             ) => {}
-            Some(DeepLearningLayerKind::Addition) if graph.is_some() => {}
+            Some(DeepLearningLayerKind::Prelu) => {
+                // A scalar, or one value per channel in the layer's
+                // channel position (1-by-1-by-C for 2-D images).
+                let shape = if image_extents.is_some() {
+                    vec![Some(1), Some(1), channels]
+                } else {
+                    vec![channels, Some(1)]
+                };
+                push_parameter(
+                    &mut out,
+                    layer,
+                    index,
+                    &names[index],
+                    ParameterRole::Alpha,
+                    ParameterShape::ScalarOr(shape),
+                    function,
+                )?;
+            }
+            Some(DeepLearningLayerKind::BatchNormalization) => {
+                // R2026a shapes: 1-by-1-by-C for 2-D images, 1-by-C for 1-D
+                // images and spatial sequences, C-by-1 for features and
+                // vector sequences.
+                channels = width_option(layer, "NumChannels", channels, function)?;
+                let shape = if image_extents.is_some() {
+                    vec![Some(1), Some(1), channels]
+                } else if matches!(input_geometry, Some(InputGeometry::SpatialSequence)) {
+                    vec![Some(1), channels]
+                } else {
+                    vec![channels, Some(1)]
+                };
+                for role in [ParameterRole::Offset, ParameterRole::Scale] {
+                    push_parameter(
+                        &mut out,
+                        layer,
+                        index,
+                        &names[index],
+                        role,
+                        ParameterShape::Dimensions(shape.clone()),
+                        function,
+                    )?;
+                }
+            }
+            Some(DeepLearningLayerKind::Addition | DeepLearningLayerKind::DepthConcatenation)
+                if graph.is_some() => {}
             Some(DeepLearningLayerKind::Addition | DeepLearningLayerKind::DepthConcatenation) => {
                 return Err(super::super::unsupported_error(
                     function,

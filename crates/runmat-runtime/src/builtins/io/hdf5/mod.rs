@@ -462,10 +462,10 @@ mod imp {
 mod native;
 #[cfg(not(target_arch = "wasm32"))]
 use native as imp;
-#[cfg(not(target_arch = "wasm32"))]
-pub(in crate::builtins) use native::archive as local_archive;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(in crate::builtins) use native::descriptors as hdf5_descriptors;
+/// Bounded pure-Rust archive reader shared by model importers on every target.
+pub(in crate::builtins) mod bounded;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;

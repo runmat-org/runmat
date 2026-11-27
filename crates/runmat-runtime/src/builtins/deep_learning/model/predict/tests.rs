@@ -183,6 +183,7 @@ fn grouped_image_convolution_has_distinct_compact_learnable_axes() {
                 stride: [1, 1],
                 dilation: [1, 1],
                 pad: [0; 4],
+                same: false,
                 filters: groups * 3,
                 has_bias: true,
                 groups: Some(GroupSpec {

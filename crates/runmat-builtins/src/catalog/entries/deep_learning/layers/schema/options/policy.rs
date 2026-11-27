@@ -99,6 +99,15 @@ impl DeepLearningLayerOption {
             (DeepLearningLayerKind::LayerNormalization, O::OperationDimension) => {
                 Some(D::Text("auto"))
             }
+            (DeepLearningLayerKind::BatchNormalization, O::Epsilon) => Some(D::Number(1.0e-5)),
+            (DeepLearningLayerKind::BatchNormalization, O::NumChannels) => Some(D::Text("auto")),
+            (DeepLearningLayerKind::BatchNormalization, O::MeanDecay | O::VarianceDecay) => {
+                Some(D::Number(0.1))
+            }
+            (
+                DeepLearningLayerKind::BatchNormalization,
+                O::TrainedMean | O::TrainedVariance | O::Scale | O::Offset,
+            ) => Some(D::EmptyNumeric),
             (DeepLearningLayerKind::ClassificationOutput, O::Classes) => Some(D::Text("auto")),
             (DeepLearningLayerKind::ClassificationOutput, O::ClassWeights) => Some(D::Text("none")),
             _ => None,

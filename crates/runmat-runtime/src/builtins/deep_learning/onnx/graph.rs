@@ -270,6 +270,11 @@ pub(super) fn network_name(
             format!("exportONNXNetwork: network {property} metadata must contain exactly one non-empty name"),
         )),
         Value::String(runmat_value::StringElement::Text(name)) if !name.is_empty() => Ok(Some(name.to_string())),
+        Value::Cell(cell) if cell.data().is_empty() => Ok(None),
+        Value::Cell(cell) if cell.data().len() == 1 => {
+            let name = crate::builtins::deep_learning::scalar_text(&cell.data()[0], EXPORT_ONNX)?;
+            Ok((!name.is_empty()).then_some(name))
+        }
         Value::String(_) => Ok(None),
         _ => Err(deep_learning_error(
             EXPORT_ONNX,

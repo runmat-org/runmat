@@ -56,6 +56,19 @@ pub(super) fn canonical_gradients(
                 push(&keys, &mut result, index, R::Weights, weights, function)?;
                 push(&keys, &mut result, index, R::Bias, bias, function)?;
             }
+            StepGradients::Convolution2d { weights, bias } => {
+                push(&keys, &mut result, index, R::Weights, weights, function)?;
+                if let Some(bias) = bias {
+                    push(&keys, &mut result, index, R::Bias, bias, function)?;
+                }
+            }
+            StepGradients::BatchNormalization { scale, offset } => {
+                push(&keys, &mut result, index, R::Scale, scale, function)?;
+                push(&keys, &mut result, index, R::Offset, offset, function)?;
+            }
+            StepGradients::Prelu { alpha } => {
+                push(&keys, &mut result, index, R::Alpha, alpha, function)?;
+            }
             StepGradients::LayerNormalization { scale, offset } => {
                 push(&keys, &mut result, index, R::Scale, scale, function)?;
                 push(&keys, &mut result, index, R::Offset, offset, function)?;

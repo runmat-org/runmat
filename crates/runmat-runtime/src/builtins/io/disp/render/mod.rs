@@ -341,7 +341,7 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
             RenderMode::Nested => {
                 let nnz = sparse.nnz();
                 vec![format!(
-                    "<sparse {}x{} {} nnz={}>",
+                    "<sparse {}×{} {} nnz={}>",
                     sparse.rows,
                     sparse.cols,
                     sparse.class_name(),
@@ -360,7 +360,7 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
         },
         Value::Struct(struct_value) => match mode {
             RenderMode::TopLevel => format_struct(struct_value),
-            RenderMode::Nested => vec!["[1x1 struct]".to_string()],
+            RenderMode::Nested => vec!["[1×1 struct]".to_string()],
         },
         Value::StructArray(array) => vec![array.to_string()],
         Value::Cell(cell) => match mode {

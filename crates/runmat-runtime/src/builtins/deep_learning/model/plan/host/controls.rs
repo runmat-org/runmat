@@ -32,12 +32,20 @@ pub(in crate::builtins::deep_learning) enum Controls {
     },
     Dense(BiasMode),
     Addition(AdditionAccumulator),
+    /// Join DAG inputs along the channel axis (in input-port order).
+    DepthConcatenation,
     Convolution(conv::ConvOptions),
     SpatialConvolution(conv::spatial::Spec),
     SpatialPooling(pooling::spatial::Spec),
     FlattenImage(ImageFlattenOrder),
     Recurrent(recurrent::RecurrentOptions),
     Normalization(normalization::NormalizationOptions),
+    /// Batch normalization with the layer's trained per-channel statistics.
+    BatchNormalization {
+        epsilon: f64,
+    },
+    /// PReLU with its learnable Alpha (scalar or per channel).
+    Prelu,
     Pooling,
     Relu,
     Elu {
@@ -204,6 +212,17 @@ pub(super) fn decode(
         }
         K::OnnxFlatten => Controls::FlattenImage(ImageFlattenOrder::Chw),
         K::KerasFlattenCStyle => Controls::FlattenImage(ImageFlattenOrder::Hwc),
+        K::Flatten => Controls::FlattenImage(ImageFlattenOrder::ColumnMajor),
+        K::BatchNormalization => {
+            let epsilon = value(layer, kind, O::Epsilon)
+                .map(|v| numeric_scalar(v, function, O::Epsilon.canonical_name()))
+                .transpose()?
+                .unwrap_or(1e-5);
+            if !(epsilon.is_finite() && epsilon > 0.0) {
+                return Err(invalid(function, O::Epsilon));
+            }
+            Controls::BatchNormalization { epsilon }
+        }
         K::MaxPooling2D | K::AveragePooling2D => {
             let reduction = if kind == K::AveragePooling2D {
                 pooling::spatial::Reduction::Average
@@ -231,12 +250,7 @@ pub(super) fn decode(
             };
             Controls::Addition(accumulator)
         }
-        K::DepthConcatenation => {
-            return Err(crate::builtins::deep_learning::unsupported_error(
-                function,
-                "multi-input data layers require the DAG execution planner",
-            ));
-        }
+        K::DepthConcatenation => Controls::DepthConcatenation,
         K::Lstm | K::Bilstm | K::Gru => {
             for option in [O::HasStateInputs, O::HasStateOutputs] {
                 if kind != K::Gru
@@ -309,6 +323,7 @@ pub(super) fn decode(
         }
         K::GlobalAveragePooling1D => Controls::Pooling,
         K::Relu => Controls::Relu,
+        K::Prelu => Controls::Prelu,
         K::Elu => {
             let alpha = layer
                 .properties()

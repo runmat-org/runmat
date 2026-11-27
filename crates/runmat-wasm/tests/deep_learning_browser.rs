@@ -1,0 +1,167 @@
+#![cfg(target_arch = "wasm32")]
+
+//! Browser coverage for the 0.7.3 deep learning family: the R2026a doc
+//! examples of every closed API (the same scripts as the native suite in
+//! runmat-vm/tests/deep_learning_builtins.rs) and every portable catalog
+//! example of the layer constructors.
+
+use runmat_builtins::{
+    builtin_catalog_entry_by_name, BuiltinExampleFixture, BuiltinExampleHarness,
+    BuiltinExampleVerification,
+};
+use serde::Deserialize;
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::JsFuture;
+use wasm_bindgen_test::wasm_bindgen_test;
+
+#[path = "../../runmat-vm/tests/support/deep_learning_doc_examples.rs"]
+mod doc_examples;
+#[path = "../../runmat-vm/tests/support/deep_learning_fixtures.rs"]
+mod doc_fixtures;
+#[path = "support/symptom_regressions_shared.rs"]
+#[allow(dead_code)]
+mod shared;
+
+wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExecPayload {
+    error: Option<ExecError>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // read through Debug in assertion messages
+struct ExecError {
+    message: String,
+    identifier: Option<String>,
+}
+
+fn init_options() -> JsValue {
+    let options = js_sys::Object::new();
+    js_sys::Reflect::set(&options, &JsValue::from_str("enableGpu"), &JsValue::FALSE)
+        .expect("disable browser GPU for portable examples");
+    js_sys::Reflect::set(
+        &options,
+        &JsValue::from_str("telemetryConsent"),
+        &JsValue::FALSE,
+    )
+    .expect("disable telemetry for browser qualification");
+    options.into()
+}
+
+fn text_request(name: &str, text: &str) -> JsValue {
+    let source = js_sys::Object::new();
+    for (key, value) in [("kind", "text"), ("name", name), ("text", text)] {
+        js_sys::Reflect::set(&source, &JsValue::from_str(key), &JsValue::from_str(value))
+            .expect("set source field");
+    }
+    let request = js_sys::Object::new();
+    js_sys::Reflect::set(&request, &JsValue::from_str("source"), source.as_ref())
+        .expect("set source request");
+    request.into()
+}
+
+async fn execute(runtime: &runmat_wasm::RunMatWasm, name: &str, program: &str) -> ExecPayload {
+    serde_wasm_bindgen::from_value(
+        runtime
+            .execute_request_js(text_request(name, program))
+            .await
+            .expect("execute browser program"),
+    )
+    .expect("decode browser execution payload")
+}
+
+const CATALOG: &[&str] = &[
+    "inputLayer",
+    "dropoutLayer",
+    "gruLayer",
+    "convolution2dLayer",
+    "maxPooling2dLayer",
+    "batchNormalizationLayer",
+    "flattenLayer",
+    "additionLayer",
+    "softmax",
+];
+
+#[wasm_bindgen_test(async)]
+async fn deep_learning_doc_examples_execute_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    let provider = shared::test_fs_provider();
+    runtime
+        .set_fs_provider(provider.clone())
+        .expect("select the browser filesystem");
+    for (name, contents) in doc_fixtures::doc_example_files() {
+        write_browser_file(&provider, &format!("/{name}"), &contents).await;
+    }
+    for (api, script) in doc_examples::DOC_EXAMPLES {
+        let program = format!("cd('/');\n{script}\n{}", doc_examples::DISPLAY_CHECK);
+        let payload = execute(&runtime, &format!("{api}_doc.m"), &program).await;
+        assert!(
+            payload.error.is_none(),
+            "{api} doc example failed: {:?}",
+            payload.error
+        );
+    }
+}
+
+#[wasm_bindgen_test(async)]
+async fn deep_learning_layer_catalog_examples_execute_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    for name in CATALOG {
+        let entry = builtin_catalog_entry_by_name(name)
+            .unwrap_or_else(|| panic!("{name} has a catalog entry"));
+        let mut ran = 0usize;
+        for example in entry.documentation.examples {
+            if !matches!(
+                example.harness,
+                BuiltinExampleHarness::Portable | BuiltinExampleHarness::Browser
+            ) || example.fixture != BuiltinExampleFixture::None
+            {
+                continue;
+            }
+            let file = format!("{}_{}.m", name, example.id.replace(['-', '.'], "_"));
+            let program = match example.verification {
+                BuiltinExampleVerification::Succeeds => example.program.to_string(),
+                BuiltinExampleVerification::Assertions { source } => {
+                    format!("{}\n{}\n", example.program, source)
+                }
+                _ => continue,
+            };
+            let payload = execute(&runtime, &file, &program).await;
+            assert!(
+                payload.error.is_none(),
+                "{name} example {} failed: {:?}",
+                example.id,
+                payload.error
+            );
+            ran += 1;
+        }
+        assert!(
+            ran > 0,
+            "{name} has no portable example to run in the browser"
+        );
+    }
+}
+
+async fn write_browser_file(provider: &JsValue, path: &str, contents: &[u8]) {
+    let write: js_sys::Function = js_sys::Reflect::get(provider, &JsValue::from_str("writeFile"))
+        .expect("browser filesystem writeFile")
+        .dyn_into()
+        .expect("writeFile is a function");
+    let pending = write
+        .call2(
+            provider,
+            &JsValue::from_str(path),
+            &js_sys::Uint8Array::from(contents).into(),
+        )
+        .expect("write through the browser filesystem");
+    JsFuture::from(js_sys::Promise::resolve(&pending))
+        .await
+        .expect("browser file saved");
+}

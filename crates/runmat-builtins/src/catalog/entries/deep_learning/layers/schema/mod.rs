@@ -105,7 +105,7 @@ mod tests {
         }
         assert_eq!(
             DeepLearningLayerKind::from_constructor("convolution2dLayer"),
-            None
+            Some(DeepLearningLayerKind::Convolution2D)
         );
         assert_eq!(
             DeepLearningLayerKind::from_constructor("groupedConvolution2dLayer"),

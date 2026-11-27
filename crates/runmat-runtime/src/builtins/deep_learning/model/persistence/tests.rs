@@ -259,14 +259,9 @@ fn legacy_network_mat_roundtrip_restores_typed_layers_and_prediction() {
             net.property("LayerNames"),
             Some(Value::StringArray(_))
         ));
-        assert!(matches!(
-            net.property("InputNames"),
-            Some(Value::StringArray(_))
-        ));
-        assert!(matches!(
-            net.property("OutputNames"),
-            Some(Value::StringArray(_))
-        ));
+        // SeriesNetwork and DAGNetwork publish cell arrays of char ports.
+        assert!(matches!(net.property("InputNames"), Some(Value::Cell(_))));
+        assert!(matches!(net.property("OutputNames"), Some(Value::Cell(_))));
         if class == DAG_NETWORK_CLASS {
             let Some(Value::Object(table)) = net.property("Connections") else {
                 panic!("expected a restored Connections table");
@@ -400,8 +395,8 @@ fn dlnetwork_initializes_both_branch_widths_and_restores_mat_prediction() {
         assert!(net.class_name().is(DLNETWORK_CLASS));
         assert_eq!(net.property("Initialized"), Some(&Value::Bool(true)));
         assert!(
-            matches!(net.property("OutputNames"), Some(Value::StringArray(names))
-            if names.data()[0].as_str() == Some("sum/out"))
+            matches!(net.property("OutputNames"), Some(Value::Cell(names))
+            if crate::builtins::deep_learning::scalar_text(&names.data()[0], "test").ok().as_deref() == Some("sum/out"))
         );
         let Some(Value::ObjectArray(layers)) = net.property("Layers") else {
             panic!("typed Layers column")

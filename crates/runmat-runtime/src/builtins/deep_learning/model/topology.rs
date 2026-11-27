@@ -233,6 +233,11 @@ impl Topology {
                     kind,
                     Some(
                         K::Addition
+                            | K::DepthConcatenation
+                            | K::KerasFlattenCStyle
+                            | K::OnnxFlatten
+                            | K::BatchNormalization
+                            | K::Prelu
                             | K::Relu
                             | K::Elu
                             | K::Softmax
@@ -639,4 +644,89 @@ pub(in crate::builtins) fn validate_sequential_topology(
         }
     }
     Ok(())
+}
+
+/// R2026a `replaceLayer` connections: edges into `old` go to the same port
+/// of `first`, edges out of `old` start from `last` (keeping their output
+/// port), and the replacement layers `chain` are connected in order.
+pub(in crate::builtins::deep_learning) fn replace_layer_connections(
+    graph: &runmat_value::ObjectInstance,
+    old: &str,
+    chain: &[String],
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    let Some(Value::Object(table)) = graph.property("Connections") else {
+        return Err(connection_error(
+            function,
+            "expected a Source/Destination table",
+        ));
+    };
+    let source = table_rows::text(table, "Connections", "Source", function)?;
+    let destination = table_rows::text(table, "Connections", "Destination", function)?;
+    let (first, last) = (
+        chain.first().expect("nonempty replacement"),
+        chain.last().expect("nonempty replacement"),
+    );
+    let rename = |endpoint: &str, to: &str| -> Option<String> {
+        if endpoint == old {
+            Some(to.to_owned())
+        } else {
+            endpoint
+                .strip_prefix(old)
+                .and_then(|rest| rest.strip_prefix('/'))
+                .map(|port| format!("{to}/{port}"))
+        }
+    };
+    let mut sources = Vec::with_capacity(source.len() + chain.len());
+    let mut destinations = Vec::with_capacity(source.len() + chain.len());
+    let mut spliced = false;
+    for (from, to) in source.iter().zip(&destination) {
+        let into_old = rename(to, first);
+        let from_old = rename(from, last);
+        if from_old.is_some() && !spliced {
+            // Internal edges sit where the replaced layer's outputs began.
+            for pair in chain.windows(2) {
+                sources.push(pair[0].clone());
+                destinations.push(pair[1].clone());
+            }
+            spliced = true;
+        }
+        sources.push(from_old.unwrap_or_else(|| from.clone()));
+        destinations.push(into_old.unwrap_or_else(|| to.clone()));
+    }
+    if !spliced {
+        for pair in chain.windows(2) {
+            sources.push(pair[0].clone());
+            destinations.push(pair[1].clone());
+        }
+    }
+    connection_rows(sources, destinations, function)
+}
+
+/// Layer-level edges `(source, destination)` of a LayerGraph or network for
+/// plotting: named ports are dropped, and a graph without a connection
+/// table connects its layers in order.
+pub(in crate::builtins::deep_learning) fn layer_edges(
+    source: &Value,
+    names: &[String],
+    function: &'static str,
+) -> BuiltinResult<Vec<(usize, usize)>> {
+    let index = |endpoint: &str| {
+        let layer = endpoint
+            .split_once('/')
+            .map_or(endpoint, |(layer, _)| layer);
+        names.iter().position(|name| name == layer)
+    };
+    match connections_value(source) {
+        Some(Value::Object(table)) if crate::builtins::table::is_tabular_object(table) => {
+            let from = table_rows::text(table, "Connections", "Source", function)?;
+            let to = table_rows::text(table, "Connections", "Destination", function)?;
+            Ok(from
+                .iter()
+                .zip(&to)
+                .filter_map(|(from, to)| Some((index(from)?, index(to)?)))
+                .collect())
+        }
+        _ => Ok((1..names.len()).map(|to| (to - 1, to)).collect()),
+    }
 }

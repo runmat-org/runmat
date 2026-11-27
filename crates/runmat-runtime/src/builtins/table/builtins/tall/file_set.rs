@@ -122,6 +122,41 @@ pub(in crate::builtins::table::builtins) fn prepare_parquet_input(
     Ok(Some((files, cursor)))
 }
 
+/// The selected files of a FileSet, in order, without advancing it. Datastores
+/// that list files (`imageDatastore`) take their `Files` from here.
+pub(crate) fn file_set_files(
+    runtime: Option<&RuntimeContext>,
+    receiver: &Value,
+    caller: &'static str,
+) -> BuiltinResult<Option<Vec<String>>> {
+    if !matches!(receiver, Value::HandleObject(handle) if handle.class_name.is(FILE_SET_CLASS)) {
+        return Ok(None);
+    }
+    let runtime = runtime.ok_or_else(|| invalid(caller))?;
+    let _scope = runtime.enter();
+    let descriptor = snapshot(receiver, caller)?;
+    let session = runtime.session_lease();
+    let transaction = descriptor
+        .file_set_cursor()
+        .ok_or_else(|| invalid(caller))?
+        .begin(&session)
+        .map_err(|cause| owner_error(caller, cause))?;
+    let source = transaction.source().ok_or_else(|| invalid(caller))?;
+    source
+        .files
+        .iter()
+        .map(|selected| {
+            selected
+                .info
+                .filename
+                .to_str()
+                .map(str::to_owned)
+                .ok_or_else(|| invalid(caller))
+        })
+        .collect::<BuiltinResult<Vec<_>>>()
+        .map(Some)
+}
+
 /// Bind an ordered explicit file list. Each selected path supplies metadata
 /// once, without opening data. Folder options and partitioned files are not
 /// interpreted as scalar ordinary files.

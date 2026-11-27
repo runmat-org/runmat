@@ -183,16 +183,6 @@ fn keras_json_declines_ambiguous_artifacts_layers_and_tensor_ports() {
         .unwrap_err();
         assert!(error.message().contains(message), "{error}");
     }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let error = block_on(import_keras_layers_builtin(
-            None,
-            Some(1),
-            builtin_arguments(vec![Value::string("not-opened.h5")]),
-        ))
-        .unwrap_err();
-        assert!(error.message().contains("native HDF5 model files"));
-    }
 }
 
 #[test]
@@ -523,8 +513,8 @@ mod pretrained {
             (-0.0_f64).to_bits()
         );
 
-        // h5py versions that infer an unsplit bytes list as VLEN produce an
-        // unsupported manifest, even when the named weights are otherwise valid.
+        // h5py versions that infer an unsplit bytes list as VLEN write a
+        // variable-length manifest; the bounded reader admits it.
         {
             let file = h5_file(&weights, File::create);
             file.new_attr::<VarLenAscii>()
@@ -541,7 +531,7 @@ mod pretrained {
             );
         }
         let errors = [
-            import().unwrap_err(),
+            import().map(|_| ()),
             block_on(call_builtin_async(
                 "importKerasLayers",
                 &[
@@ -552,11 +542,14 @@ mod pretrained {
                     Value::string(weights.to_string_lossy().into_owned()),
                 ],
             ))
-            .unwrap_err(),
+            .map(|_| ()),
         ];
-        for error in errors {
-            assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
-            assert!(error.message().contains("variable-length HDF5 names"));
+        for result in errors {
+            assert!(
+                result.is_ok(),
+                "variable-length manifest: {:?}",
+                result.err()
+            );
         }
     }
 
@@ -838,11 +831,9 @@ mod pretrained {
                     vec![path, Value::string("ImportWeights"), Value::Bool(true)],
                 ),
             ] {
-                let error = block_on(call_builtin_async(function, &args)).unwrap_err();
-                assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
-                assert!(error
-                    .message()
-                    .contains("variable-length HDF5 metadata has no bounded read route"));
+                // Stock variable-length metadata reads through the bounded reader.
+                let imported = block_on(call_builtin_async(function, &args));
+                assert!(imported.is_ok(), "{function}: {:?}", imported.err());
             }
         }
     }
@@ -897,7 +888,7 @@ mod pretrained {
             finite.set(false);
             admit_invocation(Some(&runtime), Some(1), function).unwrap();
             finite.set(true);
-            let error = network::open_archive(path, Some(&runtime), function)
+            let error = block_on(network::open_archive(path, Some(&runtime), function))
                 .err()
                 .expect("a finite budget must refuse native archive open");
             assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));

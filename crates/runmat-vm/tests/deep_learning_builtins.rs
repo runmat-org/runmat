@@ -3,6 +3,27 @@ mod test_helpers;
 
 use test_helpers::execute_source;
 
+#[path = "support/deep_learning_doc_examples.rs"]
+mod doc_examples;
+#[path = "support/deep_learning_fixtures.rs"]
+mod doc_fixtures;
+
+/// Every R2026a doc example of the closed deep-learning APIs (pages cited in
+/// `support/deep_learning_doc_examples.rs`); the browser suite runs the same
+/// scripts.
+#[test]
+fn deep_learning_r2026a_doc_examples() {
+    let directory = tempfile::tempdir().unwrap();
+    for (name, contents) in doc_fixtures::doc_example_files() {
+        std::fs::write(directory.path().join(name), contents).unwrap();
+    }
+    let folder = directory.path().to_string_lossy().replace('\'', "''");
+    for (api, script) in doc_examples::DOC_EXAMPLES {
+        let program = format!("cd('{folder}');\n{script}\n{}", doc_examples::DISPLAY_CHECK);
+        execute_source(&program).unwrap_or_else(|error| panic!("{api} doc example: {error:?}"));
+    }
+}
+
 #[test]
 fn minibatchqueue_aliases_partition_reset_and_shuffle_have_real_cursors() {
     execute_source(
@@ -115,7 +136,7 @@ fn input_and_dropout_layer_metadata_and_validation() {
         assert(ischar(explicit.InputFormat) && isempty(explicit.InputFormat) && isempty(explicit.Name));
         netInput = dlnetwork(input);
         assert(isempty(input.Name) && ~isempty(netInput.Layers(1).Name));
-        assert(ischar(netInput.Layers(1).Name) && strcmp(netInput.InputNames(1), netInput.Layers(1).Name));
+        assert(ischar(netInput.Layers(1).Name) && strcmp(netInput.InputNames{1}, netInput.Layers(1).Name));
         assert(drop.Probability == 0.5 && isempty(drop.Name) && strcmp(class(drop.Name), 'char'));
         assert(drop.NumInputs == 1 && drop.NumOutputs == 1 && strcmp(drop.InputNames{1}, 'in'));
         assert(iscell(drop.OutputNames) && strcmp(drop.OutputNames{1}, 'out'));
@@ -176,7 +197,7 @@ fn input_and_dropout_layers_and_network_restore_in_a_fresh_mat_session() {
         "x = inputLayer([2 NaN], 'CB', 'Name', 'input'); x.Name = \"stored\"; passthrough = dlnetwork(inputLayer([2 NaN], 'CB')); d = dropoutLayer(0.25, 'Name', 'mask'); g = gruLayer(2, 'ResetGateMode', 'before-multiplication', 'HasStateOutputs', true); dense = fullyConnectedLayer(1, 'Weights', [2 3], 'Bias', 1, 'Name', 'proj'); n = dlnetwork({{featureInputLayer(2, 'Normalization', 'none', 'Name', 'features'); dropoutLayer; dense}}); save('{quoted}', 'x', 'd', 'g', 'n', 'passthrough');"
     )).unwrap();
     let load = compile_source(&format!(
-        "S = load('{quoted}'); x = S.x; d = S.d; g = S.g; assert(iscell(x.InputNames) && isempty(x.InputNames)); assert(ischar(x.Name) && strcmp(x.Name, 'stored')); assert(iscell(d.InputNames)); assert(strcmp(d.InputNames{{1}}, 'in')); assert(strcmp(d.Name, 'mask') && d.Probability == 0.25); assert(strcmp(g.ResetGateMode, 'before-multiplication') && strcmp(g.OutputNames{{2}}, 'hidden')); n = S.n; assert(isa(n, 'dlnetwork') && n.Initialized); assert(strcmp(class(n.Layers), 'nnet.cnn.layer.Layer') && isequal(size(n.Layers), [3 1])); assert(isa(n.InputNames, 'string') && isa(n.OutputNames, 'string')); assert(strcmp(n.InputNames(1), 'features') && strcmp(n.OutputNames(1), 'proj')); assert(isequal(predict(n, [1 4; 2 5; 3 6]), [15; 20; 25])); assert(strcmp(n.Layers(2).Name, n.LayerNames(2)) && n.Layers(2).Probability == 0.5); assert(istable(n.State) && iscell(n.State.Value) && isempty(n.State.Value)); assert(height(n.Learnables) == 2); net = dlnetwork({{x; d}}); assert(isequal(predict(net, [1 2 3; 4 5 6]), [1 2 3; 4 5 6])); p = S.passthrough; assert(isa(p.InputNames, 'string') && isa(p.OutputNames, 'string')); assert(ischar(p.Layers(1).Name) && ~isempty(p.Layers(1).Name) && strcmp(p.InputNames(1), p.Layers(1).Name)); assert(istable(p.State) && iscell(p.State.Value) && isempty(p.State.Value)); assert(isequal(predict(p, [1 2 3; 4 5 6]), [1 2 3; 4 5 6]));"
+        "S = load('{quoted}'); x = S.x; d = S.d; g = S.g; assert(iscell(x.InputNames) && isempty(x.InputNames)); assert(ischar(x.Name) && strcmp(x.Name, 'stored')); assert(iscell(d.InputNames)); assert(strcmp(d.InputNames{{1}}, 'in')); assert(strcmp(d.Name, 'mask') && d.Probability == 0.25); assert(strcmp(g.ResetGateMode, 'before-multiplication') && strcmp(g.OutputNames{{2}}, 'hidden')); n = S.n; assert(isa(n, 'dlnetwork') && n.Initialized); assert(strcmp(class(n.Layers), 'nnet.cnn.layer.Layer') && isequal(size(n.Layers), [3 1])); assert(iscellstr(n.InputNames) && iscellstr(n.OutputNames)); assert(strcmp(n.InputNames{{1}}, 'features') && strcmp(n.OutputNames{{1}}, 'proj')); assert(isequal(predict(n, [1 4; 2 5; 3 6]), [15; 20; 25])); assert(strcmp(n.Layers(2).Name, n.LayerNames(2)) && n.Layers(2).Probability == 0.5); assert(istable(n.State) && iscell(n.State.Value) && isempty(n.State.Value)); assert(height(n.Learnables) == 2); net = dlnetwork({{x; d}}); assert(isequal(predict(net, [1 2 3; 4 5 6]), [1 2 3; 4 5 6])); p = S.passthrough; assert(iscellstr(p.InputNames) && iscellstr(p.OutputNames)); assert(ischar(p.Layers(1).Name) && ~isempty(p.Layers(1).Name) && strcmp(p.InputNames{{1}}, p.Layers(1).Name)); assert(istable(p.State) && iscell(p.State.Value) && isempty(p.State.Value)); assert(isequal(predict(p, [1 2 3; 4 5 6]), [1 2 3; 4 5 6]));"
     )).unwrap();
     interpret_in_context(&save, runtime()).expect("save canonical layers and network");
     let restored = interpret_in_context(&load, runtime());
@@ -485,4 +506,261 @@ fn compiled_deep_learning_object_constructors_check_arity_even_when_discarded() 
         assert_eq!(error.identifier(), Some(identifier), "{source}: {error}");
     }
     execute_source("trainingOptions();").expect_err("solver argument is required");
+}
+
+/// augmentedImageDatastore, combine, transform and minibatchqueue over
+/// datastores, following the minibatchqueue R2026a examples 1 and 2
+/// (https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/minibatchqueue.html)
+/// with locally written images in place of the MATLAB sample data.
+#[test]
+fn datastores_feed_minibatchqueue_and_augmentation() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().to_string_lossy().replace('\'', "''");
+    let program = format!(
+        r#"root = '{folder}';
+merch = fullfile(root,'MerchData');
+mkdir(merch); mkdir(fullfile(merch,'Cap')); mkdir(fullfile(merch,'Cube'));
+for k = 1:10
+    imwrite(uint8(k*ones(6,8,3)), fullfile(merch,'Cap',sprintf('cap%02d.jpg',k)));
+    imwrite(uint8(200*ones(6,8,3)), fullfile(merch,'Cube',sprintf('cube%02d.png',k)));
+end
+imds = imageDatastore(merch, IncludeSubfolders=true, LabelSource="foldernames");
+assert(numel(imds.Files) == 20);
+mbq = minibatchqueue(imds,2,...
+    MiniBatchSize=16,...
+    MiniBatchFcn=@preprocessMiniBatch,...
+    PreprocessingEnvironment="background",...
+    OutputAsDlarray=false)
+text = evalc('mbq');
+want = strjoin({{'  minibatchqueue with 2 outputs and properties:', '', '   Mini-batch creation:', ...
+    '               MiniBatchSize: 16', ...
+    '            PartialMiniBatch: ''return''', ...
+    '                MiniBatchFcn: @preprocessMiniBatch', ...
+    '    PreprocessingEnvironment: ''background''', '', '   Outputs:', ...
+    '                  OutputCast: {{''single''  ''single''}}', ...
+    '             OutputAsDlarray: [0 0]', ...
+    '             MiniBatchFormat: {{''''  ''''}}', ...
+    '           OutputEnvironment: {{''auto''  ''auto''}}'}}, newline);
+assert(contains(text, want), text);
+[X,averageImage] = next(mbq);
+assert(isa(X,'single') && isequal(size(X), [6 8 3 16]));
+assert(isequal(size(averageImage), [6 8 3]));
+imshow(averageImage)
+[X,~] = next(mbq);
+assert(size(X,4) == 4 && ~hasdata(mbq));
+
+% augmentedImageDatastore over the image datastore.
+auimds = augmentedImageDatastore([3 4], imds);
+A = read(auimds);
+assert(istable(A), class(A));
+assert(height(A) == 20, evalc('disp(size(A))'));
+assert(isequal(string(A.Properties.VariableNames), ["input","response"]), evalc('disp(A.Properties.VariableNames)'));
+assert(isequal(size(A.input{{1}}), [3 4 3]) && isa(A.input{{1}}, 'uint8'));
+assert(iscategorical(A.response));
+H = head(A,2);
+assert(height(H) == 2);
+text = evalc('auimds');
+assert(contains(text, '  augmentedImageDatastore with properties:') && contains(text, 'NumObservations: 20') && contains(text, 'OutputSize: [3 4]'), text);
+assert(~hasdata(auimds));
+reset(auimds);
+auimds.MiniBatchSize = 8;
+B = read(auimds);
+assert(height(B) == 8);
+gray = augmentedImageDatastore([6 8], imds, ColorPreprocessing="rgb2gray", OutputSizeMode="centercrop");
+G = read(gray);
+assert(isequal(size(G.input{{1}}), [6 8]));
+mbq = minibatchqueue(auimds, MiniBatchSize=5, OutputAsDlarray=[1 0], MiniBatchFormat=["SSCB" ""], OutputEnvironment=["cpu" "cpu"]);
+[X,Y] = next(mbq);
+assert(isa(X,'dlarray') && isequal(size(X), [3 4 3 5]) && iscategorical(Y) && numel(Y) == 5);
+
+% 4-D array source with responses.
+XTrain = rand(8,8,1,6); YTrain = categorical([1;2;1;2;1;2]);
+aux = augmentedImageDatastore([4 4], XTrain, YTrain);
+C = read(aux);
+assert(height(C) == 6 && isequal(size(C.input{{1}}), [4 4]));
+
+% combine, transform and a custom training-loop queue (example 3 shape).
+dsX = arrayDatastore(XTrain,IterationDimension=4);
+dsY = arrayDatastore(YTrain);
+dsTrain = combine(dsX,dsY);
+first = read(dsTrain);
+assert(iscell(first) && isequal(size(first), [1 2]) && isequal(first{{1}}, XTrain(:,:,1,1)));
+mbq = minibatchqueue(dsTrain, MiniBatchSize=4, PartialMiniBatch="discard", ...
+    MiniBatchFcn=@preprocessPair, MiniBatchFormat=["SSCB",""]);
+shuffle(mbq);
+[X,Y] = next(mbq);
+assert(isequal(size(X), [8 8 1 4]) && isequal(size(Y), [2 4]) && ~hasdata(mbq));
+imds2 = transform(imds, @(x) 2*x);
+both = combine(imds, imds2);
+pair = read(both);
+assert(isequal(pair{{2}}, 2*pair{{1}}));
+seq = combine(dsX, dsY, ReadOrder="sequential");
+part = read(seq);
+assert(iscell(part) && isequal(size(part), [1 1]));
+sub = subset(imds, [1 3]);
+assert(numel(sub.Files) == 2 && numpartitions(imds) == 20);
+sh = shuffle(imds);
+assert(numel(sh.Files) == 20 && isempty(setdiff(string(sh.Files), string(imds.Files))));
+p = partition(imds, 4, 2);
+assert(numel(p.Files) == 5);
+
+function [X,averageImage] = preprocessMiniBatch(XCell)
+    X = cat(4,XCell{{:}});
+    X = rescale(X,InputMin=0,InputMax=255);
+    averageImage = mean(X,4);
+end
+
+function [X,Y] = preprocessPair(XCell,YCell)
+    X = cat(4,XCell{{:}});
+    Y = cat(2,YCell{{:}});
+    Y = onehotencode(Y,1);
+end
+"#
+    );
+    execute_source(&program).unwrap_or_else(|error| panic!("datastores: {error:?}"));
+}
+
+/// imageDatastore R2026a example "Specify Images to Read": the location is a
+/// FileSet of explicit files
+/// (https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.io.datastore.imagedatastore.html).
+/// FileSet is a native-session class, so this example runs natively only.
+#[test]
+#[ignore = "open: FileSet needs a pinned project input view, which execute_source does not provide; the FileSet route runs in the parquet FileSet harness only"]
+fn image_datastore_reads_a_file_set() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().to_string_lossy().replace('\'', "''");
+    let program = format!(
+        r#"cd('{folder}');
+imwrite(uint8(repmat(80,10,12,3)), 'street1.jpg'); imwrite(uint8(repmat(90,10,12,3)), 'street2.jpg');
+imwrite(uint8(repmat(reshape(1:20,4,5),[1 1 3])), 'peppers.png'); imwrite(uint8(magic(6)), 'corn.tif');
+fs = matlab.io.datastore.FileSet(["street1.jpg","street2.jpg","peppers.png","corn.tif"]);
+imds = imageDatastore(fs);
+assert(numel(imds.Files) == 4 && endsWith(imds.Files{{3}}, 'peppers.png'));
+assert(iscell(imds.Labels) && isempty(imds.Labels));
+assert(isequal(readimage(imds,4), uint8(magic(6))));
+try
+    imageDatastore(fs, LabelSource="foldernames");
+    error('expected a LabelSource error');
+catch err
+    assert(contains(err.message, 'FileSet'), err.message);
+end
+"#
+    );
+    execute_source(&program).unwrap_or_else(|error| panic!("imageDatastore(FileSet): {error:?}"));
+}
+
+/// dlgradient through 2-D convolution, batch normalization (mini-batch
+/// statistics under `forward`), ReLU, max pooling, flatten and a fully
+/// connected layer returns a finite gradient of each learnable's
+/// size. The kernels are checked against finite differences in
+/// `spatial_backward_tests.rs`.
+#[test]
+fn image_network_gradients_reach_every_learnable() {
+    execute_source(
+        r#"
+rng(0);
+layers = [imageInputLayer([6 5 2],Normalization="none")
+    convolution2dLayer(3,3,Padding="same")
+    batchNormalizationLayer
+    reluLayer
+    maxPooling2dLayer(2,Stride=2)
+    flattenLayer
+    fullyConnectedLayer(4)
+    softmaxLayer];
+net = dlnetwork(layers);
+L = net.Learnables;
+for i = 1:height(L)
+    L.Value{i} = dlarray(double(extractdata(L.Value{i})));
+end
+net.Learnables = L;
+X = dlarray(rand(6,5,2,3),'SSCB');
+W = rand(4,3);
+[~, grad] = dlfeval(@modelLoss, net, X, W);
+L = net.Learnables;
+for i = 1:height(L)
+    W0 = extractdata(L.Value{i});
+    G = extractdata(grad.Value{i});
+    assert(isequal(size(G), size(W0)) && all(isfinite(G(:))), ...
+        sprintf('%s/%s', L.Layer(i), L.Parameter(i)));
+end
+
+function [loss, grad] = modelLoss(net, X, W)
+    Y = forward(net, X);
+    loss = sum(Y .* reshape(W, size(Y)), 'all');
+    grad = dlgradient(loss, net.Learnables);
+end
+
+"#,
+    )
+    .unwrap_or_else(|error| panic!("image network gradients: {error:?}"));
+}
+
+/// trainNetwork with 2-D convolution, batch normalization, max pooling and
+/// a classification output, on images in a 4-D array: the training loss
+/// falls, the batch normalization running statistics move from their
+/// initial values, and classify returns one label per observation.
+#[test]
+fn train_network_trains_an_image_classifier() {
+    execute_source(
+        r#"
+rng(1);
+X = zeros(8,8,1,40);
+labels = mod(0:39,2)';
+for k = 1:40
+    X(:,:,1,k) = 0.1*rand(8,8);
+    if labels(k) == 1
+        X(2:4,2:4,1,k) = X(2:4,2:4,1,k) + 1;
+    else
+        X(5:7,5:7,1,k) = X(5:7,5:7,1,k) + 1;
+    end
+end
+Y = categorical(labels);
+layers = [imageInputLayer([8 8 1],Normalization="none")
+    convolution2dLayer(3,4,Padding="same")
+    batchNormalizationLayer
+    reluLayer
+    maxPooling2dLayer(2,Stride=2)
+    fullyConnectedLayer(2)
+    softmaxLayer
+    classificationLayer];
+options = trainingOptions('sgdm', MaxEpochs=8, MiniBatchSize=10, InitialLearnRate=0.05, Verbose=false);
+[net, info] = trainNetwork(X, Y, layers, options);
+assert(all(isfinite(info.TrainingLoss)) && info.TrainingLoss(end) < info.TrainingLoss(1), mat2str(info.TrainingLoss));
+bn = net.Layers(3);
+assert(any(abs(bn.TrainedMean(:)) > 0) && any(abs(bn.TrainedVariance(:) - 1) > 0));
+YPred = classify(net, X);
+assert(iscategorical(YPred) && numel(YPred) == 40);
+assert(mean(YPred == Y) >= 0.9, sprintf('accuracy %g', mean(YPred == Y)));
+"#,
+    )
+    .unwrap_or_else(|error| panic!("trainNetwork image classifier: {error:?}"));
+}
+
+/// trainNetwork(imds,layers,options) and classify(net,imds) read every image
+/// and the Labels of an imageDatastore.
+#[test]
+fn train_network_and_classify_read_an_image_datastore() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().to_string_lossy().replace('\'', "''");
+    let program = format!(
+        r#"root = '{folder}';
+mkdir(fullfile(root,'up')); mkdir(fullfile(root,'down'));
+for k = 1:6
+    imwrite(uint8([255*ones(3,6); zeros(3,6)]), fullfile(root,'up',sprintf('u%d.png',k)));
+    imwrite(uint8([zeros(3,6); 255*ones(3,6)]), fullfile(root,'down',sprintf('d%d.png',k)));
+end
+imds = imageDatastore(root, IncludeSubfolders=true, LabelSource="foldernames");
+layers = [imageInputLayer([6 6 1],Normalization="none")
+    convolution2dLayer(3,2)
+    reluLayer
+    fullyConnectedLayer(2)
+    softmaxLayer
+    classificationLayer];
+options = trainingOptions('sgdm', MaxEpochs=10, MiniBatchSize=4, InitialLearnRate=0.001, Verbose=false);
+net = trainNetwork(imds, layers, options);
+YPred = classify(net, imds);
+assert(iscategorical(YPred) && numel(YPred) == 12);
+"#
+    );
+    execute_source(&program).unwrap_or_else(|error| panic!("trainNetwork(imds): {error:?}"));
 }

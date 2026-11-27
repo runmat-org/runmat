@@ -377,6 +377,7 @@ pub(super) fn admit<'a>(
                         stride,
                         dilation,
                         pad: [pad[0], pad[0], pad[1], pad[1]],
+                        same: false,
                         filters: outputs,
                         has_bias: bias,
                         groups: group_spec,
@@ -569,11 +570,24 @@ pub(super) fn publish(
 ) -> BuiltinResult<RootedValue> {
     let _entry = runtime.map(RuntimeContext::enter);
     let connections = plan.connections(None, FUNCTION)?;
-    let values = materialize(plan, None, FUNCTION, |_, has_bias| {
+    // A chain that ends in channel Softmax on class scores gains the
+    // documented classification output named 'output', with placeholder
+    // classes class1..classN (R2026a importCaffeLayers digitsnet example).
+    let output_classes = connections
+        .is_none()
+        .then(|| {
+            plan.classification_channels(LAYERS_OUTPUT_NAME, FUNCTION)
+                .ok()
+        })
+        .flatten();
+    let mut values = materialize(plan, None, FUNCTION, |_, has_bias| {
         let empty = Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).expect("empty weights"));
         Ok((empty.clone(), has_bias.then_some(empty)))
     })?;
     let Some(connections) = connections else {
+        if let Some(count) = output_classes {
+            values.push(placeholder_classification_output(count)?);
+        }
         return layer_collection::layer_row(runtime, &values, FUNCTION);
     };
     // Prove that the ordinary host consumer can bind this graph's input
@@ -589,6 +603,28 @@ pub(super) fn publish(
     parameters::view_layers_with_dag(&values, Some(&dag), FUNCTION)?;
     let graph = layer_graph_from_layers(runtime, &values, Some(&connections), FUNCTION)?;
     RootedValue::in_optional_context(graph, runtime)
+}
+
+const LAYERS_OUTPUT_NAME: &str = "output";
+
+fn placeholder_classification_output(count: usize) -> BuiltinResult<Value> {
+    let names = (1..=count)
+        .map(|index| format!("class{index}"))
+        .collect::<Vec<_>>();
+    let labels = runmat_value::StringArray::new(names, vec![count, 1])
+        .map_err(|error| invalid(FUNCTION, error.to_string()))?;
+    let classes = super::super::classification::imported_classes(
+        Some(&Value::StringArray(labels)),
+        count,
+        FUNCTION,
+    )?;
+    layer_object(
+        K::ClassificationOutput.class(),
+        "Classification Output",
+        vec![("Classes", classes)],
+        BTreeMap::from([(O::Name, Value::string(LAYERS_OUTPUT_NAME))]),
+        FUNCTION,
+    )
 }
 
 /// Both import paths materialize exactly the same admitted layer metadata.

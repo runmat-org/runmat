@@ -92,6 +92,17 @@ pub(in crate::builtins::deep_learning::autodiff) fn reverse(
                 parameter(ParameterRole::Weights, weights)?;
                 parameter(ParameterRole::Bias, bias)?;
             }
+            StepGradients::Convolution2d { weights, bias } => {
+                parameter(ParameterRole::Weights, weights)?;
+                if let Some(bias) = bias {
+                    parameter(ParameterRole::Bias, bias)?;
+                }
+            }
+            StepGradients::BatchNormalization { scale, offset } => {
+                parameter(ParameterRole::Scale, scale)?;
+                parameter(ParameterRole::Offset, offset)?;
+            }
+            StepGradients::Prelu { alpha } => parameter(ParameterRole::Alpha, alpha)?,
             StepGradients::LayerNormalization { scale, offset } => {
                 parameter(ParameterRole::Scale, scale)?;
                 parameter(ParameterRole::Offset, offset)?;

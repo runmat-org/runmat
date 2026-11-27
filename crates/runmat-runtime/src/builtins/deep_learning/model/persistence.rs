@@ -153,6 +153,10 @@ fn reconcile_serialized_network(
         return Ok(());
     }
     let legacy = !object.class_name().is(DLNETWORK_CLASS);
+    let network_class = [super::SERIES_NETWORK_CLASS, super::DAG_NETWORK_CLASS]
+        .into_iter()
+        .find(|class| object.class_name().is(*class))
+        .unwrap_or(DLNETWORK_CLASS);
     let cell = matches!(object.property("Layers"), Some(Value::Cell(_)));
     let profile = object
         .property("SupportedExecution")
@@ -288,14 +292,19 @@ fn reconcile_serialized_network(
         return Err(mismatched_names());
     }
     let input_names = if let Some(names) = declared_inputs {
-        Value::StringArray(names)
+        let names = names
+            .data()
+            .iter()
+            .map(|name| name.as_str().unwrap_or_default().to_owned())
+            .collect();
+        super::construction::port_names_value(network_class, names, FUNCTION)?
     } else {
         let input_names = ports.input_names();
         let input_shape = [1, input_names.len()];
         if decode_text(field("InputNames")?, input_shape, FUNCTION)? != input_names {
             return Err(mismatched_names());
         }
-        string_array(input_names, input_shape.to_vec(), FUNCTION)?
+        super::construction::port_names_value(network_class, input_names, FUNCTION)?
     };
     let output = field("OutputNames")?;
     let count = match output {
@@ -320,7 +329,7 @@ fn reconcile_serialized_network(
             "load: stored host DAG output differs from its terminal port",
         ));
     }
-    let outputs = string_array(output_names, output_shape.to_vec(), FUNCTION)?;
+    let outputs = super::construction::port_names_value(network_class, output_names, FUNCTION)?;
     ports.select(&outputs, FUNCTION)?;
     let state = super::state::reconcile_serialized_table(
         layers,

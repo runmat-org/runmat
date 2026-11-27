@@ -1,9 +1,9 @@
-//! Admit inline legacy HDF5 metadata without reading VLEN strings.
+//! Admit inline legacy HDF5 metadata through the bounded archive reader.
 use super::{
     network::{archive_error, model_error, open_archive},
     *,
 };
-use crate::builtins::io::hdf5::local_archive::{Archive, Group};
+use crate::builtins::io::hdf5::bounded::{Archive, Group};
 use serde_json::Value as Json;
 
 const MAX_IDENTITY_BYTES: usize = 32;
@@ -33,15 +33,6 @@ impl Source {
             .map(Some)
             .map_err(|error| archive_error(function, "model_weights", error))
     }
-
-    pub(super) fn check(&self, function: &'static str) -> BuiltinResult<()> {
-        if let Some(archive) = &self.archive {
-            archive
-                .check()
-                .map_err(|error| archive_error(function, "Keras model", error))?;
-        }
-        Ok(())
-    }
 }
 
 pub(super) async fn read(
@@ -61,7 +52,7 @@ pub(super) async fn read(
         });
     }
     cancellation(runtime, function)?;
-    let archive = open_archive(filename, runtime, function)?;
+    let archive = open_archive(filename, runtime, function).await?;
     let (document, loss, inline_weights) = {
         let root = archive
             .root()
@@ -76,7 +67,7 @@ pub(super) async fn read(
                     format!("HDF5 model is missing {name}"),
                 ));
             }
-            root.fixed_scalar_bytes(name, limit)
+            root.scalar_text(name, limit)
                 .map_err(|error| archive_error(function, name, error))
         };
         let bytes = required("model_config", MAX_CONFIG_BYTES)?;

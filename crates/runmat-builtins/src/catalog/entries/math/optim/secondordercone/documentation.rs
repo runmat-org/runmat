@@ -24,7 +24,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ],
     }],
  examples: &[
-BuiltinExample { id: "example-1", title: "Create a unit-disk cone", program: "soc = secondordercone(eye(2), [0; 0], [0; 0], -1)", display_output: Some("soc =\n  struct with fields:\n      A: [2x2 double]\n      b: [2x1 double]\n      d: [2x1 double]\n  gamma: -1\n   Type: \"secondordercone\""), compatibility: BuiltinExampleCompatibility::RunMat, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(soc.A,eye(2))); assert(isequal(soc.b,[0;0])); assert(isequal(soc.d,[0;0])); assert(soc.gamma==-1); assert(strcmp(soc.Type,'secondordercone'));" } },
+BuiltinExample { id: "example-1", title: "Create a unit-disk cone", program: "soc = secondordercone(eye(2), [0; 0], [0; 0], -1)", display_output: Some("soc =\n  struct with fields:\n      A: [2×2 double]\n      b: [2×1 double]\n      d: [2×1 double]\n  gamma: -1\n   Type: \"secondordercone\""), compatibility: BuiltinExampleCompatibility::RunMat, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(soc.A,eye(2))); assert(isequal(soc.b,[0;0])); assert(isequal(soc.d,[0;0])); assert(soc.gamma==-1); assert(strcmp(soc.Type,'secondordercone'));" } },
  ],
  example_exemption: None,
  faqs: &[BuiltinDocumentationFaq { question: "Can I pass multiple cones to coneprog?", answer: "Yes. Pass a descriptor array or cell array containing multiple secondordercone descriptors." }],

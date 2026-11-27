@@ -57,7 +57,8 @@ pub(in crate::builtins::deep_learning) async fn execute_network_with_ports(
         plan.require_adjoint()?;
     }
     if plan.is_host_dag() {
-        let result = execute_prepared_host(plan, request.input, false, request.runtime).await?;
+        let result =
+            execute_prepared_host(plan, request.input, active_tape, request.runtime).await?;
         return present_host_result(result, output_axes, request.runtime, None, function);
     }
     if hidden_inputs

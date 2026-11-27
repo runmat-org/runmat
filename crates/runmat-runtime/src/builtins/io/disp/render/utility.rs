@@ -186,7 +186,7 @@ pub(super) fn write_double_quoted(out: &mut dyn Write, text: &str) -> fmt::Resul
 }
 
 pub(super) fn write_dimensions(out: &mut dyn Write, shape: &[usize]) -> fmt::Result {
-    write_dimensions_separated(out, shape, 'x')
+    write_dimensions_separated(out, shape, '×')
 }
 
 pub(super) fn write_dimensions_separated(
@@ -219,10 +219,10 @@ pub(super) fn canonical_dims(shape: &[usize]) -> Vec<usize> {
 
 pub(super) fn dims_to_string(dims: &[usize]) -> String {
     if dims.is_empty() {
-        return "0x0".to_string();
+        return "0×0".to_string();
     }
     dims.iter()
         .map(|d| d.to_string())
         .collect::<Vec<_>>()
-        .join("x")
+        .join("×")
 }

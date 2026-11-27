@@ -102,6 +102,22 @@ pub(super) async fn dlarray_builtin(
     // Format is host text, so a non-text resident value must fail without
     // downloading it. Data itself remains in its original owner/residency.
     let format = text_or_missing(rest.first(), "", "dlarray")?;
+    // MATLAB sizes carry implicit trailing singleton dimensions, so
+    // dlarray(rand(5,4),'SSC') labels a 5-by-4-by-1 array. Store the host
+    // data with one extent per label.
+    let labels = format.chars().count();
+    let data = match data {
+        Value::Tensor(tensor) if tensor.shape().len() < labels => {
+            let mut shape = tensor.shape().to_vec();
+            shape.resize(labels, 1);
+            Value::Tensor(
+                tensor
+                    .reshape(shape)
+                    .map_err(|error| deep_learning_error("dlarray", format!("dlarray: {error}")))?,
+            )
+        }
+        data => data,
+    };
     ensure_dlarray_class_registered();
     autodiff::annotate_dlarray_value(object(
         runmat_types::standard::DL_ARRAY.display_name(),

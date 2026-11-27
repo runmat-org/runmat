@@ -247,6 +247,12 @@ pub(super) enum NodeKind {
         input: usize,
         input_shape: Vec<usize>,
     },
+    /// `sum(X,dim)`: the output has extent 1 along the 1-based `dim`.
+    SumDim {
+        input: usize,
+        input_shape: Vec<usize>,
+        dim: usize,
+    },
     Softmax {
         input: usize,
         axes: model::plan::axes::AxisPlan,

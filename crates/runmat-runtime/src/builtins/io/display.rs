@@ -73,7 +73,9 @@ pub async fn display_builtin(
     let host_value = gather_if_needed_async(&value)
         .await
         .map_err(display_gather_error)?;
-    let lines = settings_lines.unwrap_or_else(|| format_for_display(&host_value));
+    let lines = settings_lines
+        .or_else(|| crate::builtins::deep_learning::display::display_lines(&host_value))
+        .unwrap_or_else(|| format_for_display(&host_value));
     if !lines.is_empty() {
         let body = match display_label() {
             Some(label) => format_display_body(&label, &host_value, &lines),

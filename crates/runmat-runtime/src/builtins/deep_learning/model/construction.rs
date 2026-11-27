@@ -239,13 +239,10 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
     };
     let layer_count = layers_data.len();
     let input_names = if let Some(value) = declared_inputs {
-        value
+        port_names_value(class_name, declared_names(&value), function)?
     } else {
-        let names = ports.input_names();
-        let count = names.len();
-        string_array(names, vec![1, count], function)?
+        port_names_value(class_name, ports.input_names(), function)?
     };
-    let output_count = output_names.len();
     let requested_initialize = if named {
         Some(false)
     } else {
@@ -268,7 +265,7 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
         ("InputNames".to_string(), input_names),
         (
             "OutputNames".to_string(),
-            string_array(output_names, vec![1, output_count], function)?,
+            port_names_value(class_name, output_names, function)?,
         ),
         (
             "Connections".to_string(),
@@ -309,6 +306,36 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
         && super::state::all_filled(object, function)?;
     object.replace_dl_property("Initialized", Value::Bool(initialized))?;
     Ok(network)
+}
+
+/// The public `InputNames`/`OutputNames` value of a network: a 1-by-N cell
+/// array of character vectors, as in the R2026a SeriesNetwork, DAGNetwork
+/// and dlnetwork references.
+pub(in crate::builtins::deep_learning) fn port_names_value(
+    _class_name: runmat_types::StaticClassIdentity,
+    names: Vec<String>,
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    let count = names.len();
+    let cells = names
+        .iter()
+        .map(|name| super::super::layer_helpers::character_row(name))
+        .collect::<Vec<_>>();
+    runmat_value::CellArray::new(cells, 1, count)
+        .map(Value::Cell)
+        .map_err(|error| deep_learning_error(function, error))
+}
+
+/// The names of an admitted string row of declared predictor names.
+fn declared_names(value: &Value) -> Vec<String> {
+    let Value::StringArray(names) = value else {
+        unreachable!("declared InputNames admitted as a string row")
+    };
+    names
+        .data()
+        .iter()
+        .map(|name| name.as_str().unwrap_or_default().to_owned())
+        .collect()
 }
 
 fn take_initialize(

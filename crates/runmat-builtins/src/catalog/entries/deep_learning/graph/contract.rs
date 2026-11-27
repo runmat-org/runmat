@@ -46,6 +46,35 @@ const ANALYZE_NETWORK_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSign
     outputs: &ANALYSIS,
 }];
 
+const REPLACE_INPUTS: [BuiltinParamDescriptor; 3] = [
+    BuiltinParamDescriptor {
+        name: "lgraph",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Layer graph that holds the layer to replace.",
+    },
+    BuiltinParamDescriptor {
+        name: "layerName",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Name of the layer to replace, as a character vector or string scalar.",
+    },
+    BuiltinParamDescriptor {
+        name: "larray",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Replacement layer or Layer array, connected in order.",
+    },
+];
+const REPLACE_LAYER_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
+    label: "newgraph = replaceLayer(lgraph,layerName,larray)",
+    inputs: &REPLACE_INPUTS,
+    outputs: &GRAPH,
+}];
+
 pub const GRAPH_INVALID_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DEEP_LEARNING.INVALID_INPUT",
     identifier: Some("RunMat:deepLearning:InvalidInput"),
@@ -56,6 +85,12 @@ const GRAPH_ERRORS: [BuiltinErrorDescriptor; 1] = [GRAPH_INVALID_INPUT];
 
 pub const LAYER_GRAPH_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &LAYER_GRAPH_SIGNATURES,
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &GRAPH_ERRORS,
+};
+pub const REPLACE_LAYER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &REPLACE_LAYER_SIGNATURES,
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &GRAPH_ERRORS,
