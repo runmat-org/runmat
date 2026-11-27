@@ -82,6 +82,8 @@ pub(crate) use self::component_builtins::{
 use self::construction::*;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::constructor_builtin::__runmat_wasm_register_builtin_datetime_builtin;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use self::constructor_builtin::__runmat_wasm_register_builtin_nat_builtin;
 pub(crate) use self::constructor_builtin::zoned::{
     datetime_clock_in_zone, datetime_object_from_zoned_instants,
     datetime_object_from_zoned_instants_shaped,

@@ -5,6 +5,10 @@ use super::capabilities::{
 };
 use super::*;
 
+#[path = "constructor_builtin/not_a_time.rs"]
+mod not_a_time;
+#[cfg(target_arch = "wasm32")]
+pub(super) use not_a_time::__runmat_wasm_register_builtin_nat_builtin;
 #[path = "constructor_builtin/zoned.rs"]
 pub(super) mod zoned;
 

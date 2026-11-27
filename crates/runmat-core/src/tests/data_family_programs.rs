@@ -1169,3 +1169,71 @@ if ~isequal(T3.Properties.VariableNames, {'Customer', 'Var2'}), f{end+1} = 'expr
 s = evalc('T4 = table(Customer);');
 if ~isequal(T4.Properties.VariableNames, {'Customer'}), f{end+1} = 'names inside evalc'; end
 assert(isempty(f), strjoin(f, ', '));"#;
+
+/// Round 15: command syntax (command-vs-function-syntax.html), NaT
+/// (nat.html), datetime Format letters (datetime.html), datetime and
+/// calendarDuration concatenation, validatestring (validatestring.html) and
+/// readstruct types (readstruct.html).
+pub(crate) const ROUND_FIFTEEN_FORMS: &str = r#"f = {};
+s = evalc('disp hello');
+if ~strcmp(s, sprintf('hello\n')), f{end+1} = ['disp command: ' s]; end
+s = evalc('fprintf ''%s|%s'' a.xml ../b');
+if ~strcmp(s, 'a.xml|../b'), f{end+1} = ['fprintf command: ' s]; end
+s = evalc('fprintf ''[%s]'' -x');
+if ~strcmp(s, '[-x]'), f{end+1} = ['dash word: ' s]; end
+s = evalc('fprintf ''%s'' ''hello world''');
+if ~strcmp(s, 'hello world'), f{end+1} = ['quoted word: ' s]; end
+x = 5;
+y = x -1;
+if y ~= 4, f{end+1} = 'variable stays an expression'; end
+format long g
+format short
+t = NaT;
+if ~isdatetime(t) || ~strcmp(char(t), 'NaT'), f{end+1} = 'NaT scalar'; end
+if ~isequal(size(NaT(2,3)), [2 3]) || ~isequal(size(NaT(3)), [3 3]) || ~isequal(size(NaT([1 4])), [1 4]), f{end+1} = 'NaT sizes'; end
+if ~isequal(size(NaT(0, 2)), [0 2]), f{end+1} = 'NaT empty'; end
+t = NaT(1, 2, 'Format', 'yyyy-MM-dd');
+if ~strcmp(t.Format, 'yyyy-MM-dd'), f{end+1} = 'NaT Format'; end
+d = datetime(2026, 3, 7, 14, 5, 9);
+if ~strcmp(string(d, 'd/M/yy'), "7/3/26"), f{end+1} = ['d M: ' char(string(d, 'd/M/yy'))]; end
+if ~strcmp(string(d, 'h:mm a'), "2:05 PM"), f{end+1} = ['h a: ' char(string(d, 'h:mm a'))]; end
+if ~strcmp(string(d, 'H:m'), "14:5"), f{end+1} = ['H m: ' char(string(d, 'H:m'))]; end
+if ~strcmp(string(d, 'yyyy-MM-dd''T''HH:mm'), "2026-03-07T14:05"), f{end+1} = 'quoted literal'; end
+a = [datetime(2024, 1, 1); datetime(2024, 1, 2)];
+if ~isdatetime(a) || ~isequal(size(a), [2 1]) || day(a(2)) ~= 2, f{end+1} = 'datetime vertcat'; end
+b = [datetime(2024, 1, 1), NaT];
+if ~isequal(size(b), [1 2]) || ~strcmp(char(b(2)), 'NaT'), f{end+1} = 'datetime horzcat'; end
+c = [calmonths(1); caldays(2)];
+sc = string(c);
+if ~isequal(size(c), [2 1]) || ~strcmp(sc(2), "2d"), f{end+1} = 'calendarDuration vertcat'; end
+e = [calmonths(1), calyears(1)];
+se = string(e);
+if ~isequal(size(e), [1 2]) || ~strcmp(se(2), "1y"), f{end+1} = 'calendarDuration horzcat'; end
+v = validatestring("WON", ["wind", "wonder", "when"]);
+if ~isstring(v) || v ~= "wonder", f{end+1} = 'validatestring partial'; end
+v = validatestring('rig', {'righteously', 'right', 'righteous'});
+if ~ischar(v) || ~strcmp(v, 'right'), f{end+1} = 'validatestring shortest'; end
+try
+    validatestring('octagon', {'square', 'rectangle', 'triangle'}, 1);
+    f{end+1} = 'validatestring accepted octagon';
+catch err
+    if ~strcmp(err.message, sprintf('Expected input number 1 to match one of these values:\n\n''square'', ''rectangle'', ''triangle''\n\nThe input, ''octagon'', did not match any of the valid values.')), f{end+1} = ['validatestring message: ' err.message]; end
+    if ~strcmp(err.identifier, 'MATLAB:unrecognizedStringChoice'), f{end+1} = 'validatestring id'; end
+end
+try
+    validatestring('mi', {'cm', 'm', 'in', 'ft', 'yds'}, 'findArea', 'units', 4);
+catch err
+    if ~strcmp(err.identifier, 'MATLAB:findArea:unrecognizedStringChoice'), f{end+1} = 'validatestring funcName id'; end
+    if ~startsWith(err.message, 'Expected input number 4, units, to match'), f{end+1} = 'validatestring subject'; end
+end
+try
+    validatestring("show", ["showcase", "show up", "showtimes"]);
+catch err
+    if ~strcmp(err.identifier, 'MATLAB:ambiguousStringChoice'), f{end+1} = 'validatestring ambiguous'; end
+end
+S = struct('Name', "Piano", 'Count', 2);
+writestruct(S, fullfile('@DIR@', 'round15.xml'));
+R = readstruct(fullfile('@DIR@', 'round15.xml'));
+if ~isstring(R.Name) || R.Name ~= "Piano", f{end+1} = 'readstruct string'; end
+if ~isa(R.Count, 'double') || R.Count ~= 2, f{end+1} = 'readstruct number'; end
+assert(isempty(f), strjoin(f, ', '));"#;

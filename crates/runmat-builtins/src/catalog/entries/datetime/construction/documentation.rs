@@ -61,7 +61,12 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Related operations",
             paragraphs: &[
-                "Assign `t.Format` to change rendering without changing the stored date. For unzoned values, use linear indexing, component extraction, date arithmetic and calendarDuration arithmetic. Zoned values support absolute comparisons, dense array clipping and MAT file round trips. To display fractional seconds for zoned values, use 3, 6 or 9 `S` characters; use `Z` or `ZZZZZ` for the numeric offset. RunMat uses its bundled time-zone rules for named-zone display. A session with a finite host memory budget can compare and clip named-zone values, but cannot format their local times. Components of a zoned value (`year`, `month`, `day`, `hour`, `minute`, `second`, `weekday`, `datevec`, `datenum`) are its clock time in its own time zone. Adding a duration or a number of days adds exact elapsed time, so `t + hours(24)` can change the clock time across a daylight-saving transition; adding a calendarDuration moves the clock, so `t + caldays(1)` keeps it. The difference of two zoned values is their elapsed time as a duration. `dateshift` works on the clock time in the value's zone, `isbetween` compares instants, and linear indexing keeps the instants and zone. Zoned and unzoned values do not combine in arithmetic or comparison. Durable workspace snapshots of zoned values are unavailable.",
+                concat!(
+                    "Assign `t.Format` to change rendering without changing the stored date. For unzoned values, use linear indexing, component extraction, date arithmetic and calendarDuration arithmetic. Zoned values support absolute comparisons, dense array clipping and MAT file round trips. To display fractional seconds for zoned values, use 3, 6 or 9 `S` characters; use `Z` or `ZZZZZ` for the numeric offset. ",
+                    "RunMat uses its bundled time-zone rules for named-zone display. A session with a finite host memory budget can compare and clip named-zone values, but cannot format their local times. Components of a zoned value (`year`, `month`, `day`, `hour`, `minute`, `second`, `weekday`, `datevec`, `datenum`) are its clock time in its own time zone. ",
+                    "Adding a duration or a number of days adds exact elapsed time, so `t + hours(24)` can change the clock time across a daylight-saving transition; adding a calendarDuration moves the clock, so `t + caldays(1)` keeps it. The difference of two zoned values is their elapsed time as a duration. ",
+                    "`dateshift` works on the clock time in the value's zone, `isbetween` compares instants, and linear indexing keeps the instants and zone. Zoned and unzoned values do not combine in arithmetic or comparison. Durable workspace snapshots of zoned values are unavailable.",
+                ),
                 "`datenum`, `datevec`, `datestr`, `weekday`, `eomday`, `etime`, and `isbetween` cover common legacy serial-date workflows. Business-day functions provide market-calendar calculations; their exact limitations are documented with those functions.",
             ],
         },
@@ -173,4 +178,42 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     },
     introduced: None,
     status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub(super) const NAT_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("NaT"),
+    slug: Some("nat"),
+    summary: "Create datetime arrays of Not-a-Time values.",
+    description: "`NaT` returns a scalar datetime that represents a missing date and time. `NaT(n)` returns an n-by-n array, `NaT(sz1,...,szN)` and `NaT(sz)` return arrays of the given size, and the `Format` and `TimeZone` name-value arguments set those properties. NaT values display as `NaT`, and comparisons with NaT are false, as with NaN.",
+    keywords: &["NaT", "Not-a-Time", "missing datetime", "datetime", "MATLAB compatibility"],
+    related: &["datetime", "NaN"],
+    sections: &[BuiltinDocumentationSection {
+        heading: "Call forms",
+        paragraphs: &[
+            "`NaT`, `NaT(n)`, `NaT(sz1,...,szN)`, `NaT(sz)`, `NaT(___,'Format',fmt)` and `NaT(___,'TimeZone',tz)`. Size inputs are integers; a negative extent gives an empty dimension.",
+        ],
+    }],
+    examples: &[BuiltinExample {
+        id: "missing-dates", title: "Create an array of missing datetime values",
+        program: "t = NaT(2,3);\nsz = size(t);\ns = string(t(2,3));",
+        display_output: Some("sz = 2 3"), compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(sz, [2 3])); assert(s == \"NaT\"); assert(isdatetime(t));" },
+    }],
+    example_exemption: None,
+    faqs: &[],
+    links: &[
+        BuiltinDocumentationLink { label: "MATLAB NaT reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/nat.html") },
+        BuiltinDocumentationLink { label: "datetime", target: BuiltinDocumentationLinkTarget::Builtin("datetime") },
+    ],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[SOURCE],
+        verification: TESTS,
+        notes: &["Reference: www.mathworks.com/help/matlab/ref/nat.html"],
+    },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Stable),
 };
