@@ -1,8 +1,8 @@
 //! Binary16 stores over the existing dense selector, layout and growth rules.
 
 use super::{
-    checked_assignment_element_count, growth::Relocation, mex,
-    numeric_delete::Deletion, rhs_shape::AssignmentRhsLayout, IndexPlan,
+    checked_assignment_element_count, growth::Relocation, mex, numeric_delete::Deletion,
+    rhs_shape::AssignmentRhsLayout, IndexPlan,
 };
 use crate::{
     context::RuntimeContext,
@@ -177,7 +177,9 @@ pub(in crate::indexing) fn delete(
         owner.check()?;
         return Ok(None);
     };
-    let shape = admission::shape(context, deletion.shape.len(), |axis| Ok(deletion.shape[axis]))?;
+    let shape = admission::shape(context, deletion.shape.len(), |axis| {
+        Ok(deletion.shape[axis])
+    })?;
     let selected = crate::indexing::object::half::project(
         context,
         array,

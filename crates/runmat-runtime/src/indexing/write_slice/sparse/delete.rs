@@ -78,7 +78,8 @@ pub(in crate::indexing::write_slice) fn delete(
         return rebuild(context, source, Axis::Columns, &columns);
     }
     if plan.dims >= 2 && cols == source.cols && rows < source.rows && source.cols > 0 {
-        let mut deleted_rows: Vec<usize> = linear.iter().map(|&index| index % source.rows).collect();
+        let mut deleted_rows: Vec<usize> =
+            linear.iter().map(|&index| index % source.rows).collect();
         deleted_rows.sort_unstable();
         deleted_rows.dedup();
         return rebuild(context, source, Axis::Rows, &deleted_rows);

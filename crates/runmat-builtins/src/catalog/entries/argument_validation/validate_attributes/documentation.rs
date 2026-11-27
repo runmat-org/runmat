@@ -6,7 +6,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     summary: "Check that an input has one of a set of classes and every listed size, range and type attribute.",
     description: "`validateattributes(A, classes, attributes)` returns nothing when `A` passes and throws an error when it does not. `classes` lists accepted class names ('numeric' accepts any numeric class; an empty value accepts any class). `attributes` lists checks such as 'scalar', 'vector', 'size', [3 NaN], 'positive', '>', 0, 'integer' or 'increasing'. The optional `funcName`, `varName` and `argIndex` inputs name the caller and the input in the error identifier and message.",
     keywords: &["validateattributes", "input validation", "argument checking", "attributes", "MATLAB compatibility"],
-    related: &["mustBeA", "mustBePositive", "validatestring", "inputParser", "isa"],
+    related: &["mustBeA", "mustBePositive", "isa", "inputParser"],
     sections: &[
         BuiltinDocumentationSection {
             heading: "Call forms",

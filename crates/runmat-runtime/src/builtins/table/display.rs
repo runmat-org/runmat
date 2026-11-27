@@ -426,9 +426,11 @@ fn write_table_cell(
                     runmat_value::NumericScalar::F32(single) => {
                         runmat_value::write_single_number(out, single, presentation.numeric)
                     }
-                    other => {
-                        runmat_value::write_number(out, other.materialize_f64(), presentation.numeric)
-                    }
+                    other => runmat_value::write_number(
+                        out,
+                        other.materialize_f64(),
+                        presentation.numeric,
+                    ),
                 },
             },
             None => Ok(()),
