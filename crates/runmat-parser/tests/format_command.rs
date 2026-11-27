@@ -98,8 +98,8 @@ fn format_spacing_modes_parse_without_error() {
 #[test]
 fn format_truly_unknown_mode_is_a_parse_error() {
     assert!(
-        parse("format bank").is_err(),
-        "expected parse error for unknown mode 'bank'"
+        parse("format banana").is_err(),
+        "expected parse error for unknown mode 'banana'"
     );
 }
 

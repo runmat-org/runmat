@@ -32,6 +32,8 @@ struct Parser {
     superclass_constructor_output: Option<String>,
     sections: Vec<ScriptSection>,
     function_help: Option<FunctionHelpCollector>,
+    /// Names the source assigns; their statements are never command syntax.
+    assigned_names: std::collections::HashSet<String>,
 }
 
 pub fn parse(input: &str) -> Result<Program, SyntaxError> {
@@ -154,7 +156,9 @@ fn prepare_parser(
         });
     }
 
+    let assigned_names = command::assigned_names(&tokens);
     Ok(Parser {
+        assigned_names,
         tokens,
         pos: 0,
         input: input.to_string(),

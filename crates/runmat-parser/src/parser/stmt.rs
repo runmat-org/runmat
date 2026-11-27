@@ -82,6 +82,9 @@ impl Parser {
                     if self.can_start_command_form() {
                         return self.parse_command_stmt();
                     }
+                    if let Some(command) = self.try_parse_generic_command() {
+                        return command;
+                    }
                     if let Some(lv) = self.try_parse_lvalue_assign()? {
                         return Ok(lv);
                     }

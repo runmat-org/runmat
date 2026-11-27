@@ -221,3 +221,14 @@ fn evalc_callsite_forms() {
     let mut session = RunMatSession::with_options(false, false).expect("session");
     run_clean(&mut session, EVALC_CALLSITE_FORMS);
 }
+
+/// Round 15 forms: command syntax, NaT, Format letters, temporal
+/// concatenation, validatestring and readstruct types.
+#[test]
+fn round_fifteen_forms() {
+    let _serial = cwd_lock();
+    let dir = tempfile::TempDir::new().expect("output folder");
+    let folder = dir.path().to_string_lossy().replace('\'', "''");
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, &ROUND_FIFTEEN_FORMS.replace("@DIR@", &folder));
+}

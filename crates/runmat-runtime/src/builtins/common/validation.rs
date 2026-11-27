@@ -138,6 +138,7 @@ pub(crate) mod must_be_vector;
 pub(crate) mod settings_scalar;
 pub(crate) mod namedargs2cell;
 pub(crate) mod validate_attributes;
+pub(crate) mod validate_string;
 pub(crate) mod validate_function_signatures_json;
 
 #[cfg(test)]

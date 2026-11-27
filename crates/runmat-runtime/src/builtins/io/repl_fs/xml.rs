@@ -453,6 +453,9 @@ use parser::{
     xml_node_to_struct, ReadStructOptions,
 };
 
+#[path = "xml/output.rs"]
+mod output;
+
 #[path = "xml/serialize.rs"]
 mod serialize;
 #[cfg(test)]

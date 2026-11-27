@@ -338,17 +338,17 @@ fn readstruct_imports_xml_children_attributes_and_repeats() {
     let Value::Struct(st) = value else {
         panic!("expected readstruct result");
     };
-    assert_eq!(st.fields.get("idAttribute"), Some(&char_value("r1")));
-    assert_eq!(st.fields.get("label"), Some(&char_value("done")));
-    let Some(Value::Cell(items)) = st.fields.get("item") else {
-        panic!("expected repeated item cell");
+    // readstruct.html: text is a string scalar and repeated elements are a
+    // 1-by-N structure array.
+    assert_eq!(st.fields.get("idAttribute"), Some(&Value::string("r1")));
+    assert_eq!(st.fields.get("label"), Some(&Value::string("done")));
+    let Some(Value::StructArray(items)) = st.fields.get("item") else {
+        panic!("expected repeated item structure array");
     };
-    assert_eq!(items.rows, 2);
-    let Value::Struct(first) = &items.data()[0] else {
-        panic!("expected first item struct");
-    };
-    assert_eq!(first.fields.get("codeAttribute"), Some(&char_value("a")));
-    assert_eq!(first.fields.get("Text"), Some(&char_value("one")));
+    assert_eq!(items.shape(), &[1, 2]);
+    let first = items.get_linear(0).expect("first item");
+    assert_eq!(first.fields.get("codeAttribute"), Some(&Value::string("a")));
+    assert_eq!(first.fields.get("Text"), Some(&Value::string("one")));
     let _ = std::fs::remove_file(path);
 }
 
@@ -373,8 +373,8 @@ fn readstruct_supports_xml_option_aliases() {
     let Value::Struct(st) = value else {
         panic!("expected readstruct result");
     };
-    assert_eq!(st.fields.get("id_attr"), Some(&char_value("r1")));
-    assert_eq!(st.fields.get("Body"), Some(&char_value("body")));
+    assert_eq!(st.fields.get("id_attr"), Some(&Value::string("r1")));
+    assert_eq!(st.fields.get("Body"), Some(&Value::string("body")));
     let _ = std::fs::remove_file(path);
 }
 
