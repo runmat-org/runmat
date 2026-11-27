@@ -19,7 +19,10 @@ pub(crate) const UI_FONT_MEDIUM: &str = "Inter Medium";
 /// Family name of the semibold UI face, used for bold control text.
 pub(crate) const UI_FONT_BOLD: &str = "Inter SemiBold";
 
-use crate::ui_font_data::{INTER_MEDIUM, INTER_REGULAR, INTER_SEMIBOLD};
+use crate::ui_font_data::{INTER_MEDIUM, INTER_REGULAR, INTER_SEMIBOLD, TEX_SYMBOLS};
+
+/// Font data name of the TeX symbol fallback face (never a FontName value).
+const TEX_SYMBOL_FACE: &str = "TeX Symbols Subset";
 
 /// A new egui context for a plot overlay on any host: the UI font faces
 /// installed and the overlay's dark theme applied.
@@ -33,9 +36,15 @@ pub(crate) fn overlay_context() -> egui::Context {
 }
 
 /// Add the UI faces to `fonts` as named families. Each family falls back to
-/// egui's proportional fonts for glyphs Inter does not have.
+/// egui's proportional fonts for glyphs Inter does not have, and last to the
+/// TeX symbol face.
 pub(crate) fn add_ui_fonts(fonts: &mut FontDefinitions) {
-    let fallback = fonts.families[&FontFamily::Proportional].clone();
+    fonts.font_data.insert(
+        TEX_SYMBOL_FACE.to_owned(),
+        Arc::new(FontData::from_static(TEX_SYMBOLS)),
+    );
+    let mut fallback = fonts.families[&FontFamily::Proportional].clone();
+    fallback.push(TEX_SYMBOL_FACE.to_owned());
     for (name, bytes) in [
         (UI_FONT, INTER_REGULAR),
         (UI_FONT_MEDIUM, INTER_MEDIUM),
@@ -48,10 +57,12 @@ pub(crate) fn add_ui_fonts(fonts: &mut FontDefinitions) {
         family.extend(fallback.iter().cloned());
         fonts.families.insert(FontFamily::Name(name.into()), family);
     }
-    // Plot text keeps egui's proportional face and falls back to the UI face
-    // for glyphs it lacks (arrows and math symbols in TeX markup).
+    // Plot text keeps egui's proportional face and falls back to the UI face,
+    // then the TeX symbol face, for glyphs it lacks (arrows and math symbols
+    // in TeX markup).
     if let Some(proportional) = fonts.families.get_mut(&FontFamily::Proportional) {
         proportional.push(UI_FONT.to_owned());
+        proportional.push(TEX_SYMBOL_FACE.to_owned());
     }
 }
 

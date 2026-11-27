@@ -69,7 +69,8 @@ pub(crate) use axis_limits::{
     set_axis_tick_formats_for_axes_for_property, set_axis_tick_labels_for_axes_for_property,
     set_axis_ticks_for_axes_for_property, set_axis_z_limits_preserving_selection_for_property,
     set_data_aspect_ratio_for_axes_for_property, set_log_modes_for_axes_for_property,
-    set_view_for_axes_for_property, set_y_axis_location_for_axes_for_property,
+    set_tick_label_interpreter_for_axes_for_property, set_view_for_axes_for_property,
+    set_y_axis_location_for_axes_for_property,
 };
 #[path = "property_mutation/selection.rs"]
 mod selection;

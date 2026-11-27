@@ -315,9 +315,97 @@ pub struct AppControlFrame {
     pub classic_input: AppClassicInput,
     #[serde(default, skip_serializing_if = "AppLabelTextStyle::is_default")]
     pub label_text_style: AppLabelTextStyle,
+    /// Panel and button group border (BorderType, BorderWidth, BorderColor,
+    /// HighlightColor). Other controls keep the default.
+    #[serde(default, skip_serializing_if = "AppPanelBorder::is_default")]
+    pub panel_border: AppPanelBorder,
     pub wrap: bool,
     pub visible: bool,
     pub enabled: bool,
+}
+
+/// R2026a Panel BorderType.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AppBorderType {
+    /// A solid line in BorderColor (the default).
+    #[default]
+    Line,
+    None,
+    EtchedIn,
+    EtchedOut,
+    BeveledIn,
+    BeveledOut,
+}
+
+impl AppBorderType {
+    pub const NAMES: [(&'static str, Self); 6] = [
+        ("line", Self::Line),
+        ("none", Self::None),
+        ("etchedin", Self::EtchedIn),
+        ("etchedout", Self::EtchedOut),
+        ("beveledin", Self::BeveledIn),
+        ("beveledout", Self::BeveledOut),
+    ];
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::NAMES
+            .iter()
+            .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name.trim()))
+            .map(|(_, border)| *border)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        Self::NAMES
+            .iter()
+            .find(|(_, border)| *border == self)
+            .map(|(name, _)| *name)
+            .expect("every border type is named")
+    }
+}
+
+/// Largest BorderWidth in pixels a host paints.
+pub const MAX_APP_PANEL_BORDER_WIDTH: f64 = 64.0;
+
+/// A panel's border. `color` (BorderColor) paints 'line' borders and the
+/// shadow side of etched and beveled ones; `highlight` (HighlightColor)
+/// paints their lit side. `None` colors take the theme border color.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppPanelBorder {
+    pub border_type: AppBorderType,
+    pub width: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[f64; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub highlight: Option<[f64; 3]>,
+}
+
+impl Default for AppPanelBorder {
+    fn default() -> Self {
+        Self {
+            border_type: AppBorderType::Line,
+            width: 1.0,
+            color: None,
+            highlight: None,
+        }
+    }
+}
+
+impl AppPanelBorder {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn is_valid(&self) -> bool {
+        let unit = |color: &Option<[f64; 3]>| {
+            color.is_none_or(|rgb| rgb.iter().all(|c| c.is_finite() && (0.0..=1.0).contains(c)))
+        };
+        self.width.is_finite()
+            && (0.0..=MAX_APP_PANEL_BORDER_WIDTH).contains(&self.width)
+            && unit(&self.color)
+            && unit(&self.highlight)
+    }
 }
 
 /// What a classic uicontrol asks its host to report beyond the Callback.
@@ -531,10 +619,36 @@ impl AppControlFrame {
             icon_alignment: AppIconAlignment::default(),
             classic_input: AppClassicInput::default(),
             label_text_style: AppLabelTextStyle::default(),
+            panel_border: AppPanelBorder::default(),
             wrap: false,
             visible: true,
             enabled: true,
         }
+    }
+
+    /// A panel's content insets in pixels, `[left, top, right, bottom]`:
+    /// the border (BorderWidth, doubled for etched borders) plus the title
+    /// band when Title is not empty. Hosts place children in this box and the
+    /// runtime reports it as InnerPosition.
+    pub fn panel_content_insets(&self) -> [f64; 4] {
+        let border = match self.panel_border.border_type {
+            AppBorderType::None => 0.0,
+            AppBorderType::EtchedIn | AppBorderType::EtchedOut => 2.0 * self.panel_border.width,
+            _ => self.panel_border.width,
+        };
+        // The Desktop's 3-pixel content gutter inside a 1-pixel border.
+        let inset = 3.0 + border;
+        let title = if self.text.is_empty() {
+            0.0
+        } else {
+            let points = if self.font_size_set {
+                self.points
+            } else {
+                f64::from(DEFAULT_APP_CONTROL_TEXT_POINTS)
+            };
+            points + 8.0
+        };
+        [inset, inset + title, inset, inset]
     }
 
     pub fn is_valid(&self) -> bool {
@@ -555,6 +669,8 @@ impl AppControlFrame {
                 .enumerate()
                 .all(|(i, child)| !self.grid_child_order[..i].contains(child))
             && (self.kind.has_text_style() || self.label_text_style.is_default())
+            && self.panel_border.is_valid()
+            && (self.kind.has_panel_body() || self.panel_border.is_default())
             && (self.kind == AppControlKind::Label || self.label_text_style.interpreter.is_none())
             && self
                 .label_text_style
@@ -753,9 +869,10 @@ impl AppControlKind {
     }
 
     /// Controls whose text takes FontName, FontWeight, FontAngle and a
-    /// Tooltip: the styled-text controls and the edit fields.
+    /// Tooltip: the styled-text controls, the edit fields, and panel and
+    /// button group titles.
     pub fn has_text_style(self) -> bool {
-        self.has_styled_text() || self.is_edit_field()
+        self.has_styled_text() || self.is_edit_field() || self.has_panel_body()
     }
 
     /// These controls expose InnerPosition as an alias of Position.

@@ -262,24 +262,25 @@ mod tests {
         assert_eq!(bold.job.sections[1].format.color, Color32::BLACK);
     }
 
-    /// TeX symbols no bundled face covers (pinned after the first run).
-    const MISSING_TEX_GLYPHS: usize = 29;
-
-    /// Lists TeX symbols the bundled fonts cannot paint. The list is the
-    /// font gap to close with a fallback face; it must not grow.
+    /// Lists TeX symbols the bundled fonts cannot paint, for plot text
+    /// (proportional) and control text (the UI face).
     #[test]
     fn tex_symbol_glyph_coverage() {
         let ctx = context();
-        let font = FontId::proportional(14.0);
+        let plot = FontId::proportional(14.0);
+        let control = crate::overlay::ui_font::control_font(&ctx, 14.0, false);
         let missing: Vec<String> = TEX_SYMBOL_NAMES
             .iter()
             .filter(|name| {
                 let symbol = tex_symbol(name).expect("symbol").to_string();
-                !ctx.fonts(|fonts| fonts.has_glyphs(&font, &symbol))
+                [&plot, &control]
+                    .iter()
+                    .any(|font| !ctx.fonts(|fonts| fonts.has_glyphs(font, &symbol)))
             })
             .map(|name| format!("\\{name}"))
             .collect();
         eprintln!("TeX symbols without a glyph: {missing:?}");
-        assert!(missing.len() <= MISSING_TEX_GLYPHS, "{missing:?}");
+        // The TeX symbol face covers the whole table.
+        assert!(missing.is_empty(), "{missing:?}");
     }
 }

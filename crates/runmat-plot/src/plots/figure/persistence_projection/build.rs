@@ -216,6 +216,7 @@ fn project_axes_metadata(
         y_tick_format: source.y_tick_format.clone(),
         x_tick_label_rotation: source.x_tick_label_rotation,
         y_tick_label_rotation: source.y_tick_label_rotation,
+        tick_label_interpreter: source.tick_label_interpreter.clone(),
         x_limits: source.x_limits,
         y_limits: source.y_limits,
         z_limits: source.z_limits,

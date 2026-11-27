@@ -1307,6 +1307,7 @@ fn canonical_property_name(name: &str) -> Cow<'_, str> {
         "xticklabelrotation" => Cow::Borrowed("xticklabelrotation"),
         "yticklabelrotation" => Cow::Borrowed("yticklabelrotation"),
         "ticklabelrotation" => Cow::Borrowed("ticklabelrotation"),
+        "ticklabelinterpreter" => Cow::Borrowed("ticklabelinterpreter"),
         "hiddenlineremoval" => Cow::Borrowed("hiddenlineremoval"),
         "xscale" => Cow::Borrowed("xscale"),
         "yscale" => Cow::Borrowed("yscale"),
@@ -2001,6 +2002,17 @@ fn apply_axes_property_with_runtime(
                 axes_index,
                 meta.x_tick_format,
                 Some(format),
+            )
+            .map_err(|err| map_figure_error(builtin, err))?;
+            Ok(())
+        }
+        "ticklabelinterpreter" => {
+            let interpreter = tick_label_interpreter_from_value(value, builtin)?;
+            super::state::set_tick_label_interpreter_for_axes_for_property(
+                authority,
+                handle,
+                axes_index,
+                Some(interpreter),
             )
             .map_err(|err| map_figure_error(builtin, err))?;
             Ok(())
@@ -2903,6 +2915,26 @@ fn get_world_text_property(
             if let Some(font_size) = annotation.style.font_size {
                 st.insert("FontSize", Value::Num(font_size as f64));
             }
+            st.insert(
+                "HorizontalAlignment",
+                Value::string(
+                    annotation
+                        .style
+                        .horizontal_alignment
+                        .clone()
+                        .unwrap_or_else(|| "left".to_string()),
+                ),
+            );
+            st.insert(
+                "VerticalAlignment",
+                Value::string(
+                    annotation
+                        .style
+                        .vertical_alignment
+                        .clone()
+                        .unwrap_or_else(|| "middle".to_string()),
+                ),
+            );
             st.insert("Visible", Value::Bool(annotation.style.visible));
             Ok(Value::Struct(st.finish()))
         }
@@ -2935,6 +2967,20 @@ fn get_world_text_property(
             annotation.style.font_size.unwrap_or_default() as f64
         )),
         Some("visible") => Ok(Value::Bool(annotation.style.visible)),
+        // R2026a Text properties: HorizontalAlignment defaults to 'left' and
+        // VerticalAlignment to 'middle'.
+        Some("horizontalalignment") => Ok(Value::string(
+            annotation
+                .style
+                .horizontal_alignment
+                .unwrap_or_else(|| "left".to_string()),
+        )),
+        Some("verticalalignment") => Ok(Value::string(
+            annotation
+                .style
+                .vertical_alignment
+                .unwrap_or_else(|| "middle".to_string()),
+        )),
         Some(other) => Err(plotting_error(
             builtin,
             format!("{builtin}: unsupported text property `{other}`"),
@@ -7591,6 +7637,19 @@ fn tick_format_from_value(
         })?
         .ok_or_else(|| plotting_error(builtin, format!("{builtin}: {property} must be text")))?;
     Ok(runmat_plot::core::plot_renderer::plot_utils::canonical_tick_label_format(&format))
+}
+
+/// Axes `TickLabelInterpreter`: 'tex' (default), 'latex' or 'none'.
+pub(super) fn tick_label_interpreter_from_value(
+    value: &Value,
+    builtin: &'static str,
+) -> BuiltinResult<String> {
+    text_alignment(
+        &ValidatedStyleValue::new(value, builtin)?,
+        builtin,
+        "TickLabelInterpreter",
+        &["tex", "latex", "none"],
+    )
 }
 
 fn tick_angle_from_value(

@@ -25,6 +25,8 @@ use runmat_value::Value;
 mod language;
 #[path = "app_control/classic.rs"]
 mod classic;
+#[path = "app_control/panel.rs"]
+mod panel;
 #[path = "app_control/choice.rs"]
 mod choice;
 #[path = "app_control/restyle.rs"]
@@ -260,6 +262,8 @@ struct ControlProperties {
     user_data: Option<callbacks::GraphicsValueToken>,
     /// The authored button Icon value; the frame holds the prepared icon.
     icon: Option<callbacks::GraphicsValueToken>,
+    /// Panel SizeChangedFcn, ResizeFcn and ButtonDownFcn, held as values.
+    panel_callbacks: [Option<callbacks::GraphicsValueToken>; 3],
     classic_range: Option<classic::ControlRange>,
     /// The Callback of a classic style with no callback role ('text'),
     /// held with no queue registration; see [`activation::park`].
@@ -283,6 +287,7 @@ impl ControlProperties {
             || self.tooltip.is_some()
             || self.user_data.is_some()
             || self.icon.is_some()
+            || self.panel_callbacks.iter().any(Option::is_some)
             || self.classic_range.is_some()
             || self.edit_field.is_some()
             || self.drop_edit_field
@@ -302,6 +307,14 @@ impl ControlProperties {
                 .user_data
                 .and_then(|user_data| current.user_data.replace(user_data)),
             icon: self.icon.and_then(|icon| current.icon.replace(icon)),
+            panel_callbacks: {
+                let [a, b, c] = self.panel_callbacks;
+                [
+                    a.and_then(|value| current.panel_callbacks[0].replace(value)),
+                    b.and_then(|value| current.panel_callbacks[1].replace(value)),
+                    c.and_then(|value| current.panel_callbacks[2].replace(value)),
+                ]
+            },
             classic_range: self
                 .classic_range
                 .and_then(|range| current.classic_range.replace(range)),
@@ -1110,6 +1123,11 @@ pub(crate) fn read(
             Some(name) if name.eq_ignore_ascii_case("userdata") => {
                 entry.properties.user_data.clone()
             }
+            Some(name) if frame.kind.has_panel_body() && panel::callback_index(name).is_some() => {
+                entry.properties.panel_callbacks
+                    [panel::callback_index(name).expect("panel callback")]
+                .clone()
+            }
             Some(name)
                 if name.eq_ignore_ascii_case("icon")
                     || (entry.class == runmat_types::standard::UI_CONTROL
@@ -1176,6 +1194,15 @@ pub(crate) fn read(
             .map(Value::Tensor)
             .map_err(|_| failure(builtin, "control position cannot be materialized"));
     }
+    if frame.kind.has_panel_body() {
+        if let Some(value) = panel::read(&frame, &classic_range, parent_size, name, builtin)? {
+            work.check()?;
+            selection
+                .ensure_current()
+                .map_err(|error| map_figure_error(builtin, error))?;
+            return Ok(value);
+        }
+    }
     if class == runmat_types::standard::UI_CONTROL {
         if let Some(value) = classic::read(
             &frame,
@@ -1229,6 +1256,14 @@ pub(crate) fn read(
         }
         "max" if class == runmat_types::standard::UI_CONTROL && classic::has_range(frame.kind) => {
             Value::Num(classic_range.max)
+        }
+        callback if frame.kind.has_panel_body() && panel::callback_index(callback).is_some() => {
+            match label_value {
+                Some(value) => value.resolve_in_context(Some(runtime)).ok_or_else(|| {
+                    failure(builtin, "control value belongs to a retired runtime")
+                })?,
+                None => Value::CharArray(runmat_value::CharArray::new_row("")),
+            }
         }
         "layout" if frame.kind != AppControlKind::Tab => {
             grid::layout_value(runtime, selection, builtin)?

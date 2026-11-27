@@ -285,18 +285,27 @@ impl AppEditors {
                 .background_color(background)
                 .text_color(text_color)
                 .interactive(interactive);
-                if multiline {
+                let output = if multiline {
                     egui::ScrollArea::vertical()
                         .id_salt(widget.with("multiline-scroll"))
                         .max_height(bounds.height())
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            ui.add_sized([ui.available_width(), bounds.height()], edit)
+                            let output = edit.show(ui);
+                            crate::overlay::app_control::paint_edit_text_fills(
+                                ui, frame, &output, text_color,
+                            );
+                            output
                         })
                         .inner
                 } else {
-                    ui.put(bounds, edit)
-                }
+                    let output = edit.show(ui);
+                    crate::overlay::app_control::paint_edit_text_fills(
+                        ui, frame, &output, text_color,
+                    );
+                    output
+                };
+                output.response
             })
             .inner;
         if let Some(before_composition) = restore_composition {

@@ -473,7 +473,9 @@ impl PlotOverlay {
                             .collect::<Vec<_>>()
                     })
             });
-        let max_label_width = if let Some(labels) = categorical.or(explicit_labels) {
+        // Explicit labels replace a bar chart's inferred category labels when
+        // drawn, so they size the band first.
+        let max_label_width = if let Some(labels) = explicit_labels.or(categorical) {
             labels
                 .iter()
                 .map(|label| {
@@ -2649,6 +2651,9 @@ impl PlotOverlay {
             let y_tick_angle = axes_index
                 .map(|idx| plot_renderer.overlay_y_tick_label_rotation_for_axes(idx))
                 .unwrap_or(0.0);
+            let tick_interpreter = axes_index.map_or(TextInterpreter::Tex, |idx| {
+                plot_renderer.overlay_tick_label_interpreter_for_axes(idx)
+            });
 
             // Histogram numeric tick support and categorical axis support
             let (mut cat_x, mut cat_y) = (false, false);
@@ -2714,6 +2719,7 @@ impl PlotOverlay {
                             tick_font.clone(),
                             label_color,
                             x_tick_angle,
+                            tick_interpreter,
                         );
                     }
                 }
@@ -2755,6 +2761,7 @@ impl PlotOverlay {
                             tick_font.clone(),
                             label_color,
                             x_tick_angle,
+                            tick_interpreter,
                         );
                     }
                 }
@@ -2799,6 +2806,7 @@ impl PlotOverlay {
                         tick_font.clone(),
                         label_color,
                         y_tick_angle,
+                        tick_interpreter,
                     );
                 }
             }
@@ -2842,6 +2850,7 @@ impl PlotOverlay {
                             tick_font.clone(),
                             label_color,
                             y_tick_angle,
+                            tick_interpreter,
                         );
                     }
                 }
@@ -2893,6 +2902,7 @@ impl PlotOverlay {
                             tick_font.clone(),
                             label_color,
                             x_tick_angle,
+                            tick_interpreter,
                         );
                     }
                 } else {
@@ -2934,6 +2944,7 @@ impl PlotOverlay {
                             tick_font.clone(),
                             label_color,
                             y_tick_angle,
+                            tick_interpreter,
                         );
                     }
                 }
@@ -2971,6 +2982,7 @@ impl PlotOverlay {
                         tick_font.clone(),
                         label_color,
                         x_tick_angle,
+                        tick_interpreter,
                     );
                 }
             } else if draw_x_axis && !cat_x && !custom_hist_x {
@@ -2993,6 +3005,7 @@ impl PlotOverlay {
                         tick_font.clone(),
                         label_color,
                         x_tick_angle,
+                        tick_interpreter,
                     );
                 }
             }
@@ -3029,6 +3042,7 @@ impl PlotOverlay {
                         tick_font.clone(),
                         label_color,
                         y_tick_angle,
+                        tick_interpreter,
                     );
                 }
             } else if !cat_y {
@@ -3054,12 +3068,14 @@ impl PlotOverlay {
                         tick_font.clone(),
                         label_color,
                         y_tick_angle,
+                        tick_interpreter,
                     );
                 }
             }
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw_tick_label(
         ui: &egui::Ui,
         pos: Pos2,
@@ -3068,6 +3084,7 @@ impl PlotOverlay {
         font_id: FontId,
         text_color: Color32,
         angle_degrees: f64,
+        interpreter: TextInterpreter,
     ) {
         let text = text.to_string();
         if angle_degrees.abs() <= f64::EPSILON {
@@ -3094,24 +3111,31 @@ impl PlotOverlay {
                 );
                 return;
             }
-            // Tick labels take the TeX default of TickLabelInterpreter.
-            let mut base =
-                crate::overlay::text_markup::MarkupBase::new(font_id.size, text_color, false);
-            base.family = font_id.family;
+        }
+        // Tick labels follow the axes' TickLabelInterpreter ('tex' by default).
+        let mut base =
+            crate::overlay::text_markup::MarkupBase::new(font_id.size, text_color, false);
+        base.family = font_id.family;
+        if angle_degrees.abs() <= f64::EPSILON {
             crate::overlay::text_markup::paint_text(
                 ui.painter(),
                 pos,
                 anchor,
                 &text,
-                TextInterpreter::Tex,
+                interpreter,
                 &base,
             );
             return;
         }
 
-        let galley = ui
-            .painter()
-            .layout_no_wrap(text.to_string(), font_id, text_color);
+        let markup = crate::overlay::text_markup::parsed(ui.ctx(), &text, interpreter);
+        let (galley, bold) = crate::overlay::text_markup::layout(
+            ui.ctx(),
+            &markup,
+            &base,
+            anchor.x(),
+            f32::INFINITY,
+        );
         let size = galley.size();
         let rect = anchor.anchor_size(pos, size);
         let local_anchor = pos - rect.min;
@@ -3122,10 +3146,21 @@ impl PlotOverlay {
             local_anchor.x * cos - local_anchor.y * sin,
             local_anchor.x * sin + local_anchor.y * cos,
         );
-        let mut shape = egui::epaint::TextShape::new(pos - rotated_anchor, galley, text_color);
-        shape.angle = radians;
-        shape.override_text_color = Some(text_color);
-        ui.painter().add(shape);
+        // Runs keep their own colors; bold runs add their fills along the
+        // rotated axes.
+        let rotate = |v: egui::Vec2| egui::vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
+        let mut shapes = vec![(egui::Vec2::ZERO, galley)];
+        if let Some(bold) = bold {
+            for &offset in &crate::overlay::text_fill_offsets(true)[1..] {
+                shapes.push((rotate(offset), bold.clone()));
+            }
+        }
+        for (offset, galley) in shapes {
+            let mut shape =
+                egui::epaint::TextShape::new(pos - rotated_anchor + offset, galley, text_color);
+            shape.angle = radians;
+            ui.painter().add(shape);
+        }
     }
 
     /// Draw a CAD-style XYZ orientation gizmo in the bottom-left corner of the plot rect.
@@ -3627,6 +3662,7 @@ impl PlotOverlay {
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw_legend(
         &self,
         ui: &mut egui::Ui,
@@ -4202,20 +4238,12 @@ impl PlotOverlay {
             };
             let color = Self::style_color(&style, self.theme_text_color());
             let font_size = Self::style_font_size(&style, 14.0, scale);
-            let (offset, anchor) = match Self::text_alignment_anchor(&style) {
-                Some(anchor) => (egui::Vec2::ZERO, anchor),
-                None if is_3d => (
-                    egui::vec2(0.0, -8.0 * scale.max(0.75)),
-                    Align2::CENTER_CENTER,
-                ),
-                None => (
-                    egui::vec2(0.0, 6.0 * scale.max(0.75)),
-                    Align2::CENTER_CENTER,
-                ),
-            };
+            // R2026a Text: HorizontalAlignment 'left' and VerticalAlignment
+            // 'middle' by default, so the point sits at the left middle of the text.
+            let anchor = Self::text_alignment_anchor(&style).unwrap_or(Align2::LEFT_CENTER);
             Self::paint_styled_text(
                 &ui.painter().with_clip_rect(plot_rect),
-                screen + offset,
+                screen,
                 anchor,
                 &text,
                 font_size,

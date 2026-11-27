@@ -124,31 +124,52 @@ pub(crate) fn paint_passive_edit_field(
         } else {
             egui::TextEdit::singleline(&mut text)
         };
-        ui.put(
-            bounds,
-            edit.id(layer.with(("passive-edit-field", frame.slot)))
-                .hint_text(frame.placeholder.as_str())
-                .font(control_font(ui.ctx(), frame, false))
-                .layouter(&mut layouter)
-                // Center single-line text in the field box with the Desktop's inset.
-                .min_size(bounds.size())
-                .vertical_align(
-                    if frame.editor_input
-                        == crate::plots::app_control::AppEditorInputMode::Multiline
-                    {
-                        egui::Align::Min
-                    } else {
-                        egui::Align::Center
-                    },
-                )
-                .margin(egui::Margin::symmetric(8, 2))
-                .desired_width(bounds.width())
-                .horizontal_align(align)
-                .background_color(background)
-                .text_color(text_color)
-                .interactive(false),
-        );
+        let edit = edit
+            .id(layer.with(("passive-edit-field", frame.slot)))
+            .hint_text(frame.placeholder.as_str())
+            .font(control_font(ui.ctx(), frame, false))
+            .layouter(&mut layouter)
+            // Center single-line text in the field box with the Desktop's inset.
+            .min_size(bounds.size())
+            .vertical_align(
+                if frame.editor_input == crate::plots::app_control::AppEditorInputMode::Multiline {
+                    egui::Align::Min
+                } else {
+                    egui::Align::Center
+                },
+            )
+            .margin(egui::Margin::symmetric(8, 2))
+            .desired_width(bounds.width())
+            .horizontal_align(align)
+            .background_color(background)
+            .text_color(text_color)
+            .interactive(false);
+        let output = edit.show(ui);
+        paint_edit_text_fills(ui, frame, &output, text_color);
     });
+}
+
+/// Bold edit text in a font without a bold face (a FontName other than the
+/// UI font) gets the overlay's glyph fills over the laid-out text, as bold
+/// labels do. The UI font paints bold with its semibold face and needs none.
+pub(crate) fn paint_edit_text_fills(
+    ui: &egui::Ui,
+    frame: &AppControlFrame,
+    output: &egui::text_edit::TextEditOutput,
+    color: Color32,
+) {
+    if !is_bold(frame)
+        || output.galley.is_empty()
+        || galley_font(&output.galley).is_some_and(crate::overlay::ui_font::is_ui_face)
+    {
+        return;
+    }
+    let painter = ui
+        .painter()
+        .with_clip_rect(output.text_clip_rect.intersect(ui.clip_rect()));
+    for &offset in crate::overlay::text_fill_offsets(true).iter().skip(1) {
+        painter.galley(output.galley_pos + offset, output.galley.clone(), color);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -616,8 +637,16 @@ pub(crate) fn paint_tree_with_editors(
             }
             if let Some(content) = content {
                 let visible = clipped.intersect(content);
-                if visible.width() > 0.0 && visible.height() > 0.0 {
+                if visible.width() > 0.0 && visible.height() > 0.0 && frame.enabled {
                     self.paint(ui, Some(frame.slot), content, visible, depth + 1);
+                } else if visible.width() > 0.0 && visible.height() > 0.0 {
+                    // Panel Enable 'off': its children fade and take no input.
+                    let interactive = std::mem::replace(&mut self.interactive, false);
+                    ui.scope(|ui| {
+                        ui.multiply_opacity(0.5);
+                        self.paint(ui, Some(frame.slot), content, visible, depth + 1);
+                    });
+                    self.interactive = interactive;
                 }
             }
         }
@@ -1051,15 +1080,10 @@ fn relative_rect(viewport: Rect, position: [f64; 4]) -> Rect {
 }
 
 fn panel_content(panel: Rect, frame: &AppControlFrame) -> Rect {
-    let inset = 4.0;
-    let title = if frame.text.is_empty() {
-        0.0
-    } else {
-        control_points(frame) + 8.0
-    };
+    let [left, top, right, bottom] = frame.panel_content_insets().map(|inset| inset as f32);
     Rect::from_min_max(
-        pos2(panel.left() + inset, panel.top() + inset + title),
-        pos2(panel.right() - inset, panel.bottom() - inset),
+        pos2(panel.left() + left, panel.top() + top),
+        pos2(panel.right() - right, panel.bottom() - bottom),
     )
 }
 
@@ -1108,7 +1132,6 @@ fn paint_clipped(
     } else {
         colors.fill
     };
-    let outline = egui::Stroke::new(1.0, colors.stroke);
     let style = &CONTROL_STYLE;
     // Chrome strokes and the focus ring may reach past the control's own
     // rectangle; they stay inside the ancestors' clip. Text keeps `clip`.
@@ -1127,7 +1150,7 @@ fn paint_clipped(
             radius,
             frame.background_color.map_or(colors.panel, rgb),
         );
-        painter.rect_stroke(rect, radius, outline, crate::overlay::OUTLINE_STROKE_KIND);
+        paint_panel_border(&painter, rect, radius, &frame.panel_border, colors.stroke);
     } else if marked_choice {
         if let Some(color) = frame.background_color {
             painter.rect_filled(rect, 0.0, rgb(color));
@@ -1401,7 +1424,8 @@ fn control_galley(
         frame,
         !is_bold(frame) && frame.kind.is_button(),
     );
-    if frame.kind.has_styled_text() {
+    // Panel titles take FontAngle as styled control text does.
+    if frame.kind.has_styled_text() || frame.kind.has_panel_body() {
         let wrap_width = allocated_width
             .filter(|_| frame.wrap)
             .map_or(f32::INFINITY, |width| {
@@ -1488,6 +1512,67 @@ fn measure_control(
             })
         }
         _ => None,
+    }
+}
+
+/// Paint a panel border (R2026a Panel BorderType, BorderWidth, BorderColor,
+/// HighlightColor). 'line' strokes the rounded box in BorderColor; etched
+/// borders draw a shadow and a highlight line one width apart; beveled
+/// borders light two sides and shade the other two.
+fn paint_panel_border(
+    painter: &egui::Painter,
+    rect: Rect,
+    radius: f32,
+    border: &crate::plots::app_control::AppPanelBorder,
+    theme: Color32,
+) {
+    use crate::plots::app_control::AppBorderType;
+    let width = border.width as f32;
+    if border.border_type == AppBorderType::None || width <= 0.0 {
+        return;
+    }
+    let shadow = border.color.map_or(theme, rgb);
+    let highlight = border.highlight.map_or(Color32::WHITE, rgb);
+    let inside = egui::StrokeKind::Inside;
+    match border.border_type {
+        AppBorderType::None => {}
+        AppBorderType::Line => {
+            painter.rect_stroke(
+                rect,
+                radius,
+                egui::Stroke::new(width, shadow),
+                crate::overlay::OUTLINE_STROKE_KIND,
+            );
+        }
+        AppBorderType::EtchedIn | AppBorderType::EtchedOut => {
+            let (outer, inner) = if border.border_type == AppBorderType::EtchedIn {
+                (shadow, highlight)
+            } else {
+                (highlight, shadow)
+            };
+            painter.rect_stroke(rect, radius, egui::Stroke::new(width, outer), inside);
+            painter.rect_stroke(
+                rect.shrink(width),
+                radius,
+                egui::Stroke::new(width, inner),
+                inside,
+            );
+        }
+        AppBorderType::BeveledIn | AppBorderType::BeveledOut => {
+            let (top_left, bottom_right) = if border.border_type == AppBorderType::BeveledIn {
+                (shadow, highlight)
+            } else {
+                (highlight, shadow)
+            };
+            let half = width * 0.5;
+            let r = rect.shrink(half);
+            let lit = egui::Stroke::new(width, top_left);
+            let dark = egui::Stroke::new(width, bottom_right);
+            painter.line_segment([r.left_bottom(), r.left_top()], lit);
+            painter.line_segment([r.left_top(), r.right_top()], lit);
+            painter.line_segment([r.right_top(), r.right_bottom()], dark);
+            painter.line_segment([r.right_bottom(), r.left_bottom()], dark);
+        }
     }
 }
 

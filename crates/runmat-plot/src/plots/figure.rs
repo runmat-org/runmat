@@ -278,6 +278,9 @@ pub struct AxesMetadata {
     pub y_tick_format: Option<String>,
     pub x_tick_label_rotation: Option<f64>,
     pub y_tick_label_rotation: Option<f64>,
+    /// Axes `TickLabelInterpreter` ("tex", "latex", "none"); `None` is the
+    /// default 'tex'.
+    pub tick_label_interpreter: Option<String>,
     pub x_limits: Option<(f64, f64)>,
     pub y_limits: Option<(f64, f64)>,
     pub z_limits: Option<(f64, f64)>,
@@ -1833,6 +1836,32 @@ impl Figure {
             meta.y_tick_label_rotation = y_angle;
         }
         self.dirty = true;
+    }
+
+    /// Set the axes `TickLabelInterpreter` (`None` restores the 'tex' default).
+    pub fn set_axes_tick_label_interpreter(
+        &mut self,
+        axes_index: usize,
+        interpreter: Option<String>,
+    ) {
+        self.ensure_axes_metadata_capacity(axes_index + 1);
+        if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
+            meta.tick_label_interpreter = interpreter;
+        }
+        self.dirty = true;
+    }
+
+    /// The interpreter for an axes' tick labels (TickLabelInterpreter, 'tex'
+    /// by default).
+    pub fn tick_label_interpreter_for_axes(
+        &self,
+        axes_index: usize,
+    ) -> crate::plots::text_markup::TextInterpreter {
+        crate::plots::text_markup::TextInterpreter::for_plot_text(
+            self.axes_metadata
+                .get(axes_index)
+                .and_then(|meta| meta.tick_label_interpreter.as_deref()),
+        )
     }
 
     pub fn set_axes_ticks(

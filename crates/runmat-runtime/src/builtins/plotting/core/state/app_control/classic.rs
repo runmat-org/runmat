@@ -37,6 +37,10 @@ pub(super) struct ControlRange {
     /// Enable 'inactive': painted enabled, no input (projected into
     /// `AppClassicInput::inactive`; `frame.enabled` stays true).
     pub(super) inactive: bool,
+    /// Panel Scrollable, AutoResizeChildren and Clipping (panels only).
+    pub(super) scrollable: bool,
+    pub(super) auto_resize_children: bool,
+    pub(super) clipping: bool,
     /// The parent's size in pixels when this copy was read for an edit
     /// (normalized Units). Not a language property.
     pub(super) parent_size: [f64; 2],
@@ -58,6 +62,9 @@ impl Default for ControlRange {
             selected: false,
             selection_highlight: true,
             inactive: false,
+            scrollable: false,
+            auto_resize_children: true,
+            clipping: true,
             parent_size: [560.0, 420.0],
         }
     }

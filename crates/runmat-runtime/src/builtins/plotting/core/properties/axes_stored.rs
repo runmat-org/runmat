@@ -35,6 +35,7 @@ pub(crate) enum AxesStoredProperty {
     YTickLabelFormat,
     XTickLabelRotation,
     YTickLabelRotation,
+    TickLabelInterpreter,
 }
 
 #[derive(Clone)]
@@ -121,6 +122,7 @@ impl AxesStoredProperty {
             "xticklabelformat" => Self::XTickLabelFormat,
             "yticklabelformat" => Self::YTickLabelFormat,
             "xticklabelrotation" => Self::XTickLabelRotation,
+            "ticklabelinterpreter" => Self::TickLabelInterpreter,
             "yticklabelrotation" => Self::YTickLabelRotation,
             _ => return None,
         })
@@ -177,6 +179,11 @@ impl AxesStoredProperty {
             ))),
             Self::XTickLabelRotation => Number(meta.x_tick_label_rotation.unwrap_or(0.0)),
             Self::YTickLabelRotation => Number(meta.y_tick_label_rotation.unwrap_or(0.0)),
+            Self::TickLabelInterpreter => Text(Cow::Owned(
+                meta.tick_label_interpreter
+                    .clone()
+                    .unwrap_or_else(|| "tex".to_string()),
+            )),
         })
     }
 }
@@ -306,6 +313,9 @@ impl AxesStoredProperty {
             }
             Self::YTickLabelRotation => {
                 Number(tick_angle_from_value(value, NAME, "YTickLabelRotation")?)
+            }
+            Self::TickLabelInterpreter => {
+                Text(Cow::Owned(tick_label_interpreter_from_value(value, NAME)?))
             }
         })
     }

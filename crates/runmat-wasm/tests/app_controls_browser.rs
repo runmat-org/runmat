@@ -469,6 +469,75 @@ async fn tex_markup_renders_in_plot_text_and_uilabels_in_a_browser_figure() {
     shot(&canvas, surface, "tex-uilabel-browser").await;
 }
 
+/// Every R2026a Panel property reads and sets back to the value read in an
+/// ordinary figure; border types, colors and a disabled panel paint.
+#[wasm_bindgen_test(async)]
+async fn uipanel_properties_and_borders_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "pf = figure('Name', 'Panel borders', 'Visible', 'off', 'Position', [100 100 640 420]);",
+    )
+    .await;
+    let probe = shared::execute_script_with_runtime(&runtime, UIPANEL_PROBE_SCRIPT).await;
+    assert!(probe.error.is_none(), "{:?}", probe.error);
+    let run = shared::execute_script_with_runtime(&runtime, UIPANEL_BORDERS_SCRIPT).await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uipanel-borders-browser").await;
+}
+
+const UIPANEL_PROBE_SCRIPT: &str = r#"
+pprops = {'Title','TitlePosition','ForegroundColor','BackgroundColor','BorderType','BorderWidth','BorderColor', ...
+  'HighlightColor','FontName','FontSize','FontWeight','FontAngle','FontUnits','Visible','Enable','Tooltip', ...
+  'Scrollable','ContextMenu','UIContextMenu','Position','InnerPosition','OuterPosition','Units','AutoResizeChildren', ...
+  'Layout','SizeChangedFcn','ResizeFcn','ButtonDownFcn','CreateFcn','DeleteFcn','Interruptible','BusyAction', ...
+  'BeingDeleted','HitTest','Parent','Children','HandleVisibility','Type','Tag','UserData','Selected', ...
+  'SelectionHighlight','Clipping'};
+preadonly = {'Type', 'BeingDeleted', 'InnerPosition', 'Children'};
+p = uipanel(pf, 'Title', 'P', 'Position', [10 10 200 150]);
+q = uipanel(pf, 'Title', 'Q', 'Position', [220 10 200 150]);
+fails = {};
+for k = 1:numel(pprops)
+    try
+        v = get(q, pprops{k});
+        if ~any(strcmp(pprops{k}, preadonly))
+            set(q, pprops{k}, v);
+        end
+    catch e
+        fails{end + 1} = [pprops{k} ': ' e.message];
+    end
+end
+q.Parent = p; assert(isequal(q.Parent, p)); q.Parent = pf;
+q.Units = 'normalized'; r = q.Position; q.Units = 'pixels';
+assert(all(r <= 1) && isequal(size(r), [1 4]));
+ip = q.InnerPosition; op = q.OuterPosition;
+assert(ip(3) < op(3) && ip(4) < op(4));
+q.SizeChangedFcn = 'disp(1)'; assert(strcmp(q.SizeChangedFcn, 'disp(1)'));
+delete(p); delete(q);
+assert(isempty(fails), strjoin(fails, ', '));
+"#;
+
+const UIPANEL_BORDERS_SCRIPT: &str = r#"
+types = {'line', 'none', 'etchedin', 'etchedout', 'beveledin', 'beveledout'};
+for k = 1:6
+    col = mod(k-1, 3); row = floor((k-1)/3);
+    p = uipanel(pf, 'Title', types{k}, 'BorderType', types{k}, 'Position', [20+col*205 220-row*200 190 180]);
+    if k == 1
+        p.BorderWidth = 3; p.BorderColor = [0.85 0.2 0.2];
+        p.FontWeight = 'bold'; p.FontAngle = 'italic';
+    elseif k >= 3
+        p.BorderWidth = 2; p.BorderColor = [0.3 0.3 0.3]; p.HighlightColor = [0.95 0.95 0.95];
+    end
+    uicontrol(p, 'Style', 'pushbutton', 'String', 'child', 'Position', [20 20 80 24]);
+    if k == 2
+        p.Title = 'none, Enable off'; p.Enable = 'off';
+    end
+end
+assert(strcmp(p.BorderType, 'beveledout') && p.BorderWidth == 2);
+set(pf, 'Visible', 'on');
+drawnow;
+"#;
+
 const TEX_PLOT_SCRIPT: &str = r#"
 x = linspace(0, 2*pi, 100);
 plot(x, sin(x), x, cos(x).^2);
@@ -480,6 +549,14 @@ text(0.6, -0.5, '\fontsize{16}e^{i\pi} = -1, H_2O, \color[rgb]{0 0.5 0.5}\Omega 
 t = text(3.5, 0.6, 'none: x^2_i \alpha');
 t.Interpreter = 'none';
 assert(strcmp(t.Interpreter, 'none'));
+l = text(0.05, 0.85, 'left-anchored: \forall x \in A, \exists y \ni x');
+assert(strcmp(l.HorizontalAlignment, 'left') && strcmp(l.VerticalAlignment, 'middle'));
+xticks([0 pi/2 pi 3*pi/2 2*pi]);
+xticklabels({'0', '\pi/2', '\pi', '3\pi/2', '2\pi'});
+xtickangle(30);
+yticks([-1 0 1]);
+yticklabels({'-\alpha', '0', '\alpha^2'});
+assert(strcmp(get(gca, 'TickLabelInterpreter'), 'tex'));
 set(tf, 'Visible', 'on');
 drawnow;
 "#;
@@ -488,6 +565,9 @@ const TEX_LABEL_SCRIPT: &str = r#"
 a = uilabel(lf, 'Text', 'E = mc^2, \alpha \rightarrow \Omega', 'Interpreter', 'tex', 'FontSize', 20, 'Position', [30 380 580 40]);
 b = uilabel(lf, 'Text', 'H_2O {\bf bold} {\it italic} {\color{blue}blue} x^{n+1}_{i}', 'Interpreter', 'tex', 'FontSize', 20, 'Position', [30 320 580 40]);
 c = uilabel(lf, 'Text', 'Interpreter none: x^2_i \alpha', 'FontSize', 20, 'Position', [30 260 580 40]);
+d = uilabel(lf, 'Text', '\forall\exists\nabla\in\ni \cap\cup\subset\subseteq\supset\supseteq \sim\propto\equiv\cong\perp \wedge\vee\ast\angle \lfloor\rfloor\lceil\rceil \langle\rangle \Im\Re\wp', 'Interpreter', 'tex', 'FontSize', 20, 'Position', [30 200 580 40]);
+e1 = uieditfield(lf, 'Value', 'bold monospace edit', 'FontName', 'monospace', 'FontWeight', 'bold', 'FontSize', 16, 'Position', [30 140 280 30]);
+e2 = uieditfield(lf, 'Value', 'regular monospace edit', 'FontName', 'monospace', 'FontSize', 16, 'Position', [330 140 280 30]);
 assert(strcmp(a.Interpreter, 'tex') && strcmp(c.Interpreter, 'none'));
 try
     c.Interpreter = 'latex';

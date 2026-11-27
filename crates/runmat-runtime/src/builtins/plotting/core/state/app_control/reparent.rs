@@ -18,6 +18,7 @@ pub(super) async fn selected(
             frame.slot == slot
                 && (frame.kind.has_styled_text()
                     || frame.kind == AppControlKind::GridLayout
+                    || frame.kind.has_panel_body()
                     || classic::style_name(frame.kind).is_some())
         })
         .ok_or_else(|| {

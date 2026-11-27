@@ -343,7 +343,7 @@ async fn construct(
         }
     }
     let icon = super::button::prepare_icon(runtime, &work, args, classic, name).await?;
-    let classic_start = classic.then(|| classic::ControlRange {
+    let classic_start = (classic || kind.has_panel_body()).then(|| classic::ControlRange {
         parent_size: classic::construction_parent_size(parent, args, name),
         ..Default::default()
     });
@@ -526,6 +526,7 @@ pub(crate) async fn set(
     #[cfg(any(test, feature = "app-ui"))]
     lifecycle::require_live(runtime, selection, name)?;
     let input_callbacks: [bool; 3];
+    let panel_range: Option<classic::ControlRange>;
     let (classic_range, modern_editor) = {
         let guard = registry();
         let state = selection
@@ -534,12 +535,17 @@ pub(crate) async fn set(
         let slot = owned_slot(runtime, selection, state, name)?;
         let entry = &state.app_controls[&slot];
         let classic = entry.class == runmat_types::standard::UI_CONTROL;
-        let parent_slot = state
+        let own_frame = state
             .figure
             .app_control_frames()
             .iter()
-            .find(|frame| frame.slot == slot)
-            .and_then(|frame| frame.parent_slot);
+            .find(|frame| frame.slot == slot);
+        let parent_slot = own_frame.and_then(|frame| frame.parent_slot);
+        let panel = own_frame.is_some_and(|frame| frame.kind.has_panel_body());
+        panel_range = panel.then(|| classic::ControlRange {
+            parent_size: classic::parent_size(state, parent_slot),
+            ..entry.properties.classic_range.unwrap_or_default()
+        });
         input_callbacks = std::array::from_fn(|index| entry.input_actions[index].is_some());
         (
             classic.then(|| classic::ControlRange {
@@ -703,7 +709,14 @@ pub(crate) async fn set(
             if let (Some(restyle), Some(range)) = (&restyle, classic_range.as_mut()) {
                 restyle.apply(frame, range, name)?;
             }
-            let mut edited = edit(frame, args, None, name, classic_range, modern_editor)?;
+            let mut edited = edit(
+                frame,
+                args,
+                None,
+                name,
+                classic_range.or(panel_range),
+                modern_editor,
+            )?;
             let mut drop_edit_field = false;
             if let Some(restyle) = &restyle {
                 // The range carries Value, SliderStep and ListboxTop from
@@ -813,6 +826,8 @@ struct EditedControl<'a> {
     label_tooltip: Option<&'a Value>,
     label_user_data: Option<&'a Value>,
     label_icon: Option<&'a Value>,
+    /// Panel SizeChangedFcn, ResizeFcn and ButtonDownFcn values.
+    panel_callbacks: [Option<&'a Value>; 3],
     classic_range: Option<classic::ControlRange>,
     edit_field: Option<edit_field::EditFieldState>,
     #[cfg(any(test, feature = "app-ui"))]
@@ -901,6 +916,7 @@ impl EditedControl<'_> {
             && self.label_tooltip.is_none()
             && self.label_user_data.is_none()
             && self.label_icon.is_none()
+            && self.panel_callbacks.iter().all(Option::is_none)
         {
             retirement.disarm();
             return Ok(ControlProperties {
@@ -921,6 +937,11 @@ impl EditedControl<'_> {
             tooltip: retain_label_value(runtime, self.label_tooltip, name)?,
             user_data: retain_label_value(runtime, self.label_user_data, name)?,
             icon: retain_label_value(runtime, self.label_icon, name)?,
+            panel_callbacks: [
+                retain_label_value(runtime, self.panel_callbacks[0], name)?,
+                retain_label_value(runtime, self.panel_callbacks[1], name)?,
+                retain_label_value(runtime, self.panel_callbacks[2], name)?,
+            ],
             classic_range: self.classic_range,
             // Set by the constructor, or by `activation::park`.
             parked_callback: None,
@@ -949,6 +970,15 @@ fn edit<'a>(
         return Err(failure(name, "too many control properties"));
     }
     let mut edited = EditedControl::default();
+    // Panels and button groups share the classic property owner for Units,
+    // FontUnits and the policy fields (`panel::edit`), not the uicontrol
+    // properties.
+    let mut panel_range = if frame.kind.has_panel_body() {
+        classic_range.take()
+    } else {
+        None
+    };
+    let mut panel_range_changed = false;
     let classic = classic_range.is_some();
     let classic_editor = classic && frame.kind == AppControlKind::TextEditField;
     let is_modern_editor = modern_editor.is_some();
@@ -963,6 +993,12 @@ fn edit<'a>(
         let key = text(pair.get(0).expect("property pair"), 32, name)?;
         let value = pair.get(1).expect("property pair");
         let key = key.to_ascii_lowercase();
+        if let Some(range) = panel_range.as_mut() {
+            if super::panel::edit(frame, range, &key, value, name)? {
+                panel_range_changed = true;
+                continue;
+            }
+        }
         if let Some(editor) = &mut modern_editor {
             match key.as_str() {
                 "value" => {
@@ -1212,6 +1248,10 @@ fn edit<'a>(
                     return Err(failure(name, "provide ContextMenu once"));
                 }
             }
+            key if frame.kind.has_panel_body() && super::panel::callback_index(key).is_some() => {
+                let index = super::panel::callback_index(key).expect("panel callback");
+                edited.panel_callbacks[index] = Some(value);
+            }
             "text" if !frame.kind.accepts_children() && !frame.kind.is_edit_field() => {
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?
             }
@@ -1453,6 +1493,9 @@ fn edit<'a>(
         if classic_range_changed {
             edited.classic_range = Some(range);
         }
+    }
+    if panel_range_changed {
+        edited.classic_range = panel_range;
     }
     if !frame.is_valid() {
         return Err(failure(

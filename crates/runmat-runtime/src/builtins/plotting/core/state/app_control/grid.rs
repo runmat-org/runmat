@@ -478,6 +478,14 @@ pub(crate) async fn set_layout_members(
 /// Dotted assignment writes its intermediate receiver back to the child
 /// after the Row/Column setter has run. That exact owned view is already
 /// installed; accepting it never changes the child or admits a foreign view.
+fn graphics_value_is_empty(value: &Value) -> bool {
+    match value {
+        Value::Tensor(tensor) => tensor.is_empty(),
+        Value::ObjectArray(array) => array.is_empty(),
+        _ => false,
+    }
+}
+
 pub(super) fn reaccept_layout(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
@@ -485,6 +493,24 @@ pub(super) fn reaccept_layout(
     options: &Value,
     name: &'static str,
 ) -> BuiltinResult<()> {
+    // Outside a grid, Layout reads as an empty LayoutOptions array; setting
+    // that empty value back changes nothing.
+    if graphics_value_is_empty(options) {
+        let guard = registry();
+        let state = child
+            .validate(&guard)
+            .map_err(|error| map_figure_error(name, error))?;
+        let slot = owned_slot(runtime, child, state, name)?;
+        if state
+            .figure
+            .app_control_frames()
+            .iter()
+            .any(|frame| frame.slot == slot && frame.grid_cell.is_none())
+        {
+            drop(guard);
+            return work.check();
+        }
+    }
     let options = super::super::super::properties::select_graphics_property(options, name)?
         .ok_or_else(|| {
             failure(
