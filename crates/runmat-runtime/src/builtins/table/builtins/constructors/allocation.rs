@@ -689,7 +689,7 @@ mod tests {
                     "     +\n",
                     "🙂\\uD800\n",
                     "hello\n\nthere\n",
-                    "\"a\"  <missing>\n\"🙂\"  \"q\"\"r\"\n",
+                    "\"a\"  <missing>\n\"🙂\"  \"q\"r\"\n",
                     "2x1 uint64 sparse matrix with 1 nonzero entries\n  (2,1)  18446744073709551615\n",
                     "    [7]  'O''Brien'\n",
                     &mixed,
