@@ -1,8 +1,8 @@
 //! The dense numeric command-window layout, shared by ordinary and admitted sinks.
 
 use super::*;
-use runmat_value::NumericScalar;
 use runmat_value::DisplayPresentation;
+use runmat_value::NumericScalar;
 use std::fmt::{self, Write};
 
 #[derive(Clone, Copy)]
@@ -103,8 +103,13 @@ impl<'a> DenseDisplayGrid<'a> {
         if self.len == 0 {
             return Ok(());
         }
+        let float_layout = self.float_layout(presentation.numeric);
         if self.scalar() {
-            self.write_element(out, 0, presentation)?;
+            if let Some(layout) = float_layout {
+                layout.write_padded(out, self.real_at(0)?, presentation.numeric)?;
+            } else {
+                self.write_element(out, 0, presentation)?;
+            }
             return out.write_char('\n');
         }
         if widths.len() != self.columns {
@@ -121,6 +126,16 @@ impl<'a> DenseDisplayGrid<'a> {
                 if presentation.spacing == DisplaySpacing::Loose {
                     out.write_char('\n')?;
                 }
+            }
+            if let Some(layout) = float_layout {
+                for row in 0..self.rows {
+                    for column in 0..self.columns {
+                        let value = self.real_at(start + column * self.rows + row)?;
+                        layout.write_padded(out, value, presentation.numeric)?;
+                    }
+                    out.write_char('\n')?;
+                }
+                continue;
             }
             for (column, width) in widths.iter_mut().enumerate() {
                 *width = NUMERIC_MIN_COLUMN_WIDTH;
@@ -162,6 +177,29 @@ impl<'a> DenseDisplayGrid<'a> {
             }
         }
         Ok(())
+    }
+
+    fn real_at(&self, index: usize) -> Result<NumericScalar, fmt::Error> {
+        match self.elements {
+            Elements::Real(value) => value.numeric_value_at(index).ok_or(fmt::Error),
+            _ => Err(fmt::Error),
+        }
+    }
+
+    /// The command-window layout of a double or single array in the short and
+    /// long formats; `None` for integer classes, logical, complex and the
+    /// other numeric formats.
+    fn float_layout(&self, mode: FormatMode) -> Option<FloatLayout> {
+        let Elements::Real(tensor) = self.elements else {
+            return None;
+        };
+        if tensor.integer_storage().is_some() || self.len == 0 {
+            return None;
+        }
+        FloatLayout::measure(
+            (0..self.len).filter_map(|index| tensor.numeric_value_at(index)),
+            mode,
+        )
     }
 
     fn write_element(
@@ -261,5 +299,107 @@ impl Write for Lines {
             }
         }
         Ok(())
+    }
+}
+
+/// MATLAB's command-window grid for double and single arrays: every element
+/// is right-aligned in one field width (formattedDisplayText.html shows
+/// `     1     0     0`). Whole numbers use a 6-character field while every
+/// magnitude has at most three digits and a 12-character field up to nine
+/// digits. Arrays holding fractions show every element with the format's
+/// decimals (`    1.5000    3.0000` in short, three spaces before a long
+/// value) while the fixed-point form fits; otherwise each element keeps its
+/// own form after a three-space gap. A scalar uses the same field.
+#[derive(Clone, Copy)]
+pub(super) struct FloatLayout {
+    kind: FloatLayoutKind,
+    width: usize,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum FloatLayoutKind {
+    Whole,
+    Fixed(usize),
+    Free,
+}
+
+impl FloatLayout {
+    pub(super) fn measure(
+        values: impl Iterator<Item = NumericScalar> + Clone,
+        mode: FormatMode,
+    ) -> Option<Self> {
+        if !matches!(mode, FormatMode::Short | FormatMode::Long) {
+            return None;
+        }
+        let mut whole = true;
+        let mut single = false;
+        let mut max_abs = 0.0f64;
+        for value in values.clone() {
+            single |= matches!(value, NumericScalar::F32(_));
+            let number = value.materialize_f64();
+            if number.is_finite() {
+                whole &= number.fract() == 0.0;
+                max_abs = max_abs.max(number.abs());
+            }
+        }
+        let kind = if whole && max_abs < 1e9 {
+            FloatLayoutKind::Whole
+        } else {
+            let (limit, decimals) = match mode {
+                FormatMode::Short => (1000.0, 4),
+                _ if single => (10.0, 7),
+                _ => (10.0, 15),
+            };
+            if !whole && max_abs < limit && max_abs >= 0.001 {
+                FloatLayoutKind::Fixed(decimals)
+            } else {
+                FloatLayoutKind::Free
+            }
+        };
+        let mut layout = Self { kind, width: 0 };
+        let mut cell = NumericCell::new();
+        let mut longest = 0usize;
+        for value in values {
+            cell.clear();
+            layout.write_text(&mut cell, value, mode).ok()?;
+            longest = longest.max(cell.as_str().trim_start_matches('-').len());
+        }
+        layout.width = match kind {
+            FloatLayoutKind::Whole if longest <= 3 => 6,
+            FloatLayoutKind::Whole if longest <= 9 => 12,
+            FloatLayoutKind::Fixed(_) if mode == FormatMode::Short => longest + 4,
+            _ => longest + 3,
+        };
+        Some(layout)
+    }
+
+    fn write_text(
+        &self,
+        out: &mut dyn fmt::Write,
+        value: NumericScalar,
+        mode: FormatMode,
+    ) -> fmt::Result {
+        let number = value.materialize_f64();
+        match (self.kind, value) {
+            (FloatLayoutKind::Fixed(decimals), _) if number.is_finite() => {
+                let number = if number == 0.0 { 0.0 } else { number };
+                write!(out, "{number:.decimals$}")
+            }
+            (_, NumericScalar::F32(single)) => runmat_value::write_single_number(out, single, mode),
+            _ => runmat_value::write_number(out, number, mode),
+        }
+    }
+
+    pub(super) fn write_padded(
+        &self,
+        out: &mut dyn fmt::Write,
+        value: NumericScalar,
+        mode: FormatMode,
+    ) -> fmt::Result {
+        let mut cell = NumericCell::new();
+        self.write_text(&mut cell, value, mode)?;
+        let text = cell.as_str();
+        write_spaces(out, self.width.saturating_sub(text.len()))?;
+        out.write_str(text)
     }
 }

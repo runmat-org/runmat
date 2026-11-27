@@ -11,6 +11,24 @@ pub(crate) enum DisplayAtom<'a> {
 }
 
 impl DisplayAtom<'_> {
+    /// `disp` of a double or single scalar uses the array field width
+    /// (`disp(pi)` is `    3.1416`); other atoms print as written.
+    pub(crate) fn write_top_level(
+        &self,
+        writer: &mut dyn std::fmt::Write,
+        mode: FormatMode,
+    ) -> std::fmt::Result {
+        let scalar = match self {
+            Self::Float(number) => runmat_value::NumericScalar::F64(*number),
+            Self::Single(number) => runmat_value::NumericScalar::F32(*number),
+            _ => return self.write(writer, mode),
+        };
+        match numeric_grid::FloatLayout::measure(std::iter::once(scalar), mode) {
+            Some(layout) => layout.write_padded(writer, scalar, mode),
+            None => self.write(writer, mode),
+        }
+    }
+
     pub(crate) fn write(
         &self,
         writer: &mut dyn std::fmt::Write,
@@ -164,7 +182,7 @@ impl<'a> FinitePreview<'a> {
     ) -> std::fmt::Result {
         match self {
             Self::Atom(atom) => {
-                atom.write(out, presentation.numeric)?;
+                atom.write_top_level(out, presentation.numeric)?;
                 out.write_char('\n')
             }
             Self::Dense(grid) => grid.write_preview(out, widths, presentation, ending),
@@ -273,7 +291,7 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
         let presentation = get_display_presentation();
         if let Some(atom) = display_atom(value, presentation) {
             let mut line = String::new();
-            atom.write(&mut line, presentation.numeric)
+            atom.write_top_level(&mut line, presentation.numeric)
                 .expect("writing to a String");
             return vec![line];
         }
