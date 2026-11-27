@@ -51,48 +51,6 @@ pub(super) async fn dispatch(
                     DispatchDecision::FallThrough,
                 )));
             }
-            // A nested callee whose bindings live in the parent's shared
-            // lexical activation gets that activation, as the ordinary nested
-            // call passes it (user/nested.rs), and runs at nargout 0.
-            if let runmat_hir::CallableIdentity::BoundFunction(function) = identity {
-                let shared = context.lexical_environment.clone().filter(|_| {
-                    function_registry.get(*function).is_some_and(|target| {
-                        target.source_role == runmat_types::FunctionSourceRole::Nested
-                            && target.capture_slots.is_empty()
-                    }) && specs.iter().all(|spec| {
-                        matches!(spec, runmat_runtime::call::arguments::ArgumentSpec::Single)
-                    })
-                });
-                if let Some(environment) = shared {
-                    let args = crate::call::builtins::collect_call_args(stack, specs.len())?;
-                    let _output_guard = runmat_runtime::output_context::push_output_count(0);
-                    let _function_input_callsite_guard =
-                        runmat_runtime::callsite::push_function_input_callsite_spans(
-                            source_id,
-                            call_arg_spans.as_ref().cloned(),
-                        )?;
-                    let (result, _) =
-                        crate::interpreter::runner::invoke_semantic_function_value_with_capture_updates(
-                            function.0,
-                            &args,
-                            0,
-                            function_registry,
-                            context.runtime.clone(),
-                            context.process_driver.clone(),
-                            Some(environment),
-                        )
-                        .await?;
-                    let result = if result.value().is_empty() {
-                        None
-                    } else {
-                        Some(result.try_into_single()?)
-                    };
-                    sequence_register.stage_automatic_statement(result)?;
-                    return Ok(Some(DispatchHandled::Generic(
-                        DispatchDecision::FallThrough,
-                    )));
-                }
-            }
             // The statement route binds the callee as the ordinary call does:
             // a nested function keeps its static lexical binding.
             let bound = match identity {
