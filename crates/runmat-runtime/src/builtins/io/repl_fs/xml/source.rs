@@ -72,6 +72,15 @@ impl XmlFsPath {
         Ok(bytes)
     }
 
+    /// Begin a staged replacement of the destination, or `None` when the
+    /// provider cannot stage one.
+    pub(super) fn begin_staged_replace(&self) -> io::Result<Option<Box<dyn fs::FsStagedOutput>>> {
+        self.check_current()?;
+        let staged = self.provider.begin_staged_replace(&self.path)?;
+        self.check_current()?;
+        Ok(staged)
+    }
+
     pub(super) async fn write(&self, bytes: &[u8]) -> io::Result<()> {
         self.check_current()?;
         self.provider.write(&self.path, bytes).await?;

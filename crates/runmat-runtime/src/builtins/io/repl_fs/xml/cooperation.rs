@@ -154,6 +154,12 @@ impl XmlCooperation {
     }
 }
 
+impl crate::execution::staged_file::StagedWriteCooperation for XmlCooperation {
+    async fn completed(&mut self, work: usize) -> BuiltinResult<()> {
+        XmlCooperation::completed(self, work).await
+    }
+}
+
 pub(super) fn checkpoint_owner(
     owner: XmlBudgetOwner,
     units: u64,

@@ -1,4 +1,5 @@
 use super::names::XmlName;
+use super::output::XmlSink;
 use super::*;
 use runmat_value::NumericScalar;
 
@@ -49,11 +50,11 @@ pub(super) async fn serialize_xml_value(
             serialize_xml_element_object(object, cooperation).await
         }
         Value::Struct(st) => {
-            let mut output = String::new();
+            let mut output = XmlSink::buffer();
             StructXmlStyle::default()
                 .write_struct("root", st.fields.iter(), 0, &mut output, cooperation)
                 .await?;
-            Ok(output)
+            Ok(output.into_string())
         }
         _ => Err(compat_error(
             "xmlwrite",
@@ -129,7 +130,7 @@ pub(super) struct StructXmlStyle<'a> {
 }
 
 impl StructXmlStyle<'_> {
-    fn indent(&self, out: &mut String, depth: usize) {
+    fn indent(&self, out: &mut XmlSink<'_, '_>, depth: usize) {
         if self.pretty {
             for _ in 0..depth {
                 out.push_str("    ");
@@ -137,7 +138,7 @@ impl StructXmlStyle<'_> {
         }
     }
 
-    fn newline(&self, out: &mut String) {
+    fn newline(&self, out: &mut XmlSink<'_, '_>) {
         if self.pretty {
             out.push('\n');
         }
@@ -183,7 +184,7 @@ impl StructXmlStyle<'_> {
         name: &str,
         fields: impl Iterator<Item = (&'a str, &'a Value)> + Clone,
         depth: usize,
-        out: &mut String,
+        out: &mut XmlSink<'_, '_>,
         cooperation: &mut XmlCooperation,
     ) -> BuiltinResult<()> {
         use std::fmt::Write as _;
@@ -194,8 +195,9 @@ impl StructXmlStyle<'_> {
         for (key, value) in fields.clone() {
             if let Some(attribute) = self.attribute_name(key) {
                 cooperation.completed(key.len()).await?;
-                let escaped = xml_attr_escape(&self.field_text(value)?, cooperation).await?;
-                let _ = write!(out, " {}=\"{escaped}\"", XmlName::parse(attribute)?);
+                let _ = write!(out, " {}=\"", XmlName::parse(attribute)?);
+                escape_into(&self.field_text(value)?, true, out, cooperation).await?;
+                out.push('"');
             }
         }
         out.push('>');
@@ -215,7 +217,7 @@ impl StructXmlStyle<'_> {
         }
         let _ = write!(out, "</{name}>");
         self.newline(out);
-        Ok(())
+        out.flush_full(cooperation).await
     }
 
     #[async_recursion::async_recursion(?Send)]
@@ -224,7 +226,7 @@ impl StructXmlStyle<'_> {
         name: &str,
         value: &Value,
         depth: usize,
-        out: &mut String,
+        out: &mut XmlSink<'_, '_>,
         cooperation: &mut XmlCooperation,
     ) -> BuiltinResult<()> {
         cooperation.completed(name.len()).await?;
@@ -304,17 +306,18 @@ impl StructXmlStyle<'_> {
         name: &XmlName<'_>,
         text: &str,
         depth: usize,
-        out: &mut String,
+        out: &mut XmlSink<'_, '_>,
         cooperation: &mut XmlCooperation,
     ) -> BuiltinResult<()> {
         use std::fmt::Write as _;
         // Account for repeated empty/missing strings as well as long leaves.
         cooperation.completed(name.as_str().len()).await?;
-        let text = xml_text_escape(text, cooperation).await?;
         self.indent(out, depth);
-        let _ = write!(out, "<{name}>{text}</{name}>");
+        let _ = write!(out, "<{name}>");
+        escape_into(text, false, out, cooperation).await?;
+        let _ = write!(out, "</{name}>");
         self.newline(out);
-        Ok(())
+        out.flush_full(cooperation).await
     }
 }
 
@@ -353,56 +356,61 @@ pub(super) fn scalar_xml_text(value: &Value) -> BuiltinResult<String> {
     }
 }
 
-async fn xml_text_escape(value: &str, cooperation: &mut XmlCooperation) -> BuiltinResult<String> {
-    let mut out = String::new();
+/// The entity or character reference that replaces `ch` in text content
+/// (`attribute == false`) or in a double-quoted attribute value.
+fn escaped_char(ch: char, attribute: bool) -> Option<&'static str> {
+    match ch {
+        '&' => Some("&amp;"),
+        '<' => Some("&lt;"),
+        '>' => Some("&gt;"),
+        // XML 1.0 EOL handling changes a literal CR to LF. A character
+        // reference preserves the original code point.
+        '\r' => Some("&#xD;"),
+        '"' if attribute => Some("&quot;"),
+        '\'' if attribute => Some("&apos;"),
+        // Attribute-value normalization maps literal whitespace to
+        // spaces, but does not rewrite a referenced code point.
+        '\t' if attribute => Some("&#x9;"),
+        '\n' if attribute => Some("&#xA;"),
+        _ => None,
+    }
+}
+
+/// Escape `value` into the sink, handing full buffers to its stage so a long
+/// text leaf is never copied whole.
+async fn escape_into(
+    value: &str,
+    attribute: bool,
+    out: &mut XmlSink<'_, '_>,
+    cooperation: &mut XmlCooperation,
+) -> BuiltinResult<()> {
     let mut completed = 0usize;
     for ch in value.chars() {
         validate_xml_character(ch)?;
         completed += ch.len_utf8();
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            // XML 1.0 EOL handling changes a literal CR to LF. A character
-            // reference preserves the original code point.
-            '\r' => out.push_str("&#xD;"),
-            _ => out.push(ch),
+        match escaped_char(ch, attribute) {
+            Some(reference) => out.push_str(reference),
+            None => out.push(ch),
         }
         if completed >= 4096 {
             cooperation.completed(completed).await?;
             completed = 0;
+            out.flush_full(cooperation).await?;
         }
     }
-    cooperation.completed(completed).await?;
-    Ok(out)
+    cooperation.completed(completed).await
+}
+
+async fn xml_text_escape(value: &str, cooperation: &mut XmlCooperation) -> BuiltinResult<String> {
+    let mut out = XmlSink::buffer();
+    escape_into(value, false, &mut out, cooperation).await?;
+    Ok(out.into_string())
 }
 
 async fn xml_attr_escape(value: &str, cooperation: &mut XmlCooperation) -> BuiltinResult<String> {
-    let mut out = String::new();
-    let mut completed = 0usize;
-    for ch in value.chars() {
-        validate_xml_character(ch)?;
-        completed += ch.len_utf8();
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            // Attribute-value normalization maps literal whitespace to
-            // spaces, but does not rewrite a referenced code point.
-            '\t' => out.push_str("&#x9;"),
-            '\n' => out.push_str("&#xA;"),
-            '\r' => out.push_str("&#xD;"),
-            _ => out.push(ch),
-        }
-        if completed >= 4096 {
-            cooperation.completed(completed).await?;
-            completed = 0;
-        }
-    }
-    cooperation.completed(completed).await?;
-    Ok(out)
+    let mut out = XmlSink::buffer();
+    escape_into(value, true, &mut out, cooperation).await?;
+    Ok(out.into_string())
 }
 
 // XML 1.0 Char production. Rust chars already exclude surrogate code points.
