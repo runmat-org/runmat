@@ -251,11 +251,10 @@ pub(super) fn add(catalog: &mut Catalog) {
         context_menu(
             K::Track,
             CIRCUIT,
-            &["board.edit-track", "design.show-source", "design.copy-reference", "circuit.delete"],
+            &["board.edit-track", "board.lock", "circuit.delete", "design.copy-reference"],
             vec![
-                vec![c("board.edit-track")],
+                vec![c("board.edit-track"), c("board.lock"), c("circuit.delete")],
                 vec![c("design.show-source"), c("design.copy-reference")],
-                vec![c("circuit.delete")],
             ],
         ),
         context_menu(
