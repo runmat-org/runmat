@@ -385,10 +385,12 @@ fn numeric_dataset(
 /// Write `vars` as a version 7.3 MAT-file at a native path.
 pub(crate) fn write(path: &Path, vars: &[(&str, &MatArray)], header: &[u8; 128]) -> Result<()> {
     {
-        let file = File::with_options()
-            .with_fcpl(|fcpl| fcpl.userblock(USER_BLOCK))
-            .create(path)
-            .map_err(h5("create"))?;
+        let file = super::descriptors::with_close_on_exec(path, |path| {
+            File::with_options()
+                .with_fcpl(|fcpl| fcpl.userblock(USER_BLOCK))
+                .create(path)
+        })
+        .map_err(h5("create"))?;
         let root = file.as_group().map_err(h5("root group"))?;
         let mut writer = Writer {
             file,
@@ -735,7 +737,7 @@ impl Reader<'_> {
 /// Read every variable of a version 7.3 MAT-file at a native path, in the
 /// file's member order (`#refs#` and `#subsystem#` are internal).
 pub(crate) fn read(path: &Path) -> Result<Vec<(String, MatArray)>> {
-    let file = File::open(path).map_err(h5("open"))?;
+    let file = super::descriptors::with_close_on_exec(path, File::open).map_err(h5("open"))?;
     let mut reader = Reader {
         file: &file,
         depth: 0,
