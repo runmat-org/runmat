@@ -259,6 +259,12 @@ async fn data_family_documented_forms_execute_in_browser() {
         ("timetable_dimension_forms.m", TIMETABLE_DIMENSION_FORMS),
         ("matrix_deletion_forms.m", MATRIX_DELETION_FORMS),
         ("corpus_language_forms.m", CORPUS_LANGUAGE_FORMS),
+        ("date_forms.m", DATE_FORMS),
+        ("calendar_forms.m", CALENDAR_FORMS),
+        ("tabular_forms.m", TABULAR_FORMS),
+        ("unary_forms.m", UNARY_FORMS),
+        ("deletion_leftover_forms.m", DELETION_LEFTOVER_FORMS),
+        ("formatted_display_text_forms.m", FORMATTED_DISPLAY_TEXT_FORMS),
     ];
     let mut failures = Vec::new();
     for (name, program) in programs {

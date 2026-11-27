@@ -745,3 +745,264 @@ try
 catch
 end
 assert(isempty(f), strjoin(f, ', '));"#;
+
+/// date (www.mathworks.com/help/matlab/ref/date.html): one syntax, a 1x11
+/// character vector `dd-MMM-yyyy` with an English month abbreviation; the page
+/// names `string(datetime("today"))` as the equivalent text. The sample is
+/// taken between two `datetime("today")` reads so a midnight crossing passes.
+pub(crate) const DATE_FORMS: &str = r#"f = {};
+before = string(datetime("today"));
+c = date;
+after = string(datetime("today"));
+if ~(ischar(c) && isequal(size(c), [1 11])), f{end+1} = 'shape'; end
+if isempty(regexp(c, '^\d{2}-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{4}$', 'once')), f{end+1} = ['format ' c]; end
+if ~(strcmp(c, before) || strcmp(c, after)), f{end+1} = ['not today: ' c]; end
+d = datetime(c, 'InputFormat', 'dd-MMM-yyyy');
+if ~(isequal(d, datetime(before)) || isequal(d, datetime(after))), f{end+1} = 'round trip'; end
+try
+    date(1);
+    f{end+1} = 'input accepted';
+catch
+end
+try
+    [a, b] = date;
+    f{end+1} = 'two outputs accepted';
+catch
+end
+assert(isempty(f), strjoin(f, ', '));"#;
+
+/// calendar (www.mathworks.com/help/matlab/ref/calendar.html): the 6x7 month
+/// matrix for `calendar(y,m)`, a datetime, a text timestamp and a datenum
+/// conversion (hours ignored), and the displayed header of the no-output form.
+pub(crate) const CALENDAR_FORMS: &str = r#"f = {};
+dec = [0 0 0 1 2 3 4; 5:11; 12:18; 19:25; 26:31 0; zeros(1, 7)];
+c = calendar(1999, 12);
+if ~(isa(c, 'double') && isequal(c, dec)), f{end+1} = 'calendar(1999,12)'; end
+jan = [0 0 0 0 0 0 1; 2:8; 9:15; 16:22; 23:29; 30 31 0 0 0 0 0];
+if ~isequal(calendar("2022-01-01"), jan), f{end+1} = 'text timestamp'; end
+if ~isequal(calendar('2022-01-01'), jan), f{end+1} = 'char timestamp'; end
+if ~isequal(calendar(datetime(738522, "ConvertFrom", "datenum")), jan), f{end+1} = 'datenum datetime'; end
+if ~isequal(calendar(datetime(2022, 1, 15, 13, 5, 0)), jan), f{end+1} = 'time of day ignored'; end
+if ~isequal(calendar(2024, 2), [0 0 0 0 1 2 3; 4:10; 11:17; 18:24; 25:29 0 0; zeros(1, 7)]), f{end+1} = 'leap February'; end
+t0 = datetime("today"); cur = calendar; t1 = datetime("today");
+if ~(isequal(cur, calendar(year(t0), month(t0))) || isequal(cur, calendar(year(t1), month(t1)))), f{end+1} = 'current month'; end
+txt = evalc('calendar(1999,12)');
+expected = sprintf(['                   Dec 1999\n' ...
+    '     S     M    Tu     W    Th     F     S\n' ...
+    '     0     0     0     1     2     3     4\n' ...
+    '     5     6     7     8     9    10    11\n']);
+if ~contains(txt, expected), f{end+1} = ['display: ' txt]; end
+try
+    calendar(2024, 13);
+    f{end+1} = 'month 13 accepted';
+catch
+end
+try
+    [a, b] = calendar(2024, 1);
+    f{end+1} = 'two outputs accepted';
+catch
+end
+assert(isempty(f), strjoin(f, ', '));"#;
+
+/// tabular: the common superclass of table and timetable (istabular.html,
+/// "Tables" and argument validation pages). It classifies through isa,
+/// superclasses, mustBeA and arguments blocks, and it
+/// cannot be constructed directly.
+pub(crate) const TABULAR_FORMS: &str = r#"f = {};
+T = table([1; 2], ["a"; "b"]);
+TT = timetable(seconds([1; 2]), [10; 20]);
+if ~(isa(T, 'tabular') && isa(TT, "tabular") && isa(table(), 'tabular')), f{end+1} = 'isa'; end
+if isa(1, 'tabular') || isa({T}, 'tabular') || isa(struct('a', 1), 'tabular') || isa("t", 'tabular'), f{end+1} = 'isa non-tabular'; end
+if ~(isequal(superclasses(T), {'tabular'}) && isequal(superclasses('timetable'), {'tabular'})), f{end+1} = 'superclasses'; end
+mustBeA(T, "tabular");
+mustBeA(TT, ["double" "tabular"]);
+try
+    mustBeA(1, "tabular");
+    f{end+1} = 'mustBeA numeric';
+catch
+end
+if ~istimetable(acceptTabular(TT)) || ~istable(acceptTabular(T)), f{end+1} = 'arguments block'; end
+try
+    acceptTabular(5);
+    f{end+1} = 'arguments numeric';
+catch
+end
+try
+    x = tabular();
+    f{end+1} = 'abstract class constructed';
+catch
+end
+assert(isempty(f), strjoin(f, ', '));
+function r = acceptTabular(x)
+    arguments
+        x tabular
+    end
+    r = x;
+end"#;
+
+/// uminus and uplus (www.mathworks.com/help/matlab/ref/double.uminus.html,
+/// .../double.uplus.html): numeric, logical and char inputs (unary plus and
+/// minus of logical and char give double), integer saturation, complex,
+/// duration and calendarDuration, and (R2026a) tables and timetables whose
+/// variables all support the operation. Negating a datetime has no meaning
+/// and is refused.
+pub(crate) const UNARY_FORMS: &str = r#"f = {};
+A = [1 -3; -2 4];
+if ~(isequal(-A, [-1 3; 2 -4]) && isequal(uminus(A), -A)), f{end+1} = 'uminus matrix'; end
+if ~(isequal(+A, A) && isequal(uplus(A), A)), f{end+1} = 'uplus matrix'; end
+if ~(isa(-single(2), 'single') && -single(2) == -2), f{end+1} = 'single'; end
+if ~(isa(-int8(-128), 'int8') && -int8(-128) == 127 && -uint8(5) == 0), f{end+1} = 'integer saturation'; end
+if ~(isa(+int16(4), 'int16') && +int16(4) == 4), f{end+1} = 'uplus integer'; end
+if ~(isa(-true, 'double') && -true == -1 && isa(+true, 'double') && +true == 1), f{end+1} = 'logical'; end
+if ~(isa(-'a', 'double') && -'a' == -97 && isequal(+'ab', [97 98])), f{end+1} = 'char'; end
+if ~isequal(-[1+2i 3], [-1-2i -3]), f{end+1} = 'complex'; end
+if ~isequal(size(-zeros(2, 0, 3)), [2 0 3]), f{end+1} = 'empty N-D'; end
+if ~(isduration(-hours(1)) && -hours(1) == hours(-1) && +minutes(2) == minutes(2)), f{end+1} = 'duration'; end
+if ~(iscalendarduration(-caldays(2)) && isequal(-caldays(2), caldays(-2)) && isequal(+calmonths(1), calmonths(1))), f{end+1} = 'calendarDuration'; end
+if ~issparse(-sparse([1 0 2])) || ~isequal(full(-sparse([1 0 2])), [-1 0 -2]), f{end+1} = 'sparse'; end
+T = table([1; -2], [3; 4], 'VariableNames', {'a', 'b'});
+N = -T;
+if ~(istable(N) && isequal(N.a, [-1; 2]) && isequal(N.b, [-3; -4]) && isequal(N.Properties.VariableNames, {'a', 'b'})), f{end+1} = 'uminus table'; end
+P = +T;
+if ~(istable(P) && isequal(P.a, T.a) && isequal(P.b, T.b)), f{end+1} = 'uplus table'; end
+TT = timetable(hours([1; 2]), [3; -4], minutes([5; 6]), 'VariableNames', {'x', 'w'});
+M = uminus(TT);
+if ~(istimetable(M) && isequal(M.Time, TT.Time) && isequal(M.x, [-3; 4]) && isequal(M.w, -minutes([5; 6]))), f{end+1} = 'uminus timetable'; end
+if ~isequal(uplus(TT).x, TT.x), f{end+1} = 'uplus timetable'; end
+try
+    -table(["a"; "b"]);
+    f{end+1} = 'string table variable accepted';
+catch
+end
+try
+    -datetime(2024, 1, 1);
+    f{end+1} = 'datetime negated';
+catch
+end
+try
+    -{1};
+    f{end+1} = 'cell negated';
+catch
+end
+assert(isempty(f), strjoin(f, ', '));"#;
+
+/// Deletion beyond round 12 (www.mathworks.com/help/matlab/math/removing-rows-or-columns-from-a-matrix.html):
+/// sparse matrices and half arrays use the same geometry as dense arrays.
+pub(crate) const DELETION_LEFTOVER_FORMS: &str = r#"f = {};
+A = sparse([1 0 2; 0 3 0; 4 0 5]);
+B = A; B(:, 2) = [];
+if ~(issparse(B) && isequal(full(B), [1 2; 0 0; 4 5])), f{end+1} = 'sparse column'; end
+B = A; B(2, :) = [];
+if ~(issparse(B) && isequal(full(B), [1 0 2; 4 0 5])), f{end+1} = 'sparse row'; end
+B = A; B([1 3]) = [];
+if ~(issparse(B) && isequal(size(B), [1 7]) && isequal(full(B), [0 0 3 0 2 0 5])), f{end+1} = 'sparse linear'; end
+B = A; B(logical([1 0 0; 0 1 0; 0 0 0])) = [];
+if ~isequal(full(B), [0 4 0 0 2 0 5]), f{end+1} = 'sparse mask'; end
+B = A; B(:) = [];
+if ~(issparse(B) && isequal(size(B), [0 0])), f{end+1} = 'sparse all'; end
+B = A; B(:, 1:end) = [];
+if ~isequal(size(B), [3 0]), f{end+1} = 'sparse 1:end columns'; end
+B = A; B([3 1], :) = [];
+if ~isequal(full(B), [0 3 0]), f{end+1} = 'sparse repeated rows'; end
+v = sparse([1; 0; 2; 0]); v(2) = [];
+if ~(isequal(size(v), [3 1]) && isequal(full(v), [1; 2; 0])), f{end+1} = 'sparse column vector'; end
+L = sparse(logical([1 0; 0 1])); L(:, 1) = [];
+if ~(islogical(L) && issparse(L) && isequal(full(L), logical([0; 1]))), f{end+1} = 'sparse logical'; end
+Z = sparse([1+2i 0; 0 3]); Z(1) = [];
+if ~isequal(full(Z), [0 0 3]), f{end+1} = 'sparse complex'; end
+try
+    B = A; B(1, 2) = [];
+    f{end+1} = 'sparse two non-colon accepted';
+catch err
+    if ~contains(err.message, 'only one non-colon index'), f{end+1} = ['sparse error: ' err.message]; end
+end
+h = half([1 2; 3 4]); h(:, 1) = [];
+if ~(isa(h, 'half') && isequal(double(h), [2; 4])), f{end+1} = 'half column'; end
+h = half([1 2; 3 4]); h(2) = [];
+if ~isequal(double(h), [1 2 4]), f{end+1} = 'half linear'; end
+h = half(reshape(1:8, 2, 2, 2)); h(:, :, 1) = [];
+if ~isequal(double(h), [5 7; 6 8]), f{end+1} = 'half page'; end
+assert(isempty(f), strjoin(f, ', '));"#;
+
+/// formattedDisplayText (www.mathworks.com/help/matlab/ref/formatteddisplaytext.html):
+/// the result is a string scalar holding what disp(X) writes; the doc page's
+/// table example is matched exactly (bank, SuppressMarkup, compact), markup
+/// inside string data survives SuppressMarkup, and each NumericFormat,
+/// LineSpacing and UseTrueFalseForLogical value applies to the call only.
+pub(crate) const FORMATTED_DISPLAY_TEXT_FORMS: &str = r#"f = {};
+% Tables first: an evalc earlier in a script loses call-site argument names,
+% so table(Customer, ...) would name its variables Var1... (open defect).
+Customer = ["Rivera"; "Park"; "Gupta"];
+Balance = [5670; 868.54; 3015];
+LastDeposit = [325.10; 35.20; 70];
+T = table(Customer, Balance, LastDeposit);
+expected = "    Customer    Balance    LastDeposit" + newline + ...
+    "    ________    _______    ___________" + newline + ...
+    "    ""Rivera""    5670.00      325.10   " + newline + ...
+    "    ""Park""       868.54       35.20   " + newline + ...
+    "    ""Gupta""     3015.00       70.00   " + newline;
+strT = formattedDisplayText(T, NumericFormat='bank', SuppressMarkup=true, LineSpacing='compact');
+if ~strcmp(strT, expected), f{end+1} = ['doc table example: ' char(strT)]; end
+loose = formattedDisplayText(T, SuppressMarkup=true, LineSpacing='loose');
+if ~startsWith(loose, "    Customer    Balance    LastDeposit" + newline + "    ________    _______    ___________" + newline + newline), f{end+1} = ['loose table: ' char(loose)]; end
+if ~contains(loose, "      5670   ") || ~contains(loose, "    868.54   "), f{end+1} = ['table short values: ' char(loose)]; end
+marked = formattedDisplayText(T);
+if ~contains(marked, "<strong>Customer</strong>"), f{end+1} = ['header markup: ' char(marked)]; end
+if contains(strT, "<strong>"), f{end+1} = 'markup suppressed'; end
+Customer(3) = string('<a href="https://mathworks.com">Gupta</a>');
+T = table(Customer, Balance, LastDeposit);
+linked = formattedDisplayText(T, NumericFormat='bank', SuppressMarkup=true, LineSpacing='compact');
+if ~(contains(linked, "<a href=") && contains(linked, "Gupta</a>")) || contains(linked, "<strong>"), f{end+1} = 'string markup kept'; end
+I = diag([1 1 1]);
+s = formattedDisplayText(I);
+if ~(isstring(s) && isscalar(s) && endsWith(s, newline)), f{end+1} = 'string scalar'; end
+if ~strcmp(s, evalc('disp(I)')), f{end+1} = ['matrix matches disp: ' char(s)]; end
+if ~strcmp(formattedDisplayText(2*I + ones(3)), evalc('disp(2*I + ones(3))')), f{end+1} = 'expression'; end
+S = struct("Type", "Button", "Size", 45, Enabled=false);
+if ~contains(formattedDisplayText(S, UseTrueFalseForLogical=true), "Enabled: false"), f{end+1} = 'struct true/false'; end
+if ~contains(formattedDisplayText(S), "Enabled: 0"), f{end+1} = 'struct 1/0 default'; end
+if ~strcmp(formattedDisplayText(S), evalc('disp(S)')), f{end+1} = 'struct matches disp'; end
+words = formattedDisplayText([true false], UseTrueFalseForLogical=true);
+if ~(contains(words, "true") && contains(words, "false")), f{end+1} = 'logical words'; end
+if contains(formattedDisplayText([true false]), "true"), f{end+1} = 'logical default'; end
+if ~strcmp(formattedDisplayText(pi, NumericFormat="long"), evalc('format long; disp(pi); format short')), f{end+1} = 'long matches format long'; end
+if ~contains(formattedDisplayText(pi, NumericFormat="long"), "3.141592653589793"), f{end+1} = 'long'; end
+if ~contains(formattedDisplayText(single(pi), NumericFormat="long"), "3.1415927") || contains(formattedDisplayText(single(pi), NumericFormat="long"), "3.14159274"), f{end+1} = 'single long'; end
+if ~contains(formattedDisplayText(pi, NumericFormat="shortE"), "3.1416e+00"), f{end+1} = 'shortE'; end
+if ~contains(formattedDisplayText(pi, NumericFormat="longE"), "3.14159265358979e+00"), f{end+1} = 'longE'; end
+if ~contains(formattedDisplayText(pi, NumericFormat="bank"), "3.14"), f{end+1} = 'bank'; end
+if ~contains(formattedDisplayText(pi, NumericFormat="hex"), "400921fb54442d18"), f{end+1} = 'hex'; end
+if ~contains(formattedDisplayText(pi, NumericFormat="rational"), "355/113"), f{end+1} = 'rational'; end
+if ~contains(formattedDisplayText(1234.5, NumericFormat="shortEng"), "1.2345e+003"), f{end+1} = 'shortEng'; end
+plus = formattedDisplayText([pi -2 0], NumericFormat="+");
+if ~(contains(plus, "+") && contains(plus, "-") && ~contains(plus, "3")), f{end+1} = 'plus'; end
+if ~contains(formattedDisplayText(pi, NumericFormat="shortG"), "3.1416"), f{end+1} = 'shortG'; end
+if ~contains(formattedDisplayText(pi, NumericFormat="longG"), "3.14159265358979"), f{end+1} = 'longG'; end
+if contains(formattedDisplayText(pi), "3.14159"), f{end+1} = 'format leaked from an earlier call'; end
+if ~strcmp(formattedDisplayText(pi, 'NumericFormat', 'bank'), formattedDisplayText(pi, NumericFormat="bank")), f{end+1} = 'quoted name-value'; end
+if ~strcmp(formattedDisplayText({1, 'a'}), evalc('disp({1, ''a''})')), f{end+1} = 'cell'; end
+if ~strcmp(formattedDisplayText("hi"), evalc('disp("hi")')), f{end+1} = 'string'; end
+if ~strcmp(formattedDisplayText(datetime(2022, 1, 3)), evalc('disp(datetime(2022, 1, 3))')), f{end+1} = 'datetime'; end
+if ~strcmp(formattedDisplayText(categorical(["a"; "b"])), evalc('disp(categorical(["a"; "b"]))')), f{end+1} = 'categorical array'; end
+if ~(isstring(formattedDisplayText([])) && strlength(formattedDisplayText([])) == 0), f{end+1} = 'empty'; end
+try
+    formattedDisplayText(1, NumericFormat="bogus");
+    f{end+1} = 'bad NumericFormat accepted';
+catch
+end
+try
+    formattedDisplayText(1, LineSpacing="wide");
+    f{end+1} = 'bad LineSpacing accepted';
+catch
+end
+try
+    formattedDisplayText(1, Foo=1);
+    f{end+1} = 'unknown option accepted';
+catch
+end
+try
+    [a, b] = formattedDisplayText(1);
+    f{end+1} = 'two outputs accepted';
+catch
+end
+assert(isempty(f), strjoin(f, ', '));"#;

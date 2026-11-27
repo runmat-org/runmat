@@ -157,3 +157,46 @@ fn parquetwrite_documented_forms() {
         &PARQUETWRITE_READBACK.replace("@DIR@", &folder),
     );
 }
+
+/// date (www.mathworks.com/help/matlab/ref/date.html).
+#[test]
+fn date_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, DATE_FORMS);
+}
+
+/// calendar (www.mathworks.com/help/matlab/ref/calendar.html).
+#[test]
+fn calendar_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, CALENDAR_FORMS);
+}
+
+/// tabular superclass classification.
+#[test]
+fn tabular_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, TABULAR_FORMS);
+}
+
+/// uminus and uplus (www.mathworks.com/help/matlab/ref/double.uminus.html,
+/// www.mathworks.com/help/matlab/ref/double.uplus.html).
+#[test]
+fn unary_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, UNARY_FORMS);
+}
+
+/// Sparse and half deletion through the shared geometry owner.
+#[test]
+fn deletion_leftover_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, DELETION_LEFTOVER_FORMS);
+}
+
+/// formattedDisplayText (www.mathworks.com/help/matlab/ref/formatteddisplaytext.html).
+#[test]
+fn formatted_display_text_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, FORMATTED_DISPLAY_TEXT_FORMS);
+}
