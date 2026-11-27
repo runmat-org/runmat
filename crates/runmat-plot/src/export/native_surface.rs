@@ -1087,7 +1087,7 @@ pub async fn create_headless_context(
     // surface rendering on most backends. Using an sRGB attachment here applies an extra
     // linear->sRGB conversion and visibly washes out captures.
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    if let Some(ctx) = crate::context::shared_wgpu_context() {
+    if let Some(ctx) = crate::context::shared_plot_render_context() {
         log::debug!(
             "runmat-plot: native_surface.headless_context.branch_shared_context width={} height={}",
             width,
@@ -1103,7 +1103,10 @@ pub async fn create_headless_context(
     );
 
     let instance = panic::catch_unwind(|| {
-        crate::wgpu_compat::instance_new(wgpu::InstanceDescriptor::default())
+        crate::wgpu_compat::instance_new(wgpu::InstanceDescriptor {
+            backends: crate::context::plot_render_backends(),
+            ..Default::default()
+        })
     })
     .map_err(|payload| {
         format!(

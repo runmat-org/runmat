@@ -292,7 +292,7 @@ assert(strcmp(class(c1), 'matlab.ui.control.UIControl') && strcmp(c1.Style, 'pus
 assert(strcmp(c2.Style, 'checkbox') && c2.Value == 1);
 assert(strcmp(c3.String, 'value') && strcmp(c5.Style, 'togglebutton'));
 c6 = uicontrol(f2, 'Style', 'radiobutton', 'String', 'Standalone', 'Value', 1, 'Position', [150 380 120 22]);
-bg2 = uibuttongroup(f2, 'Title', 'Mode', 'Position', [150 240 200 110]);
+bg2 = uibuttongroup(f2, 'Title', 'Mode', 'Units', 'pixels', 'Position', [150 240 200 110]);
 r1 = uicontrol(bg2, 'Style', 'radiobutton', 'String', 'Fast', 'Position', [10 50 120 22]);
 r2 = uicontrol(bg2, 'Style', 'radiobutton', 'String', 'Accurate', 'Position', [10 20 120 22]);
 assert(r1.Value == 1 && r2.Value == 0);
@@ -414,7 +414,7 @@ red.KeyPressFcn = @(src, event) disp(event.Key);
 e = red.Extent;
 assert(e(3) > 20 && e(4) > 10 && isempty(art.Children) && strcmp(wide.Units, 'normalized'));
 assert(pick.Selected && pick.SelectionHighlight && pick.HitTest && strcmp(pick.BusyAction, 'queue'));
-pn = uipanel(f6, 'Title', 'Options', 'Position', [20 20 260 300]);
+pn = uipanel(f6, 'Title', 'Options', 'Units', 'pixels', 'Position', [20 20 260 300]);
 mv = uicontrol(f6, 'String', 'Moved in', 'Position', [20 20 120 26]);
 mv.Parent = pn;
 assert(isequal(mv.Parent, pn));
@@ -494,8 +494,8 @@ pprops = {'Title','TitlePosition','ForegroundColor','BackgroundColor','BorderTyp
   'BeingDeleted','HitTest','Parent','Children','HandleVisibility','Type','Tag','UserData','Selected', ...
   'SelectionHighlight','Clipping'};
 preadonly = {'Type', 'BeingDeleted', 'InnerPosition', 'Children'};
-p = uipanel(pf, 'Title', 'P', 'Position', [10 10 200 150]);
-q = uipanel(pf, 'Title', 'Q', 'Position', [220 10 200 150]);
+p = uipanel(pf, 'Title', 'P', 'Units', 'pixels', 'Position', [10 10 200 150]);
+q = uipanel(pf, 'Title', 'Q', 'Units', 'pixels', 'Position', [220 10 200 150]);
 fails = {};
 for k = 1:numel(pprops)
     try
@@ -513,6 +513,11 @@ assert(all(r <= 1) && isequal(size(r), [1 4]));
 ip = q.InnerPosition; op = q.OuterPosition;
 assert(ip(3) < op(3) && ip(4) < op(4));
 q.SizeChangedFcn = 'disp(1)'; assert(strcmp(q.SizeChangedFcn, 'disp(1)'));
+q.ResizeFcn = 'disp(2)'; assert(strcmp(q.ResizeFcn, 'disp(2)'));
+q.ButtonDownFcn = 'disp(3)'; assert(strcmp(q.ButtonDownFcn, 'disp(3)'));
+q.Clipping = 'off'; assert(~q.Clipping); q.Clipping = 'on';
+d = uipanel(pf); assert(strcmp(d.Units, 'normalized')); assert(isequal(d.Position, [0 0 1 1]));
+delete(d);
 delete(p); delete(q);
 assert(isempty(fails), strjoin(fails, ', '));
 "#;
@@ -521,7 +526,7 @@ const UIPANEL_BORDERS_SCRIPT: &str = r#"
 types = {'line', 'none', 'etchedin', 'etchedout', 'beveledin', 'beveledout'};
 for k = 1:6
     col = mod(k-1, 3); row = floor((k-1)/3);
-    p = uipanel(pf, 'Title', types{k}, 'BorderType', types{k}, 'Position', [20+col*205 220-row*200 190 180]);
+    p = uipanel(pf, 'Title', types{k}, 'BorderType', types{k}, 'Units', 'pixels', 'Position', [20+col*205 220-row*200 190 180]);
     if k == 1
         p.BorderWidth = 3; p.BorderColor = [0.85 0.2 0.2];
         p.FontWeight = 'bold'; p.FontAngle = 'italic';

@@ -318,12 +318,31 @@ fn replace_action(
     Ok(std::mem::replace(target, action))
 }
 
+/// Classic pointer and key callbacks, and the panel size callbacks.
+pub(super) const INPUT_ROLES: usize = 5;
+
+/// Whether a control of this kind and class has the input callback `role`:
+/// a uicontrol has ButtonDownFcn, KeyPressFcn and KeyReleaseFcn; a panel or
+/// button group has ButtonDownFcn, SizeChangedFcn and ResizeFcn.
+pub(super) fn has_input_role(classic: bool, panel: bool, role: GraphicsCallbackKind) -> bool {
+    match role {
+        GraphicsCallbackKind::AppControlButtonDown => classic || panel,
+        GraphicsCallbackKind::AppControlKeyPress | GraphicsCallbackKind::AppControlKeyRelease => {
+            classic
+        }
+        GraphicsCallbackKind::AppPanelSizeChanged | GraphicsCallbackKind::AppPanelResize => panel,
+        _ => false,
+    }
+}
+
 /// The `Entry::input_actions` index of a classic pointer or key callback.
 pub(super) fn input_index(role: GraphicsCallbackKind) -> Option<usize> {
     match role {
         GraphicsCallbackKind::AppControlButtonDown => Some(0),
         GraphicsCallbackKind::AppControlKeyPress => Some(1),
         GraphicsCallbackKind::AppControlKeyRelease => Some(2),
+        GraphicsCallbackKind::AppPanelSizeChanged => Some(3),
+        GraphicsCallbackKind::AppPanelResize => Some(4),
         _ => None,
     }
 }
@@ -334,6 +353,8 @@ pub(super) fn input_role(property: &str) -> Option<GraphicsCallbackKind> {
         ("ButtonDownFcn", GraphicsCallbackKind::AppControlButtonDown),
         ("KeyPressFcn", GraphicsCallbackKind::AppControlKeyPress),
         ("KeyReleaseFcn", GraphicsCallbackKind::AppControlKeyRelease),
+        ("SizeChangedFcn", GraphicsCallbackKind::AppPanelSizeChanged),
+        ("ResizeFcn", GraphicsCallbackKind::AppPanelResize),
     ]
     .into_iter()
     .find_map(|(name, role)| property.eq_ignore_ascii_case(name).then_some(role))
@@ -496,6 +517,14 @@ fn select_activation(
             .find(|frame| frame.slot == slot && frame.kind == AppControlKind::Tab)
             .and_then(|frame| frame.parent_slot);
         if let Some(role) = choice.and_then(|choice| choice.input_role()) {
+            // A size change runs SizeChangedFcn, or ResizeFcn when only that is set.
+            let role = if role == GraphicsCallbackKind::AppPanelSizeChanged
+                && entry.input_actions[input_index(role).expect("size role")].is_none()
+            {
+                GraphicsCallbackKind::AppPanelResize
+            } else {
+                role
+            };
             let Some(action) =
                 input_index(role).and_then(|index| entry.input_actions[index].as_ref())
             else {
@@ -557,6 +586,22 @@ fn select_activation(
             )
         }
     };
+    if let Some(runmat_value::GraphicsAppControlChoice::SizeChanged { width, height }) = choice {
+        // A host reports each presented scene's size; run the size callbacks
+        // only when it differs from the last size they ran for.
+        let mut guard = registry();
+        let Some(entry) = guard
+            .figures
+            .get_mut(&FigureHandle::from(id))
+            .and_then(|state| state.app_controls.get_mut(&slot))
+        else {
+            return Ok(None);
+        };
+        if entry.presented_size == Some([width, height]) {
+            return Ok(None);
+        }
+        entry.presented_size = Some([width, height]);
+    }
     Ok(Some((
         ingress,
         GraphicsCallbackHostEvent {
@@ -821,6 +866,18 @@ fn event_data(source: &Value, change: Change, name: &'static str) -> BuiltinResu
     let (class, event) = match &change {
         Change::Input(runmat_value::GraphicsAppControlChoice::Key { released, key }) => {
             return key_event_data(source, *released, key);
+        }
+        // SizeChangedFcn and ResizeFcn receive an EventData with Source and
+        // EventName 'SizeChanged'.
+        Change::Input(runmat_value::GraphicsAppControlChoice::SizeChanged { .. }) => {
+            let mut data =
+                runmat_value::UnboundedObjectBuilder::with_property_capacity("event.EventData", 2);
+            data.insert("Source".into(), source.clone());
+            data.insert(
+                "EventName".into(),
+                Value::CharArray(runmat_value::CharArray::new_row("SizeChanged")),
+            );
+            return rooted_event(data);
         }
         Change::ClassicControl | Change::Input(_) => {
             return RootedValue::new(Value::Tensor(Tensor::zeros(vec![0, 0])))

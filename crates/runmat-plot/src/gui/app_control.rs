@@ -22,6 +22,43 @@ mod app_choice;
 #[path = "app_classic_input.rs"]
 mod app_classic_input;
 
+/// A panel or button group with SizeChangedFcn or ResizeFcn reports its size
+/// the first time it is presented and whenever the presented size changes
+/// (R2026a Panel SizeChangedFcn).
+///
+/// The host reports once per presented scene (`id` carries the scene),
+/// so a report refused for a superseded scene is sent again with the next
+/// one; the Runtime owner runs the callback only when the size differs from
+/// the last one it ran for.
+fn presented_size_change(
+    ui: &egui::Ui,
+    frame: &AppControlFrame,
+    bounds: Rect,
+    id: egui::Id,
+) -> Option<runmat_value::GraphicsAppControlChoice> {
+    if !frame.kind.has_panel_body() || !frame.classic_input.size_changed {
+        return None;
+    }
+    let size = [bounds.width().round(), bounds.height().round()];
+    let id = id.with(("presented-size", size[0].to_bits(), size[1].to_bits()));
+    // The first paint of a new scene can still carry the previous scene's
+    // input binding, which the Runtime refuses as retired. Report on the
+    // second paint of the same scene and size (and ask for that paint).
+    match ui.data(|data| data.get_temp::<bool>(id)) {
+        None => {
+            ui.data_mut(|data| data.insert_temp(id, false));
+            ui.ctx().request_repaint();
+            return None;
+        }
+        Some(true) => return None,
+        Some(false) => ui.data_mut(|data| data.insert_temp(id, true)),
+    }
+    Some(runmat_value::GraphicsAppControlChoice::SizeChanged {
+        width: f64::from(size[0]),
+        height: f64::from(size[1]),
+    })
+}
+
 /// Describes a click in the painted frame. The host must resolve this slot
 /// under its original surface/scene/child selection before invoking anything.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -608,6 +645,23 @@ pub(crate) fn paint_tree_with_editors(
             } else {
                 input
             };
+            let input = if self.interactive && input.is_none() {
+                // SizeChangedFcn/ResizeFcn: the first presented size and each change.
+                // Keyed by the presented scene's frame list too: a scene that
+                // superseded a refused report reports again.
+                let scene = (self.frames.as_ptr() as usize, self.frames.len());
+                presented_size_change(ui, frame, bounds, self.layer.with((frame.slot, scene))).map(
+                    |choice| {
+                        self.geometry.record_choice(frame.slot, choice);
+                        AppControlActivation {
+                            slot: frame.slot,
+                            choice: Some(choice),
+                        }
+                    },
+                )
+            } else {
+                input
+            };
             if frame.classic_input.highlighted {
                 app_classic_input::paint_highlight(
                     &ui.painter().with_clip_rect(clip.expand(4.0)),
@@ -636,7 +690,13 @@ pub(crate) fn paint_tree_with_editors(
                 );
             }
             if let Some(content) = content {
-                let visible = clipped.intersect(content);
+                // Clipping 'off' lets children paint past the panel, within the
+                // clip the panel itself received.
+                let visible = if frame.children_unclipped {
+                    content.union(clip).intersect(clip)
+                } else {
+                    clipped.intersect(content)
+                };
                 if visible.width() > 0.0 && visible.height() > 0.0 && frame.enabled {
                     self.paint(ui, Some(frame.slot), content, visible, depth + 1);
                 } else if visible.width() > 0.0 && visible.height() > 0.0 {

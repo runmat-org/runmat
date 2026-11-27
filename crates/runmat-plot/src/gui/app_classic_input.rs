@@ -9,7 +9,8 @@ use runmat_value::{GraphicsAppControlChoice, GraphicsAppControlKey};
 /// The pointer or key gesture this frame reports for a classic control.
 /// `focus` is the control's keyboard focus id. A press reports ButtonDownFcn
 /// when it is a right-button press, or a left-button press on a disabled
-/// control (R2026a UIControl ButtonDownFcn). Keys report only while the
+/// control (R2026a UIControl ButtonDownFcn), and any press on a panel or
+/// button group body (R2026a Panel ButtonDownFcn). Keys report only while the
 /// control has focus.
 pub(super) fn gesture(
     ui: &egui::Ui,
@@ -26,11 +27,21 @@ pub(super) fn gesture(
                     Event::PointerButton { pos, button, pressed: true, .. }
                         if clipped.contains(*pos)
                             && (*button == PointerButton::Secondary
-                                || (*button == PointerButton::Primary && !frame.takes_input()))
+                                || (*button == PointerButton::Primary
+                                    && (!frame.takes_input() || frame.kind.has_panel_body())))
                 )
             })
         });
-        if pressed && ui.rect_contains_pointer(clipped) {
+        // A press on a child control belongs to the child: a panel or button
+        // group senses its body as a widget, so the controls painted over it
+        // take the pointer first.
+        let over = if frame.kind.has_panel_body() {
+            ui.interact(clipped, focus.with("panel-body"), egui::Sense::click())
+                .hovered()
+        } else {
+            ui.rect_contains_pointer(clipped)
+        };
+        if pressed && over {
             return Some(GraphicsAppControlChoice::ButtonDown);
         }
     }
@@ -195,6 +206,56 @@ mod tests {
         pass(vec![Event::PointerMoved(egui::pos2(20., 20.))]);
         pass(events);
         out
+    }
+
+    /// A press on a panel body with ButtonDownFcn, with and without a child
+    /// control painted over the press point.
+    fn panel_press(child_over_press: bool) -> Option<GraphicsAppControlChoice> {
+        let mut frame = AppControlFrame::defaults(0, AppControlKind::Panel);
+        frame.classic_input = AppClassicInput {
+            button_down: true,
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        let focus = egui::Id::new("panel-input-test");
+        let mut out = None;
+        let mut pass = |events: Vec<Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(200., 100.),
+                )),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    out = gesture(
+                        ui,
+                        &frame,
+                        Rect::from_min_size(egui::pos2(10., 10.), egui::vec2(150., 80.)),
+                        focus,
+                    );
+                    if child_over_press {
+                        let child = Rect::from_min_size(egui::pos2(15., 15.), egui::vec2(30., 20.));
+                        let _ = ui.interact(child, egui::Id::new("child"), egui::Sense::click());
+                    }
+                });
+            });
+        };
+        pass(vec![Event::PointerMoved(egui::pos2(20., 20.))]);
+        pass(vec![Event::PointerMoved(egui::pos2(20., 20.))]);
+        pass(vec![press(PointerButton::Primary)]);
+        out
+    }
+
+    #[test]
+    fn panel_body_press_reports_button_down_unless_a_child_covers_it() {
+        assert_eq!(
+            panel_press(false),
+            Some(GraphicsAppControlChoice::ButtonDown)
+        );
+        assert_eq!(panel_press(true), None);
     }
 
     fn button(input: AppClassicInput, enabled: bool) -> AppControlFrame {

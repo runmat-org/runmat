@@ -389,7 +389,9 @@ impl PlotOverlay {
         } else {
             labels
                 .iter()
-                .map(|label| Self::approx_text_width_points(label, tick_font_size))
+                .map(|label| {
+                    Self::approx_text_width_points(&truncate_label(label, 14), tick_font_size)
+                })
                 .fold(0.0_f32, f32::max)
         }
     }
@@ -453,8 +455,9 @@ impl PlotOverlay {
         let label_offset = 15.0 * scale;
 
         let y_log = plot_renderer.overlay_y_log_for_axes(axes_index);
-        let categorical = plot_renderer
-            .overlay_categorical_labels_for_axes(axes_index)
+        let bar_categories = plot_renderer.overlay_categorical_labels_for_axes(axes_index);
+        let categorical = bar_categories
+            .clone()
             .filter(|(is_x, _)| !*is_x)
             .map(|(_, labels)| labels);
 
@@ -469,7 +472,10 @@ impl PlotOverlay {
                     .map(|ticks| {
                         ticks
                             .into_iter()
-                            .map(plot_utils::format_tick_label)
+                            .map(|tick| {
+                                bar_category_at(bar_categories.as_ref(), false, tick)
+                                    .unwrap_or_else(|| plot_utils::format_tick_label(tick))
+                            })
                             .collect::<Vec<_>>()
                     })
             });
@@ -478,9 +484,7 @@ impl PlotOverlay {
         let max_label_width = if let Some(labels) = explicit_labels.or(categorical) {
             labels
                 .iter()
-                .map(|label| {
-                    Self::approx_text_width_points(&truncate_label(label, 14), tick_font_size)
-                })
+                .map(|label| Self::approx_text_width_points(label, tick_font_size))
                 .fold(0.0_f32, f32::max)
         } else if let Some((_x_min, _x_max, y_min, y_max)) =
             plot_renderer.overlay_display_bounds_for_axes(axes_index)
@@ -2637,6 +2641,9 @@ impl PlotOverlay {
                 axes_index.and_then(|idx| plot_renderer.overlay_x_tick_labels_for_axes(idx));
             let explicit_y_labels =
                 axes_index.and_then(|idx| plot_renderer.overlay_y_tick_labels_for_axes(idx));
+            // Bar categories label the bar positions that `bar` set as ticks.
+            let bar_categories =
+                axes_index.and_then(|idx| plot_renderer.overlay_categorical_labels_for_axes(idx));
             let explicit_x_format =
                 axes_index.and_then(|idx| plot_renderer.overlay_x_tick_format_for_axes(idx));
             let explicit_y_format =
@@ -2710,6 +2717,7 @@ impl PlotOverlay {
                         let label = explicit_x_labels
                             .as_ref()
                             .and_then(|labels| labels.get(tick_idx).cloned())
+                            .or_else(|| bar_category_at(bar_categories.as_ref(), true, *x_val))
                             .unwrap_or_else(|| x_tick_formatter.format(*x_val));
                         Self::draw_tick_label(
                             ui,
@@ -2797,6 +2805,7 @@ impl PlotOverlay {
                     let label = explicit_y_labels
                         .as_ref()
                         .and_then(|labels| labels.get(tick_idx).cloned())
+                        .or_else(|| bar_category_at(bar_categories.as_ref(), false, *y_val))
                         .unwrap_or_else(|| y_tick_formatter.format(*y_val));
                     Self::draw_tick_label(
                         ui,
@@ -4661,6 +4670,19 @@ fn selected_secondary_contacts(ctx: &Context) -> SecondaryContacts {
         }
         contacts
     })
+}
+
+/// The bar category label at an integer tick on the bar chart's category axis.
+pub(crate) fn bar_category_at(
+    categories: Option<&(bool, Vec<String>)>,
+    x_axis: bool,
+    value: f64,
+) -> Option<String> {
+    let (is_x, labels) = categories?;
+    if *is_x != x_axis || value.fract() != 0.0 || value < 1.0 {
+        return None;
+    }
+    labels.get(value as usize - 1).cloned()
 }
 
 #[cfg(test)]

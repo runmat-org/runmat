@@ -319,6 +319,10 @@ pub struct AppControlFrame {
     /// HighlightColor). Other controls keep the default.
     #[serde(default, skip_serializing_if = "AppPanelBorder::is_default")]
     pub panel_border: AppPanelBorder,
+    /// Panel Clipping 'off': children paint outside the panel's content box
+    /// (clipped to the Figure only).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub children_unclipped: bool,
     pub wrap: bool,
     pub visible: bool,
     pub enabled: bool,
@@ -420,6 +424,9 @@ pub struct AppClassicInput {
     pub key_press: bool,
     /// Report key releases while the control has keyboard focus.
     pub key_release: bool,
+    /// Report the presented size of a panel or button group when it first
+    /// shows and when it changes (SizeChangedFcn or ResizeFcn).
+    pub size_changed: bool,
     /// HitTest 'off': pointer presses never select this control.
     pub hit_test_off: bool,
     /// Enable 'inactive': the control paints as enabled and takes no
@@ -620,6 +627,7 @@ impl AppControlFrame {
             classic_input: AppClassicInput::default(),
             label_text_style: AppLabelTextStyle::default(),
             panel_border: AppPanelBorder::default(),
+            children_unclipped: false,
             wrap: false,
             visible: true,
             enabled: true,

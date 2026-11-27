@@ -220,6 +220,7 @@ async fn bar_impl(
                             let plot_index = figure.add_bar_chart_on_axes(bar, axes);
                             plot_indices_slot.borrow_mut().push((axes, plot_index));
                         }
+                        place_category_ticks(figure, axes, hold_enabled);
                         return Ok(());
                     }
                     Some(_) | None => {}
@@ -237,6 +238,7 @@ async fn bar_impl(
             let plot_index = figure.add_bar_chart_on_axes(bar, axes);
             plot_indices_slot.borrow_mut().push((axes, plot_index));
         }
+        place_category_ticks(figure, axes, hold_enabled);
         Ok(())
     });
     if !hold_enabled {
@@ -619,6 +621,26 @@ impl BarMatrixShape {
             transposed: false,
         })
     }
+}
+
+/// Put the category axis ticks at the bar positions, as R2026a `bar`/`barh` do when the
+/// axes is not held and there are fewer than 16 bar positions: `XTick` (or `YTick` for
+/// `barh`) becomes the positions 1..n in manual mode, so `yticks()` reads them and
+/// `yticklabels(names)` labels every bar. Auto tick labels still show the X values.
+fn place_category_ticks(figure: &mut runmat_plot::plots::Figure, axes: usize, hold_enabled: bool) {
+    const MAX_TICKED_POSITIONS: usize = 16;
+    if hold_enabled {
+        return;
+    }
+    let Some((is_x, labels)) = figure.categorical_axis_labels_for_axes(axes) else {
+        return;
+    };
+    let count = labels.len();
+    if count == 0 || count >= MAX_TICKED_POSITIONS {
+        return;
+    }
+    let positions: Vec<f64> = (1..=count).map(|index| index as f64).collect();
+    figure.set_axes_single_axis_ticks(axes, is_x, positions);
 }
 
 fn numeric_tensor_len(tensor: &Tensor) -> usize {
@@ -1301,6 +1323,44 @@ pub(crate) mod tests {
         assert_eq!(figure.title.as_deref().unwrap_or_default(), "");
         assert_eq!(figure.x_label.as_deref().unwrap_or_default(), "");
         assert_eq!(figure.y_label.as_deref().unwrap_or_default(), "");
+    }
+
+    #[test]
+    fn bar_and_barh_tick_the_bar_positions_unless_held_or_sixteen_or_more() {
+        let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+        setup_plot_tests();
+        let ticks = || {
+            let figure = crate::builtins::plotting::clone_figure(
+                crate::builtins::plotting::current_figure_handle(),
+            )
+            .expect("bar figure exists");
+            (
+                figure.x_axis_ticks_for_axes(0),
+                figure.y_axis_ticks_for_axes(0),
+            )
+        };
+        crate::builtins::plotting::state::reset_hold_state_for_run();
+        // No current figure yet when this test runs alone.
+        let _ = crate::builtins::plotting::state::clear_figure(None);
+        let _ = barh_builtin(vec![Value::Tensor(tensor_from(&[
+            3.0, -1.5, 2.25, 0.8, -0.4,
+        ]))]);
+        assert_eq!(ticks(), (None, Some(vec![1.0, 2.0, 3.0, 4.0, 5.0])));
+        // A replacing plot keeps the other axis's manual ticks today (open:
+        // NextPlot 'replace' does not reset axes properties), so each case
+        // starts on a cleared figure.
+        crate::builtins::plotting::state::clear_figure(None).unwrap();
+        let _ = bar_builtin(vec![Value::Tensor(tensor_from(&[4.0, 2.0, 7.0]))]);
+        assert_eq!(ticks(), (Some(vec![1.0, 2.0, 3.0]), None));
+        let sixteen: Vec<f64> = (1..=16).map(f64::from).collect();
+        crate::builtins::plotting::state::clear_figure(None).unwrap();
+        let _ = bar_builtin(vec![Value::Tensor(tensor_from(&sixteen))]);
+        assert_eq!(ticks(), (None, None));
+        let _ = bar_builtin(vec![Value::Tensor(tensor_from(&[1.0, 2.0]))]);
+        crate::builtins::plotting::state::set_hold(crate::builtins::plotting::state::HoldMode::On);
+        let _ = bar_builtin(vec![Value::Tensor(tensor_from(&[1.0, 2.0, 3.0, 4.0]))]);
+        assert_eq!(ticks(), (Some(vec![1.0, 2.0]), None));
+        crate::builtins::plotting::state::reset_hold_state_for_run();
     }
 
     #[test]

@@ -2774,6 +2774,8 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                     ordinary.clone(),
                     Value::from("Title"),
                     Value::from("Options"),
+                    Value::from("Units"),
+                    Value::from("pixels"),
                     Value::from("Position"),
                     row(&[10.0, 10.0, 200.0, 120.0]),
                 ]),
@@ -2790,6 +2792,59 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             assert_eq!(frame_of(c).parent_slot, Some(panel_slot));
             assert_eq!(property(c, "Parent"), *panel.value());
             assert_eq!(executions.get(), before + 2, "moving runs no callback");
+            // Panel ButtonDownFcn, SizeChangedFcn and ResizeFcn are registered
+            // actions: a body press and a presented size change run them.
+            let p = panel.value();
+            assert!(!frame_of(p).classic_input.button_down);
+            assign(p, "ButtonDownFcn", Value::from("42")).unwrap();
+            assign(p, "ResizeFcn", Value::from("42")).unwrap();
+            assert!(frame_of(p).classic_input.button_down);
+            assert!(frame_of(p).classic_input.size_changed);
+            assert_eq!(property(p, "ButtonDownFcn"), Value::from("42"));
+            assert_eq!(property(p, "ResizeFcn"), Value::from("42"));
+            assert_eq!(property(p, "SizeChangedFcn"), char_row(""));
+            assert!(assign(p, "KeyPressFcn", Value::from("42")).is_err());
+            assert!(assign(c, "SizeChangedFcn", Value::from("42")).is_err());
+            gesture(p, Choice::ButtonDown).unwrap();
+            assert_eq!(executions.get(), before + 3, "panel ButtonDownFcn ran");
+            let size = |width: f64| Choice::SizeChanged {
+                width,
+                height: 120.0,
+            };
+            gesture(p, size(200.0)).unwrap();
+            assert_eq!(executions.get(), before + 4, "ResizeFcn ran alone");
+            assign(p, "SizeChangedFcn", Value::from("42")).unwrap();
+            {
+                // The callback's own successor scene reports the same size.
+                let selection = selected(p);
+                let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind()
+                else {
+                    panic!("expected a live panel");
+                };
+                let scene = {
+                    let guard = registry();
+                    selection.validate(&guard).unwrap().scene_lease.clone()
+                };
+                assert!(activation::request_choice_activation(
+                    selection.figure_receiver(),
+                    &scene,
+                    slot,
+                    size(200.0),
+                )
+                .unwrap()
+                .is_none());
+            }
+            gesture(p, size(240.0)).unwrap();
+            assert_eq!(
+                executions.get(),
+                before + 5,
+                "SizeChangedFcn ran in its place"
+            );
+            for callback in ["ButtonDownFcn", "ResizeFcn", "SizeChangedFcn"] {
+                assign(p, callback, Value::from("")).unwrap();
+            }
+            assert!(!frame_of(p).classic_input.button_down);
+            assert!(!frame_of(p).classic_input.size_changed);
             // Normalized Units now measure against the panel.
             assign(c, "Units", Value::from("normalized")).unwrap();
             assign(c, "Position", row(&[0.5, 0.5, 0.25, 0.25])).unwrap();

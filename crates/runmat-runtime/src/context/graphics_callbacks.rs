@@ -1877,6 +1877,8 @@ impl RuntimeGraphicsCallbackQueue {
                         | GraphicsCallbackKind::AppControlButtonDown
                         | GraphicsCallbackKind::AppControlKeyPress
                         | GraphicsCallbackKind::AppControlKeyRelease
+                        | GraphicsCallbackKind::AppPanelSizeChanged
+                        | GraphicsCallbackKind::AppPanelResize
                 ));
         let mutation = receiver
             .as_ref()
@@ -2072,6 +2074,8 @@ impl RuntimeGraphicsCallbackQueue {
                             | GraphicsCallbackKind::AppControlButtonDown
                             | GraphicsCallbackKind::AppControlKeyPress
                             | GraphicsCallbackKind::AppControlKeyRelease
+                            | GraphicsCallbackKind::AppPanelSizeChanged
+                            | GraphicsCallbackKind::AppPanelResize
                             | GraphicsCallbackKind::MenuSelected
                             | GraphicsCallbackKind::ContextMenuOpening
                             | GraphicsCallbackKind::NativeFigureClose,

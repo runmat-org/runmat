@@ -343,9 +343,20 @@ async fn construct(
         }
     }
     let icon = super::button::prepare_icon(runtime, &work, args, classic, name).await?;
-    let classic_start = (classic || kind.has_panel_body()).then(|| classic::ControlRange {
-        parent_size: classic::construction_parent_size(parent, args, name),
-        ..Default::default()
+    let classic_start = (classic || kind.has_panel_body()).then(|| {
+        let (parent_size, classic_figure) = classic::construction_parent(parent, args, name);
+        let mut range = classic::ControlRange {
+            parent_size,
+            ..Default::default()
+        };
+        // R2026a Panel and ButtonGroup: in a `figure` the default Units are
+        // 'normalized' and Position [0 0 1 1] fills the parent; a `uifigure`
+        // keeps pixels.
+        if kind.has_panel_body() && classic_figure {
+            range.units = classic::Units::Normalized;
+            frame.position = [0.0, 0.0, parent_size[0], parent_size[1]];
+        }
+        range
     });
     let edited = edit(
         &mut frame,
@@ -525,7 +536,7 @@ pub(crate) async fn set(
     let work = CoordinateWork::admit(Some(runtime), name)?;
     #[cfg(any(test, feature = "app-ui"))]
     lifecycle::require_live(runtime, selection, name)?;
-    let input_callbacks: [bool; 3];
+    let input_callbacks: [bool; activation::INPUT_ROLES];
     let panel_range: Option<classic::ControlRange>;
     let (classic_range, modern_editor) = {
         let guard = registry();
@@ -597,10 +608,13 @@ pub(crate) async fn set(
     {
         return Ok(());
     }
-    if let Some(role) = (args.len() == 2 && classic_range.is_some())
+    if let Some(role) = (args.len() == 2 && (classic_range.is_some() || panel_range.is_some()))
         .then(|| text(&args[0], 32, name).ok())
         .flatten()
         .and_then(|key| activation::input_role(&key))
+        .filter(|role| {
+            activation::has_input_role(classic_range.is_some(), panel_range.is_some(), *role)
+        })
     {
         let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
         retirement.arm();
@@ -826,8 +840,6 @@ struct EditedControl<'a> {
     label_tooltip: Option<&'a Value>,
     label_user_data: Option<&'a Value>,
     label_icon: Option<&'a Value>,
-    /// Panel SizeChangedFcn, ResizeFcn and ButtonDownFcn values.
-    panel_callbacks: [Option<&'a Value>; 3],
     classic_range: Option<classic::ControlRange>,
     edit_field: Option<edit_field::EditFieldState>,
     #[cfg(any(test, feature = "app-ui"))]
@@ -916,7 +928,6 @@ impl EditedControl<'_> {
             && self.label_tooltip.is_none()
             && self.label_user_data.is_none()
             && self.label_icon.is_none()
-            && self.panel_callbacks.iter().all(Option::is_none)
         {
             retirement.disarm();
             return Ok(ControlProperties {
@@ -937,11 +948,6 @@ impl EditedControl<'_> {
             tooltip: retain_label_value(runtime, self.label_tooltip, name)?,
             user_data: retain_label_value(runtime, self.label_user_data, name)?,
             icon: retain_label_value(runtime, self.label_icon, name)?,
-            panel_callbacks: [
-                retain_label_value(runtime, self.panel_callbacks[0], name)?,
-                retain_label_value(runtime, self.panel_callbacks[1], name)?,
-                retain_label_value(runtime, self.panel_callbacks[2], name)?,
-            ],
             classic_range: self.classic_range,
             // Set by the constructor, or by `activation::park`.
             parked_callback: None,
@@ -978,7 +984,9 @@ fn edit<'a>(
     } else {
         None
     };
-    let mut panel_range_changed = false;
+    // A constructed panel keeps its starting range (the default Units of its
+    // Figure family) even when no Units-owned property is given.
+    let mut panel_range_changed = construction_parent.is_some() && panel_range.is_some();
     let classic = classic_range.is_some();
     let classic_editor = classic && frame.kind == AppControlKind::TextEditField;
     let is_modern_editor = modern_editor.is_some();
@@ -1133,8 +1141,11 @@ fn edit<'a>(
                 };
                 classic_range_changed = true;
             }
-            "buttondownfcn" | "keypressfcn" | "keyreleasefcn"
-                if classic && construction_parent.is_some() =>
+            "buttondownfcn" | "keypressfcn" | "keyreleasefcn" | "sizechangedfcn" | "resizefcn"
+                if construction_parent.is_some()
+                    && activation::input_role(&key).is_some_and(|role| {
+                        activation::has_input_role(classic, frame.kind.has_panel_body(), role)
+                    }) =>
             {
                 let role = activation::input_role(&key).expect("input callback name");
                 edited.input_callbacks.push((role, value));
@@ -1247,10 +1258,6 @@ fn edit<'a>(
                 if edited.context_menu.replace(value).is_some() {
                     return Err(failure(name, "provide ContextMenu once"));
                 }
-            }
-            key if frame.kind.has_panel_body() && super::panel::callback_index(key).is_some() => {
-                let index = super::panel::callback_index(key).expect("panel callback");
-                edited.panel_callbacks[index] = Some(value);
             }
             "text" if !frame.kind.accepts_children() && !frame.kind.is_edit_field() => {
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?

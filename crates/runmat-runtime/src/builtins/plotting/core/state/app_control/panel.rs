@@ -11,16 +11,6 @@ use crate::BuiltinResult;
 use runmat_plot::plots::app_control::{AppBorderType, AppControlFrame, MAX_APP_PANEL_BORDER_WIDTH};
 use runmat_value::{CharArray, Tensor, Value};
 
-/// The panel callbacks held as values: SizeChangedFcn, ResizeFcn,
-/// ButtonDownFcn.
-pub(super) const CALLBACKS: [&str; 3] = ["sizechangedfcn", "resizefcn", "buttondownfcn"];
-
-pub(super) fn callback_index(key: &str) -> Option<usize> {
-    CALLBACKS
-        .iter()
-        .position(|callback| callback.eq_ignore_ascii_case(key))
-}
-
 /// A color that also accepts `[]` (the theme color).
 fn optional_color(value: &Value, name: &'static str) -> BuiltinResult<Option<[f64; 3]>> {
     match value {
@@ -92,7 +82,7 @@ pub(super) fn edit(
         "selectionhighlight" => range.selection_highlight = on_off(value, name)?,
         "scrollable" => range.scrollable = on_off(value, name)?,
         "autoresizechildren" => range.auto_resize_children = on_off(value, name)?,
-        "clipping" => range.clipping = on_off(value, name)?,
+        "clipping" => frame.children_unclipped = !on_off(value, name)?,
         "busyaction" => {
             range.busy_cancel = match text(value, 8, name)?.to_ascii_lowercase().as_str() {
                 "queue" => false,
@@ -164,7 +154,7 @@ pub(super) fn read(
         "selectionhighlight" => Value::Bool(range.selection_highlight),
         "scrollable" => Value::Bool(range.scrollable),
         "autoresizechildren" => Value::Bool(range.auto_resize_children),
-        "clipping" => Value::Bool(range.clipping),
+        "clipping" => Value::Bool(!frame.children_unclipped),
         _ => return Ok(None),
     }))
 }

@@ -49,7 +49,7 @@ c5 = uicontrol(f2, 'Style', 'togglebutton', 'String', 'Toggle', 'Position', [150
 assert(strcmp(class(c1), 'matlab.ui.control.UIControl') && strcmp(c1.Style, 'pushbutton'));
 assert(strcmp(c2.Style, 'checkbox') && c2.Value == 1);
 c6 = uicontrol(f2, 'Style', 'radiobutton', 'String', 'Standalone', 'Value', 1, 'Position', [150 140 120 22]);
-bg2 = uibuttongroup(f2, 'Title', 'Mode', 'Position', [150 10 200 110]);
+bg2 = uibuttongroup(f2, 'Title', 'Mode', 'Units', 'pixels', 'Position', [150 10 200 110]);
 r1 = uicontrol(bg2, 'Style', 'radiobutton', 'String', 'Fast', 'Position', [10 50 120 22]);
 r2 = uicontrol(bg2, 'Style', 'radiobutton', 'String', 'Accurate', 'Position', [10 20 120 22]);
 assert(r1.Value == 1 && r2.Value == 0);
@@ -90,7 +90,7 @@ disp('app-controls-native-classic-properties');
 % A uipanel in an ordinary figure, a control moved into it, and controls
 % whose Style changed after creation (R2026a UIControl Style, uipanel).
 f5 = figure('Name', 'Classic panel', 'Position', [700 260 380 220]);
-pn = uipanel(f5, 'Title', 'Options', 'Position', [10 10 200 200]);
+pn = uipanel(f5, 'Title', 'Options', 'Units', 'pixels', 'Position', [10 10 200 200]);
 mv = uicontrol(f5, 'String', 'Moved in', 'Position', [20 20 120 26]);
 mv.Parent = pn;
 assert(isequal(mv.Parent, pn));

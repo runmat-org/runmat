@@ -35,7 +35,10 @@ pub use presentation::{PlotPresentationError, PresentationFailureKind};
 // Export capabilities
 pub mod export;
 
-pub use context::{install_shared_wgpu_context, shared_wgpu_context, SharedWgpuContext};
+pub use context::{
+    install_shared_wgpu_context, plot_pipelines_supported, plot_render_backends,
+    shared_plot_render_context, shared_wgpu_context, SharedWgpuContext,
+};
 
 // Native GUI system (when enabled on desktop targets)
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]

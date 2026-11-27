@@ -29,6 +29,11 @@ pub enum GraphicsCallbackKind {
     AppControlKeyPress,
     /// A classic uicontrol KeyReleaseFcn on the control with keyboard focus.
     AppControlKeyRelease,
+    /// A panel or button group's presented size changed (SizeChangedFcn).
+    AppPanelSizeChanged,
+    /// The legacy ResizeFcn of a panel or button group, run on the same
+    /// size change when SizeChangedFcn is empty.
+    AppPanelResize,
 }
 
 impl GraphicsCallbackKind {
@@ -48,7 +53,11 @@ impl GraphicsCallbackKind {
     pub fn is_app_control_input(self) -> bool {
         matches!(
             self,
-            Self::AppControlButtonDown | Self::AppControlKeyPress | Self::AppControlKeyRelease
+            Self::AppControlButtonDown
+                | Self::AppControlKeyPress
+                | Self::AppControlKeyRelease
+                | Self::AppPanelSizeChanged
+                | Self::AppPanelResize
         )
     }
 
@@ -196,6 +205,10 @@ pub enum GraphicsAppControlChoice {
     /// A press that runs ButtonDownFcn (see
     /// [`GraphicsCallbackKind::AppControlButtonDown`]).
     ButtonDown,
+    /// The host presented a panel or button group at this size (pixels) in a
+    /// new scene. The Runtime owner runs SizeChangedFcn, else ResizeFcn, when
+    /// the size differs from the last one it ran them for.
+    SizeChanged { width: f64, height: f64 },
     /// A key press (`released: false`) or release on the focused control.
     Key {
         released: bool,
@@ -212,6 +225,7 @@ impl GraphicsAppControlChoice {
                 released: false, ..
             } => Some(GraphicsCallbackKind::AppControlKeyPress),
             Self::Key { released: true, .. } => Some(GraphicsCallbackKind::AppControlKeyRelease),
+            Self::SizeChanged { .. } => Some(GraphicsCallbackKind::AppPanelSizeChanged),
             _ => None,
         }
     }
@@ -319,6 +333,8 @@ impl GraphicsCallbackRolePayload {
                     | GraphicsCallbackKind::AppControlButtonDown
                     | GraphicsCallbackKind::AppControlKeyPress
                     | GraphicsCallbackKind::AppControlKeyRelease
+                    | GraphicsCallbackKind::AppPanelSizeChanged
+                    | GraphicsCallbackKind::AppPanelResize
             ) | (
                 Self::AppTabSelection { .. },
                 GraphicsCallbackKind::AppTabSelectionChanged

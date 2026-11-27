@@ -302,13 +302,13 @@ impl<'window> PlotWindow<'window> {
         window: Arc<Window>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         // Reuse shared context when available; fall back to creating a dedicated device otherwise.
-        let shared_ctx = crate::context::shared_wgpu_context();
+        let shared_ctx = crate::context::shared_plot_render_context();
         let (instance, surface, shared_ctx) = if let Some(ctx) = shared_ctx {
             let surface = ctx.instance.create_surface(window.clone())?;
             (ctx.instance.clone(), surface, Some(ctx))
         } else {
             let instance = Arc::new(crate::wgpu_compat::instance_new(wgpu::InstanceDescriptor {
-                backends: wgpu::Backends::all(),
+                backends: crate::context::plot_render_backends(),
                 ..Default::default()
             }));
             let surface = instance.create_surface(window.clone())?;

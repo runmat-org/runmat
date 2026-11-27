@@ -37,10 +37,10 @@ pub(super) struct ControlRange {
     /// Enable 'inactive': painted enabled, no input (projected into
     /// `AppClassicInput::inactive`; `frame.enabled` stays true).
     pub(super) inactive: bool,
-    /// Panel Scrollable, AutoResizeChildren and Clipping (panels only).
+    /// Panel Scrollable and AutoResizeChildren (panels only). Clipping
+    /// lives in the frame (`children_unclipped`), which the host paints.
     pub(super) scrollable: bool,
     pub(super) auto_resize_children: bool,
-    pub(super) clipping: bool,
     /// The parent's size in pixels when this copy was read for an edit
     /// (normalized Units). Not a language property.
     pub(super) parent_size: [f64; 2],
@@ -64,7 +64,6 @@ impl Default for ControlRange {
             inactive: false,
             scrollable: false,
             auto_resize_children: true,
-            clipping: true,
             parent_size: [560.0, 420.0],
         }
     }
@@ -266,11 +265,13 @@ pub(super) fn parent_size(state: &super::FigureState, parent_slot: Option<u32>) 
 /// explicit parent (positional or a Parent pair), else the current Figure.
 /// An unresolved parent falls back to the default Figure size; the
 /// constructor reports the parent error itself.
-pub(super) fn construction_parent_size(
+/// The constructed control's parent content size in pixels, and whether its
+/// Figure is an ordinary `figure` (not a `uifigure`).
+pub(super) fn construction_parent(
     parent: Option<&Value>,
     args: crate::call::FunctionArgumentView<'_>,
     name: &'static str,
-) -> [f64; 2] {
+) -> ([f64; 2], bool) {
     // Select the parent before taking the registry: selection reads it.
     let selection = match parent {
         Some(value) => super::super::super::properties::select_graphics_property(value, name)
@@ -291,21 +292,27 @@ pub(super) fn construction_parent_size(
     let guard = super::registry();
     let explicit = selection.and_then(|selection| {
         let state = selection.validate(&guard).ok()?;
-        Some(match selection.receiver().kind() {
+        let size = match selection.receiver().kind() {
             runmat_value::GraphicsReceiverKind::AppControl { slot, .. } => {
                 parent_size(state, Some(slot))
             }
             _ => parent_size(state, None),
-        })
+        };
+        Some((size, classic_figure(state)))
     });
     explicit
         .or_else(|| {
             guard
                 .figures
                 .get(&guard.current)
-                .map(|state| parent_size(state, None))
+                .map(|state| (parent_size(state, None), classic_figure(state)))
         })
-        .unwrap_or(ControlRange::default().parent_size)
+        // With no Figure, the constructor opens an ordinary one.
+        .unwrap_or((ControlRange::default().parent_size, true))
+}
+
+fn classic_figure(state: &super::FigureState) -> bool {
+    state.figure.kind() != runmat_plot::plots::figure::FigureKind::Ui
 }
 
 /// Classic properties read through Units, FontUnits and the classic
@@ -384,12 +391,13 @@ pub(super) fn read(
 pub(super) fn project_input(
     frame: &mut runmat_plot::plots::app_control::AppControlFrame,
     range: &ControlRange,
-    callbacks: [bool; 3],
+    callbacks: [bool; super::activation::INPUT_ROLES],
 ) {
     frame.classic_input = runmat_plot::plots::app_control::AppClassicInput {
         button_down: callbacks[0],
         key_press: callbacks[1],
         key_release: callbacks[2],
+        size_changed: callbacks[3] || callbacks[4],
         hit_test_off: !range.hit_test,
         highlighted: range.selected && range.selection_highlight,
         inactive: range.inactive,

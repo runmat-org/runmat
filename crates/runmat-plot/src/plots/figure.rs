@@ -1873,6 +1873,20 @@ impl Figure {
         self.set_axes_tick_values(axes_index, x_ticks.map(Into::into), y_ticks.map(Into::into));
     }
 
+    /// Set one axis's tick values (X when `x_axis`, else Y), leaving the other axis as is.
+    pub fn set_axes_single_axis_ticks(&mut self, axes_index: usize, x_axis: bool, ticks: Vec<f64>) {
+        self.ensure_axes_metadata_capacity(axes_index + 1);
+        if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
+            let slot = if x_axis {
+                &mut meta.x_ticks
+            } else {
+                &mut meta.y_ticks
+            };
+            *slot = Some(ticks.into());
+        }
+        self.dirty = true;
+    }
+
     pub fn set_axes_tick_values(
         &mut self,
         axes_index: usize,
