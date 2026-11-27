@@ -179,14 +179,11 @@ This file is generated from the command catalog.
 - `board.edit-track`: Change the track's width or move it to another copper layer.
   - Required: `width` (number in mm, default 0.25)
   - Optional: `layer` (text)
-  - Runs on the `selection`: `track`
 - `board.edit-via`: Change the via's pad diameter or drill.
   - Required: `diameter` (number in mm, default 0.6); `drill` (number in mm, default 0.3)
-  - Runs on the `selection`: `via`
 - `board.edit-zone`: Change the pour's net, layer, clearance, pad connection or priority.
   - Required: `clearance` (number in mm, default 0.25); `connect` (one of `relief`, `relief_tht`, `solid`, `none`, default `relief`); `priority` (whole number, default 0)
   - Optional: `net` (text); `layer` (text)
-  - Runs on the `selection`: `zone`
 - `board.export`: Export the board and its components as a STEP model for mechanical design.
   - Optional: `copper` (true or false, default false); `mask` (true or false, default true)
 - `board.fab-outputs`: Make the fabrication and assembly files for the board.
@@ -254,11 +251,10 @@ This file is generated from the command catalog.
   - Required: `part` (text)
   - Runs on the `selection`: `component`
 - `circuit.delete`: Delete the selected items.
-  - Runs on the `selection`: `component`, `sheet_symbol`, `wire`, `track`, `via`, `zone`, `keepout`, `room`, `rule`
+  - Runs on the `selection`: `component`, `sheet_symbol`, `wire`, `track`, `via`, `zone`, `keepout`, `room`, `rule`, `board_outline`
 - `circuit.edit-net`: Rename the net or put it in another net class.
   - Required: `name` (text)
   - Optional: `class` (text)
-  - Runs on the `selection`: `net`
 - `circuit.edit-value`: Set the component's value with its unit and tolerance.
   - Required: `value` (text)
   - Runs on the `selection`: `component`
@@ -666,7 +662,6 @@ This file is generated from the command catalog.
 - `schematic.edit-sheet-symbol`: Rename the sheet symbol, point it at another sheet or change its channels.
   - Required: `name` (text); `channels` (whole number, default 1)
   - Optional: `sheet` (text)
-  - Runs on the `selection`: `sheet_symbol`
 - `schematic.export-pdf`: Export every schematic page, each with its title block, as one PDF.
 - `schematic.move`: Move selected items; wires stay connected.
   - Required: `items` (picks: component or wire or port or sheet symbol); `dx` (number in mm, default 0); `dy` (number in mm, default 0); `rotation` (number in deg, default 0)

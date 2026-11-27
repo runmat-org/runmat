@@ -345,6 +345,7 @@ fn edit(path: &str, text: &str, files: &Files, request: &RunRequest, editor: Edi
             values: request.values.clone(),
             selection: request.selection.clone(),
             options: Default::default(),
+            replace: request.replace.clone(),
         };
         return match runmat_circuit::runtime::edit(path, text, files, &circuit) {
             Ok(out) => json!({ "ok": true, "files": out.files, "summary": out.summary }),

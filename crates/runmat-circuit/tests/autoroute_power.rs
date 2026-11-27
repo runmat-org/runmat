@@ -88,6 +88,7 @@ fn routed(summary: &str) -> usize {
 
 fn autoroute(files: &mut Files, net: &str) -> String {
     let request = EditRequest {
+        replace: None,
         command: "board.autoroute".into(),
         values: json!({ "nets": [format!("net:{net}")] })
             .as_object()

@@ -49,6 +49,7 @@ fn edit_with(
     let mut files = Files::new();
     files.insert(PATH.into(), text.into());
     let req = EditRequest {
+        replace: None,
         command: command.into(),
         values: values.as_object().cloned().unwrap_or_default(),
         selection,

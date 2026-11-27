@@ -96,12 +96,14 @@ fn layer_value(board: &Board, values: &Map<String, Value>) -> Result<String, Str
     copper_layer(board, text(values, "layer").unwrap_or("Top"))
 }
 
-/// The net: the `net` field (a net or a pad, track or via pick), else the first picked one.
+/// The net: the `net` field (a net or a pad, track or via pick). A request without the field
+/// (an agent's, a script's) takes the first selected item's net; a form sends the field, and a
+/// field the user left empty is no net, never the selection's.
 fn net(board: &Board, values: &Map<String, Value>, selection: &[String]) -> Option<String> {
-    let picked = ids(values, "net");
-    picked
+    let from: &[String] = if values.contains_key("net") { &[] } else { selection };
+    ids(values, "net")
         .iter()
-        .chain(selection.iter())
+        .chain(from.iter())
         .find_map(|id| net_of_pick(board, id))
 }
 

@@ -112,6 +112,35 @@ pub fn review(path: &str, text: &str, files: &str, options: &str) -> String {
     json(&runtime::review(path, text, &files, &options))
 }
 
+/// What an Edit reads: the item's Outline id and the variant being viewed.
+#[derive(Default, serde::Deserialize)]
+struct EditFormRequest {
+    id: String,
+    #[serde(default)]
+    options: CompileOptions,
+}
+
+/// Edit on an item: the command that changes it and the values it reopens with
+/// (`{ ok, command, values }`), or why no form can show it.
+#[wasm_bindgen]
+pub fn edit_form(path: &str, text: &str, files: &str, request: &str) -> String {
+    let (files, request) = match (
+        crate::files(files),
+        parse::<EditFormRequest>(request, "request"),
+    ) {
+        (Ok(f), Ok(r)) => (f, r),
+        (Err(m), _) | (_, Err(m)) => return error_json(&m),
+    };
+    match runtime::edit_form(path, text, &files, &request.options, &request.id) {
+        Ok(form) => serde_json::json!({ "ok": true, "command": form.command, "values": form.values }).to_string(),
+        Err(e) => {
+            let mut v = serde_json::to_value(&e).unwrap_or_default();
+            v["ok"] = serde_json::Value::Bool(false);
+            v.to_string()
+        }
+    }
+}
+
 /// Runs a catalog command: each changed file's text and its minimal edits.
 #[wasm_bindgen]
 pub fn edit(path: &str, text: &str, files: &str, request: &str) -> String {

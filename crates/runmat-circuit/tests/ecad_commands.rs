@@ -33,6 +33,7 @@ fn run_on(
     let out = session.compile(from, &files[from], files, &CompileOptions::default());
     assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
     let request = EditRequest {
+        replace: None,
         command: command.into(),
         values: values.as_object().cloned().unwrap_or_default(),
         selection: selection.iter().map(|s| s.to_string()).collect(),

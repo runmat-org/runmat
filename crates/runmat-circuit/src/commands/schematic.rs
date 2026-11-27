@@ -582,6 +582,7 @@ pub(super) fn add(c: &mut Catalog) {
                 K::Keepout,
                 K::Room,
                 K::Rule,
+                K::BoardOutline,
             ]))
             .on(&[
                 K::Component,
@@ -593,6 +594,7 @@ pub(super) fn add(c: &mut Catalog) {
                 K::Keepout,
                 K::Room,
                 K::Rule,
+                K::BoardOutline,
             ])
             .edit(edit(EditOp::Remove, Section::Components)),
     ]);

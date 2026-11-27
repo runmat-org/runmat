@@ -14,9 +14,33 @@ fn labeled(command: &str, label: &str) -> MenuEntry {
     }
 }
 
+/// What Edit reopens a command on ([`crate::runtime::edit_form`]).
+const EDITABLE: &[SelectKind] = &[
+    K::Component,
+    K::Net,
+    K::Track,
+    K::Via,
+    K::Zone,
+    K::Rule,
+    K::SheetSymbol,
+    K::BoardOutline,
+];
+
+/// The menu entry that reopens the item's command, under the item's own label ("Edit track").
+fn edit_entry(id: &str, label: &str) -> RowItem {
+    menu(id, label, "edit", vec![labeled("circuit.edit", label)])
+}
+
 pub(super) fn add(catalog: &mut Catalog) {
     let one = &[K::Component];
     catalog.add_commands(vec![
+        // The canvas runs it: the command that changes the item reopens, filled from it, and
+        // Confirm changes the item in place (the request's `replace`).
+        cmd("circuit.edit", "Edit", "edit", CIRCUIT)
+            .desc("Reopen the command that changes the item, filled with what it has now.")
+            .when(selected_one(EDITABLE))
+            .on(EDITABLE)
+            .edit(view_action("edit_feature")),
         cmd("circuit.change-part", "Change part", "replace", CIRCUIT)
             .desc("Replace the component's part with another from the pool; pins map by name.")
             .inputs(vec![text("part", "Part", Some("TPS62130RGTR"))])
@@ -222,14 +246,15 @@ pub(super) fn add(catalog: &mut Catalog) {
             CIRCUIT,
             &[
                 "circuit.cross-probe",
+                "circuit.edit",
                 "library.open-part",
-                "circuit.edit-value",
                 "board.lock",
                 "circuit.locate",
             ],
             vec![
                 vec![c("circuit.cross-probe"), c("circuit.locate")],
                 vec![
+                    edit_entry("edit-component", "Edit component"),
                     c("library.open-part"),
                     change,
                     footprint,
@@ -270,19 +295,30 @@ pub(super) fn add(catalog: &mut Catalog) {
             K::Rule,
             CIRCUIT,
             &[
-                "board.rules",
+                "circuit.edit",
                 "design.show-source",
                 "design.copy-reference",
                 "circuit.delete",
             ],
             vec![
-                // One labeled entry shows as that entry: "Edit rule", not the ribbon's "Rules".
-                vec![menu(
-                    "edit-rule",
-                    "Edit rule",
-                    "rules",
-                    vec![labeled("board.rules", "Edit rule")],
-                )],
+                // One labeled entry shows as that entry: "Edit rule", not the command's "Edit".
+                vec![edit_entry("edit-rule", "Edit rule")],
+                vec![c("design.show-source"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        // The board outline: redraw it in Outline, or delete it.
+        context_menu(
+            K::BoardOutline,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "design.show-source",
+                "design.copy-reference",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-outline", "Edit outline")],
                 vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("circuit.delete")],
             ],
@@ -306,13 +342,13 @@ pub(super) fn add(catalog: &mut Catalog) {
             K::Track,
             CIRCUIT,
             &[
-                "board.edit-track",
+                "circuit.edit",
                 "board.lock",
                 "circuit.delete",
                 "design.copy-reference",
             ],
             vec![
-                vec![c("board.edit-track"), c("board.lock"), c("circuit.delete")],
+                vec![edit_entry("edit-track", "Edit track"), c("board.lock"), c("circuit.delete")],
                 vec![c("design.show-source"), c("design.copy-reference")],
             ],
         ),
@@ -320,13 +356,13 @@ pub(super) fn add(catalog: &mut Catalog) {
             K::Via,
             CIRCUIT,
             &[
-                "board.edit-via",
+                "circuit.edit",
                 "board.lock",
                 "circuit.delete",
                 "design.copy-reference",
             ],
             vec![
-                vec![c("board.edit-via"), c("board.lock"), c("circuit.delete")],
+                vec![edit_entry("edit-via", "Edit via"), c("board.lock"), c("circuit.delete")],
                 vec![c("design.show-source"), c("design.copy-reference")],
             ],
         ),
@@ -334,13 +370,13 @@ pub(super) fn add(catalog: &mut Catalog) {
             K::Zone,
             CIRCUIT,
             &[
-                "board.edit-zone",
+                "circuit.edit",
                 "board.lock",
                 "circuit.delete",
                 "design.copy-reference",
             ],
             vec![
-                vec![c("board.edit-zone"), c("board.lock"), c("circuit.delete")],
+                vec![edit_entry("edit-pour", "Edit pour"), c("board.lock"), c("circuit.delete")],
                 vec![c("design.show-source"), c("design.copy-reference")],
             ],
         ),
@@ -348,14 +384,14 @@ pub(super) fn add(catalog: &mut Catalog) {
             K::SheetSymbol,
             CIRCUIT,
             &[
-                "schematic.edit-sheet-symbol",
+                "circuit.edit",
                 "schematic.repeat-channel",
                 "circuit.delete",
                 "design.copy-reference",
             ],
             vec![
                 vec![
-                    c("schematic.edit-sheet-symbol"),
+                    edit_entry("edit-sheet-symbol", "Edit sheet symbol"),
                     c("schematic.repeat-channel"),
                     c("schematic.sheet-entry"),
                 ],
@@ -374,7 +410,7 @@ pub(super) fn add(catalog: &mut Catalog) {
             ],
             vec![
                 vec![c("board.highlight-net"), c("circuit.cross-probe")],
-                vec![c("circuit.edit-net"), class, c("circuit.rename-net")],
+                vec![edit_entry("edit-net", "Edit net"), class, c("circuit.rename-net")],
                 vec![c("circuit.net-length"), c("board.route-net")],
                 vec![c("simulate.probe-net")],
                 vec![c("design.copy-reference")],

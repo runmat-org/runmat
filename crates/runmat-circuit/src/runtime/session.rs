@@ -740,6 +740,8 @@ impl Session {
         files: &Files,
         request: &EditRequest,
     ) -> Result<EditOutput, EditError> {
+        let reopened = request.reopened();
+        let request = &*reopened;
         // Schematic, library and simulation commands edit the circuit's files, and the board
         // commands that need the project work across both; the rest are board edits on the
         // kept board.

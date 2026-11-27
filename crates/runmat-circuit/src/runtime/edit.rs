@@ -30,6 +30,24 @@ pub struct EditRequest {
     pub selection: Vec<String>,
     #[serde(default)]
     pub options: CompileOptions,
+    /// The item an Edit reopened this command on (`track:17`, `component:U4`): Confirm changes
+    /// that item in place. The command acts on it as on a selection of that one item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replace: Option<String>,
+}
+
+impl EditRequest {
+    /// The request as the commands read it: an edit reopened on an item acts on that item.
+    pub(super) fn reopened(&self) -> std::borrow::Cow<'_, EditRequest> {
+        match &self.replace {
+            Some(id) if self.selection.as_slice() != [id.clone()] => {
+                let mut request = self.clone();
+                request.selection = vec![id.clone()];
+                std::borrow::Cow::Owned(request)
+            }
+            _ => std::borrow::Cow::Borrowed(self),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -98,6 +116,8 @@ pub fn edit(
     files: &Files,
     request: &EditRequest,
 ) -> Result<EditOutput, EditError> {
+    let reopened = request.reopened();
+    let request = &*reopened;
     let project = load(path, text, files, &request.options).map_err(|diagnostics| EditError {
         message: format!(
             "the circuit has {} error(s), so the edit wasn't made",

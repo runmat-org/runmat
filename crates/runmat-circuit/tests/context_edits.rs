@@ -23,6 +23,7 @@ fn files() -> Files {
 
 fn request(command: &str, values: Value, selection: &str) -> EditRequest {
     EditRequest {
+        replace: None,
         command: command.into(),
         values: values.as_object().cloned().unwrap_or_default(),
         selection: vec![selection.into()],

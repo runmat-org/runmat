@@ -39,6 +39,7 @@ impl Project {
 
     fn run(&self, command: &str, values: Value) -> Result<(Project, String), String> {
         let request = EditRequest {
+            replace: None,
             command: command.into(),
             values: values.as_object().cloned().unwrap_or_default(),
             selection: Vec::new(),
@@ -416,6 +417,7 @@ fn a_part_placed_on_a_child_page_lands_on_the_sheet_that_instance_draws() {
     // later page of the same instance (`#2`).
     for page in ["sheet:/sens", "sheet:/sens#2"] {
         let request = EditRequest {
+            replace: None,
             command: "schematic.place-part".into(),
             values: json!({ "part": "C0603-1U-50V", "at": ["point:50,50"] })
                 .as_object()

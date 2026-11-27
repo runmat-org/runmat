@@ -203,6 +203,8 @@ pub enum SelectKind {
     Layer,
     /// A design rule (clearance, width, via…), in the circuit's Rules folder.
     Rule,
+    /// A circuit board's outline, its row at the top of the board's Outline folders.
+    BoardOutline,
 }
 
 impl SelectKind {
@@ -264,6 +266,7 @@ impl SelectKind {
             Room => "room",
             Layer => "layer",
             Rule => "rule",
+            BoardOutline => "board outline",
         }
     }
 }
