@@ -2383,7 +2383,9 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         },
     ))
     .unwrap();
-    let status = projection.into_language_value().unwrap().unwrap();
+    let status = futures::executor::block_on(projection.into_language_value(&context))
+        .unwrap()
+        .unwrap();
     let Value::Struct(fields) = status.value() else {
         panic!("status structure");
     };

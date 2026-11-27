@@ -42,6 +42,14 @@ impl GeneratedWebViewerReport {
         }
     }
 
+    /// `profile viewer`: the Profiler report rendered by Runtime.
+    pub(crate) fn profile_summary(html: String) -> Self {
+        Self {
+            title: "Profile Summary".to_owned(),
+            html,
+        }
+    }
+
     pub fn title(&self) -> &str {
         &self.title
     }

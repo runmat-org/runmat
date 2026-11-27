@@ -292,7 +292,6 @@ impl RunMatSession {
         let runtime_services = runtime_services.with_program(program_service.clone());
         let canonical_device_route_ports = runtime_services.clone();
         let runtime_context = runtime_context.with_service_ports(runtime_services);
-        #[cfg(not(target_arch = "wasm32"))]
         if parent_context.is_none() {
             runtime_context.enable_native_profiler_control_defaults();
         }

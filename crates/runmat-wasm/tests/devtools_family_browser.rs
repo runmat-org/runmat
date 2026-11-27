@@ -178,3 +178,50 @@ async fn settings_display_layers_and_installation_authority_in_browser() {
     )
     .await;
 }
+
+#[wasm_bindgen_test(async)]
+async fn profile_info_viewer_and_profsave_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    expect_success(
+        &runtime,
+        "profile_info.m",
+        r#"
+        profile on
+        y = prof_main(3);
+        p = profile('info');
+        assert(isequal(fieldnames(p)', {'FunctionTable','FunctionHistory','ClockPrecision','ClockSpeed','Name','Overhead'}));
+        ft = p.FunctionTable;
+        assert(isequal(fieldnames(ft)', {'CompleteName','FunctionName','FileName','Type','NumCalls','TotalTime','TotalRecursiveTime','Children','Parents','ExecutedLines','IsRecursive','PartialData'}));
+        m = find(strcmp({ft.FunctionName}, 'prof_main'));
+        assert(isscalar(m) && ft(m).NumCalls == 1);
+        c = ft(m).Children;
+        assert(numel(c) == 1 && c.NumCalls == 1);
+        assert(ft(c.Index).Parents.Index == m);
+        assert(size(ft(m).ExecutedLines, 2) == 3);
+        assert(size(p.FunctionHistory, 1) == 4 && size(p.FunctionHistory, 2) == 4);
+        assert(p.ClockPrecision > 0);
+        s = profile('status');
+        assert(strcmp(s.ProfilerStatus, 'off'));
+        profile on -history -timer real
+        prof_main(1);
+        p = profile('info');
+        assert(size(p.FunctionHistory, 1) == 2);
+        profsave(p, 'browser_profile');
+        assert(exist(fullfile('browser_profile', 'file0.html'), 'file') == 2);
+        assert(exist(fullfile('browser_profile', 'file1.html'), 'file') == 2);
+        function y = prof_main(n)
+            y = 0;
+            for k = 1:n
+                y = y + k;
+            end
+            y = y + prof_child(n);
+        end
+        function r = prof_child(x)
+            r = x * 2;
+        end
+        "#,
+    )
+    .await;
+}

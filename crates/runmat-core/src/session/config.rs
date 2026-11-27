@@ -921,7 +921,9 @@ mod tests {
             crate::abi::HostExecutionPolicy::default(),
             session.workspace_handle(),
         );
-        session.execute_request(script).await.result.unwrap();
+        let outcome = session.execute_request(script).await.result.unwrap();
+        assert!(!outcome.has_errors(), "{:?}", outcome.diagnostics);
+        drop(outcome);
         let ProfilerLanguageProjection::Info(info) = control(&runtime, &["info"], 1).await else {
             panic!("script collector observations")
         };
@@ -980,12 +982,14 @@ mod tests {
             5_000_000
         );
         control(native_runtime, &["clear"], 0).await;
-        assert_eq!(
-            ProfilerLanguageProjection::Info(info)
-                .into_language_value()
-                .unwrap_err()
-                .identifier(),
-            Some("RunMat:Profiler:IncompleteReport")
+        let report = ProfilerLanguageProjection::Info(info)
+            .into_language_value(native_runtime)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(report.value(), runmat_value::Value::Struct(fields)
+                if fields.fields.get("FunctionTable").is_some())
         );
 
         let saturated = session
