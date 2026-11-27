@@ -368,8 +368,7 @@ impl CapturedArtifactAccess<fn() -> std::io::Result<()>> {
         let Some((root, provider)) = store.filesystem_scope() else {
             if matches!(mode, WorkspaceArtifactMode::Sealed(_)) {
                 return Err(
-                    "sealed simulation publication requires its selected streamed workspace"
-                        .into(),
+                    "sealed simulation publication requires its selected streamed workspace".into(),
                 );
             }
             return Ok(Self::Direct(store));
@@ -399,7 +398,6 @@ impl CapturedArtifactAccess<fn() -> std::io::Result<()>> {
 }
 
 impl<F: Fn() -> std::io::Result<()>> CapturedArtifactAccess<F> {
-
     async fn capture_transaction(
         root: PathBuf,
         provider: Arc<dyn runmat_filesystem::FsProvider>,

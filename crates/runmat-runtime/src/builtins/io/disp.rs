@@ -160,8 +160,7 @@ use render::render_value;
 use render::FinitePreview;
 pub(crate) use render::{
     default_object_display_lines, display_atom, format_for_disp, format_for_display,
-    format_member_lines,
-    write_display_string_element,
+    format_member_lines, write_display_string_element,
 };
 
 /// Publish a supported preview without allocating ordinary formatting storage

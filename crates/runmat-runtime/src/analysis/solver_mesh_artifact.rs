@@ -190,12 +190,11 @@ pub(super) fn load_solver_mesh_artifact(
     // where it was published, through the result store's provider: from the
     // open artifact scope or a read-only snapshot.
     let maximum = SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64;
-    let read_published = |error: std::io::Error| match super::storage::read_result_file(
-        path, maximum,
-    ) {
-        Some(result) if error.kind() == std::io::ErrorKind::Unsupported => result,
-        _ => Err(error),
-    };
+    let read_published =
+        |error: std::io::Error| match super::storage::read_result_file(path, maximum) {
+            Some(result) if error.kind() == std::io::ErrorKind::Unsupported => result,
+            _ => Err(error),
+        };
     let bytes = if expected_content_address(path).is_some() {
         let (selection, resolved) = select_path(path).map_err(SolverMeshArtifactLoadError::Read)?;
         let owned = selection

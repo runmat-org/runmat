@@ -13,10 +13,9 @@ fn write(latest: bool) -> Vec<u8> {
         }
         // Close-on-exec, like every libhdf5 open: a program a concurrent test
         // starts must not inherit this file's descriptor and lock.
-        let file = super::super::hdf5_descriptors::with_close_on_exec(&path, |path| {
-            builder.create(path)
-        })
-        .unwrap();
+        let file =
+            super::super::hdf5_descriptors::with_close_on_exec(&path, |path| builder.create(path))
+                .unwrap();
         file.new_attr::<VarLenUnicode>()
             .create("model_config")
             .unwrap()

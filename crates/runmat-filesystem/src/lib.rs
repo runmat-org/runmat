@@ -72,8 +72,8 @@ pub use native_path::{
 pub use native_path_intent::NativePathIntent;
 pub use provider_path::{
     capture_provider_file_url, capture_provider_for_paths, capture_provider_path,
-    is_portable_relative, logical_path_string, normalize_virtual_path,
-    provider_for_captured_path, CapturedProviderPaths, FsPathNamespace,
+    is_portable_relative, logical_path_string, normalize_virtual_path, provider_for_captured_path,
+    CapturedProviderPaths, FsPathNamespace,
 };
 use provider_path::{capture_provider_many, capture_provider_pair};
 pub use remote::{RemoteFsConfig, RemoteFsProvider};

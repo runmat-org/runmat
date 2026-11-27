@@ -268,7 +268,9 @@ fn native_supplied_mesh_publishes_both_artifacts_together_and_replaces_a_stale_h
     for (provider, descriptor_root) in providers {
         let previous = crate::analysis::replace_fea_runtime(crate::analysis::FeaRuntimeConfig {
             artifact_root: Some(descriptor_root.clone()),
-            publication_staging_cap_bytes: Some(crate::analysis::tests::TEST_ADMITTED_RUN_MEMORY_BYTES),
+            publication_staging_cap_bytes: Some(
+                crate::analysis::tests::TEST_ADMITTED_RUN_MEMORY_BYTES,
+            ),
             ..Default::default()
         })
         .unwrap();

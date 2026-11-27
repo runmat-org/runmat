@@ -288,9 +288,11 @@ impl WorkspaceTransaction {
         maximum: u64,
     ) -> io::Result<Arc<dyn FsProvider>> {
         crate::wait_for_fs("capture_read_view", move || async move {
-            Ok(Self::capture(provider, root, false, maximum, &mut || Ok(()))
-                .await?
-                .view())
+            Ok(
+                Self::capture(provider, root, false, maximum, &mut || Ok(()))
+                    .await?
+                    .view(),
+            )
         })
     }
     pub fn view(&self) -> Arc<dyn FsProvider> {
