@@ -229,3 +229,55 @@ async fn profile_info_viewer_and_profsave_in_browser() {
     )
     .await;
 }
+
+/// R2026a matlab.commandwindow, matlab.general, matlab.fonts and
+/// matlab.editor settings pages: factory layer, format in both directions,
+/// rng default and the browser editor settings.
+#[wasm_bindgen_test(async)]
+async fn product_settings_factory_format_and_rng_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    expect_success(
+        &runtime,
+        "product_settings.m",
+        r#"
+        s = settings();
+        names = fieldnames(s);
+        assert(strcmp(names{1}, 'matlab'));
+        assert(isequal(fieldnames(s.matlab), {'fonts'; 'general'; 'commandwindow'; 'editor'}));
+        cw = s.matlab.commandwindow;
+        assert(isequal(cw.NumericFormat.FactoryValue, 'short'));
+        assert(hasFactoryValue(cw.NumericFormat));
+        format long
+        assert(isequal(cw.NumericFormat.ActiveValue, 'long'));
+        format
+        assert(~hasTemporaryValue(cw.NumericFormat));
+        cw.NumericFormat.TemporaryValue = 'shortE';
+        assert(contains(evalc('disp(pi)'), 'e+00'));
+        clearTemporaryValue(cw.NumericFormat);
+        assert(~contains(evalc('disp(pi)'), 'e+00'));
+        r = s.matlab.general.randomnumbers;
+        r.DefaultSeed.TemporaryValue = 7;
+        rng default
+        a = rand(1, 2);
+        rng(7, 'twister');
+        assert(isequal(a, rand(1, 2)));
+        clearTemporaryValue(r.DefaultSeed);
+        e = s.matlab.editor;
+        assert(e.tab.TabSize.ActiveValue == 4);
+        e.tab.TabSize.PersonalValue = 2;
+        assert(e.tab.TabSize.ActiveValue == 2);
+        clearPersonalValue(e.tab.TabSize);
+        assert(isequal(s.matlab.fonts.editor.code.Name.ActiveValue, 'Monospaced'));
+        caught = false;
+        try
+            e.tab.TabSize.TemporaryValue = -1;
+        catch err
+            caught = strcmp(err.identifier, 'RunMat:settings:InvalidValue');
+        end
+        assert(caught);
+        "#,
+    )
+    .await;
+}

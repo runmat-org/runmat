@@ -5,7 +5,9 @@ use super::{
     RuntimeContext, RuntimeContextState, RuntimePreferenceService, SettingsReceiverIdentity,
 };
 use crate::execution::RootedValue;
+use runmat_value::Value;
 use std::rc::{Rc, Weak};
+pub(crate) mod factory;
 pub(crate) mod language;
 pub(crate) mod validation;
 
@@ -101,7 +103,9 @@ fn resolve<'a>(
             identity,
         } => (incarnation, parent, Some(name), identity),
     };
-    if snapshot.incarnation.as_ref() != Some(incarnation) {
+    if snapshot.incarnation.as_ref() != Some(incarnation)
+        && !(factory::is_factory_identity(*expected) && *incarnation == factory::INCARNATION)
+    {
         return Err(invalid("settings receiver document was reset"));
     }
     let mut group = &snapshot.root;
@@ -216,7 +220,8 @@ impl SettingsReceiver {
         loop {
             self.check(runtime)?;
             let revision = runtime.state().settings.borrow().revision;
-            let snapshot = self.host.custom_settings(runtime.clone()).await?;
+            let mut snapshot = self.host.custom_settings(runtime.clone()).await?;
+            factory::overlay(&mut snapshot);
             self.check(runtime)?;
             // A temporary edit during host I/O could otherwise combine an old
             // personal value with a new overlay that never existed together.
@@ -279,9 +284,17 @@ impl SettingsReceiver {
             SettingsReceiverIdentity::Group { path, .. } => path.clone(),
             _ => unreachable!(),
         };
-        let incarnation = snapshot
-            .incarnation
-            .ok_or_else(|| invalid("settings child has no authoritative incarnation"))?;
+        let child_identity = group
+            .groups
+            .get(name)
+            .map(|child| child.identity)
+            .or_else(|| group.settings.get(name).map(|setting| setting.identity));
+        let incarnation = match child_identity {
+            Some(identity) if factory::is_factory_identity(identity) => factory::INCARNATION,
+            _ => snapshot
+                .incarnation
+                .ok_or_else(|| invalid("settings child has no authoritative incarnation"))?,
+        };
         let identity = if let Some(child) = group.groups.get(name) {
             path.push(name.to_owned());
             SettingsReceiverIdentity::Group {
@@ -336,7 +349,9 @@ impl SettingsReceiver {
                     }),
             )
             .collect::<Vec<_>>();
-        children.sort_by_key(|(identity, _, _)| *identity);
+        // Product (factory) groups come first, as `matlab` does in the
+        // reference's root display, then custom nodes in creation order.
+        children.sort_by_key(|(identity, _, _)| (!factory::is_factory_identity(*identity), *identity));
         Ok(children
             .into_iter()
             .map(|(_, name, kind)| (name, kind))
@@ -426,6 +441,36 @@ impl SettingsReceiver {
         Box::pin(async move {
             let _roots = roots?;
             self.check(runtime)?;
+            match &mutation {
+                CustomSettingsMutation::SetPersonalValue { parent, name, value }
+                    if factory::is_factory_setting(parent, name) =>
+                {
+                    self.set_factory_personal(runtime, Some(value.clone())).await?;
+                    return Ok(super::SettingsMutationReceipt::default());
+                }
+                CustomSettingsMutation::ClearPersonalValue { parent, name }
+                    if factory::is_factory_setting(parent, name) =>
+                {
+                    self.set_factory_personal(runtime, None).await?;
+                    return Ok(super::SettingsMutationReceipt::default());
+                }
+                CustomSettingsMutation::AddGroup { parent, name, .. }
+                | CustomSettingsMutation::AddSetting { parent, name, .. }
+                | CustomSettingsMutation::RemoveGroup { parent, name }
+                | CustomSettingsMutation::RemoveSetting { parent, name } => {
+                    let mut target = parent.clone();
+                    target.push(name.clone());
+                    if factory::is_factory_group(parent)
+                        || factory::is_factory_group(&target)
+                        || factory::is_factory_setting(parent, name)
+                    {
+                        return Err(invalid(
+                            "product settings groups cannot be added to or removed",
+                        ));
+                    }
+                }
+                _ => {}
+            }
             let prepared = self
                 .prepare_validated_mutation(runtime, &mutation, &captured)
                 .await?;
@@ -656,7 +701,9 @@ impl SettingsReceiver {
                     validation_function: None,
                 }
             };
-            host.mutate_custom_settings(runtime.clone(), mutation).await
+            host.mutate_custom_settings(runtime.clone(), mutation)
+                .await?;
+            self.changed(runtime).await
         })
     }
     /// The reference requires an existing, writable installation value.
@@ -677,7 +724,8 @@ impl SettingsReceiver {
             runtime.clone(),
             CustomSettingsMutation::ClearPersonalValue { parent, name },
         )
-        .await
+        .await?;
+        self.changed(runtime).await
     }
     /// Query the same live layer owner without cloning a selected value into
     /// a second output. Snapshot acquisition fences temporary-overlay changes.
@@ -699,7 +747,10 @@ impl SettingsReceiver {
         if temporary || setting.personal_value.is_some() {
             return Ok(true);
         }
-        Ok(self.installation(runtime).await?.is_some())
+        if self.installation(runtime).await?.is_some() {
+            return Ok(true);
+        }
+        Ok(self.factory(runtime).await?.is_some())
     }
     pub async fn active(
         &self,
@@ -725,7 +776,103 @@ impl SettingsReceiver {
                 .map(Some)
                 .map_err(PreferenceServiceError::Storage);
         }
-        self.installation(runtime).await
+        if let Some(value) = self.installation(runtime).await? {
+            return Ok(Some(value));
+        }
+        self.factory(runtime).await
+    }
+    /// FactoryValue: the documented value of a product (`matlab.*`) setting.
+    /// Custom settings have none.
+    pub async fn factory(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<Option<RootedValue>, PreferenceServiceError> {
+        let snapshot = self.snapshot(runtime).await?;
+        if !matches!(resolve(&snapshot, &self.identity)?, Node::Setting(_)) {
+            return Err(invalid("factory values require a setting"));
+        }
+        let Some((parent, name)) = self.factory_setting_path() else {
+            return Ok(None);
+        };
+        factory::factory_value(&parent, &name)
+            .map(|value| {
+                RootedValue::in_optional_context(value, Some(runtime))
+                    .map_err(PreferenceServiceError::Storage)
+            })
+            .transpose()
+    }
+    /// Apply a factory setting's new ActiveValue to the owner it drives.
+    async fn changed(&self, runtime: &RuntimeContext) -> Result<(), PreferenceServiceError> {
+        match self.factory_setting_path() {
+            Some((parent, name)) => factory::apply_effect(runtime, &parent, &name).await,
+            None => Ok(()),
+        }
+    }
+    /// Personal values of product settings live at the same path in the
+    /// personal document; missing groups and the setting are created there.
+    async fn set_factory_personal(
+        &self,
+        runtime: &RuntimeContext,
+        value: Option<Value>,
+    ) -> Result<(), PreferenceServiceError> {
+        let (parent, name) = self.setting_names()?;
+        let stored = self.host.custom_settings(runtime.clone()).await?;
+        let mut group = Some(&stored.root);
+        for segment in &parent {
+            group = group.and_then(|group| group.groups.get(segment));
+        }
+        let exists = group.is_some_and(|group| group.settings.contains_key(&name));
+        let Some(value) = value else {
+            if !exists || self.personal(runtime).await?.is_none() {
+                return Err(invalid("setting has no personal value"));
+            }
+            self.host
+                .mutate_custom_settings(
+                    runtime.clone(),
+                    CustomSettingsMutation::ClearPersonalValue { parent, name },
+                )
+                .await?;
+            return self.changed(runtime).await;
+        };
+        let rooted = RootedValue::in_optional_context(value.clone(), Some(runtime))
+            .map_err(PreferenceServiceError::Storage)?;
+        self.validate_candidate(runtime, &rooted, &validation::CapturedValidators::default(), true)
+            .await?;
+        let mut group = Some(&stored.root);
+        let mut prefix = Vec::with_capacity(parent.len());
+        for segment in &parent {
+            group = group.and_then(|group| group.groups.get(segment));
+            if group.is_none() {
+                self.host
+                    .mutate_custom_settings(
+                        runtime.clone(),
+                        CustomSettingsMutation::AddGroup {
+                            parent: prefix.clone(),
+                            name: segment.clone(),
+                            hidden: false,
+                            validation_function: None,
+                        },
+                    )
+                    .await?;
+            }
+            prefix.push(segment.clone());
+        }
+        let mutation = if exists {
+            CustomSettingsMutation::SetPersonalValue { parent, name, value }
+        } else {
+            CustomSettingsMutation::AddSetting {
+                parent,
+                name,
+                hidden: false,
+                read_only: false,
+                personal_value: Some(value),
+                validation_function: None,
+            }
+        };
+        self.host
+            .mutate_custom_settings(runtime.clone(), mutation)
+            .await?;
+        self.changed(runtime).await
     }
     pub fn set_temporary<'a>(
         &'a self,
@@ -760,7 +907,7 @@ impl SettingsReceiver {
                 }
             };
             drop(retired);
-            Ok(())
+            self.changed(runtime).await
         })
     }
     /// Validate one proposed layer value with the setting's effective
@@ -786,6 +933,9 @@ impl SettingsReceiver {
         };
         if reject_read_only && setting.read_only {
             return Err(invalid("setting is read-only"));
+        }
+        if let Some((parent, name)) = self.factory_setting_path() {
+            return factory::validate(&parent, &name, value.value());
         }
         let recipe = self.effective_validation(&snapshot)?;
         captured.check_recipe(recipe.as_ref())?;
@@ -842,6 +992,6 @@ impl SettingsReceiver {
             settings.temporary.remove(index)
         };
         drop(retired);
-        Ok(())
+        self.changed(runtime).await
     }
 }

@@ -322,7 +322,7 @@ pub(crate) async fn read(
                 "TemporaryValue" => receiver.temporary(runtime).await,
                 "PersonalValue" => receiver.personal(runtime).await,
                 "InstallationValue" => receiver.installation(runtime).await,
-                "FactoryValue" => Ok(None),
+                "FactoryValue" => receiver.factory(runtime).await,
                 _ => return Some(Err(error("settings: unknown Setting property"))),
             };
             result.map_err(service_error).and_then(|value| {
@@ -437,7 +437,7 @@ async fn receiver_display_lines(
                 ("TemporaryValue", receiver.temporary(runtime).await),
                 ("PersonalValue", receiver.personal(runtime).await),
                 ("InstallationValue", receiver.installation(runtime).await),
-                ("FactoryValue", Ok(None)),
+                ("FactoryValue", receiver.factory(runtime).await),
             ];
             let width = PROPERTIES.iter().map(|name| name.len()).max().unwrap_or(0);
             let mut lines = vec![

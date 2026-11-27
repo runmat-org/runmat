@@ -171,6 +171,8 @@ pub struct RunMatSession {
         runmat_runtime::builtins::common::path_state::CapturedUserPathAuthority,
     startup_environment_path: String,
     user_path_hydrated: bool,
+    /// Command-window display and default generator selected from settings.
+    product_settings_applied: bool,
     /// Loaded C MEX modules and their persistent state, scoped to this session.
     #[cfg(not(target_arch = "wasm32"))]
     mex_runtime: std::rc::Rc<runmat_runtime::foreign::MexRuntimeSession>,

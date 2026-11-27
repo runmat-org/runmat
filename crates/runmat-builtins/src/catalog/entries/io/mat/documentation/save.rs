@@ -33,7 +33,7 @@ pub(in super::super) const SAVE: BuiltinDocumentation = BuiltinDocumentation {
     ],
     example_exemption: None,
     faqs: &[
-        BuiltinDocumentationFaq { question: "Which MAT-file version is generated?", answer: "Uncompressed Level-5 MAT files. Dense available numeric classes, exact integers, and real sparse matrices use Level-5 class tags; HDF5-backed v7.3 output is not supported." },
+        BuiltinDocumentationFaq { question: "Which MAT-file version is generated?", answer: "Level-5 MAT files. `-v7` (the factory default) stores each variable as one zlib-compressed element; `-v7 -nocompression` and `-v6` store uncompressed elements. Without an option, `matlab.general.matfile.SaveFormat` and `EnableCompression` choose the version and compression. Dense available numeric classes, exact integers, and real sparse matrices use Level-5 class tags; HDF5-backed v7.3 output is not supported, so `-v7.3` (option or setting) fails." },
         BuiltinDocumentationFaq { question: "Is `-append` supported?", answer: "Yes for supported Level-5 content. The existing file is decoded, entries are merged by name, and a new Level-5 file is written. A duplicate name is replaced by the new value." },
         BuiltinDocumentationFaq { question: "Do `-ascii` or `-double` work?", answer: "No. The current writer uses the Level-5 MAT format only." },
         BuiltinDocumentationFaq { question: "Are objects or function handles saved?", answer: "RunMat typed Level-5 object records and registered `saveobj` hooks are supported. Function handles are rejected." },

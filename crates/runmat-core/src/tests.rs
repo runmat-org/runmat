@@ -31,6 +31,7 @@ mod native_debug_frames;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/dbstop_forms.rs"]
 mod dbstop_forms;
+mod product_settings;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_deep_learning.rs"]
 mod native_deep_learning;

@@ -308,15 +308,13 @@ async fn setting_operation(
                 .await
                 .map_err(language::service_error)?
                 .is_some(),
-            // Custom settings cannot specify a factory value, and RunMat
-            // publishes no product factory settings.
-            _ => {
-                receiver
-                    .personal(&runtime)
-                    .await
-                    .map_err(language::service_error)?;
-                false
-            }
+            // Product (`matlab.*`) settings carry their documented factory
+            // values; custom settings cannot specify one.
+            _ => receiver
+                .factory(&runtime)
+                .await
+                .map_err(language::service_error)?
+                .is_some(),
         };
         return boolean(&runtime, present);
     }

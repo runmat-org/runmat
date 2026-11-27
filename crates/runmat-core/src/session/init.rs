@@ -319,6 +319,7 @@ impl RunMatSession {
             startup_user_path_authority,
             startup_environment_path,
             user_path_hydrated: false,
+            product_settings_applied: false,
             #[cfg(not(target_arch = "wasm32"))]
             native_build_project: None,
             #[cfg(not(target_arch = "wasm32"))]

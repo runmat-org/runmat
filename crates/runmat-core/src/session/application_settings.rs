@@ -199,7 +199,7 @@ mod tests {
                 addGroup(s, 'mytest');
                 addGroup(s, 'alpha');
                 names = fieldnames(s);
-                assert(isequal(names, {'mysettings'; 'mytest'; 'alpha'}));
+                assert(isequal(names, {'matlab'; 'mysettings'; 'mytest'; 'alpha'}));
                 shown = evalc('s');
                 order = strfind(shown, 'mysettings') < strfind(shown, 'alpha');
                 assert(order);

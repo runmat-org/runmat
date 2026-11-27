@@ -4,7 +4,8 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Display modes",
         paragraphs: &[
-            "`format` changes numeric presentation for the current execution thread; it does not change stored values, numerical computation, GPU residency, or `fprintf`/`sprintf` explicit format strings. No argument resets to `short`.",
+            "`format` changes numeric presentation for the current execution thread; it does not change stored values, numerical computation, GPU residency, or `fprintf`/`sprintf` explicit format strings. No argument resets to `short` and `compact`.",
+            "In a session with application settings, `format style` also sets the TemporaryValue of `matlab.commandwindow.NumericFormat` or `DisplayLineSpacing`, and `format` with no argument clears both temporary values so the stored personal, installation or factory values apply. Assigning those settings changes the display the same way, and session start applies their stored values.",
             "`short` uses four fixed decimals for values in [0.001, 10000), otherwise scientific notation. `long` uses fifteen fixed decimals in that range. `shortE` and `longE` always use scientific notation with four and fourteen decimals; `shortG` and `longG` select compact notation with five and fifteen significant digits.",
             "`shortEng` and `longEng` use exponents that are multiples of three. `bank` shows two decimal places. Use `+` to show the sign of each floating-point value, with a blank for zero.",
             "`rat` approximates small-integer ratios with tolerance 5×10⁻⁷ and displays integers without a denominator; `rational` is an accepted alias. `hex` shows the IEEE 754 double-precision bit pattern. Mode spellings are case-insensitive.",

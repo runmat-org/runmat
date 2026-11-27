@@ -188,7 +188,7 @@ pub const HAS_ACTIVE_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = {
             "https://www.mathworks.com/help/matlab/ref/matlab.settings.setting.hasactivevalue.html",
         ),
     }];
-    result.documentation.evidence.notes = &["The current official hasActiveValue reference identifies introduction in R2024a and demonstrates false for a fresh custom setting, then true after assigning PersonalValue. Its R2026a archive page was unavailable; exact pinned qualification remains open. RunMat publishes no product factory settings; finite-managed hierarchy transport remains unavailable."];
+    result.documentation.evidence.notes = &["The current official hasActiveValue reference identifies introduction in R2024a and demonstrates false for a fresh custom setting, then true after assigning PersonalValue. Its R2026a archive page was unavailable; exact pinned qualification remains open. Product settings under matlab follow the R2026a matlab.fonts, matlab.general, matlab.commandwindow and matlab.editor settings pages; finite-managed hierarchy transport remains unavailable."];
     result
 };
 pub const HAS_TEMPORARY_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
@@ -241,7 +241,7 @@ pub const HAS_INSTALLATION_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
 );
 pub const HAS_FACTORY_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "hasFactoryValue",
-    "Test for a factory value; custom settings return false.",
+    "Test for a factory value; product settings with a documented factory value return true, custom settings false.",
     &BuiltinDescriptor {
         signatures: &[BuiltinSignatureDescriptor {
             label: "tf = hasFactoryValue(setting)",

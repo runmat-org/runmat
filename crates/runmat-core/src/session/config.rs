@@ -935,7 +935,16 @@ mod tests {
                 row.definition_metadata()
                     .is_some_and(|metadata| metadata.local_name() == Some("later"))
             })
-            .expect("observed authored script local");
+            .unwrap_or_else(|| {
+                panic!(
+                    "observed authored script local; rows: {:?}",
+                    info.snapshot()
+                        .functions()
+                        .iter()
+                        .map(|row| row.definition_metadata().map(|m| (m.local_name().map(str::to_owned), format!("{m:?}"))))
+                        .collect::<Vec<_>>()
+                )
+            });
         let source = row.source_facts().expect("selected authored source");
         let owner = row
             .definition_metadata()

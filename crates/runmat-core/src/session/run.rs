@@ -681,6 +681,22 @@ impl RunMatSession {
                 result: Err(error),
             };
         }
+        if !self.product_settings_applied {
+            // Session start applies matlab.commandwindow display settings and
+            // the matlab.general.randomnumbers default generator.
+            self.product_settings_applied = true;
+            if let Err(error) =
+                runmat_runtime::context::apply_session_start(&self.runtime_context).await
+            {
+                return crate::abi::ExecutionResponse {
+                    dependency_lock: None,
+                    source_context: unresolved_source_context(&request.source),
+                    result: Err(RunError::Runtime(
+                        runmat_runtime::context::settings_service_error(error),
+                    )),
+                };
+            }
+        }
         let mut named_function = None;
         if matches!(selection, SourceSelection::BatchStatement) {
             match batch_input::resolve(
