@@ -1356,22 +1356,21 @@ fn edit<'a>(
             // R2026a uilabel Interpreter: 'none', 'tex', 'latex' or 'html'.
             "interpreter" if !classic && frame.kind == AppControlKind::Label => {
                 use runmat_plot::plots::text_markup::TextInterpreter;
-                frame.label_text_style.interpreter = match TextInterpreter::parse(&text(
-                    value, 8, name,
-                )?) {
-                    Some(TextInterpreter::None) => None,
-                    Some(
-                        interpreter @ (TextInterpreter::Tex
-                        | TextInterpreter::Latex
-                        | TextInterpreter::Html),
-                    ) => Some(interpreter),
-                    None => {
-                        return Err(failure(
-                            name,
-                            "Interpreter must be 'none', 'tex', 'latex' or 'html'",
-                        ))
-                    }
-                };
+                frame.label_text_style.interpreter =
+                    match TextInterpreter::parse(&text(value, 8, name)?) {
+                        Some(TextInterpreter::None) => None,
+                        Some(
+                            interpreter @ (TextInterpreter::Tex
+                            | TextInterpreter::Latex
+                            | TextInterpreter::Html),
+                        ) => Some(interpreter),
+                        None => {
+                            return Err(failure(
+                                name,
+                                "Interpreter must be 'none', 'tex', 'latex' or 'html'",
+                            ))
+                        }
+                    };
             }
             "fontangle" if frame.kind.has_text_style() => {
                 frame.label_text_style.italic =

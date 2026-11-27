@@ -14,9 +14,9 @@ const MAX_DEPTH: usize = 32;
 
 /// Upright function names in math mode.
 const FUNCTIONS: &[&str] = &[
-    "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh",
-    "tanh", "coth", "log", "ln", "lg", "exp", "max", "min", "sup", "inf", "lim", "det", "dim",
-    "ker", "deg", "gcd", "arg", "Pr",
+    "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
+    "coth", "log", "ln", "lg", "exp", "max", "min", "sup", "inf", "lim", "det", "dim", "ker",
+    "deg", "gcd", "arg", "Pr",
 ];
 
 /// Symbols LaTeX names that the TeX table spells differently or lacks.

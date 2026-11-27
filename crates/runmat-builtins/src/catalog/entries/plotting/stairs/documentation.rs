@@ -13,7 +13,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     "not replace or round the authoritative source data.",
 ),
  keywords: &["stairs", "step plot", "stair plot", "sampled signal", "matlab stairs"], related: &["plot", "stem", "scatter", "legend", "set"],
- sections: &[BuiltinDocumentationSection { heading: "Behavior", paragraphs: &["`stairs(y)` uses implicit x-values `1:n`, while `stairs(x, y)` uses explicit paired coordinates.", "The returned value is a plot handle that works with `get` and `set`.", concat!(
+ sections: &[BuiltinDocumentationSection { heading: "Behavior", paragraphs: &["`stairs(y)` uses implicit x-values `1:n`, while `stairs(x, y)` uses explicit paired coordinates.", "The returned value is a plot handle that works with `get` and `set`.", "`LineStyle` (from a LineSpec such as `'--'` or the `'LineStyle'` name-value pair, and settable on the handle) is `'-'`, `'--'`, `':'`, `'-.'` or `'none'`. Dash and dot lengths are measured in screen pixels, so the pattern keeps its spacing when the axes zoom. Steps of `gpuArray` data with a style other than `'-'` are drawn from host copies of the data.", concat!(
     "Marker styling and display names can be updated through the same ",
     "handle/property system used by line plots.",
 ), concat!(

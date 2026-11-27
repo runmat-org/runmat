@@ -102,8 +102,7 @@ pub(super) fn parse(text: &str) -> MarkupText {
                         if let Some(face) = attribute(attributes, "face") {
                             font_family(&mut style, face);
                         }
-                        if let Some(size) = attribute(attributes, "size").and_then(font_tag_size)
-                        {
+                        if let Some(size) = attribute(attributes, "size").and_then(font_tag_size) {
                             style.font_size = Some(size);
                         }
                     }
@@ -180,9 +179,11 @@ fn attribute<'a>(attributes: &'a str, name: &str) -> Option<&'a str> {
                 let inner = &value[1..];
                 &inner[..inner.find(quote).unwrap_or(inner.len())]
             }
-            _ => &value[..value
-                .find(|ch: char| ch.is_whitespace())
-                .unwrap_or(value.len())],
+            _ => {
+                &value[..value
+                    .find(|ch: char| ch.is_whitespace())
+                    .unwrap_or(value.len())]
+            }
         });
     }
     None
@@ -267,7 +268,10 @@ fn apply_css(style: &mut MarkupStyle, css: &str) {
 pub(super) fn css_color(value: &str) -> Option<[f32; 3]> {
     let value = value.trim().to_ascii_lowercase();
     if let Some(hex) = value.strip_prefix('#') {
-        let digits: Vec<u32> = hex.chars().map(|ch| ch.to_digit(16)).collect::<Option<_>>()?;
+        let digits: Vec<u32> = hex
+            .chars()
+            .map(|ch| ch.to_digit(16))
+            .collect::<Option<_>>()?;
         return match digits.as_slice() {
             [r, g, b] => Some([*r, *g, *b].map(|c| (c * 17) as f32 / 255.0)),
             [r1, r2, g1, g2, b1, b2] => {
@@ -322,47 +326,52 @@ fn decode_entities(text: &str) -> String {
     while let Some(start) = rest.find('&') {
         out.push_str(&rest[..start]);
         rest = &rest[start..];
-        let decoded = rest[1..].find(';').filter(|end| *end <= 10).and_then(|end| {
-            let name = &rest[1..end + 1];
-            let ch = if let Some(number) = name.strip_prefix("#x").or(name.strip_prefix("#X")) {
-                u32::from_str_radix(number, 16).ok().and_then(char::from_u32)
-            } else if let Some(number) = name.strip_prefix('#') {
-                number.parse::<u32>().ok().and_then(char::from_u32)
-            } else {
-                match name {
-                    "lt" => Some('<'),
-                    "gt" => Some('>'),
-                    "amp" => Some('&'),
-                    "quot" => Some('"'),
-                    "apos" => Some('\''),
-                    "nbsp" => Some('\u{a0}'),
-                    "copy" => Some('©'),
-                    "reg" => Some('®'),
-                    "deg" => Some('°'),
-                    "plusmn" => Some('±'),
-                    "micro" => Some('µ'),
-                    "times" => Some('×'),
-                    "divide" => Some('÷'),
-                    "middot" => Some('·'),
-                    "bull" => Some('•'),
-                    "hellip" => Some('…'),
-                    "ndash" => Some('–'),
-                    "mdash" => Some('—'),
-                    "le" => Some('≤'),
-                    "ge" => Some('≥'),
-                    "ne" => Some('≠'),
-                    "infin" => Some('∞'),
-                    "alpha" => Some('α'),
-                    "beta" => Some('β'),
-                    "pi" => Some('π'),
-                    "Omega" => Some('Ω'),
-                    "larr" => Some('←'),
-                    "rarr" => Some('→'),
-                    _ => None,
-                }
-            }?;
-            Some((ch, end + 2))
-        });
+        let decoded = rest[1..]
+            .find(';')
+            .filter(|end| *end <= 10)
+            .and_then(|end| {
+                let name = &rest[1..end + 1];
+                let ch = if let Some(number) = name.strip_prefix("#x").or(name.strip_prefix("#X")) {
+                    u32::from_str_radix(number, 16)
+                        .ok()
+                        .and_then(char::from_u32)
+                } else if let Some(number) = name.strip_prefix('#') {
+                    number.parse::<u32>().ok().and_then(char::from_u32)
+                } else {
+                    match name {
+                        "lt" => Some('<'),
+                        "gt" => Some('>'),
+                        "amp" => Some('&'),
+                        "quot" => Some('"'),
+                        "apos" => Some('\''),
+                        "nbsp" => Some('\u{a0}'),
+                        "copy" => Some('©'),
+                        "reg" => Some('®'),
+                        "deg" => Some('°'),
+                        "plusmn" => Some('±'),
+                        "micro" => Some('µ'),
+                        "times" => Some('×'),
+                        "divide" => Some('÷'),
+                        "middot" => Some('·'),
+                        "bull" => Some('•'),
+                        "hellip" => Some('…'),
+                        "ndash" => Some('–'),
+                        "mdash" => Some('—'),
+                        "le" => Some('≤'),
+                        "ge" => Some('≥'),
+                        "ne" => Some('≠'),
+                        "infin" => Some('∞'),
+                        "alpha" => Some('α'),
+                        "beta" => Some('β'),
+                        "pi" => Some('π'),
+                        "Omega" => Some('Ω'),
+                        "larr" => Some('←'),
+                        "rarr" => Some('→'),
+                        _ => None,
+                    }
+                }?;
+                Some((ch, end + 2))
+            });
         match decoded {
             Some((ch, length)) => {
                 out.push(ch);

@@ -779,7 +779,10 @@ mod tests {
             "<b>Bold</b>  and <i>italic</i>&nbsp;&lt;x&gt; H<sub>2</sub>O<br>line <font color=\"#ff0000\">red</font>",
             TextInterpreter::Html,
         );
-        assert_eq!(parsed.plain_text(), "Bold and italic\u{a0}<x> H2O\nline red");
+        assert_eq!(
+            parsed.plain_text(),
+            "Bold and italic\u{a0}<x> H2O\nline red"
+        );
         assert_eq!(parsed.runs[0].style.weight, MarkupWeight::Bold);
         let red = parsed.runs.last().unwrap();
         assert_eq!(red.text, "red");

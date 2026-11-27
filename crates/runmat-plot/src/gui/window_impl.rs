@@ -275,7 +275,10 @@ impl<'window> PlotWindow<'window> {
             EventLoop::new().map_err(|e| format!("Failed to create EventLoop: {e}"))?;
         let attributes = Window::default_attributes()
             .with_title(&config.title)
-            .with_inner_size(PhysicalSize::new(config.width, config.height))
+            // Figure sizes are in logical pixels (MATLAB pixels): at a 2x
+            // display scale the window is twice as many device pixels, so
+            // apps keep their size instead of painting clipped or halved.
+            .with_inner_size(winit::dpi::LogicalSize::new(config.width, config.height))
             .with_resizable(config.resizable)
             .with_maximized(config.maximized);
         let mut bootstrap = WindowBootstrap {
