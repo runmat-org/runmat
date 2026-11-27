@@ -131,7 +131,6 @@ const PROPERTIES_ONLY: &[&str] = &[
     "plane runmat-cad/wasm/tests/drone/mechanical/body/body_bottom.part#rear_right_seat_plane",
     "plane runmat-cad/wasm/tests/drone/mechanical/body/body_top.part#front_left_seat_plane",
     "plane runmat-cad/wasm/tests/drone/mechanical/body/body_top.part#front_right_seat_plane",
-    "sheet_metal runmat-cad/tests/corpus/features.part#flat",
     "sheet_metal runmat-geometry/wasm-host/tests/fixtures/drawings/vent_cover.part#back",
     "sheet_metal runmat-geometry/wasm-host/tests/fixtures/drawings/vent_cover.part#dimple",
     "sheet_metal runmat-geometry/wasm-host/tests/fixtures/drawings/vent_cover.part#front",

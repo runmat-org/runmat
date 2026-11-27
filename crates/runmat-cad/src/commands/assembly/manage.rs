@@ -15,6 +15,8 @@ const EDITABLE_ITEMS: &[SelectKind] = &[
     K::ProductOption,
     K::ExplodeStep,
     K::ExplodedView,
+    K::MotionStudy,
+    K::MatePosition,
 ];
 
 pub(super) fn manage() -> Vec<CommandDescriptor> {

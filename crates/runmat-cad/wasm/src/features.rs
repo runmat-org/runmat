@@ -877,7 +877,11 @@ pub fn feature_kind(
         }
         "sheet-metal.flat-pattern" => (
             "flat",
-            json!({ "feature": "sheet_metal", "sheet_metal": "flat_pattern", "fixed_face": crate::sheet_profile::flat_fixed_face(picks)? }),
+            json!({ "feature": "sheet_metal", "sheet_metal": "flat_pattern", "fixed_face": match picks_of(values, "fixed_face").first() {
+                // The face picked stays still; with none, the base's plate or first flat.
+                Some(face) => picks.reference(face)?,
+                None => crate::sheet_profile::flat_fixed_face(picks)?,
+            } }),
         ),
         "sheet-metal.edge-flange" => (
             "flange",

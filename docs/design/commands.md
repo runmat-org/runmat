@@ -739,6 +739,7 @@ This file is generated from the command catalog.
 - `sheet-metal.edge-flange`: Add a flange along edges.
   - Required: `edges` (picks: edge); `length` (number in mm, default 10); `angle` (number in deg, default 90); `position` (one of `inside`, `outside`, `bend_outside`, default `inside`); `radius` (number in mm, default 1); `relief` (one of `rectangular`, `obround`, `tear`, default `rectangular`)
 - `sheet-metal.flat-pattern`: Show the flat pattern with bend lines, for drawings and DXF.
+  - Optional: `fixed_face` (pick: face)
 - `sheet-metal.fold`: Fold unfolded bends back.
   - Optional: `bends` (picks: face)
 - `sheet-metal.form-tool`: Stamp a form (louver, dimple, bead) into a face.
