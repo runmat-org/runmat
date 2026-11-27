@@ -3,6 +3,20 @@
 use super::*;
 use SelectKind as K;
 
+/// The assembly items Edit reopens in the command that made them.
+const EDITABLE_ITEMS: &[SelectKind] = &[
+    K::Feature,
+    K::MateConnector,
+    K::Publish,
+    K::Configuration,
+    K::DisplayState,
+    K::Envelope,
+    K::Contact,
+    K::ProductOption,
+    K::ExplodeStep,
+    K::ExplodedView,
+];
+
 pub(super) fn manage() -> Vec<CommandDescriptor> {
     vec![
         // Manage.
@@ -207,6 +221,17 @@ pub(super) fn manage() -> Vec<CommandDescriptor> {
             K::ExplodeStep,
         ])
         .edit(edit(EditOp::Remove, Section::Occurrences)),
+        // The canvas runs it: the command that made the item reopens, filled from it, and Confirm
+        // changes that item in place (the assembly's side of the part's Edit feature).
+        asm(
+            "assembly.edit",
+            "Edit",
+            "edit",
+            "Reopen the command that made the item, filled with its inputs.",
+        )
+        .when(selected_one(EDITABLE_ITEMS))
+        .on(EDITABLE_ITEMS)
+        .edit(view_action("edit_feature")),
         asm(
             "assembly.edit-mate",
             "Edit mate",

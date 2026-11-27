@@ -237,10 +237,23 @@ pub fn library_label(material: &str) -> Option<&'static str> {
     library_material(material).map(|m| m.label)
 }
 
-/// The [`LIBRARY`] entry for `material` (written with or without `material.`).
+/// The [`LIBRARY`] entry for `material` (written with or without `material.`, in any case:
+/// `S235` is the library's `s235`).
 pub fn library_material(material: &str) -> Option<&'static LibraryMaterial> {
     let name = material_name(material);
-    LIBRARY.iter().find(|m| material_name(m.name) == name)
+    LIBRARY
+        .iter()
+        .find(|m| material_name(m.name).eq_ignore_ascii_case(name))
+}
+
+/// `material` as the part declares it: a material chosen as `s235` is written `S235` when the
+/// part imports `S235`, so the choice and the declaration name the same material.
+pub fn declared_spelling<'a>(material: &'a str, declared: &'a Declared) -> &'a str {
+    declared
+        .keys()
+        .find(|k| k.as_str() != material && material_name(k).eq_ignore_ascii_case(material_name(material)))
+        .filter(|_| !declared.contains_key(material))
+        .map_or(material, String::as_str)
 }
 
 /// A material's name without the `material.` prefix a reference writes.

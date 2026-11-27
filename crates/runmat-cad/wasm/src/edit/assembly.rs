@@ -53,6 +53,7 @@ mod envelopes;
 mod explode;
 pub(crate) mod frames;
 mod drag;
+pub(crate) mod item_form;
 mod mate;
 mod mate_edits;
 mod mirror;
@@ -91,6 +92,8 @@ mod operation_tests;
 mod envelopes_tests;
 #[cfg(test)]
 mod explode_tests;
+#[cfg(test)]
+mod item_form_tests;
 #[cfg(test)]
 mod skeleton_tests;
 #[cfg(test)]
@@ -594,253 +597,35 @@ pub(super) fn edit(
     };
     let compiled = Compiled::new(path, text, files)?;
     let mut publisher = anchors::Publisher::new(files);
-    let summary = match request.command.as_str() {
-        "assembly.delete"
-            if !crate::edit::sketch::selected_entities(&request.selection).is_empty() =>
-        {
-            sketch::delete_entities(&mut document, request)?
-        }
-        "assembly.delete" | "assembly.suppress"
-            if operation::selected(request).next().is_some() =>
-        {
-            operation::delete_or_suppress(&mut document, request)?
-        }
-        "assembly.feature" => operation::apply(&mut document, &compiled, &request.values)?,
-        "assembly.delete"
-            if motion::selected(&request.selection).next().is_some()
-                || motion::selected_positions(&request.selection)
-                    .next()
-                    .is_some() =>
-        {
-            motion::delete(&mut document, &request.selection)?
-        }
-        "motion.mate-controller" => {
-            motion::controller(&mut document, &request.values, &request.selection)?
-        }
-        "motion.animation" => motion::animation(
-            &mut document,
-            &compiled,
-            &request.values,
-            &request.selection,
-        )?,
-        "motion.basic" => motion::basic(
-            &mut document,
-            &compiled,
-            &request.values,
-            &request.selection,
-        )?,
-        "assembly.delete" if connector::selected(request).next().is_some() => {
-            connector::delete(&mut document, request)?
-        }
-        "assembly.delete" if publishes::selected(request).next().is_some() => {
-            publishes::delete(&mut document, request)?
-        }
-        "assembly.publish" => publishes::apply(&mut document, &compiled, &request.values)?,
-        "assembly.delete" if configurations::selected(request).next().is_some() => {
-            configurations::delete(&mut document, request)?
-        }
-        "assembly.delete" if envelopes::selected(request).next().is_some() => {
-            envelopes::delete(&mut document, request)?
-        }
-        "assembly.envelope" => envelopes::apply(&mut document, &compiled, &request.values)?,
-        "assembly.delete" if product_options::selected(request).next().is_some() => {
-            product_options::delete(&mut document, request)?
-        }
-        "assembly.options-effectivity" => product_options::define(&mut document, &request.values)?,
-        "assembly.options" => product_options::show(&mut document, &request.values)?,
-        "assembly.set-property" => properties::set(&mut document, &compiled, files, request)?,
-        "assembly.document-settings" => settings::apply(&mut document, &request.values)?,
-        "assembly.update-pins" => pins::update(&mut document, path, files, &compiled, request)?,
-        "assembly.release" => pins::release(
-            &document,
-            path,
-            text,
-            files,
-            &compiled,
-            request,
-            &mut others,
-        )?,
-        "assembly.delete" if contacts::selected(request).next().is_some() => {
-            contacts::delete(&mut document, request)?
-        }
-        "assembly.contacts" if contacts::selected(request).next().is_some() => {
-            contacts::set_bonded(&mut document, request)?
-        }
-        "assembly.contacts" => {
-            contacts::find(&mut document, &compiled, &mut publisher, &request.values)?
-        }
-        "assembly.configurations" => {
-            configurations::apply(&mut document, &compiled, &request.values)?
-        }
-        "assembly.mate-connector" => {
-            connector::apply(&mut document, &compiled, &mut publisher, &request.values)?
-        }
-        "assembly.delete" | "assembly.suppress" if sketch::selected(request).next().is_some() => {
-            sketch::delete_or_suppress(&mut document, request)?
-        }
-        "assembly.delete" if explode::selected(&request.selection) => {
-            explode::delete(&mut document, &request.selection)?
-        }
-        "assembly.delete" => {
-            let names = selected_names(&compiled, request)?;
-            for name in &names {
-                let at = find(&document, name)?;
-                document.occurrences.remove(at);
-            }
-            let dropped = drop_dangling(&mut document, &names);
-            format!("Deleted {}{dropped}", names.join(", "))
-        }
-        "assembly.suppress" => {
-            let names = selected_names(&compiled, request)?;
-            for name in &names {
-                let at = find(&document, name)?;
-                document.occurrences[at].suppressed = true;
-            }
-            format!("Suppressed {}", names.join(", "))
-        }
-        "assembly.fix" => {
-            let names = selected_names(&compiled, request)?;
-            let fixed = text_value(&request.values, "state") != "float";
-            for name in &names {
-                let at = find(&document, name)?;
-                document.occurrences[at].fixed = fixed;
-            }
-            format!(
-                "{} {}",
-                if fixed { "Fixed" } else { "Floated" },
-                names.join(", ")
-            )
-        }
-        "assembly.representation" => {
-            let names = selected_names(&compiled, request)?;
-            let key = text_value(&request.values, "representation");
-            declared_representations(&compiled, files, &names, key)?;
-            representation(&mut document, &names, key)?
-        }
-        "assembly.insert" => place::insert(&mut document, files, &request.values)?,
-        "assembly.component-configuration" => {
-            let names = selected_names(&compiled, request)?;
-            configure::configure(
-                &mut document,
+    let summary = match request.replace.as_deref() {
+        // Confirm on a command Edit reopened on an item: it runs with the item selected, and
+        // what it added takes the item's place ([`item_form::swap`]).
+        Some(id) if !id.starts_with("feature:") => {
+            let before = document.clone();
+            let request = item_form::with_item(request, id);
+            let summary = run(
+                path,
+                text,
                 files,
-                &names,
-                text_value(&request.values, "configuration"),
-            )?
-        }
-        "motion.drag" => drag::drag(&mut document, &compiled, path, text, files, request)?,
-        "assembly.move" if request.values.get("mode").and_then(Value::as_str) == Some("drag") => {
-            drag::drag(&mut document, &compiled, path, text, files, request)?
-        }
-        "assembly.move" => {
-            let names = selected_names(&compiled, request)?;
-            place::move_components(&mut document, &names, &request.values)?
-        }
-        "assembly.pattern" => {
-            let names = selected_names(&compiled, request)?;
-            place::pattern(&mut document, &compiled, &names, &request.values)?
-        }
-        "assembly.mirror" => {
-            let names = selected_names(&compiled, request)?;
-            mirror::mirror(&mut document, &compiled, files, &names, &request.values)?
-        }
-        "assembly.copy-with-mates" => {
-            let names = selected_names(&compiled, request)?;
-            copy::copy_with_mates(
-                &mut document,
                 &compiled,
                 &mut publisher,
-                &names,
-                &request.values,
-            )?
-        }
-        "assembly.mate" => {
-            let values =
-                path_picks::publish_picked_path(&compiled, files, &request.values, &mut others)?;
-            mate::mate(&mut document, &compiled, &mut publisher, &values)?
-        }
-        "assembly.flip-mate" => mate_edits::flip(&mut document, &compiled, &request.selection)?,
-        "assembly.edit-mate" => {
-            let values =
-                path_picks::publish_picked_path(&compiled, files, &request.values, &mut others)?;
-            mate_edits::edit(
+                &mut others,
                 &mut document,
-                &compiled,
-                &mut publisher,
-                &request.selection,
-                &values,
-            )?
-        }
-        "assembly.smart-mate" => {
-            mate_edits::smart(&mut document, &compiled, &mut publisher, &request.values)?
-        }
-        "assembly.replace" => {
-            let names = selected_names(&compiled, request)?;
-            structure::replace(&mut document, &compiled, files, &names, &request.values)?
-        }
-        "assembly.subassembly" => {
-            let names = selected_names(&compiled, request)?;
-            let (summary, created) =
-                structure::subassembly(&mut document, &compiled, files, &names, &request.values)?;
-            others.extend(created);
+                &request,
+            )?;
+            item_form::swap(&before, &mut document, id, text_value(&request.values, "name").into())?;
             summary
         }
-        "assembly.skeleton" => {
-            let (summary, created) = structure::skeleton(&mut document, files, &request.values)?;
-            others.extend(created);
-            summary
-        }
-        "assembly.new-part" => {
-            let (summary, created) =
-                structure::new_part(&mut document, &compiled, files, &request.values)?;
-            others.extend(created);
-            summary
-        }
-        "repair.repair" => repair(
+        _ => run(
             path,
             text,
             files,
-            &mut document,
-            &request.values,
-            &mut others,
-        )?,
-        "explode.new" => explode::new_view(&mut document, &request.values)?,
-        "explode.step" | "explode.radial" => {
-            let names = selected_names(&compiled, request)?;
-            let radial = request.command == "explode.radial";
-            explode::step(
-                &mut document,
-                &compiled,
-                &names,
-                &request.values,
-                &request.selection,
-                radial,
-            )?
-        }
-        "explode.lines" => explode::lines(&mut document, &request.values, &request.selection)?,
-        "explode.auto" => explode::auto(&mut document, &compiled, &request.values)?,
-        "assembly.sketch" => {
-            sketch::new_sketch(&mut document, &compiled, &mut publisher, &request.values)?
-        }
-        "sketch.use-edges" => use_edges::use_edges(
-            &mut document,
             &compiled,
             &mut publisher,
-            &crate::edit::sketch::with_selection(&request.values, &request.selection),
-        )?,
-        "sketch.offset"
-            if crate::features::picks_of(&request.values, "entities")
-                .iter()
-                .any(|p| use_edges::is_component_pick(p)) =>
-        {
-            use_edges::offset(&mut document, &compiled, &mut publisher, &request.values)?
-        }
-        command if command.starts_with("sketch.") => sketch::tool(
+            &mut others,
             &mut document,
-            &compiled,
-            command,
-            &crate::edit::sketch::with_selection(&request.values, &request.selection),
+            request,
         )?,
-        other => return Err(super::unhandled(other)),
     };
     publisher.finish(&mut others)?;
     // The minimal diff can't yet place every occurrence statement (one with a body block):
@@ -873,4 +658,266 @@ pub(super) fn edit(
         Err(other) => return Err(other),
     };
     Ok((change, summary, others))
+}
+
+/// Runs one catalog command on the assembly document.
+#[allow(clippy::too_many_arguments)]
+fn run(
+    path: &str,
+    text: &str,
+    files: &Files,
+    compiled: &Compiled,
+    publisher: &mut anchors::Publisher,
+    others: &mut Vec<crate::xref_repairs::FileEdit>,
+    document: &mut AssemblyDocument,
+    request: &EditRequest,
+) -> Result<String, EditFailure> {
+    Ok(match request.command.as_str() {
+        "assembly.delete"
+            if !crate::edit::sketch::selected_entities(&request.selection).is_empty() =>
+        {
+            sketch::delete_entities(document, request)?
+        }
+        "assembly.delete" | "assembly.suppress"
+            if operation::selected(request).next().is_some() =>
+        {
+            operation::delete_or_suppress(document, request)?
+        }
+        "assembly.feature" => operation::apply(document, compiled, &request.values)?,
+        "assembly.delete"
+            if motion::selected(&request.selection).next().is_some()
+                || motion::selected_positions(&request.selection)
+                    .next()
+                    .is_some() =>
+        {
+            motion::delete(document, &request.selection)?
+        }
+        "motion.mate-controller" => {
+            motion::controller(document, &request.values, &request.selection)?
+        }
+        "motion.animation" => motion::animation(
+            document,
+            compiled,
+            &request.values,
+            &request.selection,
+        )?,
+        "motion.basic" => motion::basic(
+            document,
+            compiled,
+            &request.values,
+            &request.selection,
+        )?,
+        "assembly.delete" if connector::selected(request).next().is_some() => {
+            connector::delete(document, request)?
+        }
+        "assembly.delete" if publishes::selected(request).next().is_some() => {
+            publishes::delete(document, request)?
+        }
+        "assembly.publish" => publishes::apply(document, compiled, &request.values)?,
+        "assembly.delete" if configurations::selected(request).next().is_some() => {
+            configurations::delete(document, request)?
+        }
+        "assembly.delete" if envelopes::selected(request).next().is_some() => {
+            envelopes::delete(document, request)?
+        }
+        "assembly.envelope" => envelopes::apply(document, compiled, &request.values)?,
+        "assembly.delete" if product_options::selected(request).next().is_some() => {
+            product_options::delete(document, request)?
+        }
+        "assembly.options-effectivity" => product_options::define(document, &request.values)?,
+        "assembly.options" => product_options::show(document, &request.values)?,
+        "assembly.set-property" => properties::set(document, compiled, files, request)?,
+        "assembly.document-settings" => settings::apply(document, &request.values)?,
+        "assembly.update-pins" => pins::update(document, path, files, compiled, request)?,
+        "assembly.release" => pins::release(
+            document,
+            path,
+            text,
+            files,
+            compiled,
+            request,
+            others,
+        )?,
+        "assembly.delete" if contacts::selected(request).next().is_some() => {
+            contacts::delete(document, request)?
+        }
+        "assembly.contacts" if contacts::selected(request).next().is_some() => {
+            contacts::set_bonded(document, request)?
+        }
+        "assembly.contacts" => {
+            contacts::find(document, compiled, publisher, &request.values)?
+        }
+        "assembly.configurations" => {
+            configurations::apply(document, compiled, &request.values)?
+        }
+        "assembly.mate-connector" => {
+            connector::apply(document, compiled, publisher, &request.values)?
+        }
+        "assembly.delete" | "assembly.suppress" if sketch::selected(request).next().is_some() => {
+            sketch::delete_or_suppress(document, request)?
+        }
+        "assembly.delete" if explode::selected(&request.selection) => {
+            explode::delete(document, &request.selection)?
+        }
+        "assembly.delete" => {
+            let names = selected_names(compiled, request)?;
+            for name in &names {
+                let at = find(document, name)?;
+                document.occurrences.remove(at);
+            }
+            let dropped = drop_dangling(document, &names);
+            format!("Deleted {}{dropped}", names.join(", "))
+        }
+        "assembly.suppress" => {
+            let names = selected_names(compiled, request)?;
+            for name in &names {
+                let at = find(document, name)?;
+                document.occurrences[at].suppressed = true;
+            }
+            format!("Suppressed {}", names.join(", "))
+        }
+        "assembly.fix" => {
+            let names = selected_names(compiled, request)?;
+            let fixed = text_value(&request.values, "state") != "float";
+            for name in &names {
+                let at = find(document, name)?;
+                document.occurrences[at].fixed = fixed;
+            }
+            format!(
+                "{} {}",
+                if fixed { "Fixed" } else { "Floated" },
+                names.join(", ")
+            )
+        }
+        "assembly.representation" => {
+            let names = selected_names(compiled, request)?;
+            let key = text_value(&request.values, "representation");
+            declared_representations(compiled, files, &names, key)?;
+            representation(document, &names, key)?
+        }
+        "assembly.insert" => place::insert(document, files, &request.values)?,
+        "assembly.component-configuration" => {
+            let names = selected_names(compiled, request)?;
+            configure::configure(
+                document,
+                files,
+                &names,
+                text_value(&request.values, "configuration"),
+            )?
+        }
+        "motion.drag" => drag::drag(document, compiled, path, text, files, request)?,
+        "assembly.move" if request.values.get("mode").and_then(Value::as_str) == Some("drag") => {
+            drag::drag(document, compiled, path, text, files, request)?
+        }
+        "assembly.move" => {
+            let names = selected_names(compiled, request)?;
+            place::move_components(document, &names, &request.values)?
+        }
+        "assembly.pattern" => {
+            let names = selected_names(compiled, request)?;
+            place::pattern(document, compiled, &names, &request.values)?
+        }
+        "assembly.mirror" => {
+            let names = selected_names(compiled, request)?;
+            mirror::mirror(document, compiled, files, &names, &request.values)?
+        }
+        "assembly.copy-with-mates" => {
+            let names = selected_names(compiled, request)?;
+            copy::copy_with_mates(
+                document,
+                compiled,
+                publisher,
+                &names,
+                &request.values,
+            )?
+        }
+        "assembly.mate" => {
+            let values =
+                path_picks::publish_picked_path(compiled, files, &request.values, others)?;
+            mate::mate(document, compiled, publisher, &values)?
+        }
+        "assembly.flip-mate" => mate_edits::flip(document, compiled, &request.selection)?,
+        "assembly.edit-mate" => {
+            let values =
+                path_picks::publish_picked_path(compiled, files, &request.values, others)?;
+            mate_edits::edit(
+                document,
+                compiled,
+                publisher,
+                &request.selection,
+                &values,
+            )?
+        }
+        "assembly.smart-mate" => {
+            mate_edits::smart(document, compiled, publisher, &request.values)?
+        }
+        "assembly.replace" => {
+            let names = selected_names(compiled, request)?;
+            structure::replace(document, compiled, files, &names, &request.values)?
+        }
+        "assembly.subassembly" => {
+            let names = selected_names(compiled, request)?;
+            let (summary, created) =
+                structure::subassembly(document, compiled, files, &names, &request.values)?;
+            others.extend(created);
+            summary
+        }
+        "assembly.skeleton" => {
+            let (summary, created) = structure::skeleton(document, files, &request.values)?;
+            others.extend(created);
+            summary
+        }
+        "assembly.new-part" => {
+            let (summary, created) =
+                structure::new_part(document, compiled, files, &request.values)?;
+            others.extend(created);
+            summary
+        }
+        "repair.repair" => repair(
+            path,
+            text,
+            files,
+            document,
+            &request.values,
+            others,
+        )?,
+        "explode.new" => explode::new_view(document, &request.values)?,
+        "explode.step" | "explode.radial" => {
+            let names = selected_names(compiled, request)?;
+            let radial = request.command == "explode.radial";
+            explode::step(
+                document,
+                compiled,
+                &names,
+                &request.values,
+                &request.selection,
+                radial,
+            )?
+        }
+        "explode.lines" => explode::lines(document, &request.values, &request.selection)?,
+        "explode.auto" => explode::auto(document, compiled, &request.values)?,
+        "assembly.sketch" => {
+            sketch::new_sketch(document, compiled, publisher, &request.values)?
+        }
+        "sketch.use-edges" => use_edges::use_edges(
+            document,
+            compiled,
+            publisher,
+            &crate::edit::sketch::with_selection(&request.values, &request.selection),
+        )?,
+        "sketch.offset"
+            if crate::features::picks_of(&request.values, "entities")
+                .iter()
+                .any(|p| use_edges::is_component_pick(p)) =>
+        {
+            use_edges::offset(document, compiled, publisher, &request.values)?
+        }
+        command if command.starts_with("sketch.") => sketch::tool(
+            document,
+            compiled,
+            command,
+            &crate::edit::sketch::with_selection(&request.values, &request.selection),
+        )?,
+        other => return Err(super::unhandled(other)),
+    })
 }

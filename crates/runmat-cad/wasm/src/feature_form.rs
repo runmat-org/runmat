@@ -8,7 +8,8 @@
 //! feature exactly. A field's candidates come from its catalog kind, so a new command or field
 //! round-trips without a mapping of its own; a feature that no command's form can write again
 //! is refused with its reason, and the Desktop opens Properties on it instead. A 3D annotation
-//! (`annotation:<id>`) reopens its Annotate command with the values Properties shows.
+//! (`annotation:<id>`) reopens its Annotate command with the values Properties shows, and the
+//! part's other named items theirs ([`crate::edit::part_items`]).
 
 use crate::picks::Picks;
 use runmat_cad::commands::{CommandDescriptor, EditOp, EditorKind, Field, FieldKind};
@@ -93,6 +94,10 @@ pub fn feature_form(path: &str, text: &str, id: &str) -> Result<Form, EditFailur
             command: command.to_owned(),
             values,
         });
+    }
+    // A representation, publish, configuration, promoted part or annotation view.
+    if crate::edit::part_items::is_item(id) {
+        return crate::edit::part_items::form(&document, id);
     }
     let id = id.strip_prefix("feature:").unwrap_or(id);
     let feature = document
@@ -370,7 +375,7 @@ fn push<T: PartialEq>(out: &mut Vec<T>, v: T) {
 
 /// The picks a model value can be written as: a reference's text, a datum's, a sketch or
 /// feature by its Outline id, a profile's regions.
-fn pick_texts(v: &Value, document: &PartDocument) -> Vec<String> {
+pub(crate) fn pick_texts(v: &Value, document: &PartDocument) -> Vec<String> {
     let mut out = Vec::new();
     match v {
         Value::String(s) => {

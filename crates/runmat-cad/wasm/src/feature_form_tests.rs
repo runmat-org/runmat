@@ -121,7 +121,6 @@ const PROPERTIES_ONLY: &[&str] = &[
     "pattern runmat-cad/tests/corpus/features.part#pat_1",
     "pattern runmat-cad/tests/corpus/features.part#pat_2",
     "pattern runmat-cad/tests/corpus/features.part#pat_3",
-    "pattern runmat-cad/tests/corpus/features.part#row",
     "plane runmat-cad/tests/corpus/features.part#slope",
     "plane runmat-cad/tests/corpus/features.part#tilted",
     "plane runmat-cad/wasm/tests/drone/mechanical/body/battery.part#rear_left_notch_seat",

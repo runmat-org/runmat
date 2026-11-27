@@ -132,22 +132,40 @@ pub(super) fn step(
         None => ([0.0, 0.0, 1.0], [0.0; 3]),
     };
     let distance = field(values, "distance", "mm")?;
-    let motion = if radial {
-        ExplodeMotion::Radial {
+    // A step Edit reopened keeps its direction or axis while none is picked.
+    let kept = match &pick {
+        None => selection
+            .iter()
+            .find_map(|id| id.strip_prefix("explode_step:"))
+            .and_then(|name| super::item_form::explode_step(document, name))
+            .map(|s| s.motion.clone()),
+        Some(_) => None,
+    };
+    let motion = match (radial, kept) {
+        (true, Some(ExplodeMotion::Radial { center, .. })) => {
+            ExplodeMotion::Radial { center, distance }
+        }
+        (false, Some(ExplodeMotion::Translate { direction, spacing, .. })) => {
+            ExplodeMotion::Translate {
+                direction,
+                distance,
+                spacing,
+            }
+        }
+        (true, _) => ExplodeMotion::Radial {
             center: RadialCenter::Axis {
                 point: round(point).map(|c| quantity(c, "mm")),
                 direction: round(axis),
             },
             distance,
-        }
-    } else {
-        ExplodeMotion::Translate {
+        },
+        (false, _) => ExplodeMotion::Translate {
             direction: ExplodeDirection::Vector {
                 vector: round(axis),
             },
             distance,
             spacing: None,
-        }
+        },
     };
     let view = target_view(document, selection)?;
     let id = next_id(view.steps.iter().map(|s| s.id.clone()), "step");

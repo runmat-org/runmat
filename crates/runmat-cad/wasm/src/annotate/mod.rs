@@ -21,7 +21,7 @@ pub(crate) mod display;
 pub(crate) mod form;
 #[cfg(test)]
 mod tests;
-mod view;
+pub(crate) mod view;
 
 pub use display::{annotation_display, annotation_rows};
 
