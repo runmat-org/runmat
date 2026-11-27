@@ -132,7 +132,10 @@ pub fn edit_form(path: &str, text: &str, files: &str, request: &str) -> String {
         (Err(m), _) | (_, Err(m)) => return error_json(&m),
     };
     match runtime::edit_form(path, text, &files, &request.options, &request.id) {
-        Ok(form) => serde_json::json!({ "ok": true, "command": form.command, "values": form.values }).to_string(),
+        Ok(form) => {
+            serde_json::json!({ "ok": true, "command": form.command, "values": form.values })
+                .to_string()
+        }
         Err(e) => {
             let mut v = serde_json::to_value(&e).unwrap_or_default();
             v["ok"] = serde_json::Value::Bool(false);

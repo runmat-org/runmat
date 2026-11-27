@@ -173,7 +173,11 @@ fn sheet_symbol_values(
         _ => key,
     };
     let base = match path.rsplit_once('[') {
-        Some((b, n)) if n.ends_with(']') && n[..n.len() - 1].chars().all(|c| c.is_ascii_digit()) => b,
+        Some((b, n))
+            if n.ends_with(']') && n[..n.len() - 1].chars().all(|c| c.is_ascii_digit()) =>
+        {
+            b
+        }
         _ => path,
     };
     let row = hierarchy.iter().find(|s| s.path == path)?;

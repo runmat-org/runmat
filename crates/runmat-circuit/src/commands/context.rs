@@ -348,7 +348,11 @@ pub(super) fn add(catalog: &mut Catalog) {
                 "design.copy-reference",
             ],
             vec![
-                vec![edit_entry("edit-track", "Edit track"), c("board.lock"), c("circuit.delete")],
+                vec![
+                    edit_entry("edit-track", "Edit track"),
+                    c("board.lock"),
+                    c("circuit.delete"),
+                ],
                 vec![c("design.show-source"), c("design.copy-reference")],
             ],
         ),
@@ -362,7 +366,11 @@ pub(super) fn add(catalog: &mut Catalog) {
                 "design.copy-reference",
             ],
             vec![
-                vec![edit_entry("edit-via", "Edit via"), c("board.lock"), c("circuit.delete")],
+                vec![
+                    edit_entry("edit-via", "Edit via"),
+                    c("board.lock"),
+                    c("circuit.delete"),
+                ],
                 vec![c("design.show-source"), c("design.copy-reference")],
             ],
         ),
@@ -376,7 +384,11 @@ pub(super) fn add(catalog: &mut Catalog) {
                 "design.copy-reference",
             ],
             vec![
-                vec![edit_entry("edit-pour", "Edit pour"), c("board.lock"), c("circuit.delete")],
+                vec![
+                    edit_entry("edit-pour", "Edit pour"),
+                    c("board.lock"),
+                    c("circuit.delete"),
+                ],
                 vec![c("design.show-source"), c("design.copy-reference")],
             ],
         ),
@@ -410,7 +422,11 @@ pub(super) fn add(catalog: &mut Catalog) {
             ],
             vec![
                 vec![c("board.highlight-net"), c("circuit.cross-probe")],
-                vec![edit_entry("edit-net", "Edit net"), class, c("circuit.rename-net")],
+                vec![
+                    edit_entry("edit-net", "Edit net"),
+                    class,
+                    c("circuit.rename-net"),
+                ],
                 vec![c("circuit.net-length"), c("board.route-net")],
                 vec![c("simulate.probe-net")],
                 vec![c("design.copy-reference")],

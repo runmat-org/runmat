@@ -68,7 +68,11 @@ fn a_track_reopens_in_edit_track_and_confirm_changes_it_in_place() {
     reopen.values.insert("width".into(), json!(wider));
     run(&mut files, LAYOUT, reopened(reopen, &item));
     let board = parse_board(LAYOUT, &files[LAYOUT]).board.unwrap();
-    assert_eq!(board.tracks.len(), tracks, "the edit changed the track, it added none");
+    assert_eq!(
+        board.tracks.len(),
+        tracks,
+        "the edit changed the track, it added none"
+    );
     assert_eq!(board.tracks[&id].width, runmat_circuit::geom::mm(wider));
 }
 
@@ -115,7 +119,11 @@ fn a_placed_component_reopens_in_place_from_pool_with_its_part_and_designator() 
     assert_eq!(reopen.values["designator"], json!("C900"));
     assert_eq!(reopen.values["part"]["mpn"], json!("C0805-10U"));
     // Confirm as reopened changes nothing; a new designator renames it in place.
-    let same = run(&mut files, CIRCUIT, reopened(reopen.clone(), "component:C900"));
+    let same = run(
+        &mut files,
+        CIRCUIT,
+        reopened(reopen.clone(), "component:C900"),
+    );
     assert!(same.files.is_empty(), "{}", same.summary);
     let mut renamed = reopen;
     renamed.values.insert("designator".into(), json!("C901"));
@@ -151,7 +159,11 @@ fn deleting_a_component_of_a_repeated_sheet_takes_every_channels_copy() {
     for copy in &copies {
         assert!(out.summary.contains(copy.as_str()), "{}", out.summary);
     }
-    assert!(!files[CIRCUIT].contains("component RG "), "{}", files[CIRCUIT]);
+    assert!(
+        !files[CIRCUIT].contains("component RG "),
+        "{}",
+        files[CIRCUIT]
+    );
     compiles(&files);
 }
 
@@ -191,7 +203,10 @@ fn a_pour_whose_net_field_was_left_empty_refuses_instead_of_taking_the_selection
         &files,
         &pour(json!({ "action": "draw", "points": corners, "net": [], "layer": "Top" })),
     );
-    assert!(refused.is_err(), "an empty Net took the selected track's net");
+    assert!(
+        refused.is_err(),
+        "an empty Net took the selected track's net"
+    );
     // A request without the field (an agent's) takes the selected item's net.
     let taken = runtime::edit(
         LAYOUT,

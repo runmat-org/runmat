@@ -140,7 +140,10 @@ fn delete_takes_a_component_off_the_schematic_and_the_board() {
     let (next, summary) = applied(CIRCUIT, "circuit.delete", &["component:C1"], json!({}));
     assert!(summary.starts_with("Deleted C1, "), "{summary}");
     let statements = |text: &str| text.matches("component ").count();
-    assert_eq!(statements(&next[CIRCUIT]), statements(&files()[CIRCUIT]) - 1);
+    assert_eq!(
+        statements(&next[CIRCUIT]),
+        statements(&files()[CIRCUIT]) - 1
+    );
     let e = run(CIRCUIT, "circuit.delete", &["net:SHIELD"], json!({})).unwrap_err();
     assert!(e.message.contains("can't be deleted here"), "{}", e.message);
 }

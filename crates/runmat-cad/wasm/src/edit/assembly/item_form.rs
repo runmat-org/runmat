@@ -208,14 +208,20 @@ fn motion_form(study: &Value, name: &str, track: Value) -> (&'static str, Map<St
     values.insert("name".into(), json!(name));
     values.insert("duration".into(), study["duration"].clone());
     values.insert("track".into(), track);
-    let mate = |m: &Value| m.as_str().map_or_else(|| json!([]), |m| json!([format!("mate:/{m}")]));
+    let mate = |m: &Value| {
+        m.as_str()
+            .map_or_else(|| json!([]), |m| json!([format!("mate:/{m}")]))
+    };
     if study["kind"].as_str() == Some("dynamic") {
         let setup = &study["setup"];
         let distance = setup["quantity"].as_str() == Some("distance");
         let or_zero = |v: &Value| if v.is_null() { json!(0) } else { v.clone() };
         values.insert("gravity".into(), json!(gravity_choice(&setup["gravity"])));
         values.insert("mate".into(), mate(&setup["mate"]));
-        values.insert("quantity".into(), json!(if distance { "distance" } else { "angle" }));
+        values.insert(
+            "quantity".into(),
+            json!(if distance { "distance" } else { "angle" }),
+        );
         let (k, c, load) = if distance {
             ("stiffness_linear", "damping_linear", "force")
         } else {
@@ -230,7 +236,10 @@ fn motion_form(study: &Value, name: &str, track: Value) -> (&'static str, Map<St
     let distance = drive["quantity"].as_str() == Some("length");
     let or_zero = |v: &Value| if v.is_null() { json!(0) } else { v.clone() };
     values.insert("mate".into(), mate(&drive["mate"]));
-    values.insert("quantity".into(), json!(if distance { "distance" } else { "angle" }));
+    values.insert(
+        "quantity".into(),
+        json!(if distance { "distance" } else { "angle" }),
+    );
     let (from, to) = if distance {
         ("from_distance", "to_distance")
     } else {
@@ -245,7 +254,11 @@ fn motion_form(study: &Value, name: &str, track: Value) -> (&'static str, Map<St
 /// The Gravity choice a direction vector (m/s²) matches; Earth's, along -Z, when it has none.
 fn gravity_choice(g: &Value) -> &'static str {
     let at = |i: usize| g[i].as_f64().unwrap_or(0.0);
-    let (x, y, z) = if g.is_array() { (at(0), at(1), at(2)) } else { (0.0, 0.0, -9.80665) };
+    let (x, y, z) = if g.is_array() {
+        (at(0), at(1), at(2))
+    } else {
+        (0.0, 0.0, -9.80665)
+    };
     let only = |a: f64, b: f64| a == 0.0 && b == 0.0;
     if x == 0.0 && only(y, z) {
         "none"

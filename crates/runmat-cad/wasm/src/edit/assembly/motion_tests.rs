@@ -293,7 +293,10 @@ fn edit_reopens_an_animation_study_filled_and_confirm_changes_it_in_place() {
         json!({ "command": "motion.animation", "values": values, "replace": "motion:swing" }),
     );
     assert_eq!(edited.matches("motion ").count(), 1, "{edited}");
-    assert!(edited.contains("45 deg") && !edited.contains("90 deg"), "{edited}");
+    assert!(
+        edited.contains("45 deg") && !edited.contains("90 deg"),
+        "{edited}"
+    );
 }
 
 #[test]
