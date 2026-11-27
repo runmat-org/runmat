@@ -228,3 +228,35 @@ fn a_thread_polling_without_allocating_stops_promptly() {
         assert!(worker.join().unwrap(), "the worker's rooted value survives");
     });
 }
+
+#[test]
+fn a_guarded_test_collection_stops_for_another_threads_stop() {
+    gc_test_context(|| {
+        // This thread holds the GC test lock, so its collections wait while
+        // other threads would make them defer. A stop owned by another thread
+        // is one of those, and that stop waits for this thread.
+        let own = gc_allocate(Value::String("guarded-thread".into())).unwrap();
+        let (requesting_tx, requesting_rx) = mpsc::channel();
+        let requester = thread::spawn(move || {
+            let target = gc_allocate(Value::String("requester-target".into())).unwrap();
+            requesting_tx.send(()).unwrap();
+            let started = std::time::Instant::now();
+            let answer = gc_is_reachable_excluding(target, &[]);
+            (answer, started.elapsed())
+        });
+        requesting_rx.recv().unwrap();
+        // Let the requester's stop begin before this thread collects.
+        thread::sleep(std::time::Duration::from_millis(20));
+        crate::gc_collect_major().unwrap();
+        let (answer, elapsed) = requester.join().unwrap();
+        assert!(
+            answer.is_some(),
+            "the stop saw this thread's roots instead of timing out"
+        );
+        assert!(
+            elapsed < super::EXPLICIT_STOP_WAIT / 2,
+            "the stop took {elapsed:?}; the guarded collection did not stop for it"
+        );
+        assert!(gc_clone_value(&own).is_err(), "unrooted garbage is freed");
+    });
+}

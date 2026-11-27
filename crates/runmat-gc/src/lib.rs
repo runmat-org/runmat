@@ -975,6 +975,10 @@ fn collect_in_test_heap(collect: impl Fn() -> Result<usize>) -> Result<usize> {
     {
         let deadline = std::time::Instant::now() + TEST_COLLECTION_WAIT;
         loop {
+            // A collection entry is a safepoint. Stop here while another
+            // thread's stop is active: that stop waits for this thread, so
+            // sleeping until it ends would hold it to its timeout.
+            safepoint::poll(Vec::new);
             // An attempt marks a collection in progress, which fails other threads'
             // value borrows, so attempt only once the other threads are quiet.
             if other_threads_block_collection() && std::time::Instant::now() < deadline {
