@@ -99,7 +99,7 @@ assert(isequal(size(d.MaxGridSize), [1 3]) && d.MaxThreadsPerBlock >= 64 && d.Ma
 assert(isscalar(d.SIMDWidth));
 assert(isdatetime(d.LastAccessed) && ~ismissing(d.LastAccessed), 'check 1');
 t = gpuDeviceTable(["Index" "UUID" "MaxGridSize" "LastAccessed" "ComputeMode"]);
-assert(isequal(t.Properties.VariableNames, {'Index','UUID','MaxGridSize','LastAccessed','ComputeMode'}), 'check 2');
+assert(isequal(string(t.Properties.VariableNames), ["Index" "UUID" "MaxGridSize" "LastAccessed" "ComputeMode"]), 'check 2');
 assert(height(t) >= 1 && size(t.MaxGridSize, 2) == 3 && isdatetime(t.LastAccessed), 'check 3');
 assert(t.UUID(1) == string(d.UUID), 'check 4');
 e = gpuDeviceTable({});
