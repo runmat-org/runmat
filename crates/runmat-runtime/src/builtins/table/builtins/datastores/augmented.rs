@@ -38,7 +38,10 @@ fn has_responses(object: &ObjectInstance) -> bool {
         || matches!(object.property(RESPONSES), Some(Value::Cell(c)) if !c.data().is_empty())
 }
 
-pub(super) fn source_count(object: &ObjectInstance, function: &'static str) -> BuiltinResult<usize> {
+pub(super) fn source_count(
+    object: &ObjectInstance,
+    function: &'static str,
+) -> BuiltinResult<usize> {
     let source = property(object, SOURCE)?;
     if kind_of(source).is_some() {
         return super::count(source, function);
@@ -113,7 +116,10 @@ pub(crate) async fn augmented_image_datastore_builtin(
         ));
     };
     if !rest.len().is_multiple_of(2) {
-        return Err(fail(FUNCTION, "name-value arguments must be given in pairs"));
+        return Err(fail(
+            FUNCTION,
+            "name-value arguments must be given in pairs",
+        ));
     }
     let mut color = "none".to_string();
     let mut mode = "resize".to_string();
@@ -167,16 +173,21 @@ pub(crate) async fn augmented_image_datastore_builtin(
     };
     if let Some(set) = label_set(&responses, FUNCTION).ok().flatten() {
         if set.labels.len() != count {
-            return Err(fail(FUNCTION, "the responses must have one element per image"));
+            return Err(fail(
+                FUNCTION,
+                "the responses must have one element per image",
+            ));
         }
     } else if let Value::Tensor(t) = &responses {
-        if t.len() != count && t.len() != 0 {
-            return Err(fail(FUNCTION, "the responses must have one element per image"));
+        if t.len() != count && !t.is_empty() {
+            return Err(fail(
+                FUNCTION,
+                "the responses must have one element per image",
+            ));
         }
     }
-    let output = Value::Tensor(
-        Tensor::new(size[..2].to_vec(), vec![1, 2]).map_err(|e| fail(FUNCTION, e))?,
-    );
+    let output =
+        Value::Tensor(Tensor::new(size[..2].to_vec(), vec![1, 2]).map_err(|e| fail(FUNCTION, e))?);
     let result = super::allocate(
         runtime,
         Kind::Augmented,
@@ -207,8 +218,8 @@ async fn response(
         return Ok(Some(set.select(runtime, indices).await?));
     }
     match responses {
-        Value::Tensor(tensor) if tensor.len() > 0 => {
-            let data = call(runtime, "double", &[responses.clone()]).await?;
+        Value::Tensor(tensor) if !tensor.is_empty() => {
+            let data = call(runtime, "double", std::slice::from_ref(responses)).await?;
             let Value::Tensor(data) = data else {
                 return Err(fail(FUNCTION, "responses must be numeric"));
             };
@@ -292,7 +303,12 @@ async fn augment(
 ) -> BuiltinResult<Value> {
     let color = super::text(property(object, "ColorPreprocessing")?, FUNCTION)?;
     let mode = super::text(property(object, "OutputSizeMode")?, FUNCTION)?;
-    let size = call(runtime, "double", &[property(object, "OutputSize")?.clone()]).await?;
+    let size = call(
+        runtime,
+        "double",
+        &[property(object, "OutputSize")?.clone()],
+    )
+    .await?;
     let size: Vec<usize> = match &size {
         Value::Tensor(t) => t
             .as_f64_slice()
@@ -350,7 +366,11 @@ async fn augment(
             )
         }
     };
-    let shape = if c == 1 { vec![oh, ow] } else { vec![oh, ow, c] };
+    let shape = if c == 1 {
+        vec![oh, ow]
+    } else {
+        vec![oh, ow, c]
+    };
     let result = Value::Tensor(Tensor::new(out, shape).map_err(|e| fail(FUNCTION, e))?);
     if class == "double" {
         Ok(result)
@@ -435,7 +455,14 @@ fn contributions(input: usize, output: usize) -> Vec<Vec<(usize, f64)>> {
 }
 
 /// Resizes an `h`-by-`w`-by-`c` column-major image to `oh`-by-`ow`.
-pub(crate) fn resize(values: &[f64], h: usize, w: usize, c: usize, oh: usize, ow: usize) -> Vec<f64> {
+pub(crate) fn resize(
+    values: &[f64],
+    h: usize,
+    w: usize,
+    c: usize,
+    oh: usize,
+    ow: usize,
+) -> Vec<f64> {
     let rows = contributions(h, oh);
     let cols = contributions(w, ow);
     // Rows first (h -> oh), then columns (w -> ow), as imresize orders
@@ -473,7 +500,9 @@ mod tests {
     #[test]
     fn resize_keeps_constant_images_and_identity_sizes() {
         let image = vec![7.0; 6 * 4];
-        assert!(resize(&image, 6, 4, 1, 3, 2).iter().all(|v| (*v - 7.0).abs() < 1e-12));
+        assert!(resize(&image, 6, 4, 1, 3, 2)
+            .iter()
+            .all(|v| (*v - 7.0).abs() < 1e-12));
         let ramp: Vec<f64> = (0..12).map(f64::from).collect();
         assert_eq!(resize(&ramp, 3, 4, 1, 3, 4), ramp);
     }
@@ -484,7 +513,10 @@ mod tests {
         // mirrored ends give 1.625 and 3.375 for [1 2 3 4] -> 2 samples.
         let row = vec![1.0, 2.0, 3.0, 4.0];
         let out = resize(&row, 1, 4, 1, 1, 2);
-        assert!((out[0] - 1.625).abs() < 1e-12 && (out[1] - 3.375).abs() < 1e-12, "{out:?}");
+        assert!(
+            (out[0] - 1.625).abs() < 1e-12 && (out[1] - 3.375).abs() < 1e-12,
+            "{out:?}"
+        );
         // Doubling uses plain bilinear interpolation.
         let up = resize(&[0.0, 4.0], 1, 2, 1, 1, 4);
         assert_eq!(up, vec![0.0, 1.0, 3.0, 4.0]);

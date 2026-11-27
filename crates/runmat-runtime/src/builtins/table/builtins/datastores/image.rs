@@ -58,8 +58,10 @@ pub(super) fn files(object: &ObjectInstance, function: &'static str) -> BuiltinR
 }
 
 fn absolute(path: &str) -> PathBuf {
-    let expanded = PathBuf::from(crate::builtins::common::fs::expand_user_path(path, FUNCTION)
-        .unwrap_or_else(|_| path.to_owned()));
+    let expanded = PathBuf::from(
+        crate::builtins::common::fs::expand_user_path(path, FUNCTION)
+            .unwrap_or_else(|_| path.to_owned()),
+    );
     if expanded.is_absolute() {
         expanded
     } else {
@@ -76,7 +78,9 @@ fn matches_extension(path: &Path, extensions: &Option<Vec<String>>) -> bool {
         .unwrap_or_default();
     match extensions {
         Some(list) => list.iter().any(|wanted| {
-            wanted.trim_start_matches('.').eq_ignore_ascii_case(&extension)
+            wanted
+                .trim_start_matches('.')
+                .eq_ignore_ascii_case(&extension)
         }),
         None => IMAGE_EXTENSIONS.contains(&extension.as_str()),
     }
@@ -115,7 +119,12 @@ async fn walk(
 ) -> BuiltinResult<()> {
     let entries = runmat_filesystem::read_dir_async(folder)
         .await
-        .map_err(|error| fail(FUNCTION, format!("cannot list '{}': {error}", folder.display())))?;
+        .map_err(|error| {
+            fail(
+                FUNCTION,
+                format!("cannot list '{}': {error}", folder.display()),
+            )
+        })?;
     for entry in entries {
         let path = entry.path().to_path_buf();
         let name = entry.file_name().to_string_lossy().to_string();
@@ -155,12 +164,14 @@ async fn list(
             walk(&parent, include, Some(&name), extensions, &mut found).await?;
             folders.push(parent.to_string_lossy().to_string());
         } else {
-            let metadata = runmat_filesystem::metadata_async(&path).await.map_err(|_| {
-                fail(
-                    FUNCTION,
-                    format!("cannot find files or folders matching '{location}'"),
-                )
-            })?;
+            let metadata = runmat_filesystem::metadata_async(&path)
+                .await
+                .map_err(|_| {
+                    fail(
+                        FUNCTION,
+                        format!("cannot find files or folders matching '{location}'"),
+                    )
+                })?;
             if metadata.is_dir() {
                 walk(&path, include, None, extensions, &mut found).await?;
                 folders.push(path.to_string_lossy().to_string());
@@ -211,7 +222,9 @@ pub(super) struct LabelSet {
 pub(super) fn label_set(value: &Value, function: &'static str) -> BuiltinResult<Option<LabelSet>> {
     match value {
         Value::Object(object)
-            if object.class_name().is(super::super::super::prelude::CATEGORICAL_CLASS) =>
+            if object
+                .class_name()
+                .is(super::super::super::prelude::CATEGORICAL_CLASS) =>
         {
             Ok(Some(LabelSet {
                 labels: super::super::super::containers::categorical_observation_labels(object)?,
@@ -291,9 +304,26 @@ pub(crate) async fn image_datastore_builtin(
 ) -> BuiltinResult<RootedValue> {
     let rest = rest.view().iter().cloned().collect::<Vec<Value>>();
     if !rest.len().is_multiple_of(2) {
-        return Err(fail(FUNCTION, "name-value arguments must be given in pairs"));
+        return Err(fail(
+            FUNCTION,
+            "name-value arguments must be given in pairs",
+        ));
     }
-    let locations = texts(&location, FUNCTION)?;
+    // A FileSet supplies its selected files as explicit locations; the
+    // datastore does not advance it (imageDatastore.html, `location`).
+    #[cfg(not(target_arch = "wasm32"))]
+    let file_set = crate::builtins::table::builtins::tall::file_set_files(
+        runtime.as_ref(),
+        &location,
+        FUNCTION,
+    )?;
+    #[cfg(target_arch = "wasm32")]
+    let file_set: Option<Vec<String>> = None;
+    let from_file_set = file_set.is_some();
+    let locations = match file_set {
+        Some(files) => files,
+        None => texts(&location, FUNCTION)?,
+    };
     let mut include = false;
     let mut extensions = None;
     let mut label_source = "none".to_string();
@@ -306,14 +336,20 @@ pub(crate) async fn image_datastore_builtin(
         let value = &pair[1];
         match name.to_ascii_lowercase().as_str() {
             "includesubfolders" => {
-                include =
-                    crate::builtins::deep_learning::logical_scalar(value, FUNCTION, "IncludeSubfolders")?
+                include = crate::builtins::deep_learning::logical_scalar(
+                    value,
+                    FUNCTION,
+                    "IncludeSubfolders",
+                )?
             }
             "fileextensions" => extensions = Some(texts(value, FUNCTION)?),
             "labelsource" => {
                 label_source = text(value, FUNCTION)?.to_ascii_lowercase();
                 if label_source != "none" && label_source != "foldernames" {
-                    return Err(fail(FUNCTION, "LabelSource must be \"none\" or \"foldernames\""));
+                    return Err(fail(
+                        FUNCTION,
+                        "LabelSource must be \"none\" or \"foldernames\"",
+                    ));
                 }
             }
             "labels" => labels = Some(value.clone()),
@@ -330,6 +366,12 @@ pub(crate) async fn image_datastore_builtin(
             "alternatefilesystemroots" => roots = value.clone(),
             _ => return Err(fail(FUNCTION, format!("unknown option '{name}'"))),
         }
+    }
+    if from_file_set && label_source == "foldernames" {
+        return Err(fail(
+            FUNCTION,
+            "LabelSource is not usable with a FileSet location",
+        ));
     }
     let (files, folders) = list(&locations, include, &extensions).await?;
     let labels = match labels {
@@ -428,16 +470,13 @@ pub(super) async fn info(
     } else {
         let len = sizes.len();
         (
-            column(&picked)?,
+            // struct() expands a cell value; wrap the file list so the
+            // field holds the whole column.
+            cell(vec![column(&picked)?], 1, 1)?,
             Value::Tensor(Tensor::new(sizes, vec![len, 1]).map_err(|e| fail(function, e))?),
         )
     };
-    let mut args = vec![
-        char_row("Filename"),
-        filename,
-        char_row("FileSize"),
-        size,
-    ];
+    let mut args = vec![char_row("Filename"), filename, char_row("FileSize"), size];
     if let Some(labels) = labels_of(object, function)? {
         let indices: Vec<usize> = range.collect();
         let selected = labels.select(runtime, &indices).await?;
@@ -496,7 +535,12 @@ pub(super) async fn count_each_label(
     let len = counts.len();
     let count_column =
         Value::Tensor(Tensor::new(counts, vec![len, 1]).map_err(|e| fail(COUNT, e))?);
-    table(runtime, vec![label_column, count_column], &["Label", "Count"]).await
+    table(
+        runtime,
+        vec![label_column, count_column],
+        &["Label", "Count"],
+    )
+    .await
 }
 
 #[runtime_builtin(
@@ -527,7 +571,10 @@ pub(crate) async fn split_each_label_builtin(
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
-        if matches!(arg, Value::String(_) | Value::CharArray(_) | Value::StringArray(_)) {
+        if matches!(
+            arg,
+            Value::String(_) | Value::CharArray(_) | Value::StringArray(_)
+        ) {
             let name = text(arg, SPLIT)?;
             match name.to_ascii_lowercase().as_str() {
                 "randomized" | "randomize" => {

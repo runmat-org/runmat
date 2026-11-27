@@ -258,10 +258,7 @@ impl Options {
                     .clone()
                     .unwrap_or_else(|| character_row("collate")),
             ),
-            (
-                "PreprocessingEnvironment",
-                character_row(&self.environment),
-            ),
+            ("PreprocessingEnvironment", character_row(&self.environment)),
             ("OutputCast", cell(|output| &output.cast)?),
             ("OutputEnvironment", cell(|output| &output.environment)?),
             ("MiniBatchFormat", cell(|output| &output.format)?),

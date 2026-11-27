@@ -15,6 +15,8 @@ pub(crate) mod array;
 mod augmented;
 pub(crate) mod display;
 mod image;
+mod observations;
+pub(crate) use observations::image_observations;
 
 use std::collections::HashMap;
 
@@ -93,7 +95,13 @@ impl Kind {
 
     fn mutable(self) -> &'static [&'static str] {
         match self {
-            Kind::Image => &["Files", "Labels", "ReadSize", "ReadFcn", "AlternateFileSystemRoots"],
+            Kind::Image => &[
+                "Files",
+                "Labels",
+                "ReadSize",
+                "ReadFcn",
+                "AlternateFileSystemRoots",
+            ],
             Kind::Augmented => &["MiniBatchSize", "DispatchInBackground"],
             _ => &[],
         }
@@ -195,9 +203,11 @@ pub(crate) fn kind_of(value: &Value) -> Option<Kind> {
 
 fn handle<'a>(value: &'a Value, function: &str) -> BuiltinResult<(&'a HandleRef, Kind)> {
     match value {
-        Value::HandleObject(handle) if crate::is_handle_valid(handle) => Kind::of(&handle.class_name)
-            .map(|kind| (handle, kind))
-            .ok_or_else(|| fail(function, "expected a datastore")),
+        Value::HandleObject(handle) if crate::is_handle_valid(handle) => {
+            Kind::of(&handle.class_name)
+                .map(|kind| (handle, kind))
+                .ok_or_else(|| fail(function, "expected a datastore"))
+        }
         _ => Err(fail(function, "expected a valid datastore")),
     }
 }
@@ -233,8 +243,8 @@ pub(crate) fn allocate(
         properties.iter().map(|(name, value)| (*name, value)),
     )?;
     object.with_owned(|value| {
-        let root =
-            runmat_gc::gc_allocate_rooted(value).map_err(|error| fail(class.display_name(), error))?;
+        let root = runmat_gc::gc_allocate_rooted(value)
+            .map_err(|error| fail(class.display_name(), error))?;
         RootedValue::in_optional_context(
             Value::HandleObject(HandleRef {
                 class_name: class.into(),
@@ -286,7 +296,10 @@ pub(crate) fn derive(
     let object = snapshot(handle, function)?;
     let mut properties = fields(&object, kind);
     for (name, value) in changes {
-        match properties.iter_mut().find(|(existing, _)| *existing == name) {
+        match properties
+            .iter_mut()
+            .find(|(existing, _)| *existing == name)
+        {
             Some(slot) => slot.1 = value,
             None => properties.push((name, value)),
         }
@@ -306,7 +319,10 @@ pub(crate) fn number(value: usize) -> Value {
 fn stored(object: &ObjectInstance, name: &str, function: &str) -> BuiltinResult<usize> {
     match object.property(name) {
         Some(Value::Int(IntValue::U64(value))) => Ok(*value as usize),
-        _ => Err(fail(function, format!("datastore has invalid {name} storage"))),
+        _ => Err(fail(
+            function,
+            format!("datastore has invalid {name} storage"),
+        )),
     }
 }
 
@@ -380,8 +396,13 @@ pub(crate) async fn feval(
 ) -> BuiltinResult<Value> {
     let result = match runtime {
         Some(runtime) => {
-            crate::call_feval_async_with_outputs_in_context(runtime, function.clone(), args, outputs)
-                .await
+            crate::call_feval_async_with_outputs_in_context(
+                runtime,
+                function.clone(),
+                args,
+                outputs,
+            )
+            .await
         }
         None => crate::call_feval_async_with_outputs(function.clone(), args, outputs).await,
     }?;
@@ -583,7 +604,11 @@ pub(crate) async fn table(
     mut columns: Vec<Value>,
     names: &[&str],
 ) -> BuiltinResult<Value> {
-    let names = cell(names.iter().map(|name| char_row(name)).collect(), 1, names.len())?;
+    let names = cell(
+        names.iter().map(|name| char_row(name)).collect(),
+        1,
+        names.len(),
+    )?;
     columns.push(char_row("VariableNames"));
     columns.push(names);
     call(runtime, "table", &columns).await
@@ -594,7 +619,10 @@ pub(crate) async fn table(
 fn outputs(requested: Option<usize>, available: usize, function: &str) -> BuiltinResult<usize> {
     let count = requested.unwrap_or(usize::from(available != 0));
     if count > available {
-        return Err(fail(function, format!("too many output arguments (at most {available})")));
+        return Err(fail(
+            function,
+            format!("too many output arguments (at most {available})"),
+        ));
     }
     Ok(count)
 }
@@ -602,7 +630,9 @@ fn outputs(requested: Option<usize>, available: usize, function: &str) -> Builti
 fn finish(values: Vec<Value>, requested: usize) -> Value {
     let mut values: Vec<Value> = values.into_iter().take(requested.max(1)).collect();
     if requested <= 1 {
-        values.pop().unwrap_or_else(|| Value::output_list(Vec::new()))
+        values
+            .pop()
+            .unwrap_or_else(|| Value::output_list(Vec::new()))
     } else {
         Value::output_list(values)
     }
@@ -715,14 +745,24 @@ async fn read_range(
     let data = match kind {
         Kind::Image => {
             let rows = observations.len();
-            cell(observations.into_iter().map(|o| o.vars[0].clone()).collect(), rows, 1)?
+            cell(
+                observations
+                    .into_iter()
+                    .map(|o| o.vars[0].clone())
+                    .collect(),
+                rows,
+                1,
+            )?
         }
         Kind::Augmented => augmented::batch_table(runtime, object, range, observations).await?,
         _ => {
             let rows = observations.len();
             let width = observations.first().map_or(0, |o| o.vars.len());
             if observations.iter().any(|o| o.vars.len() != width) {
-                return Err(fail(function, "observations have different numbers of variables"));
+                return Err(fail(
+                    function,
+                    "observations have different numbers of variables",
+                ));
             }
             let all_single = observations.iter().all(|o| o.form == Form::Single);
             let values = observations.into_iter().flat_map(|o| o.vars).collect();
@@ -760,8 +800,16 @@ pub(crate) async fn read_builtin(
     let size = read_size(&object, kind)?;
     let end = (cursor + size).min(total);
     let single = size == 1 && kind != Kind::Augmented;
-    let (data, info) =
-        read_range(runtime.as_ref(), &ds, kind, &object, cursor..end, single, READ).await?;
+    let (data, info) = read_range(
+        runtime.as_ref(),
+        &ds,
+        kind,
+        &object,
+        cursor..end,
+        single,
+        READ,
+    )
+    .await?;
     move_cursor(&ds, end, READ)?;
     Ok(finish(vec![data, info], requested))
 }
@@ -792,8 +840,16 @@ pub(crate) async fn preview_builtin(
         Kind::Augmented => (total.min(8), false),
         _ => (1, true),
     };
-    let (data, _) =
-        read_range(runtime.as_ref(), &ds, kind, &object, 0..end, single, PREVIEW).await?;
+    let (data, _) = read_range(
+        runtime.as_ref(),
+        &ds,
+        kind,
+        &object,
+        0..end,
+        single,
+        PREVIEW,
+    )
+    .await?;
     Ok(data)
 }
 
@@ -815,8 +871,16 @@ pub(crate) async fn readall_builtin(
     let (handle, kind) = handle(&ds, READALL)?;
     let object = snapshot(handle, READALL)?;
     let total = count(&ds, READALL)?;
-    let (data, _) =
-        read_range(runtime.as_ref(), &ds, kind, &object, 0..total, false, READALL).await?;
+    let (data, _) = read_range(
+        runtime.as_ref(),
+        &ds,
+        kind,
+        &object,
+        0..total,
+        false,
+        READALL,
+    )
+    .await?;
     Ok(data)
 }
 
@@ -980,7 +1044,10 @@ pub(crate) async fn subset_builtin(
     let selected = match &indices {
         Value::LogicalArray(mask) => {
             if mask.data.len() != total {
-                return Err(fail(SUBSET, "logical indices must have one element per observation"));
+                return Err(fail(
+                    SUBSET,
+                    "logical indices must have one element per observation",
+                ));
             }
             mask.data
                 .iter()
@@ -1002,7 +1069,10 @@ pub(crate) async fn subset_builtin(
                     if n >= 1.0 && n.fract() == 0.0 && (n as usize) <= total {
                         Ok(n as u64 - 1)
                     } else {
-                        Err(fail(SUBSET, "indices must be integers from 1 to the number of observations"))
+                        Err(fail(
+                            SUBSET,
+                            "indices must be integers from 1 to the number of observations",
+                        ))
                     }
                 })
                 .collect::<BuiltinResult<Vec<_>>>()?
@@ -1053,7 +1123,10 @@ pub(crate) async fn combine_builtin(
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
-        if matches!(arg, Value::String(_) | Value::CharArray(_) | Value::StringArray(_)) {
+        if matches!(
+            arg,
+            Value::String(_) | Value::CharArray(_) | Value::StringArray(_)
+        ) {
             let name = text(arg, COMBINE)?;
             if !name.eq_ignore_ascii_case("ReadOrder") || index + 1 >= args.len() {
                 return Err(fail(COMBINE, format!("unknown option '{name}'")));
@@ -1073,7 +1146,11 @@ pub(crate) async fn combine_builtin(
             continue;
         }
         let copy = match arg {
-            Value::Object(object) if object.class_name().is(runmat_builtins::ARRAY_DATASTORE_CLASS) => {
+            Value::Object(object)
+                if object
+                    .class_name()
+                    .is(runmat_builtins::ARRAY_DATASTORE_CLASS) =>
+            {
                 arg.clone()
             }
             _ => {
@@ -1095,7 +1172,11 @@ pub(crate) async fn combine_builtin(
     } else {
         Kind::Combined
     };
-    let result = allocate(runtime.as_ref(), kind, vec![(UNDERLYING, cell(stores, 1, width)?)]);
+    let result = allocate(
+        runtime.as_ref(),
+        kind,
+        vec![(UNDERLYING, cell(stores, 1, width)?)],
+    );
     drop(roots);
     result
 }
@@ -1118,7 +1199,10 @@ pub(crate) async fn transform_builtin(
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
-        if matches!(arg, Value::String(_) | Value::CharArray(_) | Value::StringArray(_)) {
+        if matches!(
+            arg,
+            Value::String(_) | Value::CharArray(_) | Value::StringArray(_)
+        ) {
             let name = text(arg, TRANSFORM)?;
             if !name.eq_ignore_ascii_case("IncludeInfo") || index + 1 >= args.len() {
                 return Err(fail(TRANSFORM, format!("unknown option '{name}'")));
@@ -1132,7 +1216,10 @@ pub(crate) async fn transform_builtin(
             continue;
         }
         if arg.callable_instance_key().is_none() {
-            return Err(fail(TRANSFORM, "transform functions must be function handles"));
+            return Err(fail(
+                TRANSFORM,
+                "transform functions must be function handles",
+            ));
         }
         functions.push(crate::canonicalize_callback_handle_for_semantic_resolution(
             arg.clone(),
@@ -1150,7 +1237,11 @@ pub(crate) async fn transform_builtin(
     }
     let mut roots = Vec::new();
     let underlying = match &ds {
-        Value::Object(object) if object.class_name().is(runmat_builtins::ARRAY_DATASTORE_CLASS) => {
+        Value::Object(object)
+            if object
+                .class_name()
+                .is(runmat_builtins::ARRAY_DATASTORE_CLASS) =>
+        {
             ds.clone()
         }
         _ => {

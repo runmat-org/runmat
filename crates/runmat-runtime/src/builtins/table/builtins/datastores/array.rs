@@ -31,7 +31,10 @@ pub(crate) struct ArraySlices<'a> {
 impl<'a> ArraySlices<'a> {
     pub(crate) fn admit(source: &'a Value, function: &'static str) -> BuiltinResult<Self> {
         let Value::Object(source) = source else {
-            return Err(unsupported_source(function, "expected an arrayDatastore source"));
+            return Err(unsupported_source(
+                function,
+                "expected an arrayDatastore source",
+            ));
         };
         if !source.class_name().is(ARRAY_DATASTORE_CLASS) {
             return Err(unsupported_source(
@@ -58,26 +61,29 @@ impl<'a> ArraySlices<'a> {
                 "invalid datastore OutputType or IterationDimension",
             ));
         }
-        if !matches!(
-            data,
-            Value::Num(_)
-                | Value::Int(_)
-                | Value::Tensor(_)
-                | Value::ComplexTensor(_)
-                | Value::SparseTensor(_)
-                | Value::LogicalArray(_)
-                | Value::Bool(_)
-                | Value::String(_)
-                | Value::StringArray(_)
-                | Value::CharArray(_)
-                | Value::Cell(_)
-        ) {
+        if !crate::builtins::table::is_categorical_operand(data)
+            && !matches!(
+                data,
+                Value::Num(_)
+                    | Value::Int(_)
+                    | Value::Tensor(_)
+                    | Value::ComplexTensor(_)
+                    | Value::SparseTensor(_)
+                    | Value::LogicalArray(_)
+                    | Value::Bool(_)
+                    | Value::String(_)
+                    | Value::StringArray(_)
+                    | Value::CharArray(_)
+                    | Value::Cell(_)
+            )
+        {
             return Err(unsupported_source(
                 function,
                 "arrayDatastore payload must be a host numeric, logical, text, or cell array",
             ));
         }
-        let shape = indexing::shape(data)
+        let shape = categorical_shape(data)?
+            .or_else(|| indexing::shape(data))
             .ok_or_else(|| fail(function, "source data has no array shape"))?;
         if axis >= shape.len() {
             return Err(fail(
@@ -90,7 +96,8 @@ impl<'a> ArraySlices<'a> {
 
     /// Slices of `data` along zero-based `axis` (a 4-D image array uses 3).
     pub(crate) fn over(data: &'a Value, axis: usize, function: &str) -> BuiltinResult<Self> {
-        let mut shape = indexing::shape(data)
+        let mut shape = categorical_shape(data)?
+            .or_else(|| indexing::shape(data))
             .ok_or_else(|| fail(function, "source data has no array shape"))?;
         if shape.len() <= axis {
             shape.resize(axis + 1, 1);
@@ -107,6 +114,31 @@ impl<'a> ArraySlices<'a> {
         indices: &[u64],
         runtime: Option<&RuntimeContext>,
     ) -> BuiltinResult<Vec<Value>> {
+        // Categorical data: slice the category codes, then rebuild a
+        // categorical with the same categories and flags.
+        if crate::builtins::table::is_categorical_operand(self.data) {
+            let (_, codes) =
+                crate::builtins::table::categorical_concat_codes(std::slice::from_ref(self.data))?;
+            let codes = codes
+                .into_iter()
+                .next()
+                .ok_or_else(|| fail("next", "categorical source has no codes"))?;
+            let sliced = ArraySlices {
+                data: &codes,
+                shape: self.shape.clone(),
+                axis: self.axis,
+            }
+            .select(indices, runtime)?;
+            return sliced
+                .into_iter()
+                .map(|codes| {
+                    let (plan, _) = crate::builtins::table::categorical_concat_codes(
+                        std::slice::from_ref(self.data),
+                    )?;
+                    crate::builtins::table::categorical_concat_finish(plan, codes)
+                })
+                .collect();
+        }
         let rank = self.shape.len().max(2);
         let mut selectors = vec![SliceSelector::Colon; rank];
         let mut observations = Vec::new();
@@ -137,3 +169,12 @@ impl<'a> ArraySlices<'a> {
     }
 }
 
+/// The array size of categorical data (the size of its code array); `None`
+/// for other values.
+fn categorical_shape(data: &Value) -> BuiltinResult<Option<Vec<usize>>> {
+    if !crate::builtins::table::is_categorical_operand(data) {
+        return Ok(None);
+    }
+    let (_, codes) = crate::builtins::table::categorical_concat_codes(std::slice::from_ref(data))?;
+    Ok(codes.first().and_then(indexing::shape))
+}

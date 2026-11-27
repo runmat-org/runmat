@@ -10,6 +10,7 @@ pub(in crate::builtins::deep_learning) mod prelu;
 pub(in crate::builtins::deep_learning) mod recurrent;
 pub(in crate::builtins::deep_learning) mod softmax;
 pub(in crate::builtins::deep_learning) mod spatial;
+pub(in crate::builtins::deep_learning) mod spatial_backward;
 
 pub(in crate::builtins::deep_learning) mod network;
 

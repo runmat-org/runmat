@@ -287,7 +287,6 @@ pub(super) async fn minibatchqueue_builtin(
     )?;
     let mut properties = options.property_values()?;
     let order = source::ordered(dataset.count())?;
-    drop(dataset);
     properties.extend([
         (SOURCE, datastore),
         (ORDER, order),

@@ -131,6 +131,17 @@ async fn classify_builtin(
         let Value::Object(network) = sample else {
             unreachable!("admitted legacy network")
         };
+        // classify(net,imds): every image of the datastore, in file order.
+        let training = match crate::builtins::table::builtins::datastores::image_observations(
+            runtime.as_ref(),
+            &training,
+            "classify",
+        )
+        .await?
+        {
+            Some((images, _)) => images,
+            None => training,
+        };
         return model::classify_legacy_network(
             runtime.as_ref(),
             requested_outputs,

@@ -45,6 +45,37 @@ async fn train_network_in_runtime(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValue> {
     admit_training_output_count("trainNetwork", requested_outputs)?;
+    // trainNetwork(imds,layers,options): the datastore's images and Labels
+    // are the predictors and responses.
+    if args.len() == 3 {
+        if let Some((predictors, labels)) =
+            crate::builtins::table::builtins::datastores::image_observations(
+                runtime,
+                &args[0],
+                "trainNetwork",
+            )
+            .await?
+        {
+            let labels = labels.ok_or_else(|| {
+                deep_learning_error(
+                    "trainNetwork",
+                    "trainNetwork: the image datastore has no Labels",
+                )
+            })?;
+            let config = TrainingConfig::from_value(&args[2], "trainNetwork")?;
+            return native::trainer::train(
+                runtime,
+                requested_outputs,
+                TrainingCaller::TrainNetwork,
+                &predictors,
+                &labels,
+                &args[1],
+                None,
+                config,
+            )
+            .await;
+        }
+    }
     if args.len() != 4 {
         return Err(deep_learning_error(
             "trainNetwork",

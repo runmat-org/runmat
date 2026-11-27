@@ -513,7 +513,6 @@ fn compiled_deep_learning_object_constructors_check_arity_even_when_discarded() 
 /// (https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/minibatchqueue.html)
 /// with locally written images in place of the MATLAB sample data.
 #[test]
-#[ignore = "open: cat does not concatenate categorical responses, so the queue over augmentedImageDatastore stops at default collation; the steps after it have not run yet"]
 fn datastores_feed_minibatchqueue_and_augmentation() {
     let directory = tempfile::tempdir().unwrap();
     let folder = directory.path().to_string_lossy().replace('\'', "''");
@@ -619,4 +618,149 @@ end
 "#
     );
     execute_source(&program).unwrap_or_else(|error| panic!("datastores: {error:?}"));
+}
+
+/// imageDatastore R2026a example "Specify Images to Read": the location is a
+/// FileSet of explicit files
+/// (https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.io.datastore.imagedatastore.html).
+/// FileSet is a native-session class, so this example runs natively only.
+#[test]
+#[ignore = "open: FileSet needs a pinned project input view, which execute_source does not provide; the FileSet route runs in the parquet FileSet harness only"]
+fn image_datastore_reads_a_file_set() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().to_string_lossy().replace('\'', "''");
+    let program = format!(
+        r#"cd('{folder}');
+imwrite(uint8(repmat(80,10,12,3)), 'street1.jpg'); imwrite(uint8(repmat(90,10,12,3)), 'street2.jpg');
+imwrite(uint8(repmat(reshape(1:20,4,5),[1 1 3])), 'peppers.png'); imwrite(uint8(magic(6)), 'corn.tif');
+fs = matlab.io.datastore.FileSet(["street1.jpg","street2.jpg","peppers.png","corn.tif"]);
+imds = imageDatastore(fs);
+assert(numel(imds.Files) == 4 && endsWith(imds.Files{{3}}, 'peppers.png'));
+assert(iscell(imds.Labels) && isempty(imds.Labels));
+assert(isequal(readimage(imds,4), uint8(magic(6))));
+try
+    imageDatastore(fs, LabelSource="foldernames");
+    error('expected a LabelSource error');
+catch err
+    assert(contains(err.message, 'FileSet'), err.message);
+end
+"#
+    );
+    execute_source(&program).unwrap_or_else(|error| panic!("imageDatastore(FileSet): {error:?}"));
+}
+
+/// dlgradient through 2-D convolution, batch normalization (mini-batch
+/// statistics under `forward`), ReLU, max pooling, flatten and a fully
+/// connected layer returns a finite gradient of each learnable's
+/// size. The kernels are checked against finite differences in
+/// `spatial_backward_tests.rs`.
+#[test]
+fn image_network_gradients_reach_every_learnable() {
+    execute_source(
+        r#"
+rng(0);
+layers = [imageInputLayer([6 5 2],Normalization="none")
+    convolution2dLayer(3,3,Padding="same")
+    batchNormalizationLayer
+    reluLayer
+    maxPooling2dLayer(2,Stride=2)
+    flattenLayer
+    fullyConnectedLayer(4)
+    softmaxLayer];
+net = dlnetwork(layers);
+L = net.Learnables;
+for i = 1:height(L)
+    L.Value{i} = dlarray(double(extractdata(L.Value{i})));
+end
+net.Learnables = L;
+X = dlarray(rand(6,5,2,3),'SSCB');
+W = rand(4,3);
+[~, grad] = dlfeval(@modelLoss, net, X, W);
+L = net.Learnables;
+for i = 1:height(L)
+    W0 = extractdata(L.Value{i});
+    G = extractdata(grad.Value{i});
+    assert(isequal(size(G), size(W0)) && all(isfinite(G(:))), ...
+        sprintf('%s/%s', L.Layer(i), L.Parameter(i)));
+end
+
+function [loss, grad] = modelLoss(net, X, W)
+    Y = forward(net, X);
+    loss = sum(Y .* reshape(W, size(Y)), 'all');
+    grad = dlgradient(loss, net.Learnables);
+end
+
+"#,
+    )
+    .unwrap_or_else(|error| panic!("image network gradients: {error:?}"));
+}
+
+/// trainNetwork with 2-D convolution, batch normalization, max pooling and
+/// a classification output, on images in a 4-D array: the training loss
+/// falls, the batch normalization running statistics move from their
+/// initial values, and classify returns one label per observation.
+#[test]
+fn train_network_trains_an_image_classifier() {
+    execute_source(
+        r#"
+rng(1);
+X = zeros(8,8,1,40);
+labels = mod(0:39,2)';
+for k = 1:40
+    X(:,:,1,k) = 0.1*rand(8,8);
+    if labels(k) == 1
+        X(2:4,2:4,1,k) = X(2:4,2:4,1,k) + 1;
+    else
+        X(5:7,5:7,1,k) = X(5:7,5:7,1,k) + 1;
+    end
+end
+Y = categorical(labels);
+layers = [imageInputLayer([8 8 1],Normalization="none")
+    convolution2dLayer(3,4,Padding="same")
+    batchNormalizationLayer
+    reluLayer
+    maxPooling2dLayer(2,Stride=2)
+    fullyConnectedLayer(2)
+    softmaxLayer
+    classificationLayer];
+options = trainingOptions('sgdm', MaxEpochs=8, MiniBatchSize=10, InitialLearnRate=0.05, Verbose=false);
+[net, info] = trainNetwork(X, Y, layers, options);
+assert(all(isfinite(info.TrainingLoss)) && info.TrainingLoss(end) < info.TrainingLoss(1), mat2str(info.TrainingLoss));
+bn = net.Layers(3);
+assert(any(abs(bn.TrainedMean(:)) > 0) && any(abs(bn.TrainedVariance(:) - 1) > 0));
+YPred = classify(net, X);
+assert(iscategorical(YPred) && numel(YPred) == 40);
+assert(mean(YPred == Y) >= 0.9, sprintf('accuracy %g', mean(YPred == Y)));
+"#,
+    )
+    .unwrap_or_else(|error| panic!("trainNetwork image classifier: {error:?}"));
+}
+
+/// trainNetwork(imds,layers,options) and classify(net,imds) read every image
+/// and the Labels of an imageDatastore.
+#[test]
+fn train_network_and_classify_read_an_image_datastore() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().to_string_lossy().replace('\'', "''");
+    let program = format!(
+        r#"root = '{folder}';
+mkdir(fullfile(root,'up')); mkdir(fullfile(root,'down'));
+for k = 1:6
+    imwrite(uint8([255*ones(3,6); zeros(3,6)]), fullfile(root,'up',sprintf('u%d.png',k)));
+    imwrite(uint8([zeros(3,6); 255*ones(3,6)]), fullfile(root,'down',sprintf('d%d.png',k)));
+end
+imds = imageDatastore(root, IncludeSubfolders=true, LabelSource="foldernames");
+layers = [imageInputLayer([6 6 1],Normalization="none")
+    convolution2dLayer(3,2)
+    reluLayer
+    fullyConnectedLayer(2)
+    softmaxLayer
+    classificationLayer];
+options = trainingOptions('sgdm', MaxEpochs=10, MiniBatchSize=4, InitialLearnRate=0.001, Verbose=false);
+net = trainNetwork(imds, layers, options);
+YPred = classify(net, imds);
+assert(iscategorical(YPred) && numel(YPred) == 12);
+"#
+    );
+    execute_source(&program).unwrap_or_else(|error| panic!("trainNetwork(imds): {error:?}"));
 }

@@ -32,7 +32,7 @@ pub(in crate::builtins::deep_learning) enum InputChannelOrder {
 impl InputChannelOrder {
     pub const RGB_TO_BGR: &'static str = "rgb-to-bgr";
 
-    fn source_index(self, index: usize) -> usize {
+    pub(in crate::builtins::deep_learning) fn source_index(self, index: usize) -> usize {
         match self {
             Self::Natural => index,
             // Admission proves exactly three input channels.

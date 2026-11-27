@@ -399,11 +399,16 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
                 iteration,
                 function,
             )?;
-            let Value::Object(updated) =
+            let Value::Object(mut updated) =
                 model::parameters::apply_updates(network, updates, function)?
             else {
                 unreachable!("parameter owner returns a network object")
             };
+            model::parameters::apply_batch_statistics(
+                &mut updated,
+                trace.batch_statistics(),
+                function,
+            )?;
             let updated_roots = crate::execution::RootedValueLease::for_traced(&updated)
                 .map_err(|error| error.into_runtime_error())?;
             network = updated;

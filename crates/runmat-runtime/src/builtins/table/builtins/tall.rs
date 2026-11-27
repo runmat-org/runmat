@@ -20,6 +20,8 @@ mod file_datastore;
 #[cfg(not(target_arch = "wasm32"))]
 mod file_set;
 #[cfg(not(target_arch = "wasm32"))]
+pub(in crate::builtins::table) use file_set::file_set_files;
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) use file_set::prepare_parquet_input;
 pub(in crate::builtins::table) mod input;
 #[cfg(not(target_arch = "wasm32"))]

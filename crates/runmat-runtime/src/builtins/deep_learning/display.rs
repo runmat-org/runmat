@@ -719,7 +719,9 @@ fn queue_lines(value: &Value) -> Option<Vec<String>> {
     let Value::HandleObject(handle) = value else {
         return None;
     };
-    if !handle.class_name.is(runmat_builtins::MINIBATCHQUEUE_CLASS) || !crate::is_handle_valid(handle) {
+    if !handle.class_name.is(runmat_builtins::MINIBATCHQUEUE_CLASS)
+        || !crate::is_handle_valid(handle)
+    {
         return None;
     }
     let object = runmat_gc::gc_with_value(&handle.target, |value| match value {

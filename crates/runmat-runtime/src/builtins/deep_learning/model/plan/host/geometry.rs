@@ -160,19 +160,10 @@ impl<'a> HostNetworkPlan<'a> {
             .any(|step| matches!(step.controls, Controls::Dropout { training: true, .. }))
     }
 
+    /// Every host step has a reverse pass: chains and DAGs, 2-D convolution,
+    /// pooling, image flatten, batch normalization (mini-batch statistics)
+    /// and PReLU.
     pub(in crate::builtins::deep_learning) fn require_adjoint(&self) -> BuiltinResult<()> {
-        if self.is_host_dag() {
-            return Err(crate::builtins::deep_learning::unsupported_error(
-                self.function,
-                "host DAG inference does not support differentiation",
-            ));
-        }
-        if self.steps.iter().any(|step| host_inference_only(step.kind)) {
-            return Err(crate::builtins::deep_learning::unsupported_error(
-                self.function,
-                "2-D convolution, pooling, and image flatten do not yet support network differentiation",
-            ));
-        }
         Ok(())
     }
 
@@ -436,14 +427,6 @@ fn admit_uninitialized_geometry(
         function,
     )?;
     validate_hidden_batches(&steps, &batches, function)?;
-    if matches!(invocation, UninitializedInput::Training { .. })
-        && steps.iter().any(|step| host_inference_only(step.kind))
-    {
-        return Err(crate::builtins::deep_learning::unsupported_error(
-            function,
-            "2-D convolution, pooling, and image flatten do not yet support training",
-        ));
-    }
     if matches!(invocation, UninitializedInput::Training { .. })
         && input_payload_kind == InputPayloadKind::Complex
         && !steps

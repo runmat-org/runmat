@@ -572,10 +572,11 @@ fn initialized_legacy_dag_routes_branch_parameters_and_executes_addition() {
     assert!(resident.message().contains("host predictors"));
     assert_eq!(allocation.probe.retirements(), 0);
 
+    // DAG networks execute on the tape: the traced result equals the
+    // untraced one.
     autodiff::with_test_tape(|| {
-        let error = predict(x).unwrap_err();
-        assert_eq!(error.identifier(), Some("RunMat:deepLearning:Unsupported"));
-        assert!(error.message().contains("does not support differentiation"));
+        let traced = predict(x).unwrap();
+        assert!(format!("{traced:?}").contains("[8.0, 3.0]"), "{traced:?}");
     });
 }
 

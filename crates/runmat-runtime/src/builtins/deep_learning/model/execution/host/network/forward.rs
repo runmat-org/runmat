@@ -35,27 +35,6 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
     mut random: Option<&mut RandomTurn>,
     function: &'static str,
 ) -> Result<HostExecutionResult, HostError> {
-    if dag.is_some() && capture {
-        return Err(HostError::Invalid(
-            "host DAG inference does not support differentiation",
-        ));
-    }
-    if capture
-        && steps.iter().any(|step| {
-            matches!(
-                step,
-                HostStep::Convolution2d { .. }
-                    | HostStep::Pooling2d(_)
-                    | HostStep::FlattenImage(_)
-                    | HostStep::BatchNormalization { .. }
-                    | HostStep::Prelu { .. }
-            )
-        })
-    {
-        return Err(HostError::Invalid(
-            "2-D convolution, pooling, image flatten, batch normalization, and PReLU do not yet support network differentiation",
-        ));
-    }
     if !matches_payload_axes(&input, &input_axes) {
         return Err(HostError::Invalid(
             "host input payload does not match its admitted axes",
@@ -89,6 +68,17 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
                 }
                 value = addition(&inputs, &axes, *accumulator)?;
                 live.record(step_index, &value, &axes);
+                if capture {
+                    records.push(StepRecord {
+                        step_index,
+                        step: PinnedStep::Addition,
+                        input: value.clone(),
+                        input_axes: axes.clone(),
+                        output_axes: axes.clone(),
+                        cache: StepCache::None,
+                        sources: sources.clone(),
+                    });
+                }
                 continue;
             }
             if let HostStep::DepthConcatenation = step {
@@ -97,23 +87,42 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
                 for &source in remaining {
                     inputs.push(live.consume(source)?);
                 }
+                let input_axes: Vec<AxisPlan> =
+                    inputs.iter().map(|(_, axes)| axes.clone()).collect();
                 (value, axes) = depth_concatenation(&inputs)?;
                 live.record(step_index, &value, &axes);
+                if capture {
+                    records.push(StepRecord {
+                        step_index,
+                        step: PinnedStep::DepthConcatenation(input_axes),
+                        input: value.clone(),
+                        input_axes: axes.clone(),
+                        output_axes: axes.clone(),
+                        cache: StepCache::None,
+                        sources: sources.clone(),
+                    });
+                }
                 continue;
             }
         }
         if matches!(
             step,
             HostStep::Input | HostStep::ClassificationOutput | HostStep::RegressionOutput
-        ) {
+        ) || matches!(step, HostStep::Dropout { probability } if *probability == 0.0)
+        {
             if let Some(live) = &mut live {
                 live.record(step_index, &value, &axes);
-            }
-            continue;
-        }
-        if matches!(step, HostStep::Dropout { probability } if *probability == 0.0) {
-            if let Some(live) = &mut live {
-                live.record(step_index, &value, &axes);
+                if capture {
+                    records.push(StepRecord {
+                        step_index,
+                        step: PinnedStep::Identity,
+                        input: value.clone(),
+                        input_axes: axes.clone(),
+                        output_axes: axes.clone(),
+                        cache: StepCache::None,
+                        sources: dag_sources(dag, step_index),
+                    });
+                }
             }
             continue;
         }
@@ -152,6 +161,7 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
                 input_axes: axes,
                 output_axes: output_axes.clone(),
                 cache,
+                sources: dag_sources(dag, step_index),
             });
         }
         next_state.extend(state.into_iter().map(|(role, value)| StateUpdate {
@@ -175,6 +185,14 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
         }),
         next_state,
     })
+}
+
+/// The producers of a DAG step (none for the input step or a chain).
+fn dag_sources(dag: Option<&HostDag>, step_index: usize) -> Vec<usize> {
+    match dag {
+        Some(dag) if step_index > 0 => dag.inputs[step_index].clone(),
+        _ => Vec::new(),
+    }
 }
 
 struct LiveStages {
@@ -474,6 +492,23 @@ fn apply(
                 HostValue::Real(tensor),
                 output_axes,
                 StepCache::None,
+                Vec::new(),
+            ))
+        }
+        (HostStep::BatchNormalization { channels, epsilon }, HostValue::Real(input)) if capture => {
+            // Differentiated (training) passes normalize with the
+            // mini-batch statistics, as `forward` and trainNetwork do.
+            let (tensor, stats) = super::super::spatial_backward::batch_norm_training(
+                input,
+                channels.scale,
+                channels.offset,
+                axes,
+                *epsilon,
+            )?;
+            Ok((
+                HostValue::Real(tensor),
+                axes.clone(),
+                StepCache::BatchStatistics(stats),
                 Vec::new(),
             ))
         }

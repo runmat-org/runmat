@@ -17,9 +17,13 @@ fn quoted(value: &Value) -> Option<String> {
 /// renderer.
 pub(crate) fn inline(value: &Value) -> Option<String> {
     match value {
-        Value::CharArray(chars) if chars.rows <= 1 => Some(format!("'{}'", quoted(value).unwrap_or_default())),
+        Value::CharArray(chars) if chars.rows <= 1 => {
+            Some(format!("'{}'", quoted(value).unwrap_or_default()))
+        }
         Value::String(_) => Some(format!("\"{}\"", quoted(value)?)),
-        Value::StringArray(array) if array.shape().first() == Some(&1) && array.data().len() <= 10 => {
+        Value::StringArray(array)
+            if array.shape().first() == Some(&1) && array.data().len() <= 10 =>
+        {
             let items = array
                 .data()
                 .iter()
@@ -84,7 +88,12 @@ pub(crate) fn inline(value: &Value) -> Option<String> {
 }
 
 /// Property lines `    <name>: <value>` with names right-aligned to `width`.
-pub(crate) fn property_lines(object: &ObjectInstance, names: &[&str], width: usize, lines: &mut Vec<String>) {
+pub(crate) fn property_lines(
+    object: &ObjectInstance,
+    names: &[&str],
+    width: usize,
+    lines: &mut Vec<String>,
+) {
     for &name in names {
         let Some(value) = object.property(name) else {
             continue;
@@ -114,7 +123,11 @@ pub(crate) fn property_lines(object: &ObjectInstance, names: &[&str], width: usi
                 lines.push(format!("    {padded}: {{"));
                 let total = cell.data().len();
                 for (index, element) in cell.data().iter().take(SHOWN).enumerate() {
-                    let separator = if index + 1 < total.min(SHOWN) { ";" } else { "" };
+                    let separator = if index + 1 < total.min(SHOWN) {
+                        ";"
+                    } else {
+                        ""
+                    };
                     lines.push(format!(
                         "{indent}'{}'{separator}",
                         quoted(element).unwrap_or_default()
@@ -129,7 +142,9 @@ pub(crate) fn property_lines(object: &ObjectInstance, names: &[&str], width: usi
         }
         match inline(value) {
             Some(text) => lines.push(format!("    {padded}: {text}")),
-            None => lines.extend(crate::builtins::io::disp::format_member_lines(&padded, value)),
+            None => lines.extend(crate::builtins::io::disp::format_member_lines(
+                &padded, value,
+            )),
         }
     }
 }

@@ -142,7 +142,10 @@ async fn preprocess(
 ) -> BuiltinResult<RootedValue> {
     let width = observations.first().map_or(0, Vec::len);
     if observations.iter().any(|vars| vars.len() != width) {
-        return Err(fail("next", "observations have different numbers of variables"));
+        return Err(fail(
+            "next",
+            "observations have different numbers of variables",
+        ));
     }
     let _observations = RootedValueLease::for_values(observations.iter().flatten())
         .map_err(|error| error.into_runtime_error())?;
@@ -151,7 +154,10 @@ async fn preprocess(
         // One N-by-1 cell per datastore variable.
         let mut args = Vec::with_capacity(width);
         for variable in 0..width {
-            let column: Vec<Value> = observations.iter().map(|vars| vars[variable].clone()).collect();
+            let column: Vec<Value> = observations
+                .iter()
+                .map(|vars| vars[variable].clone())
+                .collect();
             args.push(
                 crate::execution::structure::cell::from_values(runtime, &[count, 1], &column)?
                     .value()
@@ -192,7 +198,10 @@ async fn preprocess(
     }
     let mut collated = Vec::with_capacity(width);
     for variable in 0..width {
-        let column: Vec<Value> = observations.iter().map(|vars| vars[variable].clone()).collect();
+        let column: Vec<Value> = observations
+            .iter()
+            .map(|vars| vars[variable].clone())
+            .collect();
         collated.push(collate(runtime, column).await?.value().clone());
     }
     let value = if collated.len() == 1 {
