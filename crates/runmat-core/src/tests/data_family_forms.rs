@@ -121,6 +121,14 @@ fn categorical_indexing_forms() {
     run_clean(&mut session, CATEGORICAL_INDEXING_FORMS);
 }
 
+/// Null assignment for every array class: row, column, page and linear
+/// deletion (www.mathworks.com/help/matlab/math/removing-rows-or-columns-from-a-matrix.html).
+#[test]
+fn matrix_deletion_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, MATRIX_DELETION_FORMS);
+}
+
 /// timetable dimension names (www.mathworks.com/help/matlab/ref/timetable.html).
 #[test]
 fn timetable_dimension_names() {

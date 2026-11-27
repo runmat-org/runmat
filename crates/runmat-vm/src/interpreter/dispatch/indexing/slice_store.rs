@@ -364,13 +364,35 @@ pub(super) async fn dispatch(
                         .await?
                     })?;
                 }
+                base @ (Value::StringArray(_) | Value::CharArray(_) | Value::String(_))
+                    if delete =>
+                {
+                    // Text deletion uses the runtime's one null-assignment owner.
+                    let shape = runmat_runtime::indexing::value::shape_borrowed(&base)
+                        .map(|shape| shape.as_slice().to_vec())
+                        .unwrap_or_else(|| vec![1, 1]);
+                    let plan = runmat_runtime::indexing::plan::build_indexed_store_plan_in_context(
+                        runtime,
+                        *dims,
+                        *colon_mask,
+                        *end_mask,
+                        numeric,
+                        &shape,
+                        IndexedStorePlanMode::Bounded,
+                    )
+                    .await?;
+                    stack.try_push(
+                        runmat_runtime::indexing::value::mutate_with_plan(
+                            Some(runtime),
+                            base,
+                            &plan,
+                            rhs,
+                            runmat_types::PlaceMutationKind::Delete,
+                        )
+                        .await?,
+                    )?;
+                }
                 Value::StringArray(sa) => {
-                    if delete {
-                        return Err(crate::interpreter::errors::mex(
-                            "UnsupportedSliceDeletion",
-                            "Slice deletion currently supports cell arrays only",
-                        ));
-                    }
                     let selectors =
                         runmat_runtime::indexing::selectors::build_slice_selectors_in_context(
                             runtime,

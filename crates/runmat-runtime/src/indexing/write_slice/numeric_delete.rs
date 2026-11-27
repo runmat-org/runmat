@@ -1,7 +1,7 @@
 //! Native survivor filling with the shared deletion geometry and final owners.
 use super::{
-    canonicalize_delete_positions_desc, deleted_vector_dimensions, dense_delete_dimensions,
-    is_empty_delete_rhs, validated_delete_position, IndexPlan,
+    canonicalize_delete_positions_desc, deleted_shape, is_empty_delete_rhs, linear_deleted_shape,
+    validated_delete_position, IndexPlan,
 };
 use crate::context::RuntimeContext;
 use crate::indexing::plan::admission::{self, Owner, Scratch};
@@ -26,7 +26,7 @@ impl Positions {
 pub(super) struct Deletion {
     positions: Positions,
     unique: usize,
-    pub(super) shape: [usize; 2],
+    pub(super) shape: Vec<usize>,
     pub(super) len: usize,
 }
 
@@ -34,12 +34,11 @@ impl Deletion {
     pub(super) fn prepare(
         context: Option<&RuntimeContext>,
         owner: &Owner<'_>,
-        dimensions: (usize, usize),
+        source_shape: &[usize],
         total: usize,
         plan: &IndexPlan,
         rhs: &Value,
     ) -> Result<Option<Self>, RuntimeError> {
-        let (rows, cols) = dimensions;
         owner.check()?;
         if !is_empty_delete_rhs(rhs) {
             return Err(semantic_error(
@@ -50,15 +49,11 @@ impl Deletion {
         if plan.indices.is_empty() {
             return Ok(None);
         }
-        if !(rows == 1 || cols == 1) {
-            return Err(semantic_error(
-                "UnsupportedDeletion",
-                "Linear deletion is only supported for vectors",
-            ));
-        }
         if plan.indices.len() == 1 {
             let index = validated_delete_position(plan.indices[0], total)?;
-            return Self::single(owner, dimensions, total, index).map(Some);
+            let mut single = Self::single(owner, source_shape, total, index)?;
+            single.shape = deleted_shape(plan, source_shape, single.len)?;
+            return Ok(Some(single));
         }
         let mut positions = Scratch::new(context, plan.indices.len())?;
         for (&index, position) in plan.indices.iter().zip(positions.as_mut_slice()) {
@@ -75,25 +70,18 @@ impl Deletion {
         Ok(Some(Self {
             positions: Positions::Many(positions),
             unique,
-            shape: deleted_vector_dimensions(rows, len),
+            shape: deleted_shape(plan, source_shape, len)?,
             len,
         }))
     }
 
     fn single(
         owner: &Owner<'_>,
-        dimensions: (usize, usize),
+        source_shape: &[usize],
         total: usize,
         index: usize,
     ) -> Result<Self, RuntimeError> {
         owner.check()?;
-        let (rows, cols) = dimensions;
-        if !(rows == 1 || cols == 1) {
-            return Err(semantic_error(
-                "UnsupportedDeletion",
-                "Linear deletion is only supported for vectors",
-            ));
-        }
         if index >= total {
             return Err(semantic_error("IndexOutOfBounds", "Index out of bounds"));
         }
@@ -101,7 +89,7 @@ impl Deletion {
         Ok(Self {
             positions: Positions::Single(index),
             unique: 1,
-            shape: deleted_vector_dimensions(rows, len),
+            shape: linear_deleted_shape(source_shape, len, false),
             len,
         })
     }
@@ -136,13 +124,10 @@ pub(in crate::indexing) fn delete_tensor_at_index_in_context(
     index: usize,
 ) -> Result<Value, RuntimeError> {
     let owner = Owner::new(context)?;
-    let deletion = Deletion::single(
-        &owner,
-        dense_delete_dimensions(value.shape()),
-        value.len(),
-        index,
-    )?;
-    let shape = admission::shape(context, 2, |dimension| Ok(deletion.shape[dimension]))?;
+    let deletion = Deletion::single(&owner, value.shape(), value.len(), index)?;
+    let shape = admission::shape(context, deletion.shape.len(), |dimension| {
+        Ok(deletion.shape[dimension])
+    })?;
     let output = payload::real_tensor(
         &value,
         deletion.len,
@@ -160,7 +145,7 @@ pub(in crate::indexing) fn delete_complex_at_index_in_context(
     index: usize,
 ) -> Result<Value, RuntimeError> {
     let owner = Owner::new(context)?;
-    let deletion = Deletion::single(&owner, (value.rows(), value.cols()), value.len(), index)?;
+    let deletion = Deletion::single(&owner, value.shape(), value.len(), index)?;
     let output = payload::complex_tensor(
         &value,
         deletion.len,
@@ -179,13 +164,16 @@ pub fn delete_tensor_with_plan_in_context(
     rhs: &Value,
 ) -> Result<Value, RuntimeError> {
     let owner = Owner::new(context)?;
-    let (rows, cols) = dense_delete_dimensions(value.shape());
-    let Some(deletion) = Deletion::prepare(context, &owner, (rows, cols), value.len(), plan, rhs)?
+    let source_shape = value.shape().to_vec();
+    let Some(deletion) =
+        Deletion::prepare(context, &owner, &source_shape, value.len(), plan, rhs)?
     else {
         owner.check()?;
         return Ok(Value::Tensor(value));
     };
-    let shape = admission::shape(context, 2, |dimension| Ok(deletion.shape[dimension]))?;
+    let shape = admission::shape(context, deletion.shape.len(), |dimension| {
+        Ok(deletion.shape[dimension])
+    })?;
     let output = payload::real_tensor(
         &value,
         deletion.len,
@@ -204,11 +192,11 @@ pub fn delete_complex_with_plan_in_context(
     rhs: &Value,
 ) -> Result<Value, RuntimeError> {
     let owner = Owner::new(context)?;
-    // Preserve ComplexTensor's original cached/raw rank-zero/rank-one policy.
+    let source_shape = value.shape().to_vec();
     let Some(deletion) = Deletion::prepare(
         context,
         &owner,
-        (value.rows(), value.cols()),
+        &source_shape,
         value.len(),
         plan,
         rhs,

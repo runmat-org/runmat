@@ -610,3 +610,99 @@ assert(istable(R.inner.sub) && isequal(cellstr(R.inner.sub.k), {'u'; 'v'; 'u'}),
 W = R.when;
 names = W.Properties.VariableNames;
 assert(istable(W) && numel(names) == 2 && isequal(W.(names{2}), [7; 8; 9]), sprintf('timetable STRUCT %s', strjoin(names, ',')));"#;
+
+/// Null assignment (deletion) across array classes: Removing Rows or Columns
+/// from a Matrix (www.mathworks.com/help/matlab/math/removing-rows-or-columns-from-a-matrix.html)
+/// and Delete Elements in Array Indexing
+/// (www.mathworks.com/help/matlab/math/array-indexing.html).
+pub(crate) const MATRIX_DELETION_FORMS: &str = r#"f = {};
+A = magic(4);
+B = A; B(:,2) = [];
+if ~isequal(B, A(:,[1 3 4])), f{end+1} = 'column'; end
+B = A; B(2,:) = [];
+if ~isequal(B, A([1 3 4],:)), f{end+1} = 'row'; end
+B = A; B(:,[1 1 4]) = [];
+if ~isequal(B, A(:,[2 3])), f{end+1} = 'repeated columns'; end
+B = A; B(1:end, 3) = [];
+if ~isequal(B, A(:,[1 2 4])), f{end+1} = 'full range acts as colon'; end
+B = A; B(logical([1 0 1 0]), :) = [];
+if ~isequal(B, A([2 4],:)), f{end+1} = 'logical rows'; end
+B = A; B([1 6 11]) = [];
+keep = setdiff(1:16, [1 6 11]);
+if ~(isequal(size(B), [1 13]) && isequal(B, A(keep))), f{end+1} = 'linear deletion reshapes to a row'; end
+B = A; B(A > 10) = [];
+if ~isequal(B, A(A <= 10).'), f{end+1} = 'logical mask'; end
+B = A; B(:,:) = [];
+if ~isequal(size(B), [0 0]), f{end+1} = sprintf('all colon %s', mat2str(size(B))); end
+B = A; B(:) = [];
+if ~isequal(size(B), [0 0]), f{end+1} = 'linear colon'; end
+x = 1:3; x([1 2 3]) = [];
+if ~isequal(size(x), [1 0]), f{end+1} = sprintf('emptied row %s', mat2str(size(x))); end
+B = A; B(:,1:4) = [];
+if ~isequal(size(B), [4 0]), f{end+1} = 'all columns'; end
+B = A; B([], 2) = [];
+if ~isequal(B, A), f{end+1} = 'empty selection'; end
+try
+    B = A; B(2,2) = [];
+    f{end+1} = 'two non-colon subscripts accepted';
+catch err
+    if ~contains(err.message, 'A null assignment can have only one non-colon index'), f{end+1} = ['wrong error: ' err.message]; end
+end
+N = reshape(1:24, 2, 3, 4);
+P = N; P(:,:,2) = [];
+if ~(isequal(size(P), [2 3 3]) && isequal(P(:,:,2), N(:,:,3))), f{end+1} = 'page'; end
+P = N; P(:,2,:) = [];
+if ~(isequal(size(P), [2 2 4]) && isequal(P(:,:,4), N(:,[1 3],4))), f{end+1} = 'N-D column'; end
+P = N; P(:,:,[1 4]) = [];
+if ~(isequal(size(P), [2 3 2]) && isequal(P(:,:,1), N(:,:,2))), f{end+1} = 'pages'; end
+P = N; P(:,2) = [];
+if ~(isequal(size(P), [2 11]) && isequal(P(:,1:2), [1 5; 2 6])), f{end+1} = 'trailing subscript reshapes'; end
+P = N; P(5) = [];
+if ~(isequal(size(P), [1 23]) && P(5) == 6), f{end+1} = 'N-D linear'; end
+x = 1:5; x(:,[2 4]) = [];
+if ~isequal(x, [1 3 5]), f{end+1} = 'row vector columns'; end
+x = 1:5; x(1,:) = [];
+if ~isequal(size(x), [0 5]), f{end+1} = 'row vector row'; end
+y = (1:3)'; y(2) = [];
+if ~isequal(y, [1; 3]), f{end+1} = 'column vector'; end
+Z = [1+1i 2; 3 4]; Z(:,1) = [];
+if ~isequal(Z, [2; 4]), f{end+1} = 'complex'; end
+I = int8(magic(3)); I(2,:) = [];
+if ~(isa(I, 'int8') && isequal(I, int8([8 1 6; 4 9 2]))), f{end+1} = 'integer'; end
+L = logical(eye(3)); L(:,2) = [];
+if ~(islogical(L) && isequal(L, logical([1 0; 0 0; 0 1]))), f{end+1} = 'logical'; end
+L = logical(eye(3)); L([1 5]) = [];
+if ~(islogical(L) && isequal(size(L), [1 7])), f{end+1} = 'logical linear'; end
+c = ['abc'; 'def']; c(:,2) = [];
+if ~isequal(c, ['ac'; 'df']), f{end+1} = 'char column'; end
+c = ['abc'; 'def']; c(1,:) = [];
+if ~isequal(c, 'def'), f{end+1} = 'char row'; end
+c = 'hello'; c([1 5]) = [];
+if ~isequal(c, 'ell'), f{end+1} = 'char vector'; end
+c = ['abc'; 'def']; c(3) = [];
+if ~isequal(c, 'adecf'), f{end+1} = 'char linear'; end
+C = {1 2 3; 4 5 6}; C(:,2) = [];
+if ~isequal(C, {1 3; 4 6}), f{end+1} = 'cell column'; end
+C = {1 2 3; 4 5 6}; C(1,:) = [];
+if ~isequal(C, {4 5 6}), f{end+1} = 'cell row'; end
+C = {1 2; 3 4}; C(2) = [];
+if ~isequal(C, {1 2 4}), f{end+1} = 'cell linear'; end
+S = ["a" "b" "c"; "d" "e" "f"]; S(:,1) = [];
+if ~isequal(S, ["b" "c"; "e" "f"]), f{end+1} = 'string column'; end
+S = ["a" "b" "c"; "d" "e" "f"]; S(2,:) = [];
+if ~isequal(S, ["a" "b" "c"]), f{end+1} = 'string row'; end
+S = ["a" "b"; "c" "d"]; S([1 4]) = [];
+if ~isequal(S, ["c" "b"]), f{end+1} = 'string linear'; end
+st = struct('a', {1 2 3; 4 5 6}); st(:,2) = [];
+if ~(isequal(size(st), [2 2]) && isequal([st(:,2).a], [3 6])), f{end+1} = 'struct column'; end
+K = categorical({'a' 'b'; 'c' 'd'}); K(:,1) = [];
+if ~(isa(K, 'categorical') && isequal(cellstr(K), {'b'; 'd'})), f{end+1} = 'categorical column'; end
+K = categorical({'a' 'b'; 'c' 'd'}); K(2,:) = [];
+if ~isequal(cellstr(K), {'a' 'b'}), f{end+1} = 'categorical row'; end
+try
+    C = {1 2; 3 4}; C(1,1) = [];
+    f{end+1} = 'cell two non-colon accepted';
+catch err
+    if ~contains(err.message, 'only one non-colon index'), f{end+1} = ['wrong cell error: ' err.message]; end
+end
+assert(isempty(f), strjoin(f, ', '));"#;

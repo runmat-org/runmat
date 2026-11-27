@@ -2,10 +2,9 @@ use super::mex;
 use crate::aggregate::structure::operations as struct_ops;
 use crate::context::RuntimeContext;
 use crate::indexing::plan::{
-    admission::{self, Owner, Scratch},
-    effective_index_shape_in_context, IndexPlan,
+    admission::{Owner, Scratch},
+    IndexPlan,
 };
-use crate::indexing::shape::column_major_strides_in_context;
 use crate::RuntimeError;
 use runmat_value::Value;
 
@@ -103,89 +102,11 @@ fn delete(
     removal.as_mut_slice().sort_unstable();
     let unique = deduplicate(removal.as_mut_slice(), &owner)?;
     let removed = &removal.as_slice()[..unique];
-    if plan.dims == 1 {
-        let vector = shape.first().copied().unwrap_or(1) == 1
-            || shape.iter().skip(1).all(|extent| *extent == 1);
-        if !vector {
-            return Err(unsupported(
-                "Linear structure-array deletion requires a vector",
-            ));
-        }
-        let original_len = checked_shape_len(shape)?;
-        validate_bounds(removed, original_len)?;
-        let retained = original_len - unique;
-        let output = if retained == 0 && original_len <= 1 {
-            [0, 0]
-        } else if shape.first().copied().unwrap_or(1) == 1 {
-            [1, retained]
-        } else {
-            [retained, 1]
-        };
-        let result = remove_from_base(context, &base, removed, &output)?;
-        owner.check()?;
-        return Ok(result);
-    }
-    let effective = effective_index_shape_in_context(context, shape, plan.dims)?;
-    if effective.contains(&0) {
-        return Err(mex(
-            "IndexOutOfBounds",
-            "Cannot remove elements from an empty structure array",
-        ));
-    }
-    let strides = column_major_strides_in_context(context, &effective)?;
     let original_len = checked_shape_len(shape)?;
-    // Reuse one coordinate workspace; no HashSet forest or survivor copy.
-    let mut coordinates = Scratch::<usize>::new(context, unique)?;
-    let mut cartesian = 1usize;
-    let mut partial = 0usize;
-    let mut removed_dimension = 0;
-    let mut removed_extent = 0;
-    for (dimension, &extent) in effective.iter().enumerate() {
-        for (ordinal, (&linear, coordinate)) in
-            removed.iter().zip(coordinates.as_mut_slice()).enumerate()
-        {
-            if ordinal % 4096 == 0 {
-                owner.check()?;
-            }
-            *coordinate = linear / strides[dimension] % extent;
-        }
-        coordinates.as_mut_slice().sort_unstable();
-        let selected = deduplicate(coordinates.as_mut_slice(), &owner)?;
-        cartesian = cartesian
-            .checked_mul(selected)
-            .ok_or_else(|| mex("IndexOutOfBounds", "Index dimensions overflow"))?;
-        if selected < extent {
-            partial += 1;
-            removed_dimension = dimension;
-            removed_extent = selected;
-        }
-    }
-    if cartesian != unique {
-        return Err(unsupported(
-            "Structure-array deletion requires a Cartesian subscript selection",
-        ));
-    }
-    if partial > 1 {
-        return Err(unsupported(
-            "Structure-array deletion requires one indexed dimension and colons in the others",
-        ));
-    }
     validate_bounds(removed, original_len)?;
-    if partial == 0 {
-        let result = struct_ops::empty_like_in_context(context, &base, &[0, 0]).map_err(remap)?;
-        owner.check()?;
-        return Ok(result);
-    }
-    let output = admission::shape(context, effective.len().max(2), |dimension| {
-        let extent = effective.get(dimension).copied().unwrap_or(1);
-        if dimension == removed_dimension {
-            extent
-                .checked_sub(removed_extent)
-                .ok_or_else(|| mex("IndexOutOfBounds", "Index dimensions overflow"))
-        } else {
-            Ok(extent)
-        }
-    })?;
+    // The shared null-assignment geometry owns orientation, the one-non-colon
+    // rule and N-D shrinking for every array class.
+    let output = crate::indexing::write_slice::deleted_shape(plan, shape, original_len - unique)?;
     // A unique Cartesian selection with one partial axis and complete other
     // axes is precisely the original linear removal set.
     let result = remove_from_base(context, &base, removed, &output)?;
@@ -251,6 +172,4 @@ fn checked_shape_len(shape: &[usize]) -> Result<usize, RuntimeError> {
             .ok_or_else(|| mex("IndexOutOfBounds", "Index dimensions overflow"))
     })
 }
-fn unsupported(message: &str) -> RuntimeError {
-    mex("UnsupportedStructDeletion", message)
-}
+

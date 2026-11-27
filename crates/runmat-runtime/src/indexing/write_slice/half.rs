@@ -178,8 +178,14 @@ pub(in crate::indexing) fn delete(
             "half deletion requires one linear subscript into a vector",
         ));
     }
-    let dimensions = dense_delete_dimensions(array.shape());
-    let Some(deletion) = Deletion::prepare(context, &owner, dimensions, array.len(), plan, rhs)?
+    let (rows, cols) = dense_delete_dimensions(array.shape());
+    if !(rows == 1 || cols == 1) {
+        return Err(mex(
+            "UnsupportedDeletion",
+            "half deletion requires one linear subscript into a vector",
+        ));
+    }
+    let Some(deletion) = Deletion::prepare(context, &owner, array.shape(), array.len(), plan, rhs)?
     else {
         owner.check()?;
         return Ok(None);
