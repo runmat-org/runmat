@@ -247,16 +247,15 @@ fn automatic_function_statement_preserves_explicit_and_lexical_output_use() {
         ]
     )));
 
-    for source in ["e = MException('Fixture:Raised', 'message'); out = throw(e);"] {
-        let bytecode = compile_source(source);
-        assert!(
-            !bytecode.instructions.iter().any(|instruction| matches!(
-                instruction,
-                Instr::CallAutomaticStatement { .. } | Instr::PublishAutomaticStatement { .. }
-            )),
-            "{source}"
-        );
-    }
+    let source = "e = MException('Fixture:Raised', 'message'); out = throw(e);";
+    let bytecode = compile_source(source);
+    assert!(
+        !bytecode.instructions.iter().any(|instruction| matches!(
+            instruction,
+            Instr::CallAutomaticStatement { .. } | Instr::PublishAutomaticStatement { .. }
+        )),
+        "{source}"
+    );
 }
 
 #[test]
