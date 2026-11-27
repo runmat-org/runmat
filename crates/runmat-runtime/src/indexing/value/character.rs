@@ -233,7 +233,10 @@ pub(super) fn delete(
         |physical, rows, cols| {
             let ordinal = CharArray::column_major_position(rows, cols, physical)
                 .ok_or_else(index_out_of_bounds)?;
-            let position = *layout.survivors.get(ordinal).ok_or_else(index_out_of_bounds)?;
+            let position = *layout
+                .survivors
+                .get(ordinal)
+                .ok_or_else(index_out_of_bounds)?;
             source
                 .column_major_value_at(position)
                 .ok_or_else(index_out_of_bounds)

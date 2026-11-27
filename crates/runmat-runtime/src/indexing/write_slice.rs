@@ -45,8 +45,8 @@ pub(crate) fn linear_deleted_shape(
 ) -> Vec<usize> {
     let (rows, cols) = dense_delete_dimensions(source_shape);
     let total = crate::indexing::plan::total_len_from_shape(source_shape);
-    let vector =
-        crate::builtins::common::shape::effective_rank(source_shape) <= 2 && (rows == 1 || cols == 1);
+    let vector = crate::builtins::common::shape::effective_rank(source_shape) <= 2
+        && (rows == 1 || cols == 1);
     if remaining == 0 && (colon || total <= 1) {
         vec![0, 0]
     } else if vector && rows != 1 {

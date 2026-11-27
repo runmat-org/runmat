@@ -172,4 +172,3 @@ fn checked_shape_len(shape: &[usize]) -> Result<usize, RuntimeError> {
             .ok_or_else(|| mex("IndexOutOfBounds", "Index dimensions overflow"))
     })
 }
-

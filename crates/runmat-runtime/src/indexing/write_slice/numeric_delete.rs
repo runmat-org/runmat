@@ -165,8 +165,7 @@ pub fn delete_tensor_with_plan_in_context(
 ) -> Result<Value, RuntimeError> {
     let owner = Owner::new(context)?;
     let source_shape = value.shape().to_vec();
-    let Some(deletion) =
-        Deletion::prepare(context, &owner, &source_shape, value.len(), plan, rhs)?
+    let Some(deletion) = Deletion::prepare(context, &owner, &source_shape, value.len(), plan, rhs)?
     else {
         owner.check()?;
         return Ok(Value::Tensor(value));
@@ -193,14 +192,7 @@ pub fn delete_complex_with_plan_in_context(
 ) -> Result<Value, RuntimeError> {
     let owner = Owner::new(context)?;
     let source_shape = value.shape().to_vec();
-    let Some(deletion) = Deletion::prepare(
-        context,
-        &owner,
-        &source_shape,
-        value.len(),
-        plan,
-        rhs,
-    )?
+    let Some(deletion) = Deletion::prepare(context, &owner, &source_shape, value.len(), plan, rhs)?
     else {
         owner.check()?;
         return Ok(Value::ComplexTensor(value));
