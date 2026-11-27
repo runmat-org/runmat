@@ -1626,6 +1626,7 @@ interface NativeInitOptions {
   callstackLimit?: number;
   errorNamespace?: string;
   languageCompat?: LanguageCompatMode;
+  remoteLocations?: RunMatRemoteLocations;
   fsProvider?: RunMatFilesystemProvider;
   packageCacheProvider?: RunMatPackageCacheProvider;
   executionHost?: RunMatExecutionHost;
