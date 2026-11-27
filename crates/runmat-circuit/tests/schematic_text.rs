@@ -37,6 +37,7 @@ impl Project {
 
     fn step(&self, command: &str, values: Value) -> Project {
         let request = EditRequest {
+            replace: None,
             command: command.into(),
             values: values.as_object().cloned().unwrap_or_default(),
             selection: Vec::new(),

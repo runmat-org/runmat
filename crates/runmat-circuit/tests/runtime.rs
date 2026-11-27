@@ -115,6 +115,7 @@ fn applicable(index: &EcoIndex) -> BTreeSet<String> {
 
 fn request(command: &str, values: Value) -> EditRequest {
     EditRequest {
+        replace: None,
         command: command.into(),
         values: values.as_object().cloned().unwrap_or_default(),
         selection: Vec::new(),

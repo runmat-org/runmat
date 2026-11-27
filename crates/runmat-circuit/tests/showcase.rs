@@ -131,6 +131,7 @@ fn annotate_records_designators_and_reset_renumbers_the_numbered_parts() {
     let before = designators(&files);
     files.remove(lock);
     let request = |reset: bool| EditRequest {
+        replace: None,
         command: "schematic.annotate".into(),
         values: serde_json::json!({ "reset": reset, "order": "down" })
             .as_object()
@@ -273,6 +274,7 @@ fn the_eco_variant_stages_value_changes_that_keep_the_board_clean() {
         "changes": want.iter().map(|id| format!("eco:{id}")).collect::<Vec<_>>().join(",")
     });
     let request = EditRequest {
+        replace: None,
         command: "schematic.update-board".into(),
         values: values.as_object().cloned().unwrap(),
         selection: vec![],

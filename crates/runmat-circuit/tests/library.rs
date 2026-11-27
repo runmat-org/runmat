@@ -33,6 +33,7 @@ fn buck() -> Value {
 fn place(text: &str, values: Value, selection: &[&str]) -> Result<String, String> {
     let files: Files = [("/p/board.circuit".to_string(), text.to_string())].into();
     let request = EditRequest {
+        replace: None,
         command: "library.place".into(),
         values: values.as_object().cloned().unwrap(),
         selection: selection.iter().map(|s| s.to_string()).collect(),

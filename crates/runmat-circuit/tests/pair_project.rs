@@ -37,6 +37,7 @@ const PLACE: &[(&str, f64, f64, f64)] = &[
 
 fn request(command: &str, values: Value, selection: &[&str]) -> EditRequest {
     EditRequest {
+        replace: None,
         command: command.into(),
         values: values.as_object().cloned().unwrap_or_default(),
         selection: selection.iter().map(|s| s.to_string()).collect(),

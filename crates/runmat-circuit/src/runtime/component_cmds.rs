@@ -76,7 +76,7 @@ fn def_and_index<'d>(
 }
 
 /// Every pin name a component's connections in its sheet write (`1`, `A.IN+`).
-fn connected_pins(def: &SheetDef, local: &str) -> Vec<String> {
+pub(super) fn connected_pins(def: &SheetDef, local: &str) -> Vec<String> {
     let mut out: Vec<String> = def
         .connections
         .iter()

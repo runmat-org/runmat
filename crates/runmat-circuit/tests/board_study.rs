@@ -36,6 +36,7 @@ fn new_study(
     physics: &str,
 ) -> Result<runtime::EditOutput, runtime::EditError> {
     let request = EditRequest {
+        replace: None,
         command: "study.new".into(),
         values: json!({ "physics": physics, "name": "study.fea" })
             .as_object()

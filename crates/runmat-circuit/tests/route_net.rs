@@ -46,6 +46,7 @@ fn route_net(
     selection: &[&str],
 ) -> Result<runmat_circuit::runtime::EditOutput, runmat_circuit::runtime::EditError> {
     let request = EditRequest {
+        replace: None,
         command: "board.route-net".into(),
         values: Default::default(),
         selection: selection.iter().map(|s| s.to_string()).collect(),

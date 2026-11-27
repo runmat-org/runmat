@@ -258,6 +258,7 @@ fn a_pair_between_header_pins_merges_clear_of_the_next_row() {
     // A straight stub out of pins 1 and 2 merges across pin 3's pad; the router merges from the
     // pads instead. No width given: the board's 0.15 mm minimum, not the 0.12 mm fallback.
     let request = EditRequest {
+        replace: None,
         command: "board.diff-pair".into(),
         values: serde_json::json!({ "pair": "net:LVDS_P" })
             .as_object()

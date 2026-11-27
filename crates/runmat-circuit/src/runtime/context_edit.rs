@@ -9,7 +9,9 @@
 //!   - A component goes from its sheet in the `.circuit`, with its pins in `connect` and
 //!     no-ERC statements (a `connect` left with one end goes too), and its footprint from the
 //!     board, so the schematic and the board agree at once. Update board does the rest of the
-//!     board's clean-up (copper left on a net that no longer exists).
+//!     board's clean-up (copper left on a net that no longer exists). A component on a sheet
+//!     that repeats is one statement drawn in each channel, so every channel's copy goes.
+//!   - The board outline (`board:outline`) goes from the `.circuit.layout`.
 //!   - Tracks, vias, pours, keepouts, rooms and design rules go from the `.circuit.layout`.
 
 use super::edit::{failure, EditError, EditOutput, EditRequest};
@@ -51,6 +53,7 @@ fn as_property(
         .cloned()
         .ok_or_else(|| EditError::new(format!("{label} can't be empty")))?;
     let property = EditRequest {
+        replace: None,
         command: "circuit.set-property".into(),
         values: [(field.to_owned(), value)].into_iter().collect(),
         selection: request.selection.clone(),
@@ -117,6 +120,7 @@ fn set_fields(
             continue;
         };
         let step = EditRequest {
+            replace: None,
             command: "circuit.set-property".into(),
             values: [((*field).to_owned(), value.clone())].into_iter().collect(),
             selection: selection.clone(),
@@ -181,6 +185,7 @@ fn delete(project: &Project, request: &EditRequest) -> Result<EditOutput, EditEr
     let mut board_items = Vec::new();
     let mut rooms = Vec::new();
     let mut rules = Vec::new();
+    let mut outline = false;
     for id in &request.selection {
         let (kind, key) = id.split_once(':').unwrap_or(("", id.as_str()));
         match kind {
@@ -189,13 +194,25 @@ fn delete(project: &Project, request: &EditRequest) -> Result<EditOutput, EditEr
             "track" | "via" | "zone" | "pour" | "keepout" => board_items.push(id.clone()),
             "room" => rooms.push(key.to_owned()),
             "rule" => rules.push(key.to_owned()),
+            "board" if key == "outline" => outline = true,
             _ => {
                 return Err(EditError::new(format!(
-                    "`{id}` can't be deleted here; select components, sheet symbols, tracks, vias, pours, keepouts, rooms or rules"
+                    "`{id}` can't be deleted here; select components, sheet symbols, tracks, vias, pours, keepouts, rooms, rules or the board outline"
                 )))
             }
         }
     }
+    // A component on a sheet that repeats (channels) is one statement drawn once per channel:
+    // deleting it deletes every channel's copy, here and on the board.
+    let mut drawn: Vec<String> = Vec::new();
+    for designator in &components {
+        for copy in channel_copies(project, designator)? {
+            if !drawn.contains(&copy) {
+                drawn.push(copy);
+            }
+        }
+    }
+    let components = drawn;
     let mut files = Vec::new();
     let mut said = Vec::new();
     if !components.is_empty() || !instances.is_empty() {
@@ -215,7 +232,12 @@ fn delete(project: &Project, request: &EditRequest) -> Result<EditOutput, EditEr
         }
         None => Vec::new(),
     };
-    if !footprints.is_empty() || !board_items.is_empty() || !rooms.is_empty() || !rules.is_empty() {
+    if !footprints.is_empty()
+        || !board_items.is_empty()
+        || !rooms.is_empty()
+        || !rules.is_empty()
+        || outline
+    {
         let layout = project.layout_or_err()?;
         let board = layout.parsed.board.as_ref().expect("read");
         let mut items = footprints;
@@ -224,6 +246,12 @@ fn delete(project: &Project, request: &EditRequest) -> Result<EditOutput, EditEr
         }
         let sites = &layout.parsed.sites;
         let (change, ()) = board_edit::edit_parsed(&layout.path, &layout.text, &layout.parsed, |b| {
+            if outline {
+                if b.outline.outer.is_empty() {
+                    return Err("the board has no outline".into());
+                }
+                b.outline = Default::default();
+            }
             for room in &rooms {
                 let before = b.rooms.len();
                 b.rooms.retain(|r| &r.name != room);
@@ -252,6 +280,9 @@ fn delete(project: &Project, request: &EditRequest) -> Result<EditOutput, EditEr
         }
         if !rooms.is_empty() {
             said.push(format!("room {}", rooms.join(", ")));
+        }
+        if outline {
+            said.push("the board outline".to_owned());
         }
         if !rules.is_empty() {
             said.push(format!("rule {}", rules.join(", ")));
@@ -318,25 +349,6 @@ fn delete_components(
     }
     for designator in designators {
         let (sheet, local) = own_component(project, designator)?;
-        let drawn = project
-            .netlist
-            .components
-            .iter()
-            .filter(|c| {
-                c.path.leaf() == local.as_str()
-                    && super::schematic_edit::sheet_def_of(
-                        project,
-                        &c.path.parent().unwrap_or_else(crate::ids::NamePath::root),
-                    )
-                    .is_ok_and(|s| s == sheet)
-            })
-            .map(|c| c.designator.clone())
-            .collect::<Vec<_>>();
-        if let Some(other) = drawn.iter().find(|d| !designators.contains(d)) {
-            return Err(EditError::new(format!(
-                "{designator} is drawn in sheet `{sheet}` with {other} in another channel; delete them together"
-            )));
-        }
         let def = own.sheets.get_mut(&sheet).expect("found by own_component");
         if !def.components.iter().any(|c| c.name == local) {
             // Another channel's copy of a component already removed.
@@ -354,4 +366,21 @@ fn delete_components(
     let names = said.join(", ");
     let change = circuit_change(project, &own, format!("Deleted {names}"))?;
     Ok((change, names))
+}
+
+/// The designators the component `designator` is drawn as: itself, and its copy in each other
+/// channel of a sheet that repeats.
+fn channel_copies(project: &Project, designator: &str) -> Result<Vec<String>, EditError> {
+    let (sheet, local) = own_component(project, designator)?;
+    let mut drawn = vec![designator.to_owned()];
+    for c in &project.netlist.components {
+        let parent = c.path.parent().unwrap_or_else(crate::ids::NamePath::root);
+        if c.path.leaf() == local.as_str()
+            && !drawn.contains(&c.designator)
+            && super::schematic_edit::sheet_def_of(project, &parent).is_ok_and(|s| s == sheet)
+        {
+            drawn.push(c.designator.clone());
+        }
+    }
+    Ok(drawn)
 }

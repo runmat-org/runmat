@@ -44,6 +44,7 @@ fn set(
     let out = session.compile(CIRCUIT, &files[CIRCUIT], files, &CompileOptions::default());
     assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
     let request = EditRequest {
+        replace: None,
         command: "circuit.set-property".into(),
         values: [(field.to_owned(), value)].into_iter().collect(),
         selection: vec![item.to_owned()],

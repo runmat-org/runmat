@@ -9,6 +9,7 @@
 
 use super::edit::{EditError, EditOutput, EditRequest};
 use super::{file_change, Project};
+use crate::ir::PartRef;
 use crate::library::catalog::{prefix_for, PartRecord};
 use crate::syntax::board_edit::SourceChange;
 use crate::syntax::{parse_circuit, part_decl, words};
@@ -118,14 +119,23 @@ fn next_designator(project: &Project, prefix: &str) -> String {
         .expect("a free designator")
 }
 
-pub(super) fn place(project: &Project, request: &EditRequest) -> Result<EditOutput, EditError> {
-    let v = &request.values;
-    let part: PartRecord = serde_json::from_value(
-        v.get("part")
+fn part_value(request: &EditRequest) -> Result<PartRecord, EditError> {
+    serde_json::from_value(
+        request
+            .values
+            .get("part")
             .cloned()
             .ok_or_else(|| EditError::new("choose a part to place"))?,
     )
-    .map_err(|e| EditError::new(format!("the part record doesn't read: {e}")))?;
+    .map_err(|e| EditError::new(format!("the part record doesn't read: {e}")))
+}
+
+pub(super) fn place(project: &Project, request: &EditRequest) -> Result<EditOutput, EditError> {
+    if let Some(id) = request.replace.as_deref() {
+        return replace(project, request, id);
+    }
+    let v = &request.values;
+    let part = part_value(request)?;
     crate::library::catalog::check(&part).map_err(EditError::new)?;
     let text = &project.circuit_text;
     let at = circuit_at(text).ok_or_else(|| {
@@ -240,4 +250,68 @@ pub(super) fn place(project: &Project, request: &EditRequest) -> Result<EditOutp
             },
         )],
     })
+}
+
+/// Edit on a placed component: Confirm changes its part and designator in place. A new part
+/// keeps the component's connections, so it must have every pin the component connects; a new
+/// designator renames the component and its connections, as Properties does.
+fn replace(project: &Project, request: &EditRequest, id: &str) -> Result<EditOutput, EditError> {
+    let designator = id
+        .strip_prefix("component:")
+        .ok_or_else(|| EditError::new(format!("Place from pool edits a component, not `{id}`")))?;
+    let part = part_value(request)?;
+    let (sheet, local) = super::set_property::own_component(project, designator)?;
+    let mut own = project.own.clone();
+    let def = own.sheets.get_mut(&sheet).expect("found by own_component");
+    let at = def
+        .components
+        .iter()
+        .position(|c| c.name == local)
+        .expect("found by own_component");
+    let mut said = Vec::new();
+    if def.components[at].part != PartRef::Part(part.mpn.clone()) {
+        crate::library::catalog::check(&part).map_err(EditError::new)?;
+        let declared = project.own.parts.get(&part.mpn);
+        if declared.is_some_and(|d| d != &part) {
+            return Err(EditError::new(format!(
+                "{} declares a different part `{}`; edit that declaration",
+                project.circuit_path, part.mpn
+            )));
+        }
+        let missing: Vec<String> = super::component_cmds::connected_pins(def, &local)
+            .into_iter()
+            .filter(|p| !part.pins.iter().any(|pin| &pin.name == p))
+            .collect();
+        if !missing.is_empty() {
+            return Err(EditError::new(format!(
+                "{} has no pin {}, which {designator} connects; pins map by name",
+                part.mpn,
+                missing.join(", ")
+            )));
+        }
+        def.components[at].part = PartRef::Part(part.mpn.clone());
+        if declared.is_none() && project.pool.part(&part.mpn).is_none() {
+            own.parts.insert(part.mpn.clone(), part.clone());
+        }
+        said.push(format!("{designator} part {}", part.mpn));
+    }
+    let wanted = request
+        .values
+        .get("designator")
+        .and_then(|d| d.as_str())
+        .map(str::trim)
+        .filter(|d| !d.is_empty() && !d.ends_with('?'));
+    if let Some(new) = wanted.filter(|d| *d != local) {
+        let def = own.sheets.get_mut(&sheet).expect("found by own_component");
+        super::set_property::rename_checked(project, def, at, &local, new)?;
+        said.push(format!("renamed {local} to {new}"));
+    }
+    if said.is_empty() {
+        return Ok(EditOutput {
+            report: None,
+            summary: format!("{designator} is that part already"),
+            files: Vec::new(),
+        });
+    }
+    super::set_property::circuit_change(project, &own, said.join("; "))
 }

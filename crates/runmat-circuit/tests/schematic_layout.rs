@@ -776,6 +776,7 @@ fn recorded_places_stick_through_an_edit() {
         .collect();
     files.insert(lock.into(), bare);
     let request = |command: &str, values: serde_json::Value| EditRequest {
+        replace: None,
         command: command.into(),
         values: values.as_object().cloned().unwrap(),
         selection: Vec::new(),
@@ -841,6 +842,7 @@ fn recorded_places_stick_through_an_edit() {
         &files[circuit],
         &files,
         &EditRequest {
+            replace: None,
             selection: vec!["component:J2".into()],
             ..request(
                 "schematic.move",

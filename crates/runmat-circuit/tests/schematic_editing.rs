@@ -54,6 +54,7 @@ fn net_of(text: &str, designator: &str, pin: &str) -> String {
 
 fn run(text: &str, command: &str, values: Value) -> Result<(String, String), String> {
     let request = EditRequest {
+        replace: None,
         command: command.into(),
         values: values.as_object().cloned().unwrap_or_default(),
         selection: Vec::new(),
@@ -647,6 +648,7 @@ fn wiring_keeps_every_recorded_place() {
         out.index.expect("compiles")
     };
     let request = EditRequest {
+        replace: None,
         command: "schematic.annotate".into(),
         ..Default::default()
     };
@@ -699,6 +701,7 @@ fn wiring_keeps_every_recorded_place() {
 fn a_session_runs_the_schematic_tools() {
     let mut session = runtime::Session::new();
     let request = EditRequest {
+        replace: None,
         command: "schematic.place-wire".into(),
         values: json!({ "from": ["pin:J1.1"], "to": ["pin:U1.VIN"] })
             .as_object()
@@ -717,6 +720,7 @@ fn a_session_runs_the_schematic_tools() {
 #[test]
 fn outline_on_a_circuit_without_a_board_starts_its_layout() {
     let request = EditRequest {
+        replace: None,
         command: "board.outline".into(),
         values: json!({ "source": "draw", "points": [[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]] })
             .as_object()
@@ -760,6 +764,7 @@ fn outline_on_a_circuit_without_a_board_starts_its_layout() {
     check(&runtime::edit(PATH, BLANK, &files(BLANK), &request).expect("starts the board"));
     // Any other board command still asks for a board first.
     let route = EditRequest {
+        replace: None,
         command: "board.place-via".into(),
         values: json!({ "points": [[6.0, 6.0]] })
             .as_object()

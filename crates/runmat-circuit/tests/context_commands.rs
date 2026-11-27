@@ -32,6 +32,7 @@ fn run(
     let out = session.compile(from, &files[from], &files, &CompileOptions::default());
     assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
     let request = EditRequest {
+        replace: None,
         command: command.into(),
         values: values.as_object().cloned().unwrap_or_default(),
         selection: selection.iter().map(|s| s.to_string()).collect(),
@@ -134,9 +135,12 @@ fn delete_takes_a_component_off_the_schematic_and_the_board() {
         assert!(!has_line(&next[LAYOUT], "footprint C900"), "{from}");
         assert_eq!(summary, "Deleted C900");
     }
-    // A component of a repeated sheet is in every channel: one copy alone is refused.
-    let e = run(CIRCUIT, "circuit.delete", &["component:C1"], json!({})).unwrap_err();
-    assert!(e.message.contains("delete them together"), "{}", e.message);
+    // A component of a repeated sheet is one statement drawn in every channel: deleting one
+    // copy deletes them all.
+    let (next, summary) = applied(CIRCUIT, "circuit.delete", &["component:C1"], json!({}));
+    assert!(summary.starts_with("Deleted C1, "), "{summary}");
+    let statements = |text: &str| text.matches("component ").count();
+    assert_eq!(statements(&next[CIRCUIT]), statements(&files()[CIRCUIT]) - 1);
     let e = run(CIRCUIT, "circuit.delete", &["net:SHIELD"], json!({})).unwrap_err();
     assert!(e.message.contains("can't be deleted here"), "{}", e.message);
 }
