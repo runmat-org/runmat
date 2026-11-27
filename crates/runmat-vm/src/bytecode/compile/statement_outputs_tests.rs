@@ -434,7 +434,7 @@ fn unsuppressed_expression_emits_at_its_own_mir_output_site() {
 #[test]
 fn nested_function_statement_call_carries_capture_slots() {
     let bytecode = compile_source(
-        "function out = parent(x)\nshared = x;\nbump(1);\nout = shared;\nfunction y = bump(delta)\nshared = shared + delta;\ny = shared;\nend\nend",
+        "r = parent(2);\nfunction out = parent(x)\nshared = x;\nbump(1);\nout = shared;\nfunction y = bump(delta)\nshared = shared + delta;\ny = shared;\nend\nend",
     );
     let instructions = bytecode
         .instructions

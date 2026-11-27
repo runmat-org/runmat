@@ -62,14 +62,33 @@ fn evaluate_automatic_statement_inner(
         ));
     }
     let arguments = materialize_arguments(state, &call.args)?;
+    // Zero for a suppressed `f();`: the callee runs with nargout = 0.
+    let requested_outputs = call.requested_outputs.known_count().unwrap_or(1);
+    // A nested function called as a statement shares its parent's variables:
+    // it takes the same lexical captures as the ordinary call.
+    if call.workspace_first_name.is_none() {
+        if let Some(function) = dispatch::local_program_function(identity)? {
+            if let Some(captures) = state.lexical_captures(function)? {
+                let input_callsite = input_callsite(state, call)?;
+                let outputs = dispatch::dispatch_lexical(
+                    state,
+                    function,
+                    captures,
+                    arguments,
+                    requested_outputs,
+                    embedded,
+                    input_callsite,
+                )?;
+                return Ok(outputs.as_slice().iter().take(1).cloned().collect());
+            }
+        }
+    }
     let access = super::subscript_path::frame_access(state)?;
     let runtime = state.runtime.clone();
     let arguments = runmat_runtime::execution::RootedValues::in_context(arguments, &runtime)?;
     let identity = identity.clone();
     let fallback_policy = call.fallback_policy;
     let workspace_name = call.workspace_first_name.clone();
-    // Zero for a suppressed `f();`: the callee runs with nargout = 0.
-    let requested_outputs = call.requested_outputs.known_count().unwrap_or(1);
     let class_context =
         runmat_runtime::class_registry::class_context_for_function(&state.function.name);
     let source_id = runtime
