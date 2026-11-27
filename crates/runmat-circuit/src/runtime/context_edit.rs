@@ -59,6 +59,91 @@ fn as_property(
     super::set_property::run(project, &property)
 }
 
+/// Edit net (Name, Net class) and Edit track (Width, Layer) from a row's Outline menu: each
+/// field the form fills, set as Properties sets it, one after another on the files the step
+/// before wrote. An empty field keeps what the item has. A rename carries the selection to the
+/// net's new name for the steps after it.
+pub(super) fn edit_properties(
+    path: &str,
+    text: &str,
+    files: &Files,
+    request: &EditRequest,
+) -> Result<EditOutput, EditError> {
+    let (kind, fields): (&str, &[&str]) = match request.command.as_str() {
+        "circuit.edit-net" => ("net", &["class", "name"]),
+        _ => ("track", &["width", "layer"]),
+    };
+    let [id] = request.selection.as_slice() else {
+        return Err(EditError::new(format!("select one {kind}")));
+    };
+    if !id.starts_with(&format!("{kind}:")) {
+        return Err(EditError::new(format!("select one {kind}")));
+    }
+    let mut now = files.clone();
+    now.insert(path.to_owned(), text.to_owned());
+    let mut selection = request.selection.clone();
+    let mut summaries = Vec::new();
+    let mut changed = std::collections::BTreeSet::new();
+    for field in fields {
+        let Some(value) = request
+            .values
+            .get(*field)
+            .filter(|v| !v.is_null() && v.as_str().is_none_or(|s| !s.trim().is_empty()))
+        else {
+            continue;
+        };
+        let step = EditRequest {
+            command: "circuit.set-property".into(),
+            values: [((*field).to_owned(), value.clone())].into_iter().collect(),
+            selection: selection.clone(),
+            options: request.options.clone(),
+        };
+        let out = super::edit::edit(path, &now[path], &now, &step)?;
+        if out.files.is_empty() {
+            continue;
+        }
+        for change in out.files {
+            changed.insert(change.path.clone());
+            now.insert(change.path, change.text);
+        }
+        summaries.push(out.summary);
+        if *field == "name" {
+            if let Some(name) = value.as_str() {
+                selection = vec![format!("net:{}", name.trim())];
+            }
+        }
+    }
+    let label = &id[kind.len() + 1..];
+    // Each changed file as one replacement of its old text: the steps' own edits are each
+    // relative to the text the step before wrote.
+    let files: Vec<FileChange> = changed
+        .into_iter()
+        .map(|p| {
+            let old = if p == path { text } else { files.get(&p).map(String::as_str).unwrap_or("") };
+            FileChange {
+                edits: vec![Utf16Edit {
+                    start: 0,
+                    end: utf16_offset(old, old.len()),
+                    text: now[&p].clone(),
+                }],
+                text: now[&p].clone(),
+                path: p,
+                reprinted: false,
+            }
+        })
+        .collect();
+    let summary = if summaries.is_empty() {
+        format!("{label} unchanged")
+    } else {
+        summaries.join("; ")
+    };
+    Ok(EditOutput {
+        files,
+        summary,
+        report: None,
+    })
+}
+
 fn delete(project: &Project, request: &EditRequest) -> Result<EditOutput, EditError> {
     if request.selection.is_empty() {
         return Err(EditError::new("select the items to delete"));

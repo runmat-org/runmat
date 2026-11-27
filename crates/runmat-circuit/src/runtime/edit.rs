@@ -129,6 +129,9 @@ pub fn edit(
         "library.place" => super::library_edit::place(&project, request),
         "circuit.set-property" => super::set_property::run(&project, request),
         "study.new" => super::board_study::run(&project, files, request),
+        "circuit.edit-net" | "board.edit-track" => {
+            super::context_edit::edit_properties(path, text, files, request)
+        }
         c if super::context_edit::COMMANDS.contains(&c) => {
             super::context_edit::run(&project, request)
         }

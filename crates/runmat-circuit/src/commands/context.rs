@@ -85,6 +85,26 @@ pub(super) fn add(catalog: &mut Catalog) {
             .inputs(vec![text("name", "Name", Some("VBUS"))])
             .when(selected_one(&[K::Net]))
             .edit(edit(EditOp::Rename, Section::Nets)),
+        cmd("circuit.edit-net", "Edit net", "edit", CIRCUIT)
+            .desc("Rename the net or put it in another net class.")
+            .inputs(vec![
+                text("name", "Name", Some("VBUS")),
+                text("class", "Net class", None)
+                    .optional()
+                    .help("Empty: the net keeps its class. The class must be one of the circuit's net classes."),
+            ])
+            .when(selected_one(&[K::Net]))
+            .edit(edit(EditOp::Set, Section::Nets).item("name")),
+        cmd("board.edit-track", "Edit track", "edit", CIRCUIT)
+            .desc("Change the track's width or move it to another copper layer.")
+            .inputs(vec![
+                qty("width", "Width", "length", Some(0.25)),
+                text("layer", "Layer", None)
+                    .optional()
+                    .help("Empty: the track stays on its layer."),
+            ])
+            .when(selected_one(&[K::Track]))
+            .edit(edit(EditOp::Set, Section::Copper).item("track")),
         cmd("circuit.net-length", "Length", "measure", CIRCUIT)
             .desc("Report the net's routed and unrouted length.")
             .when(selected(&[K::Net]))
@@ -229,6 +249,16 @@ pub(super) fn add(catalog: &mut Catalog) {
             ],
         ),
         context_menu(
+            K::Track,
+            CIRCUIT,
+            &["board.edit-track", "design.show-source", "design.copy-reference", "circuit.delete"],
+            vec![
+                vec![c("board.edit-track")],
+                vec![c("design.show-source"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        context_menu(
             K::Net,
             CIRCUIT,
             &[
@@ -239,7 +269,7 @@ pub(super) fn add(catalog: &mut Catalog) {
             ],
             vec![
                 vec![c("board.highlight-net"), c("circuit.cross-probe")],
-                vec![class, c("circuit.rename-net")],
+                vec![c("circuit.edit-net"), class, c("circuit.rename-net")],
                 vec![c("circuit.net-length"), c("board.route-net")],
                 vec![c("simulate.probe-net")],
                 vec![c("design.copy-reference")],

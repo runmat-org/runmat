@@ -108,8 +108,8 @@ pub(super) fn add(c: &mut Catalog) {
         brd("board.diff-pair", "Diff pair", "diff-pair", "Route a differential pair together, at its gap from pad to pad.")
             .inputs(vec![
                 pick("pair", "Pair", &[K::Net]),
-                qty("width", "Width", "length", None).optional().help("Empty: the pair's width on this layer from its net class (its impedance target), else 0.12 mm."),
-                qty("gap", "Gap", "length", None).optional().help("Empty: the pair's gap on this layer from its net class, else 0.15 mm."),
+                qty("width", "Width", "length", None).optional().help("Empty: the pair's width on this layer from its net class (its impedance target), else 0.12 mm or the board's minimum track width, whichever is wider."),
+                qty("gap", "Gap", "length", None).optional().help("Empty: the pair's gap on this layer from its net class, else 0.15 mm or the board's minimum clearance, whichever is wider."),
                 layer(),
             ])
             .preview()
