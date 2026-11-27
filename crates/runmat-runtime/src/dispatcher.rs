@@ -607,14 +607,35 @@ pub(crate) async fn try_call_retained_builtin_sequence_for_statement(
     context: Option<&crate::context::RuntimeContext>,
 ) -> Result<Option<crate::execution::RootedValueSequence>, RuntimeError> {
     let _presentation = crate::output_context::push_output_count(0)?;
-    try_call_retained_builtin_sequence_with_outputs_policy(
+    Ok(try_call_retained_builtin_sequence_with_outputs_policy(
         name,
         args,
         None,
         context,
         RetainedDispatchPolicy::Normal,
     )
-    .await
+    .await?
+    .map(|result| nargout_zero_outputs(name, result)))
+}
+
+/// A builtin called with nargout = 0 hands back only an output it produces at
+/// nargout = 0. A builtin whose catalog contract has no output at nargout = 0
+/// (`suppress_auto_output`, or every signature returns nothing), such as
+/// `wait`, `disp` or `fprintf`, returns nothing there, whatever placeholder
+/// value its body returns; a statement call then leaves ans unchanged (MATLAB
+/// R2026a nargout Tips; the ans reference page). Builtins whose nargout = 0
+/// form returns a value (`sin(0)` assigns ans) keep it.
+fn nargout_zero_outputs(
+    name: &str,
+    result: crate::execution::RootedValueSequence,
+) -> crate::execution::RootedValueSequence {
+    if !result.value().is_empty()
+        && (runmat_builtins::suppresses_auto_output(name)
+            || runmat_builtins::builtin_declares_zero_outputs(name))
+    {
+        return crate::execution::RootedValueSequence::empty();
+    }
+    result
 }
 
 /// Borrowed-argument form of [`try_call_retained_builtin_sequence_for_statement`].

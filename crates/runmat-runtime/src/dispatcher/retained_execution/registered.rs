@@ -74,32 +74,10 @@ async fn execute_prepared(
         selected.authority,
     )
     .await?;
-    let result = nargout_zero_outputs(request.name, request.output_count, result);
-    compatibility_checked_builtin_sequence(request.name, request.args.view(), result).map(Some)
-}
-
-/// A builtin called with nargout = 0 hands back only an output it produces at
-/// nargout = 0. A builtin whose catalog contract has no output at nargout = 0
-/// (`suppress_auto_output`, or every signature returns nothing), such as
-/// `wait`, `disp` or `fprintf`, returns nothing there, whatever placeholder
-/// value its body returns; a statement call then leaves ans unchanged (MATLAB
-/// R2026a nargout Tips; the ans reference page). Builtins whose nargout = 0
-/// form returns a value (`sin(0)` assigns ans) keep it.
-fn nargout_zero_outputs(
-    name: &str,
-    output_count: Option<usize>,
-    result: RootedValueSequence,
-) -> RootedValueSequence {
-    let nargout_zero = match output_count {
-        Some(count) => count == 0,
-        None => crate::output_context::requested_output_count() == Some(0),
+    let result = if request.output_count == Some(0) {
+        nargout_zero_outputs(request.name, result)
+    } else {
+        result
     };
-    if nargout_zero
-        && !result.value().is_empty()
-        && (runmat_builtins::suppresses_auto_output(name)
-            || runmat_builtins::builtin_declares_zero_outputs(name))
-    {
-        return RootedValueSequence::empty();
-    }
-    result
+    compatibility_checked_builtin_sequence(request.name, request.args.view(), result).map(Some)
 }
