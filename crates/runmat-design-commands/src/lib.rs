@@ -364,6 +364,10 @@ pub enum FieldKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         suggest: Option<Suggest>,
     },
+    /// A catalog part, chosen with the Library search inline: parts from libraries opened beside
+    /// the circuit and from the part vendors the person checked. The value is the part's record
+    /// (`mpn`, `manufacturer`, `package`, pins, parameters), as a search hit carries it.
+    Part,
     /// Several values of one kind (hole positions, variable fillet radii, table rows).
     List {
         item: Box<FieldKind>,

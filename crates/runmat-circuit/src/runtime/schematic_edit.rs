@@ -97,6 +97,7 @@ pub(super) const COMMANDS: &[&str] = &[
     "schematic.sheet-symbol",
     "schematic.sheet-entry",
     "schematic.repeat-channel",
+    "schematic.edit-sheet-symbol",
     "schematic.no-erc",
     "schematic.directive",
     "schematic.place-bus",
@@ -115,6 +116,7 @@ pub(super) fn run(
         "schematic.place-part" => return part::place_part(project, files, request),
         "schematic.paste" => return part::paste(project, files, request),
         "schematic.text" => return part::place_text(project, files, request),
+        "schematic.edit-sheet-symbol" => return sheet::edit_sheet_symbol(project, request),
         _ => {}
     }
     let mut e = Editor::new(project, request);

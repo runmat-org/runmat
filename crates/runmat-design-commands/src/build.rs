@@ -413,6 +413,11 @@ pub fn suggested_text(id: &str, label: &str, placeholder: Option<&str>, source: 
     )
 }
 
+/// A part chosen with the Library search inline (see [`FieldKind::Part`]).
+pub fn catalog_part(id: &str, label: &str) -> Field {
+    field(id, label, FieldKind::Part)
+}
+
 pub fn list(id: &str, label: &str, item: Field) -> Field {
     field(
         id,

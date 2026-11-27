@@ -59,7 +59,8 @@ fn as_property(
     super::set_property::run(project, &property)
 }
 
-/// Edit net (Name, Net class) and Edit track (Width, Layer) from a row's Outline menu: each
+/// Edit net (Name, Net class), Edit track (Width, Layer), Edit via (Diameter, Drill) and Edit
+/// pour (Net, Layer, Clearance, Pad connection, Priority) from a row's Outline menu: each
 /// field the form fills, set as Properties sets it, one after another on the files the step
 /// before wrote. An empty field keeps what the item has. A rename carries the selection to the
 /// net's new name for the steps after it.
@@ -69,15 +70,38 @@ pub(super) fn edit_properties(
     files: &Files,
     request: &EditRequest,
 ) -> Result<EditOutput, EditError> {
+    // A via's drill stays smaller than its diameter after each step: a larger via sets the
+    // diameter first, a smaller one the drill.
+    if request.command == "board.edit-via" {
+        return set_fields(path, text, files, request, "via", &["diameter", "drill"])
+            .or_else(|_| set_fields(path, text, files, request, "via", &["drill", "diameter"]));
+    }
     let (kind, fields): (&str, &[&str]) = match request.command.as_str() {
         "circuit.edit-net" => ("net", &["class", "name"]),
+        "board.edit-zone" => (
+            "zone",
+            &["net", "layer", "clearance", "connect", "priority"],
+        ),
         _ => ("track", &["width", "layer"]),
     };
+    set_fields(path, text, files, request, kind, fields)
+}
+
+/// Sets `fields` from the request's values on its one selected item of `kind`, in turn.
+fn set_fields(
+    path: &str,
+    text: &str,
+    files: &Files,
+    request: &EditRequest,
+    kind: &str,
+    fields: &[&str],
+) -> Result<EditOutput, EditError> {
+    let noun = if kind == "zone" { "pour" } else { kind };
     let [id] = request.selection.as_slice() else {
-        return Err(EditError::new(format!("select one {kind}")));
+        return Err(EditError::new(format!("select one {noun}")));
     };
     if !id.starts_with(&format!("{kind}:")) {
-        return Err(EditError::new(format!("select one {kind}")));
+        return Err(EditError::new(format!("select one {noun}")));
     }
     let mut now = files.clone();
     now.insert(path.to_owned(), text.to_owned());
@@ -153,6 +177,7 @@ fn delete(project: &Project, request: &EditRequest) -> Result<EditOutput, EditEr
         return Err(EditError::new("select the items to delete"));
     }
     let mut components = Vec::new();
+    let mut instances = Vec::new();
     let mut board_items = Vec::new();
     let mut rooms = Vec::new();
     let mut rules = Vec::new();
@@ -160,20 +185,21 @@ fn delete(project: &Project, request: &EditRequest) -> Result<EditOutput, EditEr
         let (kind, key) = id.split_once(':').unwrap_or(("", id.as_str()));
         match kind {
             "component" => components.push(key.to_owned()),
+            "sheet" => instances.push(id.clone()),
             "track" | "via" | "zone" | "pour" | "keepout" => board_items.push(id.clone()),
             "room" => rooms.push(key.to_owned()),
             "rule" => rules.push(key.to_owned()),
             _ => {
                 return Err(EditError::new(format!(
-                    "`{id}` can't be deleted here; select components, tracks, vias, pours, keepouts, rooms or rules"
+                    "`{id}` can't be deleted here; select components, sheet symbols, tracks, vias, pours, keepouts, rooms or rules"
                 )))
             }
         }
     }
     let mut files = Vec::new();
     let mut said = Vec::new();
-    if !components.is_empty() {
-        let (change, names) = delete_components(project, &components)?;
+    if !components.is_empty() || !instances.is_empty() {
+        let (change, names) = delete_components(project, &components, &instances)?;
         files.extend(change.files);
         said.push(names);
     }
@@ -249,12 +275,47 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 
 /// The `.circuit` without `designators`: their statements, their pins in the sheet's `connect`
 /// and no-ERC statements. A component drawn in a repeated sheet goes from every channel, so it
-/// is refused unless every channel's copy is selected.
+/// is refused unless every channel's copy is selected. Each sheet symbol in `instances`
+/// (`sheet:/pwr`; a channel's id names its whole symbol) goes from its parent sheet with the
+/// connections to its entries; the sheet it shows stays in the file.
 fn delete_components(
     project: &Project,
     designators: &[String],
+    instances: &[String],
 ) -> Result<(EditOutput, String), EditError> {
     let mut own = project.own.clone();
+    let mut said: Vec<String> = designators.to_vec();
+    for id in instances {
+        let path = super::schematic_edit::page_instance(id);
+        let parent = path
+            .parent()
+            .filter(|_| path != crate::ids::NamePath::root())
+            .ok_or_else(|| EditError::new("the root sheet has no sheet symbol to delete"))?;
+        let sheet = super::schematic_edit::sheet_def_of(project, &parent)?;
+        let leaf = path.leaf();
+        let name = leaf.split('[').next().unwrap_or(leaf).to_owned();
+        let def = own.sheets.get_mut(&sheet).ok_or_else(|| {
+            EditError::new(format!(
+                "sheet `{sheet}` comes from another file; open that file to edit it"
+            ))
+        })?;
+        if !def.instances.iter().any(|i| i.name == name) {
+            // Another channel of a symbol already removed.
+            if said.contains(&name) {
+                continue;
+            }
+            return Err(EditError::new(format!(
+                "sheet `{sheet}` has no sheet symbol `{name}`"
+            )));
+        }
+        def.instances.retain(|i| i.name != name);
+        let ours = |e: &Endpoint| matches!(e, Endpoint::InstancePort { instance, .. } if *instance == name);
+        for connection in &mut def.connections {
+            connection.ends.retain(|e| !ours(e));
+        }
+        def.connections.retain(|c| c.ends.len() >= 2);
+        said.push(name);
+    }
     for designator in designators {
         let (sheet, local) = own_component(project, designator)?;
         let drawn = project
@@ -290,7 +351,7 @@ fn delete_components(
         def.connections.retain(|c| c.ends.len() >= 2);
         def.no_erc.retain(|e| !ours(e));
     }
-    let names = designators.join(", ");
+    let names = said.join(", ");
     let change = circuit_change(project, &own, format!("Deleted {names}"))?;
     Ok((change, names))
 }
