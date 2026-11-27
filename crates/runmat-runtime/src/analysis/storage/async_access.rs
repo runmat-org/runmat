@@ -96,23 +96,6 @@ impl ResultStoreProvider {
     }
 }
 
-/// The result store refuses direct coherent access, so every read and write
-/// goes through one captured transaction of its provider.
-fn admit_transaction(
-    provider: &dyn runmat_filesystem::FsProvider,
-    root: &Path,
-) -> Result<(), AnalysisPublicationError> {
-    admit_read_snapshot(provider)?;
-    // Evidence is part of the same result tree and the same commit. A separately
-    // configured root requires its own provider-coordinated multi-root contract.
-    if !crate::analysis::structural_study::publication::evidence::study_evidence_root()
-        .starts_with(root)
-    {
-        return Err("Simulation evidence must share the configured result storage root.".into());
-    }
-    Ok(())
-}
-
 /// A read snapshot needs only a provider that captures transactions. It reads
 /// the result tree and commits nothing, so the rule that evidence shares the
 /// write commit does not apply.

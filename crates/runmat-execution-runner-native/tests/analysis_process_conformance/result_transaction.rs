@@ -41,8 +41,9 @@ impl CapturedIo for FakeTransactionServer {
     async fn publish_workspace(
         &self,
         request: runmat_filesystem::workspace::WorkspacePublicationRequest,
+        budget: runmat_filesystem::workspace::WorkspaceBudget,
     ) -> std::io::Result<runmat_filesystem::workspace::WorkspacePublicationOutcome> {
-        self.0.publish_workspace(request).await
+        self.0.publish_workspace(request, budget).await
     }
     async fn read_version(
         &self,
