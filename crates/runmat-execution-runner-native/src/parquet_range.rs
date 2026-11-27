@@ -1,12 +1,7 @@
 //! Local Parquet range control. The process driver carries only placement
 //! identity and bounded bytes. The original caller polls the actual file
 //! capability under its selected Runtime/workspace/filesystem authority.
-use std::{
-    future::poll_fn,
-    io,
-    ops::Range,
-    rc::Rc,
-};
+use std::{future::poll_fn, io, ops::Range, rc::Rc};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use runmat_execution::{cancellation::CancellationToken, PoolBackend, ProgramExecutionAssignment};
