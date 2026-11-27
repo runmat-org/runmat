@@ -246,8 +246,8 @@ pub(super) fn add(catalog: &mut Catalog) {
             CIRCUIT,
             &[
                 "circuit.cross-probe",
+                "circuit.edit",
                 "library.open-part",
-                "circuit.edit-value",
                 "board.lock",
                 "circuit.locate",
             ],
