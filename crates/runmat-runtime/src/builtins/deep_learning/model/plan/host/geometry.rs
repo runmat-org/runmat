@@ -661,14 +661,46 @@ fn admit_layers(
         if let Some(dag) = dag.filter(|_| index != 0) {
             let inputs = &dag.inputs[index];
             let source_axes = &steps[inputs[0]].output_axes;
-            if inputs
-                .iter()
-                .skip(1)
-                .any(|&source| &steps[source].output_axes != source_axes)
-            {
-                return Err(fail(function, "addition input axes must match exactly"));
+            if kind == K::DepthConcatenation {
+                // Inputs share every axis but the channel; the output
+                // channel extent is their sum.
+                let channel = source_axes
+                    .layout()
+                    .index(runmat_builtins::DeepLearningAxisLabel::Channel)
+                    .ok_or_else(|| fail(function, "depth concatenation requires a channel axis"))?;
+                let mut channels = 0usize;
+                for &source in inputs {
+                    let candidate = &steps[source].output_axes;
+                    let same_frame = candidate.layout() == source_axes.layout()
+                        && candidate
+                            .shape()
+                            .iter()
+                            .zip(source_axes.shape())
+                            .enumerate()
+                            .all(|(axis, (a, b))| axis == channel || a == b);
+                    if !same_frame {
+                        return Err(fail(
+                            function,
+                            "depth concatenation inputs must agree on every non-channel axis",
+                        ));
+                    }
+                    channels = channels
+                        .checked_add(candidate.shape()[channel])
+                        .ok_or_else(|| fail(function, "depth concatenation channels overflow"))?;
+                }
+                axes = source_axes
+                    .with_channel_extent(channels)
+                    .map_err(|error| fail(function, format!("{error:?}")))?;
+            } else {
+                if inputs
+                    .iter()
+                    .skip(1)
+                    .any(|&source| &steps[source].output_axes != source_axes)
+                {
+                    return Err(fail(function, "addition input axes must match exactly"));
+                }
+                axes = source_axes.clone();
             }
-            axes = source_axes.clone();
         }
         if resident && host_inference_only(kind) {
             return Err(crate::builtins::deep_learning::unsupported_error(

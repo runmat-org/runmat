@@ -90,6 +90,16 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
                 live.record(step_index, &value, &axes);
                 continue;
             }
+            if let HostStep::DepthConcatenation = step {
+                let mut inputs = Vec::with_capacity(sources.len());
+                inputs.push((value, axes));
+                for &source in remaining {
+                    inputs.push(live.consume(source)?);
+                }
+                (value, axes) = depth_concatenation(&inputs)?;
+                live.record(step_index, &value, &axes);
+                continue;
+            }
         }
         if matches!(
             step,
@@ -198,6 +208,90 @@ impl LiveStages {
             slot.clone().ok_or(missing)
         }
     }
+}
+
+/// Join DAG inputs along the channel axis in port order. Column-major data
+/// makes each input contribute one contiguous block per outer index.
+fn depth_concatenation(
+    inputs: &[(HostValue, AxisPlan)],
+) -> Result<(HostValue, AxisPlan), HostError> {
+    use runmat_value::NumericDType;
+    let invalid = HostError::Invalid("DAG depth concatenation requires matching real tensors");
+    let Some((HostValue::Real(first), first_axes)) = inputs.first() else {
+        return Err(invalid);
+    };
+    let channel = first_axes
+        .layout()
+        .index(runmat_builtins::DeepLearningAxisLabel::Channel)
+        .ok_or(HostError::Invalid(
+            "depth concatenation requires a channel axis",
+        ))?;
+    let shape = first_axes.shape();
+    let inner: usize = shape[..channel].iter().product();
+    let outer: usize = shape[channel + 1..].iter().product();
+    let mut channels = 0usize;
+    for (value, axes) in inputs {
+        let same_frame = axes.layout() == first_axes.layout()
+            && axes
+                .shape()
+                .iter()
+                .zip(shape)
+                .enumerate()
+                .all(|(axis, (a, b))| axis == channel || a == b);
+        if !same_frame || !matches_payload_axes(value, axes) {
+            return Err(HostError::Invalid(
+                "DAG depth concatenation input axes changed after admission",
+            ));
+        }
+        channels += axes.shape()[channel];
+    }
+    let output_axes = first_axes
+        .with_channel_extent(channels)
+        .map_err(|_| HostError::Invalid("invalid depth concatenation extent"))?;
+    fn join<T: Copy>(
+        inputs: &[(HostValue, AxisPlan)],
+        data: fn(&Tensor) -> Option<&[T]>,
+        channel: usize,
+        inner: usize,
+        outer: usize,
+    ) -> Result<Vec<T>, HostError> {
+        let blocks = inputs
+            .iter()
+            .map(|(value, axes)| match value {
+                HostValue::Real(tensor) => data(tensor)
+                    .map(|words| (words, axes.shape()[channel] * inner))
+                    .ok_or(HostError::Invalid(
+                        "DAG depth concatenation operands must use matching precision",
+                    )),
+                HostValue::Complex(_) => Err(HostError::Invalid(
+                    "DAG depth concatenation requires real tensors",
+                )),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(blocks.iter().map(|(words, _)| words.len()).sum())
+            .map_err(|error| HostError::Storage(error.to_string()))?;
+        for index in 0..outer {
+            for (words, block) in &blocks {
+                out.extend_from_slice(&words[index * block..(index + 1) * block]);
+            }
+        }
+        Ok(out)
+    }
+    let out_shape = output_axes.shape().to_vec();
+    let tensor = match first.numeric_dtype() {
+        NumericDType::F32 => Tensor::from_f32(
+            join(inputs, Tensor::as_f32_slice, channel, inner, outer)?,
+            out_shape,
+        ),
+        NumericDType::F64 => Tensor::new(
+            join(inputs, Tensor::as_f64_slice, channel, inner, outer)?,
+            out_shape,
+        ),
+        _ => return Err(invalid),
+    }
+    .map_err(HostError::Storage)?;
+    Ok((HostValue::Real(tensor), output_axes))
 }
 
 fn addition(
@@ -528,6 +622,7 @@ fn apply(
         (
             HostStep::Input
             | HostStep::Addition(_)
+            | HostStep::DepthConcatenation
             | HostStep::ClassificationOutput
             | HostStep::RegressionOutput,
             _,

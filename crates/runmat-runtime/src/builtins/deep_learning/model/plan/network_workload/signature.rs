@@ -223,6 +223,7 @@ impl Encoder {
                 BiasMode::Absent => 22,
                 BiasMode::AfterDot => 23,
             }),
+            Controls::DepthConcatenation => self.tag(24),
             Controls::Addition(accumulator) => {
                 use crate::builtins::deep_learning::model::execution::host::network::AdditionAccumulator;
                 self.tag(18);

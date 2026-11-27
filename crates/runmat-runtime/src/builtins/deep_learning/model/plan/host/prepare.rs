@@ -246,6 +246,7 @@ impl PreparedHostNetwork<'_> {
                         bias_mode,
                     },
                     Controls::Addition(accumulator) => HostStep::Addition(accumulator),
+                    Controls::DepthConcatenation => HostStep::DepthConcatenation,
                     Controls::Convolution(options) => HostStep::Convolution1d {
                         weights: self.parameter(index, ParameterRole::Weights),
                         bias: self.parameter(index, ParameterRole::Bias),

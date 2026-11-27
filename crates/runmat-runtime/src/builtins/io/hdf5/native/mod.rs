@@ -26,7 +26,6 @@ impl MatlabSelection {
 
 mod entrypoints;
 pub(super) use entrypoints::{disp, info, read_dataset, write_attribute, write_dataset};
-pub(in crate::builtins) mod archive;
 
 mod read;
 mod write;

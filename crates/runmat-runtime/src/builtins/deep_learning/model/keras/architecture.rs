@@ -8,6 +8,7 @@ use serde_json::{Map, Value as Json};
 use super::super::{
     execution::host::network::AdditionAccumulator, layer_collection, parameters, ports, topology,
 };
+use super::spatial::{self, Slot};
 use super::{
     invalid, unsupported, BuiltinResult, ImageInputSize, Options, Output, RootedValue,
     RuntimeContext, FUNCTION,
@@ -23,12 +24,9 @@ const MAX_LAYERS: usize = 1024;
 const MAX_DIMENSION: usize = 16_777_216;
 const MAX_PARAMETERS: usize = 16_777_216;
 type Fields = Map<String, Json>;
-pub(super) type Weights = BTreeMap<String, DenseParameters>;
-
-pub(super) struct DenseParameters {
-    pub(super) kernel: Tensor,
-    pub(super) bias: Option<Tensor>,
-}
+/// Bound learnables per source layer, in the order of its parameter slots,
+/// already in canonical column-major layout.
+pub(super) type Weights = BTreeMap<String, Vec<Tensor>>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Geometry {
@@ -47,7 +45,6 @@ enum Activation {
 enum Op {
     Input(Geometry),
     Dense {
-        #[cfg(not(target_arch = "wasm32"))]
         inputs: usize,
         units: usize,
         weights: &'static str,
@@ -57,6 +54,7 @@ enum Op {
     Activation(Activation),
     Dropout(f64),
     Add(usize),
+    Spatial(spatial::SpatialOp),
     Output(Output),
 }
 
@@ -68,10 +66,11 @@ struct Node {
 pub(super) struct Plan {
     nodes: Vec<Node>,
     edges: Option<(Vec<String>, Vec<String>)>,
-    #[cfg(not(target_arch = "wasm32"))]
     source_names: BTreeSet<String>,
-    #[cfg(not(target_arch = "wasm32"))]
     output_features: Option<usize>,
+    /// The Keras name of the terminal layer; MATLAB names an appended output
+    /// layer after it (for example `ClassificationLayer_dense_1`).
+    last_source: String,
 }
 
 fn object<'a>(value: &'a Json, field: &str) -> BuiltinResult<&'a Fields> {
@@ -303,6 +302,18 @@ fn initializer(value: Option<&Json>, default: &'static str) -> BuiltinResult<&'s
     }
 }
 
+impl Activation {
+    /// The suffix MATLAB gives a layer split from an inline activation.
+    fn suffix(self) -> &'static str {
+        match self {
+            Activation::Linear => "linear",
+            Activation::Relu => "relu",
+            Activation::Elu(_) => "elu",
+            Activation::Softmax => "softmax",
+        }
+    }
+}
+
 fn activation(value: &str) -> BuiltinResult<Activation> {
     match value {
         "linear" => Ok(Activation::Linear),
@@ -379,16 +390,49 @@ fn model_trainability(config: &Fields) -> BuiltinResult<()> {
     Ok(())
 }
 
+fn charge(parameter_count: &mut usize, count: usize, class: &str) -> BuiltinResult<()> {
+    *parameter_count = parameter_count
+        .checked_add(count)
+        .filter(|&total| total <= MAX_PARAMETERS)
+        .ok_or_else(|| {
+            invalid(format!(
+                "{class} learnables exceed the admitted element limit"
+            ))
+        })?;
+    Ok(())
+}
+
+fn inline_activation(config: &Fields) -> BuiltinResult<Option<Activation>> {
+    let activation = match config.get("activation") {
+        Some(value) => activation(text(value, "activation")?)?,
+        None => Activation::Linear,
+    };
+    Ok((!matches!(activation, Activation::Linear)).then_some(activation))
+}
+
+const CONV_REGULARIZERS: &[&str] = &[
+    "kernel_regularizer",
+    "bias_regularizer",
+    "activity_regularizer",
+    "kernel_constraint",
+    "bias_constraint",
+];
+
 fn translate(
     class: &str,
     config: &Fields,
-    geometry: Geometry,
+    geometries: &[Geometry],
     branched: bool,
-    inputs: usize,
     parameter_count: &mut usize,
 ) -> BuiltinResult<(Op, Option<Activation>, Geometry)> {
+    let geometry = geometries[0];
+    let inputs = geometries.len();
     let admit = |keys| layer_fields(config, keys, class);
     let unchanged = |op| Ok((op, None, geometry));
+    let image = |class: &str| match geometry {
+        Geometry::Image(extents) => Ok(extents),
+        Geometry::Feature(_) => Err(unsupported(format!("{class} requires a 2-D image input"))),
+    };
     match class {
         "Dense" => {
             const REGULARIZERS: &[&str] = &[
@@ -450,7 +494,6 @@ fn translate(
             };
             Ok((
                 Op::Dense {
-                    #[cfg(not(target_arch = "wasm32"))]
                     inputs: width,
                     units,
                     weights,
@@ -526,6 +569,134 @@ fn translate(
         "Add" if inputs >= 2 => {
             admit(&[])?;
             unchanged(Op::Add(inputs))
+        }
+        "Conv2D" => {
+            admit(&[
+                "filters",
+                "kernel_size",
+                "strides",
+                "padding",
+                "data_format",
+                "dilation_rate",
+                "groups",
+                "activation",
+                "use_bias",
+                "kernel_initializer",
+                "bias_initializer",
+                "kernel_regularizer",
+                "bias_regularizer",
+                "activity_regularizer",
+                "kernel_constraint",
+                "bias_constraint",
+            ])?;
+            if !none_present(config, CONV_REGULARIZERS) {
+                return Err(unsupported(
+                    "regularized or constrained Conv2D is unsupported",
+                ));
+            }
+            let has_bias = match config.get("use_bias") {
+                Some(value) => value
+                    .as_bool()
+                    .ok_or_else(|| invalid("Conv2D use_bias must be logical"))?,
+                None => true,
+            };
+            let weights = initializer(config.get("kernel_initializer"), "glorot")?;
+            let bias = has_bias
+                .then(|| initializer(config.get("bias_initializer"), "zeros"))
+                .transpose()?;
+            let (op, output, count) =
+                spatial::conv2d(config, image("Conv2D")?, has_bias, weights, bias)?;
+            charge(parameter_count, count, class)?;
+            Ok((
+                Op::Spatial(op),
+                inline_activation(config)?,
+                Geometry::Image(output),
+            ))
+        }
+        "MaxPooling2D" | "AveragePooling2D" => {
+            admit(&["pool_size", "strides", "padding", "data_format"])?;
+            let (op, output) =
+                spatial::pooling(config, image(class)?, class == "AveragePooling2D")?;
+            Ok((Op::Spatial(op), None, Geometry::Image(output)))
+        }
+        "BatchNormalization" => {
+            admit(&[
+                "axis",
+                "momentum",
+                "epsilon",
+                "center",
+                "scale",
+                "beta_initializer",
+                "gamma_initializer",
+                "moving_mean_initializer",
+                "moving_variance_initializer",
+                "beta_regularizer",
+                "gamma_regularizer",
+                "beta_constraint",
+                "gamma_constraint",
+            ])?;
+            if !none_present(
+                config,
+                &[
+                    "beta_regularizer",
+                    "gamma_regularizer",
+                    "beta_constraint",
+                    "gamma_constraint",
+                ],
+            ) {
+                return Err(unsupported(
+                    "regularized or constrained BatchNormalization is unsupported",
+                ));
+            }
+            let (channels, is_image) = match geometry {
+                Geometry::Image([_, _, channels]) => (channels, true),
+                Geometry::Feature(width) => (width, false),
+            };
+            charge(parameter_count, channels.saturating_mul(4), class)?;
+            unchanged(Op::Spatial(spatial::batch_norm(
+                config, channels, is_image,
+            )?))
+        }
+        "Concatenate" if inputs >= 2 => {
+            admit(&["axis"])?;
+            let axis = config.get("axis").map_or(Some(-1), Json::as_i64);
+            let output = match geometry {
+                Geometry::Feature(_) if matches!(axis, Some(-1 | 1)) => {
+                    let mut width = 0usize;
+                    for candidate in geometries {
+                        let Geometry::Feature(w) = candidate else {
+                            return Err(unsupported("Concatenate inputs must share a geometry"));
+                        };
+                        width = width
+                            .checked_add(*w)
+                            .ok_or_else(|| invalid("Concatenate width overflows"))?;
+                    }
+                    Geometry::Feature(width)
+                }
+                Geometry::Image([height, width, _]) if matches!(axis, Some(-1 | 3)) => {
+                    let mut channels = 0usize;
+                    for candidate in geometries {
+                        let Geometry::Image([h, w, c]) = candidate else {
+                            return Err(unsupported("Concatenate inputs must share a geometry"));
+                        };
+                        if (*h, *w) != (height, width) {
+                            return Err(unsupported(
+                                "Concatenate image inputs must share height and width",
+                            ));
+                        }
+                        channels = channels
+                            .checked_add(*c)
+                            .ok_or_else(|| invalid("Concatenate channels overflow"))?;
+                    }
+                    Geometry::Image([height, width, channels])
+                }
+                _ => return Err(unsupported("Concatenate must join the channel (last) axis")),
+            };
+            Ok((
+                Op::Spatial(spatial::SpatialOp::Concat(inputs)),
+                None,
+                output,
+            ))
         }
         _ => Err(unsupported(format!(
             "Keras layer '{class}' is unsupported in this profile"
@@ -663,20 +834,21 @@ pub(super) fn admit(document: Json, options: Options) -> BuiltinResult<Plan> {
         unique_name(&mut used_names, format!("{}_input", name(first_config)?))?
     };
     let branched = model
-        && layers
-            .iter()
-            .skip(1)
-            .any(|value| value.get("class_name").and_then(Json::as_str) == Some("Add"));
+        && layers.iter().skip(1).any(|value| {
+            matches!(
+                value.get("class_name").and_then(Json::as_str),
+                Some("Add" | "Concatenate")
+            )
+        });
     let mut plan = Plan {
         nodes: vec![Node {
             name: input_name.clone(),
             op: Op::Input(input),
         }],
         edges: model.then(|| (Vec::new(), Vec::new())),
-        #[cfg(not(target_arch = "wasm32"))]
         source_names: used_names.clone(),
-        #[cfg(not(target_arch = "wasm32"))]
         output_features: None,
+        last_source: String::new(),
     };
     let mut aliases = BTreeMap::from([(input_name.clone(), (input_name.clone(), input))]);
     let mut last = input_name;
@@ -712,30 +884,26 @@ pub(super) fn admit(document: Json, options: Options) -> BuiltinResult<Plan> {
             .collect::<BuiltinResult<Vec<_>>>()?;
         let (_, input_geometry) = &sources[0];
         if sources.len() != 1
-            && (class != "Add"
-                || sources
-                    .iter()
-                    .any(|(_, candidate)| candidate != input_geometry))
+            && !(class == "Concatenate"
+                || class == "Add"
+                    && sources
+                        .iter()
+                        .all(|(_, candidate)| candidate == input_geometry))
         {
             return Err(unsupported(
                 "Add requires inputs with identical geometries; other layers are unary",
             ));
         }
-        let (op, activation, output) = translate(
-            class,
-            config,
-            *input_geometry,
-            branched,
-            sources.len(),
-            &mut count,
-        )?;
+        let geometries: Vec<Geometry> = sources.iter().map(|(_, geometry)| *geometry).collect();
+        let (op, activation, output) = translate(class, config, &geometries, branched, &mut count)?;
         if model {
             consumers.extend(source_names.into_iter().map(str::to_owned));
         }
         let published = if matches!(op, Op::Activation(Activation::Linear)) {
             sources[0].0.clone()
         } else {
-            let ports = if let Op::Add(count) = &op {
+            let ports = if let Op::Add(count) | Op::Spatial(spatial::SpatialOp::Concat(count)) = &op
+            {
                 ports::numbered_input_names(*count, FUNCTION)?
                     .into_iter()
                     .map(|port| format!("{node_name}/{port}"))
@@ -750,8 +918,10 @@ pub(super) fn admit(document: Json, options: Options) -> BuiltinResult<Plan> {
                 ports,
             );
             if let Some(activation) = activation {
-                let activation_name =
-                    unique_name(&mut used_names, format!("{node_name}_activation"))?;
+                let activation_name = unique_name(
+                    &mut used_names,
+                    format!("{node_name}_{}", activation.suffix()),
+                )?;
                 plan.push(
                     activation_name.clone(),
                     Op::Activation(activation),
@@ -778,17 +948,15 @@ pub(super) fn admit(document: Json, options: Options) -> BuiltinResult<Plan> {
             ));
         }
     }
-    #[cfg(not(target_arch = "wasm32"))]
     if let Geometry::Feature(width) = geometry {
         plan.output_features = Some(width);
     }
+    plan.last_source = last.clone();
     if let Some(output) = options.output {
-        if branched || !matches!(geometry, Geometry::Feature(_)) {
-            return Err(unsupported(
-                "legacy output layers require a feature-output chain",
-            ));
+        if !matches!(geometry, Geometry::Feature(_)) {
+            return Err(unsupported("legacy output layers require a feature output"));
         }
-        let output_name = unique_name(&mut used_names, "output".into())?;
+        let output_name = unique_name(&mut used_names, output_layer_name(output, &last))?;
         let predecessor = aliases.get(&last).expect("last layer").0.clone();
         plan.push(
             output_name.clone(),
@@ -798,6 +966,14 @@ pub(super) fn admit(document: Json, options: Options) -> BuiltinResult<Plan> {
         );
     }
     Ok(plan)
+}
+
+/// MATLAB names an appended output layer after the terminal Keras layer.
+fn output_layer_name(output: Output, last: &str) -> String {
+    match output {
+        Output::Regression => format!("RegressionLayer_{last}"),
+        _ => format!("ClassificationLayer_{last}"),
+    }
 }
 
 fn unique_name(names: &mut BTreeSet<String>, name: String) -> BuiltinResult<String> {
@@ -836,7 +1012,9 @@ impl Plan {
         let layers = materialize(self.nodes, weights, FUNCTION)?;
         if let Some((sources, destinations)) = self.edges {
             let edges = topology::connection_rows(sources, destinations, FUNCTION)?;
-            let (_, dag) = topology::Topology::for_dlnetwork(&layers, Some(&edges), FUNCTION)?;
+            // A LayerGraph may end in a legacy output layer, which a branched
+            // dlnetwork does not admit; validate it as an inference graph.
+            let (_, dag) = topology::Topology::for_inference(&layers, Some(&edges), FUNCTION)?;
             parameters::view_layers_with_dag(&layers, dag.as_ref(), FUNCTION)?;
             let graph = layer_graph_from_layers(runtime, &layers, Some(&edges), FUNCTION)?;
             RootedValue::in_optional_context(graph, runtime)
@@ -846,30 +1024,22 @@ impl Plan {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn source_names(&self) -> &BTreeSet<String> {
         &self.source_names
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn dense_shapes(&self) -> impl Iterator<Item = (&str, ([usize; 2], bool))> {
-        self.nodes.iter().filter_map(|node| match &node.op {
-            Op::Dense {
-                inputs,
-                units,
-                bias,
-                ..
-            } => Some((node.name.as_str(), ([*inputs, *units], bias.is_some()))),
-            _ => None,
+    /// Learnable slots per source layer that has any.
+    pub(super) fn parameter_slots(&self) -> impl Iterator<Item = (&str, Vec<Slot>)> {
+        self.nodes.iter().filter_map(|node| {
+            let slots = node.op.slots();
+            (!slots.is_empty()).then_some((node.name.as_str(), slots))
         })
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn output_features(&self) -> Option<usize> {
         self.output_features
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn publish_trained(
         self,
         runtime: Option<&RuntimeContext>,
@@ -879,16 +1049,14 @@ impl Plan {
     ) -> BuiltinResult<RootedValue> {
         use super::{invalid_for, NETWORK};
         let (name, connections) = {
-            let name = ["output", "output_loss"]
-                .into_iter()
-                .find(|name| {
-                    !self.source_names.contains(*name)
-                        && self.nodes.iter().all(|node| node.name != *name)
-                })
-                .ok_or_else(|| {
-                    invalid_for(NETWORK, "output layer name conflicts with a source layer")
-                })?
-                .to_owned();
+            let name = output_layer_name(output, &self.last_source);
+            if self.source_names.contains(&name) || self.nodes.iter().any(|node| node.name == name)
+            {
+                return Err(invalid_for(
+                    NETWORK,
+                    "output layer name conflicts with a source layer",
+                ));
+            }
             let connections = if let Some((mut sources, mut destinations)) = self.edges {
                 sources.push(self.nodes.last().expect("model has an input").name.clone());
                 destinations.push(name.clone());
@@ -946,7 +1114,7 @@ fn materialize(
             let parameters = weights
                 .as_mut()
                 .and_then(|weights| weights.remove(&node.name));
-            let has_learnables = matches!(&node.op, Op::Dense { .. });
+            let has_learnables = !node.op.slots().is_empty();
             if weights.is_some() && has_learnables != parameters.is_some() {
                 return Err(invalid_for(
                     function,
@@ -965,10 +1133,43 @@ fn materialize(
     Ok(layers)
 }
 
+impl Op {
+    fn slots(&self) -> Vec<Slot> {
+        match self {
+            Op::Dense {
+                inputs,
+                units,
+                bias,
+                ..
+            } => {
+                // Keras C order [input, output] and MATLAB column-major
+                // [output, input] are the same word order.
+                let mut slots = vec![Slot {
+                    name: "kernel:0",
+                    keras: vec![*inputs, *units],
+                    shape: vec![*units, *inputs],
+                    reorder: false,
+                }];
+                if bias.is_some() {
+                    slots.push(Slot {
+                        name: "bias:0",
+                        keras: vec![*units],
+                        shape: vec![*units, 1],
+                        reorder: false,
+                    });
+                }
+                slots
+            }
+            Op::Spatial(op) => op.slots(),
+            _ => Vec::new(),
+        }
+    }
+}
+
 impl Node {
     fn publish(
         self,
-        parameters: Option<DenseParameters>,
+        parameters: Option<Vec<Tensor>>,
         function: &'static str,
     ) -> BuiltinResult<Value> {
         let Self { name, op } = self;
@@ -1009,10 +1210,11 @@ impl Node {
                     || crate::builtins::deep_learning::tensor_value(vec![], vec![0, 0], function);
                 let has_bias = bias.is_some();
                 let (weights, bias) = match parameters {
-                    Some(DenseParameters { kernel, bias }) if has_bias == bias.is_some() => (
-                        Value::Tensor(kernel),
-                        bias.map(Value::Tensor).map_or_else(blank, Ok)?,
-                    ),
+                    Some(values) if values.len() == 1 + usize::from(has_bias) => {
+                        let mut values = values.into_iter().map(Value::Tensor);
+                        let kernel = values.next().expect("kernel slot");
+                        (kernel, values.next().map_or_else(blank, Ok)?)
+                    }
                     Some(_) => {
                         return Err(super::invalid_for(
                             function,
@@ -1045,6 +1247,7 @@ impl Node {
             Op::Add(count) => {
                 return addition_layer(count, &name, AdditionAccumulator::FirstInput, function)
             }
+            Op::Spatial(op) => return op.publish(&name, parameters, function),
             Op::Output(Output::Classification) => (
                 K::ClassificationOutput,
                 "Classification Output",

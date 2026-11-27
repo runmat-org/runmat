@@ -100,7 +100,131 @@ pub fn doc_example_files() -> Vec<(&'static str, Vec<u8>)> {
         ("digitsnet.prototxt", DIGITSNET_PROTOTXT.as_bytes().to_vec()),
         ("digits_iter_10000.caffemodel", digitsnet_caffemodel()),
         ("simplenet.onnx", simplenet_onnx()),
+        ("digitsDAGnet.h5", digits_dag_net_h5()),
+        (
+            "digitsDAGnet.json",
+            DIGITS_DAG_NET_CONFIG.as_bytes().to_vec(),
+        ),
+        ("digitsDAGnet.weights.h5", digits_dag_net_weights_h5()),
     ]
+}
+
+#[path = "hdf5_writer.rs"]
+pub mod hdf5;
+
+/// `digitsDAGnet` of the importKerasLayers/importKerasNetwork pages: a Keras
+/// 2.2.4 functional model with two branches from a 28×28×1 input
+/// (Conv2D 20 7×7 'same' and Conv2D 20 3×3 'same', each followed by ReLU,
+/// 2×2 max pooling and Flatten), Concatenate, Dense(10) and a softmax
+/// Activation: 13 MATLAB layers with the appended classification output.
+pub const DIGITS_DAG_NET_CONFIG: &str = concat!(
+    r#"{"class_name": "Model", "config": {"name": "model_1", "layers": ["#,
+    r#"{"name": "input_1", "class_name": "InputLayer", "config": {"batch_input_shape": [null, 28, 28, 1], "dtype": "float32", "sparse": false, "name": "input_1"}, "inbound_nodes": []}, "#,
+    r#"{"name": "conv2d_1", "class_name": "Conv2D", "config": {"name": "conv2d_1", "trainable": true, "filters": 20, "kernel_size": [7, 7], "strides": [1, 1], "padding": "same", "data_format": "channels_last", "dilation_rate": [1, 1], "activation": "linear", "use_bias": true, "kernel_initializer": {"class_name": "VarianceScaling", "config": {"scale": 1.0, "mode": "fan_avg", "distribution": "uniform", "seed": null}}, "bias_initializer": {"class_name": "Zeros", "config": {}}, "kernel_regularizer": null, "bias_regularizer": null, "activity_regularizer": null, "kernel_constraint": null, "bias_constraint": null}, "inbound_nodes": [[["input_1", 0, 0, {}]]]}, "#,
+    r#"{"name": "conv2d_2", "class_name": "Conv2D", "config": {"name": "conv2d_2", "trainable": true, "filters": 20, "kernel_size": [3, 3], "strides": [1, 1], "padding": "same", "data_format": "channels_last", "dilation_rate": [1, 1], "activation": "linear", "use_bias": true, "kernel_initializer": {"class_name": "VarianceScaling", "config": {"scale": 1.0, "mode": "fan_avg", "distribution": "uniform", "seed": null}}, "bias_initializer": {"class_name": "Zeros", "config": {}}, "kernel_regularizer": null, "bias_regularizer": null, "activity_regularizer": null, "kernel_constraint": null, "bias_constraint": null}, "inbound_nodes": [[["input_1", 0, 0, {}]]]}, "#,
+    r#"{"name": "activation_2", "class_name": "Activation", "config": {"name": "activation_2", "trainable": true, "activation": "relu"}, "inbound_nodes": [[["conv2d_1", 0, 0, {}]]]}, "#,
+    r#"{"name": "activation_3", "class_name": "Activation", "config": {"name": "activation_3", "trainable": true, "activation": "relu"}, "inbound_nodes": [[["conv2d_2", 0, 0, {}]]]}, "#,
+    r#"{"name": "max_pooling2d_1", "class_name": "MaxPooling2D", "config": {"name": "max_pooling2d_1", "trainable": true, "pool_size": [2, 2], "padding": "same", "strides": [2, 2], "data_format": "channels_last"}, "inbound_nodes": [[["activation_2", 0, 0, {}]]]}, "#,
+    r#"{"name": "max_pooling2d_2", "class_name": "MaxPooling2D", "config": {"name": "max_pooling2d_2", "trainable": true, "pool_size": [2, 2], "padding": "same", "strides": [2, 2], "data_format": "channels_last"}, "inbound_nodes": [[["activation_3", 0, 0, {}]]]}, "#,
+    r#"{"name": "flatten_1", "class_name": "Flatten", "config": {"name": "flatten_1", "trainable": true, "data_format": "channels_last"}, "inbound_nodes": [[["max_pooling2d_1", 0, 0, {}]]]}, "#,
+    r#"{"name": "flatten_2", "class_name": "Flatten", "config": {"name": "flatten_2", "trainable": true, "data_format": "channels_last"}, "inbound_nodes": [[["max_pooling2d_2", 0, 0, {}]]]}, "#,
+    r#"{"name": "concatenate_1", "class_name": "Concatenate", "config": {"name": "concatenate_1", "trainable": true, "axis": -1}, "inbound_nodes": [[["flatten_1", 0, 0, {}], ["flatten_2", 0, 0, {}]]]}, "#,
+    r#"{"name": "dense_1", "class_name": "Dense", "config": {"name": "dense_1", "trainable": true, "units": 10, "activation": "linear", "use_bias": true, "kernel_initializer": {"class_name": "VarianceScaling", "config": {"scale": 1.0, "mode": "fan_avg", "distribution": "uniform", "seed": null}}, "bias_initializer": {"class_name": "Zeros", "config": {}}, "kernel_regularizer": null, "bias_regularizer": null, "activity_regularizer": null, "kernel_constraint": null, "bias_constraint": null}, "inbound_nodes": [[["concatenate_1", 0, 0, {}]]]}, "#,
+    r#"{"name": "activation_1", "class_name": "Activation", "config": {"name": "activation_1", "trainable": true, "activation": "softmax"}, "inbound_nodes": [[["dense_1", 0, 0, {}]]]}"#,
+    r#"], "input_layers": [["input_1", 0, 0]], "output_layers": [["activation_1", 0, 0]]}, "keras_version": "2.2.4", "backend": "tensorflow"}"#,
+);
+
+const DIGITS_DAG_NET_TRAINING: &str = r#"{"optimizer_config": {"class_name": "SGD", "config": {"lr": 0.01, "momentum": 0.0, "decay": 0.0, "nesterov": false}}, "loss": "categorical_crossentropy", "metrics": ["accuracy"], "sample_weight_mode": null, "loss_weights": null}"#;
+
+const DIGITS_DAG_NET_LAYERS: &[&str] = &[
+    "input_1",
+    "conv2d_1",
+    "conv2d_2",
+    "activation_2",
+    "activation_3",
+    "max_pooling2d_1",
+    "max_pooling2d_2",
+    "flatten_1",
+    "flatten_2",
+    "concatenate_1",
+    "dense_1",
+    "activation_1",
+];
+
+/// The Keras weight groups: layer_names, then one group per layer with a
+/// `weight_names` list and a same-named child holding `kernel:0`/`bias:0`.
+fn digits_dag_net_weights() -> hdf5::Group {
+    use hdf5::{Attr, Group, Node};
+    let learnable: &[(&str, &[u64], &[u64])] = &[
+        ("conv2d_1", &[7, 7, 1, 20], &[20]),
+        ("conv2d_2", &[3, 3, 1, 20], &[20]),
+        ("dense_1", &[7840, 10], &[10]),
+    ];
+    let names = |items: &[&str]| Attr::Names(items.iter().map(|s| s.to_string()).collect());
+    let mut group = Group::default()
+        .attr("layer_names", names(DIGITS_DAG_NET_LAYERS))
+        .attr("backend", Attr::Text("tensorflow".into()))
+        .attr("keras_version", Attr::Text("2.2.4".into()));
+    for layer in DIGITS_DAG_NET_LAYERS {
+        let mut entry = Group::default();
+        if let Some((_, kernel, bias)) = learnable.iter().find(|(name, ..)| name == layer) {
+            let kernel_count = kernel.iter().product::<u64>() as usize;
+            entry = entry
+                .attr(
+                    "weight_names",
+                    names(&[&format!("{layer}/kernel:0"), &format!("{layer}/bias:0")]),
+                )
+                .child(
+                    layer,
+                    Node::Group(
+                        Group::default()
+                            .child(
+                                "kernel:0",
+                                Node::Dataset {
+                                    shape: kernel.to_vec(),
+                                    data: ramp(kernel_count, 0.01),
+                                },
+                            )
+                            .child(
+                                "bias:0",
+                                Node::Dataset {
+                                    shape: bias.to_vec(),
+                                    data: ramp(bias[0] as usize, 0.001),
+                                },
+                            ),
+                    ),
+                );
+        } else {
+            entry = entry.attr("weight_names", names(&[]));
+        }
+        group = group.child(layer, Node::Group(entry));
+    }
+    group
+}
+
+/// `digitsDAGnet.h5`: architecture, training configuration and weights.
+pub fn digits_dag_net_h5() -> Vec<u8> {
+    use hdf5::{Attr, Group, Node};
+    let config = DIGITS_DAG_NET_CONFIG
+        .trim_end_matches(r#", "keras_version": "2.2.4", "backend": "tensorflow"}"#)
+        .to_owned()
+        + "}";
+    hdf5::write(
+        &Group::default()
+            .attr("keras_version", Attr::Text("2.2.4".into()))
+            .attr("backend", Attr::Text("tensorflow".into()))
+            .attr("model_config", Attr::Text(config))
+            .attr(
+                "training_config",
+                Attr::Text(DIGITS_DAG_NET_TRAINING.into()),
+            )
+            .child("model_weights", Node::Group(digits_dag_net_weights())),
+    )
+}
+
+/// `digitsDAGnet.weights.h5`: the separate weight file of the JSON example.
+pub fn digits_dag_net_weights_h5() -> Vec<u8> {
+    hdf5::write(&digits_dag_net_weights())
 }
 
 fn number(tag: u64, value: u64, out: &mut Vec<u8>) {

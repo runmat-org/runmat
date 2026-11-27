@@ -32,6 +32,8 @@ pub(in crate::builtins::deep_learning) enum Controls {
     },
     Dense(BiasMode),
     Addition(AdditionAccumulator),
+    /// Join DAG inputs along the channel axis (in input-port order).
+    DepthConcatenation,
     Convolution(conv::ConvOptions),
     SpatialConvolution(conv::spatial::Spec),
     SpatialPooling(pooling::spatial::Spec),
@@ -246,12 +248,7 @@ pub(super) fn decode(
             };
             Controls::Addition(accumulator)
         }
-        K::DepthConcatenation => {
-            return Err(crate::builtins::deep_learning::unsupported_error(
-                function,
-                "multi-input data layers require the DAG execution planner",
-            ));
-        }
+        K::DepthConcatenation => Controls::DepthConcatenation,
         K::Lstm | K::Bilstm | K::Gru => {
             for option in [O::HasStateInputs, O::HasStateOutputs] {
                 if kind != K::Gru

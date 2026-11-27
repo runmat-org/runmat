@@ -178,6 +178,23 @@ fn value_to_char_rows(value: &Value) -> BuiltinResult<Vec<Vec<Utf16CodeUnit>>> {
             "char: complex inputs are not supported",
             &CHAR_ERROR_INVALID_INPUT,
         )),
+        // R2026a char(C): each element of a categorical array becomes one row
+        // holding its category name; undefined elements read '<undefined>'.
+        Value::Object(object) if object.is_class(runmat_types::standard::CATEGORICAL) => {
+            let labels = crate::builtins::table::categorical_observation_labels(object)
+                .map_err(remap_char_flow)?;
+            Ok(labels
+                .iter()
+                .map(|label| {
+                    label
+                        .as_deref()
+                        .unwrap_or("<undefined>")
+                        .encode_utf16()
+                        .map(Utf16CodeUnit::from_raw)
+                        .collect()
+                })
+                .collect())
+        }
         Value::Struct(_)
         | Value::StructArray(_)
         | Value::ObjectArray(_)

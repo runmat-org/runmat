@@ -233,6 +233,10 @@ impl Topology {
                     kind,
                     Some(
                         K::Addition
+                            | K::DepthConcatenation
+                            | K::KerasFlattenCStyle
+                            | K::OnnxFlatten
+                            | K::BatchNormalization
                             | K::Relu
                             | K::Elu
                             | K::Softmax

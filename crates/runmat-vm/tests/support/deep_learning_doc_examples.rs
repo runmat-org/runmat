@@ -205,4 +205,51 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
              '     InputNames: {''imageinput''}', ...\n\
              '    OutputNames: {''ClassificationLayer_softmax1002''}'});\n",
     ),
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importkeraslayers.html
+        "importKerasLayers",
+        "expectDisplay('modelfile = ''digitsDAGnet.h5''; layers = importKerasLayers(modelfile)', { ...\n\
+             '  LayerGraph with properties:', '', ...\n\
+             '         Layers: [13×1 nnet.cnn.layer.Layer]', ...\n\
+             '    Connections: [13×2 table]', ...\n\
+             '     InputNames: {''input_1''}', ...\n\
+             '    OutputNames: {''ClassificationLayer_activation_1''}'});\n\
+         layers = importKerasLayers('digitsDAGnet.h5','ImportWeights',true);\n\
+         weights = layers.Layers(2).Weights;\n\
+         assert(isequal(size(weights), [7 7 1 20]));\n\
+         assert(isa(layers.Layers(2), 'nnet.cnn.layer.Convolution2DLayer'));\n\
+         assert(isa(layers.Layers(6), 'nnet.cnn.layer.MaxPooling2DLayer'));\n\
+         assert(isa(layers.Layers(10), 'nnet.cnn.layer.DepthConcatenationLayer'));\n\
+         expectDisplay('layers = importKerasLayers(''digitsDAGnet.json'', ''ImportWeights'',true, ''WeightFile'',''digitsDAGnet.weights.h5'', ''OutputLayerType'',''classification'')', { ...\n\
+             '  LayerGraph with properties:', '', ...\n\
+             '         Layers: [13×1 nnet.cnn.layer.Layer]', ...\n\
+             '    Connections: [13×2 table]', ...\n\
+             '     InputNames: {''input_1''}', ...\n\
+             '    OutputNames: {''ClassificationLayer_activation_1''}'});\n\
+",
+    ),
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importkerasnetwork.html
+        "importKerasNetwork",
+        "expectDisplay('modelfile = ''digitsDAGnet.h5''; net = importKerasNetwork(modelfile)', { ...\n\
+             '  DAGNetwork with properties:', '', ...\n\
+             '         Layers: [13×1 nnet.cnn.layer.Layer]', ...\n\
+             '    Connections: [13×2 table]', ...\n\
+             '     InputNames: {''input_1''}', ...\n\
+             '    OutputNames: {''ClassificationLayer_activation_1''}'});\n\
+         expectDisplay('net = importKerasNetwork(''digitsDAGnet.json'',''WeightFile'',''digitsDAGnet.weights.h5'', ''OutputLayerType'',''classification'')', { ...\n\
+             '  DAGNetwork with properties:', '', ...\n\
+             '         Layers: [13×1 nnet.cnn.layer.Layer]', ...\n\
+             '    Connections: [13×2 table]', ...\n\
+             '     InputNames: {''input_1''}', ...\n\
+             '    OutputNames: {''ClassificationLayer_activation_1''}'});\n\
+         classNames = {'0','1','2','3','4','5','6','7','8','9'};\n\
+         net = importKerasNetwork('digitsDAGnet.h5','Classes',classNames);\n\
+         imwrite(uint8(reshape(mod(0:783,256),28,28)), 'image4009.png');\n\
+         I = imread('image4009.png');\n\
+         label = classify(net,I);\n\
+         assert(iscategorical(label) && isscalar(label));\n\
+         assert(ismember(char(label), classNames));\n\
+",
+    ),
 ];

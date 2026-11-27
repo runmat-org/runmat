@@ -36,6 +36,28 @@ pub(in crate::builtins::deep_learning) fn convolution_2d(
     bias: Option<Value>,
     function: &'static str,
 ) -> BuiltinResult<Value> {
+    convolution_2d_with(
+        spec,
+        channels,
+        name,
+        weights,
+        bias,
+        BTreeMap::new(),
+        function,
+    )
+}
+
+/// `extra` adds construction options such as initializers for layers whose
+/// weights are not yet bound.
+pub(in crate::builtins::deep_learning) fn convolution_2d_with(
+    spec: Spec,
+    channels: usize,
+    name: &str,
+    weights: Value,
+    bias: Option<Value>,
+    extra: BTreeMap<O, Value>,
+    function: &'static str,
+) -> BuiltinResult<Value> {
     let mut properties = vec![
         ("FilterSize", row(&spec.kernel, function)?),
         ("PaddingMode", character_row("manual")),
@@ -93,6 +115,7 @@ pub(in crate::builtins::deep_learning) fn convolution_2d(
         (O::Weights, weights),
         (O::Bias, bias),
     ]);
+    options.extend(extra);
     if spec.groups.is_none() {
         options.insert(O::NumChannels, Value::Num(channels as f64));
     }

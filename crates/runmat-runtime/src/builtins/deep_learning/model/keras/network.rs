@@ -2,12 +2,11 @@
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::builtins::io::hdf5::local_archive::{
-    Archive, Error as ArchiveError, Floating, Group, Words,
-};
+use super::spatial::Slot;
+use crate::builtins::io::hdf5::bounded::{Archive, Error as ArchiveError, Floating, Group, Words};
 use runmat_value::{Tensor, Value};
 
-const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_CLASSES: usize = 4096;
 
 fn invalid(detail: impl std::fmt::Display) -> RuntimeError {
@@ -86,34 +85,16 @@ pub(super) fn archive_error(
     }
 }
 
-pub(super) fn open_archive(
+pub(super) async fn open_archive(
     filename: &str,
     runtime: Option<&RuntimeContext>,
     function: &'static str,
 ) -> BuiltinResult<Archive> {
-    let path = Path::new(filename);
-    if path.file_name() != Some(path.as_os_str()) {
-        // A JSON source can suspend before this checkpoint archive opens.
-        admit_unbounded_workspace(runtime, function)?;
-        return Archive::open(path, MAX_ARCHIVE_BYTES)
-            .map_err(|error| archive_error(function, filename, error));
-    }
-    let directories =
-        crate::builtins::common::path_search::search_directories(function).map_err(|source| {
-            source.into_identified_runtime_error(function, "RunMat:deepLearning:InvalidInput")
-        })?;
-    for directory in directories {
-        admit_unbounded_workspace(runtime, function)?;
-        match Archive::open(&directory.join(path), MAX_ARCHIVE_BYTES) {
-            Ok(archive) => return Ok(archive),
-            Err(ArchiveError::Io(error)) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(archive_error(function, filename, error)),
-        }
-    }
-    Err(invalid_for(
-        function,
-        format!("HDF5 file '{filename}' was not found on the search path"),
-    ))
+    // A JSON source can suspend before this checkpoint archive opens.
+    admit_unbounded_workspace(runtime, function)?;
+    let bytes = read_file(filename, MAX_ARCHIVE_BYTES, runtime, function).await?;
+    cancellation(runtime, function)?;
+    Archive::from_bytes(bytes).map_err(|error| archive_error(function, filename, error))
 }
 
 fn exact_links(
@@ -168,7 +149,7 @@ fn manifest(
     }
     if let Some(attribute) = plain {
         return group
-            .fixed_names(attribute, limit)
+            .names(attribute, limit)
             .map_err(|error| archive_error(function, name, error));
     }
     if parts.is_empty() {
@@ -183,7 +164,7 @@ fn manifest(
             ));
         }
         let part = group
-            .fixed_names(attribute, limit - names.len())
+            .names(attribute, limit - names.len())
             .map_err(|error| archive_error(function, attribute, error))?;
         if part.is_empty() {
             return Err(invalid_for(
@@ -212,81 +193,86 @@ fn bind(
         ));
     }
     exact_links(root, &names, "model weights", function)?;
-    let mut required: BTreeMap<_, _> = plan.dense_shapes().collect();
+    let mut required: BTreeMap<String, Vec<Slot>> = plan
+        .parameter_slots()
+        .map(|(name, slots)| (name.to_owned(), slots))
+        .collect();
     if required.is_empty() {
         return Err(unsupported_for(
             function,
-            "this pretrained profile requires at least one Dense layer",
+            "this pretrained profile requires at least one learnable layer",
         ));
     }
-    let mut slots = Vec::new();
+    let mut layers = Vec::new();
     let mut spans = Vec::new();
     for name in names {
         cancellation(runtime, function)?;
         let group = root
             .group(&name)
             .map_err(|error| archive_error(function, &name, error))?;
-        let dense = required.remove(name.as_str());
-        let names = manifest(
+        let slots = required.remove(name.as_str());
+        let listed = manifest(
             &group,
             "weight_names",
-            dense.map_or(0, |(_, has_bias)| 1 + usize::from(has_bias)),
+            slots.as_ref().map_or(0, Vec::len),
             function,
         )?;
-        let names: BTreeSet<_> = names.into_iter().collect();
-        let Some(([inputs, outputs], has_bias)) = dense else {
-            exact_links(&group, &names, &name, function)?;
+        let listed: BTreeSet<_> = listed.into_iter().collect();
+        let Some(slots) = slots else {
+            exact_links(&group, &listed, &name, function)?;
             continue;
         };
-        let direct: BTreeSet<_> = std::iter::once("kernel:0")
-            .chain(has_bias.then_some("bias:0"))
-            .map(str::to_owned)
-            .collect();
+        let direct: BTreeSet<_> = slots.iter().map(|slot| slot.name.to_owned()).collect();
         let nested = direct
             .iter()
             .map(|slot| format!("{name}/{slot}"))
             .collect::<BTreeSet<_>>();
-        let group = if names == nested {
+        let group = if listed == nested {
             exact_links(&group, &BTreeSet::from([name.clone()]), &name, function)?;
             group
                 .group(&name)
                 .map_err(|error| archive_error(function, &name, error))?
-        } else if names == direct {
+        } else if listed == direct {
             group
         } else {
+            let expected = slots
+                .iter()
+                .map(|slot| slot.name)
+                .collect::<Vec<_>>()
+                .join(", ");
             return Err(invalid_for(
                 function,
-                if has_bias {
-                    format!("layer '{name}' must name exactly kernel:0 and bias:0")
-                } else {
-                    format!("bias-free layer '{name}' must name exactly kernel:0")
-                },
+                format!("layer '{name}' must name exactly {expected}"),
             ));
         };
         exact_links(&group, &direct, &name, function)?;
-        let kernel = group
-            .floating("kernel:0", &[inputs, outputs])
-            .map_err(|error| {
-                archive_error(function, format_args!("layer '{name}' kernel"), error)
+        let mut stored = Vec::with_capacity(slots.len());
+        for slot in &slots {
+            let data = group.floating(slot.name, &slot.keras).map_err(|error| {
+                archive_error(
+                    function,
+                    format_args!("layer '{name}' {}", slot.name),
+                    error,
+                )
             })?;
-        let bias = has_bias
-            .then(|| group.floating("bias:0", &[outputs]))
-            .transpose()
-            .map_err(|error| archive_error(function, format_args!("layer '{name}' bias"), error))?;
-        if bias.as_ref().is_some_and(|bias| bias.class != kernel.class) {
-            return Err(invalid_for(
-                function,
-                format!("layer '{name}' mixes kernel and bias precision"),
-            ));
+            if stored
+                .first()
+                .is_some_and(|first: &Floating<'_>| first.class != data.class)
+            {
+                return Err(invalid_for(
+                    function,
+                    format!("layer '{name}' mixes parameter precision"),
+                ));
+            }
+            spans.push(data.range());
+            stored.push(data);
         }
-        spans.push(kernel.range());
-        spans.extend(bias.iter().map(Floating::range));
-        slots.push((name, [inputs, outputs], kernel, bias));
+        layers.push((name, slots, stored));
     }
     if let Some(name) = required.keys().next() {
         return Err(invalid_for(
             function,
-            format!("WeightFile is missing Dense layer '{name}'"),
+            format!("WeightFile is missing learnable layer '{name}'"),
         ));
     }
     spans.sort_unstable_by_key(|span| span.start);
@@ -297,31 +283,59 @@ fn bind(
         ));
     }
     let mut weights = BTreeMap::new();
-    for (name, [inputs, outputs], kernel, bias) in slots {
+    for (name, slots, stored) in layers {
         cancellation(runtime, function)?;
-        // Keras C order [input, output] and MATLAB column-major [output,
-        // input] are the same word order. Do not transpose the buffer.
-        let kernel = read_tensor(&kernel, vec![outputs, inputs], &name, function)?;
-        let bias = bias
-            .as_ref()
-            .map(|bias| read_tensor(bias, vec![outputs, 1], &name, function))
-            .transpose()?;
-        weights.insert(name, architecture::DenseParameters { kernel, bias });
+        let tensors = slots
+            .iter()
+            .zip(&stored)
+            .map(|(slot, data)| read_tensor(data, slot, &name, function))
+            .collect::<BuiltinResult<Vec<_>>>()?;
+        weights.insert(name, tensors);
     }
     Ok(weights)
 }
 
+/// Row-major words of `extents` in column-major order of the same extents.
+fn c_to_column_major<T: Copy>(words: &[T], extents: &[usize]) -> Vec<T> {
+    let rank = extents.len();
+    let mut out = Vec::with_capacity(words.len());
+    let mut index = vec![0usize; rank];
+    for _ in 0..words.len() {
+        // `index` walks column-major order; compute its row-major offset.
+        let offset = index
+            .iter()
+            .zip(extents)
+            .fold(0usize, |offset, (&i, &n)| offset * n + i);
+        out.push(words[offset]);
+        for axis in 0..rank {
+            index[axis] += 1;
+            if index[axis] < extents[axis] {
+                break;
+            }
+            index[axis] = 0;
+        }
+    }
+    out
+}
+
 fn read_tensor(
-    slot: &Floating<'_>,
-    shape: Vec<usize>,
+    data: &Floating<'_>,
+    slot: &Slot,
     layer: &str,
     function: &'static str,
 ) -> BuiltinResult<Tensor> {
-    match slot
+    let words = data
         .read()
-        .map_err(|error| archive_error(function, layer, error))?
-    {
+        .map_err(|error| archive_error(function, layer, error))?;
+    let shape = slot.shape.clone();
+    match words {
+        Words::Single(words) if slot.reorder => {
+            Tensor::from_f32(c_to_column_major(&words, &slot.keras), shape)
+        }
         Words::Single(words) => Tensor::from_f32(words, shape),
+        Words::Double(words) if slot.reorder => {
+            Tensor::new(c_to_column_major(&words, &slot.keras), shape)
+        }
         Words::Double(words) => Tensor::new(words, shape),
     }
     .map_err(|error| invalid_for(function, format!("layer '{layer}': {error}")))
@@ -355,7 +369,7 @@ pub(super) async fn from_file(
     let runtime = runtime.or(active.as_ref());
     admit_invocation(runtime, requested_outputs, NETWORK)?;
     let request = request(args)?;
-    let mut source = native_model::read(&request.model, runtime, NETWORK).await?;
+    let mut source = hdf5_model::read(&request.model, runtime, NETWORK).await?;
     cancellation(runtime, NETWORK)?;
     let _entry = runtime.map(RuntimeContext::enter);
     let output = source
@@ -388,11 +402,10 @@ pub(super) async fn from_file(
     } else {
         None
     };
-    let (parameters, weights) =
-        requested_weights(&source, request.weights.as_deref(), &plan, runtime, NETWORK)?;
+    let parameters =
+        requested_weights(&source, request.weights.as_deref(), &plan, runtime, NETWORK).await?;
     cancellation(runtime, NETWORK)?;
     let network = plan.publish_trained(runtime, parameters, output, classes)?;
-    check_sources(&source, weights.as_ref(), NETWORK)?;
     cancellation(runtime, NETWORK)?;
     Ok(network)
 }
@@ -421,31 +434,28 @@ pub(super) async fn layers_from_file(
         ));
     }
     let weight_file = options.weight_file.take();
-    let mut source = native_model::read(filename, runtime, FUNCTION).await?;
+    let mut source = hdf5_model::read(filename, runtime, FUNCTION).await?;
     let _entry = runtime.map(RuntimeContext::enter);
     options.output = source.loss.or(options.output);
     let plan = architecture::admit(std::mem::take(&mut source.document), options)?;
-    let (parameters, weights) = if imports_weights {
-        let (parameters, weights) =
-            requested_weights(&source, weight_file.as_deref(), &plan, runtime, FUNCTION)?;
-        (Some(parameters), weights)
+    let parameters = if imports_weights {
+        Some(requested_weights(&source, weight_file.as_deref(), &plan, runtime, FUNCTION).await?)
     } else {
-        (None, None)
+        None
     };
     cancellation(runtime, FUNCTION)?;
     let result = plan.publish_layers(runtime, parameters)?;
-    check_sources(&source, weights.as_ref(), FUNCTION)?;
     cancellation(runtime, FUNCTION)?;
     Ok(result)
 }
 
-fn requested_weights(
-    source: &native_model::Source,
+async fn requested_weights(
+    source: &hdf5_model::Source,
     separate: Option<&str>,
     plan: &architecture::Plan,
     runtime: Option<&RuntimeContext>,
     function: &'static str,
-) -> BuiltinResult<(architecture::Weights, Option<Archive>)> {
+) -> BuiltinResult<architecture::Weights> {
     if let Some(group) = source.inline_weights(function)? {
         if separate.is_some() {
             return Err(invalid_for(
@@ -453,7 +463,7 @@ fn requested_weights(
                 "WeightFile is only used when the model does not contain weights",
             ));
         }
-        return Ok((bind(&group, plan, runtime, function)?, None));
+        return bind(&group, plan, runtime, function);
     }
     let filename = separate.ok_or_else(|| {
         invalid_for(
@@ -461,27 +471,13 @@ fn requested_weights(
             "model does not contain weights; specify WeightFile",
         )
     })?;
-    let archive = open_archive(filename, runtime, function)?;
-    let parameters = bind(
+    let archive = open_archive(filename, runtime, function).await?;
+    bind(
         &archive
             .root()
             .map_err(|error| archive_error(function, "WeightFile", error))?,
         plan,
         runtime,
         function,
-    )?;
-    Ok((parameters, Some(archive)))
-}
-
-fn check_sources(
-    source: &native_model::Source,
-    extra: Option<&Archive>,
-    function: &'static str,
-) -> BuiltinResult<()> {
-    if let Some(archive) = extra {
-        archive
-            .check()
-            .map_err(|error| archive_error(function, "WeightFile", error))?;
-    }
-    source.check(function)
+    )
 }

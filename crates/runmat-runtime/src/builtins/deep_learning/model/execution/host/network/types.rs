@@ -26,6 +26,7 @@ impl AdditionAccumulator {
 pub(in crate::builtins::deep_learning) enum HostStep<'a> {
     Input,
     Addition(AdditionAccumulator),
+    DepthConcatenation,
     FullyConnected {
         weights: &'a Tensor,
         bias: Option<&'a Tensor>,
@@ -157,6 +158,7 @@ impl PinnedStep {
         Some(match step {
             HostStep::Input
             | HostStep::Addition(_)
+            | HostStep::DepthConcatenation
             | HostStep::ClassificationOutput
             | HostStep::RegressionOutput
             | HostStep::Convolution2d { .. }
