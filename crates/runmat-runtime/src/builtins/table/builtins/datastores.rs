@@ -12,9 +12,9 @@
 //! transform, splitEachLabel.
 
 pub(crate) mod array;
-mod augmented;
+pub(crate) mod augmented;
 pub(crate) mod display;
-mod image;
+pub(crate) mod image;
 mod observations;
 pub(crate) use observations::image_observations;
 
