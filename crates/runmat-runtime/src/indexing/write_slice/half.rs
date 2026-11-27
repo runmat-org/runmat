@@ -1,7 +1,7 @@
 //! Binary16 stores over the existing dense selector, layout and growth rules.
 
 use super::{
-    checked_assignment_element_count, dense_delete_dimensions, growth::Relocation, mex,
+    checked_assignment_element_count, growth::Relocation, mex,
     numeric_delete::Deletion, rhs_shape::AssignmentRhsLayout, IndexPlan,
 };
 use crate::{
@@ -172,25 +172,12 @@ pub(in crate::indexing) fn delete(
     rhs: &Value,
 ) -> Result<Option<Value>, RuntimeError> {
     let owner = Owner::new(context)?;
-    if plan.dims != 1 || crate::builtins::common::shape::effective_rank(array.shape()) > 2 {
-        return Err(mex(
-            "UnsupportedDeletion",
-            "half deletion requires one linear subscript into a vector",
-        ));
-    }
-    let (rows, cols) = dense_delete_dimensions(array.shape());
-    if !(rows == 1 || cols == 1) {
-        return Err(mex(
-            "UnsupportedDeletion",
-            "half deletion requires one linear subscript into a vector",
-        ));
-    }
     let Some(deletion) = Deletion::prepare(context, &owner, array.shape(), array.len(), plan, rhs)?
     else {
         owner.check()?;
         return Ok(None);
     };
-    let shape = admission::shape(context, 2, |axis| Ok(deletion.shape[axis]))?;
+    let shape = admission::shape(context, deletion.shape.len(), |axis| Ok(deletion.shape[axis]))?;
     let selected = crate::indexing::object::half::project(
         context,
         array,
