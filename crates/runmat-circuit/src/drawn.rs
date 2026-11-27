@@ -409,6 +409,9 @@ pub fn drawn_edit(
                 members,
             })
         }
+        "board.outline" if text(values, "source") == Some("enclosure") => {
+            enclosure_outline(values, selection)
+        }
         "board.outline" => Ok(BoardEdit::Outline {
             outline: polygon(&pts, "board outline")?,
         }),
@@ -450,6 +453,60 @@ pub fn drawn_edit(
     }
 }
 
+/// The face a `face` field or the selection names (`face:<reference>`).
+fn picked_face(values: &Map<String, Value>, selection: &[String]) -> Option<String> {
+    ids(values, "face")
+        .into_iter()
+        .chain(selection.iter().cloned())
+        .find(|id| id.starts_with("face:") && id.len() > "face:".len())
+}
+
+/// A ring of `[x, y]` millimetre pairs.
+fn ring_mm(value: &Value) -> Vec<Point> {
+    value
+        .as_array()
+        .map(|points| {
+            points
+                .iter()
+                .filter_map(|xy| {
+                    let xy = xy.as_array()?;
+                    let (x, y) = (xy.first()?.as_f64()?, xy.get(1)?.as_f64()?);
+                    (x.is_finite() && y.is_finite()).then(|| Point::mm(x, y))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `board.outline` From = Enclosure part: the outline of a face of the enclosure part, flat and
+/// parallel to the board. The host evaluates the part (the circuit compiler has no solid
+/// kernel) and sends the face's boundary as `face_outline`: rings of `[x, y]` mm in board
+/// axes, the outer boundary first and each hole after it. A hole becomes a board cutout.
+fn enclosure_outline(values: &Map<String, Value>, selection: &[String]) -> Result<BoardEdit, String> {
+    let part = text(values, "part").unwrap_or(crate::commands::ENCLOSURE_PART);
+    let face = picked_face(values, selection)
+        .ok_or_else(|| format!("pick a face of {part} for the board outline"))?;
+    let rings: Vec<Vec<Point>> = values
+        .get("face_outline")
+        .and_then(Value::as_array)
+        .map(|rings| rings.iter().map(ring_mm).filter(|r| r.len() >= 3).collect())
+        .unwrap_or_default();
+    let Some((outer, holes)) = rings.split_first() else {
+        return Err(format!(
+            "{} of {part} isn't a flat face parallel to the board",
+            &face["face:".len()..]
+        ));
+    };
+    let mut outline = polygon(outer, "board outline")?;
+    for hole in holes {
+        let mut ring = polygon(hole, "cutout")?.outer;
+        // Holes wind clockwise.
+        ring.reverse();
+        outline.holes.push(ring);
+    }
+    Ok(BoardEdit::Outline { outline })
+}
+
 /// Where a picked item sits, for dimensions between items.
 fn centre(board: &Board, id: &str) -> Option<Point> {
     ItemRef::parse(id)?.centre_on(board)
@@ -479,5 +536,53 @@ mod tests {
         let p = polygon(&cw, "pour").unwrap();
         assert!(area2(&p.outer) > 0);
         assert!(polygon(&cw[..2], "pour").is_err());
+    }
+
+    fn values(v: Value) -> Map<String, Value> {
+        v.as_object().cloned().unwrap()
+    }
+
+    #[test]
+    fn an_enclosure_face_gives_the_outline_and_its_holes_cutouts() {
+        let v = values(serde_json::json!({
+            "source": "enclosure",
+            "part": "enclosure.part",
+            "face": "face:feature.floor.face.end",
+            "face_outline": [
+                [[0.0, 0.0], [0.0, 30.0], [40.0, 30.0], [40.0, 0.0]],
+                [[10.0, 10.0], [14.0, 10.0], [14.0, 14.0], [10.0, 14.0]]
+            ]
+        }));
+        let Ok(BoardEdit::Outline { outline }) = enclosure_outline(&v, &[]) else {
+            panic!("an outline");
+        };
+        assert!(area2(&outline.outer) > 0, "outer counter-clockwise");
+        assert_eq!(outline.holes.len(), 1);
+        assert!(area2(&outline.holes[0]) < 0, "holes clockwise");
+    }
+
+    #[test]
+    fn an_enclosure_outline_needs_a_flat_face() {
+        // An empty Part is enclosure.part.
+        let none = values(serde_json::json!({ "source": "enclosure" }));
+        assert_eq!(
+            enclosure_outline(&none, &[]).unwrap_err(),
+            "pick a face of enclosure.part for the board outline"
+        );
+        let curved = values(serde_json::json!({
+            "source": "enclosure", "part": "enclosure.part", "face": ["face:feature.boss.face.side"]
+        }));
+        assert_eq!(
+            enclosure_outline(&curved, &[]).unwrap_err(),
+            "feature.boss.face.side of enclosure.part isn't a flat face parallel to the board"
+        );
+        // The selection's face serves when the field is empty.
+        let mut picked = curved.clone();
+        picked.remove("face");
+        picked.insert(
+            "face_outline".into(),
+            serde_json::json!([[[0.0, 0.0], [5.0, 0.0], [5.0, 5.0]]]),
+        );
+        assert!(enclosure_outline(&picked, &["face:feature.lid.face.end".into()]).is_ok());
     }
 }

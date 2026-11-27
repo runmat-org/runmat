@@ -1,8 +1,12 @@
 //! Board commands (§9.2) and the 3D tab (§9.3).
 
 use super::CIRCUIT;
+
 use runmat_design_commands::*;
 use SelectKind as K;
+
+/// The enclosure part Outline (From = Enclosure part) reads when its Part field is empty.
+pub const ENCLOSURE_PART: &str = "enclosure.part";
 
 fn brd(id: &str, label: &str, icon: &str, desc: &str) -> CommandDescriptor {
     cmd(id, label, icon, CIRCUIT)
@@ -108,8 +112,8 @@ pub(super) fn add(c: &mut Catalog) {
         brd("board.diff-pair", "Diff pair", "diff-pair", "Route a differential pair together, at its gap from pad to pad.")
             .inputs(vec![
                 pick("pair", "Pair", &[K::Net]),
-                qty("width", "Width", "length", None).optional().help("Empty: the pair's width on this layer from its net class (its impedance target), else 0.12 mm."),
-                qty("gap", "Gap", "length", None).optional().help("Empty: the pair's gap on this layer from its net class, else 0.15 mm."),
+                qty("width", "Width", "length", None).optional().help("Empty: the pair's width on this layer from its net class (its impedance target), else 0.12 mm or the board's minimum track width, whichever is wider."),
+                qty("gap", "Gap", "length", None).optional().help("Empty: the pair's gap on this layer from its net class, else 0.15 mm or the board's minimum clearance, whichever is wider."),
                 layer(),
             ])
             .preview()
@@ -223,7 +227,7 @@ pub(super) fn add(c: &mut Catalog) {
         cmd("board.outline", "Outline", "outline", CIRCUIT)
             .desc("Draw the board outline, or take it from an enclosure part.")
             .kw(&["board shape", "edge cuts"])
-            .inputs(vec![radio("source", "From", &[("draw", "Draw"), ("enclosure", "Enclosure part")]), points("Outline", "Click the board's corners.").shown("source", &["draw"]), text("part", "Part", Some("enclosure.part")).shown("source", &["enclosure"]), pick("face", "Face", &[K::Face]).shown("source", &["enclosure"])])
+            .inputs(vec![radio("source", "From", &[("draw", "Draw"), ("enclosure", "Enclosure part")]), points("Outline", "Click the board's corners.").shown("source", &["draw"]), text("part", "Part", Some(ENCLOSURE_PART)).optional().help("Empty: enclosure.part beside the circuit.").shown("source", &["enclosure"]), pick("face", "Face", &[K::Face]).shown("source", &["enclosure"])])
             .edit(add_to("outline", Section::Outline)),
         brd("board.panelize", "Panelize", "panel", "Step the board into a manufacturing panel.")
             .inputs(vec![count("columns", "Columns", 2, 1), count("rows", "Rows", 2, 1), qty("spacing", "Spacing", "length", Some(2.0)), choice("break", "Breakaway", &[("tabs", "Tabs with mouse bites"), ("v_score", "V-score")])])
