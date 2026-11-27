@@ -151,12 +151,8 @@ where
         }
     };
     for (selected, _) in &selected {
-        if !selected
-            .extension()
-            .and_then(|s| s.to_str())
-            .is_some_and(|s| s.eq_ignore_ascii_case("m"))
-        {
-            return Err("ordinary source checks require an indexed .m source".into());
+        if super::live_source::SourceFormat::of(selected).is_none() {
+            return Err("ordinary source checks require an .m, .mlx or .mlapp source".into());
         }
     }
     // Validate and retain the requested immutable source before entering the
@@ -231,7 +227,7 @@ async fn captured_content(
                 .await?
                 .text,
         ),
-        None => read(provider, path).await,
+        None => super::live_source::source_text(path, provider.read(path).await.map_err(display)?),
     }
 }
 

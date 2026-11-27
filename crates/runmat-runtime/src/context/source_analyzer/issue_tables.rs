@@ -33,6 +33,15 @@ fn text_column(rows: &[Row<'_>], get: impl Fn(Row<'_>) -> String) -> BuiltinResu
         .map_err(failed)
 }
 
+/// Severity, Fixability and CheckID are categorical columns, as in MATLAB's
+/// issue tables; their categories are the distinct values present.
+fn category_column(rows: &[Row<'_>], get: impl Fn(Row<'_>) -> String) -> BuiltinResult<Value> {
+    let labels = text_column(rows, get)?;
+    crate::builtins::table::categorical_from_args(crate::call::FunctionArgumentView::from_slice(&[
+        labels,
+    ]))
+}
+
 fn extent_column(
     rows: &[Row<'_>],
     get: impl Fn(super::AnalyzerLocation) -> usize,
@@ -58,6 +67,7 @@ fn table(
     rows: &[Row<'_>],
     suppressed: bool,
 ) -> BuiltinResult<RootedValue> {
+    let _scope = runtime.enter();
     let mut columns: Columns = vec![
         (
             "Location",
@@ -70,7 +80,7 @@ fn table(
         ),
         (
             "Severity",
-            text_column(rows, |row| {
+            category_column(rows, |row| {
                 match row.detail.severity {
                     AnalyzerSeverity::Error => "error",
                     AnalyzerSeverity::Warning => "warning",
@@ -81,7 +91,7 @@ fn table(
         ),
         (
             "Fixability",
-            text_column(rows, |row| {
+            category_column(rows, |row| {
                 if row.detail.replacement.is_some() {
                     "auto"
                 } else {
@@ -109,7 +119,10 @@ fn table(
         ));
     }
     columns.extend([
-        ("CheckID", text_column(rows, |row| row.detail.code.clone())?),
+        (
+            "CheckID",
+            category_column(rows, |row| row.detail.code.clone())?,
+        ),
         (
             "LineStart",
             extent_column(rows, |location| location.start_line)?,
@@ -135,7 +148,6 @@ fn table(
         .into_iter()
         .map(|(name, value)| (name.to_owned(), value))
         .unzip();
-    let _scope = runtime.enter();
     RootedValue::in_context(table_from_columns(names, values)?, runtime)
 }
 

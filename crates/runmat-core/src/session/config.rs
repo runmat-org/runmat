@@ -1135,7 +1135,15 @@ mod tests {
             .clone()
             .with_host(Rc::new(ControlHost(snapshots.clone())));
         session.runtime_context = session.runtime_context.clone().with_service_ports(ports);
-        control(&session.runtime_context, &["-historysize", "4"], 0).await;
+        // Profile options persist in a session: the script section above
+        // selected `-history`. Timestamps are recorded in `-timestamp` mode,
+        // and `resume` must carry the recorded ones.
+        control(
+            &session.runtime_context,
+            &["-historysize", "4", "-timestamp"],
+            0,
+        )
+        .await;
         let live = session.compile_executable_unit(crate::ExecutableSource::new(
             "live-selected-profiler-control", "entry.m",
             "function y=entry()\ninput('on','s');\ny=outer();\ninput('info','s');\nend\nfunction y=outer()\ny=inner();\ninput('resume -historysize 8','s');\ny=leaf();\ninput('info','s');\ninput('on','s');\ny=leaf();\nend\nfunction y=inner()\ninput('info','s');\ny=2;\nend\nfunction y=leaf()\ny=3;\nend\n",

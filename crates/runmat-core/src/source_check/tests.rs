@@ -143,82 +143,82 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(height(issues.SuppressedIssues) == 1 && width(issues.SuppressedIssues) == 11);
         assert(contains(issues.SuppressedIssues.Suppression(1), 'line'));
         active = codeIssues('support/limits.m');
-        assert(any(strcmp(active.Issues.CheckID, 'LLMNC')));
-        assert(any(strcmp(active.Issues.Severity, 'info')));
-        assert(any(strcmp(active.SuppressedIssues.CheckID, 'LLMNC')));
+        assert(any((active.Issues.CheckID == 'LLMNC')));
+        assert(any((active.Issues.Severity == 'info')));
+        assert(any((active.SuppressedIssues.CheckID == 'LLMNC')));
         explicit = codeIssues('support/limits.m', CodeAnalyzerConfiguration='analysis.json');
         assert(strcmp(explicit.CodeAnalyzerConfiguration, 'analysis.json'));
-        assert(any(strcmp(explicit.Issues.Severity, 'error')));
+        assert(any((explicit.Issues.Severity == 'error')));
         assert(any(strcmp(explicit.Issues.Description, 'Read https://example.invalid/rules')));
-        assert(any(strcmp(explicit.SuppressedIssues.CheckID, 'LLMNC')));
+        assert(any((explicit.SuppressedIssues.CheckID == 'LLMNC')));
         arityReport = codeIssues('support/arity.m', CodeAnalyzerConfiguration='analysis.json');
-        assert(any(strcmp(arityReport.Issues.CheckID, 'FCNIL')));
-        assert(any(strcmp(arityReport.Issues.CheckID, 'FCNOL')));
-        assert(any(strcmp(arityReport.Issues.CheckID, 'FCNLL')));
-        nested = strcmp(arityReport.Issues.CheckID, 'MNCSN');
+        assert(any((arityReport.Issues.CheckID == 'FCNIL')));
+        assert(any((arityReport.Issues.CheckID == 'FCNOL')));
+        assert(any((arityReport.Issues.CheckID == 'FCNLL')));
+        nested = (arityReport.Issues.CheckID == 'MNCSN');
         assert(sum(nested) == 1 && arityReport.Issues.LineStart(nested) == 4);
-        assert(~any(strcmp(arityReport.Issues.CheckID, 'NoImplicitInputCount')));
+        assert(~any((arityReport.Issues.CheckID == 'NoImplicitInputCount')));
         custom = codeIssues('support/policy.m', CodeAnalyzerConfiguration='analysis.json');
-        found = strcmp(custom.Issues.CheckID, 'NoNumericCalls');
+        found = (custom.Issues.CheckID == 'NoNumericCalls');
         assert(sum(found) == 1 && custom.Issues.LineStart(found) == 1);
-        assert(strcmp(custom.Issues.Severity(found), 'error'));
-        assert(sum(strcmp(custom.SuppressedIssues.CheckID, 'NoNumericCalls')) == 1);
-        vars = strcmp(custom.Issues.CheckID, 'NoSizeVariable');
+        assert(all(custom.Issues.Severity == 'error' | ~found));
+        assert(sum((custom.SuppressedIssues.CheckID == 'NoNumericCalls')) == 1);
+        vars = (custom.Issues.CheckID == 'NoSizeVariable');
         assert(sum(vars) == 1 && custom.Issues.LineStart(vars) == 4);
         declarations = codeIssues('support/declarations.m');
-        globals = strcmp(declarations.Issues.CheckID, 'GVMIS');
+        globals = (declarations.Issues.CheckID == 'GVMIS');
         assert(sum(globals) == 1 && declarations.Issues.LineStart(globals) == 2);
-        assert(strcmp(declarations.Issues.Severity(globals), 'info'));
+        assert(all(declarations.Issues.Severity == 'info' | ~globals));
         assert(strcmp(declarations.Issues.Description(globals), 'Pass an input instead.'));
-        assert(sum(strcmp(declarations.SuppressedIssues.CheckID, 'GVMIS')) == 1);
-        assert(~any(strcmp(declarations.Issues.CheckID, 'DAFPV')));
+        assert(sum((declarations.SuppressedIssues.CheckID == 'GVMIS')) == 1);
+        assert(~any((declarations.Issues.CheckID == 'DAFPV')));
         factoryDeclarations = codeIssues('support/declarations.m', CodeAnalyzerConfiguration='factory');
-        globals = strcmp(factoryDeclarations.Issues.CheckID, 'GVMIS');
-        assert(sum(globals) == 1 && strcmp(factoryDeclarations.Issues.Severity(globals), 'warning'));
-        assert(~any(strcmp(factoryDeclarations.Issues.CheckID, 'DAFPV')));
+        globals = (factoryDeclarations.Issues.CheckID == 'GVMIS');
+        assert(sum(globals) == 1 && all(factoryDeclarations.Issues.Severity == 'warning' | ~globals));
+        assert(~any((factoryDeclarations.Issues.CheckID == 'DAFPV')));
         declarationText = checkcode('support/declarations.m', '-string', '-id', '-config=analysis.json');
         assert(contains(declarationText, 'Use inputs, not global variables.'));
         assert(contains(declarationText, 'DAFPV'));
         configuredDeclarations = codeIssues('support/declarations.m', CodeAnalyzerConfiguration='analysis.json');
-        persistents = strcmp(configuredDeclarations.Issues.CheckID, 'DAFPV');
+        persistents = (configuredDeclarations.Issues.CheckID == 'DAFPV');
         assert(sum(persistents) == 1 && configuredDeclarations.Issues.LineStart(persistents) == 3);
-        assert(sum(strcmp(configuredDeclarations.SuppressedIssues.CheckID, 'DAFPV')) == 1);
+        assert(sum((configuredDeclarations.SuppressedIssues.CheckID == 'DAFPV')) == 1);
         defaults = codeIssues('support/limits.m', CodeAnalyzerConfiguration='factory');
-        assert(~any(strcmp(defaults.Issues.CheckID, 'LLMNC')));
+        assert(~any((defaults.Issues.CheckID == 'LLMNC')));
         outputs = codeIssues('support/outputs.m', CodeAnalyzerConfiguration='factory');
-        nopts = strcmp(outputs.Issues.CheckID, 'NOPTS');
-        noprt = strcmp(outputs.Issues.CheckID, 'NOPRT');
+        nopts = (outputs.Issues.CheckID == 'NOPTS');
+        noprt = (outputs.Issues.CheckID == 'NOPRT');
         assert(sum(nopts) == 1 && outputs.Issues.LineStart(nopts) == 1);
-        assert(strcmp(outputs.Issues.Fixability(nopts), 'auto'));
+        assert(all(outputs.Issues.Fixability == 'auto' | ~nopts));
         assert(sum(noprt) == 1 && outputs.Issues.LineStart(noprt) == 4);
-        assert(strcmp(outputs.Issues.Fixability(noprt), 'auto'));
-        assert(sum(strcmp(outputs.SuppressedIssues.CheckID, 'NOPTS')) == 1);
+        assert(all(outputs.Issues.Fixability == 'auto' | ~noprt));
+        assert(sum((outputs.SuppressedIssues.CheckID == 'NOPTS')) == 1);
         [byFile, result] = fix(outputs, 'NOPTS', 'outputs.m');
         assert(isa(byFile, 'codeIssues') && istable(result) && width(result) == 9);
         assert(height(result) == 1 && result.Success(1) && ismissing(result.ErrorID(1)));
-        assert(~any(strcmp(byFile.Issues.CheckID, 'NOPTS')));
+        assert(~any((byFile.Issues.CheckID == 'NOPTS')));
         [old, staleResult] = fix(outputs, 'NOPTS');
         assert(height(staleResult) == 1 && ~staleResult.Success(1));
         assert(strcmp(staleResult.ErrorID(1), 'RunMat:CodeAnalyzer:StaleSource'));
         assert(height(byFile.Issues(false, :)) == 0);
         single = byFile.Issues(:, 'CheckID');
         assert(width(single(:, true)) == 1 && width(single(:, false)) == 0);
-        pending = byFile.Issues(strcmp(byFile.Issues.CheckID, 'NOPRT'), :);
+        pending = byFile.Issues((byFile.Issues.CheckID == 'NOPRT'), :);
         [finalReport, tableResult] = byFile.fix(pending);
         assert(height(tableResult) == 1 && tableResult.Success(1));
-        assert(~any(strcmp(finalReport.Issues.CheckID, 'NOPRT')));
-        assert(any(strcmp(finalReport.SuppressedIssues.CheckID, 'NOPTS')));
+        assert(~any((finalReport.Issues.CheckID == 'NOPRT')));
+        assert(any((finalReport.SuppressedIssues.CheckID == 'NOPTS')));
         assert(fix(-2.75) == -2);
         labels = codeIssues('support/labels.m', CodeAnalyzerConfiguration='factory');
-        assert(sum(strcmp(labels.Issues.CheckID, 'STRQUOT')) == 1);
+        assert(sum((labels.Issues.CheckID == 'STRQUOT')) == 1);
         [fixedLabels, labelResult] = fix(labels, 'STRQUOT');
         assert(height(labelResult) == 1 && labelResult.Success(1));
-        assert(~any(strcmp(fixedLabels.Issues.CheckID, 'STRQUOT')));
+        assert(~any((fixedLabels.Issues.CheckID == 'STRQUOT')));
         liveCheck = checkcode('support/plain_live.m', '-id', '-config=factory');
         assert(numel(liveCheck) == 1 && strcmp(liveCheck.id, 'NOPTS') && liveCheck.line == 4);
         liveReport = codeIssues('support/plain_live.m', CodeAnalyzerConfiguration='factory');
         assert(height(liveReport.Issues) == 1 && liveReport.Issues.LineStart(1) == 4);
-        assert(strcmp(liveReport.Issues.CheckID(1), 'NOPTS'));
+        assert(all(liveReport.Issues.CheckID == 'NOPTS'));
         export(issues, 'report.json');
         issues.export('report', SourceRoot='/analyzer');
         cleanSource = codeIssues('support/selected_fixture_helper.m', CodeAnalyzerConfiguration='factory');
@@ -394,6 +394,109 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         .metadata_project_path(protected)
         .unwrap()
         .is_readonly());
+}
+
+fn packaged_document(paragraphs: &[(&str, &str)]) -> Vec<u8> {
+    use std::io::Write;
+    let mut body = String::new();
+    for (style, text) in paragraphs {
+        body.push_str(&format!(
+            "<w:p><w:pPr><w:pStyle w:val=\"{style}\"/></w:pPr><w:r><w:t><![CDATA[{text}]]></w:t></w:r></w:p>"
+        ));
+    }
+    let xml = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>{body}</w:body></w:document>"
+    );
+    let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    archive.start_file("[Content_Types].xml", options).unwrap();
+    archive.write_all(b"<Types/>").unwrap();
+    archive.start_file("matlab/document.xml", options).unwrap();
+    archive.write_all(xml.as_bytes()).unwrap();
+    archive.finish().unwrap().into_inner()
+}
+
+/// R2026a checkcode and codeIssues: Live Scripts and apps are checked with
+/// Live Editor line numbers, fix ignores them, and the issue tables use the
+/// documented column types.
+#[test]
+fn live_scripts_and_apps_are_checked_with_editor_lines_and_typed_issue_columns() {
+    crate::source_check::admit_test_run_memory();
+    let _serial = runmat_filesystem::provider_override_lock();
+    let files = Arc::new(MemoryFsProvider::with_current_dir("/live"));
+    files
+        .write_project_path(
+            "/live/measure.mlx",
+            &packaged_document(&[
+                ("title", "Saved measurements"),
+                ("text", "Ignore this sample: example_only(3)."),
+                ("code", "measurement = 17"),
+                ("code", "other = 2;"),
+            ]),
+        )
+        .unwrap();
+    files
+        .write_project_path(
+            "/live/viewer.mlapp",
+            &packaged_document(&[(
+                "code",
+                "classdef viewer < handle\n    methods\n        function show(app)\n            shown = 3\n        end\n    end\nend",
+            )]),
+        )
+        .unwrap();
+    files
+        .write_project_path("/live/plain.m", b"value = 4\n")
+        .unwrap();
+    files
+        .write_project_path("/broken/broken.mlx", b"not a package")
+        .unwrap();
+    let _provider = runmat_filesystem::replace_provider(files.clone());
+    let mut session = crate::RunMatSession::with_frozen_environment(false, false, vec![]).unwrap();
+    let result = crate::execute_text_request_for_testing(
+        &mut session,
+        r#"
+        live = checkcode('measure.mlx', '-id', '-config=factory');
+        assert(numel(live) == 1 && strcmp(live.id, 'NOPTS') && live.line == 3);
+        app = checkcode('viewer.mlapp', '-id', '-config=factory');
+        assert(numel(app) == 1 && strcmp(app.id, 'NOPRT') && app.line == 4);
+        [text, paths] = checkcode('measure', '-string', '-config=factory');
+        assert(startsWith(text, 'L 3 (C '), text);
+        assert(endsWith(paths{1}, 'measure.mlx'));
+        report = codeIssues(pwd, CodeAnalyzerConfiguration='factory');
+        assert(numel(report.Files) == 3);
+        issues = report.Issues;
+        names = cellstr(string(issues.Properties.VariableNames));
+        assert(isequal(names(:)', {'Location', 'Severity', 'Fixability', 'Description', 'CheckID', 'LineStart', 'LineEnd', 'ColumnStart', 'ColumnEnd', 'FullFilename'}), strjoin(names(:)', ','));
+        assert(isstring(issues.Location) && isstring(issues.Description) && isstring(issues.FullFilename));
+        assert(iscategorical(issues.Severity) && iscategorical(issues.Fixability) && iscategorical(issues.CheckID));
+        assert(isa(issues.LineStart, 'double') && isa(issues.ColumnEnd, 'double'));
+        mlx = issues(issues.Location == "measure.mlx", :);
+        assert(height(mlx) == 1 && mlx.LineStart == 3 && mlx.CheckID == 'NOPTS' && mlx.Fixability == 'auto');
+        assert(any(issues.Location == "viewer.mlapp" & issues.LineStart == 4));
+        try
+            checkcode('/broken/broken.mlx', '-fullpath');
+            error('expected an unreadable package error');
+        catch err
+            assert(contains(err.message, 'not a Live Script or app package'), err.message);
+        end
+        suppressed = report.SuppressedIssues;
+        snames = cellstr(string(suppressed.Properties.VariableNames));
+        assert(strcmp(snames{5}, 'Suppression') && iscategorical(suppressed.CheckID));
+        [after, results] = fix(report, 'NOPTS');
+        assert(iscategorical(results.CheckID));
+        assert(height(results) == 2 && sum(results.Success) == 1);
+        assert(all(endsWith(results.FullFilename(results.Success), "plain.m")));
+        assert(all(results.ErrorID(~results.Success) == "RunMat:CodeAnalyzer:PackagedSourceFix"));
+        assert(sum(after.Issues.CheckID == 'NOPTS') == 1);
+    "#,
+    )
+    .unwrap();
+    assert!(result.error.is_none(), "{:?}", result.error);
+    assert_eq!(
+        String::from_utf8(files.read_project_path("/live/plain.m").unwrap()).unwrap(),
+        "value = 4;\n"
+    );
 }
 
 #[test]

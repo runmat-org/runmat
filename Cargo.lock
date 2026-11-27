@@ -9159,6 +9159,7 @@ dependencies = [
  "tracing",
  "uuid",
  "wasm-bindgen-test",
+ "zip",
 ]
 
 [[package]]

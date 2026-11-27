@@ -99,7 +99,9 @@ pub const CODE_ISSUES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "`NOPTS` and `NOPRT` add missing semicolons. `STRQUOT` replaces a call such as `string('label')` with a double-quoted string literal when the call resolves to the builtin.",
             ] },
             BuiltinDocumentationSection { heading: "Supported inputs", paragraphs: &[
-                "Analyze ordinary and plain-text Live Script `.m` files. The source checker ignores Live Editor markup stored as comments. Binary Live Scripts (`.mlx`) and MATLAB apps (`.mlapp`) are not supported. Use `export(report, 'issues.sarif')` to write a report. The SARIF file lists all analyzed files, even ones with no issues.",
+                "Analyze `.m` files, Live Scripts (`.mlx`) and apps (`.mlapp`). A folder selects every such file in it. In a Live Script, text lines are read as comments, so line numbers match the Live Editor's numbering. `fix` changes only `.m` files: it ignores `.mlx` and `.mlapp` files.",
+                "In `report.Issues`, `Location`, `Description` and `FullFilename` are string columns. `Severity` (`info`, `warning` or `error`), `Fixability` (`auto` or `manual`) and `CheckID` are categorical columns, so compare them with `==`, for example `report.Issues(report.Issues.CheckID == \"NOPTS\", :)`. `LineStart`, `LineEnd`, `ColumnStart` and `ColumnEnd` are double. `SuppressedIssues` adds a `Suppression` string column after `Description`.",
+                "Use `export(report, 'issues.sarif')` to write a report. The SARIF file lists all analyzed files, even ones with no issues.",
             ] },
         ],
         examples: &[BuiltinExample {

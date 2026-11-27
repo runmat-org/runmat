@@ -25,7 +25,7 @@ pub(crate) use self::containers::{
     categorical_from_args, categorical_label_view, categorical_labels,
     categorical_levels_for_observations, categorical_max_evaluate, categorical_min_evaluate,
     categorical_observation_labels, categorical_values_equal, is_categorical_operand,
-    timetable_row_times, CategoricalComparison,
+    timetable_row_times, CategoricalComparison, CategoricalLabelView,
 };
 pub use self::display::{
     categorical_display_text, categorical_summary, table_display_text, table_summary_text,

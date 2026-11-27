@@ -72,7 +72,7 @@ async fn save_builtin(
     }
 
     let request = parse_arguments(args.view().range(option_start..)?).await?;
-    let compress = selected_compression(runtime.as_ref(), &request).await?;
+    let format = selected_format(runtime.as_ref(), &request).await?;
     let regex_patterns: Vec<Regex> = request
         .regex_patterns
         .iter()
@@ -154,12 +154,21 @@ async fn save_builtin(
             .await?;
         }
 
+        // `-append` without a version option keeps an existing file's version.
+        let format = if request.append
+            && request.version.is_none()
+            && existing_is_v73(&destination, &mut cooperation).await?
+        {
+            SaveFormat::V73
+        } else {
+            format
+        };
         encode_selected_entries(
             unique_entries,
             &destination,
             &mut cooperation,
             &deferred_preflight,
-            compress,
+            format,
         )
         .await?;
         Ok(Value::Num(0.0))
@@ -271,7 +280,7 @@ async fn encode_selected_entries(
     destination: &MatFsPath,
     cooperation: &mut MatCodecCooperation<'_>,
     preflight: &MatDeferredPreflight,
-    compress: bool,
+    format: SaveFormat,
 ) -> BuiltinResult<()> {
     let roots = preflight.retain_batch(entries.iter().map(|(_, value)| value))?;
     inspect_deferred_values(&entries, cooperation, preflight).await?;
@@ -290,24 +299,61 @@ async fn encode_selected_entries(
         cooperation.completed(0).await?;
     }
     preflight.check_current()?;
-    write_mat_file_with(
-        destination,
-        &mat_vars,
-        MatEncodingOwner::Save,
-        cooperation,
-        compress,
-    )
-    .await
+    match format {
+        SaveFormat::V5 { compress } => {
+            write_mat_file_with(
+                destination,
+                &mat_vars,
+                MatEncodingOwner::Save,
+                cooperation,
+                compress,
+            )
+            .await
+        }
+        SaveFormat::V73 => {
+            let vars = mat_vars
+                .iter()
+                .map(|var| (var.name.as_str(), &var.array))
+                .collect::<Vec<_>>();
+            crate::builtins::io::hdf5::mat_v73::write(
+                BUILTIN_NAME,
+                destination.path().to_path_buf(),
+                &vars,
+            )
+        }
+    }
+}
+
+async fn existing_is_v73(
+    destination: &MatFsPath,
+    cooperation: &mut MatCodecCooperation<'_>,
+) -> BuiltinResult<bool> {
+    use std::io::Read;
+    let Ok(file) = cooperation.await_io(destination.open()).await? else {
+        return Ok(false);
+    };
+    let mut head = Vec::with_capacity(32);
+    let _ = file.take(32).read_to_end(&mut head);
+    Ok(crate::builtins::io::hdf5::mat_v73::is_header(&head))
+}
+
+/// The MAT-file layout `save` writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SaveFormat {
+    /// Level 5 (`-v6` uncompressed, `-v7` optionally compressed).
+    V5 { compress: bool },
+    /// HDF5-based version 7.3, written through the HDF5 owner.
+    V73,
 }
 
 /// Version and compression: explicit `-v6`/`-v7`/`-v7.3` and
 /// `-nocompression` first, else `matlab.general.matfile.SaveFormat` and
 /// `EnableCompression` (factory "v7", compressed). Version 6 is never
-/// compressed; version 7.3 (HDF5) is not written by RunMat.
-async fn selected_compression(
+/// compressed; version 7.3 is written uncompressed.
+async fn selected_format(
     runtime: Option<&crate::context::RuntimeContext>,
     request: &controls::SaveRequest,
-) -> BuiltinResult<bool> {
+) -> BuiltinResult<SaveFormat> {
     let (version, compression) = match request.version {
         Some(version) => (version.to_owned(), !request.nocompression),
         None => {
@@ -322,11 +368,14 @@ async fn selected_compression(
         }
     };
     match version.as_str() {
-        "v6" => Ok(false),
-        "v7" => Ok(compression),
-        _ => Err(save_error_with(
+        "v6" => Ok(SaveFormat::V5 { compress: false }),
+        "v7" => Ok(SaveFormat::V5 {
+            compress: compression,
+        }),
+        "v7.3" => Ok(SaveFormat::V73),
+        other => Err(save_error_with(
             &SAVE_ERROR_INVALID_OPTION,
-            "save: MAT-file version 7.3 (HDF5) is not supported in RunMat; use -v7 or -v6",
+            format!("save: unknown MAT-file version '{other}'"),
         )),
     }
 }
