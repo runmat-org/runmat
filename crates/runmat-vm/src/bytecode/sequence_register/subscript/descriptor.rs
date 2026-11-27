@@ -11,9 +11,13 @@ pub(super) fn validate_subscript_descriptors(instructions: &[Instr]) -> Result<(
         {
             if !*to_sequence_register
                 || *selection != runmat_types::SequenceUse::RequireSingle
-                || !matches!(steps.as_slice(),
-                    [super::super::super::BytecodeSubscriptStep::DottedInvoke { member, .. }]
-                        if runmat_builtins::builtin_method_may_have_no_statement_output(&member.0))
+                || !matches!(
+                    steps.last(),
+                    Some(
+                        super::super::super::BytecodeSubscriptStep::DottedInvoke { .. }
+                            | super::super::super::BytecodeSubscriptStep::Parentheses { .. }
+                    )
+                )
             {
                 return Err(format!("automatic statement subscript at instruction {pc} has no verified terminal method and output owner"));
             }

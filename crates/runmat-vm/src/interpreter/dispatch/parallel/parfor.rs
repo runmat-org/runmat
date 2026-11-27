@@ -362,6 +362,14 @@ async fn execute_parfor_tasks(
             ),
         ),
     );
+    // A region inside a function runs under that function's selected view;
+    // the worker resolves the region in the unit that owns this body, not in
+    // the caller's primary program.
+    let region_owner = execution
+        .bytecode
+        .active_function
+        .and_then(|_| execution.bytecode.function_registry.static_root_binding())
+        .map(Box::new);
     let mut tasks = SubmittedTaskGroup::with_capacity(&context.runtime, graph.chunks.len());
     for chunk in &graph.chunks {
         let values = iterations[chunk.start..chunk.start + chunk.len].to_vec();
@@ -392,6 +400,7 @@ async fn execute_parfor_tasks(
                     },
                     arguments,
                     requested_outputs: 1,
+                    region_owner: region_owner.clone(),
                 },
                 retry: runmat_execution::RetryPolicy::IdempotentInfrastructure,
                 program_revision: program

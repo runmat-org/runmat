@@ -591,11 +591,40 @@ pub(crate) async fn try_call_retained_builtin_sequence_with_outputs(
     try_call_retained_builtin_sequence_with_outputs_policy(
         name,
         args,
-        output_count,
+        Some(output_count),
         context,
         RetainedDispatchPolicy::Normal,
     )
     .await
+}
+
+/// Call a builtin for a suppressed statement `f();`: nargout = 0 with no
+/// explicit output request, so the builtin returns its ordinary first value
+/// (which becomes ans) or performs its no-output form, such as a plot.
+pub(crate) async fn try_call_retained_builtin_sequence_for_statement(
+    name: &str,
+    args: crate::call::BuiltinArguments,
+    context: Option<&crate::context::RuntimeContext>,
+) -> Result<Option<crate::execution::RootedValueSequence>, RuntimeError> {
+    let _presentation = crate::output_context::push_output_count(0)?;
+    try_call_retained_builtin_sequence_with_outputs_policy(
+        name,
+        args,
+        None,
+        context,
+        RetainedDispatchPolicy::Normal,
+    )
+    .await
+}
+
+/// Borrowed-argument form of [`try_call_retained_builtin_sequence_for_statement`].
+pub async fn try_call_builtin_sequence_for_statement_in_context(
+    context: &crate::context::RuntimeContext,
+    name: &str,
+    args: &[Value],
+) -> Result<Option<crate::execution::RootedValueSequence>, RuntimeError> {
+    let args = crate::call::BuiltinArguments::from_borrowed(args, Some(context))?;
+    try_call_retained_builtin_sequence_for_statement(name, args, Some(context)).await
 }
 
 /// Explicit registered-builtin bypass: no semantic, method, distributed or
@@ -610,7 +639,7 @@ pub(crate) async fn call_retained_registered_builtin_sequence_with_outputs(
     try_call_retained_builtin_sequence_with_outputs_policy(
         name,
         args,
-        output_count,
+        Some(output_count),
         context,
         RetainedDispatchPolicy::RegisteredOnly,
     )
@@ -621,7 +650,7 @@ pub(crate) async fn call_retained_registered_builtin_sequence_with_outputs(
 async fn try_call_retained_builtin_sequence_with_outputs_policy(
     name: &str,
     args: crate::call::BuiltinArguments,
-    output_count: usize,
+    output_count: Option<usize>,
     context: Option<&crate::context::RuntimeContext>,
     policy: RetainedDispatchPolicy,
 ) -> Result<Option<crate::execution::RootedValueSequence>, RuntimeError> {
@@ -635,7 +664,7 @@ async fn try_call_retained_builtin_sequence_with_outputs_policy(
                 .scope(try_call_retained_builtin_sequence_with_policy(
                     name,
                     args,
-                    Some(output_count),
+                    output_count,
                     Some(context.clone()),
                     observation.clone(),
                     policy,
@@ -646,7 +675,7 @@ async fn try_call_retained_builtin_sequence_with_outputs_policy(
             try_call_retained_builtin_sequence_with_policy(
                 name,
                 args,
-                Some(output_count),
+                output_count,
                 None,
                 None,
                 policy,

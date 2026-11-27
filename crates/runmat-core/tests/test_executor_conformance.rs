@@ -512,19 +512,72 @@ async fn ordinary_commands_share_the_compiler_owned_ans_binding() {
         &[false]
     };
     for &jit in modes {
-        for (index, (source, expected)) in [
-            ("1 + 1\nans + 1\n", Some(3.0)),
-            ("1 + 1\nans = 7;\n", Some(7.0)),
-            ("1 + 1\nanswer = 42;\nanswer\n", Some(2.0)),
-            ("1 + 1;\ndisp(7)\n", None),
-            ("answer = 42;\nanswer\n", None),
-            ("1 + 1\nclear ans\n", None),
+        // MATLAB R2026a: an expression statement that is a call (`f()`,
+        // `f(x)`, `f;`, `obj.m()`) calls with nargout = 0, displayed or
+        // suppressed; ans takes the callee's first output when it assigned
+        // one. Indexing that is not a call (`x(2)`, `s.f`, `c{1}`) sets ans.
+        // https://www.mathworks.com/help/matlab/ref/ans.html
+        // https://www.mathworks.com/help/matlab/ref/nargout.html
+        const NOOUT: &str = "function noout()\nend\n";
+        let cases: Vec<(String, Option<f64>, bool)> = [
+            ("1 + 1\nans + 1\n", Some(3.0), true),
+            ("1 + 1\nans = 7;\n", Some(7.0), false),
+            ("1 + 1\nanswer = 42;\nanswer\n", Some(2.0), false),
+            ("1 + 1;\ndisp(7)\n", Some(2.0), false),
+            ("answer = 42;\nanswer\n", None, false),
+            ("1 + 1\nclear ans\n", None, false),
+            ("1 + 1;\nans + 1;\n", Some(3.0), true),
+            ("5;\nx = 3;\nx;\n", Some(5.0), false),
         ]
         .into_iter()
-        .enumerate()
-        {
+        .map(|(source, expected, hot)| (source.to_owned(), expected, hot))
+        .chain(
+            [
+                ("sin(0)", "", Some(0.0)),
+                ("x(2)", "x = [10 20 30];\n", Some(20.0)),
+                ("s.f", "s.f = 4;\n", Some(4.0)),
+                ("c{1}", "c = {6, 7};\n", Some(6.0)),
+                ("fprintf('')", "2 + 2;\n", Some(4.0)),
+                ("noout", "2 + 2;\n", Some(4.0)),
+                ("noout()", "2 + 2;\n", Some(4.0)),
+                ("twice(4)", "", Some(8.0)),
+                ("maybe(0)", "5;\n", Some(5.0)),
+                ("maybe(1)", "5;\n", Some(1.0)),
+                ("vout(3)", "", Some(3.0)),
+                ("seen()", "", Some(0.0)),
+                ("s.f()", "s.f = @() 7;\n", Some(7.0)),
+                ("s.g()", "2 + 2;\ns.g = @noout;\n", Some(4.0)),
+                ("h()", "5;\nh = @noout;\n", Some(5.0)),
+                ("k()", "k = @() 9;\n", Some(9.0)),
+                ("max([1 9 3])", "", Some(9.0)),
+                ("freqz([1 1], 1)", "5;\n", Some(5.0)),
+                ("tic", "5;\n", Some(5.0)),
+            ]
+            .into_iter()
+            .flat_map(|(statement, setup, expected)| {
+                let functions = format!(
+                    "{NOOUT}function r = twice(x)\nr = 2 * x;\nend\n\
+                     function r = maybe(x)\nif x\nr = 1;\nend\nend\n\
+                     function varargout = vout(x)\nvarargout{{1}} = x;\nend\n\
+                     function r = seen()\nr = nargout;\nend\n"
+                );
+                [";", ""].into_iter().map(move |terminator| {
+                    (
+                        format!("{setup}{statement}{terminator}\n{functions}"),
+                        expected,
+                        // The suppressed and displayed `x(2)` forms are also
+                        // taken to native execution.
+                        statement == "x(2)" || statement == "twice(4)",
+                    )
+                })
+            }),
+        )
+        .collect();
+        for (source, expected, hot) in cases {
+            let source = source.as_str();
+            let hot = jit && hot;
             let mut session = RunMatSession::with_options(jit, false).unwrap();
-            for _ in 0..if jit && index == 0 { 12 } else { 1 } {
+            for _ in 0..if hot { 12 } else { 1 } {
                 let request = runmat_core::abi::ExecutionRequest::for_source(
                     runmat_core::abi::SourceInput::Text {
                         name: "<ans-command>".into(),
@@ -546,10 +599,10 @@ async fn ordinary_commands_share_the_compiler_owned_ans_binding() {
                     "jit={jit}, {source}"
                 );
             }
-            if jit && index == 0 {
+            if hot {
                 assert!(
                     session.stats().jit_compiled > 0,
-                    "ordinary ans never reached native execution"
+                    "ordinary ans never reached native execution: {source}"
                 );
             }
         }

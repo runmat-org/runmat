@@ -156,14 +156,15 @@ impl ClosureIssuanceAbi {
                 optional_binding_shape(hir, selected.abi.implicit_nargin)?,
                 optional_binding_shape(hir, selected.abi.implicit_nargout)?,
             ],
-            canonical_output_forwarding: match selected.body.statements.as_slice() {
-                [statement] => matches!(&statement.kind,
-                    runmat_hir::HirStmtKind::SequenceAssign { target, .. }
-                        if super::anonymous_output_forwarding_target(selected, target)
-                            && selected.abi.varargout.is_some_and(|output| selected.outputs == [output])
-                            && selected.abi.implicit_nargout.is_some_and(|count| selected.locals.contains(&count))),
-                _ => false,
-            },
+            canonical_output_forwarding: super::anonymous_forwarding_body(selected).is_some()
+                && selected
+                    .abi
+                    .varargout
+                    .is_some_and(|output| selected.outputs == [output])
+                && selected
+                    .abi
+                    .implicit_nargout
+                    .is_some_and(|count| selected.locals.contains(&count)),
         })
     }
 

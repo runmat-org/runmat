@@ -167,26 +167,31 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
                 },
                 move |(selected, requested_outputs, automatic)| match selected {
                     SelectedCall::Declared { method, arguments } => Either::Left(async move {
-                        let suppress = automatic
-                            && crate::object::protocol::invocation::automatic_method_output_count(
-                                &method,
-                            )? == 0;
+                        // A statement `obj.m()` / `obj.m();` calls the method
+                        // with nargout = 0; its first output, when assigned,
+                        // becomes ans.
                         // The method body sees the caller's output count, as a
                         // function-form call of the same method does.
-                        let _presentation =
-                            crate::output_context::push_output_count(if suppress {
-                                0
-                            } else {
-                                requested_outputs
-                            })?;
-                        crate::object::protocol::invoke_resolved_object_method_retained(
-                            runtime,
-                            &method,
-                            arguments,
-                            if suppress { 0 } else { requested_outputs },
-                        )
-                        .await
-                        .map(|values| Some(if suppress { None } else { Some(values) }))
+                        if automatic {
+                            let _presentation = crate::output_context::push_output_count(0)?;
+                            let values =
+                                crate::object::protocol::invoke_resolved_object_method_for_statement(
+                                    runtime, &method, arguments,
+                                )
+                                .await?;
+                            super::statement_call_output(values).map(Some)
+                        } else {
+                            let _presentation =
+                                crate::output_context::push_output_count(requested_outputs)?;
+                            crate::object::protocol::invoke_resolved_object_method_retained(
+                                runtime,
+                                &method,
+                                arguments,
+                                requested_outputs,
+                            )
+                            .await
+                            .map(|values| Some(Some(values)))
+                        }
                     }),
                     SelectedCall::Fallback {
                         base,
@@ -214,9 +219,10 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
                             selected,
                             request,
                             requested_outputs,
+                            automatic,
                             caller_function_name,
                         )
-                        .map(|result| result.map(|values| values.map(Some))),
+                        .map(|result| result.map(Some)),
                     )),
                 },
             )
@@ -238,6 +244,7 @@ async fn stored<A: std::borrow::Borrow<super::super::ObjectAccessContext>>(
     selected: StoredMemberSelection,
     request: &SubscriptReadRequest<A>,
     requested_outputs: usize,
+    automatic: bool,
     caller_function_name: Option<&str>,
 ) -> Result<Option<RootedValueSequence>, RuntimeError> {
     let StoredMemberSelection {
@@ -259,6 +266,17 @@ async fn stored<A: std::borrow::Borrow<super::super::ObjectAccessContext>>(
     let member_value = resolve_single(member_sequence)?;
     let result = if super::callable::is_callable_value(&member_value) {
         let arguments = call_arguments(runtime, components)?;
+        // A statement `s.f()` with a stored callable calls it with nargout 0.
+        if automatic {
+            let values = super::callable::invoke_for_statement(
+                runtime,
+                member_value.value().clone(),
+                arguments.into(),
+                input_callsite,
+            )
+            .await?;
+            return super::statement_call_output(values);
+        }
         super::callable::invoke(
             runtime,
             member_value.value().clone(),

@@ -21,6 +21,10 @@ fn lower_source(source: &str) -> runmat_hir::HirAssembly {
         .assembly
 }
 
+/// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+/// suppressed; ans takes the first output the callee assigned.
+/// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+/// https://www.mathworks.com/help/matlab/ref/ans.html
 #[test]
 fn zero_output_call_statement_does_not_discard_a_nonexistent_value() {
     for source in [
@@ -38,6 +42,10 @@ fn zero_output_call_statement_does_not_discard_a_nonexistent_value() {
             bytecode.instructions.iter().any(|instruction| matches!(
                 instruction,
                 Instr::CallBuiltinMulti(_, _, 0)
+                    | Instr::CallAutomaticStatement {
+                        requested_outputs: 0,
+                        ..
+                    }
                     | Instr::CallSemanticFunctionMulti(_, _, 0)
                     | Instr::CallFevalMulti(_, 0)
                     | Instr::CallFevalExpandMultiOutput(_, 0)
@@ -46,6 +54,10 @@ fn zero_output_call_statement_does_not_discard_a_nonexistent_value() {
                     | Instr::CallFunctionExpandMultiOutput { out_count: 0, .. }
                     | Instr::CallWorkspaceFirstExpandMultiOutput { out_count: 0, .. }
                     | Instr::CallFunctionMulti { out_count: 0, .. }
+                    | Instr::ReadSubscriptPath {
+                        context: runmat_types::ObjectIndexingContext::AutomaticStatement,
+                        ..
+                    }
                     | Instr::ReadSubscriptPath {
                         selection: runmat_types::SequenceUse::Discard,
                         context: runmat_types::ObjectIndexingContext::Statement,
@@ -67,19 +79,47 @@ fn zero_output_call_statement_does_not_discard_a_nonexistent_value() {
     }
 }
 
+/// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+/// suppressed; ans takes the first output the callee assigned.
+/// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+/// https://www.mathworks.com/help/matlab/ref/ans.html
+/// A value expression statement discards its stack value after ans takes it;
+/// a call statement has no stack value and publishes its optional first
+/// output to ans instead.
 #[test]
 fn value_producing_expression_statement_still_discards_its_value() {
-    for source in ["7;", "sin(0)"] {
-        let bytecode = compile_source(source);
-        assert!(
-            bytecode
-                .instructions
-                .iter()
-                .any(|instruction| matches!(instruction, Instr::Pop)),
-            "value-producing statement must discard its result: {source}; {:?}",
-            bytecode.instructions
-        );
-    }
+    let bytecode = compile_source("7;");
+    assert!(
+        bytecode
+            .instructions
+            .iter()
+            .any(|instruction| matches!(instruction, Instr::Pop)),
+        "value-producing statement must discard its result: {:?}",
+        bytecode.instructions
+    );
+    let bytecode = compile_source("sin(0)");
+    assert!(
+        bytecode.instructions.windows(2).any(|pair| matches!(
+            pair,
+            [
+                Instr::CallAutomaticStatement {
+                    requested_outputs: 0,
+                    ..
+                },
+                Instr::PublishAutomaticStatement { display: true, .. }
+            ]
+        )),
+        "call statement runs at nargout 0 and publishes ans: {:?}",
+        bytecode.instructions
+    );
+    assert!(
+        !bytecode
+            .instructions
+            .iter()
+            .any(|instruction| matches!(instruction, Instr::Pop)),
+        "call statement has no stack value to discard: {:?}",
+        bytecode.instructions
+    );
 }
 
 #[test]
@@ -146,6 +186,10 @@ fn resolved_builtin_statement_use_is_not_output_arity_or_a_spelling_match() {
     }
 }
 
+/// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+/// suppressed; ans takes the first output the callee assigned.
+/// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+/// https://www.mathworks.com/help/matlab/ref/ans.html
 #[test]
 fn automatic_function_statement_preserves_explicit_and_lexical_output_use() {
     let statement = compile_source("e = MException('Fixture:Raised', 'message'); throw(e)");
@@ -188,19 +232,30 @@ fn automatic_function_statement_preserves_explicit_and_lexical_output_use() {
         Instr::CallBuiltinMulti(name, 1, 0) if name == "rethrow"
     )));
 
-    for source in [
-        "e = MException('Fixture:Raised', 'message'); out = throw(e);",
-        "throw(41)\nfunction out = throw(x)\nout = x + 1;\nend",
-    ] {
-        let bytecode = compile_source(source);
-        assert!(
-            !bytecode.instructions.iter().any(|instruction| matches!(
-                instruction,
-                Instr::CallAutomaticStatement { .. } | Instr::PublishAutomaticStatement { .. }
-            )),
-            "{source}"
-        );
-    }
+    // A lexical function shadows the catalogued method and is itself a named
+    // statement call at nargout 0.
+    let lexical = compile_source("throw(41)\nfunction out = throw(x)\nout = x + 1;\nend");
+    assert!(lexical.instructions.windows(2).any(|pair| matches!(
+        pair,
+        [
+            Instr::CallAutomaticStatement {
+                identity: runmat_types::CallableIdentity::BoundFunction(_),
+                requested_outputs: 0,
+                ..
+            },
+            Instr::PublishAutomaticStatement { display: true, .. }
+        ]
+    )));
+
+    let source = "e = MException('Fixture:Raised', 'message'); out = throw(e);";
+    let bytecode = compile_source(source);
+    assert!(
+        !bytecode.instructions.iter().any(|instruction| matches!(
+            instruction,
+            Instr::CallAutomaticStatement { .. } | Instr::PublishAutomaticStatement { .. }
+        )),
+        "{source}"
+    );
 }
 
 #[test]
@@ -369,4 +424,62 @@ fn unsuppressed_expression_emits_at_its_own_mir_output_site() {
         }
     }
     assert_eq!(outputs, 1, "one expression-output site owns both effects");
+}
+
+/// A nested function called as a statement shares its parent's variables
+/// (MATLAB R2026a, "Nested Functions": variables in the parent function are
+/// shared with the nested function). The statement form carries the same
+/// capture slots as the ordinary call.
+/// https://www.mathworks.com/help/releases/R2026a/matlab/matlab_prog/nested-functions.html
+#[test]
+fn nested_function_statement_call_carries_capture_slots() {
+    let bytecode = compile_source(
+        "r = parent(2);\nfunction out = parent(x)\nshared = x;\nbump(1);\nout = shared;\nfunction y = bump(delta)\nshared = shared + delta;\ny = shared;\nend\nend",
+    );
+    let instructions = bytecode
+        .instructions
+        .iter()
+        .chain(
+            bytecode
+                .function_registry
+                .functions
+                .values()
+                .flat_map(|function| function.instructions.iter()),
+        )
+        .chain(
+            bytecode
+                .bound_functions
+                .values()
+                .flat_map(|function| function.instructions.iter()),
+        );
+    let statements: Vec<_> = instructions
+        .filter_map(|instruction| match instruction {
+            Instr::CallAutomaticStatement {
+                identity: runmat_types::CallableIdentity::BoundFunction(_),
+                capture_slots,
+                ..
+            } => Some(capture_slots.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        statements
+            .iter()
+            .any(|slots| slots.as_ref().is_some_and(|slots| slots.len() == 1)),
+        "nested statement call lacks its shared capture slot: {statements:?}"
+    );
+
+    // A function without shared variables passes no capture slots.
+    let local = compile_source("noop(7); function noop(x); end");
+    assert!(
+        local.instructions.iter().all(|instruction| !matches!(
+            instruction,
+            Instr::CallAutomaticStatement {
+                capture_slots: Some(slots),
+                ..
+            } if !slots.is_empty()
+        )),
+        "{:?}",
+        local.instructions
+    );
 }

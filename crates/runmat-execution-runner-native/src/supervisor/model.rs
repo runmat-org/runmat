@@ -297,11 +297,6 @@ impl GraphBatchSubmission {
                     "explicit Graph attachments require a retained scheduled task".into(),
                 ));
             }
-            if self.is_script_workspace() {
-                attachments
-                    .require_data_only()
-                    .map_err(NativeExecutionError::Protocol)?;
-            }
             attachments
                 .validate()
                 .map_err(NativeExecutionError::Protocol)?;

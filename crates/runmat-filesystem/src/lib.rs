@@ -24,6 +24,8 @@ mod native_path_intent;
 mod provider_path;
 mod captured_read;
 mod resource;
+#[cfg(not(target_arch = "wasm32"))]
+mod local_job_attachments;
 mod selected_provider;
 mod source_overlay;
 mod staged_output;
@@ -51,6 +53,8 @@ pub use dialog::*;
 pub use invocation::{
     register_invocation_filesystem_resolver, InvocationFilesystem, InvocationFilesystemSelection,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use local_job_attachments::LocalJobAttachmentFilesystem;
 pub use mapped_backing::{
     capture_mapped_backing, capture_mapped_backing_on, CapturedMappedBacking, FsMappedBacking,
     FsMappedWriteDisposition, FsMappedWriteFailure, FsMappedWriteOutcome,

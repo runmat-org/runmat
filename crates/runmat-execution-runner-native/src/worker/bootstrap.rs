@@ -86,8 +86,9 @@ impl PrivateWorkerBootstrap {
                     // Verify the parent-issued artifact's digest before the
                     // process can touch the descriptor payload or user code.
                     let opened = super::open_staged_graph(reference.clone())?;
+                    // Script grants carry the same certified hook inventory
+                    // as Function jobs, so both admit the shared tier.
                     if opened.program.request.job_id != Some(ticket.job)
-                        || opened.script_grant.is_some()
                         || (opened.program.attached_task_hooks.is_none()
                             && opened.empty_attachment_inventory.is_none())
                     {

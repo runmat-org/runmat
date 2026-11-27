@@ -279,7 +279,7 @@ fn transfer_block(
             }
             MirStmtKind::Expr(_) => {}
             MirStmtKind::StatementOutput(output) => {
-                if let crate::MirStatementOutputSource::AutomaticCall { ans } = output.source {
+                if let crate::MirStatementOutputSource::AutomaticCall { ans, .. } = output.source {
                     if state[ans.0] == InitFact::Unassigned {
                         state[ans.0] = InitFact::MaybeAssigned;
                     }

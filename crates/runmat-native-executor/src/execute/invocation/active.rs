@@ -50,7 +50,8 @@ impl ActiveInvocation {
             state,
             entrypoint,
             argument_refs,
-            results: vec![NativeValueRef::NULL; requested_outputs as usize],
+            // At nargout 0 the callee may return its optional first output.
+            results: vec![NativeValueRef::NULL; requested_outputs.max(1) as usize],
             requested_outputs,
             resume,
             resume_pending: false,

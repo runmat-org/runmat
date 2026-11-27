@@ -37,6 +37,7 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::Await
         | Instr::FetchOutputs { .. }
         | Instr::FetchNext { .. }
+        | Instr::WaitFutures { .. }
         | Instr::EnsurePool(..)
         | Instr::CurrentPool(..)
         | Instr::ExecuteParfor { .. }

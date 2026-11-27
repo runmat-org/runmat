@@ -10,6 +10,7 @@ use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 pub(crate) mod convolution;
 mod cooperation;
 mod iir_boundary;
+pub(crate) mod spectrum_axes;
 pub(super) mod output_precision;
 mod waveform_boundary;
 mod waveform_control;

@@ -3,6 +3,9 @@ use crate::{error::contract_error, ArtifactResult};
 use runmat_execution::{console::ConsoleLimits, EnvironmentSnapshot};
 use serde::{Deserialize, Serialize};
 
+/// Largest pool a batch job's worker opens (MATLAB `Pool`).
+pub const MAX_JOB_POOL_WORKERS: u32 = 2000;
+
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GraphInvocationControls {
@@ -13,6 +16,10 @@ pub struct GraphInvocationControls {
     /// only for local jobs whose client resolved MATLAB `CurrentFolder`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_folder: Option<String>,
+    /// `[min max]` workers of the pool a durable batch job's worker opens
+    /// for the job's parfor, spmd and parfeval (MATLAB `Pool`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool: Option<[u32; 2]>,
 }
 
 impl GraphInvocationControls {
@@ -31,6 +38,7 @@ impl GraphInvocationControls {
         self.environment.entries().is_empty()
             && self.console.is_none()
             && self.current_folder.is_none()
+            && self.pool.is_none()
     }
 
     pub fn validate(&self) -> ArtifactResult<()> {
@@ -39,6 +47,13 @@ impl GraphInvocationControls {
             if folder.is_empty() || folder.contains('\0') || folder.len() > 32 * 1024 {
                 return Err(crate::ArtifactError::Invalid(
                     "invalid captured job CurrentFolder".into(),
+                ));
+            }
+        }
+        if let Some([minimum, maximum]) = self.pool {
+            if minimum == 0 || minimum > maximum || maximum > MAX_JOB_POOL_WORKERS {
+                return Err(crate::ArtifactError::Invalid(
+                    "invalid captured job Pool range".into(),
                 ));
             }
         }
@@ -72,6 +87,7 @@ mod tests {
             environment: environment.clone(),
             console,
             current_folder: None,
+            pool: None,
         };
         controls.validate().unwrap();
         assert!(!controls.is_empty());

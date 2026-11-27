@@ -452,21 +452,31 @@ pub(super) async fn invoke_unqualified_statement(
     runtime: &RuntimeContext,
     identity: CallableIdentityOwner,
     args: crate::call::BuiltinArguments,
+    requested_outputs: usize,
     metadata: CallableMetadata,
     fallback_policy: CallableFallbackPolicy,
 ) -> Result<Option<crate::execution::RootedValue>, RuntimeError> {
+    // Zero requested outputs is a suppressed statement: the callee runs with
+    // nargout = 0 and a value it returns anyway becomes the statement result.
+    let statement_result = |output: RootedValueSequence| {
+        if requested_outputs == 0 {
+            output.into_optional_first()
+        } else {
+            output.try_into_single().map(Some)
+        }
+    };
     let args = args.into_supplied_function_arguments(Some(runtime))?;
     let args = match try_semantic_selection(
         Some(runtime),
         &identity,
         args,
-        1,
+        requested_outputs,
         &metadata,
         fallback_policy,
     )
     .await
     {
-        std::ops::ControlFlow::Break(result) => return result?.try_into_single().map(Some),
+        std::ops::ControlFlow::Break(result) => return statement_result(result?),
         std::ops::ControlFlow::Continue(args) => args,
     };
     if let CallableIdentity::DynamicName(_) = identity.as_identity() {
@@ -484,17 +494,17 @@ pub(super) async fn invoke_unqualified_statement(
             }
         }
     }
-    forward_descriptor_fallback(
-        Some(runtime),
-        identity.as_identity(),
-        args,
-        1,
-        &metadata,
-        fallback_policy,
+    statement_result(
+        forward_descriptor_fallback(
+            Some(runtime),
+            identity.as_identity(),
+            args,
+            requested_outputs,
+            &metadata,
+            fallback_policy,
+        )
+        .await?,
     )
-    .await?
-    .try_into_single()
-    .map(Some)
 }
 
 /// Continue only after semantic selection declined the exact original owner.

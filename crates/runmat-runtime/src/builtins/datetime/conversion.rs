@@ -276,7 +276,7 @@ pub(super) fn datevec_matrix_from_serial_tensor(serials: &Tensor) -> BuiltinResu
     Tensor::new(data, vec![rows, 6]).map_err(|err| datetime_error(format!("datevec: {err}")))
 }
 
-pub(super) fn current_naive_local(
+pub(crate) fn current_naive_local(
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<NaiveDateTime> {
     let runtime = runtime

@@ -112,6 +112,43 @@ impl MirCall {
                 if id.0 == SCRIPT_SECRET_BUILTIN)
     }
 
+    /// A statement call `f()` or `f();` names its callee (a builtin, a user
+    /// function or an unresolved name) and calls it with nargout = 0, as
+    /// MATLAB does; the semicolon changes display only. The callee's first
+    /// output, when it returns one, becomes ans. Executor intrinsics,
+    /// workspace-first names, authored arguments and expanded arguments keep
+    /// their ordinary statement output. A bare name (`f;`) is a call only when
+    /// it resolved to a function at compile time.
+    pub fn statement_nargout_zero(&self) -> bool {
+        let callee = match &self.callee {
+            MirCallee::Static(identity) => identity,
+            _ => return false,
+        };
+        let named = match callee {
+            CallableIdentity::Builtin(_)
+            | CallableIdentity::BoundFunction(_)
+            | CallableIdentity::ExternalFunction { .. }
+            | CallableIdentity::ExternalName(_) => true,
+            CallableIdentity::DynamicName(_) => !self.bare_identifier,
+            CallableIdentity::Imported(_)
+            | CallableIdentity::Method(_)
+            | CallableIdentity::AnonymousFunction(_) => false,
+        };
+        named
+            && self.syntax == CallSyntax::Plain
+            && self.workspace_first_name.is_none()
+            && self.authored_arguments.is_none()
+            && self.local_script_secret.is_none()
+            && self.workspace_effect.is_none()
+            && self.environment_effect.is_none()
+            && self.executor_intrinsic().is_none()
+            && self
+                .args
+                .iter()
+                .all(|argument| matches!(argument, MirCallArg::Single(_)))
+            && !self.requires_local_script_secret()
+    }
+
     /// Executor semantics come from the selected builtin contract, not a
     /// spelling table in MIR. Dynamic/user calls retain ordinary dispatch.
     pub fn executor_intrinsic(&self) -> Option<runmat_builtins::BuiltinExecutorIntrinsic> {

@@ -1038,6 +1038,16 @@ impl RootedResult<ValueSequence> {
         Ok(RootedResult { value, _roots })
     }
 
+    /// The first result of a call made with no requested outputs, if the
+    /// callee returned one. A statement `f();` assigns it to ans.
+    pub fn into_optional_first(mut self) -> Result<Option<RootedValue>, crate::RuntimeError> {
+        if self.value.is_empty() {
+            return Ok(None);
+        }
+        self.value.truncate(1);
+        self.try_into_single().map(Some)
+    }
+
     /// Transfer the existing root forest and physical sequence owner into the
     /// canonical iterator. Singles stay inline; aliases retain their backing.
     pub fn try_into_values(self) -> Result<RootedValuesIntoIter, crate::RuntimeError> {

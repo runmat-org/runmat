@@ -495,7 +495,7 @@ fn transfer_statement(
             }
         }
         MirStmtKind::StatementOutput(output) => {
-            if let crate::MirStatementOutputSource::AutomaticCall { ans } = output.source {
+            if let crate::MirStatementOutputSource::AutomaticCall { ans, .. } = output.source {
                 state.effects.0.insert(EffectKind::WorkspaceWrite);
                 if let Some(local) = state.locals.get_mut(ans.0) {
                     local.set(

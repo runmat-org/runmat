@@ -1085,7 +1085,10 @@ impl LoweringCtx {
                 workspace_first_name: None,
                 bare_identifier: false,
             })
-        } else if !needs_dynamic_call_dispatch && requested_outputs.known_count() == Some(1) {
+        } else if !needs_dynamic_call_dispatch
+            && requested_outputs.known_count() == Some(1)
+            && indexing_context != runmat_types::ObjectIndexingContext::Statement
+        {
             HirExprKind::Index(
                 Box::new(base),
                 IndexingSemantics {
@@ -2405,7 +2408,12 @@ impl LoweringCtx {
                     external_binding_effect,
                     Some(runmat_builtins::BuiltinWorkspaceEffect::LoadsExternalBindings)
                 );
-                let requested_outputs = if *suppressed || loads_external_bindings {
+                // A semicolon hides display only. A call statement runs with
+                // nargout = 0 whether displayed or suppressed: MIR selects it
+                // for named calls, and a call through a variable or a dotted
+                // member (`h()`, `s.g()`) is a statement subscript chain that
+                // the executor invokes with nargout = 0 or indexes for a value.
+                let requested_outputs = if loads_external_bindings {
                     RequestedOutputCount::Zero
                 } else {
                     self.requested_outputs_for_expr_stmt(expr)?
@@ -2418,8 +2426,8 @@ impl LoweringCtx {
                 // Establish this scope's result binding only after resolving
                 // the expression: an initial read of ans is still undefined.
                 // Named-variable display and no-output calls never assign ans.
-                if !*suppressed
-                    && lowered.emits_statement_output()
+                // A suppressed statement assigns ans exactly like a displayed one.
+                if lowered.emits_statement_output()
                     && !matches!(lowered.kind, HirExprKind::Binding(_))
                 {
                     let binding = self.define_binding(
@@ -3180,14 +3188,14 @@ impl LoweringCtx {
                         // prepared sequence and rooted function ABI as named
                         // `[varargout{1:nargout}] = ...` forwarding.
                         let body_span = body.span();
-                        let destination = AstStmt::MultiAssign(
+                        let forwarding = AstStmt::MultiAssign(
                             vec![runmat_parser::MultiAssignTarget::LValue(
                                 runmat_parser::LValue::IndexCell(
                                     Box::new(AstExpr::Ident(output_name, body_span)),
                                     vec![AstExpr::Range(
                                         Box::new(AstExpr::Number("1".into(), body_span)),
                                         None,
-                                        Box::new(AstExpr::Ident(nargout_name, body_span)),
+                                        Box::new(AstExpr::Ident(nargout_name.clone(), body_span)),
                                         body_span,
                                     )],
                                 ),
@@ -3196,6 +3204,23 @@ impl LoweringCtx {
                             true,
                             body_span,
                         );
+                        // Called with nargout = 0 (a statement `f()` / `f();`),
+                        // the body runs as a statement: a call body runs at
+                        // nargout = 0, and its value, when it has one, is the
+                        // frame's ans, which the caller receives as the
+                        // optional first output.
+                        let destination = AstStmt::If {
+                            cond: AstExpr::Binary(
+                                Box::new(AstExpr::Ident(nargout_name, body_span)),
+                                runmat_parser::BinOp::Equal,
+                                Box::new(AstExpr::Number("0".into(), body_span)),
+                                body_span,
+                            ),
+                            then_body: vec![AstStmt::ExprStmt(*body.clone(), true, body_span)],
+                            elseif_blocks: Vec::new(),
+                            else_body: Some(vec![forwarding]),
+                            span: body_span,
+                        };
                         let stmt = ctx.lower_stmt_hir(&destination)?.ok_or_else(|| {
                             HirError::new("anonymous result forwarding produced no statement")
                         })?;

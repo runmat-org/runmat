@@ -67,9 +67,10 @@ pub(super) fn dispatch<'a>(
         | Instr::SubmitBatch { .. }
         | Instr::Spawn
         | Instr::SpawnOn => future_creation::suspend(state),
-        Instr::Await | Instr::FetchOutputs { .. } | Instr::FetchNext { .. } => {
-            future_wait::suspend(state)
-        }
+        Instr::Await
+        | Instr::FetchOutputs { .. }
+        | Instr::FetchNext { .. }
+        | Instr::WaitFutures { .. } => future_wait::suspend(state),
         Instr::EnsurePool(..) | Instr::CurrentPool(..) => pool_dispatch::suspend(state),
         Instr::ExecuteParfor { .. } | Instr::ExecuteSpmd { .. } => region_dispatch::suspend(state),
         Instr::Collective { .. } | Instr::Distributed(..) => data_dispatch::suspend(state),

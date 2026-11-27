@@ -574,6 +574,13 @@ impl Compiler {
         body.validate_expression_regions().map_err(|error| {
             CompileError::new(format!("invalid MIR expression region: {error}"))
         })?;
+        // A malformed statement chain reports its typed identifier before
+        // the statement-output check classifies the statement by its steps.
+        for statement in body.blocks.iter().flat_map(|block| &block.statements) {
+            if let MirStmtKind::Expr(MirRvalue::SubscriptChain(chain)) = &statement.kind {
+                self.validate_subscript_chain(chain)?;
+            }
+        }
         body.validate_statement_outputs()
             .map_err(|error| CompileError::new(format!("invalid MIR statement output: {error}")))?;
         self.aggregate_proof = None;
@@ -1312,9 +1319,9 @@ impl Compiler {
                         self.emit(Instr::Pop);
                         Ok(())
                     }
-                    runmat_mir::MirStatementOutputSource::AutomaticCall { ans } => {
+                    runmat_mir::MirStatementOutputSource::AutomaticCall { ans, display } => {
                         let ans_slot = self.mir_local_slot(ans)?;
-                        self.emit(Instr::PublishAutomaticStatement { ans_slot });
+                        self.emit(Instr::PublishAutomaticStatement { ans_slot, display });
                         Ok(())
                     }
                 }
@@ -1367,6 +1374,20 @@ impl Compiler {
                     return Err(self.compile_error("automatic named statement lacks a static name"));
                 };
                 let (specs, _) = self.mir_call_arg_specs(&call.args)?;
+                // A nested function called as a statement shares its parent's
+                // variables exactly as the ordinary call does.
+                let capture_slots = match identity {
+                    CallableIdentity::BoundFunction(function) => {
+                        let captures = self
+                            .layout
+                            .as_ref()
+                            .and_then(|layout| layout.functions.get(function))
+                            .map(|layout| layout.captures.clone())
+                            .unwrap_or_default();
+                        self.semantic_capture_slots_for_call(*function, &captures)?
+                    }
+                    _ => None,
+                };
                 for arg in &call.args {
                     self.compile_mir_call_arg(arg)?;
                 }
@@ -1379,6 +1400,8 @@ impl Compiler {
                             .as_ref()
                             .map(|name| name.0.clone()),
                         specs,
+                        requested_outputs: call.requested_outputs.known_count().unwrap_or(1),
+                        capture_slots,
                     },
                     call,
                 );
@@ -3152,11 +3175,11 @@ impl Compiler {
     fn compile_mir_return(&mut self, values: &[MirOperand]) -> Result<(), CompileError> {
         match values.len() {
             0 => Ok(()),
-            1 => {
-                self.compile_mir_operand(&values[0])?;
-                self.emit(Instr::ReturnValue);
-                Ok(())
-            }
+            // Function outputs are read from the frame's output slots by the
+            // caller, which decides from the requested count whether an
+            // unassigned output is an error (nargout >= 1) or simply absent
+            // (a statement call at nargout = 0). Loading the output here
+            // would fail for an unassigned output before the caller decides.
             _ => {
                 self.emit(Instr::Return);
                 Ok(())
@@ -4376,7 +4399,7 @@ impl Compiler {
         Ok(())
     }
 
-    fn mir_call_arg_specs(
+    pub(super) fn mir_call_arg_specs(
         &self,
         args: &[MirCallArg],
     ) -> Result<(Vec<ArgumentSpec>, bool), CompileError> {

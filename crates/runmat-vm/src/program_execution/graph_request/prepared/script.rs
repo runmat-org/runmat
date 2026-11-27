@@ -56,30 +56,36 @@ impl ScriptWorkerHost {
             attachments,
         } = ports;
         let runtime = parent.fork_selected_script_worker()?;
-        let attachments = attachments
-            .map(|receipt| runtime.enter_selected_script_attachments(receipt))
-            .transpose()?;
-        let runtime = match local_job {
+        let (runtime, attachments) = match local_job {
+            // A local job keeps the client's filesystem from its folder; its
+            // staged attached files are read-only and their staging hidden.
             #[cfg(not(target_arch = "wasm32"))]
-            Some((job, folder)) => {
-                let services =
-                    runmat_runtime::context::RuntimeSelectedLocalServices::for_local_job(
-                        job,
-                        std::path::PathBuf::from(folder),
-                    )?;
-                let ports = runtime
-                    .service_ports()
-                    .clone()
-                    .with_selected_local_services(services);
-                runtime.with_service_ports(ports)
-            }
+            Some((job, folder)) => runtime.enter_local_script_job(
+                attachments,
+                job,
+                std::path::PathBuf::from(folder),
+            )?,
             #[cfg(target_arch = "wasm32")]
             Some(_) => {
                 return Err(graph_error(
                     "a local batch job folder is not available in the browser",
                 ))
             }
-            None => runtime,
+            // Staged files get the Script's read-only filesystem grant. The
+            // empty inventory has no files; it only certifies that no hook
+            // was attached.
+            None => {
+                let attachments = attachments
+                    .map(|receipt| {
+                        if receipt.has_staged_root() {
+                            runtime.enter_selected_script_attachments(receipt)
+                        } else {
+                            Ok(runtime.enter_worker_attachments(Some(receipt)))
+                        }
+                    })
+                    .transpose()?;
+                (runtime, attachments)
+            }
         };
         let owner = BaseWorkspaceOwner::new();
         let projection = Rc::new(BaseWorkspaceProjectionService::new_for_context(
@@ -117,6 +123,22 @@ impl ScriptWorkerHost {
             Some(console) => ports.with_host(console),
             None => ports,
         };
+        // The worker session's own spmd, distributed and collective owners
+        // run the job's spmd blocks: on the job's pool, or on this worker
+        // alone when the job has none. No caller state reaches them.
+        let parent_ports = parent.service_ports();
+        let ports = match parent_ports.spmd() {
+            Some(spmd) => ports.with_spmd(Rc::clone(spmd)),
+            None => ports,
+        };
+        let ports = match parent_ports.distributed() {
+            Some(distributed) => ports.with_distributed(Rc::clone(distributed)),
+            None => ports,
+        };
+        let ports = match parent_ports.collective() {
+            Some(collective) => ports.with_collective(Rc::clone(collective)),
+            None => ports,
+        };
         let runtime = runtime.with_service_ports(ports);
         let publication = projection.terminal_publication(&runtime)?;
         let lifecycle = RuntimeLifecycleHost::new(&runtime, Rc::clone(&supervisor))?;
@@ -135,17 +157,34 @@ impl ScriptWorkerHost {
         })
     }
 
-    pub(super) async fn execute(
+    /// Run the Script, then `finish` (the job's taskFinish hook) after a
+    /// successful Script and before this worker retires its workspace. The
+    /// Script worker Runtime still holds the job's attached hook inventory
+    /// then; it is released with this host.
+    pub(super) async fn execute<F, Fut>(
         mut self: Box<Self>,
         admitted: &ArchiveAdmittedGraphExecutionRequest,
         selected: &SelectedWorkerGraph,
         runtime: &RuntimeContext,
         values: RootedValues,
-    ) -> ProgramExecutionResponse {
+        finish: F,
+    ) -> ProgramExecutionResponse
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<(), runmat_runtime::RuntimeError>>,
+    {
         #[cfg(not(target_arch = "wasm32"))]
         let supervisor = Rc::clone(&self.supervisor);
         let execution = async {
             let result = self.execute_body(admitted, selected, runtime, values).await;
+            let result = if matches!(result, ProgramExecutionResponse::GraphSuccess { .. }) {
+                match finish().await {
+                    Ok(()) => result,
+                    Err(error) => graph_runtime_failure_response(error, runtime, selected),
+                }
+            } else {
+                result
+            };
             match self.lifecycle.retire_workspace_and_drain(runtime).await {
                 Ok(()) => result,
                 Err(error)

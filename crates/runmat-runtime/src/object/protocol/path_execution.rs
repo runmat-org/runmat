@@ -44,6 +44,22 @@ fn require_path_sequence(output: PathOutput) -> Result<RootedValueSequence, Runt
     })
 }
 
+/// The result of a statement call made with nargout = 0: no value, or the
+/// callee's first output alone.
+fn statement_call_output(sequence: RootedValueSequence) -> Result<PathOutput, RuntimeError> {
+    sequence
+        .into_optional_first()?
+        .map(|value| {
+            value.try_map_owned(
+                |value| {
+                    ValueSequence::single(value).map_err(crate::sequence::sequence_error_to_runtime)
+                },
+                |error| error.into_runtime_error(),
+            )
+        })
+        .transpose()
+}
+
 fn automatic_path_result(output: PathOutput) -> Result<Option<RootedValue>, RuntimeError> {
     output.map(RootedValueSequence::try_into_single).transpose()
 }
@@ -398,7 +414,13 @@ fn read_default_steps<'a, A: std::borrow::Borrow<super::ObjectAccessContext> + '
                         "object subscript path is empty",
                     )
                 })?;
-                let requested_outputs = if steps.len() == 0 {
+                // A statement `h()` / `h();` calls with nargout = 0; the
+                // callee's first output, when it assigned one, becomes ans.
+                let statement_call =
+                    steps.len() == 0 && output_use == PathOutputUse::AutomaticStatement;
+                let requested_outputs = if statement_call {
+                    0
+                } else if steps.len() == 0 {
                     request.known_requested_outputs()?.ok_or_else(|| {
                         semantic_error(
                             "SequenceOutputContextUnavailable",
@@ -411,16 +433,30 @@ fn read_default_steps<'a, A: std::borrow::Borrow<super::ObjectAccessContext> + '
                 let input_callsite = step.input_callsite().cloned();
                 let arguments = callable::paren_arguments(runtime, step)?;
                 let sequence = base
-                    .with_owned_async(|target| {
-                        callable::invoke(
-                            runtime,
-                            target,
-                            arguments.into(),
-                            requested_outputs,
-                            input_callsite,
-                        )
+                    .with_owned_async(|target| async move {
+                        if statement_call {
+                            callable::invoke_for_statement(
+                                runtime,
+                                target,
+                                arguments.into(),
+                                input_callsite,
+                            )
+                            .await
+                        } else {
+                            callable::invoke(
+                                runtime,
+                                target,
+                                arguments.into(),
+                                requested_outputs,
+                                input_callsite,
+                            )
+                            .await
+                        }
                     })
                     .await?;
+                if statement_call {
+                    return statement_call_output(sequence);
+                }
                 if steps.len() == 0 {
                     return Ok(Some(sequence));
                 }

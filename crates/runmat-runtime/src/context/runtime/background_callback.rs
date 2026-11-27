@@ -120,6 +120,7 @@ impl RuntimeContext {
             cleanup_completion: None,
             acceleration_policy: self.acceleration_policy,
             dense_evd_thread_limit: self.dense_evd_thread_limit,
+            selected_script_parent: self.selected_script_parent,
             graphics_callback_mutation: None,
             #[cfg(any(test, feature = "app-ui"))]
             graphics_lifecycle_discovery: None,
@@ -210,6 +211,7 @@ impl RuntimeContext {
             cleanup_completion: _,
             acceleration_policy,
             dense_evd_thread_limit,
+            selected_script_parent,
             graphics_callback_mutation: _,
             #[cfg(any(test, feature = "app-ui"))]
                 graphics_lifecycle_discovery: _,
@@ -314,6 +316,7 @@ impl RuntimeContext {
                     cleanup_completion: None,
                     acceleration_policy,
                     dense_evd_thread_limit,
+                    selected_script_parent,
                     graphics_callback_mutation: None,
                     #[cfg(any(test, feature = "app-ui"))]
                     graphics_lifecycle_discovery: None,

@@ -91,6 +91,7 @@ impl SelectedWorkerCallable {
                 context: runmat_execution::ProgramInvocationContext::Direct,
                 arguments,
                 requested_outputs,
+                region_owner: None,
             });
         }
         let mut descriptor = self.descriptor.clone();

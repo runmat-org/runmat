@@ -161,8 +161,10 @@ pub(super) fn dispatch_instruction<'a>(
             Err(error) => InstructionDispatchFuture::ready(Err(error)),
         },
         InstructionDispatchFamily::Output => {
-            if let Instr::PublishAutomaticStatement { ans_slot } = meta.instr {
-                admitted_instruction(suspend_automatic_output(meta, state, hooks, *ans_slot))
+            if let Instr::PublishAutomaticStatement { ans_slot, display } = meta.instr {
+                admitted_instruction(suspend_automatic_output(
+                    meta, state, hooks, *ans_slot, *display,
+                ))
             } else {
                 admitted_instruction(suspend_output(meta, state))
             }
@@ -347,6 +349,7 @@ fn suspend_automatic_output<'a>(
     state: DispatchState<'a>,
     hooks: DispatchHooks<'a>,
     ans_slot: usize,
+    display: bool,
 ) -> Result<AdmittedDispatchFuture<'a>, RuntimeError> {
     let runtime = state.context.runtime.clone();
     runmat_runtime::execution::admit_domain_continuation_with(&runtime, move || async move {
@@ -384,6 +387,9 @@ fn suspend_automatic_output<'a>(
             hooks.store_var_before_overwrite,
             hooks.store_var_after_store,
         )?;
+        if !display {
+            return Ok(());
+        }
         runmat_runtime::console::emit_statement_value(
             &state.context.runtime,
             Some("ans"),

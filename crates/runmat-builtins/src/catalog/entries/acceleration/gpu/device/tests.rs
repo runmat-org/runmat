@@ -285,7 +285,7 @@ fn executable_members_have_typed_inference_and_actual_effects() {
         .outputs
         .remove(0);
     // All property names/bindings come from the closed class-member enum.
-    assert_eq!(GpuDeviceProperty::ALL.len(), 7);
+    assert_eq!(GpuDeviceProperty::ALL.len(), 25);
     assert!(matches!(
         GpuDeviceProperty::Name.fact().kind,
         ValueKindFact::Character
@@ -300,7 +300,7 @@ fn executable_members_have_typed_inference_and_actual_effects() {
         BuiltinAsyncBehavior::MaySuspend
     );
     assert_eq!(
-        methods::NAME.contract.async_behavior,
+        methods::PROPERTY_NAME.contract.async_behavior,
         BuiltinAsyncBehavior::NeverSuspends
     );
     assert_eq!(

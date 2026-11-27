@@ -37,6 +37,7 @@ pub use self::display::{
 pub(crate) use self::display::{categorical_label_at, ManagedTablePreview};
 use self::facade::*;
 pub use self::metadata::*;
+pub(crate) use self::object::empty_table_with_rows;
 pub(crate) use self::object::sortrows_table_view;
 pub(crate) use self::object::table_replace_variables_like_owned;
 #[cfg(feature = "plot-core")]

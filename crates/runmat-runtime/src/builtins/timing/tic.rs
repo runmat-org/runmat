@@ -31,9 +31,15 @@ pub async fn tic_builtin(
     let runtime = runtime.ok_or_else(|| tic_error(&TIC_ERROR_CONTEXT_UNAVAILABLE))?;
     let now = runtime.service_ports().timing()?.monotonic_elapsed();
     // A missing count is treated as observed for direct API callers and
-    // nested `toc(tic)` expressions without an enclosing output scope.
-    let publish = requested_outputs != Some(0);
+    // nested `toc(tic)` expressions without an enclosing output scope. A
+    // statement `tic` / `tic;` requests nothing: it starts the timer and
+    // returns no value, so ans is unchanged.
+    let statement = requested_outputs.is_none() && crate::output_count::no_outputs_requested();
+    let publish = requested_outputs != Some(0) && !statement;
     let token = runtime.state().timing.borrow_mut().start(now, publish);
+    if statement {
+        return Ok(Value::output_list(Vec::new()));
+    }
     match token {
         Some(token) => Ok(Value::Int(IntValue::U64(token.raw()))),
         None if !publish => Ok(Value::Int(IntValue::U64(0))),

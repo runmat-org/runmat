@@ -73,6 +73,17 @@ pub fn push_output_count(count: Option<usize>) -> Result<OutputCountGuard, crate
     }
 }
 
+/// Whether the active builtin call requested no outputs: an explicit
+/// zero-output request, or a statement call (`f()` / `f();`), which runs with
+/// nargout = 0 and no explicit output request. Builtins whose documented
+/// no-output form differs (a plot, no `ans`) read this.
+pub fn no_outputs_requested() -> bool {
+    match current_output_count() {
+        Some(count) => count == 0,
+        None => crate::output_context::requested_output_count() == Some(0),
+    }
+}
+
 pub fn current_output_count() -> Option<usize> {
     match current_output_scope() {
         InvocationOutputScope::Requested(count) => Some(count),

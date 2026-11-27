@@ -113,6 +113,7 @@ pub(super) async fn execute(
                 },
                 arguments: call.captures.clone(),
                 requested_outputs: call.requested_outputs,
+                region_owner: None,
             },
             retry: runmat_execution::RetryPolicy::Never,
             program_revision: call.program_revision.clone(),

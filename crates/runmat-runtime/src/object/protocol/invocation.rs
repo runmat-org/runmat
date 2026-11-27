@@ -371,7 +371,14 @@ fn invoke_resolved_object_method_with_runtime<'method>(
     let selected = runtime.clone();
     let work = async move {
         let runtime = runtime.as_ref();
-        invoke_resolved_object_method_in_scope(runtime, method, arguments?, requested_outputs).await
+        invoke_resolved_object_method_in_scope(
+            runtime,
+            method,
+            arguments?,
+            requested_outputs,
+            false,
+        )
+        .await
     };
     super::context::scope(selected.as_ref(), work)
 }
@@ -384,8 +391,42 @@ pub(crate) fn invoke_resolved_object_method_retained<'a>(
 ) -> impl Future<Output = Result<RootedValueSequence, RuntimeError>> + 'a {
     super::context::scope(
         runtime,
-        invoke_resolved_object_method_in_scope(runtime, method, arguments, requested_outputs),
+        invoke_resolved_object_method_in_scope(
+            runtime,
+            method,
+            arguments,
+            requested_outputs,
+            false,
+        ),
     )
+}
+
+/// A statement `obj.m()` / `obj.m();` calls the method with nargout = 0; its
+/// first output, when the body assigned it, is returned for ans.
+pub(crate) fn invoke_resolved_object_method_for_statement<'a>(
+    runtime: Option<&'a RuntimeContext>,
+    method: &'a ResolvedObjectMethod,
+    arguments: crate::call::BuiltinArguments,
+) -> impl Future<Output = Result<RootedValueSequence, RuntimeError>> + 'a {
+    super::context::scope(
+        runtime,
+        invoke_resolved_object_method_in_scope(runtime, method, arguments, 0, true),
+    )
+}
+
+async fn execute_method_descriptor(
+    runtime: Option<&RuntimeContext>,
+    descriptor: CallableDescriptor<crate::call::BuiltinArguments>,
+    statement: bool,
+) -> Result<RootedValueSequence, RuntimeError> {
+    if statement {
+        crate::call::descriptor::execute_retained_callable_descriptor_for_statement(
+            runtime, descriptor,
+        )
+        .await
+    } else {
+        crate::call::descriptor::execute_retained_callable_descriptor(runtime, descriptor).await
+    }
 }
 
 /// Admit the already selected declaration under the existing instance-method
@@ -424,6 +465,7 @@ pub(crate) fn invoke_retained_instance_method<'a>(
                     binding,
                     arguments,
                     requested_outputs,
+                    false,
                 ),
             )
             .await
@@ -465,6 +507,7 @@ async fn invoke_resolved_object_method_in_scope(
     method: &ResolvedObjectMethod,
     arguments: crate::call::BuiltinArguments,
     requested_outputs: usize,
+    statement: bool,
 ) -> Result<RootedValueSequence, RuntimeError> {
     if !super::resolved_method_is_current(method) {
         return Err(semantic_error(
@@ -485,6 +528,7 @@ async fn invoke_resolved_object_method_in_scope(
                 binding,
                 arguments,
                 requested_outputs,
+                statement,
             )
             .await
         }
@@ -496,19 +540,7 @@ async fn invoke_resolved_object_method_in_scope(
                 CallableCallKind::Direct,
             )
             .with_retained_arguments(arguments)?;
-            match runtime {
-                Some(runtime) => {
-                    crate::call::descriptor::execute_retained_callable_descriptor(
-                        Some(runtime),
-                        descriptor,
-                    )
-                    .await
-                }
-                None => {
-                    crate::call::descriptor::execute_retained_callable_descriptor(None, descriptor)
-                        .await
-                }
-            }
+            execute_method_descriptor(runtime, descriptor, statement).await
         }
         ResolvedObjectMethodTarget::SelectedHost(facts, builtin) => {
             let receiver = arguments.first().ok_or_else(|| {
@@ -546,7 +578,7 @@ async fn invoke_resolved_object_method_in_scope(
                 CallableCallKind::Direct,
             )
             .with_retained_arguments(arguments)?;
-            crate::call::descriptor::execute_retained_callable_descriptor(runtime, descriptor).await
+            execute_method_descriptor(runtime, descriptor, statement).await
         }
         ResolvedObjectMethodTarget::Named(callable) => {
             let descriptor = CallableDescriptor::resolved(
@@ -557,19 +589,7 @@ async fn invoke_resolved_object_method_in_scope(
                 CallableCallKind::Direct,
             )
             .with_retained_arguments(arguments)?;
-            match runtime {
-                Some(runtime) => {
-                    crate::call::descriptor::execute_retained_callable_descriptor(
-                        Some(runtime),
-                        descriptor,
-                    )
-                    .await
-                }
-                None => {
-                    crate::call::descriptor::execute_retained_callable_descriptor(None, descriptor)
-                        .await
-                }
-            }
+            execute_method_descriptor(runtime, descriptor, statement).await
         }
     }
 }
@@ -588,6 +608,7 @@ async fn invoke_retained_object_body(
     binding: &runmat_value::BoundFunctionBinding,
     arguments: crate::call::BuiltinArguments,
     requested_outputs: usize,
+    statement: bool,
 ) -> Result<RootedValueSequence, RuntimeError> {
     let selected = runtime
         .cloned()
@@ -607,7 +628,7 @@ async fn invoke_retained_object_body(
         CallableCallKind::Direct,
     )
     .with_retained_arguments(arguments)?;
-    crate::call::descriptor::execute_retained_callable_descriptor(Some(&selected), descriptor).await
+    execute_method_descriptor(Some(&selected), descriptor, statement).await
 }
 
 /// Invoke an object-defined `end(obj, k, n)` selector exactly once. `k` and

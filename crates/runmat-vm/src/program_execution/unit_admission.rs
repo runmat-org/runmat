@@ -258,7 +258,7 @@ impl AdmittedExecutableUnit {
         ExecutableUnitAdmissionError,
     > {
         let staged_ordered_code = if self.registry.artifact_revision
-            == crate::InstructionWireRevision::OrderedInputs
+            >= crate::InstructionWireRevision::OrderedInputs
         {
             if self.envelope.manifest.interop != runmat_types::InteropManifest::empty()
                 || bundle.is_some()
@@ -666,7 +666,7 @@ pub fn admit_executable_unit(
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("MIR"))?;
     let mir: runmat_mir::MirAssembly = serde_json::from_slice(&mir_payload.bytes)
         .map_err(ExecutableUnitAdmissionError::InvalidMir)?;
-    let has_ordered_inputs = wire_revision == crate::InstructionWireRevision::OrderedInputs;
+    let has_ordered_inputs = wire_revision >= crate::InstructionWireRevision::OrderedInputs;
     if has_ordered_inputs {
         ordered_inputs::verify_encoding("MIR", &mir, &mir_payload.bytes)
             .map_err(ExecutableUnitAdmissionError::SourceBinding)?;

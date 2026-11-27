@@ -86,6 +86,7 @@ pub(crate) use self::constructor_builtin::zoned::{
     datetime_clock_in_zone, datetime_object_from_zoned_instants,
     datetime_object_from_zoned_instants_shaped,
 };
+pub(crate) use self::conversion::current_naive_local;
 pub use self::conversion::datetime_summary;
 use self::conversion::*;
 #[cfg(target_arch = "wasm32")]
