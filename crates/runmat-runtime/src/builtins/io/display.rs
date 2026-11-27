@@ -73,7 +73,15 @@ pub async fn display_builtin(
     let host_value = gather_if_needed_async(&value)
         .await
         .map_err(display_gather_error)?;
-    let lines = settings_lines.unwrap_or_else(|| format_for_display(&host_value));
+    let mut lines = settings_lines.unwrap_or_else(|| format_for_display(&host_value));
+    // display shows a scalar inline (`x = 42`); the disp field width applies
+    // to the line only when it stands alone.
+    if lines.len() == 1
+        && super::disp::display_atom(&host_value, runmat_value::get_display_presentation())
+            .is_some()
+    {
+        lines[0] = lines[0].trim_start().to_string();
+    }
     if !lines.is_empty() {
         let body = match display_label() {
             Some(label) => format_display_body(&label, &host_value, &lines),
@@ -360,7 +368,7 @@ mod tests {
         ))
         .expect("display");
 
-        assert_eq!(stdout_text(), "ans =\n     1       2\n     3       4\n");
+        assert_eq!(stdout_text(), "ans =\n     1     2\n     3     4\n");
     }
 
     #[test]

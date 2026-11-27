@@ -154,7 +154,8 @@ pub(crate) mod formatted_text;
 use render::render_value;
 use render::FinitePreview;
 pub(crate) use render::{
-    format_for_disp, format_for_display, format_member_lines, write_display_string_element,
+    display_atom, format_for_disp, format_for_display, format_member_lines,
+    write_display_string_element,
 };
 
 /// Publish a supported preview without allocating ordinary formatting storage
