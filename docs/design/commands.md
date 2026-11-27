@@ -176,6 +176,17 @@ This file is generated from the command catalog.
 - `board.dimension`: Add a board dimension annotation.
   - Required: `layer` (text)
   - Optional: `points` (picks: point); `items` (picks: pad or track or via or component)
+- `board.edit-track`: Change the track's width or move it to another copper layer.
+  - Required: `width` (number in mm, default 0.25)
+  - Optional: `layer` (text)
+  - Runs on the `selection`: `track`
+- `board.edit-via`: Change the via's pad diameter or drill.
+  - Required: `diameter` (number in mm, default 0.6); `drill` (number in mm, default 0.3)
+  - Runs on the `selection`: `via`
+- `board.edit-zone`: Change the pour's net, layer, clearance, pad connection or priority.
+  - Required: `clearance` (number in mm, default 0.25); `connect` (one of `relief`, `relief_tht`, `solid`, `none`, default `relief`); `priority` (whole number, default 0)
+  - Optional: `net` (text); `layer` (text)
+  - Runs on the `selection`: `zone`
 - `board.export`: Export the board and its components as a STEP model for mechanical design.
   - Optional: `copper` (true or false, default false); `mask` (true or false, default true)
 - `board.fab-outputs`: Make the fabrication and assembly files for the board.
@@ -199,14 +210,15 @@ This file is generated from the command catalog.
 - `board.move`: Move components or copper; tracks follow where they can.
   - Required: `items` (picks: component or track or via or pour); `dx` (number in mm, default 0); `dy` (number in mm, default 0); `rotation` (number in deg, default 0)
 - `board.outline`: Draw the board outline, or take it from an enclosure part.
-  - Required: `source` (one of `draw`, `enclosure`, default `draw`); `points` (picks: point) when `source` is draw; `part` (text) when `source` is enclosure; `face` (pick: face) when `source` is enclosure
+  - Required: `source` (one of `draw`, `enclosure`, default `draw`); `points` (picks: point) when `source` is draw; `face` (pick: face) when `source` is enclosure
+  - Optional: `part` (text) when `source` is enclosure
 - `board.place`: Place components from the schematic, all at once or one at a time.
   - Required: `mode` (one of `from_schematic`, `single`, default `from_schematic`); `components` (picks: component) when `mode` is single; `side` (one of `top`, `bottom`, default `top`)
 - `board.place-via`: Place a via.
   - Required: `points` (picks: point); `span` (one of `through`, `blind`, `buried`, `micro`, default `through`)
   - Optional: `size` (text); `net` (pick: net)
 - `board.pour`: Draw a copper pour, repour, shelve or split a plane.
-  - Required: `action` (one of `draw`, `repour`, `shelve`, `split_plane`, default `draw`); `net` (pick: net) when `action` is draw or split_plane; `points` (picks: point) when `action` is draw; `clearance` (number in mm, default 0.25) when `action` is draw; `connect` (one of `relief`, `relief-tht`, `solid`, `none`, default `relief`) when `action` is draw; `priority` (whole number, default 0) when `action` is draw
+  - Required: `action` (one of `draw`, `repour`, `shelve`, `split_plane`, default `draw`); `net` (pick: net) when `action` is draw or split_plane; `points` (picks: point) when `action` is draw or split_plane; `clearance` (number in mm, default 0.25) when `action` is draw or split_plane; `connect` (one of `relief`, `relief-tht`, `solid`, `none`, default `relief`) when `action` is draw; `priority` (whole number, default 0) when `action` is draw
   - Optional: `layer` (text) when `action` is draw or split_plane
 - `board.room`: Define a room that keeps a group of components together.
   - Required: `name` (text); `components` (picks: component)
@@ -242,7 +254,11 @@ This file is generated from the command catalog.
   - Required: `part` (text)
   - Runs on the `selection`: `component`
 - `circuit.delete`: Delete the selected items.
-  - Runs on the `selection`: `component`, `wire`, `track`, `via`, `zone`, `keepout`, `room`, `rule`
+  - Runs on the `selection`: `component`, `sheet_symbol`, `wire`, `track`, `via`, `zone`, `keepout`, `room`, `rule`
+- `circuit.edit-net`: Rename the net or put it in another net class.
+  - Required: `name` (text)
+  - Optional: `class` (text)
+  - Runs on the `selection`: `net`
 - `circuit.edit-value`: Set the component's value with its unit and tolerance.
   - Required: `value` (text)
   - Runs on the `selection`: `component`
@@ -647,6 +663,10 @@ This file is generated from the command catalog.
 - `schematic.disconnect`: Take a pin off its net: its wire to the rest of the net goes.
   - Required: `pin` (pick: pin)
   - Runs on the `selection`: `pin`
+- `schematic.edit-sheet-symbol`: Rename the sheet symbol, point it at another sheet or change its channels.
+  - Required: `name` (text); `channels` (whole number, default 1)
+  - Optional: `sheet` (text)
+  - Runs on the `selection`: `sheet_symbol`
 - `schematic.export-pdf`: Export every schematic page, each with its title block, as one PDF.
 - `schematic.move`: Move selected items; wires stay connected.
   - Required: `items` (picks: component or wire or port or sheet symbol); `dx` (number in mm, default 0); `dy` (number in mm, default 0); `rotation` (number in deg, default 0)
@@ -682,9 +702,11 @@ This file is generated from the command catalog.
 - `schematic.repeat-channel`: Repeat a sheet as channels with their own designators.
   - Required: `symbol` (pick: sheet symbol); `channels` (whole number, default 4)
   - Optional: `designators` (text)
+  - Runs on the `selection`: `sheet_symbol`
 - `schematic.sheet-entry`: Add an entry to a sheet symbol for a port of its sheet.
   - Required: `symbol` (pick: sheet symbol); `port` (text)
   - Optional: `to` (pick: pin or wire or net); `bus` (text); `offset` (whole number, default 0) when `bus` is set
+  - Runs on the `selection`: `sheet_symbol`
 - `schematic.sheet-symbol`: Place a child sheet in the hierarchy.
   - Required: `name` (text); `sheet` (text); `channels` (whole number, default 1)
 - `schematic.text`: Place a note on the sheet.
@@ -835,7 +857,7 @@ This file is generated from the command catalog.
   - Required: `type` (one of `corner`, `center`, `three_point`, `parallelogram`, default `corner`); `first` (pick: sketch point or vertex or point); `second` (pick: sketch point or vertex or point); `third` (pick: sketch point or vertex or point) when `type` is three_point or parallelogram
   - Optional: `construction_diagonals` (true or false, default false)
 - `sketch.slot`: Draw a straight, center-point or arc slot.
-  - Required: `type` (one of `straight`, `center`, `arc`, default `straight`); `start` (pick: sketch point or vertex or point); `end` (pick: sketch point or vertex or point); `width` (number in mm, default 6)
+  - Required: `type` (one of `straight`, `center`, `arc`, default `straight`); `center` (pick: sketch point or vertex or point) when `type` is arc; `start` (pick: sketch point or vertex or point); `end` (pick: sketch point or vertex or point); `width` (number in mm, default 6)
   - Optional: `dimension` (true or false, default true)
 - `sketch.spline`: Draw a spline through points, by control points, from an equation or as a style spline.
   - Required: `type` (one of `through_points`, `control_points`, `equation`, `style`, default `through_points`); `points` (picks: sketch point or vertex or point) when `type` is through_points or control_points or style; `degree` (whole number, default 3) when `type` is control_points or style; `x` (text) when `type` is equation; `y` (text) when `type` is equation

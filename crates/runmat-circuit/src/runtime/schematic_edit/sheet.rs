@@ -26,13 +26,14 @@ fn instance_name(path: &NamePath) -> String {
     leaf.split('[').next().unwrap_or(leaf).to_owned()
 }
 
-/// The sheet the command works on: the `parent` field, a picked page, else the root sheet.
+/// The sheet the command works on: the `parent` field, a picked page, else the root sheet. A
+/// selected page the design no longer has (a sheet symbol just deleted) is passed over.
 fn page_sheet<'a>(e: &Editor<'a>) -> Result<&'a SheetDef, EditError> {
     let page = e.value_str("parent").or_else(|| {
         e.request
             .selection
             .iter()
-            .find(|s| super::is_sheet(s))
+            .find(|s| super::is_sheet(s) && e.sheet_def_of(&instance_path(s)).is_ok())
             .cloned()
     });
     let name = match page {

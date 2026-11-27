@@ -133,8 +133,7 @@ fn edit_pour_sets_its_clearance_priority_and_pad_connection() {
         &files,
         &request("board.edit-zone", json!({ "priority": 1 }), "track:1"),
     )
-    .err()
-    .expect("a track isn't a pour");
+    .expect_err("a track isn't a pour");
     assert_eq!(err.message, "select one pour");
 }
 
@@ -187,8 +186,7 @@ fn edit_sheet_symbol_renames_it_and_sets_its_channels() {
             "sheet:/chan[0]",
         ),
     )
-    .err()
-    .expect("C900 is a component of main");
+    .expect_err("C900 is a component of main");
     assert_eq!(taken.message, "sheet `main` already has `C900`");
 }
 
@@ -241,4 +239,26 @@ fn edit_via_shrinks_or_grows_the_via_whichever_field_must_go_first() {
         assert_eq!(board.vias[&id].diameter, mm(diameter));
         assert_eq!(board.vias[&id].drill, mm(drill));
     }
+}
+
+#[test]
+fn a_sheet_symbol_places_on_the_root_when_the_selected_page_is_gone() {
+    let mut files = files();
+    let out = runtime::edit(
+        CIRCUIT,
+        &files[CIRCUIT],
+        &files,
+        &request(
+            "schematic.sheet-symbol",
+            json!({ "name": "pwr", "sheet": "power", "channels": 1 }),
+            "sheet:/gone",
+        ),
+    )
+    .unwrap_or_else(|e| panic!("{}", e.message));
+    apply(&mut files, out);
+    assert!(
+        files[CIRCUIT].contains("instance pwr"),
+        "{}",
+        files[CIRCUIT]
+    );
 }
