@@ -56,30 +56,12 @@ impl ScriptWorkerHost {
             attachments,
         } = ports;
         let runtime = parent.fork_selected_script_worker()?;
-        // Staged files get the Script's read-only filesystem grant. The empty
-        // inventory has no files; it only certifies that no hook was attached.
-        let attachments = attachments
-            .map(|receipt| {
-                if receipt.has_staged_root() {
-                    runtime.enter_selected_script_attachments(receipt)
-                } else {
-                    Ok(runtime.enter_worker_attachments(Some(receipt)))
-                }
-            })
-            .transpose()?;
-        let runtime = match local_job {
+        let (runtime, attachments) = match local_job {
+            // A local job keeps the client's filesystem from its folder; its
+            // staged attached files are read-only and their staging hidden.
             #[cfg(not(target_arch = "wasm32"))]
             Some((job, folder)) => {
-                let services =
-                    runmat_runtime::context::RuntimeSelectedLocalServices::for_local_job(
-                        job,
-                        std::path::PathBuf::from(folder),
-                    )?;
-                let ports = runtime
-                    .service_ports()
-                    .clone()
-                    .with_selected_local_services(services);
-                runtime.with_service_ports(ports)
+                runtime.enter_local_script_job(attachments, job, std::path::PathBuf::from(folder))?
             }
             #[cfg(target_arch = "wasm32")]
             Some(_) => {
@@ -87,7 +69,21 @@ impl ScriptWorkerHost {
                     "a local batch job folder is not available in the browser",
                 ))
             }
-            None => runtime,
+            // Staged files get the Script's read-only filesystem grant. The
+            // empty inventory has no files; it only certifies that no hook
+            // was attached.
+            None => {
+                let attachments = attachments
+                    .map(|receipt| {
+                        if receipt.has_staged_root() {
+                            runtime.enter_selected_script_attachments(receipt)
+                        } else {
+                            Ok(runtime.enter_worker_attachments(Some(receipt)))
+                        }
+                    })
+                    .transpose()?;
+                (runtime, attachments)
+            }
         };
         let owner = BaseWorkspaceOwner::new();
         let projection = Rc::new(BaseWorkspaceProjectionService::new_for_context(

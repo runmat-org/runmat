@@ -24,6 +24,7 @@ mod native_path_intent;
 mod provider_path;
 mod captured_read;
 mod resource;
+mod local_job_attachments;
 mod selected_provider;
 mod source_overlay;
 mod staged_output;
@@ -79,6 +80,7 @@ pub use resource::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use sandbox::{CapturedIo, SandboxFsProvider};
+pub use local_job_attachments::LocalJobAttachmentFilesystem;
 pub use selected_provider::SelectedFsProvider;
 pub use staged_output::{FsPublicationDisposition, FsPublicationFailure, FsStagedOutput};
 pub use sync_access::{is_synchronous_access_unavailable, SynchronousAccessUnavailable};

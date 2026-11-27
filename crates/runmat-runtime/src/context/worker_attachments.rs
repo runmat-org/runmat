@@ -287,6 +287,85 @@ impl RuntimeContext {
         Ok(guard)
     }
 
+    /// A local batch Script job (MATLAB workers on the client's machine)
+    /// keeps the native filesystem, started at the job's `CurrentFolder`.
+    /// When the job staged attached files, its staged root is served
+    /// read-only from the host's inventory and the root's parent staging
+    /// folder is hidden. Returns the job runtime and its attachment extent;
+    /// the files stay readable while the guard is retained.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn enter_local_script_job(
+        self,
+        attachments: Option<Rc<CapturedWorkerAttachments>>,
+        job: JobId,
+        current_folder: PathBuf,
+    ) -> Result<(RuntimeContext, Option<WorkerAttachmentsGuard>), crate::RuntimeError> {
+        let invalid = |message: &str| {
+            crate::build_runtime_error(message)
+                .with_identifier("RunMat:GraphScriptWorkerAuthority")
+                .build()
+        };
+        let staged = attachments
+            .as_ref()
+            .filter(|receipt| receipt.has_staged_root())
+            .cloned();
+        let Some(receipt) = staged else {
+            let services =
+                super::RuntimeSelectedLocalServices::for_local_job(job, current_folder)?;
+            let ports = self
+                .service_ports()
+                .clone()
+                .with_selected_local_services(services);
+            let runtime = self.with_service_ports(ports);
+            let guard = attachments.map(|receipt| runtime.enter_worker_attachments(Some(receipt)));
+            return Ok((runtime, guard));
+        };
+        if !receipt.complete_graph_hook_inventory
+            || receipt.invocation.job.is_none()
+            || !receipt
+                .invocation
+                .assignment
+                .as_ref()
+                .is_some_and(|assignment| {
+                    assignment.backend == runmat_execution::PoolBackend::LocalProcesses
+                })
+        {
+            return Err(invalid("invalid local Script attachment filesystem owner"));
+        }
+        let cancellation = self.cancellation();
+        let cancelled = || {
+            crate::execution::ExecutionServiceError::Cancelled
+                .into_runtime_error_in_context(Some(&self))
+        };
+        if cancellation.is_cancelled() {
+            return Err(cancelled());
+        }
+        let lifetime = Arc::new(());
+        let root = receipt
+            .root
+            .as_ref()
+            .ok_or_else(|| invalid("selected Script attachments have no staged root"))?;
+        let attached = root
+            .script_read_filesystem(Arc::downgrade(&lifetime), cancellation.clone())
+            .map_err(|error| invalid(&error.to_string()))?;
+        if cancellation.is_cancelled() {
+            return Err(cancelled());
+        }
+        let services = super::RuntimeSelectedLocalServices::for_local_job_with_attachments(
+            job,
+            current_folder,
+            Some((Arc::clone(attached.provider()), root.root())),
+        )?;
+        let ports = self
+            .service_ports()
+            .clone()
+            .with_selected_local_services(services);
+        let runtime = self.with_service_ports(ports);
+        let mut guard = runtime.enter_worker_attachments(Some(receipt));
+        guard.lifetime = Some(lifetime);
+        Ok((runtime, Some(guard)))
+    }
+
     pub(super) fn selected_script_attachment_filesystem(&self) -> Option<InvocationFilesystem> {
         if self.is_cancelled()
             || !self.service_ports().accepts_script_attachment_filesystem()
