@@ -129,6 +129,14 @@ fn matrix_deletion_forms() {
     run_clean(&mut session, MATRIX_DELETION_FORMS);
 }
 
+/// corpusLanguage documented example and input forms
+/// (www.mathworks.com/help/textanalytics/ref/corpuslanguage.html).
+#[test]
+fn corpus_language_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, CORPUS_LANGUAGE_FORMS);
+}
+
 /// timetable dimension names (www.mathworks.com/help/matlab/ref/timetable.html).
 #[test]
 fn timetable_dimension_names() {

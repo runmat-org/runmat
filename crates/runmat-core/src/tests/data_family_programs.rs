@@ -706,3 +706,42 @@ catch err
     if ~contains(err.message, 'only one non-colon index'), f{end+1} = ['wrong cell error: ' err.message]; end
 end
 assert(isempty(f), strjoin(f, ', '));"#;
+
+/// corpusLanguage (www.mathworks.com/help/textanalytics/ref/corpuslanguage.html):
+/// the documented example, every input type and the four language codes. The
+/// page leaves mixed-language and empty input unspecified; RunMat classifies
+/// the whole corpus (the majority language wins) and rejects text that names
+/// no supported language.
+pub(crate) const CORPUS_LANGUAGE_FORMS: &str = r#"f = {};
+str = [
+    "恋の悩みで 苦しむ。"
+    "空の星が輝きを増している。"];
+language = corpusLanguage(str);
+if ~(ischar(language) && isequal(language, 'ja')), f{end+1} = 'documented example'; end
+en = "The committee published its annual report on the regional economy and the labor market.";
+if ~isequal(corpusLanguage(en), 'en'), f{end+1} = 'english string'; end
+if ~isequal(corpusLanguage(char(en)), 'en'), f{end+1} = 'english char'; end
+de = {'Die Ergebnisse der Untersuchung sind eindeutig.', 'Die Temperatur ist über Nacht gestiegen.'};
+if ~isequal(corpusLanguage(de), 'de'), f{end+1} = 'german cellstr'; end
+ko = "오늘 날씨가 정말 좋습니다. 우리는 공원에 산책을 갔습니다.";
+if ~isequal(corpusLanguage(ko), 'ko'), f{end+1} = 'korean'; end
+mixed = [en; "The results show strong growth in manufacturing and services across every district."; "Guten Tag."];
+if ~isequal(corpusLanguage(mixed), 'en'), f{end+1} = 'mixed corpus majority'; end
+try
+    corpusLanguage("");
+    f{end+1} = 'empty text accepted';
+catch err
+    if ~strcmp(err.identifier, 'RunMat:corpusLanguage:InvalidInput'), f{end+1} = ['empty id ' err.identifier]; end
+end
+try
+    corpusLanguage(42);
+    f{end+1} = 'numeric accepted';
+catch err
+    if ~strcmp(err.identifier, 'RunMat:corpusLanguage:InvalidInput'), f{end+1} = ['numeric id ' err.identifier]; end
+end
+try
+    corpusLanguage({'The text is English.', 5});
+    f{end+1} = 'non-text cell accepted';
+catch
+end
+assert(isempty(f), strjoin(f, ', '));"#;

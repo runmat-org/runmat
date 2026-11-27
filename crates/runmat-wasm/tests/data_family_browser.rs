@@ -258,6 +258,7 @@ async fn data_family_documented_forms_execute_in_browser() {
         ("categorical_indexing_forms.m", CATEGORICAL_INDEXING_FORMS),
         ("timetable_dimension_forms.m", TIMETABLE_DIMENSION_FORMS),
         ("matrix_deletion_forms.m", MATRIX_DELETION_FORMS),
+        ("corpus_language_forms.m", CORPUS_LANGUAGE_FORMS),
     ];
     let mut failures = Vec::new();
     for (name, program) in programs {
