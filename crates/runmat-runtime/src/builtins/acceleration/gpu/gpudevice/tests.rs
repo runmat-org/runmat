@@ -227,7 +227,11 @@ mod native {
             else {
                 panic!("memory column")
             };
-            assert!(memory.as_f64_slice().unwrap().iter().all(|value| value.is_nan()));
+            assert!(memory
+                .as_f64_slice()
+                .unwrap()
+                .iter()
+                .all(|value| value.is_nan()));
             let Value::Tensor(block) =
                 physical_inventory::column(Some(&runtime), &rows, "MaxThreadBlockSize").unwrap()
             else {
