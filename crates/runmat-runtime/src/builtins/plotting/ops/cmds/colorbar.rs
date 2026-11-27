@@ -1,6 +1,6 @@
 use super::error::cmd_error_with_message;
 use crate::builtins::plotting::op_common::cmd_parsing::parse_on_off;
-use crate::builtins::plotting::properties::{resolve_plot_handle, PlotHandle};
+use crate::builtins::plotting::properties::PlotHandle;
 use crate::builtins::plotting::state::{
     axes_metadata_snapshot, current_axes_state, ensure_colorbar_for_axes,
     set_colorbar_enabled_for_axes,
@@ -32,7 +32,11 @@ pub fn colorbar_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinRe
         ));
     }
     let (target, rest) = if let Some(first) = args.first() {
-        if let Ok(PlotHandle::Axes(handle, axes)) = resolve_plot_handle(first, "colorbar") {
+        if let Ok(PlotHandle::Axes(handle, axes)) =
+            crate::builtins::plotting::op_common::axes_target::resolve_axes_or_figure(
+                first, "colorbar",
+            )
+        {
             (Some((handle, axes)), args.view().range(1..)?)
         } else {
             (None, args.view())

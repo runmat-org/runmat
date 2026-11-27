@@ -1,7 +1,7 @@
 use super::error::cmd_error_with_message;
 use crate::builtins::common::tensor as tensor_utils;
 use crate::builtins::plotting::op_common::cmd_parsing::as_lower_str;
-use crate::builtins::plotting::properties::{resolve_plot_handle, PlotHandle};
+use crate::builtins::plotting::properties::PlotHandle;
 use crate::builtins::plotting::state::{
     axes_metadata_snapshot, axis_color_limits_snapshot_for_axes,
     axis_display_bounds_snapshot_for_axes, axis_z_limits_snapshot_for_axes, current_axes_state,
@@ -26,12 +26,20 @@ pub fn axis_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult
     if args.is_empty() {
         return axis_query_value(None);
     }
+    // axis(ax, ...) acts on the given axes, numeric handle or `uiaxes`.
+    let args = if args.len() > 1 {
+        crate::builtins::plotting::op_common::axes_target::select_leading_axes(args, "axis")?
+    } else {
+        args
+    };
     if args.len() != 1 {
         return Err(axis_invalid_argument());
     }
     if crate::output_count::current_output_count() == Some(1)
         && !matches!(
-            resolve_plot_handle(&args[0], "axis"),
+            crate::builtins::plotting::op_common::axes_target::resolve_axes_or_figure(
+                &args[0], "axis"
+            ),
             Ok(PlotHandle::Axes(_, _))
         )
     {
@@ -101,7 +109,9 @@ pub fn axis_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult
         }
     }
 
-    if let Ok(PlotHandle::Axes(handle, axes_index)) = resolve_plot_handle(&args[0], "axis") {
+    if let Ok(PlotHandle::Axes(handle, axes_index)) =
+        crate::builtins::plotting::op_common::axes_target::resolve_axes_or_figure(&args[0], "axis")
+    {
         return axis_query_value(Some((handle, axes_index)));
     }
 

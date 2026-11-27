@@ -1424,7 +1424,15 @@ fn paint_clipped(
             radius,
             frame.background_color.map_or(colors.panel, rgb),
         );
-        paint_panel_border(&painter, rect, radius, &frame.panel_border, colors.stroke);
+        // Keep the whole outline inside the panel's cell: a grid clips each
+        // cell to its rectangle, which hid the right and bottom edges.
+        paint_panel_border(
+            &painter,
+            rect.shrink(1.0),
+            radius,
+            &frame.panel_border,
+            colors.stroke,
+        );
     } else if marked_choice {
         if let Some(color) = frame.background_color {
             painter.rect_filled(rect, 0.0, rgb(color));
