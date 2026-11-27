@@ -58,11 +58,13 @@ struct BoundedText {
     buffer: String,
     refused: bool,
     input_mode: AppEditorInputMode,
+    /// Editable 'off': selection and copy only.
+    read_only: bool,
 }
 
 impl TextBuffer for BoundedText {
     fn is_mutable(&self) -> bool {
-        true
+        !self.read_only
     }
 
     fn as_str(&self) -> &str {
@@ -186,6 +188,7 @@ impl AppEditors {
             problem: None,
         });
         field.text.input_mode = input_mode;
+        field.text.read_only = frame.read_only;
         field.observed = interactive;
         if !owns_draft {
             field.text.buffer.clone_from(&binding.committed);

@@ -21,6 +21,11 @@
 //! modifier with no argument prints as typed, as MATLAB does.
 
 /// The R2026a text `Interpreter` values.
+#[path = "text_markup/html.rs"]
+mod html;
+#[path = "text_markup/latex.rs"]
+mod latex;
+
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
 )]
@@ -135,14 +140,14 @@ impl MarkupText {
         }
     }
 
-    /// Parse `text` under `interpreter`. LaTeX math layout and HTML are not
-    /// available yet, so 'latex' and 'html' text paint as written.
+    /// Parse `text` under `interpreter`. LaTeX is set in one line: a
+    /// fraction reads `a/b` and a root `√x`, with scripts raised and lowered.
     pub fn parse(text: &str, interpreter: TextInterpreter) -> Self {
         match interpreter {
             TextInterpreter::Tex => parse_tex(text),
-            TextInterpreter::Latex | TextInterpreter::Html | TextInterpreter::None => {
-                Self::plain(text)
-            }
+            TextInterpreter::Latex => parse_tex(&latex::to_tex(text)),
+            TextInterpreter::Html => html::parse(text),
+            TextInterpreter::None => Self::plain(text),
         }
     }
 
@@ -729,16 +734,72 @@ mod tests {
     }
 
     #[test]
-    fn none_and_latex_paint_as_written() {
-        for interpreter in [TextInterpreter::None, TextInterpreter::Latex] {
-            let parsed = MarkupText::parse("x^2_\\alpha", interpreter);
-            assert!(parsed.is_plain());
-            assert_eq!(parsed.plain_text(), "x^2_\\alpha");
-        }
+    fn none_paints_as_written() {
+        let parsed = MarkupText::parse("x^2_\\alpha", TextInterpreter::None);
+        assert!(parsed.is_plain());
+        assert_eq!(parsed.plain_text(), "x^2_\\alpha");
         assert_eq!(TextInterpreter::for_plot_text(None), TextInterpreter::Tex);
         assert_eq!(
             TextInterpreter::for_plot_text(Some("None")),
             TextInterpreter::None
+        );
+    }
+
+    #[test]
+    fn latex_text_and_math_modes() {
+        let parsed = MarkupText::parse(
+            "Gain $k_p = \\frac{1}{2}x^2 + \\alpha$ 50\\%",
+            TextInterpreter::Latex,
+        );
+        assert_eq!(parsed.plain_text(), "Gain kp=1/2x2+α 50%");
+        let parsed = MarkupText::parse("$x^{2}$", TextInterpreter::Latex);
+        assert_eq!(parsed.runs[0].text, "x");
+        assert_eq!(parsed.runs[0].style.angle, MarkupAngle::Italic);
+        assert_eq!(parsed.runs[1].text, "2");
+        assert_eq!(parsed.runs[1].style.script, 1);
+        // Text mode prints ^ and _ as typed; \textbf sets bold.
+        let parsed = MarkupText::parse("a_b \\textbf{bold}", TextInterpreter::Latex);
+        assert_eq!(parsed.plain_text(), "a_b bold");
+        assert_eq!(parsed.runs.last().unwrap().style.weight, MarkupWeight::Bold);
+        let parsed = MarkupText::parse(
+            "$\\sqrt{x+1} \\le \\sin\\theta$ \\\\ next",
+            TextInterpreter::Latex,
+        );
+        assert_eq!(parsed.plain_text(), "√(x+1)≤sinθ \n next");
+        // An unclosed $ prints as typed.
+        assert_eq!(
+            MarkupText::parse("costs $5", TextInterpreter::Latex).plain_text(),
+            "costs $5"
+        );
+    }
+
+    #[test]
+    fn html_tags_entities_and_white_space() {
+        let parsed = MarkupText::parse(
+            "<b>Bold</b>  and <i>italic</i>&nbsp;&lt;x&gt; H<sub>2</sub>O<br>line <font color=\"#ff0000\">red</font>",
+            TextInterpreter::Html,
+        );
+        assert_eq!(parsed.plain_text(), "Bold and italic\u{a0}<x> H2O\nline red");
+        assert_eq!(parsed.runs[0].style.weight, MarkupWeight::Bold);
+        let red = parsed.runs.last().unwrap();
+        assert_eq!(red.text, "red");
+        assert_eq!(red.style.color, Some([1.0, 0.0, 0.0]));
+        let sub = parsed.runs.iter().find(|run| run.text == "2").unwrap();
+        assert_eq!(sub.style.script, -1);
+        let parsed = MarkupText::parse(
+            "<p style=\"color: rgb(0,0,255); font-weight: bold\">Title</p><ul><li>one</li><li>two</li></ul><a href='https://example.com'>link</a>",
+            TextInterpreter::Html,
+        );
+        assert_eq!(parsed.plain_text(), "Title\n• one\n• two\nlink");
+        assert_eq!(parsed.runs[0].style.color, Some([0.0, 0.0, 1.0]));
+        assert_eq!(
+            parsed.runs.last().unwrap().style.link.as_deref(),
+            Some("https://example.com")
+        );
+        // Multi-byte text and stray brackets never split a character.
+        assert_eq!(
+            MarkupText::parse("é < ü & ß", TextInterpreter::Html).plain_text(),
+            "é < ü & ß"
         );
     }
 

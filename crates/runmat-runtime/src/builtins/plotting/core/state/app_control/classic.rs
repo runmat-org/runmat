@@ -243,22 +243,101 @@ pub(super) fn text_extent(text: &str, size: f64) -> [f64; 2] {
 }
 
 /// The pixel size of the area a classic control's Position is relative to:
-/// its Panel, ButtonGroup or Tab, or the Figure.
+/// the content box of its Panel or ButtonGroup (inside the border and below
+/// the title, where hosts place children), its Tab, or the Figure.
 pub(super) fn parent_size(state: &super::FigureState, parent_slot: Option<u32>) -> [f64; 2] {
-    parent_slot
-        .and_then(|slot| {
-            state
-                .figure
-                .app_control_frames()
-                .iter()
-                .find(|frame| frame.slot == slot)
-        })
-        .map(|frame| [frame.position[2], frame.position[3]])
-        .unwrap_or_else(|| {
-            let position = state.position_for_property();
-            [position[2], position[3]]
-        })
-        .map(|extent| extent.max(1.0))
+    content_size(state, parent_slot, 0).map(|extent| extent.max(1.0))
+}
+
+fn content_size(state: &super::FigureState, slot: Option<u32>, depth: usize) -> [f64; 2] {
+    let frame = slot.and_then(|slot| {
+        state
+            .figure
+            .app_control_frames()
+            .iter()
+            .find(|frame| frame.slot == slot)
+    });
+    let Some(frame) = frame else {
+        let position = state.position_for_property();
+        return [position[2], position[3]];
+    };
+    // A normalized container resolves against its own parent, as hosts do.
+    let outer = match frame.normalized_position {
+        Some([_, _, width, height])
+            if depth < runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE =>
+        {
+            let [parent_width, parent_height] =
+                content_size(state, frame.parent_slot, depth + 1).map(|extent| extent.max(1.0));
+            [width * parent_width, height * parent_height]
+        }
+        _ => [frame.position[2], frame.position[3]],
+    };
+    if frame.kind.has_panel_body() {
+        let [left, top, right, bottom] = frame.panel_content_insets();
+        [
+            (outer[0] - left - right).max(0.0),
+            (outer[1] - top - bottom).max(0.0),
+        ]
+    } else {
+        outer
+    }
+}
+
+/// Store a Position given in `range.units`. The frame keeps the pixel
+/// rectangle at the parent size this edit read and, in normalized Units,
+/// the normalized rectangle itself, which hosts resolve at paint time so the
+/// control follows parent and window resizes.
+pub(super) fn store_position(
+    frame: &mut runmat_plot::plots::app_control::AppControlFrame,
+    range: &ControlRange,
+    rect: [f64; 4],
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let pixels = range.units.to_pixels(rect, range.parent_size);
+    if pixels[2] < 0.0 || pixels[3] < 0.0 {
+        return Err(super::failure(
+            name,
+            "Position width and height must be nonnegative",
+        ));
+    }
+    frame.position = pixels;
+    frame.normalized_position = (range.units == Units::Normalized).then_some(rect);
+    Ok(())
+}
+
+/// After a Units change: the displayed rectangle stays where it is, held as
+/// a normalized rectangle only in normalized Units.
+pub(super) fn retarget_units(
+    frame: &mut runmat_plot::plots::app_control::AppControlFrame,
+    range: &ControlRange,
+) {
+    let pixels = pixel_position(frame, range.parent_size);
+    frame.position = pixels;
+    frame.normalized_position = (range.units == Units::Normalized)
+        .then(|| Units::Normalized.pixels_in_units(pixels, range.parent_size));
+}
+
+/// The frame's pixel rectangle in a parent of this size.
+pub(super) fn pixel_position(
+    frame: &runmat_plot::plots::app_control::AppControlFrame,
+    parent_size: [f64; 2],
+) -> [f64; 4] {
+    frame.normalized_position.map_or(frame.position, |rect| {
+        Units::Normalized.to_pixels(rect, parent_size)
+    })
+}
+
+/// Position in the control's Units; a normalized rectangle reads back as
+/// it was set.
+pub(super) fn position_in_units(
+    frame: &runmat_plot::plots::app_control::AppControlFrame,
+    range: &ControlRange,
+    parent_size: [f64; 2],
+) -> [f64; 4] {
+    match (range.units, frame.normalized_position) {
+        (Units::Normalized, Some(rect)) => rect,
+        (units, _) => units.pixels_in_units(pixel_position(frame, parent_size), parent_size),
+    }
 }
 
 /// The parent size a constructor's normalized Position refers to: the
@@ -336,7 +415,7 @@ pub(super) fn read(
     let switch = Value::Bool;
     Ok(Some(match property.to_ascii_lowercase().as_str() {
         "position" | "innerposition" | "outerposition" => {
-            row(range.units.pixels_in_units(frame.position, parent_size))?
+            row(position_in_units(frame, range, parent_size))?
         }
         "units" => text(range.units.as_str()),
         "fontunits" => text(range.font_units.as_str()),
