@@ -274,7 +274,17 @@ pub fn route_pair(
     // (the next row of a pin header), the tracks merge from the pads instead.
     let mut refused = String::new();
     for how in [Launch::Stub, Launch::Merge] {
-        match route_launched(board, (p, n), layer, width, pitch, span, [pa, pb], [n0, n1], how) {
+        match route_launched(
+            board,
+            (p, n),
+            layer,
+            width,
+            pitch,
+            span,
+            [pa, pb],
+            [n0, n1],
+            how,
+        ) {
             Ok(route) => return Ok(route),
             Err(e) => refused = e,
         }

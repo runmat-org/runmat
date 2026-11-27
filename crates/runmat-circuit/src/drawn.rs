@@ -482,7 +482,10 @@ fn ring_mm(value: &Value) -> Vec<Point> {
 /// parallel to the board. The host evaluates the part (the circuit compiler has no solid
 /// kernel) and sends the face's boundary as `face_outline`: rings of `[x, y]` mm in board
 /// axes, the outer boundary first and each hole after it. A hole becomes a board cutout.
-fn enclosure_outline(values: &Map<String, Value>, selection: &[String]) -> Result<BoardEdit, String> {
+fn enclosure_outline(
+    values: &Map<String, Value>,
+    selection: &[String],
+) -> Result<BoardEdit, String> {
     let part = text(values, "part").unwrap_or(crate::commands::ENCLOSURE_PART);
     let face = picked_face(values, selection)
         .ok_or_else(|| format!("pick a face of {part} for the board outline"))?;

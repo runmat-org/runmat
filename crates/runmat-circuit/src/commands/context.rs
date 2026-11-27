@@ -228,7 +228,12 @@ pub(super) fn add(catalog: &mut Catalog) {
             ],
             vec![
                 // One labeled entry shows as that entry: "Edit rule", not the ribbon's "Rules".
-                vec![menu("edit-rule", "Edit rule", "rules", vec![labeled("board.rules", "Edit rule")])],
+                vec![menu(
+                    "edit-rule",
+                    "Edit rule",
+                    "rules",
+                    vec![labeled("board.rules", "Edit rule")],
+                )],
                 vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("circuit.delete")],
             ],
@@ -251,7 +256,12 @@ pub(super) fn add(catalog: &mut Catalog) {
         context_menu(
             K::Track,
             CIRCUIT,
-            &["board.edit-track", "board.lock", "circuit.delete", "design.copy-reference"],
+            &[
+                "board.edit-track",
+                "board.lock",
+                "circuit.delete",
+                "design.copy-reference",
+            ],
             vec![
                 vec![c("board.edit-track"), c("board.lock"), c("circuit.delete")],
                 vec![c("design.show-source"), c("design.copy-reference")],

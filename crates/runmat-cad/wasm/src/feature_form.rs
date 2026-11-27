@@ -36,8 +36,7 @@ pub(crate) fn lowered(
     if let Some(kinds) = crate::features::profile_features(command, values, picks)? {
         return Ok(Some(kinds));
     }
-    type Lower =
-        fn(&str, &Values, &Picks) -> Result<Option<(&'static str, Value)>, EditFailure>;
+    type Lower = fn(&str, &Values, &Picks) -> Result<Option<(&'static str, Value)>, EditFailure>;
     let chain: [Lower; 6] = [
         crate::direct_edits::direct_kind,
         crate::surface_edits::surface_kind,
@@ -110,7 +109,8 @@ pub fn feature_form(path: &str, text: &str, id: &str) -> Result<Form, EditFailur
     }
     for command in &commands {
         if let Ok(mut values) = search(command, &target, &picks, &harvest) {
-            if command.inputs.iter().any(|f| f.id == "name") && command.id == "part.mate-connector" {
+            if command.inputs.iter().any(|f| f.id == "name") && command.id == "part.mate-connector"
+            {
                 values.insert("name".into(), json!(id));
             }
             return Ok(Form {
@@ -158,11 +158,10 @@ impl Harvest {
     fn walk(&mut self, v: &Value, document: &PartDocument) {
         match v {
             Value::Object(o) => {
-                if o.contains_key("form") {
-                    if serde_json::from_value::<ValueExpr>(v.clone()).is_ok() {
-                        push(&mut self.values, v.clone());
-                        return;
-                    }
+                if o.contains_key("form") && serde_json::from_value::<ValueExpr>(v.clone()).is_ok()
+                {
+                    push(&mut self.values, v.clone());
+                    return;
                 }
                 for p in pick_texts(v, document) {
                     push(&mut self.picks, p);
@@ -180,7 +179,11 @@ impl Harvest {
                         p if !p.is_empty() => p,
                         _ => i
                             .as_object()
-                            .and_then(|o| o.values().map(|v| pick_texts(v, document)).find(|p| !p.is_empty()))
+                            .and_then(|o| {
+                                o.values()
+                                    .map(|v| pick_texts(v, document))
+                                    .find(|p| !p.is_empty())
+                            })
                             .unwrap_or_default(),
                     })
                     .collect();
@@ -282,7 +285,9 @@ fn candidates_of(kind: &FieldKind, h: &Harvest, out: &mut Vec<Value>) {
 /// A value as the form's value editor holds it, its text printed.
 fn value_edit(v: &Value) -> Option<Value> {
     let expr: ValueExpr = serde_json::from_value(v.clone()).ok()?;
-    Some(json!({ "kind": "value", "value": v, "text": print_value(&expr)?, "scope": { "scope": "all" } }))
+    Some(
+        json!({ "kind": "value", "value": v, "text": print_value(&expr)?, "scope": { "scope": "all" } }),
+    )
 }
 
 fn push<T: PartialEq>(out: &mut Vec<T>, v: T) {
@@ -310,7 +315,9 @@ fn pick_texts(v: &Value, document: &PartDocument) -> Vec<String> {
                     return print_reference(&serde_json::from_value::<Reference>(v.clone()).ok()?);
                 }
                 if o.contains_key("on") {
-                    return print_plane_or_face(&serde_json::from_value::<PlaneRef>(v.clone()).ok()?);
+                    return print_plane_or_face(
+                        &serde_json::from_value::<PlaneRef>(v.clone()).ok()?,
+                    );
                 }
                 if o.contains_key("along") {
                     return print_axis(&serde_json::from_value::<AxisRef>(v.clone()).ok()?);
@@ -323,7 +330,12 @@ fn pick_texts(v: &Value, document: &PartDocument) -> Vec<String> {
             };
             if let Some(text) = typed() {
                 // A feature's body or a datum also by its Outline id.
-                for (prefix, stem) in [("feature.", ".body"), ("plane.", ""), ("axis.", ""), ("point.", "")] {
+                for (prefix, stem) in [
+                    ("feature.", ".body"),
+                    ("plane.", ""),
+                    ("axis.", ""),
+                    ("point.", ""),
+                ] {
                     if let Some(id) = text.strip_prefix(prefix).and_then(|r| r.strip_suffix(stem)) {
                         if !id.contains('.') && !id.contains('(') {
                             out.push(format!("feature:{id}"));
@@ -334,7 +346,11 @@ fn pick_texts(v: &Value, document: &PartDocument) -> Vec<String> {
             }
             // A profile: a whole sketch, or its regions by their loops.
             if let Some(sketch) = o.get("sketch").and_then(Value::as_str) {
-                match o.get("loops").and_then(Value::as_array).filter(|l| !l.is_empty()) {
+                match o
+                    .get("loops")
+                    .and_then(Value::as_array)
+                    .filter(|l| !l.is_empty())
+                {
                     Some(loops) => {
                         let loops: Vec<String> = loops
                             .iter()
@@ -380,7 +396,12 @@ fn default_of(field: &Field) -> Value {
 }
 
 /// How far `values` lower from `target`: `None` when they don't lower, else the leaves that differ.
-fn distance_of(command: &str, values: &Values, picks: &Picks, target: &Value) -> Result<usize, String> {
+fn distance_of(
+    command: &str,
+    values: &Values,
+    picks: &Picks,
+    target: &Value,
+) -> Result<usize, String> {
     let mut kinds = lowered(command, values, picks)
         .map_err(|e| e.to_string())?
         .ok_or("no feature")?;
@@ -446,7 +467,10 @@ fn distance(a: &Value, b: &Value) -> usize {
         (Value::Array(x), Value::Array(y)) => {
             let mut d = 0;
             for i in 0..x.len().max(y.len()) {
-                d += distance(x.get(i).unwrap_or(&Value::Null), y.get(i).unwrap_or(&Value::Null));
+                d += distance(
+                    x.get(i).unwrap_or(&Value::Null),
+                    y.get(i).unwrap_or(&Value::Null),
+                );
             }
             d
         }
@@ -490,18 +514,26 @@ fn search(
     if let Err(e) = &best {
         refusals.insert(e.clone());
     }
-    let mut better = |new: &Result<usize, String>, old: &Result<usize, String>, value: &Value| match (new, old) {
-        (Ok(a), Ok(b)) => a < b,
-        (Ok(_), Err(_)) => true,
-        (Err(n), Err(_)) => {
-            let named = value
-                .as_str()
-                .map(str::to_owned)
-                .or_else(|| value.as_array().and_then(|a| a.first()).and_then(Value::as_str).map(str::to_owned))
-                .is_some_and(|v| !v.is_empty() && n.contains(&v));
-            !named && refusals.insert(n.clone())
+    let mut better = |new: &Result<usize, String>, old: &Result<usize, String>, value: &Value| {
+        match (new, old) {
+            (Ok(a), Ok(b)) => a < b,
+            (Ok(_), Err(_)) => true,
+            (Err(n), Err(_)) => {
+                let named = value
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| {
+                        value
+                            .as_array()
+                            .and_then(|a| a.first())
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                    })
+                    .is_some_and(|v| !v.is_empty() && n.contains(&v));
+                !named && refusals.insert(n.clone())
+            }
+            _ => false,
         }
-        _ => false,
     };
     // Lowering is cheap, but a form with many fields and picks has many pairs.
     const BUDGET: usize = 6_000;
@@ -596,7 +628,10 @@ pub(crate) fn closest(path: &str, text: &str, id: &str) -> String {
     let harvest = Harvest::of(&target, &document);
     let mut out = Vec::new();
     ADDERS.with(|all| {
-        for command in all.iter().filter(|c| c.edit.item.as_deref() == Some(tag.as_str())) {
+        for command in all
+            .iter()
+            .filter(|c| c.edit.item.as_deref() == Some(tag.as_str()))
+        {
             let values = match search(command, &target, &picks, &harvest) {
                 Ok(_) => continue,
                 Err(v) => v,
@@ -634,11 +669,20 @@ fn diff_paths(a: &Value, b: &Value, at: &str, out: &mut Vec<String>) {
     match (a, b) {
         (Value::Object(x), Value::Object(y)) => {
             for k in x.keys().chain(y.keys().filter(|k| !x.contains_key(*k))) {
-                diff_paths(x.get(k).unwrap_or(&Value::Null), y.get(k).unwrap_or(&Value::Null), &format!("{at}.{k}"), out);
+                diff_paths(
+                    x.get(k).unwrap_or(&Value::Null),
+                    y.get(k).unwrap_or(&Value::Null),
+                    &format!("{at}.{k}"),
+                    out,
+                );
             }
         }
         _ if a == b => {}
-        _ => out.push(format!("{at}={}≠{}", a.to_string().chars().take(60).collect::<String>(), b.to_string().chars().take(60).collect::<String>())),
+        _ => out.push(format!(
+            "{at}={}≠{}",
+            a.to_string().chars().take(60).collect::<String>(),
+            b.to_string().chars().take(60).collect::<String>()
+        )),
     }
 }
 

@@ -224,9 +224,20 @@ fn an_arc_slot_is_four_tangent_arcs_about_its_centreline() {
         "sketch.slot",
         json!({ "type": "arc", "center": { "x": 0, "y": 0 }, "start": { "x": 20, "y": 0 }, "end": { "x": 0, "y": 20 }, "width": 4 }),
     );
-    assert_eq!(lines.iter().filter(|l| l.contains("= arc(")).count(), 4, "{lines:?}");
-    assert!(lines.iter().any(|l| l.contains("start = [22 mm, 0 mm]")), "{lines:?}");
-    assert_eq!(lines.iter().filter(|l| l.contains("tangent(")).count(), 4, "{lines:?}");
+    assert_eq!(
+        lines.iter().filter(|l| l.contains("= arc(")).count(),
+        4,
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.contains("start = [22 mm, 0 mm]")),
+        "{lines:?}"
+    );
+    assert_eq!(
+        lines.iter().filter(|l| l.contains("tangent(")).count(),
+        4,
+        "{lines:?}"
+    );
     // Wider than its centreline's radius allows, it's refused with the reason.
     let out = run(
         PLATE,

@@ -119,7 +119,11 @@ pub(super) fn edit_properties(
     let files: Vec<FileChange> = changed
         .into_iter()
         .map(|p| {
-            let old = if p == path { text } else { files.get(&p).map(String::as_str).unwrap_or("") };
+            let old = if p == path {
+                text
+            } else {
+                files.get(&p).map(String::as_str).unwrap_or("")
+            };
             FileChange {
                 edits: vec![Utf16Edit {
                     start: 0,

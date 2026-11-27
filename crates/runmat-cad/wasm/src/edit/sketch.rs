@@ -1133,7 +1133,9 @@ fn arc_slot(
     let (Some((cx, cy)), Some((sx, sy)), Some((ex, ey))) =
         (xy(values, "center"), xy(values, "start"), xy(values, "end"))
     else {
-        return Err(model("pick the arc's centre and the slot's two ends on the sketch"));
+        return Err(model(
+            "pick the arc's centre and the slot's two ends on the sketch",
+        ));
     };
     let w = values
         .get("width")
@@ -1151,7 +1153,10 @@ fn arc_slot(
             "an arc slot {w} mm wide needs its ends more than {h} mm from the centre"
         )));
     }
-    let (us, ue) = (((sx - cx) / r, (sy - cy) / r), ((ex - cx) / re, (ey - cy) / re));
+    let (us, ue) = (
+        ((sx - cx) / r, (sy - cy) / r),
+        ((ex - cx) / re, (ey - cy) / re),
+    );
     if (us.0 - ue.0).hypot(us.1 - ue.1) < 1e-9 {
         return Err(model("an arc slot needs two different ends"));
     }
@@ -1206,11 +1211,26 @@ fn arc_slot(
     ];
     let t = SketchTarget::entity;
     let relations = vec![
-        constraint(K::Tangent { a: t(&outer), b: t(&cap_end) }),
-        constraint(K::Tangent { a: t(&cap_end), b: t(&inner) }),
-        constraint(K::Tangent { a: t(&inner), b: t(&cap_start) }),
-        constraint(K::Tangent { a: t(&cap_start), b: t(&outer) }),
-        constraint(K::Equal { a: t(&cap_start), b: t(&cap_end) }),
+        constraint(K::Tangent {
+            a: t(&outer),
+            b: t(&cap_end),
+        }),
+        constraint(K::Tangent {
+            a: t(&cap_end),
+            b: t(&inner),
+        }),
+        constraint(K::Tangent {
+            a: t(&inner),
+            b: t(&cap_start),
+        }),
+        constraint(K::Tangent {
+            a: t(&cap_start),
+            b: t(&outer),
+        }),
+        constraint(K::Equal {
+            a: t(&cap_start),
+            b: t(&cap_end),
+        }),
     ];
     Ok((entities, relations))
 }

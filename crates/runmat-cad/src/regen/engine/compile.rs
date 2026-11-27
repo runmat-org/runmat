@@ -715,7 +715,11 @@ fn turned_profile(
 ) -> CanonicalProfile {
     let f = profile.frame;
     let turn = |v: [f64; 3]| profiles::rotate(v, direction, angle);
-    let o = [f.origin[0] - point[0], f.origin[1] - point[1], f.origin[2] - point[2]];
+    let o = [
+        f.origin[0] - point[0],
+        f.origin[1] - point[1],
+        f.origin[2] - point[2],
+    ];
     let o = turn(o);
     profile.frame.origin = [o[0] + point[0], o[1] + point[1], o[2] + point[2]];
     profile.frame.x = turn(f.x);
