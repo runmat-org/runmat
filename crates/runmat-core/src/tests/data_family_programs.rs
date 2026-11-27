@@ -930,8 +930,6 @@ assert(isempty(f), strjoin(f, ', '));"#;
 /// inside string data survives SuppressMarkup, and each NumericFormat,
 /// LineSpacing and UseTrueFalseForLogical value applies to the call only.
 pub(crate) const FORMATTED_DISPLAY_TEXT_FORMS: &str = r#"f = {};
-% Tables first: an evalc earlier in a script loses call-site argument names,
-% so table(Customer, ...) would name its variables Var1... (open defect).
 Customer = ["Rivera"; "Park"; "Gupta"];
 Balance = [5670; 868.54; 3015];
 LastDeposit = [325.10; 35.20; 70];
@@ -956,6 +954,12 @@ if ~(contains(linked, "<a href=") && contains(linked, "Gupta</a>")) || contains(
 I = diag([1 1 1]);
 s = formattedDisplayText(I);
 if ~(isstring(s) && isscalar(s) && endsWith(s, newline)), f{end+1} = 'string scalar'; end
+% The page's two matrix examples, byte for byte.
+if ~strcmp(s, "     1     0     0" + newline + "     0     1     0" + newline + "     0     0     1" + newline), f{end+1} = ['doc identity example: ' char(s)]; end
+if ~strcmp(formattedDisplayText(2*I + ones(3)), "     3     1     1" + newline + "     1     3     1" + newline + "     1     1     3" + newline), f{end+1} = 'doc expression example'; end
+if ~strcmp(formattedDisplayText(pi), "    3.1416" + newline), f{end+1} = ['scalar indent: ' char(formattedDisplayText(pi))]; end
+q = formattedDisplayText(["a""b"; "c"]);
+if contains(q, """""") || ~contains(q, """a""b"""), f{end+1} = ['string array quotes: ' char(q)]; end
 if ~strcmp(s, evalc('disp(I)')), f{end+1} = ['matrix matches disp: ' char(s)]; end
 if ~strcmp(formattedDisplayText(2*I + ones(3)), evalc('disp(2*I + ones(3))')), f{end+1} = 'expression'; end
 S = struct("Type", "Button", "Size", 45, Enabled=false);
@@ -1005,4 +1009,163 @@ try
     f{end+1} = 'two outputs accepted';
 catch
 end
+assert(isempty(f), strjoin(f, ', '));"#;
+
+/// validateattributes (www.mathworks.com/help/matlab/ref/validateattributes.html):
+/// every page example, every class and attribute, the message subjects for
+/// argIndex/varName and the funcName identifier.
+pub(crate) const VALIDATE_ATTRIBUTES_FORMS: &str = r#"f = {};
+% Passing calls return nothing.
+A = [1 5 8 2; 9 6 9 4];
+validateattributes(A, {'double'}, {'nondecreasing'});
+validateattributes(A, {'double'}, {'increasing'});
+validateattributes(pi, {'numeric'}, {'scalar', 'positive', 'finite', 'nonnan', 'real', '>', 3, '<', 4, '>=', pi, '<=', pi});
+validateattributes(int8(4), {'int8'}, {'even', 'integer', 'nonzero'});
+validateattributes(uint8([0 1 1]), {'numeric'}, {'binary', 'row', 'vector', '2d', '3d', 'nonnegative'});
+validateattributes([1;2;3], {'double', 'single'}, {'column', 'numel', 3, 'nrows', 3, 'ncols', 1, 'ndims', 2, 'increasing'});
+validateattributes(eye(3), {}, {'square', 'diag', 'nonempty', 'nonsparse', 'size', [3 NaN]});
+validateattributes(rand(2,3,4), {'double'}, {'3d', 'size', [2 3 4], 'ndims', 3});
+validateattributes('abc', {'char'}, {'scalartext', 'row', 'positive'});
+validateattributes("abc", "string", "scalartext");
+validateattributes('', {'char'}, {'scalartext'});
+validateattributes({1}, {'cell'}, {'scalar'});
+validateattributes(struct('a', 1), {'struct'}, {'nonempty'});
+validateattributes(@sin, {'function_handle'}, {});
+validateattributes(true, {'logical'}, {'binary'});
+validateattributes(table(1), {'table'}, {});
+validateattributes(single(7), {'float', 'single'}, {'odd'});
+validateattributes(int64(9007199254740992) + 1, {'int64'}, {'odd', '>', 9007199254740990});
+validateattributes([3 2 1], {'numeric'}, {'decreasing', 'nonincreasing'});
+validateattributes(sparse([1 0; 0 2]), {'double'}, {'diag'});
+validateattributes(half(2), {'half'}, {'scalar', 'real', 'even'});
+validateattributes(5, {'numeric'}, {'positive'}, 'myfun', 'X', 2);
+validateattributes(5, {'numeric'}, {'positive'}, '', '');
+validateattributes(5, {'numeric'}, {'positive'}, string(missing), string(missing));
+validateattributes(5, {'numeric'}, ["scalar" "positive"]);
+cases = {
+  'validateattributes(rand(3,5,2), {''numeric''}, {''size'',[4,6,2]})', 'MATLAB:incorrectSize', 'Expected input to be of size 4x6x2 when it is actually size 3x5x2.'
+  'B = [1 5 8 2; 9 6 8 4]; validateattributes(B, {''double''}, {''increasing''})', 'MATLAB:expectedIncreasing', 'Expected input to be strictly increasing.'
+  'validateattributes(complex(1,1), {''numeric''}, {''nonnegative''}, 2)', 'MATLAB:expectedNonnegative', 'Expected input number 2 to be nonnegative.'
+  'validateattributes(int8(magic(4)), {''uint8'',''int8''}, {''>'',0,''<'',10}, ''Rankings'')', 'MATLAB:Rankings:notLess', 'Expected input to be an array with all of the values < 10.'
+  'validateattributes(10, {''char''}, {''nonempty''}, ''findVolume'', ''Shape'', 1)', 'MATLAB:findVolume:invalidType', sprintf('Expected input number 1, Shape, to be one of these types:\n\nchar\n\nInstead its type was double.')
+  'validateattributes(''x'', {''numeric''}, {})', 'MATLAB:invalidType', sprintf('Expected input to be one of these types:\n\ndouble, single, uint8, uint16, uint32, uint64, int8, int16, int32, int64\n\nInstead its type was char.')
+  'validateattributes(-1, {''numeric''}, {''positive''}, ''f'', ''X'')', 'MATLAB:f:expectedPositive', 'Expected X to be positive.'
+  'validateattributes([1 2], {''numeric''}, {''scalar''})', 'MATLAB:expectedScalar', 'Expected input to be a scalar.'
+  'validateattributes(ones(2), {''numeric''}, {''vector''})', 'MATLAB:expectedVector', 'Expected input to be a vector.'
+  'validateattributes([1 2], {''numeric''}, {''column''})', 'MATLAB:expectedColumn', 'Expected input to be a column vector.'
+  'validateattributes([1;2], {''numeric''}, {''row''})', 'MATLAB:expectedRow', 'Expected input to be a row vector.'
+  'validateattributes(ones(2,2,2), {''numeric''}, {''2d''})', 'MATLAB:expected2D', 'Expected input to be two-dimensional.'
+  'validateattributes(ones(2,2,2,2), {''numeric''}, {''3d''})', 'MATLAB:expected3D', 'Expected input to be three-dimensional.'
+  'validateattributes(ones(2,3), {''numeric''}, {''square''})', 'MATLAB:expectedSquare', 'Expected input to be a square matrix.'
+  'validateattributes([1 2; 3 4], {''numeric''}, {''diag''})', 'MATLAB:expectedDiag', 'Expected input to be diagonal.'
+  'validateattributes(zeros(0,3), {''numeric''}, {''nonempty''})', 'MATLAB:expectedNonempty', 'Expected input to be nonempty.'
+  'validateattributes(sparse(1), {''numeric''}, {''nonsparse''})', 'MATLAB:expectedNonsparse', 'Expected input to be nonsparse.'
+  'validateattributes(["a" "b"], {''string''}, {''scalartext''})', 'MATLAB:expectedScalartext', 'Expected input to be a character vector or string scalar.'
+  'validateattributes(1:4, {''numeric''}, {''numel'', 3})', 'MATLAB:incorrectNumel', 'Expected input to be an array with number of elements equal to 3.'
+  'validateattributes(1:4, {''numeric''}, {''ncols'', 3})', 'MATLAB:incorrectNumcols', 'Expected input to be an array with number of columns equal to 3.'
+  'validateattributes(1:4, {''numeric''}, {''nrows'', 3})', 'MATLAB:incorrectNumrows', 'Expected input to be an array with number of rows equal to 3.'
+  'validateattributes(1:4, {''numeric''}, {''ndims'', 3})', 'MATLAB:incorrectNumdims', 'Expected input to be an array with number of dimensions equal to 3.'
+  'validateattributes(1:4, {''numeric''}, {''size'', [1 NaN 2]})', 'MATLAB:incorrectSize', 'Expected input to be of size 1xNx2 when it is actually size 1x4.'
+  'validateattributes(0.5, {''numeric''}, {''>'', 0.5})', 'MATLAB:notGreater', 'Expected input to be an array with all of the values > 0.5.'
+  'validateattributes(0, {''numeric''}, {''>='', 0.5})', 'MATLAB:notGreaterEqual', 'Expected input to be an array with all of the values >= 0.5.'
+  'validateattributes(2, {''numeric''}, {''<='', 1})', 'MATLAB:notLessEqual', 'Expected input to be an array with all of the values <= 1.'
+  'validateattributes([1 Inf], {''numeric''}, {''finite''})', 'MATLAB:expectedFinite', 'Expected input to be finite.'
+  'validateattributes([1 NaN], {''numeric''}, {''nonnan''})', 'MATLAB:expectedNonNaN', 'Expected input to be non-NaN.'
+  'validateattributes([0 2], {''numeric''}, {''binary''})', 'MATLAB:expectedBinary', 'Expected input to be binary.'
+  'validateattributes(3, {''numeric''}, {''even''})', 'MATLAB:expectedEven', 'Expected input to be even.'
+  'validateattributes(2.5, {''numeric''}, {''odd''})', 'MATLAB:expectedOdd', 'Expected input to be odd.'
+  'validateattributes(2.5, {''numeric''}, {''integer''})', 'MATLAB:expectedInteger', 'Expected input to be integer-valued.'
+  'validateattributes(1i, {''numeric''}, {''real''})', 'MATLAB:expectedReal', 'Expected input to be real.'
+  'validateattributes([1 0], {''numeric''}, {''nonzero''})', 'MATLAB:expectedNonzero', 'Expected input to be nonzero.'
+  'validateattributes([1 1], {''numeric''}, {''decreasing''})', 'MATLAB:expectedDecreasing', 'Expected input to be strictly decreasing.'
+  'validateattributes([1 0], {''numeric''}, {''nondecreasing''})', 'MATLAB:expectedNondecreasing', 'Expected input to be nondecreasing.'
+  'validateattributes([0 1], {''numeric''}, {''nonincreasing''})', 'MATLAB:expectedNonincreasing', 'Expected input to be nonincreasing.'
+  'validateattributes([1 NaN 3], {''numeric''}, {''nondecreasing''})', 'MATLAB:expectedNondecreasing', 'Expected input to be nondecreasing.'
+  'validateattributes({1}, {''cell''}, {''positive''})', 'MATLAB:expectedPositive', 'Expected input to be positive.'
+  'validateattributes(int8(5), {''double''}, {})', 'MATLAB:invalidType', sprintf('Expected input to be one of these types:\n\ndouble\n\nInstead its type was int8.')
+};
+for k = 1:size(cases, 1)
+    id = ''; msg = '';
+    try
+        eval(cases{k, 1});
+    catch err
+        id = err.identifier; msg = err.message;
+    end
+    if ~strcmp(id, cases{k, 2}) || ~strcmp(msg, cases{k, 3})
+        f{end+1} = sprintf('case %d: [%s] [%s]', k, id, msg);
+    end
+end
+usage = {
+  'validateattributes(1, {''numeric''}, {''bogus''})'
+  'validateattributes(1, {''numeric''}, {''size''})'
+  'validateattributes(1, {''numeric''}, {''>'', ''a''})'
+  'validateattributes(1, 5, {})'
+  'validateattributes(1, {''numeric''}, 5)'
+  'validateattributes(1, {''numeric''}, {}, 0)'
+  'validateattributes(1, {''numeric''}, {}, ''f'', ''x'', 1.5)'
+  'validateattributes(1, {''numeric''}, {}, ''f'', 5)'
+  'validateattributes(1, {''numeric''})'
+  'x = validateattributes(1, {''numeric''}, {})'
+};
+for k = 1:numel(usage)
+    try
+        eval(usage{k});
+        f{end+1} = ['accepted: ' usage{k}];
+    catch err
+        if isempty(err.identifier), f{end+1} = ['no identifier: ' usage{k}]; end
+    end
+end
+assert(isempty(f), strjoin(f, newline));"#;
+
+/// string/char of calendarDuration (calendarduration.html, default 'ymdt'
+/// format) and char/string of datetime with a format (datetime.char.html,
+/// datetime.string.html).
+pub(crate) const TEMPORAL_TEXT_FORMS: &str = r#"f = {};
+c = calmonths(2) + caldays(3);
+if ~strcmp(string(c), "2mo 3d"), f{end+1} = ['string(c): ' char(string(c))]; end
+if ~strcmp(char(c), '2mo 3d'), f{end+1} = 'char(c)'; end
+if ~strcmp(string(calyears(1)), "1y"), f{end+1} = 'years'; end
+if ~strcmp(string(calmonths(14)), "1y 2mo"), f{end+1} = 'years and months'; end
+if ~strcmp(string(calmonths(-14)), "-1y -2mo"), f{end+1} = 'negative'; end
+if ~strcmp(string(caldays(0)), "0d"), f{end+1} = 'zero'; end
+if ~strcmp(string(calendarDuration(1,2,3,4,5,6)), "1y 2mo 3d 4h 5m 6s"), f{end+1} = ['time: ' char(string(calendarDuration(1,2,3,4,5,6)))]; end
+L = calendarDuration([0; 0], [1; 0], [0; 2]);
+s = string(L);
+if ~(isequal(size(s), [2 1]) && strcmp(s(2), "2d")), f{end+1} = 'array shape'; end
+if ~isequal(char(L), ['1mo'; '2d ']), f{end+1} = 'char rows'; end
+t = datetime(2024,3,5,14,7,9);
+if ~strcmp(char(t, 'yyyy-MM-dd'), '2024-03-05'), f{end+1} = ['char fmt: ' char(t, 'yyyy-MM-dd')]; end
+if ~strcmp(char(t, 'dd MMMM yyyy', 'en_US'), '05 March 2024'), f{end+1} = 'char fmt locale'; end
+if ~strcmp(string(t, 'HH:mm'), "14:07"), f{end+1} = 'string fmt'; end
+if ~strcmp(string(t, 'EEEE, MMMM dd'), "Tuesday, March 05") || ~strcmp(string(t, 'EEE'), "Tue"), f{end+1} = ['weekday and month names: ' char(string(t, 'EEEE, MMMM dd'))]; end
+if ~strcmp(string(t, "MMM dd", "en_US"), "Mar 05"), f{end+1} = 'string fmt locale'; end
+if ~isequal(char(datetime(2024, 3, [5; 6]), 'MM/dd'), ['03/05'; '03/06']), f{end+1} = 'char array fmt'; end
+if ~strcmp(t.Format, 'dd-MMM-yyyy HH:mm:ss'), f{end+1} = 'Format unchanged'; end
+n = datetime(NaN, NaN, NaN);
+if ~strcmp(char(n), 'NaT'), f{end+1} = ['char NaT: ' char(n)]; end
+try
+    char(t, 'yyyy', 'xx_YY');
+    f{end+1} = 'unsupported locale accepted';
+catch
+end
+assert(isempty(f), strjoin(f, ', '));"#;
+
+/// Call-site argument names after eval/evalc: later calls compile as
+/// workspace-first calls (the name could have become a variable) and still
+/// read the argument names (table.html: variable names come from the inputs).
+pub(crate) const EVALC_CALLSITE_FORMS: &str = r#"f = {};
+x = evalc('disp(1)');
+Customer = ["a"; "b"];
+T = table(Customer);
+if ~isequal(T.Properties.VariableNames, {'Customer'}), f{end+1} = 'names after evalc'; end
+T.Customer(2) = "z";
+if ~strcmp(T.Customer(2), "z"), f{end+1} = 'assignment after evalc'; end
+eval('y = 2;');
+Balance = [1; 2];
+T2 = table(Customer, Balance);
+if ~isequal(T2.Properties.VariableNames, {'Customer', 'Balance'}), f{end+1} = 'names after eval'; end
+T3 = table(Customer, Balance + 1);
+if ~isequal(T3.Properties.VariableNames, {'Customer', 'Var2'}), f{end+1} = 'expression argument after eval'; end
+s = evalc('T4 = table(Customer);');
+if ~isequal(T4.Properties.VariableNames, {'Customer'}), f{end+1} = 'names inside evalc'; end
 assert(isempty(f), strjoin(f, ', '));"#;

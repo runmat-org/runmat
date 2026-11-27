@@ -264,7 +264,13 @@ async fn data_family_documented_forms_execute_in_browser() {
         ("tabular_forms.m", TABULAR_FORMS),
         ("unary_forms.m", UNARY_FORMS),
         ("deletion_leftover_forms.m", DELETION_LEFTOVER_FORMS),
-        ("formatted_display_text_forms.m", FORMATTED_DISPLAY_TEXT_FORMS),
+        (
+            "formatted_display_text_forms.m",
+            FORMATTED_DISPLAY_TEXT_FORMS,
+        ),
+        ("validate_attributes_forms.m", VALIDATE_ATTRIBUTES_FORMS),
+        ("temporal_text_forms.m", TEMPORAL_TEXT_FORMS),
+        ("evalc_callsite_forms.m", EVALC_CALLSITE_FORMS),
     ];
     let mut failures = Vec::new();
     for (name, program) in programs {

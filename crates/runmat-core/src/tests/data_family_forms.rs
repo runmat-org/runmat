@@ -200,3 +200,24 @@ fn formatted_display_text_forms() {
     let mut session = RunMatSession::with_options(false, false).expect("session");
     run_clean(&mut session, FORMATTED_DISPLAY_TEXT_FORMS);
 }
+
+/// validateattributes (www.mathworks.com/help/matlab/ref/validateattributes.html).
+#[test]
+fn validate_attributes_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, VALIDATE_ATTRIBUTES_FORMS);
+}
+
+/// string/char of calendarDuration and datetime with a format.
+#[test]
+fn temporal_text_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, TEMPORAL_TEXT_FORMS);
+}
+
+/// Call-site argument names survive eval and evalc.
+#[test]
+fn evalc_callsite_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, EVALC_CALLSITE_FORMS);
+}
