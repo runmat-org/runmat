@@ -97,7 +97,7 @@ assert(isnan(d.TotalMemory) || d.TotalMemory > 0);
 assert(isequal(size(d.MaxThreadBlockSize), [1 3]) && all(d.MaxThreadBlockSize >= 1));
 assert(isequal(size(d.MaxGridSize), [1 3]) && d.MaxThreadsPerBlock >= 64 && d.MaxShmemPerBlock >= 1);
 assert(isscalar(d.SIMDWidth));
-assert(isdatetime(d.LastAccessed) && ~isnat(d.LastAccessed));
+assert(isdatetime(d.LastAccessed) && ~ismissing(d.LastAccessed));
 t = gpuDeviceTable(["Index" "UUID" "MaxGridSize" "LastAccessed" "ComputeMode"]);
 assert(isequal(t.Properties.VariableNames, {'Index','UUID','MaxGridSize','LastAccessed','ComputeMode'}));
 assert(height(t) >= 1 && size(t.MaxGridSize, 2) == 3 && isdatetime(t.LastAccessed));
