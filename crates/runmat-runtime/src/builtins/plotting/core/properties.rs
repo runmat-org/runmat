@@ -3411,6 +3411,10 @@ fn get_stairs_property(
             st.insert("YData", y_data.clone());
             st.insert("Color", rgb_triplet_value(stairs.color));
             st.insert("LineWidth", Value::Num(stairs.line_width as f64));
+            st.insert(
+                "LineStyle",
+                Value::String(line_style_name(stairs.line_style).into()),
+            );
             if let Some(label) = stairs.label.clone() {
                 st.insert("DisplayName", Value::string(label));
             }
@@ -3426,6 +3430,7 @@ fn get_stairs_property(
         Some("ydata") => Ok(y_data),
         Some("color") => Ok(rgb_triplet_value(stairs.color)),
         Some("linewidth") => Ok(Value::Num(stairs.line_width as f64)),
+        Some("linestyle") => Ok(Value::String(line_style_name(stairs.line_style).into())),
         Some("displayname") => Ok(Value::string(stairs.label.clone().unwrap_or_default())),
         Some(other) => Err(plotting_error(
             builtin,
@@ -6048,6 +6053,11 @@ fn apply_stairs_property(
                     "linewidth" => {
                         if let Some(v) = value_as_f64(value) {
                             stairs.line_width = v as f32;
+                        }
+                    }
+                    "linestyle" => {
+                        if let Some(name) = text_input.text() {
+                            stairs.set_line_style(parse_line_style_name_for_props(&name));
                         }
                     }
                     "displayname" => {

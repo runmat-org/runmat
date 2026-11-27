@@ -328,6 +328,20 @@ pub struct AppControlFrame {
     /// (clipped to the Figure only).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub children_unclipped: bool,
+    /// Units 'normalized': Position as fractions of the parent's content
+    /// box. Hosts resolve it against the parent they paint, so the control
+    /// follows window and parent resizes; `position` holds the pixel
+    /// rectangle at the parent size the Runtime last knew.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normalized_position: Option<[f64; 4]>,
+    /// Panel Scrollable 'on': the host scrolls the panel's content when its
+    /// children extend past the content box.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scrollable: bool,
+    /// Edit field Editable 'off': the text can be selected and copied but
+    /// not changed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
     pub wrap: bool,
     pub visible: bool,
     pub enabled: bool,
@@ -633,6 +647,9 @@ impl AppControlFrame {
             label_text_style: AppLabelTextStyle::default(),
             panel_border: AppPanelBorder::default(),
             children_unclipped: false,
+            normalized_position: None,
+            scrollable: false,
+            read_only: false,
             wrap: false,
             visible: true,
             enabled: true,
@@ -695,6 +712,14 @@ impl AppControlFrame {
             })
             && self.position[2] > 0.0
             && self.position[3] > 0.0
+            && self.normalized_position.is_none_or(|rect| {
+                rect.iter()
+                    .all(|value| value.is_finite() && value.abs() <= MAX_APP_CONTROL_COORDINATE)
+                    && rect[2] >= 0.0
+                    && rect[3] >= 0.0
+            })
+            && (!self.scrollable || self.kind.has_panel_body())
+            && (!self.read_only || self.kind.is_edit_field())
             && self.points.is_finite()
             && 0.0 < self.points
             && self.points <= 512.0

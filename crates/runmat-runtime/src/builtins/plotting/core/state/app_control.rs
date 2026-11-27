@@ -142,7 +142,11 @@ pub(crate) fn project_grid_viewports(
         .figure()
         .app_control_frames()
         .iter()
-        .filter_map(|frame| Some((frame, frame.grid.as_ref()?.scrollable)));
+        .filter_map(|frame| match &frame.grid {
+            Some(grid) => Some((frame, grid.scrollable)),
+            // A scrollable panel shares the Grid's scroll route.
+            None => frame.scrollable.then_some((frame, true)),
+        });
     grids.clone().next()?;
     let guard = registry();
     let state = guard
@@ -1381,6 +1385,9 @@ pub(crate) fn read(
                 || frame.kind.is_edit_field() =>
         {
             Value::Bool(frame.enabled)
+        }
+        "editable" if class != runmat_types::standard::UI_CONTROL && frame.kind.is_edit_field() => {
+            Value::Bool(!frame.read_only)
         }
         "wordwrap" if !frame.kind.accepts_children() => Value::Bool(frame.wrap),
         "horizontalalignment"

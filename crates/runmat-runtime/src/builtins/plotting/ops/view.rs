@@ -42,7 +42,7 @@ fn parse_view_target(
 ) -> (AxesTarget, crate::call::FunctionArgumentView<'_>) {
     if let Some(first) = args.first() {
         if let Ok(crate::builtins::plotting::properties::PlotHandle::Axes(fig, axes)) =
-            crate::builtins::plotting::properties::resolve_plot_handle(first, "view")
+            crate::builtins::plotting::op_common::axes_target::resolve_axes_or_figure(first, "view")
         {
             return (
                 Some((fig, axes)),
@@ -168,7 +168,10 @@ pub fn view_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult
     if let Some(first) = args.first() {
         if is_typed_integer(first)
             && matches!(
-                crate::builtins::plotting::properties::resolve_plot_handle(first, BUILTIN_NAME),
+                crate::builtins::plotting::op_common::axes_target::resolve_axes_or_figure(
+                    first,
+                    BUILTIN_NAME
+                ),
                 Ok(crate::builtins::plotting::properties::PlotHandle::Axes(
                     _,
                     _

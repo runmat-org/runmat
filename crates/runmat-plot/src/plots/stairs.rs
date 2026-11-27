@@ -1,12 +1,13 @@
 //! Stairs (step) plot implementation
 
 use crate::context::shared_wgpu_context;
+use crate::core::vertex_utils;
 use crate::core::{
     AlphaMode, BoundingBox, DrawCall, GpuVertexBuffer, Material, PipelineType, RenderData, Vertex,
 };
 use crate::gpu::stairs::StairsGpuInputs;
 use crate::gpu::util::readback_scalar_buffer_f64;
-use crate::plots::line::LineMarkerAppearance;
+use crate::plots::line::{LineMarkerAppearance, LineStyle};
 use crate::plots::stroke;
 use crate::plots::NumericPlotData;
 use glam::{Vec3, Vec4};
@@ -19,6 +20,8 @@ pub struct StairsPlot {
     pub y_source: Option<NumericPlotData>,
     pub color: Vec4,
     pub line_width: f32,
+    /// LineStyle: dashes are measured in pixels on axes.
+    pub line_style: LineStyle,
     pub label: Option<String>,
     pub visible: bool,
     vertices: Option<Vec<Vertex>>,
@@ -84,6 +87,7 @@ impl StairsPlot {
             y_source: Some(y_source),
             color: Vec4::new(0.0, 0.5, 1.0, 1.0),
             line_width: 1.0,
+            line_style: LineStyle::Solid,
             label: None,
             visible: true,
             vertices: None,
@@ -129,6 +133,7 @@ impl StairsPlot {
             y_source: None,
             color,
             line_width: 1.0,
+            line_style: LineStyle::Solid,
             label: None,
             visible: true,
             vertices: None,
@@ -152,6 +157,70 @@ impl StairsPlot {
         self.marker_dirty = true;
         self.drop_gpu_render_cache();
         self
+    }
+
+    /// Set LineStyle ('-', '--', ':', '-.', 'none').
+    pub fn set_line_style(&mut self, style: LineStyle) {
+        if self.line_style != style {
+            self.line_style = style;
+            self.dirty = true;
+            self.drop_gpu_render_cache();
+        }
+    }
+
+    /// The step outline as one polyline per unbroken run of finite points:
+    /// each step runs across at the old level, then up or down.
+    fn step_runs(&self) -> Vec<(Vec<f64>, Vec<f64>)> {
+        let mut runs = Vec::new();
+        let mut current: (Vec<f64>, Vec<f64>) = (Vec::new(), Vec::new());
+        for i in 0..self.x.len() {
+            let (x, y) = (self.x[i], self.y[i]);
+            if !x.is_finite() || !y.is_finite() {
+                if current.0.len() >= 2 {
+                    runs.push(std::mem::take(&mut current));
+                }
+                current = (Vec::new(), Vec::new());
+                continue;
+            }
+            if let Some(&previous) = current.1.last() {
+                current.0.push(x);
+                current.1.push(previous);
+            }
+            current.0.push(x);
+            current.1.push(y);
+        }
+        if current.0.len() >= 2 {
+            runs.push(current);
+        }
+        runs
+    }
+
+    /// Dashed, dotted or dash-dot steps in pixel space, mapped back to data.
+    fn styled_pixel_vertices(&self, map: &stroke::PixelMap, width_px: f32) -> Vec<Vertex> {
+        let mut vertices = Vec::new();
+        for (xs, ys) in self.step_runs() {
+            let mut x_px = Vec::with_capacity(xs.len());
+            let mut y_px = Vec::with_capacity(ys.len());
+            for (&x, &y) in xs.iter().zip(&ys) {
+                if let Some([px, py]) = map.to_px(x, y) {
+                    x_px.push(px);
+                    y_px.push(py);
+                }
+            }
+            if x_px.len() >= 2 {
+                vertices.extend(vertex_utils::create_thick_polyline_dashed_px(
+                    &x_px,
+                    &y_px,
+                    self.color,
+                    width_px,
+                    self.line_style,
+                ));
+            }
+        }
+        for vertex in &mut vertices {
+            vertex.position = map.data_at_px(vertex.position);
+        }
+        vertices
     }
 
     pub fn with_gpu_source_inputs(mut self, inputs: StairsGpuInputs) -> Self {
@@ -195,6 +264,22 @@ impl StairsPlot {
                 self.vertices = Some(Vec::new());
             }
             return self.vertices.as_ref().unwrap();
+        }
+        if (self.dirty || self.vertices.is_none()) && self.line_style != LineStyle::Solid {
+            // Without a viewport, dashes are measured in data units.
+            let mut verts = Vec::new();
+            if self.line_style != LineStyle::None {
+                for (xs, ys) in self.step_runs() {
+                    verts.extend(vertex_utils::create_line_plot_dashed(
+                        &xs,
+                        &ys,
+                        self.color,
+                        self.line_style,
+                    ));
+                }
+            }
+            self.vertices = Some(verts);
+            self.dirty = false;
         }
         if self.dirty || self.vertices.is_none() {
             let mut verts = Vec::new();
@@ -297,7 +382,24 @@ impl StairsPlot {
 
         let bounds = self.bounds();
         let thick = self.line_width > 1.0;
+        let styled = self.line_style != LineStyle::Solid;
         let (vertices, pipeline_type) = match viewport_px {
+            // Dash lengths are in pixels: build the pattern in pixel space.
+            Some(viewport_px) if styled => {
+                let map = stroke::PixelMap::new(
+                    stroke::stroke_bounds(bounds, view_bounds),
+                    viewport_px,
+                    log_axes,
+                    &self.x,
+                    &self.y,
+                );
+                let vertices = if self.line_style == LineStyle::None {
+                    Vec::new()
+                } else {
+                    self.styled_pixel_vertices(&map, self.line_width.max(1.0))
+                };
+                (vertices, PipelineType::Triangles)
+            }
             // Widths are in pixels and log axes are nonlinear, so build in pixel space.
             Some(viewport_px) if thick || log_axes != (false, false) => {
                 let map = stroke::PixelMap::new(
@@ -463,5 +565,28 @@ mod tests {
         let render = plot.render_data_with_viewport(Some((600, 400)));
         assert_eq!(render.pipeline_type, PipelineType::Triangles);
         assert!(!render.vertices.is_empty());
+    }
+
+    #[test]
+    fn line_styles_break_the_steps_into_dashes() {
+        let make = |style| {
+            let mut plot = StairsPlot::new(vec![0.0, 1.0, 2.0, 3.0], vec![0.0, 1.0, 0.5, 1.0])
+                .unwrap()
+                .with_style(Vec4::ONE, 1.0);
+            plot.set_line_style(style);
+            plot.render_data_with_viewport(Some((600, 400)))
+        };
+        let solid = make(LineStyle::Solid);
+        assert_eq!(solid.pipeline_type, PipelineType::Lines);
+        for style in [LineStyle::Dashed, LineStyle::Dotted, LineStyle::DashDot] {
+            let styled = make(style);
+            assert_eq!(styled.pipeline_type, PipelineType::Triangles);
+            // Several dashes per step: far more than one quad per segment.
+            assert!(styled.vertices.len() > 6 * 6, "{style:?}");
+        }
+        let dashed = make(LineStyle::Dashed).vertices.len();
+        let dotted = make(LineStyle::Dotted).vertices.len();
+        assert_ne!(dashed, dotted);
+        assert!(make(LineStyle::None).vertices.is_empty());
     }
 }

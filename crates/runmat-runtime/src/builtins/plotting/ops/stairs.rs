@@ -155,7 +155,13 @@ async fn stairs_impl(
     // Provider work may suspend. Finish it before selecting axes or publishing
     // any plot, so cancellation and failed downloads leave figure state intact.
     let mut prepared = None;
-    if let (Some(x_gpu), Some(y_gpu)) = (x_input.gpu_handle(), y_input.gpu_handle()) {
+    // The GPU stairs shader draws solid steps only; other LineStyles draw
+    // through the host stroke path.
+    if let (Some(x_gpu), Some(y_gpu), LineStyle::Solid) = (
+        x_input.gpu_handle(),
+        y_input.gpu_handle(),
+        appearance.line_style,
+    ) {
         prepared = build_stairs_gpu_plot(
             BUILTIN_NAME,
             x_gpu,
@@ -233,6 +239,7 @@ fn build_stairs_plot(
         .map_err(|e| plotting_error(BUILTIN_NAME, format!("stairs: {e}")))?
         .with_style(appearance.color, appearance.line_width)
         .with_label(label);
+    plot.set_line_style(appearance.line_style);
     apply_stairs_marker_metadata(&mut plot, marker_meta);
     if let Some(visible) = appearance.visible {
         plot.set_visible(visible);

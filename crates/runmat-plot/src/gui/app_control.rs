@@ -563,6 +563,41 @@ pub(crate) fn paint_tree_with_editors(
                 }
                 return;
             }
+            // Scrollable panel: the same wheel and scroll-request route as a
+            // scrollable Grid. The panel's own region joins its scroll owner.
+            let panel_scroll = (frame.scrollable && frame.kind.has_panel_body()).then(|| {
+                let content = panel_content(bounds, frame);
+                let frames = self.frames;
+                let extent = panel_scroll_extent(
+                    content,
+                    frames
+                        .iter()
+                        .filter(|child| child.parent_slot == Some(frame.slot)),
+                );
+                let scroll = self
+                    .scroll
+                    .and_then(|attempt| attempt.grid_scroll(frame.slot, frame.parent_slot));
+                let (offset, request) = scroll.unwrap_or(([0.0; 2], None));
+                let reveal = match request {
+                    Some(GridScrollCommand::Reveal(GraphicsGridChild::AppControl(slot))) => frames
+                        .iter()
+                        .find(|child| child.slot == slot && child.parent_slot == Some(frame.slot))
+                        .map(|child| resolved_position(content, child)),
+                    _ => None,
+                };
+                let projection = panel_scroll_projection(content, extent, offset, request, reveal);
+                let viewport = panel_scroll_viewport(content, extent, &projection);
+                let owner = scroll.is_some().then(|| {
+                    let parent = self
+                        .geometry
+                        .secondary
+                        .replace_grid_scroll_owner(Some(frame.slot));
+                    self.geometry
+                        .record_grid_scroll(frame.slot, projection, parent);
+                    parent
+                });
+                (viewport, projection, owner)
+            });
             let eligible = self.record_secondary(frame, clipped, parent_viewport);
             if let AppControlKind::TabGroup {
                 location,
@@ -697,17 +732,31 @@ pub(crate) fn paint_tree_with_editors(
                 } else {
                     clipped.intersect(content)
                 };
+                let (children, visible) = match &panel_scroll {
+                    // A scrolled panel always clips to its content box.
+                    Some((viewport, _, _)) => (*viewport, clipped.intersect(content)),
+                    None => (content, visible),
+                };
                 if visible.width() > 0.0 && visible.height() > 0.0 && frame.enabled {
-                    self.paint(ui, Some(frame.slot), content, visible, depth + 1);
+                    self.paint(ui, Some(frame.slot), children, visible, depth + 1);
                 } else if visible.width() > 0.0 && visible.height() > 0.0 {
                     // Panel Enable 'off': its children fade and take no input.
                     let interactive = std::mem::replace(&mut self.interactive, false);
                     ui.scope(|ui| {
                         ui.multiply_opacity(0.5);
-                        self.paint(ui, Some(frame.slot), content, visible, depth + 1);
+                        self.paint(ui, Some(frame.slot), children, visible, depth + 1);
                     });
                     self.interactive = interactive;
                 }
+                if let Some((_, projection, _)) = &panel_scroll {
+                    let colors = *self
+                        .control_colors
+                        .get_or_init(|| ControlColors::from_palette(self.figure_palette));
+                    paint_panel_scroll_bars(ui, content, visible, projection, colors.stroke);
+                }
+            }
+            if let Some((_, _, Some(parent))) = panel_scroll {
+                self.geometry.secondary.replace_grid_scroll_owner(parent);
             }
         }
 
@@ -1128,7 +1177,172 @@ impl IntrinsicMeasurements<'_> {
     }
 }
 fn rect_in(viewport: Rect, frame: &AppControlFrame) -> Rect {
-    relative_rect(viewport, frame.position)
+    relative_rect(viewport, resolved_position(viewport, frame))
+}
+
+/// The frame's lower-left pixel rectangle in a parent content box of this
+/// size. A normalized Position resolves here, at paint time, so the control
+/// follows every resize of its parent.
+fn resolved_position(viewport: Rect, frame: &AppControlFrame) -> [f64; 4] {
+    match frame.normalized_position {
+        Some([x, y, width, height]) => {
+            let parent = [f64::from(viewport.width()), f64::from(viewport.height())];
+            [
+                x * parent[0],
+                y * parent[1],
+                width * parent[0],
+                height * parent[1],
+            ]
+        }
+        None => frame.position,
+    }
+}
+
+/// A scrollable panel's content extent around its content box of size
+/// `[width, height]`: `[x_min, y_min, x_max, y_max]` over the box and every
+/// visible child placed by Position (lower-left pixels).
+fn panel_scroll_extent<'f>(
+    content: Rect,
+    children: impl Iterator<Item = &'f AppControlFrame>,
+) -> [f64; 4] {
+    let size = [f64::from(content.width()), f64::from(content.height())];
+    children
+        .filter(|child| child.visible && child.grid.is_none() && child.grid_cell.is_none())
+        .map(|child| resolved_position(content, child))
+        .filter(|rect| rect.iter().all(|value| value.is_finite()))
+        .fold([0.0, 0.0, size[0], size[1]], |extent, rect| {
+            [
+                extent[0].min(rect[0]),
+                extent[1].min(rect[1]),
+                extent[2].max(rect[0] + rect[2]),
+                extent[3].max(rect[1] + rect[3]),
+            ]
+        })
+}
+
+/// Scroll a panel's content: the offset runs from the top-left of the
+/// extent (`[0, 0]` shows the top-left corner), within `limits`.
+fn panel_scroll_projection(
+    content: Rect,
+    extent: [f64; 4],
+    previous: [f64; 2],
+    request: Option<GridScrollCommand>,
+    reveal: Option<[f64; 4]>,
+) -> crate::plots::app_grid::GridScrollProjection {
+    use crate::plots::app_grid::GridScrollEdge;
+    let limits = [
+        (extent[2] - extent[0] - f64::from(content.width())).max(0.0),
+        (extent[3] - extent[1] - f64::from(content.height())).max(0.0),
+    ];
+    let clamp = |offset: [f64; 2]| -> [f64; 2] {
+        std::array::from_fn(|axis| {
+            if offset[axis].is_finite() {
+                offset[axis].clamp(0.0, limits[axis])
+            } else {
+                0.0
+            }
+        })
+    };
+    let edge = |current: f64, limit: f64, edge: Option<GridScrollEdge>| match edge {
+        Some(GridScrollEdge::Leading) => 0.0,
+        Some(GridScrollEdge::Trailing) => limit,
+        None => current,
+    };
+    let offset = clamp(previous);
+    let projected = match request {
+        Some(GridScrollCommand::Edges {
+            horizontal,
+            vertical,
+        }) => Some([
+            edge(offset[0], limits[0], horizontal),
+            edge(offset[1], limits[1], vertical),
+        ]),
+        // x at the left and y at the bottom of the view, in the panel's
+        // lower-left content coordinates.
+        Some(GridScrollCommand::Pixels { x, y }) => {
+            Some([x - extent[0], extent[3] - f64::from(content.height()) - y])
+        }
+        // Bring the child into view, its top-left first when it is larger
+        // than the view.
+        Some(GridScrollCommand::Reveal(_)) => reveal.map(|rect| {
+            let view = [f64::from(content.width()), f64::from(content.height())];
+            let reveal = |current: f64, start: f64, end: f64, view: f64| {
+                if end - start >= view || start < current {
+                    start
+                } else if end > current + view {
+                    end - view
+                } else {
+                    current
+                }
+            };
+            [
+                reveal(
+                    offset[0],
+                    rect[0] - extent[0],
+                    rect[0] + rect[2] - extent[0],
+                    view[0],
+                ),
+                reveal(
+                    offset[1],
+                    extent[3] - rect[1] - rect[3],
+                    extent[3] - rect[1],
+                    view[1],
+                ),
+            ]
+        }),
+        None => None,
+    };
+    crate::plots::app_grid::GridScrollProjection {
+        offset: projected.map_or(offset, clamp),
+        limits,
+        request_applied: projected.is_some(),
+    }
+}
+
+/// The box a scrolled panel's children are placed in: the content box moved
+/// so the projection's offset shows at its top-left.
+fn panel_scroll_viewport(
+    content: Rect,
+    extent: [f64; 4],
+    projection: &crate::plots::app_grid::GridScrollProjection,
+) -> Rect {
+    let dx = -(extent[0] + projection.offset[0]);
+    let dy = extent[3] - f64::from(content.height()) - projection.offset[1];
+    content.translate(vec2(dx as f32, dy as f32))
+}
+
+/// Thin bars along the right and bottom edges of a scrolled panel's content
+/// box, sized to the visible fraction and placed at the offset.
+fn paint_panel_scroll_bars(
+    ui: &egui::Ui,
+    content: Rect,
+    clip: Rect,
+    projection: &crate::plots::app_grid::GridScrollProjection,
+    color: Color32,
+) {
+    const BAR: f32 = 6.0;
+    let painter = ui.painter().with_clip_rect(clip);
+    let [width, height] = [content.width(), content.height()];
+    let [limit_x, limit_y] = projection.limits.map(|limit| limit as f32);
+    let [offset_x, offset_y] = projection.offset.map(|offset| offset as f32);
+    if limit_y > 0.0 && height > 0.0 {
+        let length = (height * height / (height + limit_y)).max(BAR * 2.0);
+        let top = content.top() + (height - length) * offset_y / limit_y;
+        painter.rect_filled(
+            Rect::from_min_size(pos2(content.right() - BAR - 1.0, top), vec2(BAR, length)),
+            BAR / 2.0,
+            color,
+        );
+    }
+    if limit_x > 0.0 && width > 0.0 {
+        let length = (width * width / (width + limit_x)).max(BAR * 2.0);
+        let left = content.left() + (width - length) * offset_x / limit_x;
+        painter.rect_filled(
+            Rect::from_min_size(pos2(left, content.bottom() - BAR - 1.0), vec2(length, BAR)),
+            BAR / 2.0,
+            color,
+        );
+    }
 }
 
 fn relative_rect(viewport: Rect, position: [f64; 4]) -> Rect {
@@ -1210,7 +1424,15 @@ fn paint_clipped(
             radius,
             frame.background_color.map_or(colors.panel, rgb),
         );
-        paint_panel_border(&painter, rect, radius, &frame.panel_border, colors.stroke);
+        // Keep the whole outline inside the panel's cell: a grid clips each
+        // cell to its rectangle, which hid the right and bottom edges.
+        paint_panel_border(
+            &painter,
+            rect.shrink(1.0),
+            radius,
+            &frame.panel_border,
+            colors.stroke,
+        );
     } else if marked_choice {
         if let Some(color) = frame.background_color {
             painter.rect_filled(rect, 0.0, rgb(color));
@@ -3221,4 +3443,92 @@ impl Drop for MenuStyleScope {
     fn drop(&mut self) {
         self.ctx.set_style(self.previous.clone());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn normalized_panels_resolve_against_the_painted_parent() {
+    let mut panel = AppControlFrame::defaults(3, AppControlKind::Panel);
+    panel.text.clear();
+    panel.position = [1.0, 1.0, 1.0, 1.0];
+    panel.normalized_position = Some([0.1, 0.1, 0.5, 0.5]);
+    let mut outside = AppControlFrame::defaults(4, AppControlKind::Panel);
+    outside.text.clear();
+    outside.position = [1.0, 1.0, 1.0, 1.0];
+    outside.normalized_position = Some([-0.25, 0.75, 0.5, 0.5]);
+    let frames = [panel, outside];
+    let away = pos2(399.0, 299.0);
+    let small = click_with_geometry(&frames, true, away, vec2(400.0, 300.0)).1;
+    let large = click_with_geometry(&frames, true, away, vec2(800.0, 600.0)).1;
+    assert_eq!(small.get(3).unwrap().position, [40.0, 30.0, 200.0, 150.0]);
+    assert_eq!(large.get(3).unwrap().position, [80.0, 60.0, 400.0, 300.0]);
+    // Outside [0 1]: partly off the Figure, still placed by the fraction.
+    assert_eq!(
+        large.get(4).unwrap().position,
+        [-200.0, 450.0, 400.0, 300.0]
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn scrollable_panels_show_overflowing_children_from_the_top_left() {
+    let mut panel = AppControlFrame::defaults(3, AppControlKind::Panel);
+    panel.text.clear();
+    panel.position = [0.0, 0.0, 200.0, 100.0];
+    let mut button = AppControlFrame::defaults(5, AppControlKind::PushButton);
+    button.parent_slot = Some(3);
+    // Above the content box: hidden unless the panel scrolls.
+    button.position = [10.0, 150.0, 50.0, 20.0];
+    let [left, top, _, bottom] = panel.panel_content_insets().map(|inset| inset as f32);
+    let content_height = 100.0 - top - bottom;
+    // With the view at the top, the button's top edge meets the content top.
+    let at = pos2(left + 30.0, 300.0 - 100.0 + top + 10.0);
+    let hidden = click_with_geometry(
+        &[panel.clone(), button.clone()],
+        true,
+        at,
+        vec2(400.0, 300.0),
+    );
+    assert_eq!(
+        hidden.0, None,
+        "an unscrollable panel clips the button away"
+    );
+    panel.scrollable = true;
+    let shown = click_with_geometry(
+        &[panel.clone(), button.clone()],
+        true,
+        at,
+        vec2(400.0, 300.0),
+    );
+    assert_eq!(
+        shown.0,
+        Some(AppControlActivation {
+            slot: 5,
+            choice: None
+        })
+    );
+    // Position still reads in the panel's own coordinates.
+    assert_eq!(shown.1.get(5).unwrap().position, [10.0, 150.0, 50.0, 20.0]);
+    let content = Rect::from_min_size(pos2(0.0, 0.0), vec2(198.0, content_height));
+    let extent = panel_scroll_extent(content, [button.clone()].iter());
+    assert_eq!(extent[3], 170.0);
+    let bottom_edge = panel_scroll_projection(
+        content,
+        extent,
+        [0.0; 2],
+        Some(GridScrollCommand::Edges {
+            horizontal: None,
+            vertical: Some(crate::plots::app_grid::GridScrollEdge::Trailing),
+        }),
+        None,
+    );
+    assert_eq!(bottom_edge.offset, [0.0, 170.0 - f64::from(content_height)]);
+    let revealed = panel_scroll_projection(
+        content,
+        extent,
+        bottom_edge.offset,
+        Some(GridScrollCommand::Reveal(GraphicsGridChild::AppControl(5))),
+        Some([10.0, 150.0, 50.0, 20.0]),
+    );
+    assert_eq!(revealed.offset, [0.0, 0.0]);
 }

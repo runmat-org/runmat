@@ -355,6 +355,7 @@ async fn construct(
         if kind.has_panel_body() && classic_figure {
             range.units = classic::Units::Normalized;
             frame.position = [0.0, 0.0, parent_size[0], parent_size[1]];
+            frame.normalized_position = Some([0.0, 0.0, 1.0, 1.0]);
         }
         range
     });
@@ -1044,10 +1045,9 @@ fn edit<'a>(
             // Classic properties that convert through Units and FontUnits or
             // have no painted projection (R2026a UIControl properties).
             "units" if classic => {
-                classic_range
-                    .as_mut()
-                    .expect("classic control has a range")
-                    .units = classic::Units::parse(value, name)?;
+                let range = classic_range.as_mut().expect("classic control has a range");
+                range.units = classic::Units::parse(value, name)?;
+                classic::retarget_units(frame, range);
                 classic_range_changed = true;
             }
             "fontunits" if classic => {
@@ -1059,16 +1059,7 @@ fn edit<'a>(
             }
             "position" | "innerposition" | "outerposition" if classic => {
                 let range = classic_range.as_ref().expect("classic control has a range");
-                let rect = range
-                    .units
-                    .to_pixels(numeric_row(value, name)?, range.parent_size);
-                if rect[2] < 0.0 || rect[3] < 0.0 {
-                    return Err(failure(
-                        name,
-                        "Position width and height must be nonnegative",
-                    ));
-                }
-                frame.position = rect;
+                classic::store_position(frame, range, numeric_row(value, name)?, name)?;
             }
             "fontsize" if classic => {
                 let size = number(value, name)?;
@@ -1362,26 +1353,24 @@ fn edit<'a>(
                         }
                     };
             }
-            // R2026a uilabel Interpreter. LaTeX math layout is not
-            // available yet and is refused rather than painted as written.
+            // R2026a uilabel Interpreter: 'none', 'tex', 'latex' or 'html'.
             "interpreter" if !classic && frame.kind == AppControlKind::Label => {
                 use runmat_plot::plots::text_markup::TextInterpreter;
-                frame.label_text_style.interpreter = match TextInterpreter::parse(&text(
-                    value, 8, name,
-                )?) {
-                    Some(TextInterpreter::None) => None,
-                    Some(interpreter @ TextInterpreter::Tex) => Some(interpreter),
-                    Some(TextInterpreter::Latex | TextInterpreter::Html) => return Err(failure(
-                        name,
-                        "Interpreter 'latex' and 'html' are not available yet; use 'tex' or 'none'",
-                    )),
-                    None => {
-                        return Err(failure(
-                            name,
-                            "Interpreter must be 'none', 'tex', 'latex' or 'html'",
-                        ))
-                    }
-                };
+                frame.label_text_style.interpreter =
+                    match TextInterpreter::parse(&text(value, 8, name)?) {
+                        Some(TextInterpreter::None) => None,
+                        Some(
+                            interpreter @ (TextInterpreter::Tex
+                            | TextInterpreter::Latex
+                            | TextInterpreter::Html),
+                        ) => Some(interpreter),
+                        None => {
+                            return Err(failure(
+                                name,
+                                "Interpreter must be 'none', 'tex', 'latex' or 'html'",
+                            ))
+                        }
+                    };
             }
             "fontangle" if frame.kind.has_text_style() => {
                 frame.label_text_style.italic =
@@ -1427,6 +1416,10 @@ fn edit<'a>(
                     || frame.kind.is_edit_field() =>
             {
                 frame.enabled = on_off(value, name)?
+            }
+            // EditField Editable: 'off' keeps the text selectable, unchangeable.
+            "editable" if !classic && frame.kind.is_edit_field() => {
+                frame.read_only = !on_off(value, name)?
             }
             "value" if classic && frame.kind.value().is_some() => {
                 classic_value = Some(number(value, name)?);

@@ -357,7 +357,7 @@ pub(crate) fn split_axes_target_deferred<'a>(
     args: crate::call::FunctionArgumentView<'a>,
 ) -> BuiltinResult<DeferredAxesArguments<'a>> {
     if let Some(first) = args.first() {
-        if let Some(target) = try_parse_axes_target(first) {
+        if let Some(target) = try_parse_axes_target(builtin, first) {
             if axes_handle_exists(target.0, target.1) {
                 return Ok(DeferredAxesArguments {
                     target: Some(target),
@@ -384,8 +384,20 @@ pub(crate) fn split_axes_target_deferred<'a>(
     })
 }
 
-fn try_parse_axes_target(value: &Value) -> Option<(FigureHandle, usize)> {
-    decode_axes_handle(numeric_handle_scalar(value)?).ok()
+fn try_parse_axes_target(builtin: &'static str, value: &Value) -> Option<(FigureHandle, usize)> {
+    if let Some(scalar) = numeric_handle_scalar(value) {
+        return decode_axes_handle(scalar).ok();
+    }
+    // App axes (`uiaxes`) arrive as live graphics receivers.
+    match prepare_graphics_target(None, builtin, value)
+        .ok()??
+        .handle()
+    {
+        crate::builtins::plotting::properties::PlotHandle::Axes(handle, index) => {
+            Some((*handle, *index))
+        }
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -489,6 +501,9 @@ mod tests {
         let tensor =
             Tensor::new_integer(IntegerStorage::U64(vec![encoded as u64]), vec![1, 1]).unwrap();
 
-        assert_eq!(try_parse_axes_target(&Value::Tensor(tensor)), Some(target));
+        assert_eq!(
+            try_parse_axes_target("legend", &Value::Tensor(tensor)),
+            Some(target)
+        );
     }
 }

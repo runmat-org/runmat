@@ -2636,6 +2636,51 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 normalized.as_f64_slice().unwrap()[2] > 0.0
                     && normalized.as_f64_slice().unwrap()[2] < 1.0
             );
+            // Normalized Units: the host resolves the fraction at paint time,
+            // and Position reads back exactly as set.
+            assert!(frame_of(c).normalized_position.is_some());
+            assign(c, "Position", row(&[0.25, 0.5, 0.5, 0.25])).unwrap();
+            assert_eq!(
+                frame_of(c).normalized_position,
+                Some([0.25, 0.5, 0.5, 0.25])
+            );
+            assert_eq!(property(c, "Position"), row(&[0.25, 0.5, 0.5, 0.25]));
+            assign(c, "Units", Value::from("pixels")).unwrap();
+            assert_eq!(frame_of(c).normalized_position, None);
+            // A classic Figure's panel starts normalized at [0 0 1 1] and
+            // keeps fractions outside [0 1]; Scrollable reaches the host.
+            let panel = futures::executor::block_on(create_panel(
+                &runtime,
+                FunctionArgumentView::from_slice(std::slice::from_ref(&ordinary)),
+            ))
+            .unwrap();
+            let p = panel.value();
+            assert_eq!(frame_of(p).normalized_position, Some([0.0, 0.0, 1.0, 1.0]));
+            assign(p, "Position", row(&[-0.5, 0.25, 2.0, 0.5])).unwrap();
+            assert_eq!(property(p, "Position"), row(&[-0.5, 0.25, 2.0, 0.5]));
+            assert_eq!(
+                frame_of(p).normalized_position,
+                Some([-0.5, 0.25, 2.0, 0.5])
+            );
+            assign(p, "Scrollable", Value::from("on")).unwrap();
+            assert!(frame_of(p).scrollable);
+            assert_eq!(property(p, "Scrollable"), Value::Bool(true));
+            // A child's normalized Position refers to the panel's content box.
+            assign(p, "Units", Value::from("pixels")).unwrap();
+            assert_eq!(frame_of(p).normalized_position, None);
+            let Value::Tensor(inner_pixels) = property(p, "InnerPosition") else {
+                panic!("InnerPosition is numeric");
+            };
+            let child = make_classic(&[
+                p.clone(),
+                Value::from("Units"),
+                Value::from("normalized"),
+                Value::from("Position"),
+                row(&[0.0, 0.0, 1.0, 1.0]),
+            ])
+            .unwrap();
+            let size = &inner_pixels.as_f64_slice().unwrap()[2..4];
+            assert_eq!(frame_of(child.value()).position[2..4], *size);
             assign(c, "Units", Value::from("pixels")).unwrap();
             assign(c, "OuterPosition", row(&[10.0, 20.0, 96.0, 48.0])).unwrap();
             assert_eq!(property(c, "InnerPosition"), row(&[10.0, 20.0, 96.0, 48.0]));
@@ -2845,10 +2890,25 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             }
             assert!(!frame_of(p).classic_input.button_down);
             assert!(!frame_of(p).classic_input.size_changed);
-            // Normalized Units now measure against the panel.
+            // Normalized Units now measure against the panel's content box
+            // (inside the border and below the title), where hosts place it.
             assign(c, "Units", Value::from("normalized")).unwrap();
             assign(c, "Position", row(&[0.5, 0.5, 0.25, 0.25])).unwrap();
-            assert_eq!(frame_of(c).position, [100.0, 60.0, 50.0, 30.0]);
+            let Value::Tensor(inner) = property(p, "InnerPosition") else {
+                panic!("InnerPosition is numeric");
+            };
+            let [width, height] = [
+                inner.as_f64_slice().unwrap()[2],
+                inner.as_f64_slice().unwrap()[3],
+            ];
+            assert_eq!(
+                frame_of(c).position,
+                [0.5 * width, 0.5 * height, 0.25 * width, 0.25 * height]
+            );
+            assert_eq!(
+                frame_of(c).normalized_position,
+                Some([0.5, 0.5, 0.25, 0.25])
+            );
             assign(c, "Units", Value::from("pixels")).unwrap();
             // A classic control can also be created in the panel.
             let inner = make_classic(&[

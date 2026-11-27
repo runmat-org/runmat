@@ -84,6 +84,7 @@ If you want to understand how the runtime works internally, start with the [Comp
 - [Rendering Pipeline](./plotting/rendering.md)
 - [Replay & Export](./plotting/replay-and-export.md)
 - [Host Integration](./plotting/host-integration.md)
+- [Building Apps](./plotting/apps.md)
 
 ## WebAssembly & TypeScript
 

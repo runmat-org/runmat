@@ -29,21 +29,15 @@ pub(super) fn edit(
     name: &'static str,
 ) -> BuiltinResult<bool> {
     match key {
-        "units" => range.units = classic::Units::parse(value, name)?,
+        "units" => {
+            range.units = classic::Units::parse(value, name)?;
+            classic::retarget_units(frame, range);
+        }
         "fontunits" => range.font_units = classic::FontUnits::parse(value, name)?,
         // A grid places its child panels; Layout owns their position.
         "position" | "outerposition" if frame.grid_cell.is_some() => return Ok(false),
         "position" | "outerposition" => {
-            let rect = range
-                .units
-                .to_pixels(numeric_row(value, name)?, range.parent_size);
-            if rect[2] < 0.0 || rect[3] < 0.0 {
-                return Err(super::failure(
-                    name,
-                    "Position width and height must be nonnegative",
-                ));
-            }
-            frame.position = rect;
+            classic::store_position(frame, range, numeric_row(value, name)?, name)?
         }
         "innerposition" => return Err(super::failure(name, "InnerPosition is read-only")),
         "fontsize" => {
@@ -80,7 +74,10 @@ pub(super) fn edit(
         "hittest" => range.hit_test = on_off(value, name)?,
         "selected" => range.selected = on_off(value, name)?,
         "selectionhighlight" => range.selection_highlight = on_off(value, name)?,
-        "scrollable" => range.scrollable = on_off(value, name)?,
+        "scrollable" => {
+            range.scrollable = on_off(value, name)?;
+            frame.scrollable = range.scrollable;
+        }
         "autoresizechildren" => range.auto_resize_children = on_off(value, name)?,
         "clipping" => frame.children_unclipped = !on_off(value, name)?,
         "busyaction" => {
@@ -116,12 +113,10 @@ pub(super) fn read(
     };
     let text = |text: &str| Value::CharArray(CharArray::new_row(text));
     Ok(Some(match property.to_ascii_lowercase().as_str() {
-        "position" | "outerposition" => {
-            row(range.units.pixels_in_units(frame.position, parent_size))?
-        }
+        "position" | "outerposition" => row(classic::position_in_units(frame, range, parent_size))?,
         // The content box: inside the border and below the title.
         "innerposition" => {
-            let [x, y, width, height] = frame.position;
+            let [x, y, width, height] = classic::pixel_position(frame, parent_size);
             let [left, top, right, bottom] = frame.panel_content_insets();
             row(range.units.pixels_in_units(
                 [
