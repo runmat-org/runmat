@@ -26,6 +26,9 @@ pub fn grid_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult
         )?;
     }
 
+    // An optional leading axes handle (numeric or `uiaxes`) selects the target axes.
+    let args =
+        crate::builtins::plotting::op_common::axes_target::select_leading_axes(args, "grid")?;
     match parse_grid_mode(args.view())? {
         GridMode::ToggleMajor => {
             let enabled = toggle_grid();

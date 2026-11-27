@@ -1127,7 +1127,9 @@ fn paint_clipped(
             radius,
             frame.background_color.map_or(colors.panel, rgb),
         );
-        painter.rect_stroke(rect, radius, outline, crate::overlay::OUTLINE_STROKE_KIND);
+        // Keep the whole outline inside the panel's cell: a grid clips each
+        // cell to its rectangle, which hid the right and bottom edges.
+        painter.rect_stroke(rect.shrink(1.0), radius, outline, egui::StrokeKind::Inside);
     } else if marked_choice {
         if let Some(color) = frame.background_color {
             painter.rect_filled(rect, 0.0, rgb(color));
