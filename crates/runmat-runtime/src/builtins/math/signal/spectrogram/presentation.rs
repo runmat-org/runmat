@@ -6,6 +6,7 @@ use crate::builtins::plotting::state::{
     current_figure_handle, presentation_unavailable, register_surface_handle, render_active_plot,
     with_render_cause, PlotRenderOptions,
 };
+use crate::builtins::math::signal::common::spectrum_axes::{frequency_axis, time_axis};
 use runmat_plot::plots::{ColorMap, ShadingMode, SurfacePlot};
 
 pub(super) fn plot_spectrogram(
@@ -26,21 +27,21 @@ pub(super) fn plot_spectrogram(
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
-    let surface = SurfacePlot::new(evaluation.f.clone(), evaluation.t.clone(), decibels)
+    let sampled = matches!(options.units, FrequencyUnits::Hz(_));
+    let x_axis = frequency_axis(&evaluation.f, sampled);
+    let y_axis = time_axis(&evaluation.t, sampled);
+    let frequency = evaluation.f.iter().map(|f| f * x_axis.scale).collect();
+    let time = evaluation.t.iter().map(|t| t * y_axis.scale).collect();
+    let surface = SurfacePlot::new(frequency, time, decibels)
         .map_err(|cause| spectrogram_error_with_detail(&SPECTROGRAM_ERROR_INTERNAL, cause))?
         .with_colormap(ColorMap::Parula)
         .with_shading(ShadingMode::None)
         .with_flatten_z(true)
         .with_image_mode(true);
-    let sampled = matches!(options.units, FrequencyUnits::Hz(_));
     let opts = PlotRenderOptions {
         title: "",
-        x_label: if sampled {
-            "Frequency (Hz)"
-        } else {
-            "Normalized Frequency (rad/sample)"
-        },
-        y_label: if sampled { "Time (s)" } else { "Samples" },
+        x_label: &x_axis.label,
+        y_label: &y_axis.label,
         grid: Some(false),
         axis_equal: Some(false),
     };

@@ -6,6 +6,7 @@ use crate::builtins::plotting::state::{
     current_figure_handle, presentation_unavailable, register_line_handle, render_active_plot,
     with_render_cause, PlotRenderOptions,
 };
+use crate::builtins::math::signal::common::spectrum_axes::{density_label, frequency_axis};
 use runmat_plot::plots::line::LinePlot;
 
 pub(super) fn plot_periodogram(
@@ -18,30 +19,28 @@ pub(super) fn plot_periodogram(
     if evaluation.pxx.len() != rows * evaluation.columns {
         return Err(periodogram_error(&PERIODOGRAM_ERROR_INTERNAL));
     }
+    let sampled = matches!(options.frequency_units, FrequencyUnits::Hz(_));
+    let x_axis = frequency_axis(&evaluation.f, sampled);
+    let frequency: Vec<f64> = evaluation.f.iter().map(|f| f * x_axis.scale).collect();
     let mut plots = Vec::with_capacity(evaluation.columns);
     for column in 0..evaluation.columns {
         let decibels = evaluation.pxx[column * rows..(column + 1) * rows]
             .iter()
             .map(|power| 10.0 * power.log10())
             .collect();
-        let plot = LinePlot::new(evaluation.f.clone(), decibels)
+        let plot = LinePlot::new(frequency.clone(), decibels)
             .map_err(|cause| periodogram_error_with_detail(&PERIODOGRAM_ERROR_INTERNAL, cause))?
             .with_label(format!("Channel {}", column + 1));
         plots.push(plot);
     }
-    let sampled = matches!(options.frequency_units, FrequencyUnits::Hz(_));
     let opts = PlotRenderOptions {
         title: match options.scale {
             SpectrumScale::Psd => "Periodogram Power Spectral Density Estimate",
             SpectrumScale::Power => "Periodogram Power Spectrum Estimate",
         },
-        x_label: if sampled {
-            "Frequency (Hz)"
-        } else {
-            "Normalized Frequency (rad/sample)"
-        },
+        x_label: &x_axis.label,
         y_label: match options.scale {
-            SpectrumScale::Psd => "Power/Frequency (dB)",
+            SpectrumScale::Psd => density_label(sampled),
             SpectrumScale::Power => "Power (dB)",
         },
         grid: Some(true),
