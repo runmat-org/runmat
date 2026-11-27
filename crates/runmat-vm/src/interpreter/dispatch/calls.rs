@@ -355,6 +355,13 @@ async fn handle_prepared_user_call_with_output_use(
     #[cfg(not(target_arch = "wasm32"))]
     let foreground_command = span.is_some()
         && matches!(&identity, CallableIdentity::DynamicName(name) if name.0 == "buildtool");
+    // A builtin reached through this route (for example a workspace-first
+    // call compiled after eval/evalc, where the name could have become a
+    // variable) reads its argument names from the ordinary callsite, exactly
+    // as a directly compiled builtin call does.
+    let builtin_callsite = matches!(&identity, CallableIdentity::Builtin(_))
+        .then(|| call_arg_spans.clone())
+        .flatten();
     let current_class_context =
         runmat_runtime::class_registry::class_context_for_function(current_function_name);
     let preparation_callsite_guard = runmat_runtime::callsite::push_function_input_callsite_spans(
@@ -404,6 +411,14 @@ async fn handle_prepared_user_call_with_output_use(
                     .map_err(|error| error.into_runtime_error())?;
                 Ok((output, captures))
             };
+            let builtin_callsite =
+                builtin_callsite.map(|arg_spans| runmat_runtime::callsite::CallsiteInfo {
+                    source_id,
+                    arg_spans,
+                });
+            let call = async move {
+                runmat_runtime::callsite::with_callsite(builtin_callsite, call).await?
+            };
             let mut call = std::pin::pin!(runmat_runtime::callsite::with_function_input_callsite(
                 callsite, call,
             ));
@@ -429,6 +444,8 @@ async fn handle_prepared_user_call_with_output_use(
                 source_id,
                 call_arg_spans,
             )?;
+        let _builtin_callsite_guard =
+            runmat_runtime::callsite::push_callsite_spans(source_id, builtin_callsite)?;
         let _access_guard = if prepared.route == user_preparation::UserCallRoute::StaticMethod {
             None
         } else {
