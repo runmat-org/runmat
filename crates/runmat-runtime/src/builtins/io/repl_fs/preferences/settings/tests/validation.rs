@@ -405,6 +405,13 @@ fn setting_validator_uses_exact_source_once_and_preserves_candidate_and_diagnost
         let root = settings_builtin(Some(runtime.clone()), args(&runtime, &[]))
             .await
             .unwrap();
+        // Settings cannot be added directly to the root group.
+        let root = add_group_builtin(
+            Some(runtime.clone()),
+            args(&runtime, &[root.value().clone(), Value::string("holder")]),
+        )
+        .await
+        .unwrap();
         let setting = add_setting_builtin(
             Some(runtime.clone()),
             args(
@@ -460,16 +467,16 @@ fn setting_validator_uses_exact_source_once_and_preserves_candidate_and_diagnost
         let snapshot = host.custom_settings(runtime.clone()).await.unwrap();
         let identity = crate::context::SettingsReceiverIdentity::Setting {
             incarnation: snapshot.incarnation.unwrap(),
-            parent: vec![],
+            parent: vec!["holder".into()],
             name: "checked".into(),
-            identity: snapshot.root.settings["checked"].identity,
+            identity: snapshot.root.groups["holder"].settings["checked"].identity,
         };
         assert!(host
             .mutate_custom_settings_checked(
                 runtime.clone(),
                 identity,
                 CustomSettingsMutation::SetPersonalValue {
-                    parent: vec![],
+                    parent: vec!["holder".into()],
                     name: "checked".into(),
                     value: Value::Int(IntValue::U64(1)),
                 }
@@ -503,7 +510,8 @@ fn setting_validator_uses_exact_source_once_and_preserves_candidate_and_diagnost
         let reopened_root = settings_builtin(Some(fresh.clone()), args(&fresh, &[]))
             .await
             .unwrap();
-        let reopened = read(&fresh, &reopened_root, "checked").await;
+        let reopened_holder = read(&fresh, &reopened_root, "holder").await;
+        let reopened = read(&fresh, &reopened_holder, "checked").await;
         assert!(crate::object::resolve::store_member_in_context(
             &fresh,
             reopened.value().clone(),
@@ -630,7 +638,7 @@ fn setting_validator_reentrant_replacement_refuses_commit_without_replaying_effe
                         let parent = if inherited {
                             vec!["parent".into()]
                         } else {
-                            vec![]
+                            vec!["holder".into()]
                         };
                         let removal = if inherited {
                             CustomSettingsMutation::RemoveGroup {
@@ -639,7 +647,7 @@ fn setting_validator_reentrant_replacement_refuses_commit_without_replaying_effe
                             }
                         } else {
                             CustomSettingsMutation::RemoveSetting {
-                                parent: vec![],
+                                parent: vec!["holder".into()],
                                 name: "replace".into(),
                             }
                         };
@@ -701,7 +709,15 @@ fn setting_validator_reentrant_replacement_refuses_commit_without_replaying_effe
                     .unwrap(),
                 )
             } else {
-                None
+                // Settings cannot be added directly to the root group.
+                Some(
+                    add_group_builtin(
+                        Some(runtime.clone()),
+                        args(&runtime, &[root.value().clone(), Value::string("holder")]),
+                    )
+                    .await
+                    .unwrap(),
+                )
             };
             let mut inputs = vec![
                 group.as_ref().unwrap_or(&root).value().clone(),
@@ -736,7 +752,7 @@ fn setting_validator_reentrant_replacement_refuses_commit_without_replaying_effe
             let parent = if inherited {
                 read(&runtime, &root, "parent").await
             } else {
-                root
+                read(&runtime, &root, "holder").await
             };
             let replacement = read(&runtime, &parent, "replace").await;
             assert_eq!(
@@ -870,7 +886,15 @@ fn setting_validator_freezes_before_poll_and_releases_pending_authority_on_drop(
                     .unwrap(),
                 )
             } else {
-                None
+                // Settings cannot be added directly to the root group.
+                Some(
+                    add_group_builtin(
+                        Some(runtime.clone()),
+                        args(&runtime, &[root.value().clone(), Value::string("holder")]),
+                    )
+                    .await
+                    .unwrap(),
+                )
             };
             let mut inputs = vec![
                 group.as_ref().unwrap_or(&root).value().clone(),

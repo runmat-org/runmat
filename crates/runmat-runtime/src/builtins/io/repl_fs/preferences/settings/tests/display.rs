@@ -88,8 +88,8 @@ fn settings_display_lists_visible_children_and_value_layers() {
             vec![
                 "  SettingsGroup 'tool' with properties:".to_owned(),
                 String::new(),
-                "      MaxWidth: [1×1 Setting]".to_owned(),
                 "    appearance: [1×1 SettingsGroup]".to_owned(),
+                "      MaxWidth: [1×1 Setting]".to_owned(),
             ]
         );
         let expected = |active: &str, temporary: &str| {
@@ -124,7 +124,7 @@ fn settings_display_lists_visible_children_and_value_layers() {
                 .await
                 .unwrap()
                 .unwrap(),
-            vec!["MaxWidth".to_owned(), "appearance".to_owned()]
+            vec!["appearance".to_owned(), "MaxWidth".to_owned()]
         );
         assert_eq!(
             property_names(&runtime, width.value())

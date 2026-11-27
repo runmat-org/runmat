@@ -3,7 +3,7 @@ mod schema;
 mod cluster;
 pub use cluster::{ClusterRuntimePolicy, CLUSTER_RUNTIME_POLICY_SCHEMA_VERSION};
 
-pub use loader::ApplicationSettingsDirectory;
+pub use loader::{ApplicationSettingsDirectory, InstallationSettingsLocation};
 pub use loader::{
     ConfigLoadOptions, ConfigLoader, ConfigSource, ConfigurationPolicy, HostConfigDocument,
     HostRuntimeSettings, ResolvedRuntimeConfig, UserSettingsDocument, UserSettingsSource,

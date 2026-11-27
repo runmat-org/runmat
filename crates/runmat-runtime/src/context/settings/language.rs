@@ -321,7 +321,8 @@ pub(crate) async fn read(
                 "ActiveValue" => receiver.active(runtime).await,
                 "TemporaryValue" => receiver.temporary(runtime).await,
                 "PersonalValue" => receiver.personal(runtime).await,
-                "InstallationValue" | "FactoryValue" => Ok(None),
+                "InstallationValue" => receiver.installation(runtime).await,
+                "FactoryValue" => Ok(None),
                 _ => return Some(Err(error("settings: unknown Setting property"))),
             };
             result.map_err(service_error).and_then(|value| {
@@ -367,9 +368,13 @@ pub(crate) async fn store(
                         .await
                         .map_err(service_error)
                 }
-                "InstallationValue" => Err(error(
-                    "settings: installation settings authority is unavailable",
-                )),
+                "InstallationValue" => receiver
+                    .set_installation(
+                        runtime,
+                        RootedValue::in_optional_context(rhs.clone(), Some(runtime))?,
+                    )
+                    .await
+                    .map_err(service_error),
                 "ActiveValue" | "FactoryValue" => Err(error("settings: property is read-only")),
                 _ => Err(error("settings: unknown Setting property")),
             }
@@ -431,7 +436,7 @@ async fn receiver_display_lines(
                 ("ActiveValue", receiver.active(runtime).await),
                 ("TemporaryValue", receiver.temporary(runtime).await),
                 ("PersonalValue", receiver.personal(runtime).await),
-                ("InstallationValue", Ok(None)),
+                ("InstallationValue", receiver.installation(runtime).await),
                 ("FactoryValue", Ok(None)),
             ];
             let width = PROPERTIES.iter().map(|name| name.len()).max().unwrap_or(0);
@@ -455,7 +460,7 @@ async fn receiver_display_lines(
 }
 
 /// Public property names of an issued receiver: a group's visible children
-/// in name order, or a setting's five value layers.
+/// in creation order, or a setting's five value layers.
 pub(crate) async fn property_names(
     runtime: &RuntimeContext,
     value: &Value,

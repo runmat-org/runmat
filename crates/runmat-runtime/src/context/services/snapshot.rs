@@ -19,6 +19,9 @@ pub(super) struct ServicePortSnapshot {
     pub(super) http: Option<Rc<dyn RuntimeHttpService>>,
     pub(super) preferences: Option<Rc<dyn RuntimePreferenceService>>,
     pub(super) user_path: Option<Rc<dyn RuntimeUserPathService>>,
+    /// Installation-scoped settings document: its custom-settings tree holds
+    /// `InstallationValue` layers, shared by every user of one installation.
+    pub(super) installation_settings: Option<Rc<dyn RuntimePreferenceService>>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) process: Option<Rc<dyn RuntimeProcessService>>,
     pub(super) tcp: Option<Rc<dyn RuntimeTcpService>>,

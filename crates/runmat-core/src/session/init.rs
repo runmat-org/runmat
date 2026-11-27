@@ -217,9 +217,18 @@ impl RunMatSession {
                 directory.settings_file(),
                 driver.handle().clone(),
             )?);
-            runtime_services
+            let runtime_services = runtime_services
                 .with_preferences(settings.clone())
-                .with_user_path(settings)
+                .with_user_path(settings);
+            match runmat_config::runtime::InstallationSettingsLocation::discover() {
+                Some(location) => runtime_services.with_installation_settings(std::rc::Rc::new(
+                    runmat_runtime::context::NativePreferenceService::new(
+                        location.settings_file(),
+                        driver.handle().clone(),
+                    )?,
+                )),
+                None => runtime_services,
+            }
         } else {
             // The first async hydration returns CapabilityUnavailable before
             // source resolution; no session-memory fallback can hide storage.

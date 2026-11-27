@@ -352,6 +352,7 @@ impl RuntimeServicePorts {
         ports.http = None;
         ports.preferences = None;
         ports.user_path = None;
+        ports.installation_settings = None;
         #[cfg(not(target_arch = "wasm32"))]
         {
             ports.process = None;

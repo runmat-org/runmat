@@ -158,7 +158,7 @@ pub const CLEAR_PERSONAL_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     true,
 );
 pub const CLEAR_INSTALLATION_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
-    "clearInstallationValue", "Request installation-value removal; the current host reports unavailable installation authority.",
+    "clearInstallationValue", "Clear the installation value of a live setting.",
     &BuiltinDescriptor {
         signatures: &[BuiltinSignatureDescriptor { label: "clearInstallationValue(setting)", inputs: &[RECEIVER], outputs: &[] }],
         output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public, errors: ERRORS,
@@ -188,7 +188,7 @@ pub const HAS_ACTIVE_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = {
             "https://www.mathworks.com/help/matlab/ref/matlab.settings.setting.hasactivevalue.html",
         ),
     }];
-    result.documentation.evidence.notes = &["The current official hasActiveValue reference identifies introduction in R2024a and demonstrates false for a fresh custom setting, then true after assigning PersonalValue. Its R2026a archive page was unavailable; exact pinned qualification remains open. Product factory/installation layers and finite-managed hierarchy transport remain unavailable."];
+    result.documentation.evidence.notes = &["The current official hasActiveValue reference identifies introduction in R2024a and demonstrates false for a fresh custom setting, then true after assigning PersonalValue. Its R2026a archive page was unavailable; exact pinned qualification remains open. RunMat publishes no product factory settings; finite-managed hierarchy transport remains unavailable."];
     result
 };
 pub const HAS_TEMPORARY_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
@@ -225,7 +225,7 @@ pub const HAS_PERSONAL_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
 );
 pub const HAS_INSTALLATION_VALUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "hasInstallationValue",
-    "Test for an installation value; custom settings currently return false.",
+    "Test whether a live setting has an installation value.",
     &BuiltinDescriptor {
         signatures: &[BuiltinSignatureDescriptor {
             label: "tf = hasInstallationValue(setting)",

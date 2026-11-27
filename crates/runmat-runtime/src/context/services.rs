@@ -2124,6 +2124,7 @@ impl RuntimeServicePorts {
                 http: None,
                 preferences: None,
                 user_path: None,
+                installation_settings: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 process: None,
                 tcp: None,
@@ -2183,6 +2184,10 @@ impl std::fmt::Debug for RuntimeServicePorts {
             .field("http", &self.shared.http.is_some())
             .field("preferences", &self.shared.preferences.is_some())
             .field("user_path", &self.shared.user_path.is_some())
+            .field(
+                "installation_settings",
+                &self.shared.installation_settings.is_some(),
+            )
             .field("tcp", &self.shared.tcp.is_some())
             .field("error", &self.shared.error.is_some())
             .field("acceleration", &self.shared.acceleration.is_some())
@@ -2842,6 +2847,14 @@ impl RuntimeServicePorts {
         preferences,
         require_preferences,
         preferences,
+        RuntimePreferenceService,
+        Preferences
+    );
+    port_accessors!(
+        with_installation_settings,
+        installation_settings,
+        require_installation_settings,
+        installation_settings,
         RuntimePreferenceService,
         Preferences
     );

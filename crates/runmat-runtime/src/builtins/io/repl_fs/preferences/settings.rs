@@ -135,6 +135,13 @@ async fn add(
         }
     }
     let parent = language::group_path(&receiver)?;
+    if setting && parent.is_empty() {
+        // R2026a "Create Custom Settings": adding settings directly to the
+        // root settings group is not supported.
+        return Err(error(
+            "settings: adding settings directly to the root settings group is not supported",
+        ));
+    }
     let mutation = if setting {
         CustomSettingsMutation::AddSetting {
             parent,
@@ -296,6 +303,13 @@ async fn setting_operation(
                 .await
                 .map_err(language::service_error)?
                 .is_some(),
+            "installation" => receiver
+                .installation(&runtime)
+                .await
+                .map_err(language::service_error)?
+                .is_some(),
+            // Custom settings cannot specify a factory value, and RunMat
+            // publishes no product factory settings.
             _ => {
                 receiver
                     .personal(&runtime)
@@ -312,7 +326,7 @@ async fn setting_operation(
             let (parent, name) = language::setting_path(&receiver)?;
             receiver.mutate(&runtime, CustomSettingsMutation::ClearPersonalValue { parent, name }).await.map_err(language::service_error)?;
         }
-        _ => return Err(error("settings: custom setting has no installation value; installation authority is unavailable")),
+        _ => receiver.clear_installation(&runtime).await.map_err(language::service_error)?,
     }
     empty(&runtime)
 }

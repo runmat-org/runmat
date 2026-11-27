@@ -69,6 +69,17 @@ enum Node<'a> {
     Group(&'a CustomSettingsGroup),
     Setting(&'a super::CustomSetting),
 }
+fn installed_setting<'a>(
+    snapshot: &'a CustomSettingsSnapshot,
+    parent: &[String],
+    name: &str,
+) -> Option<&'a super::CustomSetting> {
+    let mut group = &snapshot.root;
+    for segment in parent {
+        group = group.groups.get(segment)?;
+    }
+    group.settings.get(name)
+}
 fn invalid(message: &str) -> PreferenceServiceError {
     PreferenceServiceError::InvalidTransaction(message.into())
 }
@@ -294,7 +305,7 @@ impl SettingsReceiver {
             identity,
         })
     }
-    /// Visible children of a group in name order. Hidden children stay
+    /// Visible children of a group in creation order. Hidden children stay
     /// reachable by exact name but are not listed.
     pub async fn visible_children(
         &self,
@@ -304,21 +315,28 @@ impl SettingsReceiver {
         let Node::Group(group) = resolve(&snapshot, &self.identity)? else {
             return Err(invalid("settings children require a group"));
         };
+        // Creation order, as in the reference's root display (mysettings,
+        // then mytest): identities come from one monotonic document sequence.
         let mut children = group
             .groups
             .iter()
             .filter(|(_, child)| !child.hidden)
-            .map(|(name, _)| (name.clone(), SettingsReceiverKind::Group))
+            .map(|(name, child)| (child.identity, name.clone(), SettingsReceiverKind::Group))
             .chain(
                 group
                     .settings
                     .iter()
                     .filter(|(_, setting)| !setting.hidden)
-                    .map(|(name, _)| (name.clone(), SettingsReceiverKind::Setting)),
+                    .map(|(name, setting)| {
+                        (setting.identity, name.clone(), SettingsReceiverKind::Setting)
+                    }),
             )
             .collect::<Vec<_>>();
-        children.sort_by(|left, right| left.0.cmp(&right.0));
-        Ok(children)
+        children.sort_by_key(|(identity, _, _)| *identity);
+        Ok(children
+            .into_iter()
+            .map(|(_, name, kind)| (name, kind))
+            .collect())
     }
     pub async fn has_group(
         &self,
@@ -528,6 +546,135 @@ impl SettingsReceiver {
             })
             .transpose()
     }
+    /// The installation layer lives in the installation-scoped settings
+    /// document (`RuntimeServicePorts::installation_settings`), keyed by the
+    /// same group/setting path. Its custom tree stores each installation value
+    /// in the mirrored setting's stored value slot. A host without an
+    /// installation document has no installation values.
+    pub async fn installation(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<Option<RootedValue>, PreferenceServiceError> {
+        let snapshot = self.snapshot(runtime).await?;
+        if !matches!(resolve(&snapshot, &self.identity)?, Node::Setting(_)) {
+            return Err(invalid("installation values require a setting"));
+        }
+        let Some(installed) = self.installation_snapshot(runtime).await? else {
+            return Ok(None);
+        };
+        let (parent, name) = self.setting_names()?;
+        installed_setting(&installed, &parent, &name)
+            .and_then(|setting| setting.personal_value.as_ref())
+            .map(|value| {
+                RootedValue::in_optional_context(value.clone(), Some(runtime))
+                    .map_err(PreferenceServiceError::Storage)
+            })
+            .transpose()
+    }
+    async fn installation_snapshot(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<Option<CustomSettingsSnapshot>, PreferenceServiceError> {
+        let Some(host) = runtime.service_ports().installation_settings().cloned() else {
+            return Ok(None);
+        };
+        match host.custom_settings(runtime.clone()).await {
+            Ok(snapshot) => Ok(Some(snapshot)),
+            Err(PreferenceServiceError::SettingsUnavailable) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+    fn setting_names(&self) -> Result<(Vec<String>, String), PreferenceServiceError> {
+        match &self.identity {
+            SettingsReceiverIdentity::Setting { parent, name, .. } => {
+                Ok((parent.clone(), name.clone()))
+            }
+            _ => Err(invalid("installation values require a setting")),
+        }
+    }
+    /// Validate with the setting's validator, then write the installation
+    /// document. Missing mirror groups and the mirror setting are created in
+    /// that document; they carry no validator or display metadata of their own.
+    pub fn set_installation<'a>(
+        &'a self,
+        runtime: &'a RuntimeContext,
+        value: RootedValue,
+    ) -> futures::future::LocalBoxFuture<'a, Result<(), PreferenceServiceError>> {
+        let checked = self.check(runtime);
+        let captured = if checked.is_ok() {
+            self.capture_validators(runtime, None)
+        } else {
+            validation::CapturedValidators::default()
+        };
+        Box::pin(async move {
+            checked?;
+            let host = runtime
+                .service_ports()
+                .installation_settings()
+                .cloned()
+                .ok_or(PreferenceServiceError::InstallationSettingsUnwritable)?;
+            self.validate_candidate(runtime, &value, &captured, false)
+                .await?;
+            let (parent, name) = self.setting_names()?;
+            let installed = host.custom_settings(runtime.clone()).await?;
+            let mut group = Some(&installed.root);
+            let mut prefix = Vec::with_capacity(parent.len());
+            for segment in &parent {
+                group = group.and_then(|group| group.groups.get(segment));
+                if group.is_none() {
+                    host.mutate_custom_settings(
+                        runtime.clone(),
+                        CustomSettingsMutation::AddGroup {
+                            parent: prefix.clone(),
+                            name: segment.clone(),
+                            hidden: false,
+                            validation_function: None,
+                        },
+                    )
+                    .await?;
+                }
+                prefix.push(segment.clone());
+            }
+            let exists = group.is_some_and(|group| group.settings.contains_key(&name));
+            let mutation = if exists {
+                CustomSettingsMutation::SetPersonalValue {
+                    parent,
+                    name,
+                    value: value.value().clone(),
+                }
+            } else {
+                CustomSettingsMutation::AddSetting {
+                    parent,
+                    name,
+                    hidden: false,
+                    read_only: false,
+                    personal_value: Some(value.value().clone()),
+                    validation_function: None,
+                }
+            };
+            host.mutate_custom_settings(runtime.clone(), mutation).await
+        })
+    }
+    /// The reference requires an existing, writable installation value.
+    pub async fn clear_installation(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<(), PreferenceServiceError> {
+        if self.installation(runtime).await?.is_none() {
+            return Err(invalid("setting has no installation value"));
+        }
+        let host = runtime
+            .service_ports()
+            .installation_settings()
+            .cloned()
+            .ok_or(PreferenceServiceError::InstallationSettingsUnwritable)?;
+        let (parent, name) = self.setting_names()?;
+        host.mutate_custom_settings(
+            runtime.clone(),
+            CustomSettingsMutation::ClearPersonalValue { parent, name },
+        )
+        .await
+    }
     /// Query the same live layer owner without cloning a selected value into
     /// a second output. Snapshot acquisition fences temporary-overlay changes.
     pub async fn has_active_value(
@@ -545,7 +692,10 @@ impl SettingsReceiver {
             .temporary
             .iter()
             .any(|entry| same_host(&entry.host, &self.host) && entry.identity == self.identity);
-        Ok(temporary || setting.personal_value.is_some())
+        if temporary || setting.personal_value.is_some() {
+            return Ok(true);
+        }
+        Ok(self.installation(runtime).await?.is_some())
     }
     pub async fn active(
         &self,
@@ -566,14 +716,12 @@ impl SettingsReceiver {
         {
             return Ok(Some(value));
         }
-        setting
-            .personal_value
-            .as_ref()
-            .map(|value| {
-                RootedValue::in_optional_context(value.clone(), Some(runtime))
-                    .map_err(PreferenceServiceError::Storage)
-            })
-            .transpose()
+        if let Some(value) = &setting.personal_value {
+            return RootedValue::in_optional_context(value.clone(), Some(runtime))
+                .map(Some)
+                .map_err(PreferenceServiceError::Storage);
+        }
+        self.installation(runtime).await
     }
     pub fn set_temporary<'a>(
         &'a self,
@@ -589,53 +737,8 @@ impl SettingsReceiver {
         Box::pin(async move {
             checked?;
             self.check(runtime)?;
-            let mut budget = runtime.cpu_cooperation();
-            // Restrict this checkpoint to the existing validated value subset,
-            // but retain the original rooted Value; never persist this encoding.
-            let payload =
-                super::preferences::encode_selected_preference(value.value(), &mut budget, runtime)
-                    .await?;
-            let snapshot = self.snapshot(runtime).await?;
-            let Node::Setting(setting) = resolve(&snapshot, &self.identity)? else {
-                return Err(invalid("temporary values require a setting"));
-            };
-            if setting.read_only {
-                return Err(invalid("setting is read-only"));
-            }
-            let recipe = self.effective_validation(&snapshot)?;
-            captured.check_recipe(recipe.as_ref())?;
-            if let Some(recipe) = &recipe {
-                let validator = self
-                    .validator_for_recipe(runtime, recipe, &captured)
-                    .await?;
-                let current = self.snapshot(runtime).await?;
-                if self.effective_validation(&current)?.as_ref() != Some(recipe) {
-                    return Err(invalid(
-                        "settings validation recipe changed during source selection",
-                    ));
-                }
-                validator.validate_payload(self, runtime, &payload).await?;
-                let after = super::preferences::encode_selected_preference(
-                    value.value(),
-                    &mut budget,
-                    runtime,
-                )
+            self.validate_candidate(runtime, &value, &captured, true)
                 .await?;
-                if after != payload {
-                    return Err(invalid("settings candidate changed during validation"));
-                }
-                let current = self.snapshot(runtime).await?;
-                let Node::Setting(setting) = resolve(&current, &self.identity)? else {
-                    return Err(invalid("validation requires a setting"));
-                };
-                if self.effective_validation(&current)?.as_ref() != Some(recipe)
-                    || setting.read_only
-                {
-                    return Err(invalid(
-                        "settings validation contract changed during callback",
-                    ));
-                }
-            }
             let retired = {
                 let mut settings = runtime.state().settings.borrow_mut();
                 settings.advance()?;
@@ -655,6 +758,66 @@ impl SettingsReceiver {
             drop(retired);
             Ok(())
         })
+    }
+    /// Validate one proposed layer value with the setting's effective
+    /// validator, exactly as an assignment does, without publishing it.
+    /// Temporary and personal layers honour ReadOnly; the installation layer
+    /// does not (the reference restricts only personal and temporary values).
+    async fn validate_candidate(
+        &self,
+        runtime: &RuntimeContext,
+        value: &RootedValue,
+        captured: &validation::CapturedValidators,
+        reject_read_only: bool,
+    ) -> Result<(), PreferenceServiceError> {
+        let mut budget = runtime.cpu_cooperation();
+        // Restrict this checkpoint to the existing validated value subset,
+        // but retain the original rooted Value; never persist this encoding.
+        let payload =
+            super::preferences::encode_selected_preference(value.value(), &mut budget, runtime)
+                .await?;
+        let snapshot = self.snapshot(runtime).await?;
+        let Node::Setting(setting) = resolve(&snapshot, &self.identity)? else {
+            return Err(invalid("setting values require a setting"));
+        };
+        if reject_read_only && setting.read_only {
+            return Err(invalid("setting is read-only"));
+        }
+        let recipe = self.effective_validation(&snapshot)?;
+        captured.check_recipe(recipe.as_ref())?;
+        if let Some(recipe) = &recipe {
+            let validator = self
+                .validator_for_recipe(runtime, recipe, captured)
+                .await?;
+            let current = self.snapshot(runtime).await?;
+            if self.effective_validation(&current)?.as_ref() != Some(recipe) {
+                return Err(invalid(
+                    "settings validation recipe changed during source selection",
+                ));
+            }
+            validator.validate_payload(self, runtime, &payload).await?;
+            let after = super::preferences::encode_selected_preference(
+                value.value(),
+                &mut budget,
+                runtime,
+            )
+            .await?;
+            if after != payload {
+                return Err(invalid("settings candidate changed during validation"));
+            }
+            let current = self.snapshot(runtime).await?;
+            let Node::Setting(setting) = resolve(&current, &self.identity)? else {
+                return Err(invalid("validation requires a setting"));
+            };
+            if self.effective_validation(&current)?.as_ref() != Some(recipe)
+                || (reject_read_only && setting.read_only)
+            {
+                return Err(invalid(
+                    "settings validation contract changed during callback",
+                ));
+            }
+        }
+        Ok(())
     }
     pub async fn clear_temporary(
         &self,
