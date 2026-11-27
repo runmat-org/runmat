@@ -2386,6 +2386,7 @@ impl LoweringCtx {
     }
 
     fn lower_stmt_hir(&mut self, stmt: &AstStmt) -> Result<Option<HirStmtNode>, HirError> {
+        runmat_gc_api::safepoint_poll();
         let span = stmt.span();
         let kind = match stmt {
             AstStmt::ExprStmt(expr, suppressed, _) => {
@@ -2847,6 +2848,7 @@ impl LoweringCtx {
     }
 
     fn lower_expr_semantic(&mut self, expr: &AstExpr) -> Result<HirExpr, HirError> {
+        runmat_gc_api::safepoint_poll();
         self.lower_expr_semantic_requested(expr, RequestedOutputCount::One)
     }
 

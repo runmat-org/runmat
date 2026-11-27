@@ -74,7 +74,7 @@ impl Archive {
         // remote driver. HDF5 handles remain scoped to this grant.
         let mut builder = File::with_options();
         builder.with_fapl(|access| access.sec2());
-        let file = builder.open(lease.path())?;
+        let file = super::descriptors::with_close_on_exec(lease.path(), |path| builder.open(path))?;
         let extent = file.size();
         if extent != metadata.len() {
             return Err(Error::Invalid("HDF5 file extent changed during open"));

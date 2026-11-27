@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use runmat_value::{CharArray, IntegerStorage, Tensor as BuiltinTensor};
 
 fn dlmread_builtin(path: Value, rest: Vec<Value>) -> BuiltinResult<Value> {
-    let _fs_lock = runmat_filesystem::provider_override_lock();
+    let _fs_lock = test_support::provider_override_test_lock();
     futures::executor::block_on(super::dlmread_builtin(
         None,
         path,
@@ -270,6 +270,7 @@ fn dlmread_strict_composed_range_rejects_before_file_access() {
 
 #[test]
 fn dlmread_strict_resident_argument_rejects_before_provider_or_file_access() {
+    let _filesystem = test_support::filesystem_state_test_guard();
     test_support::with_test_provider(|provider| {
         let handle = provider
             .upload(&runmat_accelerate_api::HostTensorView {
@@ -300,6 +301,7 @@ fn dlmread_strict_resident_argument_rejects_before_provider_or_file_access() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn resident_numeric_filename_rejects_without_provider_readback() {
+    let _filesystem = test_support::filesystem_state_test_guard();
     test_support::with_test_provider(|provider| {
         let handle = provider
             .upload(&runmat_accelerate_api::HostTensorView {
@@ -320,6 +322,7 @@ fn resident_numeric_filename_rejects_without_provider_readback() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn nested_resident_invalid_control_rejects_without_recursive_gather() {
+    let _filesystem = test_support::filesystem_state_test_guard();
     test_support::with_test_provider(|provider| {
         let handle = provider
             .upload(&runmat_accelerate_api::HostTensorView {

@@ -483,9 +483,10 @@ mod tests {
 
     #[test]
     fn selected_artifact_retains_provider_and_original_cancellation() {
+        let _filesystem_state =
+            crate::builtins::common::test_support::filesystem_state_test_guard();
         #[cfg(feature = "plot-core")]
         let _graphics = crate::builtins::plotting::state::lock_plot_test_registry();
-        let _guard = runmat_filesystem::provider_override_lock();
         let original = Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir("/"));
         let selected = runmat_filesystem::replace_provider(original.clone());
         let cancellation = runmat_execution::cancellation::CancellationSource::new();

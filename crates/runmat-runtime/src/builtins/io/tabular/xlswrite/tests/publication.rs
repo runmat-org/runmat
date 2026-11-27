@@ -235,7 +235,7 @@ pub(super) fn with_lifecycle(
     output_count: usize,
     test: impl FnOnce(MemoryFsProvider, Arc<LifecycleEvidence>),
 ) {
-    let _lock = runmat_filesystem::provider_override_lock();
+    let _lock = crate::builtins::common::test_support::provider_override_test_lock();
     let memory = MemoryFsProvider::with_current_dir(fixture_root());
     block_on(memory.create_dir_all(Path::new(fixture_root()))).expect("fixture directory");
     let evidence = lifecycle.evidence().clone();

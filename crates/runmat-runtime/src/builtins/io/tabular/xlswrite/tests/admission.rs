@@ -51,6 +51,7 @@ fn poll_once<F: Future>(future: std::pin::Pin<&mut F>) -> Poll<F::Output> {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn invalid_host_controls_precede_resident_download_and_filesystem_effects() {
+    let _filesystem = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _accel = crate::builtins::common::test_support::accel_test_lock();
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     let provider = Box::leak(Box::new(PendingDownloadProvider {
@@ -117,6 +118,7 @@ fn invalid_host_controls_precede_resident_download_and_filesystem_effects() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn valid_resident_data_still_reaches_the_existing_download_route() {
+    let _filesystem = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _accel = crate::builtins::common::test_support::accel_test_lock();
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     let provider = Box::leak(Box::new(PendingDownloadProvider {
@@ -155,6 +157,7 @@ fn valid_resident_data_still_reaches_the_existing_download_route() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn host_known_invalid_data_precedes_resident_cell_download_and_fs_admission() {
+    let _filesystem = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _accel = crate::builtins::common::test_support::accel_test_lock();
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     let provider = Box::leak(Box::new(PendingDownloadProvider {
@@ -214,6 +217,7 @@ fn host_known_invalid_data_precedes_resident_cell_download_and_fs_admission() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn admitted_resident_cell_member_still_enters_download() {
+    let _filesystem = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _accel = crate::builtins::common::test_support::accel_test_lock();
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     let provider = Box::leak(Box::new(PendingDownloadProvider {

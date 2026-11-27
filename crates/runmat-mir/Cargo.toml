@@ -13,6 +13,7 @@ default = ["compiler"]
 compiler = ["dep:runmat-hir"]
 
 [dependencies]
+runmat-gc-api = { workspace = true }
 runmat-builtins = { workspace = true }
 runmat-hir = { workspace = true, optional = true }
 runmat-types = { workspace = true }

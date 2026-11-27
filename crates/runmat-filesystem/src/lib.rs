@@ -1134,9 +1134,29 @@ fn provider_state_lock() -> &'static RwLock<ProviderState> {
     })
 }
 
+static PROVIDER_OVERRIDE_LOCK_ORDER: OnceCell<fn() -> Option<&'static str>> = OnceCell::new();
+
+/// Install a lock-order check for [`provider_override_lock`]. Test fixtures
+/// whose locks must be taken after the provider lock register a function
+/// that names such a lock when the current thread holds it. The first
+/// registration wins; later ones are ignored.
+pub fn set_provider_override_lock_order_check(check: fn() -> Option<&'static str>) {
+    let _ = PROVIDER_OVERRIDE_LOCK_ORDER.set(check);
+}
+
 /// Serializes tests and embedders that temporarily replace the process-wide
 /// filesystem provider.
+///
+/// Panics when a registered lock-order check reports that the current thread
+/// already holds a lock that must come after this one; taking the locks in
+/// the other order could deadlock against a thread that takes them in order.
 pub fn provider_override_lock() -> MutexGuard<'static, ()> {
+    if let Some(held) = PROVIDER_OVERRIDE_LOCK_ORDER.get().and_then(|check| check()) {
+        panic!(
+            "the filesystem provider lock was requested while this thread holds {held}; \
+             take the provider lock first"
+        );
+    }
     PROVIDER_OVERRIDE_LOCK
         .get_or_init(|| Mutex::new(()))
         .lock()

@@ -665,6 +665,7 @@ impl Compiler {
         let exception_scopes = crate::compiler::exceptions::ExceptionScopes::analyze(body);
 
         for (block_index, block) in blocks.iter().enumerate() {
+            runmat_gc_api::safepoint_poll();
             self.pending_place_mutation = None;
             self.current_catch_scope = body
                 .catch_scopes
@@ -1201,6 +1202,7 @@ impl Compiler {
         stmt: &MirStmt,
         next: Option<&MirStmtKind>,
     ) -> Result<(), CompileError> {
+        runmat_gc_api::safepoint_poll();
         let _span_guard = SpanGuard::new(self, stmt.span);
         if let (Some(frame), MirStmtKind::Expr(MirRvalue::Call(call))) =
             (&mut self.frozen_initializer, &stmt.kind)

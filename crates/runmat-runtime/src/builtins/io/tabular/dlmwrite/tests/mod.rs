@@ -32,7 +32,7 @@ use runmat_value::{IntValue, IntegerStorage};
 use crate::builtins::common::fs as fs_helpers;
 
 fn dlmwrite_builtin(filename: Value, data: Value, rest: Vec<Value>) -> BuiltinResult<Value> {
-    let _fs_lock = runmat_filesystem::provider_override_lock();
+    let _fs_lock = crate::builtins::common::test_support::provider_override_test_lock();
     futures::executor::block_on(super::dlmwrite_builtin(
         None,
         filename,
@@ -125,6 +125,7 @@ mod data;
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn dlmwrite_handles_gpu_tensors() {
+    let _filesystem = crate::builtins::common::test_support::filesystem_state_test_guard();
     let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
     test_support::with_test_provider(|provider| {
         let tensor = Tensor::new(vec![1.0, 2.0, 3.0], vec![1, 3]).unwrap();
@@ -145,6 +146,7 @@ fn dlmwrite_handles_gpu_tensors() {
 
 #[test]
 fn dlmwrite_strict_resident_input_rejects_before_provider_or_file_access() {
+    let _filesystem = crate::builtins::common::test_support::filesystem_state_test_guard();
     test_support::with_test_provider(|provider| {
         let handle = provider
             .upload(&HostTensorView {

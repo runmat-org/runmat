@@ -198,6 +198,7 @@ fn emit_object(
     let mut linked_functions = Vec::with_capacity(assembly.functions.len());
 
     for function in &assembly.functions {
+        runmat_gc_api::safepoint_poll();
         let compiled = crate::cranelift::lower_function(function, &assembly.target)?;
         let symbol = super::product::function_symbol(function.id, entrypoint);
         let id = module

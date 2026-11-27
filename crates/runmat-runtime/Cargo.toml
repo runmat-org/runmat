@@ -113,6 +113,9 @@ accelerate-src = { version = "0.3", optional = true }
 # Silicon hosts. Build HDF5 for Cargo's target architecture and link it
 # statically instead of discovering a host-architecture Homebrew installation.
 hdf5 = { package = "hdf5-metno", version = "0.13.0", features = ["static", "zlib"] }
+# Raw bindings for the one call the high-level crate does not wrap
+# (H5Fget_vfd_handle, used to mark HDF5 descriptors close-on-exec).
+hdf5-sys = { package = "hdf5-metno-sys", version = "0.12.0" }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # Use system OpenBLAS via vcpkg on Windows and distro packages on Linux; also expose CBLAS symbols
@@ -120,6 +123,9 @@ openblas-src = { version = "0.10", features = ["system", "cblas"], optional = tr
 
 [target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "macos")))'.dependencies]
 hdf5 = { package = "hdf5-metno", version = "0.13.0" }
+# Raw bindings for the one call the high-level crate does not wrap
+# (H5Fget_vfd_handle, used to mark HDF5 descriptors close-on-exec).
+hdf5-sys = { package = "hdf5-metno-sys", version = "0.12.0" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 gethostname = "1.1"
@@ -147,6 +153,10 @@ jiff = { version = "=0.2.28", default-features = false, features = [
     "tzdb-zoneinfo",
     "tzdb-concatenated",
 ] }
+
+[target.'cfg(unix)'.dependencies]
+# Safe fcntl wrapper for marking HDF5 descriptors close-on-exec.
+nix = { version = "0.28", default-features = false, features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_Networking_WinSock", "Win32_System_Performance"] }
