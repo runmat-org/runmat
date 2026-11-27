@@ -12,7 +12,7 @@ A part's geometry is its feature history: `feature <name> = <operation>(…)` st
 | Operation | Does | Arguments |
 |---|---|---|
 | `extrude` | A prism from a closed sketch profile. | `profile`, `distance`, `through_all`, `up_to_next`, `up_to`, `symmetric`, `extent`, `reverse`, `second`, `from`, `draft`, `thin`, `mode` |
-| `revolve` | A solid of revolution: a profile turned about an axis. | `profile`, `axis`, `angle`, `mode` |
+| `revolve` | A solid of revolution: a profile turned about an axis. | `profile`, `axis`, `angle`, `mode`, `symmetric`, `second_angle` |
 | `sweep` | A profile moved along a path. | `profile`, `path`, `follow_path`, `mode` |
 | `loft` | A solid through profiles in order. | `profiles`, `guides`, `mode` |
 | `rib` | A rib from an open sketch. | `profile`, `thickness`, `depth`, `reverse` |
@@ -253,7 +253,7 @@ feature pin1 = library(def = "library/pin.part", args = { d = 8 mm })
 | `plane.angle` | A datum plane turned about an axis lying in a base plane. | `base`, `axis`, `angle` |
 | `plane.three_point` | A datum plane through three points. | `a`, `b`, `c` |
 | `plane.mid` | A datum plane midway between two planes. | `a`, `b` |
-| `plane.normal_to_curve` | A datum plane normal to a curve at a point on it. | `curve`, `parameter` |
+| `plane.normal_to_curve` | A datum plane normal to a curve at a point on it. | `curve`, `parameter`, `at` |
 | `plane.tangent_to_face` | A datum plane tangent to a face at a point. | `face`, `at` |
 | `axis.through` | A datum axis through two points; read as `axis.<name>`. | `a`, `b` |
 | `axis.of_face` | The axis of a cylindrical or conical face. | `face` |

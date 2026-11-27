@@ -48,7 +48,11 @@ pub(super) const OPERATIONS: &[Operation] = &[
     op(
         "plane.normal_to_curve",
         "A datum plane normal to a curve at a point on it.",
-        &[req("curve", Reference, "The curve or edge."), req("parameter", Number, "Where along the curve, from 0 at its start to 1 at its end.")],
+        &[
+            req("curve", Reference, "The curve or edge."),
+            opt("parameter", Number, "Where along the curve, from 0 at its start to 1 at its end."),
+            opt("at", Point, "A point on or near the curve: the plane goes through the curve's nearest point."),
+        ],
     ),
     op(
         "plane.tangent_to_face",

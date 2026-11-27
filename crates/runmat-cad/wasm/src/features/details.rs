@@ -33,7 +33,7 @@ fn at_least(values: &Values, id: &str, n: usize, what: &str) -> Result<Vec<Strin
 }
 
 /// A curve pick: a reference-curve or sketch feature, else an edge.
-fn curve(pick: &str, picks: &Picks) -> Result<Value, EditFailure> {
+pub(super) fn curve(pick: &str, picks: &Picks) -> Result<Value, EditFailure> {
     if let Some(id) = pick.strip_prefix("feature:") {
         return Ok(json!({ "curve": "feature", "feature": id }));
     }

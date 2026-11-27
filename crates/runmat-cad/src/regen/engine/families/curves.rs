@@ -28,6 +28,36 @@ fn coil_segments(turns: f64, max_radius: f64, size: f64) -> usize {
 
 impl<'a, 'b> Run<'a, 'b> {
     /// A point and unit tangent at parameter `t ∈ [0, 1]` along a curve or edge.
+    /// The parameter in `[0, 1]` (by length) of the curve's point nearest `p`.
+    pub(super) fn curve_parameter_near(
+        &mut self,
+        i: usize,
+        id: &FeatureId,
+        c: &CurveRef,
+        p: [f64; 3],
+    ) -> Result<f64, Halt> {
+        let pts = self.curve_points(i, id, c)?;
+        let (mut walked, mut best, mut best_at) = (0.0, f64::INFINITY, 0.0);
+        for w in pts.windows(2) {
+            let d = sub(w[1], w[0]);
+            let len2 = dot(d, d);
+            let len = len2.sqrt();
+            let s = if len2 > 0.0 {
+                (dot(sub(p, w[0]), d) / len2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let q = add(w[0], scale(d, s));
+            let dist = dot(sub(p, q), sub(p, q));
+            if dist < best {
+                best = dist;
+                best_at = walked + s * len;
+            }
+            walked += len;
+        }
+        Ok(if walked > 0.0 { best_at / walked } else { 0.0 })
+    }
+
     pub(super) fn curve_at(
         &mut self,
         i: usize,

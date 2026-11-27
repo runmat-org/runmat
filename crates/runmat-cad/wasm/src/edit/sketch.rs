@@ -305,9 +305,7 @@ fn draw(
         )),
         "sketch.slot" => {
             if kind == "arc" {
-                return Err(model(
-                    "arc slots aren't in the sketch model yet; draw a straight slot",
-                ));
+                return arc_slot(values, &mut name);
             }
             let centred;
             let values = if kind == "center" {
@@ -1125,3 +1123,94 @@ mod text_tests;
 
 #[cfg(test)]
 mod use_edges_tests;
+
+/// An arc slot: its centreline is the arc about `center` from `start` round to `end`
+/// (counter-clockwise, at `start`'s radius), `width` across, with round ends.
+fn arc_slot(
+    values: &Map<String, Value>,
+    name: &mut dyn FnMut(&str) -> String,
+) -> Result<(Vec<SketchEntity>, Vec<SketchConstraint>), EditFailure> {
+    let (Some((cx, cy)), Some((sx, sy)), Some((ex, ey))) =
+        (xy(values, "center"), xy(values, "start"), xy(values, "end"))
+    else {
+        return Err(model("pick the arc's centre and the slot's two ends on the sketch"));
+    };
+    let w = values
+        .get("width")
+        .and_then(num)
+        .filter(|w| *w > 0.0)
+        .ok_or_else(|| model("give the slot a width"))?;
+    let r = (sx - cx).hypot(sy - cy);
+    let re = (ex - cx).hypot(ey - cy);
+    if r < 1e-6 || re < 1e-6 {
+        return Err(model("an arc slot's ends must be away from its centre"));
+    }
+    let h = w / 2.0;
+    if h >= r {
+        return Err(model(format!(
+            "an arc slot {w} mm wide needs its ends more than {h} mm from the centre"
+        )));
+    }
+    let (us, ue) = (((sx - cx) / r, (sy - cy) / r), ((ex - cx) / re, (ey - cy) / re));
+    if (us.0 - ue.0).hypot(us.1 - ue.1) < 1e-9 {
+        return Err(model("an arc slot needs two different ends"));
+    }
+    let p = |x: f64, y: f64| PointExpr::Coords { x: mm(x), y: mm(y) };
+    let at = |u: (f64, f64), radius: f64| p(cx + u.0 * radius, cy + u.1 * radius);
+    let entity = |id: &str, geometry: G, construction: bool| SketchEntity {
+        id: SketchEntityId::new(id),
+        geometry,
+        construction,
+        projected: None,
+    };
+    let (outer, inner, cap_end, cap_start) = (name("a"), name("a"), name("a"), name("a"));
+    // Counter-clockwise: the outer arc from start to end, the end cap round to the inner arc,
+    // the inner arc (drawn start to end, so traversed backwards), the start cap back out.
+    let entities = vec![
+        entity(
+            &outer,
+            G::Arc {
+                center: p(cx, cy),
+                start: at(us, r + h),
+                end: at(ue, r + h),
+            },
+            false,
+        ),
+        entity(
+            &cap_end,
+            G::Arc {
+                center: at(ue, r),
+                start: of(&outer, PointRole::End),
+                end: at(ue, r - h),
+            },
+            false,
+        ),
+        entity(
+            &inner,
+            G::Arc {
+                center: of(&outer, PointRole::Center),
+                start: at(us, r - h),
+                end: of(&cap_end, PointRole::End),
+            },
+            false,
+        ),
+        entity(
+            &cap_start,
+            G::Arc {
+                center: at(us, r),
+                start: of(&inner, PointRole::Start),
+                end: of(&outer, PointRole::Start),
+            },
+            false,
+        ),
+    ];
+    let t = SketchTarget::entity;
+    let relations = vec![
+        constraint(K::Tangent { a: t(&outer), b: t(&cap_end) }),
+        constraint(K::Tangent { a: t(&cap_end), b: t(&inner) }),
+        constraint(K::Tangent { a: t(&inner), b: t(&cap_start) }),
+        constraint(K::Tangent { a: t(&cap_start), b: t(&outer) }),
+        constraint(K::Equal { a: t(&cap_start), b: t(&cap_end) }),
+    ];
+    Ok((entities, relations))
+}

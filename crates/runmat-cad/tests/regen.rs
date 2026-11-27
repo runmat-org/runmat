@@ -33,6 +33,8 @@ fn revolve_doc() -> PartDocument {
             axis: AxisRef::origin(OriginAxis::Z),
             angle: ValueExpr::deg(360.0),
             mode: BodyMode::New,
+            symmetric: false,
+            second_angle: None,
         }),
     ));
     // Depends on the failed revolve.

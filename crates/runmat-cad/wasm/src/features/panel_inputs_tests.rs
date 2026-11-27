@@ -126,3 +126,30 @@ fn loft_and_sweep_options_the_model_does_not_keep_are_refused_by_name() {
         assert!(refused("part.sweep", values).contains("isn't in the part model yet"));
     }
 }
+
+#[test]
+fn revolve_turns_mid_plane_and_in_two_directions() {
+    let base = json!({ "profile": ["sketch:s2"], "axis": ["origin:z"], "op": "new", "angle": 90 });
+    let mut mid = base.clone();
+    mid["type"] = json!("mid");
+    let t = written_in(PLATE, "part.revolve", mid);
+    assert!(t.contains("symmetric = true"), "{t}");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    let mut two = base;
+    two["type"] = json!("two");
+    two["angle2"] = json!(30);
+    let t = written_in(PLATE, "part.revolve", two);
+    assert!(t.contains("second_angle = 30 deg"), "{t}");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+}
+
+#[test]
+fn a_plane_normal_to_a_curve_goes_through_the_picked_point() {
+    let t = written_in(
+        PLATE,
+        "part.plane",
+        json!({ "type": "normal_to_curve", "curve": [format!("edges_between({SIDE1}, {END})")], "at": ["sketch.s1.l1.end"] }),
+    );
+    assert!(t.contains("normal_to_curve(") && t.contains("at = "), "{t}");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+}

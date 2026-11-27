@@ -46,8 +46,21 @@ impl<'a, 'b> Run<'a, 'b> {
                     frame: fa.offset(d / 2.0),
                 }
             }
-            FeatureKind::Plane(PlaneDef::NormalToCurve { curve, parameter }) => {
-                let t = self.value(id, "parameter", parameter, Dimension::DIMENSIONLESS)?;
+            FeatureKind::Plane(PlaneDef::NormalToCurve {
+                curve,
+                parameter,
+                at,
+            }) => {
+                let t = match (at, parameter) {
+                    (Some(at), _) => {
+                        let p = self.point(i, id, "at", at)?;
+                        self.curve_parameter_near(i, id, curve, p)?
+                    }
+                    (None, Some(parameter)) => {
+                        self.value(id, "parameter", parameter, Dimension::DIMENSIONLESS)?
+                    }
+                    (None, None) => 0.0,
+                };
                 let (p, tangent) = self.curve_at(i, id, curve, t)?;
                 let seed = if dot(tangent, [0.0, 0.0, 1.0]).abs() < 0.9 {
                     [0.0, 0.0, 1.0]

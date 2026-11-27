@@ -252,29 +252,33 @@ fn sweep(values: &Values, picks: &Picks, profile: Value) -> Result<Value, EditFa
 }
 
 fn revolve(values: &Values, picks: &Picks, profile: Value) -> Result<Value, EditFailure> {
-    match text(values, "type", "one") {
-        "one" => {}
-        other => {
-            return Err(model(format!(
-                "a {} revolve isn't in the part model yet; revolve one way",
-                if other == "mid" {
-                    "mid-plane"
-                } else {
-                    "two-direction"
-                }
-            )))
-        }
-    }
     if flag(values, "thin") {
         return Err(model("a thin revolve isn't in the part model yet"));
     }
-    Ok(json!({
+    let mut kind = json!({
         "feature": "revolve",
         "profile": profile,
         "axis": picks.axis(&one(values, "axis", "the axis to revolve about")?)?,
         "angle": value(values, "angle", "deg")?,
         "mode": mode(values, picks)?,
-    }))
+    });
+    match text(values, "type", "one") {
+        "mid" => kind["symmetric"] = json!(true),
+        "two" => {
+            let sum = ["angle", "angle2"]
+                .iter()
+                .filter_map(|f| values.get(*f).and_then(Value::as_f64))
+                .sum::<f64>();
+            if sum > 360.0 {
+                return Err(model(format!(
+                    "the two directions turn {sum} deg together; keep it to 360 deg"
+                )));
+            }
+            kind["second_angle"] = value(values, "angle2", "deg")?;
+        }
+        _ => {}
+    }
+    Ok(kind)
 }
 
 /// One extrude direction's end, with the geometry it names.
@@ -822,6 +826,13 @@ pub fn feature_kind(
                 "mid" => {
                     json!({ "plane": "mid", "a": picks.plane(&one(values, "base", "the first plane")?)?, "b": picks.plane(&one(values, "other", "the second plane")?)? })
                 }
+                "normal_to_curve" => {
+                    let mut def = json!({ "plane": "normal_to_curve", "curve": details::curve(&one(values, "curve", "the curve")?, picks)? });
+                    if let Some(at) = picks_of(values, "at").first() {
+                        def["at"] = picks.point(at)?;
+                    }
+                    def
+                }
                 "tangent_to_face" => {
                     json!({ "plane": "tangent_to_face", "face": picks.reference(&one(values, "face", "the surface")?)?, "at": picks.point(&one(values, "at", "the point")?)? })
                 }
@@ -1293,7 +1304,7 @@ mod tests {
 
     #[test]
     fn what_the_model_lacks_is_said_plainly() {
-        let request = json!({ "command": "part.revolve", "values": { "profile": ["feature:s1"], "axis": ["origin:y"], "type": "mid", "angle": 90 } });
+        let request = json!({ "command": "part.revolve", "values": { "profile": ["feature:s1"], "axis": ["origin:y"], "angle": 90, "thin": true } });
         let out: Value = serde_json::from_str(&edit_json(
             "/p/plate.part",
             PLATE,
@@ -1303,7 +1314,7 @@ mod tests {
         .unwrap();
         assert_eq!(out["ok"], false);
         assert!(
-            out["message"].as_str().unwrap().contains("mid-plane"),
+            out["message"].as_str().unwrap().contains("thin revolve"),
             "{out}"
         );
         let request =
