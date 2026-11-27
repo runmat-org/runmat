@@ -246,10 +246,10 @@ fn persisted_line_spacing_survives_restart_and_applies_at_session_start() {
             assert(isequal(x.ActiveValue, 'loose'));
             % The documented before/after display (settings and format pages).
             A = reshape(1:8, 2, 2, 2);
-            expected_loose = sprintf(['(:,:,1) =\n\n     1       3\n     2       4\n\n' ...
-                '(:,:,2) =\n\n     5       7\n     6       8\n']);
-            expected_compact = sprintf(['(:,:,1) =\n     1       3\n     2       4\n\n' ...
-                '(:,:,2) =\n     5       7\n     6       8\n']);
+            expected_loose = sprintf(['(:,:,1) =\n\n     1     3\n     2     4\n\n' ...
+                '(:,:,2) =\n\n     5     7\n     6     8\n']);
+            expected_compact = sprintf(['(:,:,1) =\n     1     3\n     2     4\n\n' ...
+                '(:,:,2) =\n     5     7\n     6     8\n']);
             % RunMat-mode evalc returns a string; compare its characters.
             loose = char(evalc('disp(A)'));
             assert(isequal(loose, expected_loose), loose);
