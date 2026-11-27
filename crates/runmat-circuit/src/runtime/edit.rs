@@ -85,6 +85,7 @@ pub(super) fn needs_project(command: &str) -> bool {
             | "board.diff-pair"
             | "board.tune-length"
             | "board.tune-group"
+            | "board.edit-track"
     )
 }
 

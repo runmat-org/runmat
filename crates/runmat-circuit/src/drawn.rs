@@ -483,7 +483,7 @@ fn ring_mm(value: &Value) -> Vec<Point> {
 /// kernel) and sends the face's boundary as `face_outline`: rings of `[x, y]` mm in board
 /// axes, the outer boundary first and each hole after it. A hole becomes a board cutout.
 fn enclosure_outline(values: &Map<String, Value>, selection: &[String]) -> Result<BoardEdit, String> {
-    let part = text(values, "part").ok_or("name the enclosure part the outline comes from")?;
+    let part = text(values, "part").unwrap_or(crate::commands::ENCLOSURE_PART);
     let face = picked_face(values, selection)
         .ok_or_else(|| format!("pick a face of {part} for the board outline"))?;
     let rings: Vec<Vec<Point>> = values
@@ -563,7 +563,8 @@ mod tests {
 
     #[test]
     fn an_enclosure_outline_needs_a_flat_face() {
-        let none = values(serde_json::json!({ "source": "enclosure", "part": "enclosure.part" }));
+        // An empty Part is enclosure.part.
+        let none = values(serde_json::json!({ "source": "enclosure" }));
         assert_eq!(
             enclosure_outline(&none, &[]).unwrap_err(),
             "pick a face of enclosure.part for the board outline"
