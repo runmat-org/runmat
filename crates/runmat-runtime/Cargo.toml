@@ -171,6 +171,7 @@ windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32
 # browser. Codecs: Snappy, Brotli, Gzip (pure-Rust zlib), LZ4 (raw and
 # frame) and Zstandard (C library compiled to wasm32).
 arrow-array = "59.0.0"
+arrow-buffer = "59.0.0"
 arrow-ipc = "59.0.0"
 arrow-schema = "59.0.0"
 arrow-select = "59.0.0"
