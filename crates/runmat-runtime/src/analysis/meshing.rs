@@ -264,7 +264,14 @@ pub(crate) async fn persist_supplied_mesh(
     }
     let persist = |access: &dyn runmat_filesystem::workspace_access::WorkspaceAccess,
                    pair: EncodedMeshPair| {
-        persistence::publish_supplied_pair(access, pair.files, maximum, &|| selection.check())
+        persistence::publish_supplied_pair(
+            access,
+            pair.files,
+            &pair.digests,
+            MESH_PAIR_IDENTITIES,
+            maximum,
+            &|| selection.check(),
+        )
     };
     // An enclosing artifact operation already owns the private stage.
     if let Some(scoped) = storage::scoped_artifact_provider() {
@@ -343,6 +350,11 @@ fn persist_mesh_in(
     Ok(pair.descriptor(root))
 }
 
+/// How each file of an [`EncodedMeshPair`] is identified when one is already stored: the solver
+/// mesh by its decoded canonical digest, the evidence by the SHA-256 of its bytes.
+const MESH_PAIR_IDENTITIES: [&dyn Fn(&[u8]) -> Option<String>; 2] =
+    [&solver_mesh_digest, &content_sha256];
+
 struct EncodedMeshPair {
     files: [(PathBuf, Vec<u8>); 2],
     /// The canonical digest that names each file, in `files` order.
@@ -396,12 +408,11 @@ impl EncodedMeshPair {
         access: &persistence::MeshPersistence,
         check: &impl Fn() -> std::io::Result<()>,
     ) -> Result<(), super::storage::AnalysisPublicationError> {
-        // The solver mesh is identified by its decoded canonical digest; the
-        // evidence by the SHA-256 of its bytes.
-        let identify: [&dyn Fn(&[u8]) -> Option<String>; 2] =
-            [&solver_mesh_digest, &content_sha256];
-        for (((name, bytes), digest), identify) in
-            self.files.iter().zip(&self.digests).zip(identify)
+        for (((name, bytes), digest), identify) in self
+            .files
+            .iter()
+            .zip(&self.digests)
+            .zip(MESH_PAIR_IDENTITIES)
         {
             check()?;
             access.persist_typed(&persistence::MeshObject {

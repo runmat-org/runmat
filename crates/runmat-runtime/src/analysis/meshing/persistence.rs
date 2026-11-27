@@ -17,6 +17,8 @@ use runmat_filesystem::{workspace_access::WorkspaceAccess, AtomicCreateResult};
 pub(super) fn publish_supplied_pair(
     scope: &dyn WorkspaceAccess,
     files: [(PathBuf, Vec<u8>); 2],
+    digests: &[String; 2],
+    identities: [&dyn Fn(&[u8]) -> Option<String>; 2],
     maximum: u64,
     check: &impl Fn() -> io::Result<()>,
 ) -> Result<(), AnalysisPublicationError> {
@@ -38,14 +40,22 @@ pub(super) fn publish_supplied_pair(
     )?;
     let mut edits = Vec::with_capacity(files.len());
     let mut existing = Vec::with_capacity(files.len());
-    for (path, bytes) in files {
+    for (((path, bytes), digest), identify) in files.into_iter().zip(digests).zip(identities) {
         check()?;
         match snapshot.files.iter().find(|file| file.path == path) {
             Some(file) if file.bytes == bytes => existing.push(path),
-            Some(_) => {
-                return Err(
-                    format!("canonical meshing output collision at {}", path.display(),).into(),
-                )
+            // A stored object with another canonical digest, or bytes that do
+            // not decode, is stale or corrupt and is replaced. The same digest
+            // with different bytes is an encoder defect and an error.
+            Some(file) => {
+                let object = MeshObject {
+                    path: &path,
+                    bytes: &bytes,
+                    digest,
+                    identify,
+                };
+                super::reconcile_existing(&object, Some(&file.bytes))?;
+                edits.push(WorkspaceEdit::Write { path, bytes });
             }
             None => edits.push(WorkspaceEdit::Write { path, bytes }),
         }

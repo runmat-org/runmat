@@ -218,19 +218,19 @@ fn a_supplied_mesh_is_written_by_the_invocation_filesystem() {
             super::super::solver_mesh_artifact::SolverMeshArtifactLoadError::Read(ref io)
                 if io.kind() == std::io::ErrorKind::NotFound
         ));
+        // A stored file that is not this pair's object is stale and is
+        // replaced with both halves in one publication.
         selected
             .write_project_path(&evidence_path, b"foreign")
             .unwrap();
-        assert!(persist_supplied_mesh(&supplied)
-            .await
-            .err()
-            .expect("the evidence collision must reject the pair")
-            .to_string()
-            .contains("collision"));
-        assert!(selected.read_project_path(&mesh_path).is_err());
+        persist_supplied_mesh(&supplied).await.unwrap();
+        assert_eq!(
+            selected.read_project_path(&mesh_path).unwrap(),
+            supplied.artifact.canonical_encode().unwrap()
+        );
         assert_eq!(
             selected.read_project_path(&evidence_path).unwrap(),
-            b"foreign"
+            supplied.evidence.canonical_encode().unwrap()
         );
         let readonly = runmat_filesystem::SelectedFsProvider::new(selected, true, false).unwrap();
         let _readonly = runmat_filesystem::replace_provider(std::sync::Arc::new(readonly));
@@ -240,7 +240,7 @@ fn a_supplied_mesh_is_written_by_the_invocation_filesystem() {
 }
 
 #[test]
-fn native_supplied_mesh_admits_both_artifacts_before_publishing_either() {
+fn native_supplied_mesh_publishes_both_artifacts_together_and_replaces_a_stale_half() {
     use std::sync::Arc;
     let _guard = crate::analysis::tests::analysis_test_guard();
     let directory = tempfile::tempdir().unwrap();
@@ -282,20 +282,12 @@ fn native_supplied_mesh_admits_both_artifacts_before_publishing_either() {
                 .write(&evidence, b"different evidence")
                 .await
                 .unwrap();
-            assert!(persist_supplied_mesh(&supplied)
-                .await
-                .err()
-                .unwrap()
-                .to_string()
-                .contains("collision"));
-            assert_eq!(
-                provider.metadata(&mesh).await.err().unwrap().kind(),
-                std::io::ErrorKind::NotFound
-            );
-            assert_eq!(
-                provider.read(&evidence).await.unwrap(),
-                b"different evidence"
-            );
+            // A stored evidence file that is not this pair's evidence is stale:
+            // both halves publish together and replace it.
+            persist_supplied_mesh(&supplied).await.unwrap();
+            assert_eq!(provider.read(&mesh).await.unwrap(), pair.files[0].1);
+            assert_eq!(provider.read(&evidence).await.unwrap(), pair.files[1].1);
+            provider.remove_file(&mesh).await.unwrap();
             provider.remove_file(&evidence).await.unwrap();
             persist_supplied_mesh(&supplied).await.unwrap();
             persist_supplied_mesh(&supplied).await.unwrap();
