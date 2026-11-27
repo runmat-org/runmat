@@ -174,7 +174,13 @@ pub(super) fn read(
         .ok_or_else(|| lifecycle("GPUDevice facts are unsupported by this backend"))?;
     let facts = control.gpu_device_facts();
     let selected = matches!(runtime.gpu_device_selection(), crate::context::gpu_device::GpuDeviceSelection::Selected(selected) if runmat_accelerate_api::same_provider_instance(provider, selected));
-    let fact = DeviceFact::of(&facts, index, selected, last_accessed(runtime, provider), property);
+    let fact = DeviceFact::of(
+        &facts,
+        index,
+        selected,
+        last_accessed(runtime, provider),
+        property,
+    );
     fact_value(runtime, fact)
 }
 
@@ -210,33 +216,75 @@ impl<'a> DeviceFact<'a> {
         match property {
             GpuDeviceProperty::Name => Self::Text(Cow::Borrowed(facts.name)),
             GpuDeviceProperty::Index => Self::Number(f64::from(index)),
-            GpuDeviceProperty::Uuid => Self::Text(Cow::Owned(adapter.map_or_else(String::new, |adapter| device_uuid(facts.name, adapter)))),
+            GpuDeviceProperty::Uuid => {
+                Self::Text(Cow::Owned(adapter.map_or_else(String::new, |adapter| {
+                    device_uuid(facts.name, adapter)
+                })))
+            }
             GpuDeviceProperty::DeviceSelected => Self::Logical(selected),
             GpuDeviceProperty::DeviceAvailable => Self::Logical(facts.available),
-            GpuDeviceProperty::DeviceSupported => Self::Logical(adapter.is_none_or(|adapter| !adapter.cpu)),
+            GpuDeviceProperty::DeviceSupported => {
+                Self::Logical(adapter.is_none_or(|adapter| !adapter.cpu))
+            }
             GpuDeviceProperty::LastAccessed => Self::Datetime(accessed.unwrap_or(f64::NAN)),
             // A measurement only; an allocation limit is never reported as
             // memory. The page leaves AvailableMemory unpopulated (NaN) when
             // it is not measured.
-            GpuDeviceProperty::TotalMemory => Self::Number(facts.total_memory_bytes.map_or(f64::NAN, |bytes| bytes as f64)),
-            GpuDeviceProperty::AvailableMemory => Self::Number(if selected { facts.available_memory_bytes.map_or(f64::NAN, |bytes| bytes as f64) } else { f64::NAN }),
+            GpuDeviceProperty::TotalMemory => Self::Number(
+                facts
+                    .total_memory_bytes
+                    .map_or(f64::NAN, |bytes| bytes as f64),
+            ),
+            GpuDeviceProperty::AvailableMemory => Self::Number(if selected {
+                facts
+                    .available_memory_bytes
+                    .map_or(f64::NAN, |bytes| bytes as f64)
+            } else {
+                f64::NAN
+            }),
             GpuDeviceProperty::CachePolicy => Self::Text(Cow::Borrowed("balanced")),
-            GpuDeviceProperty::GraphicsDriverVersion => Self::Text(Cow::Borrowed(adapter.map_or("", |adapter| if adapter.driver_info.is_empty() { adapter.driver } else { adapter.driver_info }))),
-            GpuDeviceProperty::DriverModel => Self::Text(Cow::Borrowed(if cfg!(windows) { "WDDM" } else { "N/A" })),
+            GpuDeviceProperty::GraphicsDriverVersion => {
+                Self::Text(Cow::Borrowed(adapter.map_or("", |adapter| {
+                    if adapter.driver_info.is_empty() {
+                        adapter.driver
+                    } else {
+                        adapter.driver_info
+                    }
+                })))
+            }
+            GpuDeviceProperty::DriverModel => {
+                Self::Text(Cow::Borrowed(if cfg!(windows) { "WDDM" } else { "N/A" }))
+            }
             GpuDeviceProperty::ComputeMode => Self::Text(Cow::Borrowed("Default")),
             // Graphics-API compute shares the display watchdog.
             GpuDeviceProperty::KernelExecutionTimeout => Self::Logical(true),
             GpuDeviceProperty::ComputeCapability => Self::Text(Cow::Borrowed("")),
-            GpuDeviceProperty::SupportsDouble => Self::Logical(facts.supports_double.unwrap_or(false)),
+            GpuDeviceProperty::SupportsDouble => {
+                Self::Logical(facts.supports_double.unwrap_or(false))
+            }
             GpuDeviceProperty::MultiprocessorCount
             | GpuDeviceProperty::ClockRateKHz
             | GpuDeviceProperty::SingleDoubleRatio
             | GpuDeviceProperty::ToolkitVersion => Self::Number(f64::NAN),
-            GpuDeviceProperty::MaxThreadsPerBlock => Self::Number(limit(|adapter| adapter.max_invocations_per_workgroup)),
-            GpuDeviceProperty::MaxShmemPerBlock => Self::Number(limit(|adapter| adapter.max_workgroup_storage_bytes)),
-            GpuDeviceProperty::MaxThreadBlockSize => Self::Row(adapter.map_or([f64::NAN; 3], |adapter| adapter.max_workgroup_size.map(f64::from))),
-            GpuDeviceProperty::MaxGridSize => Self::Row([limit(|adapter| adapter.max_workgroups_per_dimension); 3]),
-            GpuDeviceProperty::SIMDWidth => Self::Number(adapter.filter(|adapter| adapter.max_subgroup_size > 0).map_or(f64::NAN, |adapter| f64::from(adapter.max_subgroup_size))),
+            GpuDeviceProperty::MaxThreadsPerBlock => {
+                Self::Number(limit(|adapter| adapter.max_invocations_per_workgroup))
+            }
+            GpuDeviceProperty::MaxShmemPerBlock => {
+                Self::Number(limit(|adapter| adapter.max_workgroup_storage_bytes))
+            }
+            GpuDeviceProperty::MaxThreadBlockSize => {
+                Self::Row(adapter.map_or([f64::NAN; 3], |adapter| {
+                    adapter.max_workgroup_size.map(f64::from)
+                }))
+            }
+            GpuDeviceProperty::MaxGridSize => {
+                Self::Row([limit(|adapter| adapter.max_workgroups_per_dimension); 3])
+            }
+            GpuDeviceProperty::SIMDWidth => Self::Number(
+                adapter
+                    .filter(|adapter| adapter.max_subgroup_size > 0)
+                    .map_or(f64::NAN, |adapter| f64::from(adapter.max_subgroup_size)),
+            ),
         }
     }
 
@@ -247,10 +295,14 @@ impl<'a> DeviceFact<'a> {
             GpuDeviceProperty::Name => Self::Text(Cow::Borrowed(name)),
             GpuDeviceProperty::Index => Self::Number(f64::from(index)),
             GpuDeviceProperty::CachePolicy => Self::Text(Cow::Borrowed("balanced")),
-            GpuDeviceProperty::DriverModel => Self::Text(Cow::Borrowed(if cfg!(windows) { "WDDM" } else { "N/A" })),
+            GpuDeviceProperty::DriverModel => {
+                Self::Text(Cow::Borrowed(if cfg!(windows) { "WDDM" } else { "N/A" }))
+            }
             GpuDeviceProperty::ComputeMode => Self::Text(Cow::Borrowed("Default")),
             GpuDeviceProperty::LastAccessed => Self::Datetime(f64::NAN),
-            GpuDeviceProperty::MaxThreadBlockSize | GpuDeviceProperty::MaxGridSize => Self::Row([f64::NAN; 3]),
+            GpuDeviceProperty::MaxThreadBlockSize | GpuDeviceProperty::MaxGridSize => {
+                Self::Row([f64::NAN; 3])
+            }
             property => match property.fact().kind {
                 runmat_types::ValueKindFact::Character => Self::Text(Cow::Borrowed("")),
                 runmat_types::ValueKindFact::Logical => Self::Logical(false),
@@ -272,19 +324,28 @@ fn device_uuid(name: &str, adapter: &runmat_accelerate_api::ProviderGpuAdapterFa
         name.as_bytes(),
         adapter.driver.as_bytes(),
     ]);
-    let hex: String = digest.bytes()[..16].iter().map(|byte| format!("{byte:02x}")).collect();
-    format!("GPU-{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
+    let hex: String = digest.bytes()[..16]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!(
+        "GPU-{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
 }
 
 pub(super) fn record_access(runtime: &RuntimeContext, provider: &dyn AccelProvider) {
     let Ok(now) = crate::builtins::datetime::current_naive_local(Some(runtime)) else {
         return;
     };
-    runtime
-        .state()
-        .gpu_device_accessed
-        .borrow_mut()
-        .insert(provider.device_id(), crate::builtins::datetime::datenum_from_naive(now));
+    runtime.state().gpu_device_accessed.borrow_mut().insert(
+        provider.device_id(),
+        crate::builtins::datetime::datenum_from_naive(now),
+    );
 }
 
 pub(super) fn last_accessed(runtime: &RuntimeContext, provider: &dyn AccelProvider) -> Option<f64> {
@@ -313,11 +374,13 @@ pub(super) fn fact_value(runtime: &RuntimeContext, fact: DeviceFact<'_>) -> Buil
         DeviceFact::Row(values) => Value::Tensor(
             runmat_value::Tensor::new(values.to_vec(), vec![1, 3]).map_err(lifecycle)?,
         ),
-        DeviceFact::Datetime(serial) => crate::builtins::datetime::datetime_object_from_serial_tensor(
-            Some(runtime),
-            runmat_value::Tensor::new(vec![serial], vec![1, 1]).map_err(lifecycle)?,
-            runmat_types::standard::DATETIME_DEFAULT_FORMAT,
-        )?,
+        DeviceFact::Datetime(serial) => {
+            crate::builtins::datetime::datetime_object_from_serial_tensor(
+                Some(runtime),
+                runmat_value::Tensor::new(vec![serial], vec![1, 1]).map_err(lifecycle)?,
+                runmat_types::standard::DATETIME_DEFAULT_FORMAT,
+            )?
+        }
     })
 }
 fn name_value(runtime: &RuntimeContext, name: &str) -> BuiltinResult<Value> {

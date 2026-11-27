@@ -394,7 +394,10 @@ async fn table_builtin(
     let mut unique = std::collections::BTreeSet::new();
     for property in &properties {
         if GpuDeviceProperty::from_name(property).is_none() || !unique.insert(property.clone()) {
-            return Err(error("gpuDeviceTable", format!("property '{property}' is not a GPUDevice property or is duplicated")));
+            return Err(error(
+                "gpuDeviceTable",
+                format!("property '{property}' is not a GPUDevice property or is duplicated"),
+            ));
         }
     }
     let inventory = snapshot(selected_query, "gpuDeviceTable").await?;
@@ -414,8 +417,12 @@ pub(super) fn column(
     property: &str,
 ) -> BuiltinResult<Value> {
     use super::object::DeviceFact;
-    let property = GpuDeviceProperty::from_name(property)
-        .ok_or_else(|| error("gpuDeviceTable", format!("'{property}' is not a GPUDevice property")))?;
+    let property = GpuDeviceProperty::from_name(property).ok_or_else(|| {
+        error(
+            "gpuDeviceTable",
+            format!("'{property}' is not a GPUDevice property"),
+        )
+    })?;
     let count = rows.len();
     let mut texts = Vec::new();
     let mut logicals = Vec::new();
@@ -430,24 +437,43 @@ pub(super) fn column(
                     error("gpuDeviceTable", "device-control facts are unavailable")
                 })?;
                 facts = control.gpu_device_facts();
-                let accessed = runtime.and_then(|runtime| super::object::last_accessed(runtime, *provider));
-                DeviceFact::of(&facts, row.index, is_selected(runtime, row), accessed, property)
+                let accessed =
+                    runtime.and_then(|runtime| super::object::last_accessed(runtime, *provider));
+                DeviceFact::of(
+                    &facts,
+                    row.index,
+                    is_selected(runtime, row),
+                    accessed,
+                    property,
+                )
             }
             _ => DeviceFact::unsupported(&row.name, row.index, property),
         };
         let fact = match (property, fact) {
-            (GpuDeviceProperty::Name, _) => DeviceFact::Text(std::borrow::Cow::Borrowed(row.name.as_str())),
+            (GpuDeviceProperty::Name, _) => {
+                DeviceFact::Text(std::borrow::Cow::Borrowed(row.name.as_str()))
+            }
             (GpuDeviceProperty::DeviceAvailable, _) => DeviceFact::Logical(available(runtime, row)),
             (GpuDeviceProperty::ComputeCapability, _) => {
-                texts.push(row.compute_capability.map_or_else(runmat_value::StringElement::missing, |cap| {
-                    runmat_value::StringElement::from(format!("{}.{}", cap.major, cap.minor))
-                }));
+                texts.push(
+                    row.compute_capability.map_or_else(
+                        runmat_value::StringElement::missing,
+                        |cap| {
+                            runmat_value::StringElement::from(format!(
+                                "{}.{}",
+                                cap.major, cap.minor
+                            ))
+                        },
+                    ),
+                );
                 continue;
             }
             (_, fact) => fact,
         };
         match fact {
-            DeviceFact::Text(text) => texts.push(runmat_value::StringElement::from(text.into_owned())),
+            DeviceFact::Text(text) => {
+                texts.push(runmat_value::StringElement::from(text.into_owned()))
+            }
             DeviceFact::Logical(value) => logicals.push(u8::from(value)),
             DeviceFact::Number(value) => numbers.push(value),
             DeviceFact::Row(values) => {
@@ -470,7 +496,8 @@ pub(super) fn column(
             runmat_value::LogicalArray::new(logicals, vec![count, 1]).map_err(table_error)?,
         )),
         _ if datetimes || property == GpuDeviceProperty::LastAccessed => {
-            let runtime = runtime.ok_or_else(|| error("gpuDeviceTable", "LastAccessed requires a session"))?;
+            let runtime = runtime
+                .ok_or_else(|| error("gpuDeviceTable", "LastAccessed requires a session"))?;
             super::object::datetime_column(runtime, numbers)
         }
         _ => {

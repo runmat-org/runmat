@@ -60,9 +60,11 @@ impl ScriptWorkerHost {
             // A local job keeps the client's filesystem from its folder; its
             // staged attached files are read-only and their staging hidden.
             #[cfg(not(target_arch = "wasm32"))]
-            Some((job, folder)) => {
-                runtime.enter_local_script_job(attachments, job, std::path::PathBuf::from(folder))?
-            }
+            Some((job, folder)) => runtime.enter_local_script_job(
+                attachments,
+                job,
+                std::path::PathBuf::from(folder),
+            )?,
             #[cfg(target_arch = "wasm32")]
             Some(_) => {
                 return Err(graph_error(

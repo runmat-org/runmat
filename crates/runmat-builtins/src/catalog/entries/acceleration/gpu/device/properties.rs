@@ -92,7 +92,9 @@ impl GpuDeviceProperty {
         }
     }
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|property| property.name() == name)
+        Self::ALL
+            .into_iter()
+            .find(|property| property.name() == name)
     }
     pub const fn binding(self) -> &'static str {
         match self {
@@ -132,12 +134,22 @@ impl GpuDeviceProperty {
             })
         };
         let mut fact = match self {
-            Self::Name | Self::Uuid | Self::CachePolicy | Self::GraphicsDriverVersion | Self::DriverModel | Self::ComputeMode | Self::ComputeCapability => ValueFact::proven(
+            Self::Name
+            | Self::Uuid
+            | Self::CachePolicy
+            | Self::GraphicsDriverVersion
+            | Self::DriverModel
+            | Self::ComputeMode
+            | Self::ComputeCapability => ValueFact::proven(
                 ValueKindFact::Character,
                 ShapeFact::from(vec![Some(1), None]),
                 StorageFact::Dense,
             ),
-            Self::DeviceSelected | Self::DeviceAvailable | Self::DeviceSupported | Self::KernelExecutionTimeout | Self::SupportsDouble => ValueFact::scalar(ValueKindFact::Logical),
+            Self::DeviceSelected
+            | Self::DeviceAvailable
+            | Self::DeviceSupported
+            | Self::KernelExecutionTimeout
+            | Self::SupportsDouble => ValueFact::scalar(ValueKindFact::Logical),
             Self::MaxThreadBlockSize | Self::MaxGridSize => ValueFact::proven(
                 double(),
                 ShapeFact::from(vec![Some(1), Some(3)]),

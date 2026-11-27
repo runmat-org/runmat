@@ -501,11 +501,12 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(block(fs.read(&root.join("payload.bin"))).unwrap(), [1, 2, 3]);
+        assert_eq!(
+            block(fs.read(&root.join("payload.bin"))).unwrap(),
+            [1, 2, 3]
+        );
         assert_eq!(block(fs.read(&outside)).unwrap(), b"native");
-        let hidden = |result: io::Result<FsMetadata>| {
-            matches!(result, Err(error) if error.kind() == io::ErrorKind::NotFound)
-        };
+        let hidden = |result: io::Result<FsMetadata>| matches!(result, Err(error) if error.kind() == io::ErrorKind::NotFound);
         assert!(hidden(block(fs.metadata(&staging))));
         assert!(hidden(block(fs.metadata(&staging.join("other-job.bin")))));
         assert!(hidden(block(

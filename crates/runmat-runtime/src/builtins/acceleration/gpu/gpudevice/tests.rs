@@ -456,10 +456,24 @@ mod native {
                 object::read(&runtime, value.value(), GpuDeviceProperty::TotalMemory).unwrap(),
                 Value::Num(1024.0)
             );
-            assert!(
-                object::read(&runtime, value.value(), GpuDeviceProperty::AvailableMemory).is_err(),
-                "total bytes are never free bytes"
-            );
+            // Total bytes are never free bytes: unmeasured AvailableMemory is
+            // the page's unpopulated NaN.
+            assert!(matches!(
+                object::read(&runtime, value.value(), GpuDeviceProperty::AvailableMemory).unwrap(),
+                Value::Num(free) if free.is_nan()
+            ));
+            assert!(matches!(
+                object::read(&runtime, value.value(), GpuDeviceProperty::ComputeMode).unwrap(),
+                Value::CharArray(_)
+            ));
+            assert!(matches!(
+                object::read(&runtime, value.value(), GpuDeviceProperty::MaxGridSize).unwrap(),
+                Value::Tensor(grid) if grid.shape() == [1, 3]
+            ));
+            assert!(matches!(
+                object::read(&runtime, value.value(), GpuDeviceProperty::LastAccessed).unwrap(),
+                Value::Object(_)
+            ));
             assert_eq!(
                 object::read(&runtime, value.value(), GpuDeviceProperty::DeviceSelected).unwrap(),
                 Value::Bool(true)
@@ -518,8 +532,8 @@ mod native {
                 assert_eq!(actual.value(), &expected, "property {name}");
             }
             assert!(
-                read(&runtime, value.value().clone(), "AvailableMemory").is_err(),
-                "missing backend measurements remain unsupported"
+                matches!(read(&runtime, value.value().clone(), "AvailableMemory").unwrap().value(), Value::Num(free) if free.is_nan()),
+                "missing backend measurements are NaN, never an allocation limit"
             );
             assert!(
                 read(

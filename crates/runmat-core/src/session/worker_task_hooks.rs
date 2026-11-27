@@ -113,7 +113,8 @@ impl RunMatSession {
         // Script job. A Script fork has its own Base and lifecycle; it keeps
         // the session's language policy and compiler.
         let session = self.runtime_context.local_identity();
-        if (runtime.local_identity() != session && runtime.selected_script_parent() != Some(session))
+        if (runtime.local_identity() != session
+            && runtime.selected_script_parent() != Some(session))
             || runtime.language_mode() != super::runtime_language_mode(self.compat_mode)
             || runtime.runmat_extensions_enabled() != self.compat_mode.allows_runmat_extensions()
             || runtime.top_level_await_enabled() != self.top_level_await_enabled

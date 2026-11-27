@@ -310,8 +310,7 @@ impl RuntimeContext {
             .filter(|receipt| receipt.has_staged_root())
             .cloned();
         let Some(receipt) = staged else {
-            let services =
-                super::RuntimeSelectedLocalServices::for_local_job(job, current_folder)?;
+            let services = super::RuntimeSelectedLocalServices::for_local_job(job, current_folder)?;
             let ports = self
                 .service_ports()
                 .clone()

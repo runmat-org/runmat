@@ -51,6 +51,7 @@ pub use dialog::*;
 pub use invocation::{
     register_invocation_filesystem_resolver, InvocationFilesystem, InvocationFilesystemSelection,
 };
+pub use local_job_attachments::LocalJobAttachmentFilesystem;
 pub use mapped_backing::{
     capture_mapped_backing, capture_mapped_backing_on, CapturedMappedBacking, FsMappedBacking,
     FsMappedWriteDisposition, FsMappedWriteFailure, FsMappedWriteOutcome,
@@ -80,7 +81,6 @@ pub use resource::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use sandbox::{CapturedIo, SandboxFsProvider};
-pub use local_job_attachments::LocalJobAttachmentFilesystem;
 pub use selected_provider::SelectedFsProvider;
 pub use staged_output::{FsPublicationDisposition, FsPublicationFailure, FsStagedOutput};
 pub use sync_access::{is_synchronous_access_unavailable, SynchronousAccessUnavailable};
