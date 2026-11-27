@@ -874,8 +874,9 @@ pub enum Instr {
         fallback_policy: runmat_types::CallableFallbackPolicy,
         workspace_name: Option<String>,
         specs: Vec<runmat_runtime::call::arguments::ArgumentSpec>,
-        /// One for a displayed call. Zero for a suppressed `f();`, which calls
-        /// the callee with nargout = 0 and keeps a value it returns anyway.
+        /// Zero for a statement call `f()` / `f();`, which calls the callee
+        /// with nargout = 0 and keeps the first output it produces there.
+        /// One for a dynamic name that may reach a no-output method.
         requested_outputs: usize,
         /// A call of a nested function carries the same caller slots the
         /// ordinary call passes as its shared lexical captures

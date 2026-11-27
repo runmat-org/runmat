@@ -363,19 +363,36 @@ fn local_vault_call_carries_source_intent_without_a_value_echo() {
             Instr::CallBuiltinMulti(name, 1, 0) if name == "disp"
         )));
 
-    let mut hir = lower_source("x = isempty(figure('fixture-name'));");
-    let entrypoint = &hir.entrypoints[0];
-    let HirStmtKind::Assign(_, expression, _) =
-        &mut hir.functions[entrypoint.target.0].body.statements[0].kind
-    else {
-        panic!("fixture must be a simple assignment");
-    };
-    let HirExprKind::Call(outer) = &mut expression.kind else {
-        panic!("fixture must have outer call");
-    };
-    mark_direct_call(&mut outer.args[0]);
-    let mir = runmat_mir::lowering::lower_assembly(&hir).expect("lower MIR");
-    assert!(super::compile(&hir, &mir, entrypoint.id).is_err());
+    // A vault call that is a direct argument of a suppressed assignment
+    // (`n = strlength(getSecret(name));`) reads without echo; the unsuppressed
+    // form would display a value derived from the secret and does not compile.
+    for (source, admitted) in [
+        ("x = isempty(figure('fixture-name'));", true),
+        ("x = isempty(figure('fixture-name'))", false),
+    ] {
+        let mut hir = lower_source(source);
+        let entrypoint = &hir.entrypoints[0];
+        let HirStmtKind::Assign(_, expression, _) =
+            &mut hir.functions[entrypoint.target.0].body.statements[0].kind
+        else {
+            panic!("fixture must be a simple assignment");
+        };
+        let HirExprKind::Call(outer) = &mut expression.kind else {
+            panic!("fixture must have outer call");
+        };
+        mark_direct_call(&mut outer.args[0]);
+        let mir = runmat_mir::lowering::lower_assembly(&hir).expect("lower MIR");
+        let compiled = super::compile(&hir, &mir, entrypoint.id);
+        if admitted {
+            let bytecode = compiled.expect("suppressed nested vault read compiles");
+            assert!(bytecode.instructions.iter().any(|instruction| matches!(
+                instruction,
+                Instr::CallLocalScriptSecret(LocalScriptSecretUse::ReadWithoutEcho)
+            )));
+        } else {
+            assert!(compiled.is_err(), "{source}");
+        }
+    }
 }
 
 #[test]
