@@ -6,6 +6,16 @@
 use runmat_circuit::runtime::{CompileOptions, EditError, EditOutput, EditRequest, Files, Session};
 use serde_json::{json, Value};
 
+
+/// A route record's line without its id: `{ id = 12, layer = … }` reads `{ layer = … }`.
+fn without_id(line: &str) -> String {
+    let t = line.trim_start();
+    match t.strip_prefix("{ id = ").and_then(|rest| rest.split_once(", ")) {
+        Some((_, rest)) => format!("{{ {rest}"),
+        None => t.to_owned(),
+    }
+}
+
 const CIRCUIT: &str = "/p/io.circuit";
 const LAYOUT: &str = "/p/io.circuit.layout";
 
@@ -151,7 +161,7 @@ fn a_tracks_width_and_a_vias_sizes_are_written_on_that_item_only() {
     let track = *board.tracks.keys().next().expect("a track");
     let widths = |text: &str| {
         text.lines()
-            .filter(|l| l.trim_start().starts_with("{ layer = ") && l.contains("width = 0.5 mm,"))
+            .filter(|l| without_id(l).starts_with("{ layer = ") && l.contains("width = 0.5 mm,"))
             .count()
     };
     let next = ok(

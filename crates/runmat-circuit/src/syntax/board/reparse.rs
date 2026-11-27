@@ -13,10 +13,13 @@
 //! or package, or doesn't read cleanly falls back to a whole read, and [`BoardDelta::whole`]
 //! says so.
 //!
-//! Ids: a re-read statement keeps the id of the statement it replaces when the window holds
-//! the same kinds of statement in the same order; otherwise its old items are removed and the
-//! new ones take fresh ids. A whole read numbers items in source order, so after an insertion
-//! the two numberings differ; each is consistent with its own board.
+//! Ids: an item that writes its id (`id = 12`; every track, via, pour, keepout, text, graphic
+//! and dimension the printer writes) keeps it, and an id an item outside the window holds
+//! reads whole. An item that writes none keeps the id of the statement it replaces when the
+//! window holds the same kinds of statement in the same order; otherwise its old items are
+//! removed and the new ones take fresh ids. A whole read numbers unwritten items after it, with
+//! the lowest ids no item writes, so the two numberings of an unwritten item can differ; each
+//! is consistent with its own board.
 
 use super::*;
 
@@ -107,6 +110,19 @@ const ITEM_GROUPS: [Group; 9] = [
     Group::Graphic,
     Group::Dimension,
 ];
+
+/// Whether any of the board's item maps holds `id`.
+fn board_has(board: &Board, id: ItemId) -> bool {
+    board.footprints.contains_key(&id)
+        || board.fiducials.contains_key(&id)
+        || board.tracks.contains_key(&id)
+        || board.vias.contains_key(&id)
+        || board.zones.contains_key(&id)
+        || board.keepouts.contains_key(&id)
+        || board.texts.contains_key(&id)
+        || board.graphics.contains_key(&id)
+        || board.dimensions.contains_key(&id)
+}
 
 /// Removes item `id` from whichever map holds it.
 pub(super) fn take_item(board: &mut Board, id: ItemId) -> Option<BoardItem> {
@@ -353,6 +369,7 @@ pub(crate) fn read_window(
             packages: HashMap::new(),
         },
         sites: Sites::default(),
+        ids: ReadIds::default(),
     };
     let mut heads = Vec::with_capacity(block_statements.len());
     for statement in &block_statements {
@@ -455,7 +472,7 @@ pub(crate) fn read_window(
         }
         k += n;
     }
-    if !reader.out.diagnostics.is_empty() {
+    if !reader.out.diagnostics.is_empty() || !reader.ids.moved.is_empty() {
         return None;
     }
     let mut out_items = Vec::with_capacity(ids.len());
@@ -468,6 +485,13 @@ pub(crate) fn read_window(
         .iter()
         .filter_map(|s| s.item)
         .collect();
+    // An id the window writes that an item outside it holds reads whole, which reports it.
+    if ids
+        .iter()
+        .any(|id| !replaced.contains(id) && board_has(board, *id))
+    {
+        return None;
+    }
     for item in &mut out_items {
         if let BoardItem::Footprint(f) = item {
             match board.footprints.get(&f.id) {

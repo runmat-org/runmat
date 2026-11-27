@@ -44,6 +44,7 @@ fn reader(path: &str) -> Reader<'_> {
             packages: HashMap::new(),
         },
         sites: Sites::default(),
+        ids: ReadIds::default(),
     }
 }
 
@@ -132,6 +133,7 @@ pub(crate) fn read_packages(
             },
             item: None,
             route: None,
+            written_id: false,
         });
         packages.push((key, package));
     }

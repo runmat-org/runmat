@@ -148,7 +148,7 @@ fn delete_takes_board_items_and_rooms_off_the_layout() {
     let track = *board.tracks.keys().next().expect("a track");
     let tracks = |text: &str| {
         text.lines()
-            .filter(|l| l.trim_start().starts_with("{ layer = "))
+            .filter(|l| l.trim_start().starts_with("{ id = ") && l.contains(" layer = "))
             .count()
     };
     let (next, summary) = applied(
@@ -158,6 +158,20 @@ fn delete_takes_board_items_and_rooms_off_the_layout() {
         json!({}),
     );
     assert_eq!(tracks(&next[LAYOUT]), tracks(&files()[LAYOUT]) - 1);
+    // Every other item keeps its id when the file is read again: ids are written, not counted.
+    let again = runmat_circuit::syntax::board::parse_board(LAYOUT, &next[LAYOUT])
+        .board
+        .expect("the edited layout reads");
+    let mut kept: Vec<_> = board.tracks.keys().copied().filter(|id| *id != track).collect();
+    kept.sort();
+    assert_eq!(again.tracks.keys().copied().collect::<Vec<_>>(), kept);
+    assert_eq!(
+        again.vias.keys().collect::<Vec<_>>(),
+        board.vias.keys().collect::<Vec<_>>()
+    );
+    for (id, t) in &again.tracks {
+        assert_eq!(Some(t), board.tracks.get(id), "track {} moved", id.0);
+    }
     assert!(!next[LAYOUT].contains("room \"ch[0]\""), "{}", next[LAYOUT]);
     assert!(next[LAYOUT].contains("room \"ch[1]\""));
     assert_eq!(summary, "Deleted 1 board item and room ch[0]");

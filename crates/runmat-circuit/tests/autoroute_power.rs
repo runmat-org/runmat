@@ -34,7 +34,12 @@ fn esc_without_centre_vias(net: &str) -> (Files, usize) {
             if l.starts_with("route ") {
                 in_route = l == head;
             }
-            let Some(rest) = l.strip_prefix("{ at = [").filter(|_| in_route) else {
+            // A via's record: `{ id = 12, at = [x, y] mm, … }`.
+            let Some(rest) = l
+                .split_once(" at = [")
+                .filter(|(head, _)| in_route && head.starts_with("{ id = "))
+                .map(|(_, rest)| rest)
+            else {
                 return true;
             };
             let x: f64 = rest.split(',').next().unwrap().trim().parse().unwrap();
