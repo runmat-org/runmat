@@ -451,7 +451,7 @@ async fn numerics_family_forms_classes_and_errors_execute_in_browser() {
              [~, ~, flag] = quadprog(2*C, zeros(4,1), [], [], ones(1,4), 1, zeros(4,1), 0.2*ones(4,1));\n\
              assert(flag == -2);\n\
              f = @(w) -(m' * w) / sqrt(w' * C * w);\n\
-             [w, fv, ef] = estimateCustomObjectivePortfolio(p, f);\n\
+             [w, ~, ~, ef] = estimateCustomObjectivePortfolio(p, f);\n\
              assert(ef == \"OptimalSolution\" && ef ~= 'NoFeasiblePointFound');\n",
         ),
     ];

@@ -874,7 +874,11 @@ impl Solver<'_> {
             // bounded portfolio set is empty.
             lcprog::LcpStatus::Ray => -2.0,
         };
-        let out = [column(&x)?, Value::Num(model.variance(&x)), Value::Num(flag)];
+        let out = [
+            column(&x)?,
+            Value::Num(model.variance(&x)),
+            Value::Num(flag),
+        ];
         self.outcome(model, &out, "lcprog", |z| model.variance(z))
     }
 

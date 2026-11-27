@@ -137,7 +137,11 @@ pub(super) fn lemke(m: &[f64], q: &[f64], opts: &LcpOptions) -> LcpResult {
     let mut status = LcpStatus::IterationLimit;
     while iterations < opts.max_iter.max(1) {
         // The complement of the variable that just left enters.
-        let entering = if leaving < n { leaving + n } else { leaving - n };
+        let entering = if leaving < n {
+            leaving + n
+        } else {
+            leaving - n
+        };
         let mut best = f64::INFINITY;
         for i in 0..n {
             let a = t[i * cols + entering];
@@ -305,7 +309,10 @@ mod tests {
         // min x1^2 + 2 x2^2 s.t. x1 + x2 = 1, 0 <= x <= 1: x = [2/3; 1/3].
         let h = [2.0, 0.0, 0.0, 4.0];
         for tie_break in [TieBreak::First, TieBreak::Last, TieBreak::Random] {
-            let o = LcpOptions { tie_break, ..opts() };
+            let o = LcpOptions {
+                tie_break,
+                ..opts()
+            };
             let (x, status, _) = solve_qp(
                 &Qp {
                     h: &h,

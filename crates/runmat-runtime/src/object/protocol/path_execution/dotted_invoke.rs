@@ -173,11 +173,12 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
                             )? == 0;
                         // The method body sees the caller's output count, as a
                         // function-form call of the same method does.
-                        let _presentation = crate::output_context::push_output_count(if suppress {
-                            0
-                        } else {
-                            requested_outputs
-                        })?;
+                        let _presentation =
+                            crate::output_context::push_output_count(if suppress {
+                                0
+                            } else {
+                                requested_outputs
+                            })?;
                         crate::object::protocol::invoke_resolved_object_method_retained(
                             runtime,
                             &method,

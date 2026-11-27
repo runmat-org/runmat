@@ -407,6 +407,11 @@ fn infeasible_branch_and_bound_nodes_report_minus_two() {
             matrix(lb, 4, 1),
             matrix(ub, 4, 1),
         ]);
-        assert_eq!(values(&result[2]), vec![-2.0], "{:?}", field(&result[3], "message"));
+        assert_eq!(
+            values(&result[2]),
+            vec![-2.0],
+            "{:?}",
+            field(&result[3], "message")
+        );
     }
 }

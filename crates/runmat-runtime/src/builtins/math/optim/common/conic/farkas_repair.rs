@@ -172,7 +172,9 @@ pub(super) async fn propose(
     for cone in model.cones {
         let size = dimension(cone).expect("checked above");
         if matches!(cone, SupportedConeT::NonnegativeConeT(_))
-            && candidate[offset..offset + size].iter().any(|v| v.is_negative())
+            && candidate[offset..offset + size]
+                .iter()
+                .any(|v| v.is_negative())
         {
             return Ok(None);
         }
