@@ -454,7 +454,9 @@ pub(crate) fn stop_the_world(kind: StopKind) -> Option<StoppedWorld> {
     }
 }
 
-/// Whether another thread currently owns a stop.
+/// Whether another thread currently owns a stop. Only the native collection
+/// deferral check asks; wasm32 has one thread.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn foreign_stop_active() -> bool {
     runmat_gc_api::stop_requested()
         && WORLD
