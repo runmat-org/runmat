@@ -46,7 +46,9 @@ pub(in crate::builtins::deep_learning) async fn initialise_layers_in_runtime<
     initialise_routed_layers_in_runtime(runtime, layers, None, function).await
 }
 
-pub(super) async fn initialise_routed_layers_in_runtime<L: LayerSlots + ?Sized>(
+pub(in crate::builtins::deep_learning) async fn initialise_routed_layers_in_runtime<
+    L: LayerSlots + ?Sized,
+>(
     runtime: Option<&crate::context::RuntimeContext>,
     layers: &mut L,
     dag: Option<&super::topology::HostDag>,

@@ -650,12 +650,13 @@ end
 }
 
 /// dlgradient through 2-D convolution, batch normalization (mini-batch
-/// statistics under `forward`), ReLU, max pooling, flatten and a fully
-/// connected layer returns a finite gradient of each learnable's
-/// size. The kernels are checked against finite differences in
-/// `spatial_backward_tests.rs`.
+/// statistics under `forward`), ReLU, max pooling, flatten, a fully
+/// connected layer, softmax and crossentropy. Every learnable's gradient
+/// matches central finite differences of the same loss evaluated by
+/// `forward` outside dlfeval, after the perturbed values are written back
+/// with `net.Learnables = L`.
 #[test]
-fn image_network_gradients_reach_every_learnable() {
+fn image_network_gradients_match_finite_differences() {
     execute_source(
         r#"
 rng(0);
@@ -674,25 +675,87 @@ for i = 1:height(L)
 end
 net.Learnables = L;
 X = dlarray(rand(6,5,2,3),'SSCB');
-W = rand(4,3);
-[~, grad] = dlfeval(@modelLoss, net, X, W);
+T = zeros(4,3); T(2,1) = 1; T(4,2) = 1; T(1,3) = 1;
+[loss, grad] = dlfeval(@modelLoss, net, X, T);
+assert(isequal(size(forward(net, X)), [4 3]));
+assert(abs(extractdata(loss) - extractdata(lossOf(net, X, T))) < 1e-12);
+h = 1e-6;
 L = net.Learnables;
 for i = 1:height(L)
     W0 = extractdata(L.Value{i});
     G = extractdata(grad.Value{i});
-    assert(isequal(size(G), size(W0)) && all(isfinite(G(:))), ...
-        sprintf('%s/%s', L.Layer(i), L.Parameter(i)));
+    assert(isequal(size(G), size(W0)), sprintf('%s/%s size', L.Layer(i), L.Parameter(i)));
+    for k = unique([1 ceil(numel(W0)/2) numel(W0)])
+        Lp = L; Wp = W0; Wp(k) = Wp(k) + h; Lp.Value{i} = dlarray(Wp);
+        Lm = L; Wm = W0; Wm(k) = Wm(k) - h; Lm.Value{i} = dlarray(Wm);
+        np = net; np.Learnables = Lp;
+        nm = net; nm.Learnables = Lm;
+        fd = (extractdata(lossOf(np, X, T)) - extractdata(lossOf(nm, X, T))) / (2*h);
+        assert(abs(fd - G(k)) <= 1e-5 * max(1, abs(fd)), ...
+            sprintf('%s/%s(%d): fd %g, dlgradient %g', L.Layer(i), L.Parameter(i), k, fd, G(k)));
+    end
 end
 
-function [loss, grad] = modelLoss(net, X, W)
+function loss = lossOf(net, X, T)
     Y = forward(net, X);
-    loss = sum(Y .* reshape(W, size(Y)), 'all');
+    loss = crossentropy(Y, T);
+end
+
+function [loss, grad] = modelLoss(net, X, T)
+    Y = forward(net, X);
+    assert(isequal(size(Y), [4 3]), mat2str(size(Y)));
+    loss = crossentropy(Y, T);
     grad = dlgradient(loss, net.Learnables);
 end
 
 "#,
     )
-    .unwrap_or_else(|error| panic!("image network gradients: {error:?}"));
+    .unwrap_or_else(|error| panic!("image network finite differences: {error:?}"));
+}
+
+/// crossentropy records on the dlfeval tape: the gradient of softmax
+/// followed by crossentropy is `(Y - T)*X'/N` for the default batch-size
+/// normalization, and the `Reduction="none"` form summed and divided by N
+/// gives the same gradient. Targets, Weights and Mask are constants.
+#[test]
+fn crossentropy_differentiates_on_the_tape() {
+    execute_source(
+        r#"
+rng(2);
+W = dlarray(randn(3,4));
+X = rand(4,5);
+T = zeros(3,5); T(sub2ind([3 5],[1 2 3 1 2],1:5)) = 1;
+[loss, g, gNone, gWeighted] = dlfeval(@celoss, W, X, T);
+Y = extractdata(softmax(dlarray(extractdata(W)*X,'CB')));
+expected = (Y - T) * X' / 5;
+assert(max(abs(extractdata(g) - expected), [], 'all') < 1e-12, 'batch-size normalization');
+assert(max(abs(extractdata(gNone) - expected), [], 'all') < 1e-12, 'Reduction none');
+cw = [1; 2; 3];
+assert(abs(extractdata(loss) + sum(T .* log(Y), 'all')/5) < 1e-12, 'loss value');
+assert(all(isfinite(extractdata(gWeighted)), 'all'));
+h = 1e-6; W0 = extractdata(W); Gw = extractdata(gWeighted);
+for k = [1 6 12]
+    Wp = W0; Wp(k) = Wp(k) + h; Wm = W0; Wm(k) = Wm(k) - h;
+    fd = (weightedLoss(Wp, X, T, cw) - weightedLoss(Wm, X, T, cw)) / (2*h);
+    assert(abs(fd - Gw(k)) < 1e-6, sprintf('Weights entry %d: fd %g, dlgradient %g', k, fd, Gw(k)));
+end
+
+function v = weightedLoss(W, X, T, cw)
+    Y = softmax(dlarray(W*X), DataFormat="CB");
+    v = extractdata(crossentropy(Y, T, cw, WeightsFormat="CU", DataFormat="CB"));
+end
+
+function [loss, g, gNone, gWeighted] = celoss(W, X, T)
+    Y = softmax(W*X, DataFormat="CB");
+    loss = crossentropy(Y, T, DataFormat="CB");
+    g = dlgradient(loss, W, RetainData=true);
+    perObservation = crossentropy(Y, T, DataFormat="CB", Reduction="none");
+    gNone = dlgradient(sum(perObservation, 'all') / 5, W, RetainData=true);
+    gWeighted = dlgradient(crossentropy(Y, T, [1; 2; 3], WeightsFormat="CU", DataFormat="CB"), W);
+end
+"#,
+    )
+    .unwrap_or_else(|error| panic!("crossentropy tape: {error:?}"));
 }
 
 /// trainNetwork with 2-D convolution, batch normalization, max pooling and
@@ -734,6 +797,151 @@ assert(mean(YPred == Y) >= 0.9, sprintf('accuracy %g', mean(YPred == Y)));
 "#,
     )
     .unwrap_or_else(|error| panic!("trainNetwork image classifier: {error:?}"));
+}
+
+/// trainNetwork validates on held-out data at iteration 1, every
+/// ValidationFrequency iterations and after the last one (as predict runs the
+/// network), records one training loss, accuracy and base learn rate per
+/// iteration, and draws the training-progress figure with accuracy and loss
+/// panels.
+#[test]
+fn train_network_validates_and_plots_training_progress() {
+    execute_source(
+        r#"
+rng(3);
+[X, Y] = makeData(40);
+[XV, YV] = makeData(12);
+lgraph = [imageInputLayer([6 6 1],Normalization="none",Name="in")
+    convolution2dLayer(3,4,Padding="same",Name="c1")
+    reluLayer(Name="r1")
+    fullyConnectedLayer(2,Name="fc")
+    softmaxLayer(Name="sm")
+    classificationLayer(Name="out")];
+options = trainingOptions('sgdm', MaxEpochs=6, MiniBatchSize=10, InitialLearnRate=0.05, ...
+    Verbose=false, ValidationData={XV,YV}, ValidationFrequency=4, Plots="training-progress");
+[net, info] = trainNetwork(X, Y, lgraph, options);
+assert(isequal(size(info.TrainingLoss), [1 24]), mat2str(size(info.TrainingLoss)));
+assert(isequal(size(info.TrainingAccuracy), [1 24]));
+assert(isequal(find(~isnan(info.ValidationLoss)), [1 4 8 12 16 20 24]), mat2str(info.ValidationLoss));
+assert(mean(info.TrainingLoss(end-3:end)) < mean(info.TrainingLoss(1:4)), mat2str(info.TrainingLoss));
+assert(info.FinalValidationLoss == info.ValidationLoss(end));
+assert(info.FinalValidationAccuracy >= 90, sprintf('validation accuracy %g', info.FinalValidationAccuracy));
+assert(isequal(info.BaseLearnRate, 0.05*ones(1,24)));
+YPred = classify(net, XV);
+assert(abs(100*mean(YPred == YV) - info.FinalValidationAccuracy) < 1e-9);
+% This Linux test build has no plotting engine: training completes and at
+% most one Training Progress figure exists. The figure's axes are checked
+% where a plotting engine runs (the browser suite).
+f = findobj('Type','figure','Name','Training Progress');
+assert(numel(f) <= 1);
+
+function [X, Y] = makeData(n)
+    X = zeros(6,6,1,n);
+    labels = mod(0:n-1,2)';
+    for k = 1:n
+        X(:,:,1,k) = 0.1*rand(6,6);
+        if labels(k) == 1
+            X(1:3,1:3,1,k) = X(1:3,1:3,1,k) + 1;
+        else
+            X(4:6,4:6,1,k) = X(4:6,4:6,1,k) + 1;
+        end
+    end
+    Y = categorical(labels);
+end
+"#,
+    )
+    .unwrap_or_else(|error| panic!("trainNetwork validation: {error:?}"));
+}
+
+/// addLayers appends layers connected to each other in order; connectLayers
+/// joins a branch to a named input port.
+#[test]
+fn add_and_connect_layers_edit_graphs_and_networks() {
+    execute_source(
+        r#"
+lgraph = layerGraph([imageInputLayer([6 6 1],Normalization="none",Name="in")
+    convolution2dLayer(3,4,Padding="same",Name="c1")
+    additionLayer(2,Name="add")
+    fullyConnectedLayer(2,Name="fc")]);
+lgraph = addLayers(lgraph, [convolution2dLayer(1,4,Name="skip"); reluLayer(Name="skiprelu")]);
+assert(numel(lgraph.Layers) == 6);
+assert(isequal(lgraph.Connections.Source(end), "skip") && isequal(lgraph.Connections.Destination(end), "skiprelu"));
+lgraph = connectLayers(lgraph, "in", "skip");
+lgraph = connectLayers(lgraph, "skiprelu", "add/in2");
+assert(height(lgraph.Connections) == 6);
+try
+    connectLayers(lgraph, "c1", "add/in2");
+    error('expected an already-connected error');
+catch err
+    assert(contains(err.message, 'already connected'), err.message);
+end
+try
+    addLayers(lgraph, reluLayer(Name="c1"));
+    error('expected a duplicate-name error');
+catch err
+    assert(contains(err.message, 'unique'), err.message);
+end
+"#,
+    )
+    .unwrap_or_else(|error| panic!("addLayers/connectLayers: {error:?}"));
+}
+
+/// trainNetwork trains a layer graph with a skip branch joined by an
+/// addition layer, validates on held-out data every ValidationFrequency
+/// iterations and after the last one, records one training loss and
+/// accuracy per iteration, and draws the training-progress figure.
+#[test]
+#[ignore = "trainNetwork admits only chain layer graphs: layers_from_network_ref, parameter views and factor plans are chain-only (round 8 notes)"]
+fn train_network_trains_a_dag_with_validation_and_progress_plot() {
+    execute_source(
+        r#"
+rng(3);
+[X, Y] = makeData(40);
+[XV, YV] = makeData(12);
+lgraph = layerGraph([imageInputLayer([6 6 1],Normalization="none",Name="in")
+    convolution2dLayer(3,4,Padding="same",Name="c1")
+    reluLayer(Name="r1")
+    additionLayer(2,Name="add")
+    fullyConnectedLayer(2,Name="fc")
+    softmaxLayer(Name="sm")
+    classificationLayer(Name="out")]);
+lgraph = addLayers(lgraph, convolution2dLayer(1,4,Name="skip"));
+lgraph = connectLayers(lgraph, "in", "skip");
+lgraph = connectLayers(lgraph, "skip", "add/in2");
+options = trainingOptions('sgdm', MaxEpochs=6, MiniBatchSize=10, InitialLearnRate=0.05, ...
+    Verbose=false, ValidationData={XV,YV}, ValidationFrequency=4, Plots="training-progress");
+[net, info] = trainNetwork(X, Y, lgraph, options);
+assert(isequal(size(info.TrainingLoss), [1 24]), mat2str(size(info.TrainingLoss)));
+assert(isequal(size(info.TrainingAccuracy), [1 24]));
+assert(isequal(find(~isnan(info.ValidationLoss)), [1 4 8 12 16 20 24]), mat2str(info.ValidationLoss));
+assert(mean(info.TrainingLoss(end-3:end)) < mean(info.TrainingLoss(1:4)), mat2str(info.TrainingLoss));
+assert(info.FinalValidationLoss == info.ValidationLoss(end));
+assert(info.FinalValidationAccuracy >= 90, sprintf('validation accuracy %g', info.FinalValidationAccuracy));
+assert(isequal(info.BaseLearnRate, 0.05*ones(1,24)));
+YPred = classify(net, XV);
+assert(abs(100*mean(YPred == YV) - info.FinalValidationAccuracy) < 1e-9);
+% This Linux test build has no plotting engine: training completes and at
+% most one Training Progress figure exists. The figure's axes are checked
+% where a plotting engine runs (the browser suite).
+f = findobj('Type','figure','Name','Training Progress');
+assert(numel(f) <= 1);
+
+function [X, Y] = makeData(n)
+    X = zeros(6,6,1,n);
+    labels = mod(0:n-1,2)';
+    for k = 1:n
+        X(:,:,1,k) = 0.1*rand(6,6);
+        if labels(k) == 1
+            X(1:3,1:3,1,k) = X(1:3,1:3,1,k) + 1;
+        else
+            X(4:6,4:6,1,k) = X(4:6,4:6,1,k) + 1;
+        end
+    end
+    Y = categorical(labels);
+end
+"#,
+    )
+    .unwrap_or_else(|error| panic!("trainNetwork DAG with validation: {error:?}"));
 }
 
 /// trainNetwork(imds,layers,options) and classify(net,imds) read every image

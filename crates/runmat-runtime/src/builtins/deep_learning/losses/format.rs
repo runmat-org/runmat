@@ -98,6 +98,46 @@ pub(super) fn reduce_mask_included(
     Ok(normalized / batch_count as f64)
 }
 
+/// The coefficient of each weighted loss term in [`reduce_mask_included`],
+/// which is linear in those terms: `1/(included * batches)` for an included
+/// element of its observation and zero for a masked one.
+pub(super) fn mask_included_coefficients(
+    predictions: &LossPayload,
+    mask: &[f64],
+    format: Option<&Layout>,
+) -> Vec<f64> {
+    let batch_dim = predictions
+        .format_or_default(format)
+        .and_then(|layout| layout.index(Axis::Batch));
+    let batch_count = batch_dim
+        .map(|dim| predictions.shape[dim])
+        .unwrap_or(1)
+        .max(1);
+    let pred_strides = column_major_strides(&predictions.shape);
+    let batch_of = |idx: usize| {
+        batch_dim
+            .map(|dim| (idx / pred_strides[dim]) % predictions.shape[dim])
+            .unwrap_or(0)
+    };
+    let mut included = vec![0usize; batch_count];
+    for (idx, entry) in mask.iter().enumerate() {
+        if *entry != 0.0 {
+            included[batch_of(idx)] += 1;
+        }
+    }
+    mask.iter()
+        .enumerate()
+        .map(|(idx, entry)| {
+            let count = included[batch_of(idx)];
+            if *entry == 0.0 || count == 0 {
+                0.0
+            } else {
+                1.0 / (count as f64 * batch_count as f64)
+            }
+        })
+        .collect()
+}
+
 pub(super) fn column_major_strides(shape: &[usize]) -> Vec<usize> {
     let mut strides = Vec::with_capacity(shape.len());
     let mut stride = 1usize;

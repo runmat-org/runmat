@@ -194,7 +194,7 @@ impl Topology {
         Ok((topology, dag))
     }
 
-    pub(super) fn for_inference(
+    pub(in crate::builtins::deep_learning) fn for_inference(
         layers: &[Value],
         connections: Option<&Value>,
         function: &'static str,
@@ -649,6 +649,33 @@ pub(in crate::builtins) fn validate_sequential_topology(
 /// R2026a `replaceLayer` connections: edges into `old` go to the same port
 /// of `first`, edges out of `old` start from `last` (keeping their output
 /// port), and the replacement layers `chain` are connected in order.
+/// The Source and Destination columns of a graph's connections; a graph
+/// without an explicit table connects its layers in order.
+pub(in crate::builtins::deep_learning) fn connection_endpoints(
+    graph: &runmat_value::ObjectInstance,
+    layers: &[Value],
+    function: &'static str,
+) -> BuiltinResult<(Vec<String>, Vec<String>)> {
+    let explicit;
+    let table = match graph.property("Connections") {
+        Some(Value::Object(table)) if !implicit_connections(graph.property("Connections")) => table,
+        _ => {
+            explicit = sequential_connections(layers, function)?;
+            let Value::Object(table) = &explicit else {
+                return Err(connection_error(
+                    function,
+                    "expected a Source/Destination table",
+                ));
+            };
+            table
+        }
+    };
+    Ok((
+        table_rows::text(table, "Connections", "Source", function)?,
+        table_rows::text(table, "Connections", "Destination", function)?,
+    ))
+}
+
 pub(in crate::builtins::deep_learning) fn replace_layer_connections(
     graph: &runmat_value::ObjectInstance,
     old: &str,

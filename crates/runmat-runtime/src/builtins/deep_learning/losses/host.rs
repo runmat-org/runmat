@@ -32,6 +32,32 @@ pub(super) fn evaluate_crossentropy_terms(
     Ok(out)
 }
 
+/// The derivative of each cross-entropy term with respect to its prediction.
+/// Predictions outside the clipping interval have a zero derivative, matching
+/// the clipped forward value.
+pub(super) fn crossentropy_term_derivatives(
+    predictions: &[f64],
+    targets: &[f64],
+    mode: &ClassificationMode,
+) -> Vec<f64> {
+    let eps = 1.0e-12;
+    predictions
+        .iter()
+        .zip(targets.iter())
+        .map(|(prediction, target)| {
+            if *prediction < eps || *prediction > 1.0 - eps {
+                return 0.0;
+            }
+            match mode {
+                ClassificationMode::SingleLabel => -target / prediction,
+                ClassificationMode::MultiLabel => {
+                    -target / prediction + (1.0 - target) / (1.0 - prediction)
+                }
+            }
+        })
+        .collect()
+}
+
 pub(super) fn is_crossentropy_option_name(value: &Value) -> bool {
     scalar_text(value, "crossentropy")
         .map(|name| OptionKey::from_name(&name).is_some())

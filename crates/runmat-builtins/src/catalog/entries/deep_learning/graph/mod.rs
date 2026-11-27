@@ -10,15 +10,45 @@ mod inference;
 mod tests;
 
 pub use contract::{
-    ANALYZE_NETWORK_DESCRIPTOR, GRAPH_INVALID_INPUT, LAYER_GRAPH_DESCRIPTOR,
-    REPLACE_LAYER_DESCRIPTOR,
+    ADD_LAYERS_DESCRIPTOR, ANALYZE_NETWORK_DESCRIPTOR, CONNECT_LAYERS_DESCRIPTOR,
+    GRAPH_INVALID_INPUT, LAYER_GRAPH_DESCRIPTOR, REPLACE_LAYER_DESCRIPTOR,
 };
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &LAYER_GRAPH_CATALOG_ENTRY,
     &ANALYZE_NETWORK_CATALOG_ENTRY,
     &REPLACE_LAYER_CATALOG_ENTRY,
+    &ADD_LAYERS_CATALOG_ENTRY,
+    &CONNECT_LAYERS_CATALOG_ENTRY,
 ];
+
+pub const ADD_LAYERS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "addLayers" },
+    documentation: documentation::ADD_LAYERS,
+    descriptor: &ADD_LAYERS_DESCRIPTOR,
+    contract: BuiltinContractDeclaration {
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
+            inference::edit_graph as fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
+        )),
+        ..LAYER_GRAPH_CATALOG_ENTRY.contract
+    },
+    ..LAYER_GRAPH_CATALOG_ENTRY
+};
+
+pub const CONNECT_LAYERS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity {
+        name: "connectLayers",
+    },
+    documentation: documentation::CONNECT_LAYERS,
+    descriptor: &CONNECT_LAYERS_DESCRIPTOR,
+    contract: BuiltinContractDeclaration {
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
+            inference::edit_graph as fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
+        )),
+        ..LAYER_GRAPH_CATALOG_ENTRY.contract
+    },
+    ..LAYER_GRAPH_CATALOG_ENTRY
+};
 
 pub const REPLACE_LAYER_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     identity: BuiltinCatalogIdentity {

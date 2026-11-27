@@ -79,6 +79,58 @@ pub(super) const REPLACE_LAYER: BuiltinDocumentation = BuiltinDocumentation {
     status: Some(BuiltinDocumentationStatus::Partial),
 };
 
+pub(super) const ADD_LAYERS: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("addLayers"),
+    slug: Some("addLayers"),
+    summary: "Add layers to a layer graph or dlnetwork.",
+    description: "`newgraph = addLayers(lgraph,larray)` adds the layers in `larray` to a LayerGraph or dlnetwork and connects them to each other in order. The added layers are not connected to the existing layers; use `connectLayers` to join them. A dlnetwork result is uninitialized.",
+    keywords: &["addLayers", "deep learning", "layer graph", "dlnetwork", "branch"],
+    related: &["connectLayers", "layerGraph", "replaceLayer", "dlnetwork"],
+    sections: &[
+        BuiltinDocumentationSection { heading: "Names", paragraphs: &[
+            "Every added layer needs a name that differs from the other added layers and from the layers already in the graph.",
+        ] },
+    ],
+    examples: &[
+        BuiltinExample { id: "add-skip-branch", title: "Add a skip branch", program: "lgraph = layerGraph([imageInputLayer([4 4 1],Normalization=\"none\",Name=\"in\"); convolution2dLayer(3,2,Padding=\"same\",Name=\"conv\"); additionLayer(2,Name=\"add\")]);\nlgraph = addLayers(lgraph,convolution2dLayer(1,2,Name=\"skip\"));\nlgraph = connectLayers(lgraph,\"in\",\"skip\");\nlgraph = connectLayers(lgraph,\"skip\",\"add/in2\");\ndisp(height(lgraph.Connections))", display_output: Some("4"), compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(lgraph.Connections.Destination(end), \"add/in2\"));" } },
+    ],
+    example_exemption: None,
+    faqs: &[],
+    links: &[SOURCE, BuiltinDocumentationLink { label: "connectLayers", target: BuiltinDocumentationLinkTarget::Builtin("connectLayers") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[SOURCE],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "trainNetwork DAG with validation", location: "crates/runmat-vm/tests/deep_learning_builtins.rs" }],
+        notes: &["R2026a addLayers for LayerGraph and dlnetwork input."],
+    },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub(super) const CONNECT_LAYERS: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("connectLayers"),
+    slug: Some("connectLayers"),
+    summary: "Connect two layers of a layer graph or dlnetwork.",
+    description: "`newgraph = connectLayers(lgraph,s,d)` connects the source `s` to the destination `d`. `s` is a layer name or `layerName/outputName`; `d` is a layer name or `layerName/inputName`, such as `add/in2` for the second input of an addition layer. A destination takes one connection. A dlnetwork result is uninitialized.",
+    keywords: &["connectLayers", "deep learning", "layer graph", "dlnetwork", "connection"],
+    related: &["addLayers", "layerGraph", "replaceLayer"],
+    sections: &[],
+    examples: &[],
+    example_exemption: Some("The addLayers example connects a skip branch."),
+    faqs: &[],
+    links: &[SOURCE, BuiltinDocumentationLink { label: "addLayers", target: BuiltinDocumentationLinkTarget::Builtin("addLayers") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[SOURCE],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "trainNetwork DAG with validation", location: "crates/runmat-vm/tests/deep_learning_builtins.rs" }],
+        notes: &["R2026a connectLayers for LayerGraph and dlnetwork input."],
+    },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+
 pub(super) const ANALYZE_NETWORK: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("analyzeNetwork"),

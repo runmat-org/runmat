@@ -40,9 +40,12 @@ pub(in crate::builtins::deep_learning) enum Controls {
     FlattenImage(ImageFlattenOrder),
     Recurrent(recurrent::RecurrentOptions),
     Normalization(normalization::NormalizationOptions),
-    /// Batch normalization with the layer's trained per-channel statistics.
+    /// Batch normalization. `forward` (`training`) normalizes with the
+    /// mini-batch statistics; predict and classification use the layer's
+    /// trained per-channel statistics.
     BatchNormalization {
         epsilon: f64,
+        training: bool,
     },
     /// PReLU with its learnable Alpha (scalar or per channel).
     Prelu,
@@ -221,7 +224,10 @@ pub(super) fn decode(
             if !(epsilon.is_finite() && epsilon > 0.0) {
                 return Err(invalid(function, O::Epsilon));
             }
-            Controls::BatchNormalization { epsilon }
+            Controls::BatchNormalization {
+                epsilon,
+                training: function == "forward",
+            }
         }
         K::MaxPooling2D | K::AveragePooling2D => {
             let reduction = if kind == K::AveragePooling2D {

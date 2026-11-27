@@ -495,9 +495,17 @@ fn apply(
                 Vec::new(),
             ))
         }
-        (HostStep::BatchNormalization { channels, epsilon }, HostValue::Real(input)) if capture => {
-            // Differentiated (training) passes normalize with the
-            // mini-batch statistics, as `forward` and trainNetwork do.
+        (
+            HostStep::BatchNormalization {
+                channels,
+                epsilon,
+                training,
+            },
+            HostValue::Real(input),
+        ) if capture || *training => {
+            // Differentiated (training) passes and `forward` normalize with
+            // the mini-batch statistics, as MATLAB's forward and
+            // trainNetwork do; predict uses the trained statistics.
             let (tensor, stats) = super::super::spatial_backward::batch_norm_training(
                 input,
                 channels.scale,
@@ -512,7 +520,12 @@ fn apply(
                 Vec::new(),
             ))
         }
-        (HostStep::BatchNormalization { channels, epsilon }, HostValue::Real(input)) => {
+        (
+            HostStep::BatchNormalization {
+                channels, epsilon, ..
+            },
+            HostValue::Real(input),
+        ) => {
             let tensor = super::super::batch_norm::forward(input, channels, axes, *epsilon)?;
             Ok((
                 HostValue::Real(tensor),
