@@ -10,8 +10,8 @@ fn infer(
 }
 
 array_method_entry!(HOST_TEMPLATE, "dlarray.sum", DLARRAY_SUM_DESCRIPTOR,
-    array_method_documentation!("dlarray.sum", "Reduce real floating dlarray Data to a scalar.",
-        "Call sum(A, 'all') to add all elements of a dlarray and return a scalar dlarray.",
+    array_method_documentation!("dlarray.sum", "Sum the elements of a real floating dlarray.",
+        "sum(X) adds along the first non-singleton dimension, sum(X, dim) along dimension dim, and sum(X, 'all') adds every element. The result keeps the dlarray Format: sum(Y,1) of a 10-by-2 'CB' dlarray is a 1-by-2 'CB' dlarray.",
         "A = dlarray(single([1 2 3])); B = sum(A, 'all'); assert(isequal(B.Data, single(6)));",
         "assert(strcmp(class(B.Data), 'single')); assert(isequal(size(B.Data), [1 1])); assert(isequal(B.Data, single(6)));"), infer);
 
@@ -29,13 +29,13 @@ pub const DLARRAY_SUM_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 heading: "Values and precision",
                 paragraphs: &[
                     "The result preserves real single or double precision. The host path also reads logical Data as 0 or 1 and returns a double result. Native integer and complex Data are not supported.",
-                    "For resident arrays, omit 'all' only for vectors and scalars, where the default reduction also has a scalar result. Dimension-specific reductions and NaN and output-type options are not supported.",
+                    "For resident arrays, omit 'all' only for vectors and scalars, where the default reduction also has a scalar result. Resident dimension-specific reductions and the NaN and output-type options are not supported.",
                 ],
             },
             BuiltinDocumentationSection {
                 heading: "Tracing and placement",
                 paragraphs: &[
-                    "Inside dlfeval, the scalar sum records a reverse operation for dlgradient. The adjoint broadcasts the scalar gradient to the original input shape.",
+                    "Inside dlfeval, sum records a reverse operation for dlgradient. The adjoint of sum(X,'all') broadcasts the scalar gradient to the input shape; the adjoint of sum(X,dim) copies each output gradient along the reduced dimension.",
                     "For real single or double Data on a provider with a native reduction and adjoint, the result and gradients stay on the owning provider. A missing provider capability reports an error without gathering explicit GPU data.",
                 ],
             },

@@ -56,6 +56,8 @@ pub(in crate::builtins::deep_learning) struct HostNetworkPlan<'a> {
     pub(super) precision: NumericDType,
     pub(super) input_payload_kind: InputPayloadKind,
     pub(super) image_normalization: Option<FixedImageNormalization<'a>>,
+    /// Trained (mean, variance) of each batch normalization layer, by index.
+    pub(super) batch_statistics: Vec<(usize, &'a Value, &'a Value)>,
     pub(super) function: &'static str,
 }
 
@@ -74,8 +76,60 @@ fn fail(function: &'static str, detail: impl std::fmt::Display) -> crate::Runtim
     deep_learning_error(function, format!("{function}: {detail}"))
 }
 
+/// Each batch normalization step reads the layer's TrainedMean and
+/// TrainedVariance, which hold one value per input channel.
+fn batch_statistics<'a>(
+    layers: &'a [Value],
+    steps: &[StepDescriptor],
+    function: &'static str,
+) -> BuiltinResult<Vec<(usize, &'a Value, &'a Value)>> {
+    let mut rows = Vec::new();
+    for step in steps
+        .iter()
+        .filter(|step| step.kind == K::BatchNormalization)
+    {
+        let Value::Object(layer) = &layers[step.index] else {
+            unreachable!("admitted layer")
+        };
+        let channels = step
+            .input_axes
+            .axis_size(DeepLearningAxisLabel::Channel)
+            .unwrap_or(0);
+        let mut pair = [None, None];
+        for (slot, name) in pair.iter_mut().zip(["TrainedMean", "TrainedVariance"]) {
+            let value = layer.properties().get(name).ok_or_else(|| {
+                fail(
+                    function,
+                    format!("batch normalization layer is missing {name}"),
+                )
+            })?;
+            let shape = crate::builtins::deep_learning::model::parameters::numeric_payload_shape(
+                value, name, function,
+            )?;
+            if shape.iter().product::<usize>() != channels {
+                return Err(fail(
+                    function,
+                    format!(
+                        "{name} of layer {} must have one value per input channel ({channels})",
+                        step.index + 1
+                    ),
+                ));
+            }
+            *slot = Some(value);
+        }
+        let [Some(mean), Some(variance)] = pair else {
+            unreachable!("both statistics admitted")
+        };
+        rows.push((step.index, mean, variance));
+    }
+    Ok(rows)
+}
+
 fn host_inference_only(kind: K) -> bool {
-    kind.is_spatial_convolution() || kind.is_spatial_pool() || kind.is_image_flatten()
+    kind.is_spatial_convolution()
+        || kind.is_spatial_pool()
+        || kind.is_image_flatten()
+        || kind == K::BatchNormalization
 }
 
 impl<'a> HostNetworkPlan<'a> {
@@ -260,6 +314,7 @@ impl<'a> HostNetworkPlan<'a> {
             false,
             function,
         )?;
+        let batch_statistics = batch_statistics(layers, &steps, function)?;
         Ok(Self {
             network,
             input,
@@ -273,6 +328,7 @@ impl<'a> HostNetworkPlan<'a> {
             precision,
             input_payload_kind,
             image_normalization,
+            batch_statistics,
             function,
         })
     }

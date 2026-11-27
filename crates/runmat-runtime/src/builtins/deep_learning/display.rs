@@ -547,11 +547,16 @@ pub(crate) fn layer_array_lines(shape: &[usize], layers: &[Value]) -> Option<Vec
     Some(lines)
 }
 
-/// SeriesNetwork and DAGNetwork display, as in the R2026a importer
-/// references (importCaffeNetwork, importKerasNetwork):
-/// `Layers: [7×1 nnet.cnn.layer.Layer]`, `InputNames: {'testdata'}`.
+/// SeriesNetwork, DAGNetwork, dlnetwork and LayerGraph display, as in the
+/// R2026a importer references (importCaffeNetwork, importONNXNetwork,
+/// importONNXLayers): `Layers: [7×1 nnet.cnn.layer.Layer]`,
+/// `Connections: [8×2 table]`, `InputNames: {'testdata'}`; dlnetwork adds
+/// `Learnables`, `State` and `Initialized`.
 fn network_lines(object: &ObjectInstance) -> Option<Vec<String>> {
-    let dag = object.class_name().is(super::model::DAG_NETWORK_CLASS);
+    let dlnetwork = object.class_name().is(super::model::DLNETWORK_CLASS);
+    let dag = dlnetwork
+        || object.class_name().is(super::model::DAG_NETWORK_CLASS)
+        || object.class_name().is(super::contracts::LAYER_GRAPH_CLASS);
     let mut rows = Vec::new();
     let layers = match object.property("Layers")? {
         Value::ObjectArray(array) => array.shape().to_vec(),
@@ -576,8 +581,23 @@ fn network_lines(object: &ObjectInstance) -> Option<Vec<String>> {
             rows.push(("Connections", format!("[{count}×2 table]")));
         }
     }
+    if dlnetwork {
+        let learnables = super::model::parameters::view(object, "display")
+            .map(|rows| rows.len())
+            .unwrap_or(0);
+        let state = super::model::state::view(object, "display")
+            .map(|rows| rows.len())
+            .unwrap_or(0);
+        rows.push(("Learnables", format!("[{learnables}×3 table]")));
+        rows.push(("State", format!("[{state}×3 table]")));
+    }
     for name in ["InputNames", "OutputNames"] {
-        if let Some(row) = object.property(name).and_then(inline_row) {
+        if let Some(Value::Cell(cell)) = object
+            .property(name)
+            .filter(|value| matches!(value, Value::Cell(cell) if cell.data().is_empty()))
+        {
+            rows.push((name, format!("{{{}×{} cell}}", cell.rows, cell.cols)));
+        } else if let Some(row) = object.property(name).and_then(inline_row) {
             rows.push((name, row));
         } else if let Some(Value::StringArray(names)) = object.property(name) {
             let names = names
@@ -587,6 +607,10 @@ fn network_lines(object: &ObjectInstance) -> Option<Vec<String>> {
                 .collect::<Vec<_>>();
             rows.push((name, format!("{{{}}}", names.join("  "))));
         }
+    }
+    if dlnetwork {
+        let initialized = object.property("Initialized") == Some(&Value::Bool(true));
+        rows.push(("Initialized", u8::from(initialized).to_string()));
     }
     let width = rows.iter().map(|(name, _)| name.len()).max()?;
     let mut lines = vec![
@@ -654,7 +678,9 @@ pub(crate) fn display_lines(value: &Value) -> Option<Vec<String>> {
         }
         Value::Object(object)
             if object.class_name().is(super::model::SERIES_NETWORK_CLASS)
-                || object.class_name().is(super::model::DAG_NETWORK_CLASS) =>
+                || object.class_name().is(super::model::DAG_NETWORK_CLASS)
+                || object.class_name().is(super::model::DLNETWORK_CLASS)
+                || object.class_name().is(super::contracts::LAYER_GRAPH_CLASS) =>
         {
             network_lines(object)
         }

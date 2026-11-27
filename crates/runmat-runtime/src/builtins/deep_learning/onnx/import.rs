@@ -394,6 +394,11 @@ enum Layer {
         offset: Tensor,
         epsilon: f64,
     },
+    BatchNormalization {
+        /// Scale, Offset, TrainedMean, TrainedVariance.
+        channels: [Tensor; 4],
+        epsilon: f64,
+    },
     Relu,
     Elu(f64),
     Softmax,
@@ -615,6 +620,14 @@ fn admit_graph(
                 geometry = output;
                 layer
             }
+            "BatchNormalization" => batch_normalization(
+                node,
+                &tensors,
+                geometry,
+                input.dtype,
+                &mut remaining_bytes,
+                function,
+            )?,
             "LayerNormalization" => normalization(
                 node,
                 graph.opset,
@@ -723,8 +736,15 @@ fn admit_graph(
                 ));
             }
         };
+        // R2026a importONNXNetwork names the appended output layer after the
+        // ONNX graph output: 'ClassificationLayer_softmax1002',
+        // 'RegressionLayer_fc_1_Flatten'.
+        let prefix = match layer {
+            Layer::Regression => "RegressionLayer_",
+            _ => "ClassificationLayer_",
+        };
         layers.push(NamedLayer {
-            name: normalize_name(output.name, "output", &mut used),
+            name: normalize_name(&format!("{prefix}{}", output.name), "output", &mut used),
             layer,
         });
     }
@@ -848,6 +868,62 @@ fn normalization(
     Ok(Layer::Normalization {
         scale,
         offset,
+        epsilon: f64::from(epsilon),
+    })
+}
+
+/// ONNX BatchNormalization in inference mode becomes a
+/// batchNormalizationLayer with Scale, Offset, TrainedMean and
+/// TrainedVariance shaped 1-by-1-by-C for images and C-by-1 for features.
+fn batch_normalization(
+    node: &read::Node<'_>,
+    tensors: &Tensors<'_, '_>,
+    geometry: Geometry,
+    dtype: u64,
+    remaining: &mut usize,
+    function: &'static str,
+) -> BuiltinResult<Layer> {
+    if dtype != ONNX_FLOAT as u64 || node.inputs.len() != 5 || node.outputs.len() != 1 {
+        return Err(unsupported(
+            function,
+            "BatchNormalization requires FLOAT data, constant scale, bias, mean and variance, and one output",
+        ));
+    }
+    let mut attrs = node.attributes.clone();
+    let epsilon = float(&mut attrs, "epsilon", 1e-5, function)?;
+    let _momentum = float(&mut attrs, "momentum", 0.9, function)?;
+    let training = integer(&mut attrs, "training_mode", 0, function)?;
+    let spatial = integer(&mut attrs, "spatial", 1, function)?;
+    no_attributes(attrs, node, function)?;
+    if training != 0 || spatial != 1 || epsilon <= 0.0 {
+        return Err(unsupported(
+            function,
+            "BatchNormalization requires inference mode, per-channel statistics, and positive epsilon",
+        ));
+    }
+    let (width, shape) = match geometry {
+        Geometry::Feature(width) => (width, vec![width, 1]),
+        Geometry::Image([_, _, channels]) => (channels, vec![1, 1, channels]),
+    };
+    charge(remaining, width.checked_mul(4), dtype, function)?;
+    let mut channels = Vec::with_capacity(4);
+    for name in &node.inputs[1..] {
+        let vector = feature_vector(
+            initializer(tensors, node.op, name, dtype, function)?,
+            width,
+            function,
+        )?;
+        channels.push(
+            vector
+                .reshape(shape.clone())
+                .map_err(|error| fail(function, error))?,
+        );
+    }
+    let channels: [Tensor; 4] = channels
+        .try_into()
+        .unwrap_or_else(|_| unreachable!("four per-channel inputs"));
+    Ok(Layer::BatchNormalization {
+        channels,
         epsilon: f64::from(epsilon),
     })
 }
@@ -1064,6 +1140,26 @@ fn publish(
                         ),
                     ],
                 ),
+                Layer::BatchNormalization {
+                    channels: [scale, offset, mean, variance],
+                    epsilon,
+                } => {
+                    let count = scale.shape().iter().product::<usize>();
+                    (
+                        K::BatchNormalization,
+                        "Batch Normalization",
+                        vec![
+                            ("NumChannels", Value::Num(count as f64)),
+                            ("TrainedMean", Value::Tensor(mean)),
+                            ("TrainedVariance", Value::Tensor(variance)),
+                            ("MeanDecay", Value::Num(0.1)),
+                            ("VarianceDecay", Value::Num(0.1)),
+                            ("Epsilon", Value::Num(epsilon)),
+                            ("Offset", Value::Tensor(offset)),
+                            ("Scale", Value::Tensor(scale)),
+                        ],
+                    )
+                }
                 Layer::Relu => (K::Relu, "ReLU", vec![]),
                 Layer::Elu(alpha) => (K::Elu, "ELU", vec![("Alpha", Value::Num(alpha))]),
                 Layer::Softmax => (K::Softmax, "Softmax", vec![]),

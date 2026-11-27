@@ -138,6 +138,26 @@ pub(super) fn layer_graph_from_layers(
     let connections = graph_connections(layers, connections, function)?;
     let names = layer_names(layers, function)?;
     let count = names.len();
+    // R2026a LayerGraph InputNames lists the input layers and OutputNames the
+    // output layers, each as a 1-by-N cell array of character vectors.
+    let ports = |select: fn(runmat_builtins::DeepLearningLayerKind) -> bool| {
+        let cells = layers
+            .iter()
+            .zip(&names)
+            .filter(|(layer, _)| {
+                matches!(layer, Value::Object(object)
+                    if runmat_builtins::DeepLearningLayerKind::from_identity(object.class_name())
+                        .is_some_and(select))
+            })
+            .map(|(_, name)| super::layer_helpers::character_row(name))
+            .collect::<Vec<_>>();
+        let width = cells.len();
+        CellArray::new(cells, 1, width)
+            .map(Value::Cell)
+            .map_err(|error| graph_error(function, error))
+    };
+    let input_names = ports(|kind| kind.is_input())?;
+    let output_names = ports(|kind| kind.is_output())?;
     let layers = layer_vector(runtime, layers, function)?;
     ensure_layer_graph_class_registered();
     layers.with_owned(|layers| {
@@ -147,6 +167,8 @@ pub(super) fn layer_graph_from_layers(
                 ("Layers", layers),
                 ("LayerNames", string_array(names, vec![count, 1], function)?),
                 ("Connections", connections),
+                ("InputNames", input_names),
+                ("OutputNames", output_names),
             ],
         )
     })

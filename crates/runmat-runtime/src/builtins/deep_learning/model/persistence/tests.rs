@@ -395,8 +395,8 @@ fn dlnetwork_initializes_both_branch_widths_and_restores_mat_prediction() {
         assert!(net.class_name().is(DLNETWORK_CLASS));
         assert_eq!(net.property("Initialized"), Some(&Value::Bool(true)));
         assert!(
-            matches!(net.property("OutputNames"), Some(Value::StringArray(names))
-            if names.data()[0].as_str() == Some("sum/out"))
+            matches!(net.property("OutputNames"), Some(Value::Cell(names))
+            if crate::builtins::deep_learning::scalar_text(&names.data()[0], "test").ok().as_deref() == Some("sum/out"))
         );
         let Some(Value::ObjectArray(layers)) = net.property("Layers") else {
             panic!("typed Layers column")

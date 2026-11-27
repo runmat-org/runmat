@@ -106,10 +106,10 @@ fn compiled_gru_binds_named_hidden_ports_and_differentiates_the_supplied_state()
         x = dlarray(single(reshape([1 1 2 2], 1, 2, 2)), 'CBT');
         h0 = dlarray(single([0.5 1.5]), 'CB');
         net = dlnetwork({sequenceInputLayer(1, 'Name', 'sequence'); gru}, x, h0);
-        assert(strcmp(net.InputNames(1), 'sequence'));
-        assert(strcmp(net.InputNames(2), 'memory/hidden'));
-        assert(strcmp(net.OutputNames(1), 'memory/out'));
-        assert(strcmp(net.OutputNames(2), 'memory/hidden'));
+        assert(strcmp(net.InputNames{1}, 'sequence'));
+        assert(strcmp(net.InputNames{2}, 'memory/hidden'));
+        assert(strcmp(net.OutputNames{1}, 'memory/out'));
+        assert(strcmp(net.OutputNames{2}, 'memory/hidden'));
         [y, h, state] = forward(net, x, h0);
         assert(strcmp(y.Format, 'CBT') && strcmp(h.Format, 'CB'));
         assert(isequal(h.Data, single([1.375 1.625])));
@@ -316,4 +316,77 @@ fn compiled_prediction_reverse_inverts_rank_changing_output_presentation() {
         "#,
     )
     .expect("compiled public callback retains the source CBT adjoint behind a BC prediction");
+}
+
+#[test]
+fn batch_normalization_predicts_with_trained_statistics_and_dlnetwork_initializes_constructed_layers(
+) {
+    // R2026a batchNormalizationLayer: prediction uses TrainedMean and
+    // TrainedVariance; dlnetwork initializes Scale (ones), Offset (zeros),
+    // TrainedMean (zeros) and TrainedVariance (ones), and the documented
+    // Glorot initializer for constructed convolution and fully connected layers.
+    execute_source(
+        r#"
+        layers = [imageInputLayer([4 4 2], Normalization="none", Name="in")
+            convolution2dLayer(3, 3, Name="conv")
+            batchNormalizationLayer(Name="bn")
+            reluLayer(Name="relu")
+            fullyConnectedLayer(5, Name="fc")
+            softmaxLayer(Name="sm")];
+        net = dlnetwork(layers);
+        assert(iscell(net.InputNames) && strcmp(net.InputNames{1}, 'in'));
+        assert(iscell(net.OutputNames) && strcmp(net.OutputNames{1}, 'sm'));
+        L = net.Learnables;
+        assert(height(L) == 6);
+        assert(isequal(L.Layer', ["conv" "conv" "bn" "bn" "fc" "fc"]));
+        assert(isequal(L.Parameter', ["Weights" "Bias" "Offset" "Scale" "Weights" "Bias"]));
+        W = extractdata(L.Value{1});
+        assert(isequal(size(W), [3 3 2 3]) && any(W(:) ~= 0));
+        assert(all(abs(W(:)) <= sqrt(6 / (9*2 + 9*3)) + 1e-6));
+        assert(isequal(size(extractdata(L.Value{3})), [1 1 3]) && all(extractdata(L.Value{3}) == 0));
+        assert(all(extractdata(L.Value{4}) == 1));
+        bn = net.Layers(3);
+        assert(isequal(size(bn.TrainedMean), [1 1 3]) && all(bn.TrainedMean(:) == 0));
+        assert(all(bn.TrainedVariance(:) == 1));
+        X = dlarray(rand(4, 4, 2, 3, 'single'), 'SSCB');
+        Y = predict(net, X);
+        assert(strcmp(dims(Y), 'CB') && isequal(size(Y), [5 3]));
+        y = extractdata(Y);
+        assert(isa(y, 'single') && ~isa(y, 'dlarray'));
+        assert(max(abs(sum(y, 1) - 1)) < 1e-5);
+
+        % Trained statistics: y = Scale.*(x - mean)./sqrt(var + eps) + Offset.
+        bn2 = batchNormalizationLayer(Name="bn", TrainedMean=reshape([1 -2], 1, 1, 2), ...
+            TrainedVariance=reshape([4 9], 1, 1, 2), Scale=reshape([2 1], 1, 1, 2), ...
+            Offset=reshape([0.5 -1], 1, 1, 2), Epsilon=1e-5);
+        net2 = dlnetwork([imageInputLayer([2 1 2], Normalization="none", Name="in"); bn2]);
+        x = reshape([3 5 1 4], 2, 1, 2);
+        z = extractdata(predict(net2, dlarray(x, 'SSC')));
+        want = reshape([2*(3-1)/sqrt(4+1e-5)+0.5, 2*(5-1)/sqrt(4+1e-5)+0.5, ...
+            (1+2)/sqrt(9+1e-5)-1, (4+2)/sqrt(9+1e-5)-1], 2, 1, 2);
+        assert(max(abs(z(:) - want(:))) < 1e-12);
+        assert(isempty(dims(dlarray(1:3))) && ischar(dims(dlarray(1:3))));
+        "#,
+    )
+    .expect("batch normalization inference and constructed-layer initialization");
+}
+
+#[test]
+fn traced_sum_along_a_dimension_records_its_own_adjoint() {
+    // R2026a dlarray.sum: sum(X) reduces the first non-singleton dimension,
+    // also inside dlfeval.
+    execute_source(
+        r#"
+        x = dlarray([1 2 3; 4 5 6]);
+        [s, g] = dlfeval(@f, x);
+        assert(extractdata(s) == 1*5 + 2*7 + 3*9);
+        assert(isequal(extractdata(g), [1 2 3; 1 2 3]));
+        function [s, g] = f(x)
+            y = sum(x);
+            s = sum(y .* [1 2 3], 'all');
+            g = dlgradient(s, x);
+        end
+        "#,
+    )
+    .expect("traced sum along a dimension");
 }

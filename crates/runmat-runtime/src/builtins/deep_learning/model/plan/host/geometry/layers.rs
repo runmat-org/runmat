@@ -6,7 +6,7 @@ use runmat_value::{NumericDType, ObjectInstance};
 use super::{input::ChannelPolicy, resources::ResourceShapes};
 use crate::builtins::deep_learning::model::{
     execution::host::{
-        conv, dense, normalization, pooling, recurrent, softmax, spatial, Activation,
+        batch_norm, conv, dense, normalization, pooling, recurrent, softmax, spatial, Activation,
     },
     parameters::ParameterRole,
     plan::axes::AxisPlan,
@@ -148,6 +148,15 @@ pub(super) fn admit(
             resources.parameter_shape(index, ParameterRole::Offset, function)?,
             precision,
             options,
+        )
+        .map_err(|error| fail(function, error)),
+        Controls::BatchNormalization { .. } => batch_norm::admit(
+            axes,
+            [
+                resources.parameter_shape(index, ParameterRole::Scale, function)?,
+                resources.parameter_shape(index, ParameterRole::Offset, function)?,
+            ],
+            precision,
         )
         .map_err(|error| fail(function, error)),
         Controls::Pooling => pooling::admit(axes).map_err(|error| fail(function, error)),

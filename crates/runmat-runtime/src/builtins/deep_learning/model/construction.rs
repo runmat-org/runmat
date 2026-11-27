@@ -239,7 +239,7 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
     };
     let layer_count = layers_data.len();
     let input_names = if let Some(value) = declared_inputs {
-        value
+        port_names_value(class_name, declared_names(&value), function)?
     } else {
         port_names_value(class_name, ports.input_names(), function)?
     };
@@ -308,26 +308,34 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
     Ok(network)
 }
 
-/// The public `InputNames`/`OutputNames` value of a network. SeriesNetwork
-/// and DAGNetwork publish cell arrays of character vectors, as in the
-/// R2026a SeriesNetwork and DAGNetwork references; dlnetwork keeps its
-/// string row.
+/// The public `InputNames`/`OutputNames` value of a network: a 1-by-N cell
+/// array of character vectors, as in the R2026a SeriesNetwork, DAGNetwork
+/// and dlnetwork references.
 pub(in crate::builtins::deep_learning) fn port_names_value(
-    class_name: runmat_types::StaticClassIdentity,
+    _class_name: runmat_types::StaticClassIdentity,
     names: Vec<String>,
     function: &'static str,
 ) -> BuiltinResult<Value> {
     let count = names.len();
-    if class_name == super::SERIES_NETWORK_CLASS || class_name == super::DAG_NETWORK_CLASS {
-        let cells = names
-            .iter()
-            .map(|name| super::super::layer_helpers::character_row(name))
-            .collect::<Vec<_>>();
-        return runmat_value::CellArray::new(cells, 1, count)
-            .map(Value::Cell)
-            .map_err(|error| deep_learning_error(function, error));
-    }
-    string_array(names, vec![1, count], function)
+    let cells = names
+        .iter()
+        .map(|name| super::super::layer_helpers::character_row(name))
+        .collect::<Vec<_>>();
+    runmat_value::CellArray::new(cells, 1, count)
+        .map(Value::Cell)
+        .map_err(|error| deep_learning_error(function, error))
+}
+
+/// The names of an admitted string row of declared predictor names.
+fn declared_names(value: &Value) -> Vec<String> {
+    let Value::StringArray(names) = value else {
+        unreachable!("declared InputNames admitted as a string row")
+    };
+    names
+        .data()
+        .iter()
+        .map(|name| name.as_str().unwrap_or_default().to_owned())
+        .collect()
 }
 
 fn take_initialize(

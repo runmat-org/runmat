@@ -167,4 +167,42 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
          text = evalc('L');\n\
          assert(contains(text, 'crossentropyex with ''0'', ''1'', and 8 other classes'), text);\n",
     ),
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importonnxnetwork.html
+        // Example 1 (simplenet.onnx from deep_learning_fixtures.rs). Examples 2-4
+        // need squeezenet, peppers.png and multi-output import (open).
+        "importONNXNetwork",
+        "expectDisplay('modelfile = \"simplenet.onnx\"; net = importONNXNetwork(modelfile)', { ...\n\
+             '  DAGNetwork with properties:', '', ...\n\
+             '         Layers: [9×1 nnet.cnn.layer.Layer]', ...\n\
+             '    Connections: [8×2 table]', ...\n\
+             '     InputNames: {''imageinput''}', ...\n\
+             '    OutputNames: {''ClassificationLayer_softmax1002''}'});\n\
+         net = importONNXNetwork(\"simplenet.onnx\");\n\
+         assert(isa(net.Layers(3), 'nnet.cnn.layer.BatchNormalizationLayer'));\n\
+         assert(isequal(size(net.Layers(3).TrainedMean), [1 1 8]));\n\
+         label = classify(net, rand(28,28,1,'single'));\n\
+         assert(iscategorical(label) && isscalar(label));\n\
+         dlnet = importONNXNetwork(\"simplenet.onnx\", TargetNetwork=\"dlnetwork\");\n\
+         text = evalc('dlnet');\n\
+         assert(contains(text, '  dlnetwork with properties:'), text);\n\
+         assert(contains(text, '     Learnables: [6×3 table]'), text);\n\
+         assert(contains(text, '     InputNames: {''imageinput''}'), text);\n\
+         assert(contains(text, '    Initialized: 1'), text);\n\
+         prob = predict(dlnet, dlarray(rand(28,28,1,2,'single'),'SSCB'));\n\
+         assert(strcmp(dims(prob), 'CB') && isequal(size(prob), [10 2]));\n\
+         assert(max(abs(sum(extractdata(prob),1) - 1)) < 1e-5);\n",
+    ),
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importonnxlayers.html
+        // Example 1 (simplenet.onnx). Examples 2-4 need squeezenet,
+        // replaceLayer/assembleNetwork and placeholder layers (open).
+        "importONNXLayers",
+        "expectDisplay('modelfile = \"simplenet.onnx\"; lgraph = importONNXLayers(modelfile)', { ...\n\
+             '  LayerGraph with properties:', '', ...\n\
+             '         Layers: [9×1 nnet.cnn.layer.Layer]', ...\n\
+             '    Connections: [8×2 table]', ...\n\
+             '     InputNames: {''imageinput''}', ...\n\
+             '    OutputNames: {''ClassificationLayer_softmax1002''}'});\n",
+    ),
 ];

@@ -292,7 +292,12 @@ fn reconcile_serialized_network(
         return Err(mismatched_names());
     }
     let input_names = if let Some(names) = declared_inputs {
-        Value::StringArray(names)
+        let names = names
+            .data()
+            .iter()
+            .map(|name| name.as_str().unwrap_or_default().to_owned())
+            .collect();
+        super::construction::port_names_value(network_class, names, FUNCTION)?
     } else {
         let input_names = ports.input_names();
         let input_shape = [1, input_names.len()];

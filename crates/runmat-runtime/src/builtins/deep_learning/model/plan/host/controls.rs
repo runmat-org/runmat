@@ -38,6 +38,10 @@ pub(in crate::builtins::deep_learning) enum Controls {
     FlattenImage(ImageFlattenOrder),
     Recurrent(recurrent::RecurrentOptions),
     Normalization(normalization::NormalizationOptions),
+    /// Batch normalization with the layer's trained per-channel statistics.
+    BatchNormalization {
+        epsilon: f64,
+    },
     Pooling,
     Relu,
     Elu {
@@ -206,10 +210,14 @@ pub(super) fn decode(
         K::KerasFlattenCStyle => Controls::FlattenImage(ImageFlattenOrder::Hwc),
         K::Flatten => Controls::FlattenImage(ImageFlattenOrder::ColumnMajor),
         K::BatchNormalization => {
-            return Err(crate::builtins::deep_learning::unsupported_error(
-                function,
-                "batch normalization layers do not yet have a numerical execution plan",
-            ));
+            let epsilon = value(layer, kind, O::Epsilon)
+                .map(|v| numeric_scalar(v, function, O::Epsilon.canonical_name()))
+                .transpose()?
+                .unwrap_or(1e-5);
+            if !(epsilon.is_finite() && epsilon > 0.0) {
+                return Err(invalid(function, O::Epsilon));
+            }
+            Controls::BatchNormalization { epsilon }
         }
         K::MaxPooling2D | K::AveragePooling2D => {
             let reduction = if kind == K::AveragePooling2D {

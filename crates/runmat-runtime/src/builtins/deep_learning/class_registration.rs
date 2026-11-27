@@ -160,24 +160,30 @@ pub(in crate::builtins) fn ensure_layer_graph_class_registered() {
                 events: Default::default(),
                 name: identity.owned(),
                 parent: None,
-                properties: ["Layers", "LayerNames", "Connections"]
-                    .into_iter()
-                    .map(|name| {
-                        (
-                            name.into(),
-                            crate::class_registry::RuntimeProperty {
-                                display: None,
-                                name: name.into(),
-                                is_static: false,
-                                is_constant: false,
-                                is_dependent: false,
-                                get_access: MemberAccess::Public,
-                                set_access: MemberAccess::Private,
-                                default_value: None,
-                            },
-                        )
-                    })
-                    .collect(),
+                properties: [
+                    "Layers",
+                    "LayerNames",
+                    "Connections",
+                    "InputNames",
+                    "OutputNames",
+                ]
+                .into_iter()
+                .map(|name| {
+                    (
+                        name.into(),
+                        crate::class_registry::RuntimeProperty {
+                            display: None,
+                            name: name.into(),
+                            is_static: false,
+                            is_constant: false,
+                            is_dependent: false,
+                            get_access: MemberAccess::Public,
+                            set_access: MemberAccess::Private,
+                            default_value: None,
+                        },
+                    )
+                })
+                .collect(),
                 methods: HashMap::new(),
             },
         );

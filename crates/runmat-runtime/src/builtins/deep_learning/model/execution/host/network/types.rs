@@ -59,6 +59,10 @@ pub(in crate::builtins::deep_learning) enum HostStep<'a> {
         offset: &'a Tensor,
         options: normalization::NormalizationOptions,
     },
+    BatchNormalization {
+        channels: super::super::batch_norm::Channels<'a>,
+        epsilon: f64,
+    },
     GlobalAveragePooling1d,
     Recurrent {
         input_weights: &'a Tensor,
@@ -157,7 +161,8 @@ impl PinnedStep {
             | HostStep::RegressionOutput
             | HostStep::Convolution2d { .. }
             | HostStep::Pooling2d(_)
-            | HostStep::FlattenImage(_) => return None,
+            | HostStep::FlattenImage(_)
+            | HostStep::BatchNormalization { .. } => return None,
             HostStep::FullyConnected { weights, bias, .. } => Self::FullyConnected {
                 weights: (**weights).clone(),
                 bias: bias.cloned(),

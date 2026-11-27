@@ -1,5 +1,6 @@
 use super::*;
 
+pub(crate) mod inspect;
 pub(crate) mod softmax;
 
 #[runtime_builtin(
@@ -300,11 +301,23 @@ pub(in crate::builtins::deep_learning) fn dlarray_sum_host(
     // dlarray format: sum(Y,1) of a 10x2 'CB' dlarray is a 1x2 'CB' dlarray.
     // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/dlarray.sum.html
     let traced = tape_is_active() && payload.node.is_some();
-    if !traced {
-        if let Some(dim) = sum_dimension(&payload.tensor, rest.view())? {
-            let out = sum_along(&payload.tensor, dim, payload.dtype)?;
-            return wrap_result(&payload, out, None);
-        }
+    if let Some(dim) = sum_dimension(&payload.tensor, rest.view())? {
+        let out = sum_along(&payload.tensor, dim, payload.dtype)?;
+        // A traced sum along a dimension within the array's rank records its
+        // own node; a dimension past the rank leaves the values unchanged.
+        let node = match payload.node {
+            Some(id) if traced && dim <= payload.tensor.shape().len() => Some(push_node(
+                out.clone(),
+                NodeKind::SumDim {
+                    input: id,
+                    input_shape: payload.tensor.shape().to_vec(),
+                    dim,
+                },
+            )?),
+            Some(id) if traced => Some(id),
+            _ => None,
+        };
+        return wrap_result(&payload, out, node);
     }
     admit_sum(rest.view())?;
     let total = floating_tensor_values(&payload.tensor, "sum")?

@@ -501,10 +501,28 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
                 | DeepLearningLayerKind::RegressionOutput,
             ) => {}
             Some(DeepLearningLayerKind::BatchNormalization) => {
-                return Err(super::super::unsupported_error(
-                    function,
-                    "batch normalization layers do not yet have a numerical execution plan",
-                ));
+                // R2026a shapes: 1-by-1-by-C for 2-D images, 1-by-C for 1-D
+                // images and spatial sequences, C-by-1 for features and
+                // vector sequences.
+                channels = width_option(layer, "NumChannels", channels, function)?;
+                let shape = if image_extents.is_some() {
+                    vec![Some(1), Some(1), channels]
+                } else if matches!(input_geometry, Some(InputGeometry::SpatialSequence)) {
+                    vec![Some(1), channels]
+                } else {
+                    vec![channels, Some(1)]
+                };
+                for role in [ParameterRole::Offset, ParameterRole::Scale] {
+                    push_parameter(
+                        &mut out,
+                        layer,
+                        index,
+                        &names[index],
+                        role,
+                        ParameterShape::Dimensions(shape.clone()),
+                        function,
+                    )?;
+                }
             }
             Some(DeepLearningLayerKind::Addition) if graph.is_some() => {}
             Some(DeepLearningLayerKind::Addition | DeepLearningLayerKind::DepthConcatenation) => {

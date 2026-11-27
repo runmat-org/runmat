@@ -254,7 +254,7 @@ fn named_predictor_metadata_roundtrips_exact_order_without_enabling_execution() 
     let Value::Object(source) = &network else {
         panic!("expected dlnetwork");
     };
-    assert_eq!(source.property("InputNames"), Some(&names));
+    assert_eq!(source.property("InputNames"), Some(&public_names(&names)));
     assert_eq!(source.property("Initialized"), Some(&Value::Bool(false)));
     let (reader, loaded) = fresh_mat_roundtrip(
         &network,
@@ -268,7 +268,7 @@ fn named_predictor_metadata_roundtrips_exact_order_without_enabling_execution() 
         panic!("expected restored dlnetwork");
     };
     assert!(restored.class_name().is(DLNETWORK_CLASS));
-    assert_eq!(restored.property("InputNames"), Some(&names));
+    assert_eq!(restored.property("InputNames"), Some(&public_names(&names)));
     assert_eq!(restored.property("Initialized"), Some(&Value::Bool(false)));
     let layers = super::super::layer_collection::stored_layers(restored, "test").unwrap();
     let graph = Topology::inspect(layers, restored.property("Connections"), "test").unwrap();
@@ -685,4 +685,20 @@ fn connected_gru_hidden_edge_survives_construction_and_accumulates_its_adjoint()
         let dx = block_on(autodiff::dlgradient_direct(loss, args(vec![x]))).unwrap();
         assert_eq!(data(&dx), [0.5625, 0.875]);
     });
+}
+
+/// The public InputNames value: a 1-by-N cell array of character vectors.
+fn public_names(names: &Value) -> Value {
+    let Value::StringArray(names) = names else {
+        panic!("declared names are a string row")
+    };
+    let cells = names
+        .data()
+        .iter()
+        .map(|name| {
+            crate::builtins::deep_learning::layer_helpers::character_row(name.as_str().unwrap())
+        })
+        .collect::<Vec<_>>();
+    let count = cells.len();
+    Value::Cell(runmat_value::CellArray::new(cells, 1, count).unwrap())
 }
