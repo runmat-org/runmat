@@ -5,8 +5,7 @@
 //! mtree recipes pass it.
 
 use serde::Deserialize;
-use wasm_bindgen::{JsCast, JsValue};
-use wasm_bindgen_futures::JsFuture;
+use wasm_bindgen::JsValue;
 use wasm_bindgen_test::wasm_bindgen_test;
 
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
@@ -17,6 +16,8 @@ struct ExecPayload {
     error: Option<ExecError>,
 }
 
+/// Read through `Debug` in failure messages.
+#[allow(dead_code)]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ExecError {
