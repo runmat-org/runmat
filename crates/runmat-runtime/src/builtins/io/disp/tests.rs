@@ -173,9 +173,9 @@ fn formatted_display_text_scopes_all_options_and_does_not_emit_console_output() 
     assert_eq!(capture(Some(runtime.clone()), true, "compact"), plain);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
-    assert!(rich.contains("<b>Amount"), "{rich}");
+    assert!(rich.contains("<strong>Amount</strong>"), "{rich}");
     assert!(rich.contains("\n\n"), "{rich}");
-    assert!(!plain.contains("<b>"), "{plain}");
+    assert!(!plain.contains("<strong>"), "{plain}");
     assert!(!plain.contains("\n\n"), "{plain}");
     assert!(plain.contains("12.50") && plain.contains("true"), "{plain}");
     assert_eq!(get_display_format(), FormatMode::Long);

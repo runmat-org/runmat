@@ -201,7 +201,7 @@ impl<'a> TableLayout<'a> {
     /// column, a blank line under the underline in loose spacing, then the
     /// rows. Each column is the wider of its name and its values. Numbers and
     /// logicals align right within their block of values, text aligns left,
-    /// and the name and the block are centred in the column (extra space on
+    /// and the name and the block are centered in the column (extra space on
     /// the right). Bold header markup is `<strong>`; `SuppressMarkup` drops it.
     fn write(
         &self,
@@ -229,7 +229,7 @@ impl<'a> TableLayout<'a> {
         }
         for (column, width) in widths.iter().copied().enumerate() {
             let name = self.name(column).ok_or(fmt::Error)?;
-            let (left, right) = centred(width, name.chars().count())?;
+            let (left, right) = centered(width, name.chars().count())?;
             out.write_str("    ")?;
             write_padding(out, left)?;
             if presentation.markup {
@@ -263,7 +263,7 @@ impl<'a> TableLayout<'a> {
             out.write_char('\n')?;
             for (column, width) in widths.iter().copied().enumerate() {
                 let block = self.block_width(temporal, column, preview, presentation)?;
-                let (left, right) = centred(width, block)?;
+                let (left, right) = centered(width, block)?;
                 let mut length = CellWidth::default();
                 self.cell(&mut length, temporal, row, column, presentation)?;
                 let cell = length.characters;
@@ -329,9 +329,9 @@ fn table_cell_presentation(mut presentation: DisplayPresentation) -> DisplayPres
     presentation
 }
 
-/// Left and right padding that centre `content` characters in `width`, with
+/// Left and right padding that center `content` characters in `width`, with
 /// the odd space on the right.
-fn centred(width: usize, content: usize) -> Result<(usize, usize), fmt::Error> {
+fn centered(width: usize, content: usize) -> Result<(usize, usize), fmt::Error> {
     let spare = width.checked_sub(content).ok_or(fmt::Error)?;
     Ok((spare / 2, spare - spare / 2))
 }

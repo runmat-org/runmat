@@ -1117,14 +1117,26 @@ mod tests {
             Some("RunMat:SubscriptOutOfBounds")
         );
 
+        // Linear deletion from a sparse matrix leaves a row of survivors.
         let deletion = block_on(assign_sparse_scalar(
             runmat_value::SparseTensor::zeros(2, 2),
             &[1],
             &Value::Tensor(Tensor::zeros(vec![0, 0])),
             true,
         ))
-        .expect_err("matrix linear deletion must remain unsupported");
-        assert_eq!(deletion.identifier(), Some("RunMat:UnsupportedDeletion"));
+        .expect("matrix linear deletion");
+        assert!(matches!(deletion, Value::SparseTensor(ref s) if s.rows == 1 && s.cols == 3));
+        let two_subscripts = block_on(assign_sparse_scalar(
+            runmat_value::SparseTensor::zeros(2, 2),
+            &[1, 2],
+            &Value::Tensor(Tensor::zeros(vec![0, 0])),
+            true,
+        ))
+        .expect_err("two non-colon subscripts");
+        assert_eq!(
+            two_subscripts.identifier(),
+            Some("RunMat:NullAssignmentNonColonIndex")
+        );
 
         let nonempty_deletion = block_on(assign_sparse_scalar(
             sparse.clone(),
