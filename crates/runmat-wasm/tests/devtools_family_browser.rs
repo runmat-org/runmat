@@ -62,7 +62,11 @@ async fn execute(runtime: &runmat_wasm::RunMatWasm, name: &str, program: &str) -
 
 async fn expect_success(runtime: &runmat_wasm::RunMatWasm, name: &str, program: &str) {
     let payload = execute(runtime, name, program).await;
-    assert!(payload.error.is_none(), "{name} failed: {:?}", payload.error);
+    assert!(
+        payload.error.is_none(),
+        "{name} failed: {:?}",
+        payload.error
+    );
 }
 
 #[wasm_bindgen_test(async)]

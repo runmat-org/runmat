@@ -321,12 +321,24 @@ async fn setting_operation(
         return boolean(&runtime, present);
     }
     match layer {
-        "temporary" => receiver.clear_temporary(&runtime).await.map_err(language::service_error)?,
+        "temporary" => receiver
+            .clear_temporary(&runtime)
+            .await
+            .map_err(language::service_error)?,
         "personal" => {
             let (parent, name) = language::setting_path(&receiver)?;
-            receiver.mutate(&runtime, CustomSettingsMutation::ClearPersonalValue { parent, name }).await.map_err(language::service_error)?;
+            receiver
+                .mutate(
+                    &runtime,
+                    CustomSettingsMutation::ClearPersonalValue { parent, name },
+                )
+                .await
+                .map_err(language::service_error)?;
         }
-        _ => receiver.clear_installation(&runtime).await.map_err(language::service_error)?,
+        _ => receiver
+            .clear_installation(&runtime)
+            .await
+            .map_err(language::service_error)?,
     }
     empty(&runtime)
 }

@@ -328,7 +328,11 @@ impl SettingsReceiver {
                     .iter()
                     .filter(|(_, setting)| !setting.hidden)
                     .map(|(name, setting)| {
-                        (setting.identity, name.clone(), SettingsReceiverKind::Setting)
+                        (
+                            setting.identity,
+                            name.clone(),
+                            SettingsReceiverKind::Setting,
+                        )
                     }),
             )
             .collect::<Vec<_>>();
@@ -786,9 +790,7 @@ impl SettingsReceiver {
         let recipe = self.effective_validation(&snapshot)?;
         captured.check_recipe(recipe.as_ref())?;
         if let Some(recipe) = &recipe {
-            let validator = self
-                .validator_for_recipe(runtime, recipe, captured)
-                .await?;
+            let validator = self.validator_for_recipe(runtime, recipe, captured).await?;
             let current = self.snapshot(runtime).await?;
             if self.effective_validation(&current)?.as_ref() != Some(recipe) {
                 return Err(invalid(
@@ -796,12 +798,9 @@ impl SettingsReceiver {
                 ));
             }
             validator.validate_payload(self, runtime, &payload).await?;
-            let after = super::preferences::encode_selected_preference(
-                value.value(),
-                &mut budget,
-                runtime,
-            )
-            .await?;
+            let after =
+                super::preferences::encode_selected_preference(value.value(), &mut budget, runtime)
+                    .await?;
             if after != payload {
                 return Err(invalid("settings candidate changed during validation"));
             }
