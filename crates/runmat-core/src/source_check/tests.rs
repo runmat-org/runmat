@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 #[test]
 fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
+    crate::source_check::admit_test_run_memory();
     use runmat_runtime::builtins::common::path_state::PATH_LIST_SEPARATOR;
 
     let text = "header\r\n  αβ\r\n\r\nxé\r\nafter";
@@ -397,6 +398,7 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
 
 #[test]
 fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_selection() {
+    crate::source_check::admit_test_run_memory();
     let _serial = runmat_filesystem::provider_override_lock();
     let fs = Arc::new(MemoryFsProvider::with_current_dir("/project"));
     fs.write_project_path("/project/runmat.toml", b"[package]\nname=\"check-fixture\"\n[sources]\nroots=[\"src\"]\n[runtime.language]\ncompat=\"matlab\"\n").unwrap();

@@ -1,5 +1,6 @@
 //! Versioned host RNG state and the self-restoring snapshot carried by `rng`.
 
+use super::generators::{Engine, EngineKind};
 use super::mt19937::{Mt19937, Mt19937State, StateError, STATE_WORDS};
 use super::{advance_state, random_error, DEFAULT_RNG_SEED, DEFAULT_USER_SEED};
 use crate::context::host_allocation::{HostAllocationError, HostRetainedSessionAllocation};
@@ -12,6 +13,9 @@ use std::sync::Arc;
 pub(crate) enum RngAlgorithm {
     Twister,
     RunMatLcgV1,
+    /// simdTwister, combRecursive, multFibonacci, philox, threefry and the
+    /// legacy v4, v5uniform and v5normal generators.
+    Engine(EngineKind),
 }
 
 impl RngAlgorithm {
@@ -19,6 +23,7 @@ impl RngAlgorithm {
         match self {
             RngAlgorithm::Twister => "twister",
             RngAlgorithm::RunMatLcgV1 => "runmat-lcg-v1",
+            RngAlgorithm::Engine(kind) => kind.as_str(),
         }
     }
 }
@@ -104,12 +109,14 @@ pub(crate) enum RandomState {
     MtSeed(u64),
     Mt(Arc<MtOwned>),
     Lcg(u64),
+    Engine(Engine),
 }
 
 impl PartialEq for RandomState {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Lcg(a), Self::Lcg(b)) => a == b,
+            (Self::Engine(a), Self::Engine(b)) => a == b,
             (Self::MtSeed(a), Self::MtSeed(b)) => a == b,
             (Self::Mt(a), Self::Mt(b)) => a.engine == b.engine,
             (Self::MtSeed(seed), Self::Mt(engine)) | (Self::Mt(engine), Self::MtSeed(seed)) => {
@@ -156,6 +163,7 @@ impl RandomState {
         match self {
             Self::MtSeed(_) | Self::Mt(_) => RngAlgorithm::Twister,
             Self::Lcg(_) => RngAlgorithm::RunMatLcgV1,
+            Self::Engine(engine) => RngAlgorithm::Engine(engine.kind()),
         }
     }
 
@@ -172,8 +180,17 @@ impl RandomState {
         match self {
             Self::MtSeed(seed) => Some(seeded_engine(*seed).snapshot()),
             Self::Mt(engine) => Some(engine.snapshot()),
-            Self::Lcg(_) => None,
+            Self::Lcg(_) | Self::Engine(_) => None,
         }
+    }
+
+    pub(crate) fn from_engine_words(kind: EngineKind, words: &[u32]) -> Result<Self, String> {
+        Engine::from_words(kind, words).map(Self::Engine)
+    }
+
+    /// A generator other than twister, seeded as `rng(seed, name)` selects.
+    pub(crate) fn seeded_engine(kind: EngineKind, seed: u64) -> Self {
+        Self::Engine(Engine::seeded(kind, seed))
     }
 
     /// Claim a distinct state before any copy-on-write mutation or owner
@@ -196,7 +213,7 @@ impl RandomState {
                 let next = MtOwned::new(current.engine.clone(), runtime)?;
                 *self = Self::Mt(next);
             }
-            Self::Lcg(_) => {}
+            Self::Lcg(_) | Self::Engine(_) => {}
         }
         Ok(())
     }
@@ -215,6 +232,7 @@ impl RandomState {
                 .expect("MT mutation must have a unique admitted state")
                 .advance_words(words),
             Self::Lcg(state) => *state = advance_state(*state, count),
+            Self::Engine(engine) => engine.advance_uniforms(count),
             Self::MtSeed(_) => unreachable!("admitted state was materialized"),
         }
         Ok(())
@@ -223,7 +241,7 @@ impl RandomState {
     pub(crate) fn mt_mut(&mut self) -> Option<&mut Mt19937> {
         match self {
             Self::Mt(engine) => Some(&mut Arc::get_mut(engine)?.engine),
-            Self::MtSeed(_) | Self::Lcg(_) => None,
+            Self::MtSeed(_) | Self::Lcg(_) | Self::Engine(_) => None,
         }
     }
 }

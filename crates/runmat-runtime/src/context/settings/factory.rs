@@ -450,12 +450,19 @@ pub async fn apply_session_start(runtime: &RuntimeContext) -> Result<(), Prefere
             apply_effect(runtime, &path(COMMAND_WINDOW), name).await?;
         }
         if let Some((algorithm, seed)) = default_generator(runtime).await? {
+            use crate::builtins::common::random;
+            let mut turn = random::acquire_turn(Some(runtime), "rng")
+                .await
+                .map_err(PreferenceServiceError::Validation)?;
             if algorithm == "twister" {
-                let mut turn =
-                    crate::builtins::common::random::acquire_turn(Some(runtime), "rng").await
-                        .map_err(PreferenceServiceError::Validation)?;
-                crate::builtins::common::random::set_seed_in_turn(&mut turn, seed)
+                random::set_seed_in_turn(&mut turn, seed)
                     .map_err(PreferenceServiceError::Validation)?;
+            } else if let Some(kind) = random::EngineKind::from_name(&algorithm) {
+                random::apply_snapshot_in_turn(
+                    &mut turn,
+                    random::RngSnapshot::new(random::RandomState::seeded_engine(kind, seed), Some(seed)),
+                )
+                .map_err(PreferenceServiceError::Validation)?;
             }
         }
         Ok(())

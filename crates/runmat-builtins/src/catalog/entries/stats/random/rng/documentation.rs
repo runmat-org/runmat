@@ -6,9 +6,11 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         paragraphs: &[
             "`rng()` returns a structure describing the current generator (fields `Type`, `Seed`, and `State`).",
             "`rng(seed)` reads a non-negative integer seed below `2^32` from scalar double or any of the eight native integer classes. Seeds at or above `2^32` are an independently gated RunMat extension.",
-            "`rng('default')` selects the generator and seed in `matlab.general.randomnumbers.DefaultAlgorithm` and `DefaultSeed` when the session has application settings (factory: twister, seed 0); session start selects the same generator. RunMat implements only 'twister', so another DefaultAlgorithm makes `rng('default')` fail. Without settings, `rng('default')` restores the host MT19937 engine with user seed 0. It is reproducible within RunMat; MATLAB sequence and state-wire equivalence are separate conformance obligations.",
+            "`rng('default')` selects the generator and seed in `matlab.general.randomnumbers.DefaultAlgorithm` and `DefaultSeed` when the session has application settings (factory: twister, seed 0); session start selects the same generator. Every DefaultAlgorithm value the settings page allows is implemented. Without settings, `rng('default')` restores the host MT19937 engine with user seed 0. It is reproducible within RunMat; MATLAB sequence and state-wire equivalence are separate conformance obligations.",
             "`rng('shuffle')` requires an invocation context. A valid unsigned RUNMAT_RNG_SHUFFLE_SEED from its session environment overrides seeding without a Clock read; otherwise the admitted Clock supplies the wall-time duration. The same duration yields the same seed, without ambient clock or address entropy. Missing context or unavailable Clock fails before changing RNG state.",
-            "`rng(seed, 'twister')` selects the host MT19937 generator. RunMat does not claim MATLAB normal-transform or byte-for-byte snapshot interchange compatibility.",
+            "`rng(seed, generator)` and `rng('shuffle', generator)` select a generator: 'twister' (Mersenne Twister MT19937), 'simdTwister' (dSFMT-19937), 'combRecursive' (MRG32k3a), 'multFibonacci' (multiplicative lagged Fibonacci, lags 63 and 31, modulo 2^64), 'philox' (Philox4x32-10), 'threefry' (Threefry4x64-20), and the legacy 'v4' (multiplicative congruential, multiplier 16807, modulus 2^31-1), 'v5uniform' (subtract-with-borrow, lags 27 and 12, combined with a 32-bit shift register) and 'v5normal' (SHR3 shift register plus the CONG congruential generator). Names are case-insensitive.",
+            "Each recurrence is checked against its published reference output: the dSFMT reference sequence, L'Ecuyer's MRG32k3a sequence, the Random123 known-answer vectors for Philox and Threefry, and Park and Miller's check value for 'v4'. The seed-to-state mapping and the conversion from generator words to doubles are RunMat's: 'simdTwister' uses the reference seeding and its open-interval doubles; 'combRecursive' with seed 0 starts from L'Ecuyer's reference seed; 'philox' and 'threefry' use the seed as the key with the counter at zero; 'v4' with seed 0 starts from 931316785. A seeded RunMat stream other than 'twister' is reproducible within RunMat but is not claimed to equal MATLAB's stream for the same seed.",
+            "`randn` uses the normal transform each generator selects: Ziggurat for 'twister', 'simdTwister', 'multFibonacci', 'v5uniform' and 'v5normal'; inversion for 'combRecursive', 'philox' and 'threefry'; and the polar method for 'v4'. Within a `parfor` loop, iterations draw from twister streams seeded from the selected generator.",
             "`rng(S)` restores a structure previously returned by RunMat's `rng`, including the supported legacy LCG snapshot format. Independently constructed native-integer Seed or legacy LCG State fields require the separately gated typed-state extension. The explicit device RNG is independent: rng does not forward host MT19937 state to, or reseed, a device provider.",
         ],
     },
@@ -110,8 +112,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("rng"),
     slug: Some("rng"),
     summary: "Configure, query, and restore RunMat's global pseudorandom number generator through MATLAB-shaped forms.",
-    description: "`rng` queries or reconfigures the host pseudorandom generator used by `rand`, `randn`, `randi`, `randperm`, and host-backed distribution samplers. RunMat uses MT19937 for the public twister engine. Its normal transform, exact sequences, and state-wire format are not a claim of MATLAB stream interchange compatibility.",
-    keywords: &["rng", "seed", "twister", "shuffle", "random state"],
+    description: "`rng` queries or reconfigures the host pseudorandom generator used by `rand`, `randn`, `randi`, `randperm`, and host-backed distribution samplers. It implements every generator rng documents: twister, simdTwister, combRecursive, multFibonacci, philox, threefry, v4, v5uniform and v5normal. The state format, and the seeded sequences of generators other than twister, are RunMat's.",
+    keywords: &["rng", "seed", "twister", "simdTwister", "combRecursive", "multFibonacci", "philox", "threefry", "shuffle", "random state"],
     related: &[],
     sections: SECTIONS,
     examples: EXAMPLES,
@@ -119,7 +121,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     faqs: &[
         BuiltinDocumentationFaq {
             question: "What generators does RunMat support?",
-            answer: "The public 'twister' spelling selects RunMat's host MT19937 generator. Legacy LCG snapshots remain restorable for backward compatibility. Additional generator APIs and MATLAB sequence/state-wire parity are separate obligations.",
+            answer: "All of the generators rng documents: 'twister', 'simdTwister', 'combRecursive', 'multFibonacci', 'philox', 'threefry', 'v4', 'v5uniform' and 'v5normal'. Legacy LCG snapshots remain restorable for backward compatibility.",
         },
         BuiltinDocumentationFaq {
             question: "What numeric range is valid for seeds?",
@@ -139,7 +141,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationFaq {
             question: "What is stored in the `State` field?",
-            answer: "For MT19937, State is a 625-by-1 uint32 tensor: 624 state words followed by RunMat's next-word index. Legacy LCG snapshots use the older two-word representation. Seed is stored as double when exact, or native uint64 when binary64 would round it. Restoring the returned structure preserves the exact supported engine state.",
+            answer: "For MT19937, State is a 625-by-1 uint32 tensor: 624 state words followed by RunMat's next-word index. Other generators store their state words as a uint32 column: simdTwister 769 words (191 128-bit state words, the lung word and the index), combRecursive 6, multFibonacci 127 (63 lag words as low/high pairs and the index), philox 7 (key, counter, position), threefry 17 (key and counter as low/high pairs, position), v4 1, v5uniform 67 and v5normal 2. Legacy LCG snapshots use the older two-word representation. Seed is stored as double when exact, or native uint64 when binary64 would round it. Restoring the returned structure preserves the exact supported engine state.",
         },
         BuiltinDocumentationFaq {
             question: "Can I create independent streams?",

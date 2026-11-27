@@ -4,6 +4,7 @@ use std::sync::{Mutex, OnceLock};
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 mod distributions;
+mod generators;
 pub(crate) mod gpu;
 pub(crate) mod gpu_effect;
 pub(crate) mod gpu_execution;
@@ -31,6 +32,7 @@ pub use parallel::{
     reserve_parallel_random_streams, reserve_parallel_random_streams_async,
     reserve_parallel_randomness_context_async, ParallelRandomStreamGuard,
 };
+pub(crate) use generators::EngineKind;
 pub(crate) use state::{RandomState, RngAlgorithm, RngSnapshot, RuntimeRng};
 pub(crate) use turn::acquire as acquire_turn;
 pub(crate) use turn::acquire_original as acquire_original_turn;
@@ -446,6 +448,7 @@ pub(crate) fn next_uniform_state(state: &mut RandomState) -> f64 {
             let bits = word >> RNG_SHIFT;
             (bits as f64) * RNG_SCALE
         }
+        RandomState::Engine(engine) => engine.next_f64(),
     }
 }
 
@@ -459,6 +462,9 @@ fn next_u64_state(state: &mut RandomState) -> u64 {
         }
         RandomState::MtSeed(_) => panic!("MT draw requires admitted materialization"),
         RandomState::Lcg(value) => next_lcg_word(value),
+        RandomState::Engine(engine) => {
+            (u64::from(engine.next_u32()) << 32) | u64::from(engine.next_u32())
+        }
     }
 }
 

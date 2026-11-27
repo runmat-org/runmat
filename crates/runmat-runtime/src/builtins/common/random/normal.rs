@@ -4,6 +4,7 @@ mod ziggurat;
 
 use super::reservation::{checked_length, output_storage, service_error};
 use super::turn::RandomTurn;
+use super::generators::NormalTransform;
 use super::RandomState;
 use super::{next_uniform_state, MIN_UNIFORM};
 use crate::context::RuntimeContext;
@@ -24,13 +25,42 @@ pub(super) fn next_normal_pair(state: &mut RandomState) -> (f64, f64) {
             (radius * angle.cos(), radius * angle.sin())
         }
         RandomState::Mt(_) => (ziggurat::next(state), ziggurat::next(state)),
+        RandomState::Engine(_) => (next_normal(state), next_normal(state)),
         RandomState::MtSeed(_) => panic!("normal draw requires admitted MT materialization"),
+    }
+}
+
+/// The NormalTransform each selected generator uses: Ziggurat, Inversion
+/// (-sqrt(2) erfcinv(2u) of one uniform) or the Marsaglia polar method,
+/// which draws a pair and returns its first value.
+fn next_engine_normal(state: &mut RandomState) -> f64 {
+    let RandomState::Engine(engine) = state else {
+        unreachable!("engine normal draw on another generator")
+    };
+    match engine.kind().normal_transform() {
+        NormalTransform::Ziggurat => ziggurat::next(state),
+        NormalTransform::Inversion => {
+            let u = engine.next_f64();
+            -std::f64::consts::SQRT_2
+                * crate::builtins::math::elementwise::error_functions::erfcinv::erfcinv_scalar(
+                    2.0 * u,
+                )
+        }
+        NormalTransform::Polar => loop {
+            let a = 2.0 * engine.next_f64() - 1.0;
+            let b = 2.0 * engine.next_f64() - 1.0;
+            let s = a * a + b * b;
+            if s > 0.0 && s < 1.0 {
+                break a * (-2.0 * s.ln() / s).sqrt();
+            }
+        },
     }
 }
 
 pub(super) fn next_normal(state: &mut RandomState) -> f64 {
     match state {
         RandomState::Mt(_) => ziggurat::next(state),
+        RandomState::Engine(_) => next_engine_normal(state),
         RandomState::Lcg(_) => next_normal_pair(state).0,
         RandomState::MtSeed(_) => panic!("normal draw requires admitted MT materialization"),
     }
@@ -38,7 +68,7 @@ pub(super) fn next_normal(state: &mut RandomState) -> f64 {
 
 fn push_pair(output: &mut Vec<f64>, len: usize, local: &mut RandomState) {
     match local {
-        RandomState::Mt(_) => output.push(next_normal(local)),
+        RandomState::Mt(_) | RandomState::Engine(_) => output.push(next_normal(local)),
         RandomState::Lcg(_) => {
             let (first, second) = next_normal_pair(local);
             output.push(first);
