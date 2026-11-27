@@ -66,10 +66,24 @@ async fn strcmpi_builtin(
     let b = gather_if_needed_async(&b)
         .await
         .map_err(remap_strcmpi_flow)?;
+    // R2026a strcmpi, as strcmp: two character arrays compare as whole arrays (same size,
+    // same content ignoring case) and give a logical scalar.
+    let both_char_shapes = match (&a, &b) {
+        (Value::CharArray(left), Value::CharArray(right)) => {
+            Some(left.shape() == right.shape())
+        }
+        _ => None,
+    };
+    if both_char_shapes == Some(false) {
+        return Ok(Value::Bool(false));
+    }
     let left = TextCollection::from_argument(BUILTIN_NAME, a, "first argument")
         .map_err(|_| strcmpi_error(&STRCMPI_ERROR_INVALID_INPUT))?;
     let right = TextCollection::from_argument(BUILTIN_NAME, b, "second argument")
         .map_err(|_| strcmpi_error(&STRCMPI_ERROR_INVALID_INPUT))?;
+    if both_char_shapes == Some(true) {
+        return Ok(Value::Bool(left.lowercased() == right.lowercased()));
+    }
     evaluate_strcmpi(&left, &right, host_lengths, requested_outputs, observation)
 }
 
@@ -202,9 +216,16 @@ pub(crate) mod tests {
         let left = CharArray::from_unicode_scalars(vec!['A', 'b', 'C', 'd'], 2, 2).unwrap();
         let right = CharArray::from_unicode_scalars(vec!['a', 'B', 'x', 'Y'], 2, 2).unwrap();
         let result =
-            strcmpi_builtin(Value::CharArray(left), Value::CharArray(right)).expect("strcmpi");
-        let expected = LogicalArray::new(vec![1, 0], vec![2, 1]).unwrap();
-        assert_eq!(result, Value::LogicalArray(expected));
+            strcmpi_builtin(Value::CharArray(left.clone()), Value::CharArray(right))
+                .expect("strcmpi");
+        // Two character arrays give a logical scalar (R2026a strcmp/strcmpi).
+        assert_eq!(result, Value::Bool(false));
+        let upper = CharArray::from_unicode_scalars(vec!['a', 'B', 'c', 'D'], 2, 2).unwrap();
+        let same =
+            strcmpi_builtin(Value::CharArray(left), Value::CharArray(upper)).expect("strcmpi");
+        assert_eq!(same, Value::Bool(true));
+        let empty = || Value::CharArray(CharArray::from_code_units(Vec::new(), 0, 0).unwrap());
+        assert_eq!(strcmpi_builtin(empty(), empty()).expect("strcmpi"), Value::Bool(true));
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
