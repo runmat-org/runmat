@@ -77,25 +77,14 @@ fn factory_layer_publishes_the_four_documented_groups() {
             s.matlab.fonts.codefont.Style.TemporaryValue = 1;
             s.matlab.editor.DefaultLineEnding.TemporaryValue = 'LF';
             s.matlab.editor.export.pagesetup.Margins.TemporaryValue = [10 20 30 40];
-            bad = {@() setTemp(s.matlab.editor.tab.TabSize, 0), ...
-                @() setTemp(s.matlab.fonts.editor.code.Size, '200px'), ...
-                @() setTemp(s.matlab.fonts.editor.code.Color, [0 0 0 2]), ...
-                @() setTemp(s.matlab.fonts.codefont.Style, 4), ...
-                @() setTemp(s.matlab.commandwindow.NumericFormat, 'longest'), ...
-                @() setTemp(s.matlab.general.randomnumbers.DefaultSeed, 2^32), ...
-                @() setTemp(s.matlab.general.matfile.SaveFormat, "v8"), ...
-                @() setTemp(s.matlab.editor.export.pagesetup.Margins, [1 2 3])};
-            for k = 1:numel(bad)
-                failed = false;
-                try
-                    attempt = bad{k};
-                    attempt();
-                catch err
-                    failed = true;
-                    assert(strcmp(err.identifier, 'RunMat:settings:InvalidValue'), err.identifier);
-                end
-                assert(failed, sprintf('case %d accepted', k));
-            end
+            expectInvalid(s.matlab.editor.tab.TabSize, 0);
+            expectInvalid(s.matlab.fonts.editor.code.Size, '200px');
+            expectInvalid(s.matlab.fonts.editor.code.Color, [0 0 0 2]);
+            expectInvalid(s.matlab.fonts.codefont.Style, 4);
+            expectInvalid(s.matlab.commandwindow.NumericFormat, 'longest');
+            expectInvalid(s.matlab.general.randomnumbers.DefaultSeed, 2^32);
+            expectInvalid(s.matlab.general.matfile.SaveFormat, "v8");
+            expectInvalid(s.matlab.editor.export.pagesetup.Margins, [1 2 3]);
             % Product groups are not user-extensible.
             failed = false;
             try
@@ -111,8 +100,15 @@ fn factory_layer_publishes_the_four_documented_groups() {
                 failed = true;
             end
             assert(failed);
-            function setTemp(setting, value)
-                setting.TemporaryValue = value;
+            function expectInvalid(setting, value)
+                failed = false;
+                try
+                    setting.TemporaryValue = value;
+                catch err
+                    failed = true;
+                    assert(strcmp(err.identifier, 'RunMat:settings:InvalidValue'), err.identifier);
+                end
+                assert(failed);
             end
         "#,
     );
