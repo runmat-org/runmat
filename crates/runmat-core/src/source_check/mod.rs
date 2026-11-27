@@ -8,9 +8,26 @@ mod runtime_port;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
 
+/// Native hosts admit the run's memory at startup (the CLI bootstrap reads
+/// the machine capacity); tests admit a fixed figure the same way so fixes
+/// get the workspace budget a host would give them.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn admit_test_run_memory() {
+    use runmat_runtime::analysis::{replace_fea_runtime, FeaRuntimeConfig};
+    let current = replace_fea_runtime(FeaRuntimeConfig::default()).expect("analysis config");
+    let staging = current
+        .publication_staging_bytes
+        .or(Some(256 * 1024 * 1024));
+    replace_fea_runtime(FeaRuntimeConfig {
+        publication_staging_bytes: staging,
+        ..current
+    })
+    .expect("admit test run memory");
+}
+
 pub use host::{check_source, check_source_for_analyzer, check_source_with_runtime_settings};
 use runmat_config::runtime::{ConfigurationPolicy, LanguageCompatMode};
-use runmat_runtime::context::AnalyzerComplexity;
+use runmat_runtime::context::{AnalyzerComplexity, AnalyzerLineExtent};
 use runmat_static_analysis::{
     frontend::{AnalysisDomains, ResolutionEvidence},
     project::check_report::CheckDiagnostic,
@@ -110,6 +127,7 @@ pub struct AnalyzerFacts {
     pub source_revision: runmat_execution::Digest,
     pub complexity: Vec<AnalyzerComplexity>,
     pub suppressed: Vec<SuppressedDiagnostic>,
+    multiline: std::collections::BTreeMap<usize, Vec<AnalyzerLineExtent>>,
 }
 
 #[derive(Debug)]

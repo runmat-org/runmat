@@ -53,6 +53,9 @@ fn strips() -> &'static NormalStrips {
 }
 
 fn word(state: &mut RandomState) -> u32 {
+    if let RandomState::Engine(engine) = state {
+        return engine.next_u32();
+    }
     state
         .mt_mut()
         .expect("normal MT draw requires a unique admitted state")

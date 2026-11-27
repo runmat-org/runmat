@@ -351,7 +351,8 @@ impl SettingsReceiver {
             .collect::<Vec<_>>();
         // Product (factory) groups come first, as `matlab` does in the
         // reference's root display, then custom nodes in creation order.
-        children.sort_by_key(|(identity, _, _)| (!factory::is_factory_identity(*identity), *identity));
+        children
+            .sort_by_key(|(identity, _, _)| (!factory::is_factory_identity(*identity), *identity));
         Ok(children
             .into_iter()
             .map(|(_, name, kind)| (name, kind))
@@ -442,10 +443,13 @@ impl SettingsReceiver {
             let _roots = roots?;
             self.check(runtime)?;
             match &mutation {
-                CustomSettingsMutation::SetPersonalValue { parent, name, value }
-                    if factory::is_factory_setting(parent, name) =>
-                {
-                    self.set_factory_personal(runtime, Some(value.clone())).await?;
+                CustomSettingsMutation::SetPersonalValue {
+                    parent,
+                    name,
+                    value,
+                } if factory::is_factory_setting(parent, name) => {
+                    self.set_factory_personal(runtime, Some(value.clone()))
+                        .await?;
                     return Ok(super::SettingsMutationReceipt::default());
                 }
                 CustomSettingsMutation::ClearPersonalValue { parent, name }
@@ -836,8 +840,13 @@ impl SettingsReceiver {
         };
         let rooted = RootedValue::in_optional_context(value.clone(), Some(runtime))
             .map_err(PreferenceServiceError::Storage)?;
-        self.validate_candidate(runtime, &rooted, &validation::CapturedValidators::default(), true)
-            .await?;
+        self.validate_candidate(
+            runtime,
+            &rooted,
+            &validation::CapturedValidators::default(),
+            true,
+        )
+        .await?;
         let mut group = Some(&stored.root);
         let mut prefix = Vec::with_capacity(parent.len());
         for segment in &parent {
@@ -858,7 +867,11 @@ impl SettingsReceiver {
             prefix.push(segment.clone());
         }
         let mutation = if exists {
-            CustomSettingsMutation::SetPersonalValue { parent, name, value }
+            CustomSettingsMutation::SetPersonalValue {
+                parent,
+                name,
+                value,
+            }
         } else {
             CustomSettingsMutation::AddSetting {
                 parent,

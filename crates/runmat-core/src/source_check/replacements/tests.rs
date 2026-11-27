@@ -5,6 +5,7 @@ use std::{ops::Range, sync::Arc};
 
 #[test]
 fn source_edits_check_original_bytes_and_commit_as_one_file() {
+    crate::source_check::admit_test_run_memory();
     let path = PathBuf::from("/study/values.m");
     let original = "x = 'é', y = 2\n";
     let memory = MemoryFsProvider::new();
@@ -76,6 +77,7 @@ fn source_edits_check_original_bytes_and_commit_as_one_file() {
 
 #[test]
 fn selected_local_source_fix_recovers_only_its_exact_receipt() {
+    crate::source_check::admit_test_run_memory();
     use runmat_filesystem::workspace::WorkspacePublicationReceipt;
     use runmat_filesystem::{DirEntry, FileHandle, FsMetadata, FsPathNamespace, OpenFlags};
     use std::sync::Mutex;
@@ -505,6 +507,7 @@ mod streamed {
 
     #[test]
     fn selected_source_fix_downloads_only_the_pinned_file_and_recovers_exact_finish() {
+        crate::source_check::admit_test_run_memory();
         let temp = tempfile::tempdir().unwrap();
         std::fs::create_dir(temp.path().join("study")).unwrap();
         let live = temp.path().join("study/values.m");

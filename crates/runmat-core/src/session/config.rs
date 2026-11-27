@@ -663,7 +663,12 @@ mod tests {
 
     #[tokio::test]
     #[cfg(not(target_arch = "wasm32"))]
+    // The guard serializes with tests that replace the process filesystem
+    // provider; this single-threaded test runtime runs nothing else meanwhile.
+    #[allow(clippy::await_holding_lock)]
     async fn selected_profiler_budget_reaches_real_compiled_calls_and_retained_info() {
+        // The script below is a real file read through the process provider.
+        let _serial = runmat_filesystem::provider_override_lock();
         use runmat_runtime::context::{
             ProfilerControlBudget, ProfilerLanguageProjection, RuntimeContext,
         };
@@ -910,13 +915,19 @@ mod tests {
             session.runtime_context().profiler_control_budget(),
             Some(selected)
         );
+        // A script file run by path: its trailing function is a script-local
+        // function owned by the script. Direct text is a REPL submission,
+        // whose functions are session (Primary) definitions.
+        let script_dir = tempfile::tempdir().unwrap();
+        let script_path = script_dir.path().join("profiler_script_owner.m");
+        std::fs::write(
+            &script_path,
+            "profile on -history\nanswer = later();\nassert(answer == 7);\n\
+             function y = later()\ny = 7;\nend\n",
+        )
+        .unwrap();
         let script = crate::abi::ExecutionRequest::for_source(
-            crate::abi::SourceInput::Text {
-                name: "profiler_script_owner.m".into(),
-                text: "profile on -history\nanswer = later();\nassert(answer == 7);\n\
-                    function y = later()\ny = 7;\nend\n"
-                    .into(),
-            },
+            crate::abi::SourceInput::Path(script_path.to_string_lossy().into_owned()),
             session.compat_mode(),
             crate::abi::HostExecutionPolicy::default(),
             session.workspace_handle(),
@@ -941,7 +952,9 @@ mod tests {
                     info.snapshot()
                         .functions()
                         .iter()
-                        .map(|row| row.definition_metadata().map(|m| (m.local_name().map(str::to_owned), format!("{m:?}"))))
+                        .map(|row| row
+                            .definition_metadata()
+                            .map(|m| (m.local_name().map(str::to_owned), format!("{m:?}"))))
                         .collect::<Vec<_>>()
                 )
             });
@@ -959,7 +972,7 @@ mod tests {
             runmat_types::FunctionSourceRole::Synthetic
         );
         assert_eq!(owner.display_name(), source.name());
-        assert_eq!(source.name(), "profiler_script_owner.m");
+        assert_eq!(source.name(), script_path.to_string_lossy());
         assert!(info.prerequisites().function_table_schema_unqualified);
         let ordinary = RunMatSession::with_options(false, false).unwrap();
         assert_eq!(ordinary.runtime_context().profiler_control_budget(), None);
@@ -991,7 +1004,15 @@ mod tests {
             5_000_000
         );
         control(native_runtime, &["clear"], 0).await;
-        let report = ProfilerLanguageProjection::Info(info)
+        // A profile snapshot projects only in its own session; the ordinary
+        // native session reports its own collector, which has no statistics.
+        let native_info = control(native_runtime, &["info"], 1).await;
+        assert!(matches!(
+            native_info,
+            ProfilerLanguageProjection::EmptyInfo(_)
+        ));
+        drop(info);
+        let report = native_info
             .into_language_value(native_runtime)
             .await
             .unwrap()

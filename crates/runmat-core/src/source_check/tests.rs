@@ -4,7 +4,23 @@ use std::sync::Arc;
 
 #[test]
 fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
+    crate::source_check::admit_test_run_memory();
     use runmat_runtime::builtins::common::path_state::PATH_LIST_SEPARATOR;
+
+    let text = "header\r\n  αβ\r\n\r\nxé\r\nafter";
+    let start = text.find('α').unwrap();
+    let end = text.find("after").unwrap();
+    let (line, column) =
+        runmat_static_analysis::project::check_report::source_position(text, start);
+    let extents = host::multiline_extents(text, start..end, line, column).unwrap();
+    assert_eq!(
+        extents
+            .iter()
+            .map(|e| (e.line, e.first_column, e.last_column))
+            .collect::<Vec<_>>(),
+        [(2, 3, 4), (3, 1, 1), (4, 1, 2)]
+    );
+    assert!(host::multiline_extents(text, start + 1..end, line, column).is_none());
 
     let _serial = runmat_filesystem::provider_override_lock();
     let files = Arc::new(MemoryFsProvider::with_current_dir("/analyzer"));
@@ -26,11 +42,11 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
     for (path, content) in [
         (
             "/analyzer/resources/codeAnalyzerConfiguration.json",
-            r#"{"baseConfiguration":"factory","checks":{"LLMNC":{"enabled":true,"limit":20}}}"#,
+            r#"{"baseConfiguration":"factory","checks":{"LLMNC":{"enabled":true,"limit":20},"GVMIS":{"severity":"info"}}}"#,
         ),
         (
             "/analyzer/support/resources/codeAnalyzerConfiguration.json",
-            r#"{"checks":{"LLMNC":{"severity":"info"}}}"#,
+            r#"{"checks":{"LLMNC":{"severity":"info"},"GVMIS":{"messageText":"Pass an input instead."}}}"#,
         ),
         (
             "/analyzer/analysis.json",
@@ -43,6 +59,8 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
                 "FCNOL":{"enabled":true,"limit":0},
                 "FCNLL":{"enabled":true,"limit":4},
                 "MNCSN":{"enabled":true,"limit":1},
+                "GVMIS":{"severity":"error","messageText":"Use inputs, not global variables."},
+                "DAFPV":{"enabled":true},
                 "NoNumericCalls":{"enabled":true,"severity":"error","rule":{"template":"functionCall","functionNames":["abs","median"]}},
                 "NoSizeVariable":{"enabled":true,"rule":{"template":"variableName","variableNames":"size"}},
                 "NoImplicitInputCount":{"enabled":true,"rule":{"template":"variableName","variableNames":"nargin"}}
@@ -62,12 +80,20 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
             "value = abs(-1);\nvalue = abs(-2); %#ok<NoNumericCalls>\nquoted = \"abs(-3)\";\nsize = value;\nmedian = [1, 2, 3];\nvalue = median(1);\nvalue = selected_fixture_helper(size);\n",
         ),
         (
+            "/analyzer/support/declarations.m",
+            "function value = declarations()\nglobal sharedValue\npersistent cachedValue\nglobal allowedGlobal %#ok<GVMIS>\npersistent allowedPersistent %#ok<DAFPV>\n% global commentOnly\nvalue = 'persistent textOnly';\nend\n",
+        ),
+        (
             "/analyzer/support/outputs.m",
             "x = ('é'), y = 2;\nz = 3 %#ok<NOPTS>\nfunction result = local(x)\nresult = x\nend\n",
         ),
         (
             "/analyzer/support/labels.m",
             "plain = string(('café ''quoted'' \"text\"'));\nalready = string(\"already\");\n",
+        ),
+        (
+            "/analyzer/support/plain_live.m",
+            "%[text] # Saved measurements\n%[text] Ignore this sample: example_only(3).\n%%\nmeasurement = 17\n\n%[appendix]{\"version\":\"1.0\"}\n%---\n",
         ),
     ] {
         files.write_project_path(path, content.as_bytes()).unwrap();
@@ -139,6 +165,24 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(sum(strcmp(custom.SuppressedIssues.CheckID, 'NoNumericCalls')) == 1);
         vars = strcmp(custom.Issues.CheckID, 'NoSizeVariable');
         assert(sum(vars) == 1 && custom.Issues.LineStart(vars) == 4);
+        declarations = codeIssues('support/declarations.m');
+        globals = strcmp(declarations.Issues.CheckID, 'GVMIS');
+        assert(sum(globals) == 1 && declarations.Issues.LineStart(globals) == 2);
+        assert(strcmp(declarations.Issues.Severity(globals), 'info'));
+        assert(strcmp(declarations.Issues.Description(globals), 'Pass an input instead.'));
+        assert(sum(strcmp(declarations.SuppressedIssues.CheckID, 'GVMIS')) == 1);
+        assert(~any(strcmp(declarations.Issues.CheckID, 'DAFPV')));
+        factoryDeclarations = codeIssues('support/declarations.m', CodeAnalyzerConfiguration='factory');
+        globals = strcmp(factoryDeclarations.Issues.CheckID, 'GVMIS');
+        assert(sum(globals) == 1 && strcmp(factoryDeclarations.Issues.Severity(globals), 'warning'));
+        assert(~any(strcmp(factoryDeclarations.Issues.CheckID, 'DAFPV')));
+        declarationText = checkcode('support/declarations.m', '-string', '-id', '-config=analysis.json');
+        assert(contains(declarationText, 'Use inputs, not global variables.'));
+        assert(contains(declarationText, 'DAFPV'));
+        configuredDeclarations = codeIssues('support/declarations.m', CodeAnalyzerConfiguration='analysis.json');
+        persistents = strcmp(configuredDeclarations.Issues.CheckID, 'DAFPV');
+        assert(sum(persistents) == 1 && configuredDeclarations.Issues.LineStart(persistents) == 3);
+        assert(sum(strcmp(configuredDeclarations.SuppressedIssues.CheckID, 'DAFPV')) == 1);
         defaults = codeIssues('support/limits.m', CodeAnalyzerConfiguration='factory');
         assert(~any(strcmp(defaults.Issues.CheckID, 'LLMNC')));
         outputs = codeIssues('support/outputs.m', CodeAnalyzerConfiguration='factory');
@@ -170,8 +214,16 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         [fixedLabels, labelResult] = fix(labels, 'STRQUOT');
         assert(height(labelResult) == 1 && labelResult.Success(1));
         assert(~any(strcmp(fixedLabels.Issues.CheckID, 'STRQUOT')));
+        liveCheck = checkcode('support/plain_live.m', '-id', '-config=factory');
+        assert(numel(liveCheck) == 1 && strcmp(liveCheck.id, 'NOPTS') && liveCheck.line == 4);
+        liveReport = codeIssues('support/plain_live.m', CodeAnalyzerConfiguration='factory');
+        assert(height(liveReport.Issues) == 1 && liveReport.Issues.LineStart(1) == 4);
+        assert(strcmp(liveReport.Issues.CheckID(1), 'NOPTS'));
         export(issues, 'report.json');
         issues.export('report', SourceRoot='/analyzer');
+        cleanSource = codeIssues('support/selected_fixture_helper.m', CodeAnalyzerConfiguration='factory');
+        assert(isempty(cleanSource.Issues) && isempty(cleanSource.SuppressedIssues));
+        export(cleanSource, 'clean report.sarif', SourceRoot='/analyzer');
         export(issues, 'external', FileFormat='sonarqube');
     "#,
     )
@@ -199,6 +251,20 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
     assert_eq!(
         run["originalUriBaseIds"]["%SRCROOT%"]["uri"],
         "file:///analyzer/"
+    );
+    let artifacts = run["artifacts"].as_array().unwrap();
+    assert_eq!(artifacts.len(), 2);
+    assert!(artifacts.iter().any(|entry| {
+        entry["location"]["uri"] == "broken.m" && entry["location"]["uriBaseId"] == "%SRCROOT%"
+    }));
+    let clean = read("/analyzer/clean report.sarif");
+    let clean_run = &clean["runs"][0];
+    assert!(clean_run["results"].as_array().unwrap().is_empty());
+    assert_eq!(
+        clean_run["artifacts"],
+        serde_json::json!([{"location": {
+            "uri": "support/selected_fixture_helper.m", "uriBaseId": "%SRCROOT%"
+        }}])
     );
     assert!(run["results"].as_array().unwrap().iter().any(|entry| {
         let location = &entry["locations"][0]["physicalLocation"];
@@ -332,6 +398,7 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
 
 #[test]
 fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_selection() {
+    crate::source_check::admit_test_run_memory();
     let _serial = runmat_filesystem::provider_override_lock();
     let fs = Arc::new(MemoryFsProvider::with_current_dir("/project"));
     fs.write_project_path("/project/runmat.toml", b"[package]\nname=\"check-fixture\"\n[sources]\nroots=[\"src\"]\n[runtime.language]\ncompat=\"matlab\"\n").unwrap();

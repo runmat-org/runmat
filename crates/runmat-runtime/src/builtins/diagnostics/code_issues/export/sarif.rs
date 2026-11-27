@@ -121,6 +121,18 @@ pub(super) async fn encode(
     )
     .await?;
     let mut cooperation = StagedCpuCooperation::new(Some(runtime), NAME);
+    let Value::StringArray(files) = property(report, "Files")? else {
+        return Err(error("report Files property is not a string array"));
+    };
+    let mut artifacts = Vec::with_capacity(files.data().len());
+    for file in files.data() {
+        let file = file
+            .as_str()
+            .ok_or_else(|| error("report contains a missing source path"))?;
+        let location = artifact(Path::new(file), root, namespace)?;
+        artifacts.push(json!({"location": location}));
+        cooperation.completed(1).await?;
+    }
     let mut results = Vec::new();
     for (property_name, suppressed) in [("Issues", false), ("SuppressedIssues", true)] {
         append(
@@ -136,6 +148,7 @@ pub(super) async fn encode(
     let mut run = json!({
         "tool": {"driver": {"name": "RunMat Code Analyzer"}},
         "columnKind": "unicodeCodePoints",
+        "artifacts": artifacts,
         "results": results,
     });
     if let Some(root) = root {

@@ -4,6 +4,7 @@ use std::sync::{Mutex, OnceLock};
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 mod distributions;
+mod generators;
 pub(crate) mod gpu;
 pub(crate) mod gpu_effect;
 pub(crate) mod gpu_execution;
@@ -21,6 +22,7 @@ pub(crate) use distributions::{
     fill_exponential_array, generate_binomial, generate_exponential, generate_gamma_shape_scale,
     generate_normal_scaled, generate_student_t, generate_weibull,
 };
+pub(crate) use generators::EngineKind;
 pub(crate) use normal::{
     fill_normal, fill_normal_cooperative, generate_normal, generate_normal_cooperative,
 };
@@ -449,6 +451,7 @@ pub(crate) fn next_uniform_state(state: &mut RandomState) -> f64 {
             let bits = word >> RNG_SHIFT;
             (bits as f64) * RNG_SCALE
         }
+        RandomState::Engine(engine) => engine.next_f64(),
     }
 }
 
@@ -462,6 +465,9 @@ fn next_u64_state(state: &mut RandomState) -> u64 {
         }
         RandomState::MtSeed(_) => panic!("MT draw requires admitted materialization"),
         RandomState::Lcg(value) => next_lcg_word(value),
+        RandomState::Engine(engine) => {
+            (u64::from(engine.next_u32()) << 32) | u64::from(engine.next_u32())
+        }
     }
 }
 

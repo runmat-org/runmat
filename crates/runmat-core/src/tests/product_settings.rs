@@ -15,15 +15,17 @@ fn session_with(personal: Rc<IsolatedMemoryPreferenceService>) -> RunMatSession 
 }
 
 fn run(session: &mut RunMatSession, text: &str) {
-    let outcome = block_on(session.execute_request(crate::abi::ExecutionRequest::for_source(
-        crate::abi::SourceInput::Text {
-            name: "<product settings>".into(),
-            text: text.into(),
-        },
-        crate::CompatMode::RunMat,
-        crate::abi::HostExecutionPolicy::default(),
-        session.workspace_handle(),
-    )))
+    let outcome = block_on(
+        session.execute_request(crate::abi::ExecutionRequest::for_source(
+            crate::abi::SourceInput::Text {
+                name: "<product settings>".into(),
+                text: text.into(),
+            },
+            crate::CompatMode::RunMat,
+            crate::abi::HostExecutionPolicy::default(),
+            session.workspace_handle(),
+        )),
+    )
     .result
     .unwrap_or_else(|error| panic!("request failed: {text}\n{error:?}"));
     assert!(
@@ -151,15 +153,25 @@ fn personal_values_persist_and_clear_back_to_factory() {
             b = rand(1, 3);
             rng(0, 'twister');
             assert(isequal(b, rand(1, 3)));
-            s.matlab.general.randomnumbers.DefaultAlgorithm.TemporaryValue = "philox";
-            failed = false;
-            try
+            names = {'twister', 'simdTwister', 'combRecursive', 'multFibonacci', 'threefry', 'philox'};
+            for k = 1:numel(names)
+                s.matlab.general.randomnumbers.DefaultAlgorithm.TemporaryValue = names{k};
+                s.matlab.general.randomnumbers.DefaultSeed.TemporaryValue = 11;
                 rng default;
-            catch err
-                failed = true;
-                assert(contains(err.message, 'philox'));
+                st = rng;
+                assert(strcmp(st.Type, names{k}), st.Type);
+                a = [rand(1, 4), randn(1, 4), randi(100, 1, 4)];
+                rng(11, names{k});
+                assert(isequal(a, [rand(1, 4), randn(1, 4), randi(100, 1, 4)]), names{k});
+                assert(all(isfinite(a)));
             end
-            assert(failed);
+            for legacy = {'v4', 'v5uniform', 'v5normal'}
+                rng(3, legacy{1});
+                st = rng;
+                b = [rand(2, 2), randn(2, 2)];
+                rng(st);
+                assert(isequal(b, [rand(2, 2), randn(2, 2)]), legacy{1});
+            end
         "#,
     );
 }
@@ -208,7 +220,80 @@ fn format_and_command_window_settings_follow_each_other() {
 }
 
 #[test]
+fn persisted_line_spacing_survives_restart_and_applies_at_session_start() {
+    // RunMat's factory DisplayLineSpacing is 'compact' (MATLAB's is 'loose').
+    let personal = Rc::new(IsolatedMemoryPreferenceService::new());
+    let mut first = session_with(personal.clone());
+    run(
+        &mut first,
+        r#"
+            s = settings();
+            x = s.matlab.commandwindow.DisplayLineSpacing;
+            assert(isequal(x.FactoryValue, 'compact'));
+            assert(isequal(x.ActiveValue, 'compact'));
+            x.PersonalValue = 'loose';
+            assert(isequal(x.ActiveValue, 'loose'));
+        "#,
+    );
+    drop(first);
+    let mut second = session_with(personal);
+    run(
+        &mut second,
+        r#"
+            s = settings();
+            x = s.matlab.commandwindow.DisplayLineSpacing;
+            assert(isequal(x.PersonalValue, 'loose'));
+            assert(isequal(x.ActiveValue, 'loose'));
+            % The documented before/after display (settings and format pages).
+            A = reshape(1:8, 2, 2, 2);
+            expected_loose = sprintf(['(:,:,1) =\n\n     1       3\n     2       4\n\n' ...
+                '(:,:,2) =\n\n     5       7\n     6       8\n']);
+            expected_compact = sprintf(['(:,:,1) =\n     1       3\n     2       4\n\n' ...
+                '(:,:,2) =\n     5       7\n     6       8\n']);
+            % RunMat-mode evalc returns a string; compare its characters.
+            loose = char(evalc('disp(A)'));
+            assert(isequal(loose, expected_loose), loose);
+            format compact
+            compact = char(evalc('disp(A)'));
+            assert(isequal(compact, expected_compact), compact);
+            format
+            assert(isequal(x.ActiveValue, 'loose'));
+            assert(isequal(char(evalc('disp(A)')), expected_loose));
+        "#,
+    );
+}
+
+#[test]
+fn session_start_selects_a_persisted_non_twister_default_generator() {
+    let personal = Rc::new(IsolatedMemoryPreferenceService::new());
+    let mut first = session_with(personal.clone());
+    run(
+        &mut first,
+        r#"
+            s = settings();
+            s.matlab.general.randomnumbers.DefaultAlgorithm.PersonalValue = 'threefry';
+            s.matlab.general.randomnumbers.DefaultSeed.PersonalValue = 5;
+        "#,
+    );
+    drop(first);
+    let mut second = session_with(personal);
+    run(
+        &mut second,
+        r#"
+            st = rng;
+            assert(strcmp(st.Type, 'threefry'), st.Type);
+            assert(isequal(st.Seed, 5));
+            a = rand(1, 3);
+            rng(5, 'threefry');
+            assert(isequal(a, rand(1, 3)));
+        "#,
+    );
+}
+
+#[test]
 fn save_uses_matfile_settings_and_version_options() {
+    // Real files: serialize with tests that replace the filesystem provider.
+    let _serial = runmat_filesystem::provider_override_lock();
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path().to_str().unwrap().replace('\'', "''");
     let mut session = session_with(Rc::new(IsolatedMemoryPreferenceService::new()));
