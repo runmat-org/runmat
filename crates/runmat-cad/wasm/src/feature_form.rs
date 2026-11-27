@@ -258,6 +258,8 @@ fn candidates_of(kind: &FieldKind, h: &Harvest, out: &mut Vec<Value>) {
                 push(out, json!(s));
             }
         }
+        // A catalog part record is a circuit field; no part feature holds one.
+        FieldKind::Part => {}
         FieldKind::Selection { multiple, .. } => {
             if *multiple {
                 for l in &h.lists {
@@ -392,6 +394,7 @@ fn default_of(field: &Field) -> Value {
         FieldKind::Boolean { default } => json!(default),
         FieldKind::Text { default, .. } => json!(default.clone().unwrap_or_default()),
         FieldKind::Selection { .. } | FieldKind::List { .. } => json!([]),
+        FieldKind::Part => Value::Null,
     }
 }
 

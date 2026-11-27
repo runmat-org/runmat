@@ -299,6 +299,12 @@ pub struct Sweep {
     /// pipe or cable run). Without it the profile stays parallel to itself.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follow_path: bool,
+    /// Guide curves, each a sketch's open chain like the path. Along the path the profile
+    /// grows or shrinks about the path so its size follows the guides' distance from the
+    /// path, measured at the same fraction of each curve's length (the mean ratio when there
+    /// are several).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<ProfileRef>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1391,6 +1397,7 @@ impl FeatureKind {
             FeatureKind::Sweep(s) => {
                 source(&mut out, &s.profile);
                 profile(&mut out, &s.path);
+                s.guides.iter().for_each(|g| profile(&mut out, g));
             }
             FeatureKind::Loft(l) => l.profiles.iter().for_each(|p| profile(&mut out, p)),
             FeatureKind::Mirror(m) => {

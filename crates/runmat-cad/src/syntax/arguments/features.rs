@@ -574,6 +574,7 @@ pub(super) const OPERATIONS: &[Operation] = &[
             PROFILE,
             req("path", Profile, "The path: a sketch's open chain."),
             opt("follow_path", Flag, "Keep the profile's angle to the path through bends.").default("false"),
+            opt("guides", Record, "Guide curves (sketches' open chains): the profile's size follows their distance from the path."),
             MODE,
         ],
     ),

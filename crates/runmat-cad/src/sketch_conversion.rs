@@ -21,7 +21,7 @@
 //! [`FIT`].
 
 use crate::model::datum::Frame;
-use crate::model::sketch::{PointExpr, SketchGeometry};
+use crate::model::sketch::{PointExpr, SketchGeometry, SplineFit};
 use crate::refs::history::{EdgeCurve, SurfaceKind};
 use crate::regen::kernel::FaceMesh;
 use crate::value::ValueExpr;
@@ -111,6 +111,7 @@ impl Curve {
             Curve::Spline { points, closed } => SketchGeometry::Spline {
                 points: points.iter().copied().map(at).collect(),
                 closed: *closed,
+                fit: SplineFit::Through,
             },
         }
     }

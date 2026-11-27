@@ -48,6 +48,7 @@ pub fn closed_profile(picks: &Picks, id: &str) -> bool {
             SketchGeometry::Spline {
                 points,
                 closed: false,
+                ..
             } => ends.extend(points.first().into_iter().chain(points.last())),
             SketchGeometry::Point { .. } => {}
         }

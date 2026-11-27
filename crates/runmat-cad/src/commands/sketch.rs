@@ -123,7 +123,7 @@ pub(super) fn add(catalog: &mut Catalog) {
         entity("sketch.spline", "Spline", "spline", "spline", "Draw a spline through points, by control points, from an equation or as a style spline.", vec![
             radio("type", "Type", &[("through_points", "Through points"), ("control_points", "Control points"), ("equation", "Equation"), ("style", "Style spline")]),
             picks("points", "Points", &[K::SketchPoint, K::Vertex, K::Point]).shown("type", &["through_points", "control_points", "style"]),
-            count("degree", "Degree", 3, 1).shown("type", &["control_points", "style"]),
+            count("degree", "Degree", 3, 1).shown("type", &["control_points"]),
             text("x", "x(t)", Some("t")).shown("type", &["equation"]),
             text("y", "y(t)", Some("sin(t)")).shown("type", &["equation"]),
             flag("closed", "Closed", false),

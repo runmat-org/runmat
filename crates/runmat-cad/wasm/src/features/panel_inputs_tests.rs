@@ -120,11 +120,22 @@ fn loft_and_sweep_options_the_model_does_not_keep_are_refused_by_name() {
     }
     for values in [
         json!({ "profile": ["sketch:s2"], "path": ["sketch:s1"], "twist": "turns", "twist_turns": 1 }),
-        json!({ "profile": ["sketch:s2"], "path": ["sketch:s1"], "guides": [SIDE1] }),
         json!({ "profile": ["sketch:s2"], "path": ["sketch:s1"], "end_tangency": "normal" }),
     ] {
         assert!(refused("part.sweep", values).contains("isn't in the part model yet"));
     }
+}
+
+#[test]
+fn a_sweep_with_a_guide_grows_the_profile_along_the_path() {
+    let base = "part plate {\n    sketch ring on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 2 mm)\n    }\n    sketch run on origin.yz {\n        l = line(start = [0 mm, 0 mm], end = [0 mm, 30 mm])\n    }\n    sketch flare on origin.yz {\n        g = line(start = [5 mm, 0 mm], end = [10 mm, 30 mm])\n    }\n}\n";
+    let t = written_in(
+        base,
+        "part.sweep",
+        json!({ "profile": ["sketch:ring"], "path": ["sketch:run"], "guides": ["sketch:flare"], "op": "new" }),
+    );
+    assert!(t.contains("guides = [sketch.flare]"), "{t}");
+    assert_eq!(errors(&t), Vec::<String>::new());
 }
 
 #[test]

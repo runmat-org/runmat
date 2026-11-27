@@ -228,9 +228,10 @@ fn sweep(values: &Values, picks: &Picks, profile: Value) -> Result<Value, EditFa
         }
         _ => true,
     };
-    if !picks_of(values, "guides").is_empty() {
-        return Err(not_yet("a sweep with guide curves"));
-    }
+    let guides = picks_of(values, "guides")
+        .iter()
+        .map(|g| Ok(json!({ "sketch": picks.sketch(g)? })))
+        .collect::<Result<Vec<Value>, EditFailure>>()?;
     if text(values, "twist", "none") != "none" {
         return Err(not_yet("a twisted sweep"));
     }
@@ -248,6 +249,7 @@ fn sweep(values: &Values, picks: &Picks, profile: Value) -> Result<Value, EditFa
         "path": self::profile(values, "path", picks)?,
         "mode": mode(values, picks)?,
         "follow_path": follow_path,
+        "guides": guides,
     }))
 }
 

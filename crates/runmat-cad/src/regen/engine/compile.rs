@@ -268,7 +268,11 @@ impl<'a, 'b> Run<'a, 'b> {
                 // profile turns back about the axis first, then sweeps the whole angle.
                 let back = match &r.second_angle {
                     Some(second) => self.value(id, "second_angle", second, Dimension::ANGLE)?,
-                    None if r.symmetric => angle / 2.0,
+                    // A whole turn is the same solid wherever it starts: it starts at the
+                    // profile, so its seam lies on the profile's own plane.
+                    None if r.symmetric && angle.abs() < std::f64::consts::TAU - 1e-9 => {
+                        angle / 2.0
+                    }
                     None => 0.0,
                 };
                 let profile = if back == 0.0 {
@@ -303,16 +307,18 @@ impl<'a, 'b> Run<'a, 'b> {
             FeatureKind::Sweep(s) => {
                 let (profile, face) = self.profile_source(i, id, "profile", &s.profile)?;
                 let (path, path_curves) = self.path(i, id, "path", &s.path)?;
-                let (combine, mut operands) = self.mode_operands(i, id, &s.mode)?;
-                let mut tool = ToolOp::new(
+                let shape = if s.guides.is_empty() {
                     ToolShape::Sweep {
                         profile,
                         path,
                         path_curves,
                         follow_path: s.follow_path,
-                    },
-                    combine,
-                );
+                    }
+                } else {
+                    self.guided_sweep_shape(i, id, s, profile, &path)?
+                };
+                let (combine, mut operands) = self.mode_operands(i, id, &s.mode)?;
+                let mut tool = ToolOp::new(shape, combine);
                 profile_face(&mut tool, &mut operands, face);
                 Ok(Compiled::Op {
                     op: KernelOp::Tool(tool),

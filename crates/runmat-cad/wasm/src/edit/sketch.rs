@@ -394,23 +394,38 @@ fn draw(
         }
         "sketch.polygon" => polygon(values, &mut name),
         "sketch.ellipse" => ellipse::draw(values, kind, &mut name),
-        "sketch.text" => text::draw(values, &mut name),
+        "sketch.text" => text::draw(values, sketch, &mut name),
         "sketch.spline" => {
-            if !kind.is_empty() && kind != "through_points" {
-                let what = match kind {
-                    "control_points" => "control-point splines",
-                    "equation" => "equation curves",
-                    _ => "style splines",
-                };
-                return Err(model(format!(
-                    "{what} aren't in the sketch model yet; draw a spline through points"
-                )));
+            if kind == "equation" {
+                return Err(model(
+                    "equation curves aren't in the sketch model yet; draw a spline through points",
+                ));
             }
             let points = spline_points(values)?;
             let closed = values
                 .get("closed")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
+            let fit = match kind {
+                "" | "through_points" => runmat_cad::model::sketch::SplineFit::Through,
+                "control_points" | "style" => {
+                    let written = values.get("degree").and_then(num);
+                    let degree = match (kind, written) {
+                        // A style spline is one Bezier span: its degree is set by its points.
+                        ("style", _) => points.len().saturating_sub(1).max(1) as u32,
+                        (_, Some(d)) if d >= 1.0 && d.fract() == 0.0 && d <= 25.0 => d as u32,
+                        (_, None) => 3,
+                        _ => return Err(model("a spline's degree is a whole number from 1 to 25")),
+                    };
+                    if kind == "style" && closed {
+                        return Err(model(
+                            "a style spline is one open span; draw a closed control-point spline",
+                        ));
+                    }
+                    runmat_cad::model::sketch::SplineFit::Control { degree }
+                }
+                other => return Err(model(format!("a spline has no `{other}` form"))),
+            };
             if points.len() < if closed { 3 } else { 2 } {
                 return Err(model(if closed {
                     "a closed spline runs through at least three points"
@@ -419,7 +434,15 @@ fn draw(
                 }));
             }
             Ok((
-                vec![entity(&name("sp"), G::Spline { points, closed }, false)],
+                vec![entity(
+                    &name("sp"),
+                    G::Spline {
+                        points,
+                        closed,
+                        fit,
+                    },
+                    false,
+                )],
                 Vec::new(),
             ))
         }

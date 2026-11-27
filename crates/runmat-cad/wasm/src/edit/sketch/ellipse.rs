@@ -9,12 +9,15 @@
 //!   points that land on the ellipse at their direction from the centre; the arc runs
 //!   counter-clockwise from `start` to `end`.
 //!
-//! Parabolas and general conics aren't in the sketch model; those forms say so.
+//! - `parabola` and `conic`: an arc with its vertex at `center`, opening along the major axis
+//!   direction. `major` is its depth along that axis and `minor` its half-width across it, so
+//!   its ends lie `major` along the axis and `minor` either side. A conic also takes `rho`
+//!   (0.5 by default, a parabola). Both are drawn as a conic spline: start, shoulder and end.
 
 use super::{constraint, mm, model, num, point, xy, EditFailure, K};
 use runmat_cad::ids::SketchEntityId;
 use runmat_cad::model::sketch::{
-    PointExpr, SketchConstraint, SketchEntity, SketchGeometry as G, SketchTarget,
+    PointExpr, SketchConstraint, SketchEntity, SketchGeometry as G, SketchTarget, SplineFit,
 };
 use runmat_cad::value::ValueExpr;
 use serde_json::{Map, Value};
@@ -42,16 +45,7 @@ pub(super) fn draw(
 ) -> Result<(Vec<SketchEntity>, Vec<SketchConstraint>), EditFailure> {
     match kind {
         "" | "full" | "partial" => {}
-        "parabola" | "conic" => {
-            return Err(model(format!(
-                "{} aren't in the sketch model yet; draw an ellipse or a partial ellipse",
-                if kind == "parabola" {
-                    "parabolas"
-                } else {
-                    "conics"
-                }
-            )))
-        }
+        "parabola" | "conic" => return conic(values, kind, name),
         other => return Err(model(format!("an ellipse has no `{other}` form"))),
     }
     let center = point(values, "center")?;
@@ -110,5 +104,68 @@ pub(super) fn draw(
                 value: mm(minor),
             }),
         ],
+    ))
+}
+
+/// A parabola or conic arc with its vertex at the centre (see the module notes).
+fn conic(
+    values: &Map<String, Value>,
+    kind: &str,
+    name: &mut dyn FnMut(&str) -> String,
+) -> Result<(Vec<SketchEntity>, Vec<SketchConstraint>), EditFailure> {
+    let (cx, cy) =
+        xy(values, "center").ok_or_else(|| model("pick the vertex (centre) on the sketch"))?;
+    let what = if kind == "parabola" {
+        "parabola"
+    } else {
+        "conic"
+    };
+    let size = |key: &str, part: &str| {
+        values
+            .get(key)
+            .and_then(num)
+            .filter(|v| *v > 0.0)
+            .ok_or_else(|| model(format!("give the {what} its {part}")))
+    };
+    let depth = size("major", "depth (major radius)")?;
+    let half = size("minor", "half-width (minor radius)")?;
+    let rho = if kind == "conic" {
+        values.get("rho").and_then(num).unwrap_or(0.5)
+    } else {
+        0.5
+    };
+    if rho.is_nan() || rho <= 0.0 || rho >= 1.0 {
+        return Err(model("a conic's rho is between 0 and 1: 0.5 is a parabola"));
+    }
+    let turn = values
+        .get("angle")
+        .and_then(num)
+        .unwrap_or(0.0)
+        .to_radians();
+    let (s, k) = turn.sin_cos();
+    // `+ 0.0` writes a rounded negative zero as 0.
+    let round = |v: f64| (v * 1e6).round() / 1e6 + 0.0;
+    let at = |u: f64, v: f64| PointExpr::Coords {
+        x: mm(round(cx + k * u - s * v)),
+        y: mm(round(cy + s * u + k * v)),
+    };
+    let points = vec![
+        at(depth, -half),
+        at(depth * (1.0 - 1.0 / rho), 0.0),
+        at(depth, half),
+    ];
+    let id = name("cn");
+    Ok((
+        vec![SketchEntity {
+            id: SketchEntityId::new(&id),
+            geometry: G::Spline {
+                points,
+                closed: false,
+                fit: SplineFit::Conic { rho: round(rho) },
+            },
+            construction: false,
+            projected: None,
+        }],
+        Vec::new(),
     ))
 }

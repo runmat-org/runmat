@@ -849,6 +849,7 @@ fn sweep_doc(d: &mut PartDocument, third: bool) {
             path: ProfileRef::sketch("s_path"),
             mode: BodyMode::New,
             follow_path: false,
+            guides: Vec::new(),
         }),
     ));
 }

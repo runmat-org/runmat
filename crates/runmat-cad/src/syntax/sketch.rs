@@ -43,7 +43,8 @@ use crate::ids::{ConstraintId, SketchEntityId};
 use crate::model::datum::PlaneRef;
 use crate::model::sketch::{
     EllipseMeasure, PointExpr, PointRole, Sketch, SketchConstraint, SketchConstraintKind as K,
-    SketchEntity, SketchGeometry, SketchProjection, SketchTarget, SolvedCache, SolvedKey, TextFont,
+    SketchEntity, SketchGeometry, SketchProjection, SketchTarget, SolvedCache, SolvedKey,
+    SplineFit, TextFont,
 };
 use crate::value::ValueExpr;
 use runmat_language::ast::{self, Argument, Expr, Headed, Statement};
@@ -103,11 +104,20 @@ fn print_entity(entity: &SketchEntity) -> Option<String> {
             format!("center = {}", print_point(center)?),
             format!("radius = {}", print_value(radius)?),
         ],
-        SketchGeometry::Spline { points, closed } => {
+        SketchGeometry::Spline {
+            points,
+            closed,
+            fit,
+        } => {
             let points: Option<Vec<String>> = points.iter().map(print_point).collect();
             let mut arguments = vec![format!("points = [{}]", points?.join(", "))];
             if *closed {
                 arguments.push("closed = true".into());
+            }
+            match fit {
+                SplineFit::Through => {}
+                SplineFit::Control { degree } => arguments.push(format!("degree = {degree}")),
+                SplineFit::Conic { rho } => arguments.push(format!("rho = {}", number(*rho)?)),
             }
             arguments
         }
@@ -142,6 +152,7 @@ fn print_entity(entity: &SketchEntity) -> Option<String> {
             angle,
             font,
             stroke,
+            along,
         } => {
             let mut arguments = vec![
                 format!("text = {}", quote(text)),
@@ -154,6 +165,9 @@ fn print_entity(entity: &SketchEntity) -> Option<String> {
             arguments.push(format!("font = {}", font.word()));
             if let Some(stroke) = stroke {
                 arguments.push(format!("stroke = {}", print_value(stroke)?));
+            }
+            if let Some(along) = along {
+                arguments.push(format!("along = {}", along.0));
             }
             arguments
         }
@@ -548,7 +562,40 @@ fn lower_entity(id: &str, value: &Expr) -> Result<SketchEntity, LowerError> {
             if points.len() < 2 {
                 return Err(error(span, "a spline passes through at least two points"));
             }
-            SketchGeometry::Spline { points, closed }
+            let degree = call.take("degree");
+            let rho = call.take("rho");
+            let fit = match (degree, rho) {
+                (None, None) => SplineFit::Through,
+                (Some(d), None) => match literal_number(&d).ok() {
+                    Some(v) if v >= 1.0 && v.fract() == 0.0 && v <= 25.0 => SplineFit::Control {
+                        degree: v as u32,
+                    },
+                    _ => return Err(error(d.span(), "a spline's `degree` is a whole number from 1 to 25")),
+                },
+                (None, Some(r)) => match literal_number(&r).ok() {
+                    Some(v) if v > 0.0 && v < 1.0 => {
+                        if points.len() != 3 || closed {
+                            return Err(error(
+                                span,
+                                "a conic (`rho`) is three points, start, shoulder and end, and open",
+                            ));
+                        }
+                        SplineFit::Conic { rho: v }
+                    }
+                    _ => return Err(error(r.span(), "a conic's `rho` is a number between 0 and 1")),
+                },
+                (Some(_), Some(r)) => {
+                    return Err(error(
+                        r.span(),
+                        "a spline takes `degree` (a control polygon) or `rho` (a conic), not both",
+                    ))
+                }
+            };
+            SketchGeometry::Spline {
+                points,
+                closed,
+                fit,
+            }
         }
         "ellipse" => {
             let center = lower_point(&call.need("center", span)?)?;
@@ -595,6 +642,18 @@ fn lower_entity(id: &str, value: &Expr) -> Result<SketchEntity, LowerError> {
                 }
             };
             let stroke = call.take("stroke").map(|w| lower_value(&w)).transpose()?;
+            let along = match call.take("along") {
+                None => None,
+                Some(Expr::Reference(r)) if r.segments().len() == 1 => {
+                    Some(SketchEntityId::new(&r.segments()[0]))
+                }
+                Some(other) => {
+                    return Err(error(
+                        other.span(),
+                        "a text's `along` names a curve of this sketch (`c1`)",
+                    ))
+                }
+            };
             SketchGeometry::Text {
                 text,
                 at,
@@ -602,6 +661,7 @@ fn lower_entity(id: &str, value: &Expr) -> Result<SketchEntity, LowerError> {
                 angle,
                 font,
                 stroke,
+                along,
             }
         }
         other => {

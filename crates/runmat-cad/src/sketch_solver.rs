@@ -499,7 +499,7 @@ impl ConstraintSketchSolver {
                         .map_err(build)?
                 }
                 // Each through-point is a free point; the spline itself is named by its start.
-                G::Spline { points, closed } => {
+                G::Spline { points, closed, .. } => {
                     let mut first = None;
                     for role in G::spline_roles(points.len(), *closed) {
                         let p = get_point(&mut sys, &e.id, role);

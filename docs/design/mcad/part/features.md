@@ -13,7 +13,7 @@ A part's geometry is its feature history: `feature <name> = <operation>(…)` st
 |---|---|---|
 | `extrude` | A prism from a closed sketch profile. | `profile`, `distance`, `through_all`, `up_to_next`, `up_to`, `symmetric`, `extent`, `reverse`, `second`, `from`, `draft`, `thin`, `mode` |
 | `revolve` | A solid of revolution: a profile turned about an axis. | `profile`, `axis`, `angle`, `mode`, `symmetric`, `second_angle` |
-| `sweep` | A profile moved along a path. | `profile`, `path`, `follow_path`, `mode` |
+| `sweep` | A profile moved along a path. | `profile`, `path`, `follow_path`, `guides`, `mode` |
 | `loft` | A solid through profiles in order. | `profiles`, `guides`, `mode` |
 | `rib` | A rib from an open sketch. | `profile`, `thickness`, `depth`, `reverse` |
 | `emboss` | Raised or recessed text or shapes on a face. | `profile`, `face`, `height`, `wrap` |
@@ -42,6 +42,8 @@ part pocket_plate {
     output pocket_plate = { body = feature.body.body }
 }
 ```
+
+A sweep with `guides = [sketch.<name>, …]` grows or shrinks the profile about the path so its size follows each guide's distance from the path, measured at the same fraction of each curve's length (the mean ratio for several guides). Each guide is a sketch's open chain, like the path, and starts away from the path.
 
 The revolved forms:
 

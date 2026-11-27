@@ -976,27 +976,11 @@ fn spline_samples(
     id: &crate::ids::SketchEntityId,
     count: usize,
     closed: bool,
+    fit: &crate::model::sketch::SplineFit,
     solved: &crate::model::sketch::SolvedSketch,
 ) -> Vec<[f32; 2]> {
-    let points: Option<Vec<[f64; 2]>> = SketchGeometry::spline_roles(count, closed)
-        .into_iter()
-        .map(|r| solved.point(id, r))
-        .collect();
-    let Some(points) = points else {
+    let Some(segment) = solved.spline_segment(id, count, closed, fit) else {
         return Vec::new();
-    };
-    let Some(kind) = runmat_geometry_kernel::interpolate::interpolate(&points, closed) else {
-        return Vec::new();
-    };
-    let segment = runmat_geometry_kernel::op::ProfileSegment {
-        curve: id.clone(),
-        kind,
-        start: points[0],
-        end: if closed {
-            points[0]
-        } else {
-            points[points.len() - 1]
-        },
     };
     segment
         .polyline(16 * count.max(2))
@@ -1077,9 +1061,11 @@ pub fn one_sketch_display(
                 })
                 .collect();
             let samples = match &entity.geometry {
-                SketchGeometry::Spline { points, closed } => {
-                    spline_samples(&entity.id, points.len(), *closed, solved)
-                }
+                SketchGeometry::Spline {
+                    points,
+                    closed,
+                    fit,
+                } => spline_samples(&entity.id, points.len(), *closed, fit, solved),
                 SketchGeometry::Ellipse { start, .. } => solved
                     .ellipse_segment(&entity.id, start.is_some())
                     .map(|s| {
@@ -1103,8 +1089,11 @@ pub fn one_sketch_display(
                     .get(&entity.id)
                     .map(|e| [e.major as f32, e.minor as f32, e.angle as f32]),
                 outlines: match &entity.geometry {
-                    SketchGeometry::Text { text, .. } => {
-                        text_rings(&solved.text_loops(&entity.id, text))
+                    SketchGeometry::Text { text, along, .. } => {
+                        let curve = along
+                            .as_ref()
+                            .and_then(|c| crate::regen::engine::curve_segment(sketch, solved, c));
+                        text_rings(&solved.text_loops(&entity.id, text, curve.as_ref()))
                     }
                     _ => Vec::new(),
                 },
