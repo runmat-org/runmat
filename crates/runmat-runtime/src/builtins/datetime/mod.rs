@@ -50,7 +50,8 @@ pub(crate) use self::calendar_duration::{
     serials_from_datetime_value, utc_instant_label, DatetimeTextView,
 };
 pub use self::calendar_duration::{
-    datetime_display_text, datetime_string_array, is_calendar_duration_object, is_datetime_object,
+    calendar_duration_string_array, datetime_display_text, datetime_string_array,
+    is_calendar_duration_object, is_datetime_object,
 };
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::calendar_duration_builtins::{
@@ -66,7 +67,9 @@ pub use self::capabilities::{
     DATESHIFT_EXTENSIONS, DAY_EXTENSIONS, HOUR_EXTENSIONS, MINUTE_EXTENSIONS, MONTH_EXTENSIONS,
     YEAR_EXTENSIONS,
 };
-pub use self::char_conversion::datetime_char_array;
+pub use self::char_conversion::{
+    datetime_char_array, datetime_char_array_with_format, datetime_string_array_with_format,
+};
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::component_builtins::{
     __runmat_wasm_register_builtin_clock_builtin, __runmat_wasm_register_builtin_date_builtin,

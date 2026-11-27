@@ -73,6 +73,18 @@ async fn string_builtin(
             "string",
         )?;
     }
+    // string(t, fmt) and string(t, fmt, locale) for datetime arrays.
+    if (1..=2).contains(&rest.len()) && crate::builtins::datetime::is_datetime_object(&value) {
+        if let Some(array) = crate::builtins::datetime::datetime_string_array_with_format(
+            &value,
+            &rest[0],
+            rest.get(1),
+        )
+        .map_err(|err| string_flow(err.message().to_string()))?
+        {
+            return Ok(Value::StringArray(array));
+        }
+    }
     if !rest.is_empty() {
         let extension = if rest.len() == 1 && is_encoding_call_shape(&value, &rest[0]) {
             &STRING_ENCODING_EXTENSION
@@ -710,6 +722,11 @@ async fn convert_to_string_array(
         return Ok(array);
     }
     if let Some(array) = crate::builtins::duration::duration_string_array(&value)
+        .map_err(|err| string_flow(err.message().to_string()))?
+    {
+        return Ok(array);
+    }
+    if let Some(array) = crate::builtins::datetime::calendar_duration_string_array(&value)
         .map_err(|err| string_flow(err.message().to_string()))?
     {
         return Ok(array);
