@@ -818,10 +818,11 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
                         std::slice::from_ref(&table),
                         &[],
                         &crate::styling::PlotThemeConfig::default(),
+                        &|_| None,
                         None,
                         true,
                         |_| {},
-                        |_, _, _, _, _, _| {},
+                        |_, _, _, _, _, _| false,
                         |ui, table, bounds, clip, _, enabled, _| {
                             assert!(enabled);
                             paint_one(

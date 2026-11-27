@@ -278,6 +278,9 @@ pub struct AxesMetadata {
     pub y_tick_format: Option<String>,
     pub x_tick_label_rotation: Option<f64>,
     pub y_tick_label_rotation: Option<f64>,
+    /// Axes `TickLabelInterpreter` ("tex", "latex", "none"); `None` is the
+    /// default 'tex'.
+    pub tick_label_interpreter: Option<String>,
     pub x_limits: Option<(f64, f64)>,
     pub y_limits: Option<(f64, f64)>,
     pub z_limits: Option<(f64, f64)>,
@@ -488,6 +491,9 @@ pub struct LegendMarker {
     pub edge_color: Vec4,
     pub filled: bool,
 }
+
+/// Radius (in pie units) of the point each slice label hangs from.
+pub const PIE_LABEL_RADIUS: f32 = 1.1;
 
 #[derive(Debug, Clone)]
 pub struct PieLabelEntry {
@@ -1853,6 +1859,32 @@ impl Figure {
         self.dirty = true;
     }
 
+    /// Set the axes `TickLabelInterpreter` (`None` restores the 'tex' default).
+    pub fn set_axes_tick_label_interpreter(
+        &mut self,
+        axes_index: usize,
+        interpreter: Option<String>,
+    ) {
+        self.ensure_axes_metadata_capacity(axes_index + 1);
+        if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
+            meta.tick_label_interpreter = interpreter;
+        }
+        self.dirty = true;
+    }
+
+    /// The interpreter for an axes' tick labels (TickLabelInterpreter, 'tex'
+    /// by default).
+    pub fn tick_label_interpreter_for_axes(
+        &self,
+        axes_index: usize,
+    ) -> crate::plots::text_markup::TextInterpreter {
+        crate::plots::text_markup::TextInterpreter::for_plot_text(
+            self.axes_metadata
+                .get(axes_index)
+                .and_then(|meta| meta.tick_label_interpreter.as_deref()),
+        )
+    }
+
     pub fn set_axes_ticks(
         &mut self,
         axes_index: usize,
@@ -1860,6 +1892,20 @@ impl Figure {
         y_ticks: Option<Vec<f64>>,
     ) {
         self.set_axes_tick_values(axes_index, x_ticks.map(Into::into), y_ticks.map(Into::into));
+    }
+
+    /// Set one axis's tick values (X when `x_axis`, else Y), leaving the other axis as is.
+    pub fn set_axes_single_axis_ticks(&mut self, axes_index: usize, x_axis: bool, ticks: Vec<f64>) {
+        self.ensure_axes_metadata_capacity(axes_index + 1);
+        if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
+            let slot = if x_axis {
+                &mut meta.x_ticks
+            } else {
+                &mut meta.y_ticks
+            };
+            *slot = Some(ticks.into());
+        }
+        self.dirty = true;
     }
 
     pub fn set_axes_tick_values(
@@ -3395,6 +3441,8 @@ impl Figure {
         entries
     }
 
+    /// Pie labels sit at `PIE_LABEL_RADIUS` along each slice's middle angle;
+    /// the overlay anchors them on their outward side (MATLAB pie text).
     pub fn pie_labels_for_axes(&self, axes_index: usize) -> Vec<PieLabelEntry> {
         let mut out = Vec::new();
         for (plot_idx, plot) in self.plots.iter().enumerate() {
@@ -3407,8 +3455,8 @@ impl Figure {
                     out.push(PieLabelEntry {
                         label: slice.label,
                         position: glam::Vec2::new(
-                            slice.mid_angle.cos() * 1.15 + slice.offset.x,
-                            slice.mid_angle.sin() * 1.15 + slice.offset.y,
+                            slice.mid_angle.cos() * PIE_LABEL_RADIUS + slice.offset.x,
+                            slice.mid_angle.sin() * PIE_LABEL_RADIUS + slice.offset.y,
                         ),
                     });
                 }
@@ -3620,7 +3668,7 @@ impl Figure {
     pub fn categorical_axis_labels(&self) -> Option<(bool, Vec<String>)> {
         for plot in &self.plots {
             if let PlotElement::Bar(b) = plot {
-                if b.histogram_bin_edges().is_some() {
+                if b.histogram_bin_edges().is_some() || b.positions().is_some() {
                     continue;
                 }
                 let is_x = matches!(b.orientation, crate::plots::bar::Orientation::Vertical);
@@ -3640,7 +3688,7 @@ impl Figure {
                 continue;
             }
             if let PlotElement::Bar(b) = plot {
-                if b.histogram_bin_edges().is_some() {
+                if b.histogram_bin_edges().is_some() || b.positions().is_some() {
                     continue;
                 }
                 let is_x = matches!(b.orientation, crate::plots::bar::Orientation::Vertical);

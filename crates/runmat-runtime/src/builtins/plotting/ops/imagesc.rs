@@ -203,7 +203,12 @@ async fn imagesc_impl(
         ..Default::default()
     };
     work.check()?;
+    let hold_enabled = crate::builtins::plotting::state::current_hold_enabled();
     let render_result = render_active_plot(BUILTIN_NAME, opts, move |figure, axes| {
+        if !hold_enabled {
+            // R2026a image/imagesc set YDir 'reverse': row 1 at the top.
+            figure.set_axes_y_direction(axes, runmat_plot::plots::figure::YDirection::Reverse);
+        }
         if explicit_color_limits.is_some() {
             figure.set_axes_color_limits(axes, explicit_color_limits);
         }

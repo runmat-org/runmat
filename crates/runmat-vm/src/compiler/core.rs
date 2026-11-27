@@ -708,13 +708,23 @@ impl Compiler {
                     cases,
                     otherwise,
                 } => {
+                    // Errors raised by the switch value, a case value or a
+                    // case test report the switch statement's location.
+                    let _span = SpanGuard::new(self, block.terminator.span);
                     let discr_temp = self.alloc_temp();
                     self.compile_mir_operand(discr)?;
                     self.emit(Instr::StoreVar(discr_temp));
                     for (case, target) in cases {
                         self.emit(Instr::LoadVar(discr_temp));
                         self.compile_mir_operand(case)?;
-                        self.emit(Instr::Equal);
+                        // MATLAB case test: strcmp for text, == otherwise, any
+                        // element of a cell case (one owner for every executor).
+                        self.emit(Instr::CallBuiltinMulti(
+                            runmat_runtime::builtins::introspection::switch_case_matches::SWITCH_CASE_MATCHES_BUILTIN_NAME
+                                .to_string(),
+                            2,
+                            1,
+                        ));
                         let next_case_pc = self.emit(Instr::JumpIfFalse(usize::MAX));
                         let target_pc = self.emit(Instr::Jump(usize::MAX));
                         pending_jumps.push((target_pc, *target, false));

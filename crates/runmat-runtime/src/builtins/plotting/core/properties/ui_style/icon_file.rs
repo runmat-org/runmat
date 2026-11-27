@@ -12,6 +12,7 @@ use std::{
     task::Poll,
 };
 
+use super::icon_svg;
 use crate::builtins::{
     common::path_state::PathEntry,
     plotting::{coordinate_admission::CoordinateWork, plotting_error, plotting_error_with_source},
@@ -21,15 +22,22 @@ use crate::{
     RuntimeError,
 };
 
-const MAX_FILE_BYTES: usize = 256 * 1024;
-const MAX_DECODE_ALLOCATION: u64 = 1024 * 1024;
+/// Largest Icon file read.
+pub(super) const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_DECODE_ALLOCATION: u64 = 256 * 1024 * 1024;
 const MAX_SEARCH_ROOTS: usize = 256;
 const MAX_SEARCH_ROOT_BYTES: usize = 4096;
 
 #[derive(Debug, PartialEq)]
 pub(super) struct IconFile<'a> {
     name: Cow<'a, str>,
-    format: ImageFormat,
+    format: IconFormat,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum IconFormat {
+    Raster(ImageFormat),
+    Svg,
 }
 
 impl<'a> IconFile<'a> {
@@ -41,22 +49,22 @@ impl<'a> IconFile<'a> {
             ));
         }
         let extension = Path::new(&*name).extension();
-        if extension
+        let format = if extension
             .and_then(|ext| ext.to_str())
             .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
         {
-            return Err(plotting_error(
-                "uistyle",
-                "uistyle: SVG Icon files require a bounded vector image renderer",
-            ));
-        }
-        let format = match extension.and_then(ImageFormat::from_extension) {
-            Some(format @ (ImageFormat::Png | ImageFormat::Gif | ImageFormat::Jpeg)) => format,
-            _ => {
-                return Err(plotting_error(
-                    "uistyle",
-                    "uistyle: Icon filenames must use a PNG, JPEG or GIF extension",
-                ))
+            IconFormat::Svg
+        } else {
+            match extension.and_then(ImageFormat::from_extension) {
+                Some(format @ (ImageFormat::Png | ImageFormat::Gif | ImageFormat::Jpeg)) => {
+                    IconFormat::Raster(format)
+                }
+                _ => {
+                    return Err(plotting_error(
+                        "uistyle",
+                        "uistyle: Icon filenames must use a PNG, JPEG, GIF or SVG extension",
+                    ))
+                }
             }
         };
         Ok(Self { name, format })
@@ -167,7 +175,10 @@ impl<'a> IconFile<'a> {
             .await
             .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))??;
         check()?;
-        let pixels = decode(&bytes, self.format)?;
+        let pixels = match self.format {
+            IconFormat::Raster(format) => decode(&bytes, format)?,
+            IconFormat::Svg => icon_svg::render(&bytes)?,
+        };
         check()?;
         Ok(UiTableIcon::Raster(Arc::new(pixels)))
     }
@@ -222,6 +233,9 @@ fn literal_file_path(name: &str) -> bool {
     }
 }
 
+/// Largest Icon file side decoded before scaling down.
+const MAX_DECODE_SIDE: u32 = 8_192;
+
 fn decode(bytes: &[u8], expected: ImageFormat) -> BuiltinResult<UiTableRasterIcon> {
     if image::guess_format(bytes).ok() != Some(expected) {
         return Err(plotting_error(
@@ -230,7 +244,7 @@ fn decode(bytes: &[u8], expected: ImageFormat) -> BuiltinResult<UiTableRasterIco
         ));
     }
     let mut limits = image::io::Limits::default();
-    limits.max_image_width = Some(UiTableRasterIcon::MAX_SIDE as u32);
+    limits.max_image_width = Some(MAX_DECODE_SIDE);
     limits.max_image_height = limits.max_image_width;
     limits.max_alloc = Some(MAX_DECODE_ALLOCATION);
     let mut reader = ImageReader::with_format(Cursor::new(bytes), expected);
@@ -245,11 +259,32 @@ fn decode(bytes: &[u8], expected: ImageFormat) -> BuiltinResult<UiTableRasterIco
             )
         })?
         .into_rgba8();
+    fit_to_renderer_bound(pixels)
+}
+
+/// Scale an image larger than the renderer bound down to it, keeping the
+/// aspect ratio, and wrap it as a raster icon. Files and image arrays share
+/// this rule; the painter scales the icon again to fit its cell or button and
+/// never scales it up.
+pub(super) fn fit_to_renderer_bound(pixels: image::RgbaImage) -> BuiltinResult<UiTableRasterIcon> {
+    let (width, height) = pixels.dimensions();
+    let bound = UiTableRasterIcon::MAX_SIDE as u32;
+    let pixels = if width > bound || height > bound {
+        let (width, height) = bounded_size(f64::from(width), f64::from(height));
+        image::imageops::resize(
+            &pixels,
+            width,
+            height,
+            image::imageops::FilterType::Triangle,
+        )
+    } else {
+        pixels
+    };
     let (width, height) = pixels.dimensions();
     let size_error = |_| {
         plotting_error(
             "addStyle",
-            "addStyle: Icon file dimensions exceed the renderer bound",
+            "addStyle: Icon dimensions exceed the renderer bound",
         )
     };
     UiTableRasterIcon::from_rgba8(
@@ -258,6 +293,15 @@ fn decode(bytes: &[u8], expected: ImageFormat) -> BuiltinResult<UiTableRasterIco
         pixels.into_raw().into_boxed_slice(),
     )
     .map_err(|error| plotting_error("addStyle", error))
+}
+
+/// Pixel size of a `width` by `height` image after scaling it down to fit the
+/// renderer bound; sizes within the bound round to whole pixels unchanged.
+pub(super) fn bounded_size(width: f64, height: f64) -> (u32, u32) {
+    let bound = UiTableRasterIcon::MAX_SIDE as f64;
+    let scale = (bound / width.max(height)).min(1.0);
+    let fit = |side: f64| ((side * scale).round() as u32).clamp(1, bound as u32);
+    (fit(width), fit(height))
 }
 
 fn file_error(source: io::Error) -> RuntimeError {

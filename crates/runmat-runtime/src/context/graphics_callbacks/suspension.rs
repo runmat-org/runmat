@@ -213,6 +213,20 @@ impl RuntimeGraphicsCallbackQueue {
                 .ok_or_else(|| boundary.selection_lost())?
                 .interruptible
             }
+            SuspensionSource::Host { .. }
+                if matches!(
+                    suspension.receiver.kind(),
+                    GraphicsReceiverKind::AppControl { .. }
+                ) =>
+            {
+                // A classic uicontrol's Interruptible; other controls keep
+                // the default 'on'.
+                crate::builtins::plotting::state::app_control::callback_execution_policy(
+                    runtime,
+                    &suspension.receiver,
+                )
+                .is_none_or(|policy| policy.interruptible)
+            }
             SuspensionSource::Host { .. } => true,
         };
         if !interruptible {
@@ -382,9 +396,20 @@ impl RuntimeGraphicsCallbackQueue {
             };
             registration.receiver.clone()
         };
-        let receiver = receiver
-            .as_ref()
-            .filter(|receiver| receiver.kind() == GraphicsReceiverKind::Menu)?;
+        let receiver = receiver.as_ref()?;
+        if let GraphicsReceiverKind::AppControl { figure, .. } = receiver.kind() {
+            // A classic uicontrol with BusyAction 'cancel' drops input that
+            // arrives while an uninterruptible callback runs.
+            return (figure == envelope.event.figure
+                && crate::builtins::plotting::state::app_control::callback_execution_policy(
+                    runtime, receiver,
+                )
+                .is_some_and(|policy| policy.cancel_when_busy))
+            .then_some(GraphicsCallbackHostFailure::BusyActionCancelled);
+        }
+        if receiver.kind() != GraphicsReceiverKind::Menu {
+            return None;
+        }
         // A retired/moved menu's old scene cannot gain policy authority in its
         // new Figure. Admission before invocation still checks the payload.
         if receiver.menu_figure() != Some(envelope.event.figure)

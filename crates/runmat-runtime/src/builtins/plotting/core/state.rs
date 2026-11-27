@@ -17,7 +17,9 @@ use std::sync::MutexGuard;
 use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
-use super::common::{default_figure, ERR_PLOTTING_UNAVAILABLE};
+#[cfg(test)]
+use super::common::default_figure;
+use super::common::ERR_PLOTTING_UNAVAILABLE;
 #[cfg(not(all(target_arch = "wasm32", feature = "plot-web")))]
 use super::engine::render_figure;
 pub(crate) use super::error::{
@@ -97,11 +99,11 @@ pub(crate) use property_mutation::{
     set_legend_for_axes_for_property, set_log_modes_for_axes_for_property,
     set_minor_grid_enabled_for_axes_for_property, set_sg_title_properties_for_figure_for_property,
     set_text_annotation_properties_for_axes_for_property,
-    set_text_properties_for_axes_for_property, set_view_for_axes_for_property,
-    set_y_axis_location_for_axes_for_property, try_update_plot_element_for_property,
-    update_area_plot_for_property, update_binscatter_handle_for_plot_for_property,
-    update_errorbar_plot_for_property, update_histogram2_handle_for_plot_for_property,
-    update_histogram_handle_for_plot_for_property,
+    set_text_properties_for_axes_for_property, set_tick_label_interpreter_for_axes_for_property,
+    set_view_for_axes_for_property, set_y_axis_location_for_axes_for_property,
+    try_update_plot_element_for_property, update_area_plot_for_property,
+    update_binscatter_handle_for_plot_for_property, update_errorbar_plot_for_property,
+    update_histogram2_handle_for_plot_for_property, update_histogram_handle_for_plot_for_property,
     update_histogram_handle_metadata_for_plot_for_property,
     update_histogram_plot_data_for_property, update_image_handle_for_plot_for_property,
     update_image_plot_for_property, update_plot_element_for_property,
@@ -648,7 +650,10 @@ impl FigureState {
 
     fn blank(kind: FigureKind) -> Figure {
         match kind {
-            FigureKind::Plot => default_figure("", "", ""),
+            // A new Figure has no authored title or labels. Empty strings
+            // here would count as axes settings and draw default axes
+            // before anything is plotted.
+            FigureKind::Plot => Figure::new().with_grid(true),
             FigureKind::Ui => Figure::new_with_kind(kind),
         }
     }

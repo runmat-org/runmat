@@ -7519,10 +7519,38 @@ y = x^[1 2; 3 4];\n",
         assert!(bytecode
             .instructions
             .iter()
-            .any(|instr| matches!(instr, Instr::Equal)));
+            .any(|instr| matches!(instr, Instr::CallBuiltinMulti(name, 2, 1)
+                if name == runmat_runtime::builtins::introspection::switch_case_matches::SWITCH_CASE_MATCHES_BUILTIN_NAME)));
 
         let vars = block_on(crate::interpret(&bytecode)).expect("interpret");
         assert_eq!(vars[x_export.slot.0], Value::Num(2.0));
+    }
+
+    #[test]
+    fn switch_on_text_uses_strcmp_and_cell_cases_match_any_element() {
+        let source = "s = 'abc'; x = 0;\n\
+            switch s\n case 'x'\n x = 1;\n case 'abcd'\n x = 2;\n case {'yy', 'abc'}\n x = 3;\n otherwise\n x = 4;\n end\n\
+            y = 0; switch 'zz'\n case {'a', 'zzz'}\n y = 1;\n otherwise\n y = 2;\n end\n\
+            z = 0; switch 3\n case [1 2 3]\n z = 1;\n case {1, 3}\n z = 2;\n end";
+        let ast = runmat_parser::parse(source).expect("parse");
+        let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
+        let mir = lower_assembly(&hir.assembly).expect("lower MIR");
+        let entrypoint = hir.assembly.entrypoints[0].id;
+        let bytecode = compile(&hir.assembly, &mir, entrypoint).expect("compile");
+        let layout = bytecode.layout.as_ref().expect("layout");
+        let slot = |name: &str| {
+            layout.entrypoints[&entrypoint]
+                .exports
+                .iter()
+                .find(|export| export.name == name)
+                .expect("export")
+                .slot
+                .0
+        };
+        let vars = block_on(crate::interpret(&bytecode)).expect("interpret");
+        assert_eq!(vars[slot("x")], Value::Num(3.0));
+        assert_eq!(vars[slot("y")], Value::Num(2.0));
+        assert_eq!(vars[slot("z")], Value::Num(2.0));
     }
 
     #[test]

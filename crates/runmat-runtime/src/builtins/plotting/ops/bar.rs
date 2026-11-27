@@ -207,7 +207,8 @@ async fn bar_impl(
     let render_result = render_active_plot(config.builtin_name, opts, move |figure, axes| {
         let style = style.clone();
         let arg = input.take().expect("bar input consumed once");
-        if !style.requires_cpu_path() {
+        // The GPU bar geometry places bars at 1..n; explicit X positions use the host path.
+        if !style.requires_cpu_path() && arg.x_tensor().is_none() {
             if let Some(handle) = arg.gpu_handle() {
                 match build_bar_gpu_series(arg.x_tensor().cloned(), handle, &style, config)? {
                     Some(charts) if !charts.is_empty() => {
@@ -220,6 +221,7 @@ async fn bar_impl(
                             let plot_index = figure.add_bar_chart_on_axes(bar, axes);
                             plot_indices_slot.borrow_mut().push((axes, plot_index));
                         }
+                        place_category_ticks(figure, axes, hold_enabled);
                         return Ok(());
                     }
                     Some(_) | None => {}
@@ -237,6 +239,7 @@ async fn bar_impl(
             let plot_index = figure.add_bar_chart_on_axes(bar, axes);
             plot_indices_slot.borrow_mut().push((axes, plot_index));
         }
+        place_category_ticks(figure, axes, hold_enabled);
         Ok(())
     });
     if !hold_enabled {
@@ -318,6 +321,20 @@ fn is_numeric_scalar_value(value: &Value) -> bool {
     }
 }
 
+/// `bar(x, y)` places the bars at the X values (R2026a); `None` keeps 1..n.
+fn bar_positions_from_x(x_tensor: Option<&Tensor>, rows: usize) -> Option<Vec<f64>> {
+    let x = x_tensor?;
+    if numeric_tensor_len(x) != rows {
+        return None;
+    }
+    (0..rows)
+        .map(|index| {
+            x.numeric_value_at(index)
+                .map(|value| value.materialize_f64())
+        })
+        .collect()
+}
+
 fn build_bar_chart_with_x(
     x_tensor: Option<Tensor>,
     values: Vec<f64>,
@@ -326,10 +343,15 @@ fn build_bar_chart_with_x(
     if values.is_empty() {
         return Err(config.invalid("input cannot be empty"));
     }
+    let positions = bar_positions_from_x(x_tensor.as_ref(), values.len());
     let labels = category_labels_from_x(x_tensor, values.len(), config)?;
-    BarChart::new(labels, values)
+    let mut chart = BarChart::new(labels, values)
         .map(|chart| chart.with_orientation(config.orientation))
-        .map_err(|err| config.internal(&err))
+        .map_err(|err| config.internal(&err))?;
+    if let Some(positions) = positions {
+        chart.set_positions(positions);
+    }
+    Ok(chart)
 }
 
 fn build_bar_gpu_series(
@@ -619,6 +641,52 @@ impl BarMatrixShape {
             transposed: false,
         })
     }
+}
+
+/// Put the category axis ticks at the bar positions, as R2026a `bar`/`barh` do when the
+/// axes is not held and there are fewer than 16 bar positions: `XTick` (or `YTick` for
+/// `barh`) becomes the positions 1..n in manual mode, so `yticks()` reads them and
+/// `yticklabels(names)` labels every bar. Auto tick labels still show the X values.
+fn place_category_ticks(figure: &mut runmat_plot::plots::Figure, axes: usize, hold_enabled: bool) {
+    const MAX_TICKED_POSITIONS: usize = 16;
+    if hold_enabled {
+        return;
+    }
+    let plot_axes = figure.plot_axes_indices().to_vec();
+    let positioned = figure
+        .plots()
+        .enumerate()
+        .filter(|(index, _)| plot_axes.get(*index).copied().unwrap_or(0) == axes)
+        .find_map(|(_, plot)| match plot {
+            runmat_plot::plots::PlotElement::Bar(bar) => bar.positions().map(|positions| {
+                let is_x = matches!(
+                    bar.orientation,
+                    runmat_plot::plots::bar::Orientation::Vertical
+                );
+                (is_x, positions.to_vec())
+            }),
+            _ => None,
+        });
+    let (is_x, positions) = match positioned {
+        // bar(x, y): ticks at the X values.
+        Some((is_x, mut positions)) => {
+            positions.retain(|p| p.is_finite());
+            positions.sort_by(|a, b| a.total_cmp(b));
+            positions.dedup();
+            (is_x, positions)
+        }
+        None => {
+            let Some((is_x, labels)) = figure.categorical_axis_labels_for_axes(axes) else {
+                return;
+            };
+            (is_x, (1..=labels.len()).map(|index| index as f64).collect())
+        }
+    };
+    let count = positions.len();
+    if count == 0 || count >= MAX_TICKED_POSITIONS {
+        return;
+    }
+    figure.set_axes_single_axis_ticks(axes, is_x, positions);
 }
 
 fn numeric_tensor_len(tensor: &Tensor) -> usize {
@@ -1020,6 +1088,7 @@ fn build_bar_series_from_matrix(
     if matrix.cols == 0 {
         return Err(config.invalid("input cannot be empty"));
     }
+    let positions = bar_positions_from_x(x_tensor.as_ref(), matrix.rows);
     let labels = category_labels_from_x(x_tensor, matrix.rows, config)?;
     let mut charts = Vec::with_capacity(matrix.cols);
     let mut pos_offsets = vec![0.0f64; matrix.rows];
@@ -1037,6 +1106,9 @@ fn build_bar_series_from_matrix(
             chart = chart.with_stack_offsets(offsets).with_group(0, 1);
         } else {
             chart = chart.with_group(col, matrix.cols);
+        }
+        if let Some(positions) = &positions {
+            chart.set_positions(positions.clone());
         }
         charts.push(chart);
     }
@@ -1301,6 +1373,57 @@ pub(crate) mod tests {
         assert_eq!(figure.title.as_deref().unwrap_or_default(), "");
         assert_eq!(figure.x_label.as_deref().unwrap_or_default(), "");
         assert_eq!(figure.y_label.as_deref().unwrap_or_default(), "");
+    }
+
+    #[test]
+    fn bar_and_barh_tick_the_bar_positions_unless_held_or_sixteen_or_more() {
+        let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+        setup_plot_tests();
+        let ticks = || {
+            let figure = crate::builtins::plotting::clone_figure(
+                crate::builtins::plotting::current_figure_handle(),
+            )
+            .expect("bar figure exists");
+            (
+                figure.x_axis_ticks_for_axes(0),
+                figure.y_axis_ticks_for_axes(0),
+            )
+        };
+        crate::builtins::plotting::state::reset_hold_state_for_run();
+        // No current figure yet when this test runs alone.
+        let _ = crate::builtins::plotting::state::clear_figure(None);
+        let _ = barh_builtin(vec![Value::Tensor(tensor_from(&[
+            3.0, -1.5, 2.25, 0.8, -0.4,
+        ]))]);
+        assert_eq!(ticks(), (None, Some(vec![1.0, 2.0, 3.0, 4.0, 5.0])));
+        // NextPlot 'replace' resets the axes properties: barh's manual YTick goes.
+        let _ = bar_builtin(vec![Value::Tensor(tensor_from(&[4.0, 2.0, 7.0]))]);
+        assert_eq!(ticks(), (Some(vec![1.0, 2.0, 3.0]), None));
+        // bar(x, y) places the bars at x and ticks them there.
+        let _ = bar_builtin(vec![
+            Value::Tensor(tensor_from(&[10.0, 20.0, 40.0])),
+            Value::Tensor(tensor_from(&[4.0, 2.0, 7.0])),
+        ]);
+        assert_eq!(ticks(), (Some(vec![10.0, 20.0, 40.0]), None));
+        {
+            let figure = crate::builtins::plotting::clone_figure(
+                crate::builtins::plotting::current_figure_handle(),
+            )
+            .expect("bar figure exists");
+            let runmat_plot::plots::PlotElement::Bar(bar) = figure.plots().next().unwrap() else {
+                panic!("expected bar");
+            };
+            assert_eq!(bar.positions(), Some(&[10.0, 20.0, 40.0][..]));
+        }
+        let sixteen: Vec<f64> = (1..=16).map(f64::from).collect();
+        crate::builtins::plotting::state::clear_figure(None).unwrap();
+        let _ = bar_builtin(vec![Value::Tensor(tensor_from(&sixteen))]);
+        assert_eq!(ticks(), (None, None));
+        let _ = bar_builtin(vec![Value::Tensor(tensor_from(&[1.0, 2.0]))]);
+        crate::builtins::plotting::state::set_hold(crate::builtins::plotting::state::HoldMode::On);
+        let _ = bar_builtin(vec![Value::Tensor(tensor_from(&[1.0, 2.0, 3.0, 4.0]))]);
+        assert_eq!(ticks(), (Some(vec![1.0, 2.0]), None));
+        crate::builtins::plotting::state::reset_hold_state_for_run();
     }
 
     #[test]

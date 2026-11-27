@@ -302,13 +302,13 @@ impl<'window> PlotWindow<'window> {
         window: Arc<Window>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         // Reuse shared context when available; fall back to creating a dedicated device otherwise.
-        let shared_ctx = crate::context::shared_wgpu_context();
+        let shared_ctx = crate::context::shared_plot_render_context();
         let (instance, surface, shared_ctx) = if let Some(ctx) = shared_ctx {
             let surface = ctx.instance.create_surface(window.clone())?;
             (ctx.instance.clone(), surface, Some(ctx))
         } else {
             let instance = Arc::new(crate::wgpu_compat::instance_new(wgpu::InstanceDescriptor {
-                backends: wgpu::Backends::all(),
+                backends: crate::context::plot_render_backends(),
                 ..Default::default()
             }));
             let surface = instance.create_surface(window.clone())?;
@@ -346,10 +346,15 @@ impl<'window> PlotWindow<'window> {
 
         // Configure surface
         let surface_caps = surface.get_capabilities(adapter.as_ref());
+        // Theme colors, plot colors and egui are sRGB-encoded values that
+        // the browser canvas and image export write unchanged to a non-sRGB
+        // target. Use the same kind of target here so a window shows the same
+        // colors; an sRGB target would brighten every fill (a dark Figure
+        // turned mid-grey).
         let surface_format = surface_caps
             .formats
             .iter()
-            .find(|f| f.is_srgb())
+            .find(|f| !f.is_srgb())
             .copied()
             .unwrap_or(surface_caps.formats[0]);
 
@@ -398,12 +403,8 @@ impl<'window> PlotWindow<'window> {
         plot_renderer.set_theme(crate::styling::current_native_plot_theme_config());
         let plot_overlay = crate::gui::PlotOverlay::new();
 
-        // Setup egui with modern dark theme
-        let egui_ctx = egui::Context::default();
-
-        // Apply our beautiful modern dark theme to egui
-        let theme = crate::styling::ModernDarkTheme::default();
-        theme.apply_to_egui(&egui_ctx);
+        // The overlay context carries the UI font faces and the dark theme.
+        let egui_ctx = crate::overlay::ui_font::overlay_context();
 
         let egui_state = EguiState::new(
             egui_ctx.clone(),
@@ -1500,7 +1501,7 @@ impl<'window> PlotWindow<'window> {
                         layer,
                         geometry,
                         &self.app_editor_bindings,
-                    );
+                    )
                 },
             );
             plot_area = frame_info.plot_area;
@@ -1658,6 +1659,36 @@ impl<'window> PlotWindow<'window> {
                 pixels_per_point: full_output.pixels_per_point,
             },
         );
+
+        // A Figure with no plot area (app controls only) still fills the
+        // window with its theme background before the overlay draws.
+        if plot_area.is_none() {
+            let bg = self
+                .plot_renderer
+                .theme
+                .build_theme()
+                .get_background_color();
+            let clear_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("runmat-window-figure-clear"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: bg.x as f64,
+                            g: bg.y as f64,
+                            b: bg.z as f64,
+                            a: bg.w as f64,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                occlusion_query_set: None,
+                timestamp_writes: None,
+            });
+            drop(clear_pass);
+        }
 
         // First render the plot data into the scissored viewport (MSAA-friendly)
         if let Some(plot_rect) = plot_area {

@@ -112,16 +112,24 @@ impl EditFieldState {
         }
     }
 
+    /// The committed face. An empty field shows its Placeholder, which the
+    /// frame carries separately so hosts paint it muted.
     pub(super) fn display(&self) -> BuiltinResult<String> {
         Ok(match self {
-            Self::Text(state) if state.value.is_empty() => state.placeholder.clone(),
             Self::Text(state) => state.value.clone(),
             Self::Numeric(state) => state
                 .value
                 .map(|value| format_numeric_face(state.format(), value))
                 .transpose()?
-                .unwrap_or_else(|| state.placeholder.clone()),
+                .unwrap_or_default(),
         })
+    }
+
+    pub(super) fn placeholder(&self) -> &str {
+        match self {
+            Self::Text(state) => &state.placeholder,
+            Self::Numeric(state) => &state.placeholder,
+        }
     }
 
     pub(super) fn rounds_fractional(&self) -> bool {
@@ -768,6 +776,7 @@ fn install_state(
                 return Err(failure(NAME, "selected editor kind changed before commit"));
             }
             frame.text = face;
+            frame.placeholder = next.placeholder().to_owned();
             Ok((
                 (),
                 ControlProperties {

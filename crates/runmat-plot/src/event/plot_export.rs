@@ -89,6 +89,7 @@ impl ScenePlot {
                     labels: bar.labels.clone(),
                     values,
                     histogram_bin_edges: bar.histogram_bin_edges().map(|edges| edges.to_vec()),
+                    bar_positions: bar.positions().map(<[f64]>::to_vec),
                     polar_histogram: bar.is_polar_histogram(),
                     polar_histogram_display_style: Some(format!(
                         "{:?}",

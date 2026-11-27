@@ -114,7 +114,10 @@ pub use object::{
     SelectedReceiverDeclarations, SelectedReceiverMethodDeclaration,
     SelectedReceiverPropertyDeclaration, UnboundedObjectBuilder, ValidatedObjectArrayParts,
 };
-pub use object::{ContextInteractionCoordinates, ContextTableInteraction};
+pub use object::{
+    ContextInteractionCoordinates, ContextTableInteraction, GraphicsAppControlChoice,
+    GraphicsAppControlKey,
+};
 pub use object::{
     DatastoreCursorError, FileSetCursor, FileSetSource, ParquetDatastoreCursor,
     ParquetDatastoreCursorError, ParquetDatastorePosition, ParquetDatastoreSource,

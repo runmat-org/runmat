@@ -71,6 +71,12 @@ pub enum ScenePlot {
         values: Vec<f64>,
         #[serde(default, deserialize_with = "deserialize_option_vec_f64_lossy")]
         histogram_bin_edges: Option<Vec<f64>>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "deserialize_option_vec_f64_lossy"
+        )]
+        bar_positions: Option<Vec<f64>>,
         #[serde(default)]
         polar_histogram: bool,
         #[serde(default)]

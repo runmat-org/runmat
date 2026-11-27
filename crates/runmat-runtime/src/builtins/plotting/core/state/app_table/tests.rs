@@ -383,7 +383,6 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         for invalid_icon in [
             Value::Tensor(Tensor::new(vec![f64::NAN], vec![1, 1]).unwrap()),
             Value::Tensor(Tensor::new(vec![1.01], vec![1, 1]).unwrap()),
-            Value::Tensor(Tensor::new(vec![0.0; 129], vec![129, 1]).unwrap()),
             Value::Tensor(Tensor::new(vec![0.0; 4], vec![1, 1, 4]).unwrap()),
             Value::Tensor(
                 Tensor::new_integer(IntegerStorage::I16(vec![0; 3]), vec![1, 1, 3]).unwrap(),
@@ -565,7 +564,8 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 .unwrap();
             put("/workspace/icons/palette.PNG", &png);
             put("/workspace/icons/wrong.jpg", &png);
-            put("/workspace/icons/huge.png", &vec![0; 256 * 1024 + 1]);
+            put("/workspace/icons/huge.png", &vec![0; 8 * 1024 * 1024 + 1]);
+            put("/workspace/icons/image.svg", b"<svg");
             let mut too_wide = Vec::new();
             PngEncoder::new(&mut too_wide)
                 .write_image(&[0; 129 * 4], 129, 1, ColorType::Rgba8)
@@ -598,7 +598,6 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             for invalid in [
                 "wrong.jpg",
                 "huge.png",
-                "too-wide.png",
                 "absent.gif",
                 "image.svg",
                 "file:///workspace/icons/palette.PNG",

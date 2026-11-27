@@ -16,7 +16,10 @@ pub(super) async fn selected(
         .iter()
         .find(|frame| {
             frame.slot == slot
-                && (frame.kind.has_styled_text() || frame.kind == AppControlKind::GridLayout)
+                && (frame.kind.has_styled_text()
+                    || frame.kind == AppControlKind::GridLayout
+                    || frame.kind.has_panel_body()
+                    || classic::style_name(frame.kind).is_some())
         })
         .ok_or_else(|| {
             failure(
@@ -24,7 +27,21 @@ pub(super) async fn selected(
                 "Parent reassignment requires a live supported control",
             )
         })?;
-    let parent = select_control_parent(runtime, parent, root.kind, name)?;
+    // The class decides which edit fields an ordinary Figure admits.
+    let class = {
+        let guard = registry();
+        child
+            .validate(&guard)
+            .ok()
+            .and_then(|state| state.app_controls.get(&slot))
+            .map(|entry| entry.class)
+    };
+    let classic_control = class == Some(runmat_types::standard::UI_CONTROL);
+    let parent = select_control_parent_for_class(runtime, parent, root.kind, class, name)?;
+    if classic_control {
+        // A uicontrol's Parent is a Figure, Panel, ButtonGroup or Tab.
+        classic::validate_parent(&parent, name)?;
+    }
     if !parent
         .selection()
         .figure_receiver()

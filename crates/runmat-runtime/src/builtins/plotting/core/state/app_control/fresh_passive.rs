@@ -18,16 +18,19 @@ pub(super) async fn create(
         properties,
         action,
         draft_action,
+        input_actions,
         ..
     } = prepared;
     let kind = frame.kind;
     let ordinary_tabs = kind.has_tab_header() || kind == AppControlKind::Tab;
-    let ordinary_figure = ordinary_tabs || class == runmat_types::standard::UI_CONTROL;
+    let container = matches!(kind, AppControlKind::Panel | AppControlKind::ButtonGroup);
+    let ordinary_figure = ordinary_tabs || container || class == runmat_types::standard::UI_CONTROL;
     let editor = kind.is_edit_field();
     if !(kind.has_styled_text()
         || kind.is_pressable()
         || kind == AppControlKind::GridLayout
         || ordinary_tabs
+        || container
         || editor)
         || (action.is_some() && !(kind.is_pressable() || kind.has_tab_header() || editor))
         || (draft_action.is_some() && kind != AppControlKind::TextEditField)
@@ -122,7 +125,11 @@ pub(super) async fn create(
             Ok::<_, RuntimeError>(receiver)
         })
         .transpose()?;
-    for action in [action, draft_action].into_iter().flatten() {
+    for action in [action, draft_action]
+        .into_iter()
+        .flatten()
+        .chain(input_actions)
+    {
         activation::install(runtime, child.clone(), action, name)?;
         work.check()?;
     }

@@ -153,15 +153,15 @@ impl AppEditors {
         layer: Id,
         geometry: &mut AppFrameGeometry,
         bindings: &[NativeAppEditorBinding],
-    ) {
+    ) -> bool {
         let Some(binding) = binding(bindings, frame.slot) else {
-            return;
+            return false;
         };
         let widget = layer.with(("edit-field", frame.slot));
         let region = [clip.min.x, clip.min.y, clip.max.x, clip.max.y];
         let input_mode = frame.editor_input;
         let multiline = input_mode == AppEditorInputMode::Multiline;
-        let enabled = frame.enabled
+        let enabled = frame.takes_input()
             && geometry.record_editor_with_mode(binding.receiver.clone(), region, input_mode);
         let interactive = enabled
             && self.epoch.is_some()
@@ -243,9 +243,18 @@ impl AppEditors {
             AppTextAlignment::Center => egui::Align::Center,
             AppTextAlignment::Right => egui::Align::Max,
         };
+        let colors = crate::overlay::app_control::ControlColors::for_visuals(ui.visuals());
+        let (background, text_color) = colors.edit_field_colors(frame);
+        let mut layouter =
+            crate::overlay::app_control::edit_field_layouter(frame, text_color, multiline);
         let response = ui
             .scope_builder(egui::UiBuilder::new().max_rect(bounds), |ui| {
                 ui.set_clip_rect(clip);
+                // A disabled field fades as the Desktop's disabled inputs do.
+                if !frame.enabled {
+                    ui.multiply_opacity(0.5);
+                }
+                colors.apply_field_visuals(ui.visuals_mut());
                 let edit = if multiline {
                     egui::TextEdit::multiline(&mut field.text).desired_rows(1)
                 } else {
@@ -253,24 +262,50 @@ impl AppEditors {
                 }
                 .id(widget)
                 .hint_text(binding.placeholder.as_str())
+                .font(crate::overlay::app_control::control_font(
+                    ui.ctx(),
+                    frame,
+                    false,
+                ))
+                .layouter(&mut layouter)
+                // Center single-line text in the field box with the Desktop's inset.
+                .min_size(bounds.size())
+                .vertical_align(
+                    if frame.editor_input
+                        == crate::plots::app_control::AppEditorInputMode::Multiline
+                    {
+                        egui::Align::Min
+                    } else {
+                        egui::Align::Center
+                    },
+                )
+                .margin(egui::Margin::symmetric(8, 2))
                 .desired_width(bounds.width())
                 .horizontal_align(align)
-                .background_color(
-                    crate::overlay::app_control::ControlColors::for_visuals(ui.visuals()).field(),
-                )
+                .background_color(background)
+                .text_color(text_color)
                 .interactive(interactive);
-                if multiline {
+                let output = if multiline {
                     egui::ScrollArea::vertical()
                         .id_salt(widget.with("multiline-scroll"))
                         .max_height(bounds.height())
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            ui.add_sized([ui.available_width(), bounds.height()], edit)
+                            let output = edit.show(ui);
+                            crate::overlay::app_control::paint_edit_text_fills(
+                                ui, frame, &output, text_color,
+                            );
+                            output
                         })
                         .inner
                 } else {
-                    ui.put(bounds, edit)
-                }
+                    let output = edit.show(ui);
+                    crate::overlay::app_control::paint_edit_text_fills(
+                        ui, frame, &output, text_color,
+                    );
+                    output
+                };
+                output.response
             })
             .inner;
         if let Some(before_composition) = restore_composition {
@@ -308,6 +343,7 @@ impl AppEditors {
         if let Some(problem) = field.problem {
             response.on_hover_text(problem);
         }
+        true
     }
 
     pub(super) fn after_present(

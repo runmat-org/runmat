@@ -388,6 +388,26 @@ impl PlotRenderer {
         Some((vertex_buffer, index_buffer))
     }
 
+    /// Move this renderer onto a recreated device after its device was lost.
+    /// GPU objects from the lost device are dropped, and the last figure is
+    /// loaded again on the new device.
+    pub fn rebind_device(
+        &mut self,
+        emission: &runmat_accelerate_api::WgpuEmission<'_>,
+        surface_config: wgpu::SurfaceConfiguration,
+    ) {
+        self.wgpu_renderer = WgpuRenderer::new(emission, surface_config);
+        self.scene = Scene::new();
+        self.scene_buffer_cache.borrow_mut().clear();
+        self.foreign_buffers = Default::default();
+        self.last_geometry_scene_key = None;
+        self.last_scene_viewport_px = None;
+        self.needs_update = true;
+        if let Some(figure) = self.last_figure.take() {
+            self.set_figure(emission, figure);
+        }
+    }
+
     /// Create a new plot renderer
     pub async fn new(
         access: runmat_accelerate_api::WgpuDeviceAccess,

@@ -1,9 +1,10 @@
 //! Borrowed numeric Icon input; the Style still owns the original MATLAB value.
 
-use runmat_plot::plots::figure::{UiTableIcon, UiTableRasterIcon};
+use runmat_plot::plots::figure::UiTableIcon;
 use runmat_value::{NumericDType, NumericScalar, Tensor, Value};
 use std::sync::Arc;
 
+use super::icon_file::fit_to_renderer_bound;
 use crate::builtins::{
     image::color::common::{unit_to_dtype, unit_value},
     plotting::{
@@ -47,8 +48,9 @@ impl<'a> IconArray<'a> {
                 let rows = shape.first().copied().unwrap_or(1);
                 let cols = shape.get(1).copied().unwrap_or(1);
                 let channels = shape.get(2).copied().unwrap_or(1);
-                if !(1..=UiTableRasterIcon::MAX_SIDE).contains(&rows)
-                    || !(1..=UiTableRasterIcon::MAX_SIDE).contains(&cols)
+                if rows == 0
+                    || cols == 0
+                    || u32::try_from(rows.max(cols)).is_err()
                     || !matches!(channels, 1 | 3)
                     || tensor.len() != rows * cols * channels
                 {
@@ -108,8 +110,9 @@ impl<'a> IconArray<'a> {
         work.check()
     }
 
-    /// Convert one bounded image to interleaved, row-major RGBA. The caller
-    /// passes the original table transaction's allocation authority.
+    /// Convert the image to interleaved, row-major RGBA, scaled down to the
+    /// renderer bound when it is larger (the same rule as Icon files). The
+    /// caller passes the original transaction's allocation authority.
     pub(super) fn prepare(&self, work: &CoordinateWork<'_>) -> BuiltinResult<UiTableIcon> {
         work.check()?;
         let plane = self.rows * self.cols;
@@ -131,12 +134,9 @@ impl<'a> IconArray<'a> {
             }
         }
         work.check()?;
-        let pixels = UiTableRasterIcon::from_rgba8(
-            self.cols as u16,
-            self.rows as u16,
-            rgba.into_boxed_slice(),
-        )
-        .map_err(|detail| plotting_error("addStyle", detail))?;
+        let image = image::RgbaImage::from_raw(self.cols as u32, self.rows as u32, rgba)
+            .ok_or_else(input_error)?;
+        let pixels = fit_to_renderer_bound(image)?;
         work.finish(Ok(UiTableIcon::Raster(Arc::new(pixels))))
     }
 
@@ -159,6 +159,6 @@ impl<'a> IconArray<'a> {
 fn input_error() -> RuntimeError {
     terminal(plotting_error(
         "uistyle",
-        "uistyle: Icon must be a status name or a nonempty dense grayscale or RGB image with sides up to 128 pixels and a supported numeric class",
+        "uistyle: Icon must be a status name, an image file name, or a nonempty dense grayscale or RGB image of a supported numeric class",
     ))
 }

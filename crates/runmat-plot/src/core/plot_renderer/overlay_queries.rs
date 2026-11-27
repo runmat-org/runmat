@@ -406,6 +406,18 @@ impl PlotRenderer {
             .unwrap_or(0.0)
     }
 
+    /// The axes' TickLabelInterpreter ('tex' when no figure is loaded).
+    pub fn overlay_tick_label_interpreter_for_axes(
+        &self,
+        axes_index: usize,
+    ) -> crate::plots::text_markup::TextInterpreter {
+        self.last_figure
+            .as_ref()
+            .map_or(crate::plots::text_markup::TextInterpreter::Tex, |f| {
+                f.tick_label_interpreter_for_axes(axes_index)
+            })
+    }
+
     pub fn overlay_y_tick_label_rotation_for_axes(&self, axes_index: usize) -> f64 {
         self.last_figure
             .as_ref()
