@@ -442,3 +442,43 @@ pub(super) async fn calendar_duration_ne(
         runmat_builtins::CalendarResidualOperation::Ne,
     )
 }
+
+#[runmat_macros::runtime_builtin(
+    name = "calendarDuration.subsref",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::datetime"
+)]
+pub(super) async fn calendar_duration_subsref(
+    runtime: Option<crate::context::RuntimeContext>,
+    obj: Value,
+    subscript: Value,
+) -> crate::BuiltinResult<RootedValue> {
+    let path = crate::object::indexing::parse_standard_substruct(&subscript)?;
+    crate::object::protocol::execute_owned_subsref_with_context(
+        runtime.as_ref(),
+        obj,
+        path,
+        |obj, step| calendar_duration_read_step(runtime.as_ref(), obj, step),
+        None,
+    )
+    .await
+}
+
+async fn calendar_duration_read_step(
+    runtime: Option<&crate::context::RuntimeContext>,
+    obj: Value,
+    step: crate::object::indexing::ObjectSubscript,
+) -> crate::BuiltinResult<RootedValue> {
+    match step.kind() {
+        crate::object::indexing::ObjectIndexKind::Paren => {
+            calendar_duration_indexing(runtime, obj, step).await
+        }
+        crate::object::indexing::ObjectIndexKind::Member => Err(datetime_error(
+            "calendarDuration.subsref: calendarDuration arrays have no public properties",
+        )),
+        crate::object::indexing::ObjectIndexKind::Brace => Err(datetime_error(
+            "calendarDuration.subsref: brace indexing is not supported",
+        )),
+    }
+}

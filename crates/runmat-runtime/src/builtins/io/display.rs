@@ -277,7 +277,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             stdout_text(),
-            "ans = 1×2 uint64 row vector\n72057594037539387  72057594037927935\n"
+            "ans = 1×2 uint64 row vector\n   72057594037539387   72057594037927935\n"
         );
     }
 

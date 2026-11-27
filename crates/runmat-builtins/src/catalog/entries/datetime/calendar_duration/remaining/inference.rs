@@ -161,3 +161,31 @@ pub(super) fn minus(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
 pub(super) fn comparison(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     binary(request, entry, false, true)
 }
+pub(super) fn subsref(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if request.arguments.len() != 2 {
+        diagnostics.push(argument_error(
+            "RM-CALENDAR-SUBSREF-ARITY",
+            "subsref expects receiver and index path",
+            0,
+        ));
+    }
+    if let Some(receiver) = request.arguments.first() {
+        if object(receiver, runmat_types::standard::CALENDAR_DURATION) == Some(false) {
+            diagnostics.push(argument_error(
+                "RM-CALENDAR-SUBSREF-RECEIVER",
+                "expected calendarDuration receiver",
+                0,
+            ));
+        }
+    }
+    finish_fixed(
+        entry,
+        request,
+        class(
+            ShapeFact::Unknown,
+            runmat_types::standard::CALENDAR_DURATION,
+        ),
+        diagnostics,
+    )
+}

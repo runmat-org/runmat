@@ -23,6 +23,9 @@ async fn invoke(
         Op::Minus => calendar_duration_minus(runtime, args).await,
         Op::Eq => calendar_duration_eq(runtime, args).await,
         Op::Ne => calendar_duration_ne(runtime, args).await,
+        // subsref takes (obj, S); round_sixteen_forms runs it through the
+        // executor on both hosts.
+        Op::Subsref => unreachable!("calendarDuration.subsref is not a residual kernel"),
         Op::IsDatetime => {
             let value =
                 super::super::super::component_builtins::isdatetime_builtin(runtime.clone(), args)?;

@@ -1237,3 +1237,59 @@ R = readstruct(fullfile('@DIR@', 'round15.xml'));
 if ~isstring(R.Name) || R.Name ~= "Piano", f{end+1} = 'readstruct string'; end
 if ~isa(R.Count, 'double') || R.Count ~= 2, f{end+1} = 'readstruct number'; end
 assert(isempty(f), strjoin(f, ', '));"#;
+
+/// Round 16 forms. The session runs `x16 = 5;` as an earlier submission first.
+pub(crate) const ROUND_SIXTEEN_FORMS: &str = r#"f = {};
+y = x16 -1;
+if y ~= 4, f{end+1} = 'workspace variable stays an expression'; end
+d = datetime(2026, 3, 7, 14, 5, 9);
+if ~strcmp(string(d, 'H:m:s'), "14:5:9"), f{end+1} = ['H m s: ' char(string(d, 'H:m:s'))]; end
+if second(d) ~= 9, f{end+1} = 'second'; end
+c = calmonths(1:3);
+c2 = c(2);
+if ~iscalendarduration(c2) || calmonths(c2) ~= 2, f{end+1} = 'calendarDuration scalar index'; end
+r = c([3 1]);
+if ~isequal(size(r), [1 2]) || ~strcmp(string(r(1)), "3mo"), f{end+1} = 'calendarDuration vector index'; end
+q = [calmonths(1); caldays(2)];
+if ~strcmp(string(q(end)), "2d"), f{end+1} = 'calendarDuration end index'; end
+L = calendarDuration(1, 2, 3, 4, 5, 6);
+s = strtrim(evalc('disp(L)'));
+if ~strcmp(s, '1y 2mo 3d 4h 5m 6s'), f{end+1} = ['calendarDuration disp: ' s]; end
+s = evalc('disp(calmonths(1:3))');
+if isempty(strfind(s, '1mo')) || isempty(strfind(s, '3mo')) || ~isempty(strfind(s, 'props')), f{end+1} = ['calendarDuration array disp: ' s]; end
+s = evalc('L');
+if isempty(strfind(s, '1y 2mo 3d 4h 5m 6s')), f{end+1} = ['calendarDuration name display: ' s]; end
+t1 = datetime(2026, 3, 7, 12, 0, 0, 'TimeZone', 'UTC');
+t2 = datetime(2026, 3, 7, 12, 0, 0, 'TimeZone', 'America/New_York');
+z = [t1, t2];
+if ~isequal(size(z), [1 2]) || ~strcmp(z.TimeZone, 'UTC') || hour(z(2)) ~= 17, f{end+1} = 'zoned horzcat converts to the first TimeZone'; end
+z = [t2; t1];
+if ~isequal(size(z), [2 1]) || ~strcmp(z.TimeZone, 'America/New_York') || hour(z(2)) ~= 7, f{end+1} = 'zoned vertcat'; end
+try
+    z = [t1, datetime(2026, 3, 7)];
+    f{end+1} = 'zoned and unzoned combined';
+catch
+end
+C = categorical({'r', 'b', 'g', 'b', 'r'});
+mask = C == 'b';
+m = C(mask);
+if numel(m) ~= 2 || ~all(m == 'b'), f{end+1} = 'categorical logical mask'; end
+m = C(find(mask));
+if ~isequal(size(m), [1 2]) || ~all(m == 'b'), f{end+1} = 'categorical find index'; end
+m = C([5 1]);
+if ~strcmp(string(m(1)), "r") || numel(m) ~= 2, f{end+1} = 'categorical vector index'; end
+k = categories(C);
+if ~iscell(k) || ~isequal(k, {'b'; 'g'; 'r'}), f{end+1} = 'categories'; end
+if ~isequal(double(C), [3 1 2 1 3]), f{end+1} = 'double(categorical)'; end
+if ~isequal(string(C), ["r", "b", "g", "b", "r"]), f{end+1} = 'string(categorical)'; end
+s = evalc('y = [1 2 3]');
+if isempty(strfind(s, sprintf('y =\n     1     2     3'))), f{end+1} = ['name = matrix: ' s]; end
+s = evalc('disp(int8([-5.5 5.5]))');
+if ~strcmp(s, sprintf('   -6    6\n')), f{end+1} = ['int8 layout: ' s]; end
+s = evalc('disp([true false true])');
+if ~strcmp(s, sprintf('   1   0   1\n')), f{end+1} = ['logical layout: ' s]; end
+msg = '';
+for i = 1:numel(f)
+    msg = [msg sprintf('%s', f{i}) ' | '];
+end
+assert(isempty(f), msg);"#;

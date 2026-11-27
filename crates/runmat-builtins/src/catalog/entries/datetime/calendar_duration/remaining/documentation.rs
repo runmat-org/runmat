@@ -53,3 +53,7 @@ doc!(NE,"calendarDuration.ne","Compare calendar components for inequality.",
     "Returns the logical complement of calendarDuration equality, retaining its component tolerance and NaN/infinity behavior. It does not compare date-anchored elapsed duration.",
     "tf = calmonths(2) ~= calmonths(3);",
     "assert(islogical(tf)); assert(tf == 1);",RunMat);
+doc!(SUBSREF,"calendarDuration.subsref","Index the elements of a calendarDuration array.",
+    "Parentheses indexing selects elements with the standard linear, subscript, colon, end and logical index rules and returns a calendarDuration of the selected shape; the month and day components move together (calendarDuration.html). Brace and member indexing are rejected.",
+    "c = calmonths(1:3); m = calmonths(c(2)); r = c([3 1]);",
+    "assert(m == 2); assert(iscalendarduration(r)); assert(isequal(size(r), [1 2]));",Matlab);

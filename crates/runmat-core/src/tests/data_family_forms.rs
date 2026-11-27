@@ -232,3 +232,13 @@ fn round_fifteen_forms() {
     let mut session = RunMatSession::with_options(false, false).expect("session");
     run_clean(&mut session, &ROUND_FIFTEEN_FORMS.replace("@DIR@", &folder));
 }
+
+/// Round 16 forms: a workspace variable from an earlier submission keeps
+/// `x -1` an expression; calendarDuration display and indexing; zoned
+/// datetime concatenation; H:m:s seconds.
+#[test]
+fn round_sixteen_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, "x16 = 5;");
+    run_clean(&mut session, ROUND_SIXTEEN_FORMS);
+}

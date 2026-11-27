@@ -89,7 +89,10 @@ pub(super) fn write_serial_display(
             "-Inf"
         })
     } else {
-        naive_from_datenum(serial)?
+        // A present-day serial resolves about 10 microseconds, so the clock
+        // snaps to the whole second it lies within 50 microseconds of;
+        // otherwise 14:05:09 stored as 14:05:08.99999 would show second 8.
+        clock_from_serial(serial)?
             .format(chrono_format)
             .write_to(out)
     };

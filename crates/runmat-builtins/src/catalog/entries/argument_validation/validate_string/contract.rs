@@ -28,7 +28,8 @@ pub const VALIDATE_STRING_ERROR_TYPE: BuiltinErrorDescriptor = BuiltinErrorDescr
     code: "RM.VALIDATE_STRING.INVALID_TYPE",
     identifier: Some("MATLAB:invalidType"),
     when: "str is not a character vector or string scalar.",
-    message: "Expected input to be one of these types:\n\nchar, string\n\nInstead its type was double.",
+    message:
+        "Expected input to be one of these types:\n\nchar, string\n\nInstead its type was double.",
 };
 const TEXT_CONTROL: BuiltinParamType = BuiltinParamType::Any;
 pub const VALIDATE_STRING_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {

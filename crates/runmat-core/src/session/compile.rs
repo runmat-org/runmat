@@ -1822,10 +1822,18 @@ impl RunMatSession {
             frozen_initializers,
         ) = {
             let _span = info_span!("runtime.parse").entered();
-            let mut ast = runmat_parser::parse_with_profile(
-                input,
-                frontend.parse_profile(ParserOptions::new(self.compat_mode)),
-            )?;
+            let profile = frontend.parse_profile(ParserOptions::new(self.compat_mode));
+            // At the prompt, a workspace variable keeps `x -1` an expression,
+            // as a name assigned in the same submission does.
+            let mut ast = if repl_submission {
+                runmat_parser::parse_with_profile_and_variables(
+                    input,
+                    profile,
+                    workspace_bindings.keys().map(String::as_str),
+                )?
+            } else {
+                runmat_parser::parse_with_profile(input, profile)?
+            };
             if let Some(authority) = test_authority {
                 authority
                     .select_program(&mut ast, input, self.compat_mode)

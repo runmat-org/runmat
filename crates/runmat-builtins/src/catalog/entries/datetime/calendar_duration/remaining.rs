@@ -15,6 +15,7 @@ pub enum CalendarResidualOperation {
     Minus,
     Eq,
     Ne,
+    Subsref,
 }
 impl CalendarResidualOperation {
     pub const fn name(self) -> &'static str {
@@ -25,6 +26,7 @@ impl CalendarResidualOperation {
             Self::Minus => "calendarDuration.minus",
             Self::Eq => "calendarDuration.eq",
             Self::Ne => "calendarDuration.ne",
+            Self::Subsref => "calendarDuration.subsref",
         }
     }
     pub const fn entry(self) -> &'static BuiltinCatalogEntry {
@@ -35,6 +37,7 @@ impl CalendarResidualOperation {
             Self::Minus => &CALENDAR_DURATION_MINUS_CATALOG_ENTRY,
             Self::Eq => &CALENDAR_DURATION_EQ_CATALOG_ENTRY,
             Self::Ne => &CALENDAR_DURATION_NE_CATALOG_ENTRY,
+            Self::Subsref => &CALENDAR_DURATION_SUBSREF_CATALOG_ENTRY,
         }
     }
     pub const fn input_count(self) -> Option<usize> {
@@ -52,6 +55,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &CALENDAR_DURATION_MINUS_CATALOG_ENTRY,
     &CALENDAR_DURATION_EQ_CATALOG_ENTRY,
     &CALENDAR_DURATION_NE_CATALOG_ENTRY,
+    &CALENDAR_DURATION_SUBSREF_CATALOG_ENTRY,
 ];
 
 pub const CALENDAR_RESIDUAL_ERROR_ARGUMENT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
@@ -107,6 +111,22 @@ const BINARY: [BuiltinParamDescriptor; 2] = [
         arity: BuiltinParamArity::Required,
         default: None,
         description: "calendarDuration; plus also accepts datetime.",
+    },
+];
+const SUBSREF_INPUTS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "obj",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "calendarDuration receiver.",
+    },
+    BuiltinParamDescriptor {
+        name: "S",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Standard substruct-compatible parentheses index path.",
     },
 ];
 const IGNORED: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
@@ -296,4 +316,14 @@ operation!(
     true,
     NE,
     comparison
+);
+operation!(
+    CALENDAR_DURATION_SUBSREF_CATALOG_ENTRY,
+    CALENDAR_DURATION_SUBSREF_DESCRIPTOR,
+    Subsref,
+    "out = calendarDuration.subsref(obj,S)",
+    &SUBSREF_INPUTS,
+    true,
+    SUBSREF,
+    subsref
 );

@@ -388,17 +388,36 @@ fn category_index(
             ));
         }
     }
-    let output = ValueFact::proven(
-        ValueKindFact::Object(ObjectFact {
-            class: None,
-            runtime_class: Some(class.owned()),
-            properties: BTreeMap::new(),
-            properties_complete: false,
-            handle_semantics: Some(false),
-        }),
-        ShapeFact::Unknown,
-        StorageFact::Opaque,
-    );
+    if let Some(path) = request.arguments.get(1) {
+        if !matches!(path.kind, ValueKindFact::Unknown | ValueKindFact::Struct(_)) {
+            diagnostics.push(argument_error(
+                "RM-TABULAR-SUBSCRIPT-PATH",
+                "expected a standard subscript structure or structure array",
+                1,
+            ));
+        }
+    }
+    // Paren reads and assignments keep the class of a receiver known to be
+    // `class`; an unknown receiver gives no invented output fact.
+    let known = request.arguments.first().is_some_and(|receiver| {
+        matches!(&receiver.kind, ValueKindFact::Object(object)
+            if object.runtime_class.as_ref() == Some(&class.owned()))
+    });
+    let output = if known {
+        ValueFact::proven(
+            ValueKindFact::Object(ObjectFact {
+                class: None,
+                runtime_class: Some(class.owned()),
+                properties: BTreeMap::new(),
+                properties_complete: false,
+                handle_semantics: Some(false),
+            }),
+            ShapeFact::Unknown,
+            StorageFact::Opaque,
+        )
+    } else {
+        ValueFact::unknown(DynamicReason::DynamicDispatch)
+    };
     finish_fixed(entry, request, output, diagnostics)
 }
 

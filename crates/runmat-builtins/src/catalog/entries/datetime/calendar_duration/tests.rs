@@ -63,6 +63,7 @@ fn extracted_declarations_keep_all_public_identity_and_extension_exports() {
             "calendarDuration.minus",
             "calendarDuration.eq",
             "calendarDuration.ne",
+            "calendarDuration.subsref",
         ]
     );
     assert_eq!(CALENDAR_DURATION_EXTENSIONS.len(), 3);
