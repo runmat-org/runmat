@@ -234,6 +234,16 @@ impl PlotOverlay {
         ((estimated_label_width / slot_width).ceil().max(1.0)) as usize
     }
 
+    /// Y-axis text labels stack vertically: they need one line of height per
+    /// slot, whatever their width.
+    fn label_stride_vertical(count: usize, axis_span_px: f32, font_size_px: f32) -> usize {
+        if count <= 1 || axis_span_px <= 1.0 {
+            return 1;
+        }
+        let slot_height = (axis_span_px / count as f32).max(1.0);
+        ((font_size_px * 1.3 / slot_height).ceil().max(1.0)) as usize
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn draw_histogram_axis_ticks(
         &self,
@@ -2762,7 +2772,11 @@ impl PlotOverlay {
                     .filter(|labels| !labels.is_empty())
                 {
                     cat_y = true;
-                    let stride = Self::label_stride(labels, plot_rect.height(), tick_font.size);
+                    let stride = Self::label_stride_vertical(
+                        labels.len(),
+                        plot_rect.height(),
+                        tick_font.size,
+                    );
                     for (label_idx, label) in labels.iter().enumerate() {
                         if label_idx != 0
                             && label_idx != labels.len() - 1
@@ -2851,7 +2865,11 @@ impl PlotOverlay {
                     }
                 } else {
                     cat_y = true;
-                    let stride = Self::label_stride(&labels, plot_rect.height(), tick_font.size);
+                    let stride = Self::label_stride_vertical(
+                        labels.len(),
+                        plot_rect.height(),
+                        tick_font.size,
+                    );
                     // Draw Y categorical labels at integer positions (1..n)
                     for (label_idx, label) in labels.iter().enumerate() {
                         if label_idx != 0
