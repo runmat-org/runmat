@@ -108,6 +108,20 @@ pub fn feature_form(path: &str, text: &str, id: &str) -> Result<Form, EditFailur
     let target = serde_json::to_value(&feature.kind).map_err(|e| model(e.to_string()))?;
     let tag = target["feature"].as_str().unwrap_or_default().to_owned();
     let picks = Picks::new(&document, path, text);
+    // A structural member reads straight into its form: the Size the search can't compose.
+    if let Some(values) = crate::weldment_edits::member_form(&target) {
+        let writes = lowered("weldment.structural-member", &values, &picks)
+            .ok()
+            .flatten()
+            .and_then(|kinds| kinds.into_iter().next())
+            .and_then(|(_, kind)| serde_json::from_value::<FeatureKind>(kind).ok());
+        if writes.as_ref() == Some(&feature.kind) {
+            return Ok(Form {
+                command: "weldment.structural-member".into(),
+                values,
+            });
+        }
+    }
     let harvest = Harvest::of(&target, &document);
     let commands: Vec<CommandDescriptor> = ADDERS.with(|all| {
         let mut matching: Vec<CommandDescriptor> = all
