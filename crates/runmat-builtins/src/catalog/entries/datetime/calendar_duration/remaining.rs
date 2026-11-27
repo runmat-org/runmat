@@ -4,6 +4,8 @@ use runmat_types::{CallInference, CallRequest, EffectKind, ExecutionStackRequire
 
 mod documentation;
 mod inference;
+mod isnat;
+pub use isnat::*;
 #[cfg(test)]
 mod tests;
 
@@ -47,6 +49,7 @@ impl CalendarResidualOperation {
 }
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &ISDATETIME_CATALOG_ENTRY,
+    &ISNAT_CATALOG_ENTRY,
     &DATETICK_CATALOG_ENTRY,
     &CALENDAR_DURATION_PLUS_CATALOG_ENTRY,
     &CALENDAR_DURATION_MINUS_CATALOG_ENTRY,
