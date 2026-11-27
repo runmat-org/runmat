@@ -21,6 +21,7 @@ pub(crate) fn lower_stmt_with_replacements(
     await_replacements: &crate::lowering::AwaitReplacements,
     prepared_assignment: Option<&crate::MirPreparedAssignment>,
 ) -> Result<Vec<MirStmt>, HirError> {
+    runmat_gc_api::safepoint_poll();
     Ok(match &stmt.kind {
         HirStmtKind::Assign(place, expr, suppressed) => {
             let mut stmts = Vec::new();

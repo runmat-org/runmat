@@ -29,6 +29,7 @@ fn certify_numerical_suspension(
     use std::collections::BTreeSet;
     let mut certified = BTreeSet::new();
     loop {
+        runmat_gc_api::safepoint_poll();
         let mut changed = false;
         for function in &store.functions {
             let Some(CallableIdentity::BoundFunction(local)) = function.callable.identity.as_ref()

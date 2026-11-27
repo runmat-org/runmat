@@ -22,6 +22,7 @@ compiler = [
 ]
 
 [dependencies]
+runmat-gc-api = { workspace = true }
 runmat-execution = { workspace = true }
 runmat-execution-artifact = { workspace = true }
 runmat-builtins = { workspace = true }

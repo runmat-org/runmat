@@ -10,7 +10,9 @@
 //! A thread attaches when it first allocates or registers a thread-local root
 //! and detaches when it exits. Safepoints are the points where the thread
 //! could collect by itself (allocation entry, collection entry, the slot after
-//! a rooted allocation), plus explicit [`gc_safepoint`] polls. A thread that
+//! a rooted allocation), plus explicit [`gc_safepoint`] polls. Crates that
+//! cannot depend on this one poll through `runmat_gc_api::safepoint_poll`,
+//! which shares the stop flag and calls [`gc_safepoint`]. A thread that
 //! blocks without polling should wrap the wait in [`GcSafeRegion`].
 //!
 //! The stop is bounded: when another thread does not reach a safepoint in
@@ -20,7 +22,7 @@ use crate::GcHandle;
 use parking_lot::{Condvar, Mutex};
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::ThreadId;
 use std::time::Duration;
 
@@ -89,7 +91,6 @@ struct World {
 static WORLD: once_cell::sync::Lazy<Mutex<World>> =
     once_cell::sync::Lazy::new(|| Mutex::new(World::default()));
 static WORLD_CHANGED: Condvar = Condvar::new();
-static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 /// Milliseconds since `BACKOFF_ORIGIN` before which automatic stops are skipped.
 static AUTOMATIC_BACKOFF_UNTIL: AtomicU64 = AtomicU64::new(0);
 static BACKOFF_ORIGIN: once_cell::sync::Lazy<runmat_time::Instant> =
@@ -112,6 +113,13 @@ thread_local! {
     static ATTACHED: Cell<bool> = const { Cell::new(false) };
     static ATTACHMENT: Attachment = const { Attachment };
     static SAFE_REGION_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Ask the other attached threads to stop. Their polls through
+/// `runmat_gc_api::safepoint_poll` reach [`gc_safepoint`].
+fn request_stop() {
+    runmat_gc_api::install_safepoint_handler(gc_safepoint);
+    runmat_gc_api::set_stop_requested(true);
 }
 
 fn is_attached() -> bool {
@@ -194,7 +202,16 @@ pub fn gc_other_threads_hold_roots() -> bool {
 /// children of a value it is about to allocate); they are published with its
 /// roots.
 pub(crate) fn poll(extra: impl FnOnce() -> Vec<GcHandle>) {
-    if !STOP_REQUESTED.load(Ordering::SeqCst) || !is_attached() {
+    poll_inner(extra, true);
+}
+
+/// `park_when_incomplete: false` makes this an optional safepoint: when the
+/// thread cannot read its own roots here (for example while its class state
+/// is mutably borrowed), it keeps running and stops at a later safepoint.
+/// Parking with incomplete roots would make the stop's collection or
+/// reachability query give up at once.
+fn poll_inner(extra: impl FnOnce() -> Vec<GcHandle>, park_when_incomplete: bool) {
+    if !runmat_gc_api::stop_requested() || !is_attached() {
         return;
     }
     let me = std::thread::current().id();
@@ -208,6 +225,9 @@ pub(crate) fn poll(extra: impl FnOnce() -> Vec<GcHandle>) {
         roots.extend(extra());
         roots
     });
+    if published.is_none() && !park_when_incomplete {
+        return;
+    }
     let mut world = WORLD.lock();
     if world.stop_owner.is_none_or(|owner| owner == me) {
         return;
@@ -229,9 +249,13 @@ pub(crate) fn poll(extra: impl FnOnce() -> Vec<GcHandle>) {
 }
 
 /// Stop at a safepoint if another thread requested a stop. Call this only
-/// where every GC handle the thread still needs is rooted.
+/// where every GC handle the thread still needs is rooted. The thread stops
+/// only when it can read its own roots; otherwise it keeps running and stops
+/// at a later safepoint. Long loops that allocate no GC values (compiler
+/// passes, code generation, artifact decoding) call this through
+/// `runmat_gc_api::safepoint_poll`, so a stop does not wait for them.
 pub fn gc_safepoint() {
-    poll(Vec::new);
+    poll_inner(Vec::new, false);
 }
 
 /// Marks a blocking wait during which the thread neither touches GC values
@@ -312,7 +336,7 @@ impl Drop for StoppedWorld {
         world.stop_depth = world.stop_depth.saturating_sub(1);
         if world.stop_depth == 0 {
             world.stop_owner = None;
-            STOP_REQUESTED.store(false, Ordering::SeqCst);
+            runmat_gc_api::set_stop_requested(false);
         }
         drop(world);
         WORLD_CHANGED.notify_all();
@@ -388,7 +412,7 @@ pub(crate) fn stop_the_world(kind: StopKind) -> Option<StoppedWorld> {
         // Nobody else is running: no request is needed.
         world.stop_owner = Some(me);
         world.stop_depth = 1;
-        STOP_REQUESTED.store(true, Ordering::SeqCst);
+        request_stop();
         return Some(StoppedWorld {
             foreign_roots: foreign,
         });
@@ -403,7 +427,7 @@ pub(crate) fn stop_the_world(kind: StopKind) -> Option<StoppedWorld> {
     };
     world.stop_owner = Some(me);
     world.stop_depth = 1;
-    STOP_REQUESTED.store(true, Ordering::SeqCst);
+    request_stop();
     let started = runmat_time::Instant::now();
     loop {
         if let Some(foreign) = foreign_roots(&world, me) {
@@ -415,7 +439,7 @@ pub(crate) fn stop_the_world(kind: StopKind) -> Option<StoppedWorld> {
         if elapsed >= wait {
             world.stop_owner = None;
             world.stop_depth = 0;
-            STOP_REQUESTED.store(false, Ordering::SeqCst);
+            runmat_gc_api::set_stop_requested(false);
             drop(world);
             WORLD_CHANGED.notify_all();
             if kind == StopKind::Automatic {
@@ -432,7 +456,7 @@ pub(crate) fn stop_the_world(kind: StopKind) -> Option<StoppedWorld> {
 
 /// Whether another thread currently owns a stop.
 pub(crate) fn foreign_stop_active() -> bool {
-    STOP_REQUESTED.load(Ordering::SeqCst)
+    runmat_gc_api::stop_requested()
         && WORLD
             .lock()
             .stop_owner

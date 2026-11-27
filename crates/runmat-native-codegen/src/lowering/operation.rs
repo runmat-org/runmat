@@ -80,6 +80,7 @@ pub(super) fn lower_statement(
     requirements: OperationRequirements,
     side_effect_epoch: &mut NativeValueId,
 ) -> NativeCodegenResult<NativeInstruction> {
+    runmat_gc_api::safepoint_poll();
     let construct = runmat_mir::statement_construct_kind(statement);
     let mut all_inputs = inputs;
     all_inputs.extend(statement_inputs(statement, locals)?);

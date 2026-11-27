@@ -187,3 +187,44 @@ fn a_thread_blocked_in_a_safe_region_does_not_delay_a_collection() {
         worker.join().unwrap();
     });
 }
+
+#[test]
+fn a_thread_polling_without_allocating_stops_promptly() {
+    gc_test_context(|| {
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let release = Arc::new(AtomicBool::new(false));
+        let worker_release = Arc::clone(&release);
+        let worker = thread::spawn(move || {
+            let handle = gc_allocate(Value::String("worker-root".into())).unwrap();
+            let root = gc_register_root(handle_root(handle, "polling-worker")).unwrap();
+            ready_tx.send(()).unwrap();
+            // Long CPU work that allocates no GC values, as a compiler pass
+            // does, polling through the dependency-free API.
+            while !worker_release.load(Ordering::Acquire) {
+                runmat_gc_api::safepoint_poll();
+                std::hint::spin_loop();
+            }
+            let live = gc_clone_value(&handle).is_ok();
+            gc_unregister_root(root).unwrap();
+            live
+        });
+        ready_rx.recv().unwrap();
+        for round in 0..5 {
+            let garbage = gc_allocate(Value::String(format!("garbage-{round}").into())).unwrap();
+            let started = std::time::Instant::now();
+            let collected = GC.collect_major().unwrap();
+            let elapsed = started.elapsed();
+            assert!(collected >= 1, "round {round}: the collection ran");
+            assert!(
+                gc_clone_value(&garbage).is_err(),
+                "round {round}: garbage is freed"
+            );
+            assert!(
+                elapsed < super::EXPLICIT_STOP_WAIT / 5,
+                "round {round}: the collection took {elapsed:?}; the polling thread did not stop"
+            );
+        }
+        release.store(true, Ordering::Release);
+        assert!(worker.join().unwrap(), "the worker's rooted value survives");
+    });
+}

@@ -129,6 +129,7 @@ fn analyze_body_impl(
     let spmd_exits = crate::analysis::parallel::spmd_exit_projections(body);
 
     while let Some(block_index_value) = worklist.pop_front() {
+        runmat_gc_api::safepoint_poll();
         let Some(input) = entries[block_index_value].clone() else {
             continue;
         };
