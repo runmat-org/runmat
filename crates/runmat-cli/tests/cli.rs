@@ -177,6 +177,11 @@ fn script_statement_calls_run_at_nargout_zero() {
         ("c = {6, 7};\nc{1};\ndisp(ans)", "6\n"),
         ("s.f = 4;\ns.f;\ndisp(ans)", "4\n"),
         ("5;\ntic\ntic;\ndisp(ans)", "5\n"),
+        // Expanded arguments take the same nargout-0 route.
+        ("a = {4};\ntwice(a{:});\ndisp(ans)\ntwice(a{:})", "8\nans = 8\n"),
+        ("a = {0};\nsin(a{:});\ndisp(ans)", "0\n"),
+        ("5;\na = {1};\nnoout(a{:});\nmaybe(a{1} - 1);\ndisp(ans)", "5\n"),
+        ("5;\na = {'x'};\nfprintf('%s\\n', a{:});\ndisp(ans)", "x\n5\n"),
     ] {
         let source = format!("{statements}\n{FUNCTIONS}");
         let output = run_output_contract_script(&source, false);
