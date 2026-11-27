@@ -546,7 +546,7 @@ fn struct_field_matrix_summarised() {
     let mut sv = runmat_value::UnboundedStructValueBuilder::new();
     sv.insert("A", Value::Tensor(tensor));
     let lines = render_value(&Value::Struct(sv.finish()), RenderMode::TopLevel);
-    assert_eq!(lines, vec!["    A: [2x2 double]".to_string()]);
+    assert_eq!(lines, vec!["    A: [2×2 double]".to_string()]);
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -627,7 +627,7 @@ fn integer_tensor_nested_summary_preserves_class() {
 
     let lines = render_value(&Value::Struct(fields.finish()), RenderMode::TopLevel);
 
-    assert_eq!(lines, vec!["    values: [1x2 int16]".to_string()]);
+    assert_eq!(lines, vec!["    values: [1×2 int16]".to_string()]);
 }
 
 #[test]
@@ -671,7 +671,7 @@ fn native_single_tensor_nested_summary_preserves_class() {
 
     let lines = render_value(&Value::Struct(fields.finish()), RenderMode::TopLevel);
 
-    assert_eq!(lines, vec!["    values: [1x2 single]".to_string()]);
+    assert_eq!(lines, vec!["    values: [1×2 single]".to_string()]);
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -689,14 +689,14 @@ fn integer_sparse_cell_summary_preserves_class() {
 
     assert_eq!(
         format_for_disp(&cell),
-        vec!["    [2x2 sparse uint64]".to_string()]
+        vec!["    [2×2 sparse uint64]".to_string()]
     );
 
     let mut fields = runmat_value::UnboundedStructValueBuilder::new();
     fields.insert("values", Value::SparseTensor(sparse));
     assert_eq!(
         format_for_disp(&Value::Struct(fields.finish())),
-        vec!["    values: <sparse 2x2 uint64 nnz=2>".to_string()]
+        vec!["    values: <sparse 2×2 uint64 nnz=2>".to_string()]
     );
 }
 
@@ -718,13 +718,13 @@ fn typed_complex_integer_display_uses_exact_components_and_class() {
     fields.insert("values", Value::ComplexTensor(tensor.clone()));
     assert_eq!(
         render_value(&Value::Struct(fields.finish()), RenderMode::TopLevel),
-        vec!["    values: [1x2 complex uint64]".to_string()]
+        vec!["    values: [1×2 complex uint64]".to_string()]
     );
 
     let cell = make_cell(vec![Value::ComplexTensor(tensor)], 1, 1).expect("cell");
     assert_eq!(
         format_for_disp(&cell),
-        vec!["    [1x2 complex uint64]".to_string()]
+        vec!["    [1×2 complex uint64]".to_string()]
     );
 }
 

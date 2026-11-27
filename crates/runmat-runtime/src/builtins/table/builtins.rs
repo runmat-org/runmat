@@ -2,6 +2,7 @@ use super::*;
 
 mod analytics;
 mod constructors;
+pub(crate) mod datastores;
 pub(crate) mod conversions;
 mod indexing;
 mod io;

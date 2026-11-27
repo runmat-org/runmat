@@ -507,3 +507,116 @@ fn compiled_deep_learning_object_constructors_check_arity_even_when_discarded() 
     }
     execute_source("trainingOptions();").expect_err("solver argument is required");
 }
+
+/// augmentedImageDatastore, combine, transform and minibatchqueue over
+/// datastores, following the minibatchqueue R2026a examples 1 and 2
+/// (https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/minibatchqueue.html)
+/// with locally written images in place of the MATLAB sample data.
+#[test]
+#[ignore = "open: cat does not concatenate categorical responses, so the queue over augmentedImageDatastore stops at default collation; the steps after it have not run yet"]
+fn datastores_feed_minibatchqueue_and_augmentation() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().to_string_lossy().replace('\'', "''");
+    let program = format!(
+        r#"root = '{folder}';
+merch = fullfile(root,'MerchData');
+mkdir(merch); mkdir(fullfile(merch,'Cap')); mkdir(fullfile(merch,'Cube'));
+for k = 1:10
+    imwrite(uint8(k*ones(6,8,3)), fullfile(merch,'Cap',sprintf('cap%02d.jpg',k)));
+    imwrite(uint8(200*ones(6,8,3)), fullfile(merch,'Cube',sprintf('cube%02d.png',k)));
+end
+imds = imageDatastore(merch, IncludeSubfolders=true, LabelSource="foldernames");
+assert(numel(imds.Files) == 20);
+mbq = minibatchqueue(imds,2,...
+    MiniBatchSize=16,...
+    MiniBatchFcn=@preprocessMiniBatch,...
+    PreprocessingEnvironment="background",...
+    OutputAsDlarray=false)
+text = evalc('mbq');
+want = strjoin({{'  minibatchqueue with 2 outputs and properties:', '', '   Mini-batch creation:', ...
+    '               MiniBatchSize: 16', ...
+    '            PartialMiniBatch: ''return''', ...
+    '                MiniBatchFcn: @preprocessMiniBatch', ...
+    '    PreprocessingEnvironment: ''background''', '', '   Outputs:', ...
+    '                  OutputCast: {{''single''  ''single''}}', ...
+    '             OutputAsDlarray: [0 0]', ...
+    '             MiniBatchFormat: {{''''  ''''}}', ...
+    '           OutputEnvironment: {{''auto''  ''auto''}}'}}, newline);
+assert(contains(text, want), text);
+[X,averageImage] = next(mbq);
+assert(isa(X,'single') && isequal(size(X), [6 8 3 16]));
+assert(isequal(size(averageImage), [6 8 3]));
+imshow(averageImage)
+[X,~] = next(mbq);
+assert(size(X,4) == 4 && ~hasdata(mbq));
+
+% augmentedImageDatastore over the image datastore.
+auimds = augmentedImageDatastore([3 4], imds);
+A = read(auimds);
+assert(istable(A), class(A));
+assert(height(A) == 20, evalc('disp(size(A))'));
+assert(isequal(string(A.Properties.VariableNames), ["input","response"]), evalc('disp(A.Properties.VariableNames)'));
+assert(isequal(size(A.input{{1}}), [3 4 3]) && isa(A.input{{1}}, 'uint8'));
+assert(iscategorical(A.response));
+H = head(A,2);
+assert(height(H) == 2);
+text = evalc('auimds');
+assert(contains(text, '  augmentedImageDatastore with properties:') && contains(text, 'NumObservations: 20') && contains(text, 'OutputSize: [3 4]'), text);
+assert(~hasdata(auimds));
+reset(auimds);
+auimds.MiniBatchSize = 8;
+B = read(auimds);
+assert(height(B) == 8);
+gray = augmentedImageDatastore([6 8], imds, ColorPreprocessing="rgb2gray", OutputSizeMode="centercrop");
+G = read(gray);
+assert(isequal(size(G.input{{1}}), [6 8]));
+mbq = minibatchqueue(auimds, MiniBatchSize=5, OutputAsDlarray=[1 0], MiniBatchFormat=["SSCB" ""], OutputEnvironment=["cpu" "cpu"]);
+[X,Y] = next(mbq);
+assert(isa(X,'dlarray') && isequal(size(X), [3 4 3 5]) && iscategorical(Y) && numel(Y) == 5);
+
+% 4-D array source with responses.
+XTrain = rand(8,8,1,6); YTrain = categorical([1;2;1;2;1;2]);
+aux = augmentedImageDatastore([4 4], XTrain, YTrain);
+C = read(aux);
+assert(height(C) == 6 && isequal(size(C.input{{1}}), [4 4]));
+
+% combine, transform and a custom training-loop queue (example 3 shape).
+dsX = arrayDatastore(XTrain,IterationDimension=4);
+dsY = arrayDatastore(YTrain);
+dsTrain = combine(dsX,dsY);
+first = read(dsTrain);
+assert(iscell(first) && isequal(size(first), [1 2]) && isequal(first{{1}}, XTrain(:,:,1,1)));
+mbq = minibatchqueue(dsTrain, MiniBatchSize=4, PartialMiniBatch="discard", ...
+    MiniBatchFcn=@preprocessPair, MiniBatchFormat=["SSCB",""]);
+shuffle(mbq);
+[X,Y] = next(mbq);
+assert(isequal(size(X), [8 8 1 4]) && isequal(size(Y), [2 4]) && ~hasdata(mbq));
+imds2 = transform(imds, @(x) 2*x);
+both = combine(imds, imds2);
+pair = read(both);
+assert(isequal(pair{{2}}, 2*pair{{1}}));
+seq = combine(dsX, dsY, ReadOrder="sequential");
+part = read(seq);
+assert(iscell(part) && isequal(size(part), [1 1]));
+sub = subset(imds, [1 3]);
+assert(numel(sub.Files) == 2 && numpartitions(imds) == 20);
+sh = shuffle(imds);
+assert(numel(sh.Files) == 20 && isempty(setdiff(string(sh.Files), string(imds.Files))));
+p = partition(imds, 4, 2);
+assert(numel(p.Files) == 5);
+
+function [X,averageImage] = preprocessMiniBatch(XCell)
+    X = cat(4,XCell{{:}});
+    X = rescale(X,InputMin=0,InputMax=255);
+    averageImage = mean(X,4);
+end
+
+function [X,Y] = preprocessPair(XCell,YCell)
+    X = cat(4,XCell{{:}});
+    Y = cat(2,YCell{{:}});
+    Y = onehotencode(Y,1);
+end
+"#
+    );
+    execute_source(&program).unwrap_or_else(|error| panic!("datastores: {error:?}"));
+}

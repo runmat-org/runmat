@@ -693,8 +693,57 @@ pub(crate) fn display_lines(value: &Value) -> Option<Vec<String>> {
         }
         Value::Object(object) => layer_lines(object),
         Value::ObjectArray(array) => layer_array_lines(array.shape(), array.data()),
+        Value::HandleObject(_) => {
+            crate::builtins::table::builtins::datastores::display::display_lines(value)
+                .or_else(|| queue_lines(value))
+        }
         _ => None,
     }
+}
+
+/// `minibatchqueue with N outputs and properties:` as in the minibatchqueue
+/// reference (R2026a), with the mini-batch creation and output groups.
+fn queue_lines(value: &Value) -> Option<Vec<String>> {
+    const CREATION: &[&str] = &[
+        "MiniBatchSize",
+        "PartialMiniBatch",
+        "MiniBatchFcn",
+        "PreprocessingEnvironment",
+    ];
+    const OUTPUTS: &[&str] = &[
+        "OutputCast",
+        "OutputAsDlarray",
+        "MiniBatchFormat",
+        "OutputEnvironment",
+    ];
+    let Value::HandleObject(handle) = value else {
+        return None;
+    };
+    if !handle.class_name.is(runmat_builtins::MINIBATCHQUEUE_CLASS) || !crate::is_handle_valid(handle) {
+        return None;
+    }
+    let object = runmat_gc::gc_with_value(&handle.target, |value| match value {
+        Value::Object(object) => Some(object.clone()),
+        _ => None,
+    })
+    .ok()??;
+    let outputs = match object.property("OutputCast") {
+        Some(Value::Cell(cell)) => cell.data().len(),
+        _ => 1,
+    };
+    let noun = if outputs == 1 { "output" } else { "outputs" };
+    let width = "PreprocessingEnvironment".len();
+    let mut lines = vec![
+        format!("  minibatchqueue with {outputs} {noun} and properties:"),
+        String::new(),
+        "   Mini-batch creation:".to_owned(),
+    ];
+    use crate::builtins::table::builtins::datastores::display::property_lines;
+    property_lines(&object, CREATION, width, &mut lines);
+    lines.push(String::new());
+    lines.push("   Outputs:".to_owned());
+    property_lines(&object, OUTPUTS, width, &mut lines);
+    Some(lines)
 }
 
 #[cfg(test)]

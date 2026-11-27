@@ -2,6 +2,7 @@ mod contract;
 mod facts;
 mod file_datastore;
 mod file_set;
+mod image_datastore;
 mod array_datastore;
 mod parquet_datastore;
 mod readall;
@@ -15,6 +16,10 @@ mod tests;
 pub use array_datastore::*;
 pub use file_datastore::*;
 pub use file_set::*;
+pub use image_datastore::{
+    AUGMENTED_IMAGE_DATASTORE_CLASS, COMBINED_DATASTORE_CLASS, IMAGE_DATASTORE_CLASS,
+    SEQUENTIAL_DATASTORE_CLASS, TRANSFORMED_DATASTORE_CLASS,
+};
 pub use parquet_datastore::*;
 pub use readall::*;
 pub use rowfilter::*;
@@ -48,3 +53,5 @@ pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
     &READALL_ENTRY,
     &UITABLE_ENTRY,
 ];
+
+pub(super) const DATASTORE_ENTRIES: &[&crate::BuiltinCatalogEntry] = image_datastore::ENTRIES;

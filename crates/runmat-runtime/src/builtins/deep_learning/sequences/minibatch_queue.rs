@@ -1,4 +1,4 @@
-//! Session-owned mini-batch iteration over ordinary ArrayDatastore sources.
+//! Session-owned mini-batch iteration over datastore sources.
 
 mod options;
 mod source;
@@ -270,14 +270,16 @@ pub(super) async fn minibatchqueue_builtin(
 ) -> BuiltinResult<RootedValue> {
     outputs(requested, 1, FUNCTION)?;
     let dataset = source::Dataset::admit(&datastore, FUNCTION)?;
+    // Without numOutputs the queue has one output per datastore variable.
     let count = if rest.len().is_multiple_of(2) {
-        1
+        dataset.variables().unwrap_or(1)
     } else {
         let count = rest.pop_front().expect("optional output count");
         positive_usize(&count, FUNCTION, "numOutputs")?
     };
     let options = options::Options::parse(
         count,
+        dataset.variables(),
         rest.view()
             .chunks_exact(2)
             .map(|pair| Ok((scalar_text(&pair[0], FUNCTION)?, pair[1].clone())))
@@ -378,7 +380,9 @@ pub(super) async fn minibatchqueue_next_builtin(
         .property(SOURCE)
         .ok_or_else(|| fail(NEXT, "queue is missing the source"))?;
     let data = source::Dataset::admit(data, NEXT)?;
-    let selected = data.select(&order(&snapshot, NEXT)?[batch.clone()], runtime.as_ref())?;
+    let selected = data
+        .select(&order(&snapshot, NEXT)?[batch.clone()], runtime.as_ref())
+        .await?;
     let output = source::prepare(selected, options, requested, runtime.as_ref()).await?;
     admit_cancellation(runtime.as_ref(), NEXT)?;
     publish_cursor(queue, NEXT, batch.end, None)?;

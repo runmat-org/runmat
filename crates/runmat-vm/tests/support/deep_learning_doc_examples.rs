@@ -244,8 +244,7 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
          displayed = evalc('tempLayer');\n\
          assert(contains(displayed, strjoin({'  PreluLayer with properties:', '', ...\n\
              '        Name: ''p_re_lu_1'''}, newline)), displayed);\n\
-         % Member sizes print as [20x1 single]; MATLAB prints [20×1 single] (general display item).\n\
-         assert(~isempty(regexp(displayed, 'RawAlpha: \\[20.1 single\\]', 'once')), displayed);\n\
+         assert(contains(displayed, 'RawAlpha: [20×1 single]'), displayed);\n\
          tempLayer.Alpha = reshape(tempLayer.RawAlpha,[1,1,numel(tempLayer.RawAlpha)]);\n\
          assert(isequal(size(tempLayer.Alpha), [1 1 20]));\n\
          layers = replaceLayer(layers,'p_re_lu_1', tempLayer);\n\
@@ -295,6 +294,88 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
          net = importKerasNetwork('digitsDAGnetwithPReLU.h5','Classes',classNames);\n\
          label = classify(net,I);\n\
          assert(iscategorical(label) && ismember(char(label), classNames));\n\
+",
+    ),
+    (
+        // https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.io.datastore.imagedatastore.html
+        // MATLAB's toolbox images ship only with MATLAB: the script writes
+        // files with the same names and folders first.
+        "imageDatastore",
+        "root = fullfile(pwd,'mlroot');\n\
+         mkdir(fullfile(root,'toolbox','matlab','demos')); mkdir(fullfile(root,'toolbox','matlab','imagesci'));\n\
+         imwrite(uint8(magic(8)), fullfile(root,'toolbox','matlab','demos','example.tif'));\n\
+         imwrite(uint8(repmat(reshape(1:24,4,6),[1 1 3])), fullfile(root,'toolbox','matlab','imagesci','corn.tif'));\n\
+         imwrite(uint8(ones(6,8)), fullfile(root,'toolbox','matlab','imagesci','skip.png'));\n\
+         text = evalc(['imds = imageDatastore(fullfile(root,\"toolbox\",\"matlab\"),' ...\n\
+             '\"IncludeSubfolders\",true,\"FileExtensions\",\".tif\",\"LabelSource\",\"foldernames\")']);\n\
+         assert(contains(text, strjoin({'imds =', '  ImageDatastore with properties:', '', '                       Files: {'}, newline)), text);\n\
+         text = evalc('imds');\n\
+         assert(contains(text, fullfile(root,'toolbox','matlab','demos','example.tif')), text);\n\
+         assert(contains(text, strjoin({ ...\n\
+             '                      Labels: [demos; imagesci]', ...\n\
+             '    AlternateFileSystemRoots: {}', ...\n\
+             '                    ReadSize: 1', ...\n\
+             '      SupportedOutputFormats: [\"png\"    \"jpg\"    \"jpeg\"    \"tif\"    \"tiff\"]', ...\n\
+             '         DefaultOutputFormat: \"png\"', ...\n\
+             '                     ReadFcn: @readDatastoreImage'}, newline)), text);\n\
+         assert(numel(imds.Files) == 2 && isequal(cellstr(char(imds.Labels)), {'demos';'imagesci'}));\n\
+         assert(iscell(imds.Folders) && strcmp(imds.Folders{1}, fullfile(root,'toolbox','matlab')));\n\
+         imwrite(uint8(repmat(80,10,12,3)), 'street1.jpg'); imwrite(uint8(repmat(90,10,12,3)), 'street2.jpg');\n\
+         imwrite(uint8(repmat(reshape(1:20,4,5),[1 1 3])), 'peppers.png'); copyfile(fullfile(root,'toolbox','matlab','imagesci','corn.tif'), 'corn.tif');\n\
+         imds = imageDatastore([\"street1.jpg\",\"street2.jpg\",\"peppers.png\",\"corn.tif\"]);\n\
+         assert(numel(imds.Files) == 4 && endsWith(imds.Files{3}, 'peppers.png'));\n\
+         assert(iscell(imds.Labels) && isempty(imds.Labels));\n\
+         imshow(preview(imds));\n\
+         for i = 2:3\n\
+             img = readimage(imds,i);\n\
+         end\n\
+         assert(isequal(img, uint8(repmat(reshape(1:20,4,5),[1 1 3]))));\n\
+         imgs = readall(imds);\n\
+         imshow(imgs{3})\n\
+         assert(iscell(imgs) && isequal(size(imgs), [4 1]) && isequal(imgs{3}, img));\n\
+         [data, info] = read(imds);\n\
+         assert(isequal(size(data), [10 12 3]) && endsWith(info.Filename, 'street1.jpg') && info.FileSize > 0);\n\
+         imds.ReadSize = 2;\n\
+         batch = read(imds);\n\
+         assert(iscell(batch) && numel(batch) == 2 && hasdata(imds));\n\
+         read(imds);\n\
+         assert(~hasdata(imds));\n\
+         reset(imds);\n\
+         assert(hasdata(imds));\n\
+",
+    ),
+    (
+        // https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.io.datastore.imagedatastore.spliteachlabel.html
+        "splitEachLabel",
+        "mkdir('folder1'); mkdir('folder2');\n\
+         names1 = [\"cloudCombined.png\",\"example.tif\",\"landOcean.jpg\",\"ngc6543a.jpg\",\"corn.tif\",\"street1.jpg\"];\n\
+         names2 = [\"street2.jpg\",\"peppers.png\"];\n\
+         for k = 1:6, imwrite(uint8(k*ones(4,4)), fullfile('folder1',names1(k))); end\n\
+         for k = 1:2, imwrite(uint8(100+k*ones(4,4)), fullfile('folder2',names2(k))); end\n\
+         imds = imageDatastore([fullfile('folder1',names1), fullfile('folder2',names2)], ...\n\
+             LabelSource=\"foldernames\", FileExtensions=[\".jpg\",\".png\",\".tif\"]);\n\
+         assert(isequal(cellstr(char(imds.Labels)), [repmat({'folder1'},6,1); repmat({'folder2'},2,1)]));\n\
+         [imds60,imds40] = splitEachLabel(imds,0.6);\n\
+         assert(numel(imds60.Files) == 4 && numel(imds40.Files) == 4);\n\
+         assert(isequal(imds60.Files, imds.Files([1 2 3 7])) && isequal(imds40.Files, imds.Files([4 5 6 8])));\n\
+         [imds1,imds2] = splitEachLabel(imds,1);\n\
+         assert(isequal(imds1.Files, imds.Files([1 7])) && numel(imds2.Files) == 6);\n\
+         [imds60, imds10, imds30] = splitEachLabel(imds,0.6,0.1);\n\
+         assert(numel(imds60.Files) == 4 && numel(imds10.Files) == 0 && numel(imds30.Files) == 4);\n\
+         [imds1, imds2, imds3] = splitEachLabel(imds,1,1);\n\
+         assert(isequal(imds1.Files, imds.Files([1 7])) && isequal(imds2.Files, imds.Files([2 8])) && numel(imds3.Files) == 4);\n\
+         [imds1, imds2] = splitEachLabel(imds,1,'randomized');\n\
+         assert(numel(imds1.Files) == 2 && numel(imds2.Files) == 6);\n\
+         assert(sum(imds1.Labels == 'folder1') == 1 && sum(imds1.Labels == 'folder2') == 1);\n\
+         assert(isempty(intersect(string(imds1.Files), string(imds2.Files))));\n\
+         [imds60, imds40] = splitEachLabel(imds,0.6,'Include','folder1');\n\
+         assert(isequal(imds60.Files, imds.Files(1:3)) && isequal(imds40.Files, imds.Files(4:6)));\n\
+         [e60, e40] = splitEachLabel(imds,0.6,'Exclude','folder2');\n\
+         assert(isequal(e60.Files, imds60.Files) && isequal(e40.Files, imds40.Files));\n\
+         text = evalc('imds40');\n\
+         assert(contains(text, '  ImageDatastore with properties:') && contains(text, 'Labels: [folder1; folder1; folder1]'), text);\n\
+         counts = countEachLabel(imds);\n\
+         assert(isequal(counts.Count, [6;2]) && isequal(cellstr(char(counts.Label)), {'folder1';'folder2'}));\n\
 ",
     ),
 ];

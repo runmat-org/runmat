@@ -5,7 +5,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         "`disp(X)` prints one value to the Command Window without a variable-name header or public output. It accepts exactly one argument; use `fprintf` or `sprintf` for multiple formatted values.",
         "Numeric, logical, and complex arrays use column-major layout, right-aligned columns, and the active numeric `format`. N-D arrays print 2-D pages with `(:,:,[...]) =` headers.",
         "Character arrays print each row without quotes. String scalars and arrays print contents; an empty string prints a blank line and missing strings appear as `<missing>`.",
-        "Structures indent fields by four spaces, summarize nested arrays, and render cells as a compact indented grid with MATLAB-style element summaries such as `[2x2 double]`, `'text'`, and `\"string\"`. Nested cells summarize as `[mxn cell]`.",
+        "Structures indent fields by four spaces, summarize nested arrays, and render cells as a compact indented grid with MATLAB-style element summaries such as `[2×2 double]`, `'text'`, and `\"string\"`. Nested cells summarize as `[mxn cell]`.",
         "Empty built-in numeric, logical, complex, character, string-array, and cell-array values print no text. Every printed line ends with a newline; use `fprintf` if a trailing newline is unwanted.",
     ] },
     BuiltinDocumentationSection { heading: "Resident values", paragraphs: &[

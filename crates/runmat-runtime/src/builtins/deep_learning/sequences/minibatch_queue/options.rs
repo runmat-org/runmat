@@ -24,6 +24,7 @@ pub(super) struct Options {
     pub batch_size: usize,
     pub discard: bool,
     pub processor: Option<Value>,
+    pub environment: String,
     pub outputs: Vec<Output>,
 }
 
@@ -108,12 +109,14 @@ const ENVIRONMENTS: &[&str] = &["auto", "cpu", "gpu"];
 impl Options {
     pub(super) fn parse(
         count: usize,
+        variables: Option<usize>,
         pairs: impl IntoIterator<Item = (String, Value)>,
     ) -> BuiltinResult<Self> {
         let mut out = Self {
             batch_size: 128,
             discard: false,
             processor: None,
+            environment: "serial".into(),
             outputs: Vec::new(),
         };
         out.outputs
@@ -151,17 +154,21 @@ impl Options {
                     choice(&value, "MiniBatchFcn", &["collate"])?;
                 }
                 "preprocessingenvironment" => {
-                    if choice(
+                    // 'background' prepares batches ahead of `next` in MATLAB;
+                    // the batches are identical, so the queue prepares them
+                    // when `next` runs. 'parallel' needs the process pool.
+                    let environment = choice(
                         &value,
                         "PreprocessingEnvironment",
                         &["serial", "background", "parallel"],
-                    )? != "serial"
-                    {
+                    )?;
+                    if environment == "parallel" {
                         return Err(unsupported(
                             FUNCTION,
-                            "only serial preprocessing is implemented",
+                            "parallel preprocessing is not implemented",
                         ));
                     }
+                    out.environment = environment;
                 }
                 "dispatchinbackground" => {
                     if logical_scalar(&value, FUNCTION, "DispatchInBackground")? {
@@ -204,11 +211,13 @@ impl Options {
                 _ => return Err(fail(FUNCTION, format!("unknown option '{name}'"))),
             }
         }
-        if out.processor.is_none() && count != 1 {
-            return Err(fail(
-                FUNCTION,
-                "the source provides one output; multiple outputs require MiniBatchFcn",
-            ));
+        if let Some(variables) = variables {
+            if out.processor.is_none() && count != variables {
+                return Err(fail(
+                    FUNCTION,
+                    format!("the source provides {variables} variables; a different number of outputs requires MiniBatchFcn"),
+                ));
+            }
         }
         if out
             .outputs
@@ -249,7 +258,10 @@ impl Options {
                     .clone()
                     .unwrap_or_else(|| character_row("collate")),
             ),
-            ("PreprocessingEnvironment", character_row("serial")),
+            (
+                "PreprocessingEnvironment",
+                character_row(&self.environment),
+            ),
             ("OutputCast", cell(|output| &output.cast)?),
             ("OutputEnvironment", cell(|output| &output.environment)?),
             ("MiniBatchFormat", cell(|output| &output.format)?),
@@ -287,7 +299,7 @@ impl Options {
                 .ok_or_else(|| fail(FUNCTION, format!("queue is missing {key}")))?;
             pairs.push((key.to_string(), value.clone()));
         }
-        Self::parse(count, pairs)
+        Self::parse(count, None, pairs)
     }
 }
 

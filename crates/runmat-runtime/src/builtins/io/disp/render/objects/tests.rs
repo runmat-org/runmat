@@ -547,7 +547,7 @@ fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility
     assert_eq!(
         entries[0].text.as_str(),
         concat!(
-            "1x2 example.DetailedObject (handle) array with properties:\n",
+            "1×2 example.DetailedObject (handle) array with properties:\n",
             "    alpha\n    zeta\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
             "  Verified public event declarations: DetailChanged, InheritedChanged\n",
@@ -670,7 +670,7 @@ fn selected_object_report_uses_exact_superclass_visibility_and_constants() {
     assert_eq!(
         entries[0].text.as_str(),
         concat!(
-            "1x2 example.DetailedObject array with properties:\n",
+            "1×2 example.DetailedObject array with properties:\n",
             "    alpha\n    sharedConstant\n    zeta\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
             "  Superclasses: example.DisplayBase\n"
@@ -884,7 +884,7 @@ fn selected_scalar_property_section(is_handle: bool) {
             );
         }
         let names = entries[2].text.as_str();
-        assert!(names.starts_with("1x2 example.DetailedObject (handle) array with properties:\n"));
+        assert!(names.starts_with("1×2 example.DetailedObject (handle) array with properties:\n"));
         assert!(names.contains("    zeta\n    alpha\n"));
         assert_eq!(calls.get(), 3);
     }
@@ -1100,7 +1100,7 @@ fn managed_intrinsic_report_matches_ordinary_output_and_retains_only_admitted_te
         ),
         (
             Value::StringArray(runmat_value::StringArray::new(Vec::new(), vec![0, 1, 2]).unwrap()),
-            Some("0x1x2 empty string array\n"),
+            Some("0×1×2 empty string array\n"),
         ),
         (Value::string(""), Some("\n")),
         (Value::string("é🙂\r\nnext\r\n\r\n"), Some("é🙂\nnext\n")),
@@ -1231,7 +1231,7 @@ fn managed_object_report_renders_only_exact_stored_members_and_table_properties(
     assert_eq!(
         entries[1].text.as_str(),
         concat!(
-            "1x2 example.DetailedObject array with properties:\n",
+            "1×2 example.DetailedObject array with properties:\n",
             "    alpha\n    sharedConstant\n    zeta\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
             "  Superclasses: example.DisplayBase\n",
@@ -1239,7 +1239,7 @@ fn managed_object_report_renders_only_exact_stored_members_and_table_properties(
     );
     assert_eq!(
         entries[2].text.as_str(),
-        "table with properties:\n    Properties: [1x1 struct]\n"
+        "table with properties:\n    Properties: [1×1 struct]\n"
     );
     assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
 }
@@ -1425,7 +1425,7 @@ fn managed_handle_report_rejects_generation_change_and_retirement_before_console
         .to_string()
         .contains("inconsistent validity"));
     let expected = concat!(
-        "1x2 example.DetailedObject (handle) array with properties:\n",
+        "1×2 example.DetailedObject (handle) array with properties:\n",
         "    zeta\n    alpha\n",
         "  Verified public method declarations: display\n",
         "  Superclasses: dynamicprops, handle\n",
@@ -1690,7 +1690,7 @@ fn selected_object_arrays_list_names_from_exact_retained_provenance() {
     assert_eq!(
         captured[0].text,
         concat!(
-            "1x2 example.DetailedObject array with properties:\n    zeta\n    alpha\n",
+            "1×2 example.DetailedObject array with properties:\n    zeta\n    alpha\n",
             "  Verified public method declarations: display\n"
         )
     );
@@ -1733,8 +1733,8 @@ fn selected_object_arrays_list_names_from_exact_retained_provenance() {
             }
             let entries = capture.finish_entries();
             assert_eq!(entries.len(), 2);
-            assert_eq!(entries[0].text.as_str(), "1x2 single\n");
-            assert_eq!(entries[1].text.as_str(), "1x2 gpuArray\n");
+            assert_eq!(entries[0].text.as_str(), "1×2 single\n");
+            assert_eq!(entries[1].text.as_str(), "1×2 gpuArray\n");
         }
     });
 }
