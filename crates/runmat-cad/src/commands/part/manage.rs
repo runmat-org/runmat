@@ -249,10 +249,11 @@ pub(super) fn manage() -> Vec<CommandDescriptor> {
 pub(super) fn tree_actions() -> Vec<CommandDescriptor> {
     let f = &[K::Feature, K::Sketch];
     vec![
-        // The canvas runs it: Properties opens on the feature with its inputs editable, and
-        // each change there is a `part.set-property` edit.
+        // The canvas runs it: the command that made the feature reopens, filled from it, and
+        // Confirm changes the feature in place. A feature no command's form can show (a
+        // sketch) opens in Properties, where each change is a `part.set-property` edit.
         cmd("part.edit-feature", "Edit feature", "edit", P)
-            .desc("Open the feature's inputs in Properties.")
+            .desc("Reopen the command that made the feature, filled with its inputs.")
             .when(selected_one(f))
             .on(f)
             .edit(view_action("edit_feature")),

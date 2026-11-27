@@ -47,6 +47,7 @@ pub mod edit;
 pub mod evaluate;
 pub mod exploded;
 pub mod exchange;
+pub mod feature_form;
 pub mod features;
 pub mod hlr;
 pub mod kernel;

@@ -682,7 +682,7 @@ pub fn propose(input: &ProposeEditInput, files: &Files) -> Result<StagedChange, 
             let values = input.values.clone().unwrap_or_default();
             let selection = input.selection.clone().unwrap_or_default();
             // The command registry runs it, as the Desktop and the CLI do.
-            let request = crate::commands::RunRequest { command: command.clone(), values, selection };
+            let request = crate::commands::RunRequest { command: command.clone(), values, selection, replace: None };
             let answer = crate::commands::run(&input.path, text, files, &request);
             if answer["ok"] != true {
                 return Err(ToolError::new("edit_failed", answer["message"].as_str().unwrap_or("the command failed").to_owned()));
