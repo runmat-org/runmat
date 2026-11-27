@@ -162,7 +162,15 @@ pub(crate) fn paint(
 ) -> Rect {
     let (galley, bold) = layout(painter.ctx(), markup, base, align.x(), f32::INFINITY);
     let rect = align.anchor_size(pos, galley.size());
-    paint_galleys(painter, rect.min, &galley, bold.as_ref());
+    // A centered or right-aligned layout places its rows left of the galley
+    // origin (`galley.rect.min.x < 0`); paint from the origin so the text
+    // lands in `rect` instead of shifting left by its own width again.
+    paint_galleys(
+        painter,
+        rect.min - galley.rect.min.to_vec2(),
+        &galley,
+        bold.as_ref(),
+    );
     rect
 }
 

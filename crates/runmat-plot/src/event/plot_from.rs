@@ -65,6 +65,7 @@ impl ScenePlot {
                 labels: bar.labels.clone(),
                 values: bar.values().unwrap_or(&[]).to_vec(),
                 histogram_bin_edges: bar.histogram_bin_edges().map(|edges| edges.to_vec()),
+                bar_positions: bar.positions().map(<[f64]>::to_vec),
                 color_rgba: vec4_to_rgba(bar.color),
                 outline_color_rgba: bar.outline_color.map(vec4_to_rgba),
                 bar_width: bar.bar_width,

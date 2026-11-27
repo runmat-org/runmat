@@ -46,6 +46,7 @@ pub mod test_classes;
 pub mod test_methods;
 mod text;
 pub(crate) mod underlying_type;
+pub mod switch_case_matches;
 pub mod which;
 pub mod who;
 pub mod whos;

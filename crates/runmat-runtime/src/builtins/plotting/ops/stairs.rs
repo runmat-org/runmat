@@ -119,8 +119,12 @@ async fn stairs_impl(
     let (axes_target, mut args) =
         split_leading_axes_arguments(args, BUILTIN_NAME).map_err(map_stairs_invalid_argument)?;
 
-    let args_len = args.len();
-    let (x, y, rest) = match args_len {
+    // stairs(Y, ...) when the second argument is a LineSpec or option name.
+    let data_len = match args.iter().nth(1) {
+        Some(Value::CharArray(_) | Value::String(_) | Value::StringArray(_)) => 1,
+        _ => args.len().min(2),
+    };
+    let (x, y, rest): (Value, Value, Vec<Value>) = match data_len {
         0 => {
             return Err(stairs_error_with_detail(
                 &STAIRS_ERROR_INVALID_ARGUMENT,
@@ -130,7 +134,7 @@ async fn stairs_impl(
         1 => {
             let y = args.pop_front().expect("one arg");
             let x = infer_stairs_x_from_y(&y).map_err(map_stairs_invalid_argument)?;
-            (x, y, Vec::new())
+            (x, y, args.into_iter().collect())
         }
         _ => {
             let mut iter = args.into_iter();
@@ -546,6 +550,27 @@ pub(crate) mod tests {
         };
         assert_eq!(plot.x, vec![1.0, 2.0, 3.0]);
         assert_eq!(plot.y, vec![2.0, 4.0, 3.0]);
+    }
+
+    #[test]
+    fn stairs_y_with_line_spec_and_name_value_options() {
+        let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+        setup_plot_tests();
+        let _ = stairs_builtin(vec![
+            Value::Tensor(tensor_from(&[2.0, 4.0, 3.0])),
+            Value::from("r--"),
+            Value::from("LineWidth"),
+            Value::Num(2.0),
+        ])
+        .unwrap();
+        let fig = clone_figure(current_figure_handle()).unwrap();
+        let plot = fig.plots().next().unwrap();
+        let runmat_plot::plots::PlotElement::Stairs(plot) = plot else {
+            panic!("expected stairs plot")
+        };
+        assert_eq!(plot.x, vec![1.0, 2.0, 3.0]);
+        assert_eq!(plot.y, vec![2.0, 4.0, 3.0]);
+        assert_eq!(plot.line_width, 2.0);
     }
 
     #[test]

@@ -231,6 +231,11 @@ pub(super) struct Entry {
     /// The last panel size a host reported and SizeChangedFcn/ResizeFcn
     /// ran for. A host reports once per presented scene; the same size again
     /// (a callback's own successor scene) runs nothing.
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     presented_size: Option<[f64; 2]>,
     // Language properties belong to the control. Scene frames contain only
     // the projections needed to paint it.
@@ -763,6 +768,11 @@ fn prepare_control_entry(
             action: None,
             editor_draft: None,
             input_actions: Default::default(),
+            #[cfg(any(
+                test,
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
             presented_size: None,
             properties,
             #[cfg(any(test, feature = "app-ui"))]

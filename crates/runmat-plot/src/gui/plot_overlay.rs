@@ -52,6 +52,9 @@ pub struct PlotOverlay {
     cad_overlay: CadOverlayState,
     cad_actions: CadOverlayActions,
     table_icon_textures: ui_table_icon_textures::TableIconTextures,
+    /// The frame's egui context, so layout measures tick labels with the same
+    /// galleys the painter draws (set at the start of each frame).
+    text_measure: std::cell::RefCell<Option<Context>>,
 }
 
 /// Configuration for the plot overlay
@@ -351,6 +354,7 @@ impl PlotOverlay {
             cad_overlay: CadOverlayState::default(),
             cad_actions: CadOverlayActions::default(),
             table_icon_textures: ui_table_icon_textures::TableIconTextures::default(),
+            text_measure: std::cell::RefCell::new(None),
         }
     }
 
@@ -364,6 +368,31 @@ impl PlotOverlay {
 
     fn approx_text_width_points(text: &str, font_size: f32) -> f32 {
         (text.chars().count() as f32) * font_size * 0.56
+    }
+
+    /// Gap between the axis line and the near edge of a y tick label: the
+    /// outward tick plus a small margin. Layout and drawing both use it.
+    fn y_tick_label_gap(scale: f32) -> f32 {
+        9.0 * scale
+    }
+
+    /// Width of a tick label as the painter lays it out (interpreter markup
+    /// included). Without a frame context it falls back to an estimate.
+    fn tick_label_width(&self, text: &str, font_size: f32, interpreter: TextInterpreter) -> f32 {
+        let ctx = self.text_measure.borrow();
+        let Some(ctx) = ctx.as_ref() else {
+            return Self::approx_text_width_points(text, font_size);
+        };
+        let base = crate::overlay::text_markup::MarkupBase::new(font_size, Color32::WHITE, false);
+        let markup = crate::overlay::text_markup::parsed(ctx, text, interpreter);
+        let (galley, _) = crate::overlay::text_markup::layout(
+            ctx,
+            &markup,
+            &base,
+            egui::Align::Min,
+            f32::INFINITY,
+        );
+        galley.size().x
     }
 
     fn rotated_text_extent(width: f32, height: f32, angle_degrees: f64) -> (f32, f32) {
@@ -452,7 +481,8 @@ impl PlotOverlay {
         scale: f32,
     ) -> f32 {
         let tick_font_size = Self::axes_tick_font_size(plot_renderer, Some(axes_index), scale);
-        let label_offset = 15.0 * scale;
+        let interpreter = plot_renderer.overlay_tick_label_interpreter_for_axes(axes_index);
+        let measure = |label: &str| self.tick_label_width(label, tick_font_size, interpreter);
 
         let y_log = plot_renderer.overlay_y_log_for_axes(axes_index);
         let bar_categories = plot_renderer.overlay_categorical_labels_for_axes(axes_index);
@@ -484,7 +514,7 @@ impl PlotOverlay {
         let max_label_width = if let Some(labels) = explicit_labels.or(categorical) {
             labels
                 .iter()
-                .map(|label| Self::approx_text_width_points(label, tick_font_size))
+                .map(|label| measure(label))
                 .fold(0.0_f32, f32::max)
         } else if let Some((_x_min, _x_max, y_min, y_max)) =
             plot_renderer.overlay_display_bounds_for_axes(axes_index)
@@ -494,24 +524,24 @@ impl PlotOverlay {
                 let end_decade = y_max.log10().ceil() as i32;
                 (start_decade..=end_decade)
                     .filter(|d| Self::tick_within_log_limits(10f64.powi(*d), y_min, y_max))
-                    .map(|d| {
-                        Self::approx_text_width_points(&Self::power_of_ten_label(d), tick_font_size)
-                    })
+                    .map(|d| measure(&Self::power_of_ten_label(d)))
                     .fold(0.0_f32, f32::max)
             } else {
                 plot_utils::generate_major_ticks(y_min, y_max)
                     .into_iter()
                     .map(plot_utils::format_tick_label)
-                    .map(|label| Self::approx_text_width_points(&label, tick_font_size))
+                    .map(|label| measure(&label))
                     .fold(0.0_f32, f32::max)
             }
         } else {
-            Self::approx_text_width_points("-1.00", tick_font_size)
+            measure("-1.00")
         };
 
         let y_angle = plot_renderer.overlay_y_tick_label_rotation_for_axes(axes_index);
         let (label_width, _) = Self::rotated_text_extent(max_label_width, tick_font_size, y_angle);
-        let y_tick_zone = label_offset + label_width * 0.5 + 4.0 * scale;
+        // Labels end `y_tick_label_gap` from the axis (right-aligned), so the
+        // band is that gap, the widest drawn label, and a margin.
+        let y_tick_zone = Self::y_tick_label_gap(scale) + label_width + 4.0 * scale;
         // The rotated title needs one line of its own (13pt text) plus a gap from the tick labels.
         let y_label_zone = if has_y_label {
             Self::Y_LABEL_FONT_POINTS * scale * 1.25 + 6.0 * scale
@@ -636,13 +666,15 @@ impl PlotOverlay {
             ),
         );
         let frame_rect = plot_rect;
+        // Title and x label center over the axes box, as in MATLAB, so a wide
+        // y tick band does not pull them off the axes centre.
         let title_rect = Rect::from_min_max(
-            egui::pos2(outer.min.x, outer.min.y),
-            egui::pos2(outer.max.x, plot_rect.min.y),
+            egui::pos2(plot_rect.min.x, outer.min.y),
+            egui::pos2(plot_rect.max.x, plot_rect.min.y),
         );
         let x_label_rect = Rect::from_min_max(
-            egui::pos2(outer.min.x, plot_rect.max.y),
-            egui::pos2(outer.max.x, outer.max.y),
+            egui::pos2(plot_rect.min.x, plot_rect.max.y),
+            egui::pos2(plot_rect.max.x, outer.max.y),
         );
         let y_label_rect = Rect::from_min_max(
             egui::pos2(outer.min.x, plot_rect.min.y),
@@ -1299,6 +1331,7 @@ impl PlotOverlay {
     ) -> FrameInfo {
         let mut consumed_input = false;
         let mut plot_area = None;
+        *self.text_measure.borrow_mut() = Some(ctx.clone());
         self.table_icon_textures
             .prepare(ctx, plot_renderer.last_figure.as_ref());
         let mut app_geometry = crate::plots::app_geometry::AppFrameGeometry::default();
@@ -2621,10 +2654,18 @@ impl PlotOverlay {
             } else {
                 y_axis_x - tick_length
             };
+            // Unrotated y tick labels end `y_tick_label_gap` from the axis
+            // (right-aligned on the left axis), matching the layout's band.
+            let y_label_gap = Self::y_tick_label_gap(scale);
             let y_label_x = if y_axis_on_right {
-                y_axis_x + label_offset
+                y_axis_x + y_label_gap
             } else {
-                y_axis_x - label_offset
+                y_axis_x - y_label_gap
+            };
+            let y_label_anchor = if y_axis_on_right {
+                Align2::LEFT_CENTER
+            } else {
+                Align2::RIGHT_CENTER
             };
 
             let x_log = axes_index
@@ -2810,8 +2851,8 @@ impl PlotOverlay {
                     Self::draw_tick_label(
                         ui,
                         Pos2::new(y_label_x, y_screen),
-                        Align2::CENTER_CENTER,
-                        truncate_label(&label, 14),
+                        y_label_anchor,
+                        label,
                         tick_font.clone(),
                         label_color,
                         y_tick_angle,
@@ -2850,11 +2891,11 @@ impl PlotOverlay {
                             ],
                             Stroke::new(1.0_f32, axis_color),
                         );
-                        let text = truncate_label(label, 14);
+                        let text = label.as_str();
                         Self::draw_tick_label(
                             ui,
                             Pos2::new(y_label_x, y_screen),
-                            Align2::CENTER_CENTER,
+                            y_label_anchor,
                             text,
                             tick_font.clone(),
                             label_color,
@@ -2944,11 +2985,11 @@ impl PlotOverlay {
                             Stroke::new(1.0_f32, axis_color),
                         );
                         // Label
-                        let text = truncate_label(label, 14);
+                        let text = label.as_str();
                         Self::draw_tick_label(
                             ui,
                             Pos2::new(y_label_x, y_screen),
-                            Align2::CENTER_CENTER,
+                            y_label_anchor,
                             text,
                             tick_font.clone(),
                             label_color,
@@ -3046,7 +3087,7 @@ impl PlotOverlay {
                     Self::draw_tick_label(
                         ui,
                         Pos2::new(y_label_x, y_screen),
-                        Align2::CENTER_CENTER,
+                        y_label_anchor,
                         Self::power_of_ten_label(d),
                         tick_font.clone(),
                         label_color,
@@ -3072,7 +3113,7 @@ impl PlotOverlay {
                     Self::draw_tick_label(
                         ui,
                         Pos2::new(y_label_x, y_screen),
-                        Align2::CENTER_CENTER,
+                        y_label_anchor,
                         y_tick_formatter.format(y_val),
                         tick_font.clone(),
                         label_color,
@@ -3138,11 +3179,13 @@ impl PlotOverlay {
         }
 
         let markup = crate::overlay::text_markup::parsed(ui.ctx(), &text, interpreter);
+        // Left-aligned rows keep the galley origin at its top-left corner, so
+        // the anchor math below places the rotated label exactly.
         let (galley, bold) = crate::overlay::text_markup::layout(
             ui.ctx(),
             &markup,
             &base,
-            anchor.x(),
+            egui::Align::Min,
             f32::INFINITY,
         );
         let size = galley.size();
@@ -4122,7 +4165,11 @@ impl PlotOverlay {
         // Sit in the band's left zone reserved by `estimate_y_axis_band_width`, so the title
         // never reaches the tick labels however wide they are.
         let center = Pos2::new(rect.min.x + 2.0 * scale + size.y * 0.5, rect.center().y);
-        let pos = Pos2::new(center.x - size.y * 0.5, center.y + size.x * 0.5);
+        // Centered rows start left of the galley origin; rotate that offset
+        // (a quarter turn) back so the label centres on the axes.
+        let origin = -galley.rect.min.to_vec2();
+        let pos = Pos2::new(center.x - size.y * 0.5, center.y + size.x * 0.5)
+            + egui::vec2(origin.y, -origin.x);
         // Rotated a quarter turn; bold runs add their fills along the
         // rotated axes.
         let mut shapes = vec![(egui::Vec2::ZERO, galley)];
@@ -4473,9 +4520,24 @@ impl PlotOverlay {
         else {
             return;
         };
+        // Anchor each label on its outward side so it hangs away from the pie.
+        let horizontal = if pos.x > 0.3 {
+            egui::Align::Min
+        } else if pos.x < -0.3 {
+            egui::Align::Max
+        } else {
+            egui::Align::Center
+        };
+        let vertical = if pos.y > 0.3 {
+            egui::Align::Max
+        } else if pos.y < -0.3 {
+            egui::Align::Min
+        } else {
+            egui::Align::Center
+        };
         ui.painter().text(
             screen,
-            Align2::CENTER_CENTER,
+            Align2([horizontal, vertical]),
             label,
             FontId::proportional(12.0 * scale.max(0.75)),
             self.theme_text_color(),

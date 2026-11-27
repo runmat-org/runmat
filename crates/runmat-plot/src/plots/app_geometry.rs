@@ -74,6 +74,7 @@ pub struct AppFrameGeometry {
     axes_grid_cells: Vec<GridAxesCell>,
     input_regions: Vec<(u32, [f32; 4])>,
     /// An open pop-up menu's item list, outside its control's own region.
+    #[cfg(any(feature = "egui-overlay", test))]
     input_extensions: Vec<(u32, [f32; 4])>,
     /// What each slider, list box or pop-up gesture chose in this frame.
     choices: Vec<(u32, GraphicsAppControlChoice)>,

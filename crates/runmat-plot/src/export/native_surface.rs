@@ -6,7 +6,6 @@ use crate::core::{Camera, PlotRenderConfig, PlotRenderer, RenderResult};
 use crate::geometry_scene::{GeometryScene, GeometryScenePresentation};
 use crate::gpu::util::readback_bytes;
 use crate::plots::Figure;
-#[cfg(feature = "egui-overlay")]
 use crate::styling::PlotThemeConfig;
 #[cfg(feature = "egui-overlay")]
 use runmat_time::Instant;

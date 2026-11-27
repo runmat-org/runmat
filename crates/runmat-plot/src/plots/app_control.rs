@@ -10,6 +10,11 @@ use std::borrow::Cow;
 
 pub const MAX_APP_CONTROL_TEXT_BYTES: usize = 4_096;
 pub const MAX_APP_CONTROLS_PER_FIGURE: usize = 64;
+/// Largest resolved control coordinate in pixels. R2026a accepts any finite
+/// Position, including normalized values far outside [0 1] (for example pixel
+/// numbers left in normalized Units); 2^24 keeps every coordinate exact in the
+/// painter's f32 space.
+pub const MAX_APP_CONTROL_COORDINATE: f64 = 16_777_216.0;
 pub const MAX_APP_GRID_CHILDREN: usize =
     MAX_APP_CONTROLS_PER_FIGURE + super::figure::UiTablePresentation::MAX_COMPONENTS;
 pub const MAX_APP_LABEL_FONT_NAME_BYTES: usize = 1_024;
@@ -685,10 +690,9 @@ impl AppControlFrame {
                 .font_name
                 .as_deref()
                 .is_none_or(valid_app_label_font_name)
-            && self
-                .position
-                .iter()
-                .all(|coordinate| coordinate.is_finite() && coordinate.abs() <= 65_536.0)
+            && self.position.iter().all(|coordinate| {
+                coordinate.is_finite() && coordinate.abs() <= MAX_APP_CONTROL_COORDINATE
+            })
             && self.position[2] > 0.0
             && self.position[3] > 0.0
             && self.points.is_finite()

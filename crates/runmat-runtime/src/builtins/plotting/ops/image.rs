@@ -181,6 +181,7 @@ async fn image_impl(
     let plot_index_slot = Rc::clone(&plot_index_out);
     let figure_handle = crate::builtins::plotting::current_figure_handle();
     work.check()?;
+    let hold_enabled = crate::builtins::plotting::state::current_hold_enabled();
     let render_result = render_active_plot(
         BUILTIN_NAME,
         PlotRenderOptions {
@@ -189,6 +190,10 @@ async fn image_impl(
             ..Default::default()
         },
         move |figure, axes| {
+            if !hold_enabled {
+                // R2026a image/imagesc set YDir 'reverse': row 1 at the top.
+                figure.set_axes_y_direction(axes, runmat_plot::plots::figure::YDirection::Reverse);
+            }
             let plot_index = figure
                 .add_surface_plot_on_axes(surface.take().expect("image plot consumed once"), axes);
             *plot_index_slot.borrow_mut() = Some((axes, plot_index));
