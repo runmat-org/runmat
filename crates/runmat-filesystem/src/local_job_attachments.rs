@@ -512,9 +512,11 @@ mod tests {
         assert!(hidden(block(
             fs.metadata(&root.join("..").join("other-job.bin"))
         )));
-        let mut write = OpenFlags::default();
-        write.write = true;
-        write.create = true;
+        let write = OpenFlags {
+            write: true,
+            create: true,
+            ..OpenFlags::default()
+        };
         assert!(fs.open(&root.join("payload.bin"), &write).is_err());
         assert!(fs.open(&root.join("new.bin"), &write).is_err());
         assert!(!root.join("new.bin").exists());

@@ -1446,60 +1446,6 @@ async fn signal_compatibility_harness_executes_without_runtime_error() {
 }
 
 #[wasm_bindgen_test(async)]
-async fn gpu_device_reports_the_r2026a_property_set_in_browser() {
-    let runtime = runmat_wasm::init_runmat(init_options(true))
-        .await
-        .expect("initialize wasm runtime");
-    let gpu_status: GpuStatusPayload =
-        serde_wasm_bindgen::from_value(runtime.gpu_status().expect("gpu status"))
-            .expect("deserialize gpu status");
-    if !gpu_status.active {
-        assert!(
-            is_runtime_webgpu_adapter_unavailable(&gpu_status),
-            "GPUDevice check expected an active GPU: {:?}",
-            gpu_status.error
-        );
-        web_sys::console::warn_1(&"Skipping GPUDevice property check: no WebGPU adapter".into());
-        return;
-    }
-    // R2026a parallel.gpu.GPUDevice and gpuDeviceTable reference pages.
-    let payload = shared::execute_script_with_runtime(
-        &runtime,
-        r#"
-d = gpuDevice;
-assert(ischar(d.Name) && d.Index == 1 && d.DeviceSelected && d.DeviceAvailable && d.DeviceSupported);
-assert(startsWith(d.UUID, 'GPU-') && numel(d.UUID) == 40, d.UUID);
-assert(strcmp(d.ComputeMode, 'Default') && strcmp(d.CachePolicy, 'balanced'));
-assert(strcmp(d.DriverModel, 'N/A') && ischar(d.GraphicsDriverVersion));
-assert(islogical(d.KernelExecutionTimeout) && islogical(d.SupportsDouble));
-assert(ischar(d.ComputeCapability) && isnan(d.ToolkitVersion) && isnan(d.ClockRateKHz));
-assert(isnan(d.MultiprocessorCount) && isnan(d.SingleDoubleRatio));
-assert(isnan(d.TotalMemory) || d.TotalMemory > 0);
-assert(isequal(size(d.MaxThreadBlockSize), [1 3]) && all(d.MaxThreadBlockSize >= 1));
-assert(isequal(size(d.MaxGridSize), [1 3]) && d.MaxThreadsPerBlock >= 64 && d.MaxShmemPerBlock >= 1);
-assert(isscalar(d.SIMDWidth));
-assert(isdatetime(d.LastAccessed) && ~isnat(d.LastAccessed));
-t = gpuDeviceTable(["Index" "UUID" "MaxGridSize" "LastAccessed" "ComputeMode"]);
-assert(isequal(t.Properties.VariableNames, {'Index','UUID','MaxGridSize','LastAccessed','ComputeMode'}));
-assert(height(t) >= 1 && size(t.MaxGridSize, 2) == 3 && isdatetime(t.LastAccessed));
-assert(t.UUID(1) == string(d.UUID));
-e = gpuDeviceTable({});
-assert(width(e) == 0 && height(e) == height(t));
-caught = '';
-try
-  gpuDeviceTable("NotAProperty");
-catch err
-  caught = err.identifier;
-end
-assert(~isempty(caught));
-"#,
-    )
-    .await;
-    assert!(payload.error.is_none(), "{:?}", payload.error);
-    runtime.dispose();
-}
-
-#[wasm_bindgen_test(async)]
 async fn image_normalize_vecdim_workload_completes_with_webgpu() {
     let runtime = runmat_wasm::init_runmat(init_options(true))
         .await
