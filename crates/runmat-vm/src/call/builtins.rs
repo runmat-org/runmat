@@ -2626,6 +2626,14 @@ fn remap_instr_slots(instr: &mut Instr, slot_remap: &HashMap<usize, usize>) {
         }
         Instr::EmitStackTop { label } => remap_emit_label(label, slot_remap),
         Instr::PublishAutomaticStatement { ans_slot, .. } => remap_slot(ans_slot, slot_remap),
+        Instr::CallAutomaticStatement {
+            capture_slots: Some(capture_slots),
+            ..
+        } => {
+            for slot in capture_slots {
+                remap_slot(slot, slot_remap);
+            }
+        }
         Instr::EmitVar { var_index, label } => {
             remap_slot(var_index, slot_remap);
             remap_emit_label(label, slot_remap);

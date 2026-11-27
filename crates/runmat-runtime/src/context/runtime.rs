@@ -207,6 +207,10 @@ pub struct RuntimeContext {
     >,
     acceleration_policy: Option<super::RuntimeAccelerationPolicy>,
     dense_evd_thread_limit: Option<super::NumericalThreadLimit>,
+    /// Set only on a selected Script worker fork: the local identity of the
+    /// session whose runtime created it. The session may compile retained
+    /// worker sources (task hooks) for that fork and nothing else.
+    selected_script_parent: Option<RuntimeContextLocalId>,
     graphics_callback_mutation: Option<super::GraphicsCallbackMutationScope>,
     #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
     graphics_lifecycle_discovery: Option<std::rc::Weak<GraphicsLifecycleDiscovery>>,
@@ -530,6 +534,7 @@ impl RuntimeContext {
             invocation_language_policy: None,
             acceleration_policy: None,
             dense_evd_thread_limit: None,
+            selected_script_parent: None,
             invocation_arity: None,
             constructor_receiver: None,
             selected_classes: None,
@@ -2589,7 +2594,15 @@ impl RuntimeContext {
             "batch",
             "isolated script worker state requires admitted control storage",
         )?;
-        self.fork_worker_state(self.services.clone().for_isolated_script_worker(), false)
+        let mut child =
+            self.fork_worker_state(self.services.clone().for_isolated_script_worker(), false)?;
+        child.selected_script_parent = Some(self.local_identity());
+        Ok(child)
+    }
+
+    /// The session whose runtime forked this selected Script worker, if any.
+    pub fn selected_script_parent(&self) -> Option<RuntimeContextLocalId> {
+        self.selected_script_parent
     }
 
     fn fork_worker_state(

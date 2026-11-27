@@ -877,6 +877,11 @@ pub enum Instr {
         /// One for a displayed call. Zero for a suppressed `f();`, which calls
         /// the callee with nargout = 0 and keeps a value it returns anyway.
         requested_outputs: usize,
+        /// A call of a nested function carries the same caller slots the
+        /// ordinary call passes as its shared lexical captures
+        /// (`CallSemanticNestedFunctionMulti`); None for every other callee.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        capture_slots: Option<Vec<usize>>,
     },
     PublishAutomaticStatement {
         ans_slot: usize,

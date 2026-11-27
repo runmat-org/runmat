@@ -107,7 +107,13 @@ impl RunMatSession {
         validate: impl Fn(&Owner, &RuntimeContext) -> Result<(), RunError>,
         source: impl FnOnce(&Owner, &RuntimeContext) -> Result<ExecutableSource, RunError>,
     ) -> Result<PreparedWorkerTaskHook<Owner>, RunError> {
-        if runtime.local_identity() != self.runtime_context.local_identity()
+        // The hook compiles here, on this session's compiler, and runs on the
+        // selected worker runtime: either this session's own runtime or the
+        // selected Script worker this session's runtime forked for a batch
+        // Script job. A Script fork has its own Base and lifecycle; it keeps
+        // the session's language policy and compiler.
+        let session = self.runtime_context.local_identity();
+        if (runtime.local_identity() != session && runtime.selected_script_parent() != Some(session))
             || runtime.language_mode() != super::runtime_language_mode(self.compat_mode)
             || runtime.runmat_extensions_enabled() != self.compat_mode.allows_runmat_extensions()
             || runtime.top_level_await_enabled() != self.top_level_await_enabled

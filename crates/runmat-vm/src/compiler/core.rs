@@ -1346,6 +1346,20 @@ impl Compiler {
                     return Err(self.compile_error("automatic named statement lacks a static name"));
                 };
                 let (specs, _) = self.mir_call_arg_specs(&call.args)?;
+                // A nested function called as a statement shares its parent's
+                // variables exactly as the ordinary call does.
+                let capture_slots = match identity {
+                    CallableIdentity::BoundFunction(function) => {
+                        let captures = self
+                            .layout
+                            .as_ref()
+                            .and_then(|layout| layout.functions.get(function))
+                            .map(|layout| layout.captures.clone())
+                            .unwrap_or_default();
+                        self.semantic_capture_slots_for_call(*function, &captures)?
+                    }
+                    _ => None,
+                };
                 for arg in &call.args {
                     self.compile_mir_call_arg(arg)?;
                 }
@@ -1359,6 +1373,7 @@ impl Compiler {
                             .map(|name| name.0.clone()),
                         specs,
                         requested_outputs: call.requested_outputs.known_count().unwrap_or(1),
+                        capture_slots,
                     },
                     call,
                 );
