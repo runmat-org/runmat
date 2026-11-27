@@ -182,7 +182,10 @@ fn file_failures(file: &Path) -> (usize, Vec<String>) {
     (checked, failures)
 }
 
+/// Slow tier: about 14 minutes on 32 cores. Default runs skip it; the `design-edit-corpus` job in
+/// `.github/workflows/offline-qualification.yml` runs it with `--ignored`.
 #[test]
+#[ignore = "slow qualification (about 14 minutes): run with --ignored"]
 fn every_feature_reopens_in_its_command_and_confirms_in_place() {
     let files = corpus();
     // Each file regenerates for its picks: the files run side by side.

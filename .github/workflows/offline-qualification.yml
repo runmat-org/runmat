@@ -524,3 +524,60 @@ jobs:
             nonlinear-trends.md
             tier75-governance-summary.md
           if-no-files-found: warn
+
+  design-edit-corpus:
+    name: design-edit-corpus
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate qualification source
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ inputs.source_ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${EXPECTED_SOURCE}" =~ ^[0-9a-f]{40}$ || "${EXPECTED_SOURCE}" != "${GITHUB_SHA}" ]]; then
+            echo 'Select the branch or tag containing the reviewed commit and enter its full tip SHA.' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions-rs/toolchain@v1
+        with:
+          toolchain: 1.90.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: offline-design-v1
+
+      - name: Install Linux native dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            autoconf autoconf-archive automake build-essential ca-certificates cmake curl \
+            git libssl-dev libtool ninja-build pkg-config unzip zip
+
+      - name: Restore pinned Linux OpenCASCADE
+        uses: actions/cache@v5
+        with:
+          path: ~/vcpkg-runmat
+          key: linux-${{ runner.arch }}-vcpkg-occt-2026.06.01-${{ hashFiles('infra/scripts/ensure-linux-vcpkg-occt.sh', 'infra/vcpkg-linux-ports/**') }}
+          restore-keys: linux-${{ runner.arch }}-vcpkg-occt-2026.06.01-
+
+      - name: Ensure pinned Linux OpenCASCADE (vcpkg)
+        shell: bash
+        env:
+          RUNMAT_VCPKG_REF: 2026.06.01
+          RUNMAT_VCPKG_TRIPLET: x64-linux-runmat-dynamic-release
+          GH_TOKEN: ${{ github.token }}
+        run: infra/scripts/ensure-linux-vcpkg-occt.sh
+
+      # Every part feature in the corpus reopens in the command that made it and
+      # confirms in place. Ordinary CI skips this test because it runs for about 14 minutes.
+      - name: Edit round-trip over the part corpus
+        env:
+          RUST_MIN_STACK: "67108864"
+        run: cargo test --locked -p runmat-cad-wasm --lib every_feature_reopens_in_its_command_and_confirms_in_place -- --ignored
