@@ -56,15 +56,25 @@ fn an_explode_step_reopens_filled_and_confirm_changes_it_in_place() {
     let form = assembly_item_form(PATH, &text, &files(), "explode_step:service/step1").unwrap();
     assert_eq!(form.command, "explode.step");
     assert_eq!(form.values["components"], json!([lid(&text)]));
-    assert_eq!(form.values["distance"]["text"], "50 mm", "{:?}", form.values);
+    assert_eq!(
+        form.values["distance"]["text"], "50 mm",
+        "{:?}",
+        form.values
+    );
     let mut values = form.values.clone();
     values.insert("distance".into(), json!(80));
     let edited = run(
         &text,
         json!({ "command": "explode.step", "values": values, "replace": "explode_step:service/step1" }),
     );
-    assert!(edited.contains("80 mm") && !edited.contains("50 mm"), "{edited}");
-    assert!(!edited.contains("step2"), "one step, still step1:\n{edited}");
+    assert!(
+        edited.contains("80 mm") && !edited.contains("50 mm"),
+        "{edited}"
+    );
+    assert!(
+        !edited.contains("step2"),
+        "one step, still step1:\n{edited}"
+    );
     // No direction picked: the step keeps its own (+X).
     assert!(edited.contains("vector = [1, 0, 0]"), "{edited}");
 }
@@ -79,7 +89,10 @@ fn an_exploded_view_renamed_by_edit_keeps_its_steps() {
         &text,
         json!({ "command": "explode.new", "values": { "name": "teardown" }, "replace": "exploded:service" }),
     );
-    assert!(edited.contains("exploded teardown") && !edited.contains("exploded service"), "{edited}");
+    assert!(
+        edited.contains("exploded teardown") && !edited.contains("exploded service"),
+        "{edited}"
+    );
     assert!(edited.contains("step1"), "{edited}");
     // The same name again changes nothing.
     let request = json!({ "command": "explode.new", "values": { "name": "service" }, "replace": "exploded:service" });

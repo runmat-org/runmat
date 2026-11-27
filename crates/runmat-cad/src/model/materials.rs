@@ -251,7 +251,9 @@ pub fn library_material(material: &str) -> Option<&'static LibraryMaterial> {
 pub fn declared_spelling<'a>(material: &'a str, declared: &'a Declared) -> &'a str {
     declared
         .keys()
-        .find(|k| k.as_str() != material && material_name(k).eq_ignore_ascii_case(material_name(material)))
+        .find(|k| {
+            k.as_str() != material && material_name(k).eq_ignore_ascii_case(material_name(material))
+        })
         .filter(|_| !declared.contains_key(material))
         .map_or(material, String::as_str)
 }

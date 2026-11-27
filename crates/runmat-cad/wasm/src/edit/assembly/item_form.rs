@@ -14,6 +14,7 @@
 //! under the old name, so what names it still finds it. What the new item leaves empty (a step's
 //! components when none are picked) it takes from the old one.
 
+use crate::edit::item_swap::swap_in;
 use crate::edit::model;
 use crate::feature_form::Form;
 use crate::runtime::{compile_assembly, Files};
@@ -22,7 +23,6 @@ use runmat_cad::assembly::model::AssemblyDocument;
 use runmat_cad::syntax::edit::EditFailure;
 use runmat_cad::syntax::value::print_value;
 use runmat_cad::value::ValueExpr;
-use crate::edit::item_swap::swap_in;
 use serde_json::{json, Map, Value};
 
 /// Outline id prefixes Edit reopens, with the command that makes each.
@@ -116,7 +116,9 @@ pub(crate) fn form(path: &str, text: &str, files: &Files, id: &str) -> Result<Fo
             values.insert("keep_out".into(), r["keep_out"].clone());
             // Its box stays unless new components to fit round are picked.
             values.insert("around".into(), json!([]));
-            let owner = r["owner"].as_str().map_or_else(Vec::new, |o| vec![uuid_of(o)]);
+            let owner = r["owner"]
+                .as_str()
+                .map_or_else(Vec::new, |o| vec![uuid_of(o)]);
             values.insert("owner".into(), Value::Array(owner));
         }
         "contact:" => {
@@ -155,7 +157,11 @@ pub(crate) fn form(path: &str, text: &str, files: &Files, id: &str) -> Result<Fo
                 .collect();
             values.insert("components".into(), Value::Array(components));
             // An empty pick keeps the step's direction or axis.
-            let pick = if command == "explode.radial" { "axis" } else { "direction" };
+            let pick = if command == "explode.radial" {
+                "axis"
+            } else {
+                "direction"
+            };
             values.insert(pick.into(), json!([]));
             values.insert("distance".into(), value_edit(distance));
             return Ok(Form {
@@ -179,7 +185,10 @@ fn value_edit(e: &ValueExpr) -> Value {
 }
 
 /// The step `<view>/<id>` of an exploded view.
-pub(super) fn explode_step<'a>(document: &'a AssemblyDocument, name: &str) -> Option<&'a ExplodeStep> {
+pub(super) fn explode_step<'a>(
+    document: &'a AssemblyDocument,
+    name: &str,
+) -> Option<&'a ExplodeStep> {
     let (view, id) = name.split_once('/')?;
     document
         .exploded
@@ -202,14 +211,70 @@ pub(super) fn swap(
         return Ok(());
     };
     match prefix {
-        "operation" => swap_in(&before.operations, &mut after.operations, "name", name, typed, false),
-        "connector" => swap_in(&before.connectors, &mut after.connectors, "name", name, typed, false),
-        "publish" => swap_in(&before.publishes, &mut after.publishes, "name", name, typed, false),
-        "configuration" => swap_in(&before.configurations, &mut after.configurations, "name", name, typed, false),
-        "display_state" => swap_in(&before.display_states, &mut after.display_states, "name", name, typed, false),
-        "envelope" => swap_in(&before.envelopes, &mut after.envelopes, "name", name, typed, false),
-        "contact" => swap_in(&before.contacts, &mut after.contacts, "name", name, typed, false),
-        "exploded" => swap_in(&before.exploded, &mut after.exploded, "name", name, typed, false),
+        "operation" => swap_in(
+            &before.operations,
+            &mut after.operations,
+            "name",
+            name,
+            typed,
+            false,
+        ),
+        "connector" => swap_in(
+            &before.connectors,
+            &mut after.connectors,
+            "name",
+            name,
+            typed,
+            false,
+        ),
+        "publish" => swap_in(
+            &before.publishes,
+            &mut after.publishes,
+            "name",
+            name,
+            typed,
+            false,
+        ),
+        "configuration" => swap_in(
+            &before.configurations,
+            &mut after.configurations,
+            "name",
+            name,
+            typed,
+            false,
+        ),
+        "display_state" => swap_in(
+            &before.display_states,
+            &mut after.display_states,
+            "name",
+            name,
+            typed,
+            false,
+        ),
+        "envelope" => swap_in(
+            &before.envelopes,
+            &mut after.envelopes,
+            "name",
+            name,
+            typed,
+            false,
+        ),
+        "contact" => swap_in(
+            &before.contacts,
+            &mut after.contacts,
+            "name",
+            name,
+            typed,
+            false,
+        ),
+        "exploded" => swap_in(
+            &before.exploded,
+            &mut after.exploded,
+            "name",
+            name,
+            typed,
+            false,
+        ),
         "explode_step" => {
             let Some((view, step)) = name.split_once('/') else {
                 return Ok(());

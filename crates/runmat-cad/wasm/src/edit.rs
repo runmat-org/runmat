@@ -153,7 +153,11 @@ fn part_edit(
 ) -> Result<(SourceChange, String), EditFailure> {
     // Confirm on a command Edit reopened on an item that isn't a feature (a representation, a
     // publish, a configuration, a promoted part, an annotation view).
-    if let Some(id) = request.replace.as_deref().filter(|id| part_items::is_item(id)) {
+    if let Some(id) = request
+        .replace
+        .as_deref()
+        .filter(|id| part_items::is_item(id))
+    {
         return part_items::replace(path, text, request, id, |text, request| {
             part_edit(path, text, files, request)
         });

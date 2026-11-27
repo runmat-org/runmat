@@ -145,13 +145,16 @@ pub(super) fn step(
         (true, Some(ExplodeMotion::Radial { center, .. })) => {
             ExplodeMotion::Radial { center, distance }
         }
-        (false, Some(ExplodeMotion::Translate { direction, spacing, .. })) => {
-            ExplodeMotion::Translate {
-                direction,
-                distance,
-                spacing,
-            }
-        }
+        (
+            false,
+            Some(ExplodeMotion::Translate {
+                direction, spacing, ..
+            }),
+        ) => ExplodeMotion::Translate {
+            direction,
+            distance,
+            spacing,
+        },
         (true, _) => ExplodeMotion::Radial {
             center: RadialCenter::Axis {
                 point: round(point).map(|c| quantity(c, "mm")),

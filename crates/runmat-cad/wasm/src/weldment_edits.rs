@@ -292,6 +292,21 @@ pub fn weldment_kind(
     )))
 }
 
+/// `material` as the part's imports spell it (`import { S235 } from "./materials.module"`), when
+/// one matches it in another case: the form's `s235` is the imported `S235`.
+fn imported_spelling<'a>(material: &'a str, text: &'a str) -> &'a str {
+    text.lines()
+        .filter_map(|l| l.trim().strip_prefix("import"))
+        .filter_map(|l| {
+            l.split_once('{')
+                .and_then(|(_, r)| r.split_once('}'))
+                .map(|(names, _)| names)
+        })
+        .flat_map(|names| names.split(',').map(str::trim))
+        .find(|n| *n != material && n.eq_ignore_ascii_case(material))
+        .unwrap_or(material)
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{json, Value};
@@ -403,15 +418,4 @@ mod tests {
         .unwrap();
         assert_eq!(out["ok"], false, "a gusset needs two faces: {out}");
     }
-}
-
-/// `material` as the part's imports spell it (`import { S235 } from "./materials.module"`), when
-/// one matches it in another case: the form's `s235` is the imported `S235`.
-fn imported_spelling<'a>(material: &'a str, text: &'a str) -> &'a str {
-    text.lines()
-        .filter_map(|l| l.trim().strip_prefix("import"))
-        .filter_map(|l| l.split_once('{').and_then(|(_, r)| r.split_once('}')).map(|(names, _)| names))
-        .flat_map(|names| names.split(',').map(str::trim))
-        .find(|n| *n != material && n.eq_ignore_ascii_case(material))
-        .unwrap_or(material)
 }

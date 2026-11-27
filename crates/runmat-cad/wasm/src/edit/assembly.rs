@@ -613,7 +613,12 @@ pub(super) fn edit(
                 &mut document,
                 &request,
             )?;
-            item_form::swap(&before, &mut document, id, text_value(&request.values, "name").into())?;
+            item_form::swap(
+                &before,
+                &mut document,
+                id,
+                text_value(&request.values, "name").into(),
+            )?;
             summary
         }
         _ => run(
@@ -695,18 +700,10 @@ fn run(
         "motion.mate-controller" => {
             motion::controller(document, &request.values, &request.selection)?
         }
-        "motion.animation" => motion::animation(
-            document,
-            compiled,
-            &request.values,
-            &request.selection,
-        )?,
-        "motion.basic" => motion::basic(
-            document,
-            compiled,
-            &request.values,
-            &request.selection,
-        )?,
+        "motion.animation" => {
+            motion::animation(document, compiled, &request.values, &request.selection)?
+        }
+        "motion.basic" => motion::basic(document, compiled, &request.values, &request.selection)?,
         "assembly.delete" if connector::selected(request).next().is_some() => {
             connector::delete(document, request)?
         }
@@ -729,27 +726,17 @@ fn run(
         "assembly.set-property" => properties::set(document, compiled, files, request)?,
         "assembly.document-settings" => settings::apply(document, &request.values)?,
         "assembly.update-pins" => pins::update(document, path, files, compiled, request)?,
-        "assembly.release" => pins::release(
-            document,
-            path,
-            text,
-            files,
-            compiled,
-            request,
-            others,
-        )?,
+        "assembly.release" => {
+            pins::release(document, path, text, files, compiled, request, others)?
+        }
         "assembly.delete" if contacts::selected(request).next().is_some() => {
             contacts::delete(document, request)?
         }
         "assembly.contacts" if contacts::selected(request).next().is_some() => {
             contacts::set_bonded(document, request)?
         }
-        "assembly.contacts" => {
-            contacts::find(document, compiled, publisher, &request.values)?
-        }
-        "assembly.configurations" => {
-            configurations::apply(document, compiled, &request.values)?
-        }
+        "assembly.contacts" => contacts::find(document, compiled, publisher, &request.values)?,
+        "assembly.configurations" => configurations::apply(document, compiled, &request.values)?,
         "assembly.mate-connector" => {
             connector::apply(document, compiled, publisher, &request.values)?
         }
@@ -823,34 +810,18 @@ fn run(
         }
         "assembly.copy-with-mates" => {
             let names = selected_names(compiled, request)?;
-            copy::copy_with_mates(
-                document,
-                compiled,
-                publisher,
-                &names,
-                &request.values,
-            )?
+            copy::copy_with_mates(document, compiled, publisher, &names, &request.values)?
         }
         "assembly.mate" => {
-            let values =
-                path_picks::publish_picked_path(compiled, files, &request.values, others)?;
+            let values = path_picks::publish_picked_path(compiled, files, &request.values, others)?;
             mate::mate(document, compiled, publisher, &values)?
         }
         "assembly.flip-mate" => mate_edits::flip(document, compiled, &request.selection)?,
         "assembly.edit-mate" => {
-            let values =
-                path_picks::publish_picked_path(compiled, files, &request.values, others)?;
-            mate_edits::edit(
-                document,
-                compiled,
-                publisher,
-                &request.selection,
-                &values,
-            )?
+            let values = path_picks::publish_picked_path(compiled, files, &request.values, others)?;
+            mate_edits::edit(document, compiled, publisher, &request.selection, &values)?
         }
-        "assembly.smart-mate" => {
-            mate_edits::smart(document, compiled, publisher, &request.values)?
-        }
+        "assembly.smart-mate" => mate_edits::smart(document, compiled, publisher, &request.values)?,
         "assembly.replace" => {
             let names = selected_names(compiled, request)?;
             structure::replace(document, compiled, files, &names, &request.values)?
@@ -873,14 +844,7 @@ fn run(
             others.extend(created);
             summary
         }
-        "repair.repair" => repair(
-            path,
-            text,
-            files,
-            document,
-            &request.values,
-            others,
-        )?,
+        "repair.repair" => repair(path, text, files, document, &request.values, others)?,
         "explode.new" => explode::new_view(document, &request.values)?,
         "explode.step" | "explode.radial" => {
             let names = selected_names(compiled, request)?;
@@ -896,9 +860,7 @@ fn run(
         }
         "explode.lines" => explode::lines(document, &request.values, &request.selection)?,
         "explode.auto" => explode::auto(document, compiled, &request.values)?,
-        "assembly.sketch" => {
-            sketch::new_sketch(document, compiled, publisher, &request.values)?
-        }
+        "assembly.sketch" => sketch::new_sketch(document, compiled, publisher, &request.values)?,
         "sketch.use-edges" => use_edges::use_edges(
             document,
             compiled,

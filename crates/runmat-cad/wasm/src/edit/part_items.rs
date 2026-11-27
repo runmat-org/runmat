@@ -36,17 +36,38 @@ fn value_edit(e: &ValueExpr) -> Value {
 /// The command and values that make the part item `id` again.
 pub(crate) fn form(document: &PartDocument, id: &str) -> Result<Form, EditFailure> {
     let (prefix, name) = id.split_once(':').unwrap_or((id, ""));
-    let missing = || model(format!("the part has no {} `{name}`", prefix.replace('_', " ")));
-    let pick = |v: Value| -> Vec<Value> { pick_texts(&v, document).into_iter().take(1).map(Value::String).collect() };
+    let missing = || {
+        model(format!(
+            "the part has no {} `{name}`",
+            prefix.replace('_', " ")
+        ))
+    };
+    let pick = |v: Value| -> Vec<Value> {
+        pick_texts(&v, document)
+            .into_iter()
+            .take(1)
+            .map(Value::String)
+            .collect()
+    };
     let mut values = Map::new();
     let command = match prefix {
         "representation" => {
-            let r = document.representations.iter().find(|r| r.name == name).ok_or_else(missing)?;
+            let r = document
+                .representations
+                .iter()
+                .find(|r| r.name == name)
+                .ok_or_else(missing)?;
             values.insert("kind".into(), json!(r.kind.key()));
             values.insert("name".into(), json!(name));
-            let body = r.body.as_ref().map_or_else(Vec::new, |b| pick(serde_json::to_value(b).unwrap_or_default()));
+            let body = r.body.as_ref().map_or_else(Vec::new, |b| {
+                pick(serde_json::to_value(b).unwrap_or_default())
+            });
             values.insert("body".into(), Value::Array(body));
-            for (field, v) in [("max_fillet", &r.max_fillet), ("max_hole", &r.max_hole), ("max_chamfer", &r.max_chamfer)] {
+            for (field, v) in [
+                ("max_fillet", &r.max_fillet),
+                ("max_hole", &r.max_hole),
+                ("max_chamfer", &r.max_chamfer),
+            ] {
                 if let Some(v) = v {
                     values.insert(field.into(), value_edit(v));
                 }
@@ -55,11 +76,19 @@ pub(crate) fn form(document: &PartDocument, id: &str) -> Result<Form, EditFailur
             "simulate.representation"
         }
         "publish" => {
-            let p = document.publishes.iter().find(|p| p.name.as_str() == name).ok_or_else(missing)?;
+            let p = document
+                .publishes
+                .iter()
+                .find(|p| p.name.as_str() == name)
+                .ok_or_else(missing)?;
             values.insert("name".into(), json!(name));
             let (target, item) = match &p.target {
-                PublishTarget::Region { region } => ("region", format!("region:{}", region.as_str())),
-                PublishTarget::Datum { datum: DatumRef::Feature { feature } } => ("frame", format!("feature:{}", feature.0)),
+                PublishTarget::Region { region } => {
+                    ("region", format!("region:{}", region.as_str()))
+                }
+                PublishTarget::Datum {
+                    datum: DatumRef::Feature { feature },
+                } => ("frame", format!("feature:{}", feature.0)),
                 PublishTarget::Value { input } => ("value", format!("input:{}", input.as_str())),
                 PublishTarget::Entities { references, .. } => {
                     values.insert("target".into(), json!("path"));
@@ -68,7 +97,10 @@ pub(crate) fn form(document: &PartDocument, id: &str) -> Result<Form, EditFailur
                         .flat_map(|r| pick(serde_json::to_value(r).unwrap_or_default()))
                         .collect();
                     values.insert("edges".into(), Value::Array(edges));
-                    return Ok(Form { command: "simulate.publish".into(), values });
+                    return Ok(Form {
+                        command: "simulate.publish".into(),
+                        values,
+                    });
                 }
                 _ => return Err(model(format!("`{name}` is changed in the source"))),
             };
@@ -77,23 +109,51 @@ pub(crate) fn form(document: &PartDocument, id: &str) -> Result<Form, EditFailur
             "simulate.publish"
         }
         "configuration" => {
-            document.configurations.iter().find(|c| c.name.as_str() == name).ok_or_else(missing)?;
+            document
+                .configurations
+                .iter()
+                .find(|c| c.name.as_str() == name)
+                .ok_or_else(missing)?;
             values.insert("name".into(), json!(name));
             values.insert("based_on".into(), json!(""));
             "manage.configurations"
         }
         "part" => {
-            let p = document.parts.iter().find(|p| p.name.as_str() == name).ok_or_else(missing)?;
+            let p = document
+                .parts
+                .iter()
+                .find(|p| p.name.as_str() == name)
+                .ok_or_else(missing)?;
             values.insert("name".into(), json!(name));
-            values.insert("body".into(), Value::Array(pick(serde_json::to_value(&p.body).unwrap_or_default())));
+            values.insert(
+                "body".into(),
+                Value::Array(pick(serde_json::to_value(&p.body).unwrap_or_default())),
+            );
             "part.body-promote"
         }
         "annotation_view" => {
-            let v = document.pmi.views.iter().find(|v| v.name == name).ok_or_else(missing)?;
-            let word = ["front", "back", "right", "left", "top", "bottom", "isometric"]
-                .into_iter()
-                .find(|w| crate::annotate::view::orientation(w) == Some((v.from, v.up)))
-                .ok_or_else(|| model(format!("`{name}` looks from a custom direction; change it in Properties")))?;
+            let v = document
+                .pmi
+                .views
+                .iter()
+                .find(|v| v.name == name)
+                .ok_or_else(missing)?;
+            let word = [
+                "front",
+                "back",
+                "right",
+                "left",
+                "top",
+                "bottom",
+                "isometric",
+            ]
+            .into_iter()
+            .find(|w| crate::annotate::view::orientation(w) == Some((v.from, v.up)))
+            .ok_or_else(|| {
+                model(format!(
+                    "`{name}` looks from a custom direction; change it in Properties"
+                ))
+            })?;
             values.insert("name".into(), json!(name));
             values.insert("orientation".into(), json!(word));
             let members: Vec<Value> = document
@@ -108,7 +168,10 @@ pub(crate) fn form(document: &PartDocument, id: &str) -> Result<Form, EditFailur
         }
         _ => return Err(missing()),
     };
-    Ok(Form { command: command.into(), values })
+    Ok(Form {
+        command: command.into(),
+        values,
+    })
 }
 
 /// Takes item `id` out of the part (an annotation view's annotations stay, in no view).
@@ -126,14 +189,47 @@ fn remove(document: &mut PartDocument, id: &str) -> Result<(), EditFailure> {
 }
 
 /// Puts the item the command wrote back in the old item's place ([`swap_in`]).
-fn restore(before: &PartDocument, after: &mut PartDocument, id: &str, typed: Option<&str>) -> Result<(), EditFailure> {
+fn restore(
+    before: &PartDocument,
+    after: &mut PartDocument,
+    id: &str,
+    typed: Option<&str>,
+) -> Result<(), EditFailure> {
     let (prefix, name) = id.split_once(':').unwrap_or((id, ""));
     match prefix {
-        "representation" => swap_in(&before.representations, &mut after.representations, "name", name, typed, true),
-        "publish" => swap_in(&before.publishes, &mut after.publishes, "name", name, typed, true),
-        "configuration" => swap_in(&before.configurations, &mut after.configurations, "name", name, typed, true),
+        "representation" => swap_in(
+            &before.representations,
+            &mut after.representations,
+            "name",
+            name,
+            typed,
+            true,
+        ),
+        "publish" => swap_in(
+            &before.publishes,
+            &mut after.publishes,
+            "name",
+            name,
+            typed,
+            true,
+        ),
+        "configuration" => swap_in(
+            &before.configurations,
+            &mut after.configurations,
+            "name",
+            name,
+            typed,
+            true,
+        ),
         "part" => swap_in(&before.parts, &mut after.parts, "name", name, typed, true),
-        "annotation_view" => swap_in(&before.pmi.views, &mut after.pmi.views, "name", name, typed, true),
+        "annotation_view" => swap_in(
+            &before.pmi.views,
+            &mut after.pmi.views,
+            "name",
+            name,
+            typed,
+            true,
+        ),
         _ => Ok(()),
     }
 }
@@ -148,13 +244,17 @@ pub(crate) fn replace(
     run: impl FnOnce(&str, &EditRequest) -> Result<(SourceChange, String), EditFailure>,
 ) -> Result<(SourceChange, String), EditFailure> {
     let parsed = parse_part(path, text);
-    let before = parsed.document.ok_or(EditFailure::Invalid(parsed.diagnostics))?;
+    let before = parsed
+        .document
+        .ok_or(EditFailure::Invalid(parsed.diagnostics))?;
     let without = edit_part(text, path, |d| remove(d, id))?.source;
     let mut request = request.clone();
     request.replace = None;
     let (written, _) = run(&without, &request)?;
     let parsed = parse_part(path, &written.source);
-    let mut after = parsed.document.ok_or(EditFailure::Invalid(parsed.diagnostics))?;
+    let mut after = parsed
+        .document
+        .ok_or(EditFailure::Invalid(parsed.diagnostics))?;
     let typed = request.values.get("name").and_then(Value::as_str);
     restore(&before, &mut after, id, typed)?;
     let change = edit_part(text, path, |d| {
@@ -205,7 +305,11 @@ mod tests {
             &text,
             json!({ "command": "simulate.representation", "values": values, "replace": "representation:simple" }),
         );
-        assert!(edited.contains("6 mm") && edited.matches("simple").count() == text.matches("simple").count(), "{edited}");
+        assert!(
+            edited.contains("6 mm")
+                && edited.matches("simple").count() == text.matches("simple").count(),
+            "{edited}"
+        );
     }
 
     #[test]
@@ -220,6 +324,9 @@ mod tests {
             &text,
             json!({ "command": "manage.configurations", "values": { "name": "longer", "based_on": "" }, "replace": "configuration:long" }),
         );
-        assert!(renamed.contains("longer") && renamed.matches("long").count() == 1, "{renamed}");
+        assert!(
+            renamed.contains("longer") && renamed.matches("long").count() == 1,
+            "{renamed}"
+        );
     }
 }
