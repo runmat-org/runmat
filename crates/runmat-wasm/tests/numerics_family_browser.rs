@@ -68,7 +68,7 @@ async fn execute(runtime: &runmat_wasm::RunMatWasm, name: &str, program: &str) -
     .expect("decode browser execution payload")
 }
 
-const FAMILY: &[&str] = &["dist", "hess", "isapprox"];
+const FAMILY: &[&str] = &["dist", "hess", "isapprox", "tstat"];
 
 #[wasm_bindgen_test(async)]
 async fn portable_numerics_family_catalog_examples_execute_in_browser() {
