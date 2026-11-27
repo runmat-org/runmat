@@ -6784,3 +6784,106 @@ fn classic_control_frames_mark_only_an_authored_font_size() {
         close_figure(Some(handle)).unwrap();
     });
 }
+
+#[cfg(all(feature = "app-ui", feature = "gui", not(target_arch = "wasm32")))]
+#[test]
+fn grid_uicontrol_and_component_callback_policy() {
+    let _registry = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let limit = std::num::NonZeroUsize::new(8).unwrap();
+        let queue = RuntimeGraphicsCallbackQueue::new_for_selected(&runtime, limit, limit);
+        let executions = Rc::new(std::cell::Cell::new(0));
+        let close_on_callback = Rc::new(RefCell::new(None));
+        let lazy_surface = Rc::new(LazySurface::default());
+        let host = Rc::new(Host {
+            lazy_surface: Some(lazy_surface.clone()),
+            ..Host::default()
+        });
+        let runtime = runtime.with_service_ports(
+            RuntimeServicePorts::default()
+                .with_graphics_presentation(host.clone())
+                .with_graphics_callback_queue(queue.downgrade())
+                .with_source_evaluation(Rc::new(EvaluateCallback {
+                    calls: executions.clone(),
+                    close: close_on_callback.clone(),
+                })),
+        );
+        let _scope = runtime.enter();
+        let figure =
+            futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            ))
+            .unwrap();
+        let call = |name: &str, args: &[Value]| {
+            futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
+                &runtime, name, args, 1,
+            ))
+        };
+        host.menu_owner.set(Some(runtime.local_identity()));
+        let outer = call("uigridlayout", std::slice::from_ref(figure.value())).unwrap();
+        // A uicontrol takes a grid cell like any other grid child.
+        let control = call(
+            "uicontrol",
+            &[
+                Value::from("Parent"),
+                outer.value().clone(),
+                Value::from("Style"),
+                Value::from("pushbutton"),
+                Value::from("String"),
+                Value::from("Run"),
+            ],
+        )
+        .unwrap();
+        let control_parent = read(
+            Some(&runtime),
+            &selected(control.value()),
+            Some("Parent"),
+            "test",
+        )
+        .unwrap();
+        assert!(selected(&control_parent)
+            .receiver()
+            .shares_lease(selected(outer.value()).receiver()));
+        // A UI component keeps its own Interruptible and BusyAction, and
+        // the callback policy reads them.
+        let field = call(
+            "uieditfield",
+            &[
+                figure.value().clone(),
+                Value::from("numeric"),
+                Value::from("Interruptible"),
+                Value::from("off"),
+                Value::from("BusyAction"),
+                Value::from("cancel"),
+            ],
+        )
+        .unwrap();
+        let field_selection = selected(field.value());
+        assert_eq!(
+            read(
+                Some(&runtime),
+                &field_selection,
+                Some("Interruptible"),
+                "test"
+            )
+            .unwrap(),
+            Value::Bool(false)
+        );
+        assert_eq!(
+            read(Some(&runtime), &field_selection, Some("BusyAction"), "test").unwrap(),
+            Value::CharArray(runmat_value::CharArray::new_row("cancel"))
+        );
+        let policy =
+            super::callback_execution_policy(&runtime, field_selection.receiver()).unwrap();
+        assert!(!policy.interruptible && policy.cancel_when_busy);
+        let button = call("uibutton", std::slice::from_ref(figure.value())).unwrap();
+        let policy =
+            super::callback_execution_policy(&runtime, selected(button.value()).receiver())
+                .unwrap();
+        assert!(policy.interruptible && !policy.cancel_when_busy);
+    });
+}

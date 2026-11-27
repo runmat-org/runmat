@@ -191,7 +191,14 @@ impl AppEditors {
         field.text.read_only = frame.read_only;
         field.observed = interactive;
         if !owns_draft {
-            field.text.buffer.clone_from(&binding.committed);
+            // Without focus the field shows its display face; with focus it
+            // edits the committed value (R2026a numeric ValueDisplayFormat).
+            let shown = if ui.memory(|memory| memory.has_focus(widget)) {
+                &binding.committed
+            } else {
+                &binding.face
+            };
+            field.text.buffer.clone_from(shown);
             field.before_composition = None;
         }
         // egui normally clears keyboard focus during begin_pass on Escape.
@@ -429,6 +436,12 @@ impl AppEditors {
                         surface.focus_editor(&scene.figure, &scene.scene, &binding.receiver)
                     {
                         let mut last_draft = binding.committed.clone();
+                        // Focus arrived on the display face: edit the value.
+                        if binding.face != binding.committed && field.text.as_str() == binding.face
+                        {
+                            field.text.buffer.clone_from(&binding.committed);
+                            redraw = true;
+                        }
                         if field.before_composition.is_none() && field.text.as_str() != last_draft {
                             let event = focus.draft(field.text.as_str());
                             redraw |= submit(
@@ -524,6 +537,7 @@ mod tests {
         let bindings = [NativeAppEditorBinding {
             receiver,
             committed: "old".to_owned(),
+            face: "old".to_owned(),
             placeholder: "Input".to_owned(),
             submit: Arc::new(move |event| {
                 assert!(event.receipt().control().shares_lease(&owned));

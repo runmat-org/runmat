@@ -254,7 +254,9 @@ pub(crate) use graphics_receiver::{
     axes_receiver_for_alias, existing_plot_child_graphics_receiver,
 };
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-pub(crate) use graphics_receiver::{claim_native_window_placement, record_native_window_position};
+pub(crate) use graphics_receiver::{
+    claim_native_window_placement, observe_presented_figure_size, record_native_window_position,
+};
 use graphics_receiver::{issue_figure_receiver, issue_graphics_receiver};
 #[path = "state/axes_modes.rs"]
 mod axes_modes;

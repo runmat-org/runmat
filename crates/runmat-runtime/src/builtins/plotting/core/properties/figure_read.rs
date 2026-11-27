@@ -15,9 +15,18 @@ pub(super) fn get_compatibility(
     property: Option<&str>,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
-    let snapshot =
+    let mut snapshot =
         super::super::state::figure_property_snapshot_alias(handle, reads_sg_title(property))
             .map_err(|error| map_figure_error(builtin, error))?;
+    if snapshot
+        .selection
+        .as_ref()
+        .is_some_and(|selection| observe_window_size(selection, property))
+    {
+        snapshot =
+            super::super::state::figure_property_snapshot_alias(handle, reads_sg_title(property))
+                .map_err(|error| map_figure_error(builtin, error))?;
+    }
     if (snapshot.has_menus
         || (snapshot.figure.kind() == FigureKind::Plot
             && !snapshot.figure.app_control_frames().is_empty()))
@@ -49,11 +58,47 @@ fn reads_sg_title(property: Option<&str>) -> bool {
     )
 }
 
+/// A Position read first takes the window size the host presented, so a
+/// user resize reads back (R2026a Figure Position).
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+fn observe_window_size(selection: &GraphicsPropertySelection, property: Option<&str>) -> bool {
+    if !matches!(
+        property.map(canonical_property_name).as_deref(),
+        None | Some("position" | "innerposition" | "outerposition")
+    ) {
+        return false;
+    }
+    let Some(runtime) = crate::context::legacy::active() else {
+        return false;
+    };
+    let Ok(service) = runtime.service_ports().require_graphics_presentation("get") else {
+        return false;
+    };
+    let Ok(Some(size)) = service.presented_figure_size(
+        &runtime,
+        selection.figure_receiver(),
+        selection.scene_lease(),
+    ) else {
+        return false;
+    };
+    super::super::state::observe_presented_figure_size(
+        selection.figure_receiver(),
+        selection.scene_lease(),
+        size,
+    )
+}
+
+#[cfg(not(all(feature = "gui", not(target_arch = "wasm32"))))]
+fn observe_window_size(_selection: &GraphicsPropertySelection, _property: Option<&str>) -> bool {
+    false
+}
+
 pub(super) fn get_selected(
     selection: &GraphicsPropertySelection,
     property: Option<&str>,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
+    observe_window_size(selection, property);
     let snapshot = selection
         .figure_snapshot(reads_sg_title(property))
         .map_err(|error| map_figure_error(builtin, error))?;

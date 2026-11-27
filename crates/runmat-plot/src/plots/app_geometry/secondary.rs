@@ -1148,6 +1148,10 @@ pub(crate) struct ContextTableLayout {
     full: Rect,
     rows: usize,
     columns: usize,
+    /// Data row painted in the first body band (the scroll position).
+    first_row: usize,
+    /// Data rows the presentation carries.
+    data_rows: usize,
 }
 
 #[cfg(any(feature = "egui-overlay", test))]
@@ -1160,21 +1164,68 @@ impl ContextTableLayout {
         Self::ROW_HEIGHT * (rows + 2) as f32
     }
 
-    #[cfg(feature = "egui-overlay")]
+    #[cfg(all(feature = "egui-overlay", test))]
     pub(crate) fn direct_preview(full: Rect, preview_rows: usize, columns: usize) -> Self {
+        Self::scrolled_preview(full, preview_rows, columns, 0)
+    }
+
+    /// Body bands that fit the table height, at most
+    /// `UiTablePresentation::MAX_ROWS`, independent of the data row count.
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn visible_bands(full: Rect) -> usize {
         use crate::plots::figure::UiTablePresentation;
 
         let [_, top, _, bottom] = full;
-        let rows = (0..preview_rows.min(UiTablePresentation::MAX_ROWS))
+        (0..UiTablePresentation::MAX_ROWS)
             .take_while(|&row| {
                 Self::row_top(top, row + 1) + Self::ROW_HEIGHT <= bottom - Self::ROW_HEIGHT
             })
-            .count();
+            .count()
+    }
+
+    /// The painted window of data rows starting at `first_row`. The first row
+    /// is clamped so the window ends at the last data row.
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn scrolled_preview(
+        full: Rect,
+        data_rows: usize,
+        columns: usize,
+        first_row: usize,
+    ) -> Self {
+        use crate::plots::figure::UiTablePresentation;
+
+        let bands = Self::visible_bands(full);
+        let first_row = first_row.min(data_rows.saturating_sub(bands));
         Self {
             full,
-            rows,
+            rows: bands.min(data_rows - first_row.min(data_rows)),
             columns: columns.min(UiTablePresentation::MAX_COLUMNS),
+            first_row,
+            data_rows,
         }
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn first_row(&self) -> usize {
+        self.first_row
+    }
+
+    /// True when some data rows lie outside the painted window.
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn scrolls(&self) -> bool {
+        self.data_rows > self.rows
+    }
+
+    /// The largest first row: the window then ends at the last data row.
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn last_first_row(&self) -> usize {
+        self.data_rows
+            .saturating_sub(Self::visible_bands(self.full))
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn data_rows(&self) -> usize {
+        self.data_rows
     }
 
     fn row_top(top: f32, index: usize) -> f32 {
@@ -1204,7 +1255,7 @@ impl ContextTableLayout {
         [left, top, right, top + Self::ROW_HEIGHT]
     }
 
-    fn interaction_at(&self, [x, y]: Point) -> ContextTableInteraction {
+    pub(crate) fn interaction_at(&self, [x, y]: Point) -> ContextTableInteraction {
         let column = (0..self.columns).rev().find_map(|column| {
             let [left, _, right, _] = self.cell_rect(0, column);
             (x >= left && x < right).then_some(column + 1)
@@ -1217,13 +1268,15 @@ impl ContextTableLayout {
                 })
             })
             .flatten();
-        let row = band.filter(|&index| index > 0 && column.is_some());
+        let display_row = band.filter(|&index| index > 0 && column.is_some());
         let column_header = band == Some(0) && column.is_some();
         // Blank/footer areas are still part of the table, but they have no
         // column associated with them. There is no row header in this view.
         let column = column.filter(|_| band.is_some());
+        // Display rows count painted bands; data rows add the scroll position.
+        let row = display_row.map(|band| band + self.first_row);
         ContextTableInteraction {
-            display_row: row,
+            display_row,
             display_column: column,
             row,
             column,
@@ -1383,11 +1436,20 @@ impl SecondaryMap {
         if self.overflowed || !contains(viewport, point) {
             return None;
         }
-        self.regions
+        let region = self
+            .regions
             .iter()
             .rev()
-            .find(|region| contains(region.rect, point))?
-            .grid_scroll_owner
+            .find(|region| contains(region.rect, point))?;
+        // A table with rows outside its painted window takes the wheel itself.
+        let table_scrolls = region
+            .context
+            .as_ref()
+            .and_then(|context| context.table)
+            .is_some_and(|table| table.scrolls());
+        (!table_scrolls)
+            .then_some(region.grid_scroll_owner)
+            .flatten()
     }
 
     pub(crate) fn paint_above(&mut self, above: Self) {

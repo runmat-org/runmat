@@ -1983,6 +1983,22 @@ impl AppGeometrySurface {
         frame.acknowledged_layout()?.get(slot)
     }
 
+    /// The logical size of the Figure viewport in the last acknowledged
+    /// paint of this exact scene: the window's inner size after a resize.
+    pub fn read_figure_size(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) -> Option<[f64; 2]> {
+        let guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        let frame = guard.as_ref()?;
+        if !frame.figure.shares_lease(figure) || !frame.scene.shares_lease(scene) {
+            return None;
+        }
+        let [left, top, right, bottom] = frame.presented.as_ref()?.figure_viewport?;
+        Some([f64::from(right - left), f64::from(bottom - top)])
+    }
+
     pub fn read_table_position(
         &self,
         figure: &GraphicsReceiverRef,

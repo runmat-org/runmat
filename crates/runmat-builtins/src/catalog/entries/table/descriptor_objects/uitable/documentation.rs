@@ -24,8 +24,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "Automatically resident data may gather transparently for this host UI boundary. Explicit `gpuArray` data is a compatibility-gated RunMat extension.",
                 "uitable() creates empty cell Data and empty 0-by-1 string ColumnName and RowName arrays. The first matching Data option at even-position name/value pairs wins. Otherwise the first argument becomes Data.",
                 "Without an app figure, only Data affects the descriptor. ColumnName and RowName start empty.",
-                "`uitable(fig, 'Data', A)` or `uitable('Parent', fig, 'Data', A)` attaches a read-only table preview to an existing `uifigure` with an available selected graphics host. The optional Position is a four-element pixel row. This path displays up to 16 rows and 8 columns for supported host matrices and tables with scalar variable entries. The Data property retains the original value.",
-                "The preview currently has no scrolling, editing, callbacks, or style application. Unsupported live properties and inputs report an error.",
+                "`uitable(fig, 'Data', A)` or `uitable('Parent', fig, 'Data', A)` attaches a read-only table preview to an existing `uifigure` with an available selected graphics host. The optional Position is a four-element pixel row. This path displays up to 8 columns and up to 4096 rows of supported host matrices and tables with scalar variable entries; the table shows as many rows as fit its height, at most 16 at a time, and the mouse wheel over the table scrolls through the rest. The footer shows which rows are visible, such as `Rows 5–20 of 40`. The Data property retains the original value.",
+                "The table has no cell editing, callbacks or style application yet. Unsupported live properties and inputs report an error.",
             ],
         },
         BuiltinDocumentationSection {

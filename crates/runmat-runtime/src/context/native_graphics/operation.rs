@@ -187,6 +187,7 @@ impl Flush {
                         Some(NativeAppEditorBinding {
                             receiver,
                             committed,
+                            face: frame.text.clone(),
                             placeholder,
                             submit: std::sync::Arc::new(move |event| {
                                 use runmat_value::{
