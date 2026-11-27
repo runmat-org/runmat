@@ -604,3 +604,105 @@ pub(super) fn harness(e: &mut Editor) -> Result<String, EditError> {
     );
     Ok(format!("Harness {name} ({interface})"))
 }
+
+/// `schematic.edit-sheet-symbol`: the selected sheet symbol's instance name, sheet and channels,
+/// as Sheet symbol placed them. An empty field keeps what the symbol has. A new name keeps the old
+/// one in `renamed_from`, so the board keeps the channel's parts, and the sheet's connections to
+/// the symbol's entries follow it. A sheet the file doesn't have is added empty, as Sheet symbol
+/// adds it.
+pub(in crate::runtime) fn edit_sheet_symbol(
+    project: &crate::runtime::Project,
+    request: &crate::runtime::edit::EditRequest,
+) -> Result<crate::runtime::edit::EditOutput, EditError> {
+    let e = Editor::new(project, request);
+    let (parent, instance, _) = picked_instance(&e)?;
+    let name = e.value_str("name").unwrap_or_else(|| instance.name.clone());
+    let child = e
+        .value_str("sheet")
+        .unwrap_or_else(|| instance.sheet.clone());
+    let channels = e
+        .value_u32("channels")
+        .unwrap_or_else(|| instance.repeat.unwrap_or(1))
+        .max(1);
+    if name != instance.name
+        && (parent.instances.iter().any(|i| i.name == name)
+            || parent.components.iter().any(|c| c.name == name))
+    {
+        return Err(EditError::new(format!(
+            "sheet `{}` already has `{name}`",
+            parent.name
+        )));
+    }
+    if child == parent.name {
+        return Err(EditError::new("a sheet can't hold an instance of itself"));
+    }
+    let mut own = project.own.clone();
+    if !project.design.sheets.contains_key(&child) {
+        own.sheets.insert(
+            child.clone(),
+            SheetDef {
+                name: child.clone(),
+                ..SheetDef::default()
+            },
+        );
+    }
+    let def = own
+        .sheets
+        .get_mut(&parent.name)
+        .expect("the file's own sheet");
+    let at = def
+        .instances
+        .iter()
+        .position(|i| i.name == instance.name)
+        .expect("found above");
+    let edited = SheetInstance {
+        name: name.clone(),
+        sheet: child.clone(),
+        repeat: (channels > 1).then_some(channels),
+        designators: if channels > 1 {
+            instance.designators.clone()
+        } else {
+            None
+        },
+        renamed_from: if name == instance.name {
+            instance.renamed_from.clone()
+        } else {
+            Some(
+                instance
+                    .renamed_from
+                    .clone()
+                    .unwrap_or_else(|| instance.name.clone()),
+            )
+        },
+        ..instance.clone()
+    };
+    if edited == *instance {
+        return Ok(crate::runtime::edit::EditOutput {
+            report: None,
+            summary: format!("{} unchanged", instance.name),
+            files: Vec::new(),
+        });
+    }
+    if name != instance.name {
+        for connection in &mut def.connections {
+            for end in &mut connection.ends {
+                if let crate::ir::Endpoint::InstancePort { instance: of, .. } = end {
+                    if *of == instance.name {
+                        *of = name.clone();
+                    }
+                }
+            }
+        }
+    }
+    def.instances[at] = edited;
+    let repeats = if channels > 1 {
+        format!(", {channels} channels")
+    } else {
+        String::new()
+    };
+    crate::runtime::set_property::circuit_change(
+        project,
+        &own,
+        format!("sheet symbol {name} ({child}{repeats})"),
+    )
+}

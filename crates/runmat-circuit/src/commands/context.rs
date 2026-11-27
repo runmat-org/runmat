@@ -105,6 +105,55 @@ pub(super) fn add(catalog: &mut Catalog) {
             ])
             .when(selected_one(&[K::Track]))
             .edit(edit(EditOp::Set, Section::Copper).item("track")),
+        cmd("board.edit-via", "Edit via", "edit", CIRCUIT)
+            .desc("Change the via's pad diameter or drill.")
+            .inputs(vec![
+                qty("diameter", "Diameter", "length", Some(0.6)),
+                qty("drill", "Drill", "length", Some(0.3)),
+            ])
+            .when(selected_one(&[K::Via]))
+            .edit(edit(EditOp::Set, Section::Copper).item("via")),
+        cmd("board.edit-zone", "Edit pour", "edit", CIRCUIT)
+            .desc("Change the pour's net, layer, clearance, pad connection or priority.")
+            .inputs(vec![
+                text("net", "Net", None)
+                    .optional()
+                    .help("Empty: the pour keeps its net."),
+                suggested_text("layer", "Layer", None, Suggest::Layers)
+                    .optional()
+                    .help("Empty: the pour stays on its layer."),
+                qty("clearance", "Clearance", "length", Some(0.25)),
+                choice(
+                    "connect",
+                    "Pad connection",
+                    &[
+                        ("relief", "Thermal relief"),
+                        ("relief_tht", "Thermal relief on through-hole pads, SMD solid"),
+                        ("solid", "Solid"),
+                        ("none", "None"),
+                    ],
+                ),
+                count("priority", "Priority", 0, 0)
+                    .help("Where pours overlap, the higher priority fills first."),
+            ])
+            .when(selected_one(&[K::Zone]))
+            .edit(edit(EditOp::Set, Section::Copper).item("zone")),
+        cmd(
+            "schematic.edit-sheet-symbol",
+            "Edit sheet symbol",
+            "edit",
+            CIRCUIT,
+        )
+        .desc("Rename the sheet symbol, point it at another sheet or change its channels.")
+        .inputs(vec![
+            text("name", "Instance", Some("pwr")),
+            text("sheet", "Sheet", Some("power"))
+                .optional()
+                .help("Empty: the symbol keeps its sheet. A sheet the file doesn't have is added empty."),
+            count("channels", "Channels", 1, 1),
+        ])
+        .when(selected_one(&[K::SheetSymbol]))
+        .edit(edit(EditOp::Set, Section::Components).item("instance")),
         cmd("circuit.net-length", "Length", "measure", CIRCUIT)
             .desc("Report the net's routed and unrouted length.")
             .when(selected(&[K::Net]))
@@ -228,7 +277,12 @@ pub(super) fn add(catalog: &mut Catalog) {
             ],
             vec![
                 // One labeled entry shows as that entry: "Edit rule", not the ribbon's "Rules".
-                vec![menu("edit-rule", "Edit rule", "rules", vec![labeled("board.rules", "Edit rule")])],
+                vec![menu(
+                    "edit-rule",
+                    "Edit rule",
+                    "rules",
+                    vec![labeled("board.rules", "Edit rule")],
+                )],
                 vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("circuit.delete")],
             ],
@@ -251,10 +305,62 @@ pub(super) fn add(catalog: &mut Catalog) {
         context_menu(
             K::Track,
             CIRCUIT,
-            &["board.edit-track", "board.lock", "circuit.delete", "design.copy-reference"],
+            &[
+                "board.edit-track",
+                "board.lock",
+                "circuit.delete",
+                "design.copy-reference",
+            ],
             vec![
                 vec![c("board.edit-track"), c("board.lock"), c("circuit.delete")],
                 vec![c("design.show-source"), c("design.copy-reference")],
+            ],
+        ),
+        context_menu(
+            K::Via,
+            CIRCUIT,
+            &[
+                "board.edit-via",
+                "board.lock",
+                "circuit.delete",
+                "design.copy-reference",
+            ],
+            vec![
+                vec![c("board.edit-via"), c("board.lock"), c("circuit.delete")],
+                vec![c("design.show-source"), c("design.copy-reference")],
+            ],
+        ),
+        context_menu(
+            K::Zone,
+            CIRCUIT,
+            &[
+                "board.edit-zone",
+                "board.lock",
+                "circuit.delete",
+                "design.copy-reference",
+            ],
+            vec![
+                vec![c("board.edit-zone"), c("board.lock"), c("circuit.delete")],
+                vec![c("design.show-source"), c("design.copy-reference")],
+            ],
+        ),
+        context_menu(
+            K::SheetSymbol,
+            CIRCUIT,
+            &[
+                "schematic.edit-sheet-symbol",
+                "schematic.repeat-channel",
+                "circuit.delete",
+                "design.copy-reference",
+            ],
+            vec![
+                vec![
+                    c("schematic.edit-sheet-symbol"),
+                    c("schematic.repeat-channel"),
+                    c("schematic.sheet-entry"),
+                ],
+                vec![c("design.show-source"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
             ],
         ),
         context_menu(

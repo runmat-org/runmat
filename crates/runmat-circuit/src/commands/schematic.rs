@@ -364,8 +364,8 @@ pub(super) fn add(c: &mut Catalog) {
             "Search the library and manufacturer parts, and place one on the sheet.",
         )
         .inputs(vec![
-            text("query", "Search", Some("buck regulator 36 V")),
-            flag("in_stock", "In stock only", true),
+            catalog_part("part", "Part")
+                .help("Search opens here: libraries opened beside the circuit and the checked part vendors."),
             text("designator", "Designator", Some("U?")).optional(),
         ])
         .edit(place("component", Section::Components)),
@@ -574,6 +574,7 @@ pub(super) fn add(c: &mut Catalog) {
             .desc("Delete the selected items.")
             .when(selected(&[
                 K::Component,
+                K::SheetSymbol,
                 K::Wire,
                 K::Track,
                 K::Via,
@@ -584,6 +585,7 @@ pub(super) fn add(c: &mut Catalog) {
             ]))
             .on(&[
                 K::Component,
+                K::SheetSymbol,
                 K::Wire,
                 K::Track,
                 K::Via,

@@ -438,8 +438,8 @@ This file is generated from the command catalog.
 ## `library.` commands (`.circuit`, `.circuit.layout`)
 
 - `library.place`: Search the library and manufacturer parts, and place one on the sheet.
-  - Required: `query` (text)
-  - Optional: `in_stock` (true or false, default true); `designator` (text)
+  - Required: `part` (part record from the Library search: `mpn`, `manufacturer`, `package`, pins)
+  - Optional: `designator` (text)
 
 ## `manage.` commands (`.part`)
 
