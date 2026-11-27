@@ -371,7 +371,14 @@ fn invoke_resolved_object_method_with_runtime<'method>(
     let selected = runtime.clone();
     let work = async move {
         let runtime = runtime.as_ref();
-        invoke_resolved_object_method_in_scope(runtime, method, arguments?, requested_outputs).await
+        invoke_resolved_object_method_in_scope(
+            runtime,
+            method,
+            arguments?,
+            requested_outputs,
+            false,
+        )
+        .await
     };
     super::context::scope(selected.as_ref(), work)
 }

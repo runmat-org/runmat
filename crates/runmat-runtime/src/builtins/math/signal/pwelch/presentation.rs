@@ -1,10 +1,10 @@
 //! Pre-effect Welch line preparation and figure publication.
 use super::*;
+use crate::builtins::math::signal::common::spectrum_axes::{density_label, frequency_axis};
 use crate::builtins::plotting::state::{
     current_figure_handle, presentation_unavailable, register_line_handle, render_active_plot,
     select_axes_for_figure, with_render_cause, PlotRenderOptions,
 };
-use crate::builtins::math::signal::common::spectrum_axes::{density_label, frequency_axis};
 use runmat_plot::plots::line::LinePlot;
 
 pub(super) struct PreparedWelchPlot {

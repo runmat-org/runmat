@@ -2,11 +2,11 @@
 //! density in dB over frequency (x axis, the default 'xaxis' location) and
 //! time when no output is requested. Numerical forms never enter here.
 use super::*;
+use crate::builtins::math::signal::common::spectrum_axes::{frequency_axis, time_axis};
 use crate::builtins::plotting::state::{
     current_figure_handle, presentation_unavailable, register_surface_handle, render_active_plot,
     with_render_cause, PlotRenderOptions,
 };
-use crate::builtins::math::signal::common::spectrum_axes::{frequency_axis, time_axis};
 use runmat_plot::plots::{ColorMap, ShadingMode, SurfacePlot};
 
 pub(super) fn plot_spectrogram(
