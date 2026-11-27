@@ -162,9 +162,9 @@ pub(super) fn add(c: &mut Catalog) {
             .inputs(vec![
                 radio("action", "Action", &[("draw", "Draw pour"), ("repour", "Repour all"), ("shelve", "Shelve"), ("split_plane", "Split plane")]),
                 pick("net", "Net", &[K::Net]).shown("action", &["draw", "split_plane"]),
-                points("Outline", "Click the pour's corners.").shown("action", &["draw"]),
+                points("Outline", "Click the pour's corners, or the corners of the plane region to split off.").shown("action", &["draw", "split_plane"]),
                 layer().shown("action", &["draw", "split_plane"]),
-                qty("clearance", "Clearance", "length", Some(0.25)).shown("action", &["draw"]),
+                qty("clearance", "Clearance", "length", Some(0.25)).shown("action", &["draw", "split_plane"]),
                 choice("connect", "Pad connection", &[("relief", "Thermal relief"), ("relief-tht", "Thermal relief on through-hole pads, SMD solid"), ("solid", "Solid"), ("none", "None")]).shown("action", &["draw"]),
                 count("priority", "Priority", 0, 0).shown("action", &["draw"]).help("Where pours overlap, the higher priority fills first."),
             ])

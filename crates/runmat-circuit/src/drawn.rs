@@ -280,16 +280,36 @@ pub fn drawn_edit(
             })
         }
         "board.pour" | "board.fill" => {
-            if command == "board.pour" && text(values, "action").is_some_and(|a| a != "draw") {
-                return Err(format!(
-                    "{} isn't drawn in the board view",
-                    text(values, "action").unwrap_or_default()
-                ));
+            let action = text(values, "action").unwrap_or("draw");
+            let split = command == "board.pour" && action == "split_plane";
+            if command == "board.pour" && action != "draw" && !split {
+                return Err(format!("{action} isn't drawn in the board view"));
             }
             let fill = command == "board.fill";
+            // A split plane is a pour on a plane layer (the first inner layer unless one is
+            // given) above every pour already there, so its net takes its outline out of the plane.
+            let layer = match text(values, "layer") {
+                None if split && board.copper_count() > 2 => copper_name(1, board.copper_count()),
+                _ => layer_value(board, values)?,
+            };
+            let priority = if split {
+                let n = board.copper_count();
+                board
+                    .zones
+                    .values()
+                    .filter(|z| z.layers.iter().any(|&i| copper_name(i, n) == layer))
+                    .map(|z| z.priority + 1)
+                    .max()
+                    .unwrap_or(0)
+            } else {
+                values
+                    .get("priority")
+                    .and_then(serde_json::Value::as_f64)
+                    .map_or(0, |p| p as i32)
+            };
             Ok(BoardEdit::Pour {
                 net: net(board, values, selection),
-                layers: vec![layer_value(board, values)?],
+                layers: vec![layer],
                 outline: polygon(&pts, if fill { "fill" } else { "pour" })?,
                 clearance: if fill {
                     None
@@ -303,10 +323,7 @@ pub fn drawn_edit(
                     Some("none") => PadConnect::None,
                     _ => PadConnect::Thermal,
                 },
-                priority: values
-                    .get("priority")
-                    .and_then(serde_json::Value::as_f64)
-                    .map_or(0, |p| p as i32),
+                priority,
             })
         }
         "board.keepout" => {
