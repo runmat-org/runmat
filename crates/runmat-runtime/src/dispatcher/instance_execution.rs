@@ -117,7 +117,9 @@ async fn invoke(
             selection::InstanceMethodRoute::Selected(method) => {
                 let suppress = matches!(output_use, OutputUse::AutomaticStatement)
                     && crate::object::protocol::automatic_method_output_count(&method)? == 0;
-                return crate::object::protocol::invoke_resolved_object_method_retained(
+                // A selected destructor invalidates its handle receiver
+                // after it completes, as every other method route does.
+                let result = crate::object::protocol::invoke_resolved_object_method_retained(
                     context,
                     &method,
                     args.fork(),
@@ -127,7 +129,13 @@ async fn invoke(
                         output_count.unwrap_or(1)
                     },
                 )
-                .await
+                .await;
+                return finalize_instance_method_result(
+                    context,
+                    &selected.method,
+                    receiver,
+                    result,
+                )
                 .map(|result| Some((!suppress).then_some(result)));
             }
             selection::InstanceMethodRoute::Bound(binding) => {

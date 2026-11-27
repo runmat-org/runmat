@@ -115,10 +115,7 @@ fn admit(
         }
         return Ok(Store::Stored);
     }
-    if selected.is_some()
-        || obj.is_authored_portfolio()
-        || crate::class_registry::get_class(obj.class_name()).is_some()
-    {
+    if selected.is_some() || crate::class_registry::get_class(obj.class_name()).is_some() {
         Err(format!(
             "Undefined property '{field}' for class {}",
             obj.class_name()

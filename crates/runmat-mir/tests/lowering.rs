@@ -2210,6 +2210,7 @@ fn zero_output_call_accepts_expanded_input_arguments() {
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         fallback_policy: runmat_hir::CallableFallbackPolicy::ExternalBoundary,
         workspace_first_name: None,
+        statement_echo: false,
         bare_identifier: false,
         local_script_secret: None,
         authored_arguments: None,

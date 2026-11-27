@@ -57,6 +57,12 @@ pub(super) fn load_static_member_with_caller(
         )))
     } else if crate::class_registry::class_has_enumeration_member(cls, field) {
         Ok(enumeration_value_unbounded(cls, field))
+    } else if field == CLASS_EMPTY_METHOD && crate::class_registry::get_class(cls).is_some() {
+        // Every class inherits the static `empty` method; without arguments it
+        // returns a 0x0 object array of the class.
+        runmat_value::ObjectArray::empty(cls.clone(), vec![0, 0])
+            .map(Value::ObjectArray)
+            .map_err(Into::into)
     } else {
         let qualified = external_qualified_display_name(cls.display_name(), field);
         if let Some(builtin) = crate::dispatcher::observed_dispatch_builtin_name(&qualified) {
@@ -76,6 +82,7 @@ pub(super) fn load_static_member_with_caller(
     }
 }
 
+pub(crate) const CLASS_EMPTY_METHOD: &str = "empty";
 const ENUMERATION_MEMBER_PROPERTY: &str = "__enum_member__";
 fn enumeration_value_unbounded(class: &ClassIdentity, member: &str) -> Value {
     let mut value = runmat_value::UnboundedObjectBuilder::new(class.clone());

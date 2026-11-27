@@ -27,8 +27,6 @@ mod matrix;
 mod model;
 mod options;
 mod solve;
-#[cfg(any(test, feature = "portfolio-qualification"))]
-pub(in crate::builtins) mod supplied;
 #[cfg(test)]
 mod backend_tests;
 use crate::builtins::math::optim::common::ScalarCooperation;
@@ -718,6 +716,72 @@ mod tests {
         assert!(matches!(&outputs[1], V::Tensor(t) if t.materialize_f64().is_empty()));
         assert!(matches!(&outputs[2], V::Num(flag) if *flag == -2.0));
         assert!(matches!(&outputs[3], V::Struct(s) if s.fields.contains_key("message")));
+    }
+
+    /// "-2: No feasible point was found."
+    /// (https://www.mathworks.com/help/optim/ug/linprog.html, exitflag table.)
+    /// The Farkas certificates of these problems combine several rows with
+    /// unequal weights.
+    #[test]
+    fn infeasible_row_combinations_report_minus_two() {
+        let cases = [
+            // x1 + x2 = 3, 0 <= x <= 1.
+            (
+                tensor(vec![1.0, 1.0], 2, 1),
+                empty(),
+                empty(),
+                vec![
+                    tensor(vec![1.0, 1.0], 1, 2),
+                    V::Num(3.0),
+                    tensor(vec![0.0, 0.0], 2, 1),
+                    tensor(vec![1.0, 1.0], 2, 1),
+                ],
+            ),
+            // x1 + x2 <= -1, 0 <= x <= 1.
+            (
+                tensor(vec![1.0, 1.0], 2, 1),
+                tensor(vec![1.0, 1.0], 1, 2),
+                V::Num(-1.0),
+                vec![
+                    empty(),
+                    empty(),
+                    tensor(vec![0.0, 0.0], 2, 1),
+                    tensor(vec![1.0, 1.0], 2, 1),
+                ],
+            ),
+            // sum(x) = 1, 0 <= x <= 0.2 for four assets.
+            (
+                tensor(vec![-0.05, -0.1, -0.12, -0.18], 4, 1),
+                empty(),
+                empty(),
+                vec![
+                    tensor(vec![1.0; 4], 1, 4),
+                    V::Num(1.0),
+                    tensor(vec![0.0; 4], 4, 1),
+                    tensor(vec![0.2; 4], 4, 1),
+                ],
+            ),
+            // 3 x1 + 7 x2 >= 11 with 0 <= x <= 1 (weights 3 and 7).
+            (
+                tensor(vec![0.0, 0.0], 2, 1),
+                tensor(vec![-3.0, -7.0], 1, 2),
+                V::Num(-11.0),
+                vec![
+                    empty(),
+                    empty(),
+                    tensor(vec![0.0, 0.0], 2, 1),
+                    tensor(vec![1.0, 1.0], 2, 1),
+                ],
+            ),
+        ];
+        for (f, a, b, rest) in cases {
+            let outputs = run(f, a, b, rest, 3);
+            assert!(
+                matches!(&outputs[2], V::Num(flag) if *flag == -2.0),
+                "exitflag {:?}",
+                outputs[2]
+            );
+        }
     }
 
     #[test]

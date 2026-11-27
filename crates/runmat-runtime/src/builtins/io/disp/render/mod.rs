@@ -365,11 +365,27 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
         Value::StructArray(array) => vec![array.to_string()],
         Value::Cell(cell) => match mode {
             RenderMode::TopLevel => format_cell(cell),
-            RenderMode::Nested => vec![format!(
-                "{} cell",
-                dims_to_string(&canonical_dims(&cell.shape))
-            )],
+            RenderMode::Nested => {
+                let mut line = String::new();
+                write_nested_cell_summary(&mut line, &cell.shape)
+                    .expect("writing a cell summary to a String");
+                vec![line]
+            }
         },
+        // A nested object member shows its size and full class name in
+        // brackets, as the documented display does: `Child: [1×1 pkg.Inner]`.
+        Value::Object(object) if matches!(mode, RenderMode::Nested) => {
+            vec![format!("[1×1 {}]", object.class_name().display_name())]
+        }
+        Value::ObjectArray(array) if matches!(mode, RenderMode::Nested) => {
+            let mut line = String::from("[");
+            write_dimensions_separated(&mut line, array.shape(), '×')
+                .expect("writing dimensions to a String");
+            line.push(' ');
+            line.push_str(array.class_name().display_name());
+            line.push(']');
+            vec![line]
+        }
         Value::ScopedFunctionHandle(_)
         | Value::FunctionHandle(_)
         | Value::ExternalFunctionHandle(_)
@@ -416,8 +432,8 @@ pub(crate) fn format_member_lines(name: &str, value: &Value) -> Vec<String> {
 mod left_grid;
 use left_grid::LeftGrid;
 
-#[cfg(test)]
 mod objects;
+pub(crate) use objects::default_object_display_lines;
 #[cfg(test)]
 pub(crate) use objects::DETAILS_STAGED_BINDING;
 

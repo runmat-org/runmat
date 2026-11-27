@@ -209,9 +209,6 @@ app-ui = ["plot-core"]
 # Internal selected-graphics qualification hooks (Grid scroll probes and the
 # staged Browser editor opener); never enable in release assets.
 menu-qualification = ["app-ui"]
-# Compile the scoped Portfolio constructor and read-method qualification path.
-# No stock class, catalog entry, solver, or host service is installed.
-portfolio-qualification = []
 
 # Enable WGPU-backed tests (tests enable runmat-accelerate's feature through dev-dependencies)
 wgpu = []

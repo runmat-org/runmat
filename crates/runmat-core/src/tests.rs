@@ -5238,10 +5238,12 @@ end
         "a",
         &runmat_value::Value::Num(9.0)
     ));
+    // B has the language default constructor, so b carries its class
+    // receipt and a protected method reports its own access level.
     assert!(outcome_has_named_upsert(
         &outcome,
         "id",
-        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("RunMat:MethodPrivate"))
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("RunMat:MethodProtected"))
     ));
 }
 
@@ -9076,6 +9078,9 @@ roots = ["."]
 
 #[test]
 fn execute_outcome_reports_invalid_graph_declared_source() {
+    let _files = runmat_filesystem::pin_thread_provider(std::sync::Arc::new(
+        runmat_filesystem::NativeFsProvider,
+    ));
     let tmp = tempfile::TempDir::new().expect("tempdir");
     std::fs::create_dir_all(tmp.path().join("helpers")).expect("create helper dir");
     std::fs::write(
@@ -9133,6 +9138,9 @@ fn inline_source_display_names_do_not_require_host_path_syntax() {
 
 #[test]
 fn execute_outcome_load_statement_assigns_workspace_bindings_with_semicolon() {
+    let _files = runmat_filesystem::pin_thread_provider(std::sync::Arc::new(
+        runmat_filesystem::NativeFsProvider,
+    ));
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let mat_path = tmp.path().join("data.mat");
     let source_path = tmp.path().join("main.m");
@@ -9156,6 +9164,9 @@ fn execute_outcome_load_statement_assigns_workspace_bindings_with_semicolon() {
 
 #[test]
 fn execute_outcome_load_statement_assigns_workspace_bindings_without_semicolon() {
+    let _files = runmat_filesystem::pin_thread_provider(std::sync::Arc::new(
+        runmat_filesystem::NativeFsProvider,
+    ));
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let mat_path = tmp.path().join("data.mat");
     let source_path = tmp.path().join("main.m");
@@ -9179,6 +9190,9 @@ fn execute_outcome_load_statement_assigns_workspace_bindings_without_semicolon()
 
 #[test]
 fn execute_load_statement_assigns_workspace_bindings_with_semicolon() {
+    let _files = runmat_filesystem::pin_thread_provider(std::sync::Arc::new(
+        runmat_filesystem::NativeFsProvider,
+    ));
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let mat_path = tmp.path().join("data.mat");
     let mat_path_literal = mat_path.to_string_lossy().replace('\\', "\\\\");

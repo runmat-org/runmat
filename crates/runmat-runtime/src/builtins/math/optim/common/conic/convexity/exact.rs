@@ -125,7 +125,7 @@ impl PivotObserver for IgnorePivots {
 /// Exact coefficient intake for direct-risk compactness.
 /// The bound is only for the borrowed, original risky-coordinate block and
 /// the given cap. Cash and trade coordinates need separate affine bounds.
-#[cfg(any(test, feature = "portfolio-qualification"))]
+#[cfg(test)]
 pub(crate) async fn cap_coordinate_square_bound(
     original: &Matrix,
     squared_limit: &BigRational,
@@ -183,7 +183,7 @@ pub(crate) async fn cap_coordinate_square_bound(
 /// Find the smallest representable nonnegative radius whose exact square
 /// encloses the rational square bound. This also handles a square that
 /// cannot itself be represented as binary64 although its root can.
-#[cfg(any(test, feature = "portfolio-qualification"))]
+#[cfg(test)]
 pub(crate) async fn outward_radius(
     anchor_variance: &BigRational,
     largest_target: f64,
@@ -253,14 +253,14 @@ pub(crate) async fn outward_radius(
     Ok(Some(f64::from_bits(first)))
 }
 
-#[cfg(any(test, feature = "portfolio-qualification"))]
+#[cfg(test)]
 struct CoordinateBound {
     positive: bool,
     minimum_pivot: Option<Rational>,
     inverse_max_norm: Rational,
 }
 
-#[cfg(any(test, feature = "portfolio-qualification"))]
+#[cfg(test)]
 impl PivotObserver for CoordinateBound {
     async fn observe(
         &mut self,

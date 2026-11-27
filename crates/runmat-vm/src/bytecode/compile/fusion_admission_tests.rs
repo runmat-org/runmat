@@ -23,6 +23,7 @@ fn catalog_call(name: &str) -> MirCall {
         requested_outputs: RequestedOutputCount::One,
         fallback_policy: CallableFallbackPolicy::None,
         workspace_first_name: None,
+        statement_echo: false,
         bare_identifier: false,
         local_script_secret: None,
         authored_arguments: None,

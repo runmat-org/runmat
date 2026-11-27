@@ -168,6 +168,15 @@ pub(crate) fn lower_stmt_with_replacements(
             let secret = bind_local_script_secret_use(stmt, &mut value)?;
             if *suppressed {
                 bind_suppressed_script_secret_arguments(expr, &mut stmts, &value);
+            } else if !secret {
+                // A statement call with no statement output of its own (zero
+                // outputs, or a no-auto-output builtin) whose name a workspace
+                // variable may claim at run time carries the statement's echo
+                // bit, so a variable it resolves to displays like any variable.
+                if let MirRvalue::Call(call) = &mut value {
+                    call.statement_echo =
+                        call.workspace_first_name.is_some() && !expr.emits_statement_output();
+                }
             }
             stmts.extend(effect_stmts_for_rvalue(&value, stmt.span));
             let mut output_source = MirStatementOutputSource::Expression;

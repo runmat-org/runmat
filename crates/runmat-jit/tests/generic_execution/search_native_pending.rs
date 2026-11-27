@@ -166,6 +166,7 @@ fn quartet_builtin_fixture(case: SearchControlCase) -> runmat_native_codegen::Na
                     requested_outputs: RequestedOutputCount::One,
                     fallback_policy: CallableFallbackPolicy::None,
                     workspace_first_name: None,
+                    statement_echo: false,
                     bare_identifier: false,
                     local_script_secret: None,
                     authored_arguments: None,

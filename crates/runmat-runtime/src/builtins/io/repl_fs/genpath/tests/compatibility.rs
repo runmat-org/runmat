@@ -19,6 +19,7 @@ fn matlab_mode_rejects_the_excludes_extension() {
 
 #[test]
 fn all_integer_classes_are_exact_and_mode_gated() {
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     let directory = tempdir().expect("directory");
     let codes: Vec<u32> = directory
         .path()

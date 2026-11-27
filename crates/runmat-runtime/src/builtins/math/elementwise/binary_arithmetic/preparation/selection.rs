@@ -3,12 +3,12 @@ use super::*;
 use crate::builtins::common::broadcast::BroadcastPlan;
 use crate::builtins::math::host_route::{self, NumericHostRoute};
 use crate::context::preparation::BuiltinPreparationAdmission;
-use crate::execution::half::HalfAdditive;
+use crate::execution::half::HalfArithmetic;
 use crate::execution::RootedValueLease;
 use runmat_builtins::{BuiltinBindingIdentity, BuiltinPreparationFormId};
 
 pub(super) enum Branch {
-    HalfAdditive(HalfAdditive),
+    HalfArithmetic(HalfArithmetic),
     Host(NumericHostRoute),
     Admitted(BuiltinPreparationAdmission),
     Ordinary,
@@ -78,8 +78,11 @@ pub(super) fn prepare(
     let inputs = RootedValueLease::for_values([&left, &right].into_iter())
         .map_err(|cause| cause.into_runtime_error())?;
     let half = match operator {
-        runmat_types::OperatorKind::Add => Some(HalfAdditive::Add),
-        runmat_types::OperatorKind::Subtract => Some(HalfAdditive::Subtract),
+        runmat_types::OperatorKind::Add => Some(HalfArithmetic::Add),
+        runmat_types::OperatorKind::Subtract => Some(HalfArithmetic::Subtract),
+        runmat_types::OperatorKind::ElementwiseMultiply => Some(HalfArithmetic::Multiply),
+        runmat_types::OperatorKind::ElementwiseDivide => Some(HalfArithmetic::RightDivide),
+        runmat_types::OperatorKind::ElementwiseLeftDivide => Some(HalfArithmetic::LeftDivide),
         _ => None,
     };
     if let Some(half) = half {
@@ -93,7 +96,7 @@ pub(super) fn prepare(
             return Ok(Selected {
                 left,
                 right,
-                branch: Branch::HalfAdditive(half),
+                branch: Branch::HalfArithmetic(half),
                 inputs,
             });
         }

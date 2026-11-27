@@ -16,35 +16,7 @@ pub(in super::super) fn covariance_dense(
 
     match weight {
         CovWeightSpec::Scalar(normalization) => {
-            let denom = match normalization {
-                CovNormalization::Unbiased => ((rows as f64) - 1.0).max(1.0),
-                CovNormalization::Biased => rows as f64,
-            };
-            if denom <= 0.0 {
-                return Tensor::new(result, vec![cols, cols]).map_err(cov_internal_error);
-            }
-
-            let mut means = vec![0.0; cols];
-            for (col, mean_slot) in means.iter_mut().enumerate() {
-                let column = matrix.column(col);
-                let mut sum = 0.0;
-                let mut valid = true;
-                for &value in column {
-                    if !value.is_finite() {
-                        valid = false;
-                        break;
-                    }
-                    sum += value;
-                }
-                *mean_slot = if valid { sum / (rows as f64) } else { f64::NAN };
-            }
-
-            for i in 0..cols {
-                for j in i..cols {
-                    let value = covariance_unweighted_pair(matrix, i, j, &means, denom);
-                    set_entry(&mut result, cols, i, j, sanitize_covariance(i == j, value));
-                }
-            }
+            unweighted_moments(matrix, *normalization, &mut result);
         }
         CovWeightSpec::Vector(weights) => {
             if weights.len() != rows {
@@ -91,6 +63,41 @@ pub(in super::super) fn covariance_dense(
     }
 
     Tensor::new(result, vec![cols, cols]).map_err(cov_internal_error)
+}
+
+/// Fill the symmetric covariance and return the centers used to compute it.
+pub(in super::super) fn unweighted_moments(
+    matrix: &Matrix,
+    normalization: CovNormalization,
+    covariance: &mut [f64],
+) -> Vec<f64> {
+    let (rows, cols) = (matrix.rows, matrix.cols);
+    let mut means = vec![f64::NAN; cols];
+    if rows == 0 {
+        return means;
+    }
+    for (col, mean_slot) in means.iter_mut().enumerate() {
+        let mut sum = 0.0;
+        for &value in matrix.column(col) {
+            if !value.is_finite() {
+                sum = f64::NAN;
+                break;
+            }
+            sum += value;
+        }
+        *mean_slot = sum / rows as f64;
+    }
+    let denom = match normalization {
+        CovNormalization::Unbiased => ((rows as f64) - 1.0).max(1.0),
+        CovNormalization::Biased => rows as f64,
+    };
+    for i in 0..cols {
+        for j in i..cols {
+            let value = covariance_unweighted_pair(matrix, i, j, &means, denom);
+            set_entry(covariance, cols, i, j, sanitize_covariance(i == j, value));
+        }
+    }
+    means
 }
 
 pub(in super::super) fn filter_complete_rows(

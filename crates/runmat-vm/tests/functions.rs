@@ -2377,6 +2377,57 @@ fn compiled_isapprox_documented_levels_errors_and_edges() {
 }
 
 #[test]
+fn compiled_half_mixed_additive_arithmetic_converts_floating_operands_to_half() {
+    execute_source_with_catalog(
+        r#"
+        h = half([1 2.5]);
+        r = h + 1;
+        assert(isa(r, 'half') && isequal(double(r), [2 3.5]));
+        r = 1 - h;
+        assert(isa(r, 'half') && isequal(double(r), [0 -1.5]));
+        r = h + single([0.5 0.25]);
+        assert(isa(r, 'half') && isequal(double(r), [1.5 2.75]));
+        r = h + [1; 2];
+        assert(isa(r, 'half') && isequal(size(r), [2 2]) && isequal(double(r), [2 3.5; 3 4.5]));
+        r = minus(half(1), 1e-4);
+        assert(isa(r, 'half') && double(r) == 1);
+        r = plus(h, 1 + 2i);
+        assert(isa(r, 'half') && ~isreal(r) && isequal(double(r), [2 + 2i, 3.5 + 2i]));
+        bad = {@() h + true, @() int8(1) + h, @() h - 'a'};
+        for k = 1:numel(bad)
+            threw = false;
+            try
+                bad{k}();
+            catch
+                threw = true;
+            end
+            assert(threw, sprintf('case %d', k));
+        end
+        "#,
+        "/tmp/runmat_vm_half_mixed.m",
+    );
+}
+
+#[test]
+fn compiled_qz_mixed_single_double_operands_give_single_factors() {
+    execute_source_with_catalog(
+        r#"
+        A = [1 2; 3 4]; B = [2 0; 1 3];
+        [AA, BB, Q, Z] = qz(single(A), B);
+        assert(isa(AA, 'single') && isa(BB, 'single') && isa(Q, 'single') && isa(Z, 'single'));
+        assert(norm(double(Q*single(A)*Z - AA)) < 1e-4 && norm(double(Q*single(B)*Z - BB)) < 1e-4);
+        [AA, BB, Q, Z, V, W] = qz(A, single(B), 'real');
+        assert(isa(AA, 'single') && isa(BB, 'single') && isa(V, 'single') && isa(W, 'single'));
+        [AA, BB, Q, Z] = qz(A, B);
+        assert(isa(AA, 'double') && norm(Q*A*Z - AA) < 1e-10);
+        [AA, BB] = qz(single(A), single(B));
+        assert(isa(AA, 'single') && isa(BB, 'single'));
+        "#,
+        "/tmp/runmat_vm_qz_mixed_class.m",
+    );
+}
+
+#[test]
 fn compiled_hess_forms_classes_sparse_and_errors() {
     execute_source_with_catalog(
         r#"
@@ -7274,4 +7325,440 @@ fn diag_integer_class_strings_preserve_integer_storage_on_script_surface() {
             "expected class {expected:?}; vars={vars:?}"
         );
     }
+}
+
+#[test]
+fn compiled_cast_documented_forms_prototypes_and_errors() {
+    execute_source_with_catalog(
+        r#"
+        b = cast(int8([-5 5]), 'uint8');
+        assert(isa(b, 'uint8') && isequal(b, uint8([0 5])));
+        b = cast([1.5 -2.5 300 NaN], "int8");
+        assert(isa(b, 'int8') && isequal(b, int8([2 -3 127 0])));
+        assert(isa(cast(int16(7), 'double'), 'double') && cast(int16(7), 'double') == 7);
+        assert(isa(cast(pi, 'single'), 'single'));
+        assert(isa(cast([0 2], 'logical'), 'logical') && isequal(cast([0 2], 'logical'), [false true]));
+        assert(isequal(cast(65, 'char'), 'A') && isequal(cast('AB', 'double'), [65 66]));
+        h = cast([1 2.5], 'half');
+        assert(isa(h, 'half') && isequal(double(h), [1 2.5]));
+        assert(isa(cast(h, 'single'), 'single') && isequal(cast(h, 'single'), single([1 2.5])));
+        names = {'double','single','int8','int16','int32','int64','uint8','uint16','uint32','uint64','logical'};
+        for k = 1:numel(names)
+            assert(isa(cast(1, names{k}), names{k}), names{k});
+        end
+        % R2026a: complexity is kept even when the converted imaginary part is zero.
+        z = cast(complex(1, 1e-60), 'single');
+        assert(isa(z, 'single') && ~isreal(z));
+        z = cast(complex(3, 0), 'int16');
+        assert(isa(z, 'int16') && ~isreal(z) && real(z) == 3);
+        % like prototypes: class, complexity and sparsity.
+        b = cast(int32([-3 5]), 'like', 1 + 2i);
+        assert(isa(b, 'double') && ~isreal(b) && isequal(real(b), [-3 5]));
+        b = cast(1 + 2i, 'like', single(1));
+        assert(isa(b, 'single') && ~isreal(b));
+        b = cast([1 2], like=int8(0));
+        assert(isa(b, 'int8') && isreal(b) && isequal(b, int8([1 2])));
+        b = cast(zeros(2, 3, 'uint32'), like=sparse(eye(2)));
+        assert(issparse(b) && isa(b, 'double') && isequal(size(b), [2 3]) && nnz(b) == 0);
+        b = cast(sparse([0 3]), 'like', [1 2]);
+        assert(~issparse(b) && isequal(b, [0 3]));
+        b = cast([0 1], 'like', sparse(true));
+        assert(issparse(b) && islogical(b));
+        b = cast([1 2], 'like', half(1));
+        assert(isa(b, 'half'));
+        b = cast(66, 'like', 'a');
+        assert(ischar(b) && b == 'B');
+        b = cast(int8(3), 'like', true);
+        assert(islogical(b) && b);
+        bad = {
+            @() cast(1, 'Int8'), 'RunMat:cast:UnsupportedClass';
+            @() cast(1, 'string'), 'RunMat:cast:UnsupportedClass';
+            @() cast(1, 'cell'), 'RunMat:cast:UnsupportedClass';
+            @() cast(1, 3), 'RunMat:cast:InvalidClassName';
+            @() cast("1", 'double'), 'RunMat:cast:InvalidInput';
+            @() cast({1}, 'double'), 'RunMat:cast:InvalidInput';
+            @() cast(1, 'like', {1}), 'RunMat:cast:InvalidPrototype';
+            @() cast(1, 'kind', 2), 'RunMat:cast:InvalidArgument';
+            @() cast(1), 'RunMat:cast:InvalidArgument'};
+        for k = 1:size(bad, 1)
+            threw = false;
+            try
+                f = bad{k, 1};
+                f();
+            catch err
+                threw = strcmp(err.identifier, bad{k, 2});
+                if ~threw
+                    disp(err.identifier);
+                end
+            end
+            assert(threw, bad{k, 2});
+        end
+        "#,
+        "/tmp/runmat_vm_cast_forms.m",
+    );
+}
+
+#[cfg(feature = "native-accel")]
+#[test]
+fn compiled_cast_like_gpu_prototype_moves_residency_with_the_prototype() {
+    let provider_guard = scoped_provider();
+    execute_source_with_catalog(
+        r#"
+        g = gpuArray(single([1 2]));
+        b = cast([3 4], 'like', g);
+        assert(isgpuarray(b) && isa(gather(b), 'single') && isequal(gather(b), single([3 4])));
+        b = cast(g, 'like', 1);
+        assert(~isgpuarray(b) && isa(b, 'double') && isequal(b, [1 2]));
+        b = cast(g, 'double');
+        assert(isgpuarray(b) && isa(gather(b), 'double'));
+        b = cast(gpuArray([1 2]), 'like', g);
+        assert(isgpuarray(b) && isa(gather(b), 'single'));
+        "#,
+        "/tmp/runmat_vm_cast_gpu.m",
+    );
+    drop(provider_guard);
+}
+
+#[test]
+fn compiled_half_elementwise_products_and_quotients_round_once_to_half() {
+    execute_source_with_catalog(
+        r#"
+        h = half([1.5 3]);
+        r = h .* 2;
+        assert(isa(r, 'half') && isequal(double(r), [3 6]));
+        r = times(h, half([2; 4]));
+        assert(isa(r, 'half') && isequal(double(r), [3 6; 6 12]));
+        r = h ./ 3;
+        assert(isa(r, 'half') && double(r(2)) == 1 && double(r(1)) == double(half(0.5)));
+        r = 3 .\ h;
+        assert(isa(r, 'half') && isequal(double(r), double(h ./ 3)));
+        r = rdivide(half(1), half(3));
+        assert(double(r) == double(half(1/3)));
+        r = half(1) ./ half(0);
+        assert(isinf(double(r)) && double(r) > 0);
+        r = half(0) ./ half(0);
+        assert(isnan(double(r)));
+        r = half(300) .* half(300);
+        assert(isinf(double(r)));
+        z = half(1 + 2i) .* half(3 - 1i);
+        assert(isa(z, 'half') && ~isreal(z) && isequal(double(z), 5 + 5i));
+        z = half(1 + 2i) .* 2;
+        assert(isequal(double(z), 2 + 4i));
+        z = half(5 + 5i) ./ half(3 - 1i);
+        assert(isequal(double(z), 1 + 2i));
+        z = ldivide(half(2), half(4 + 6i));
+        assert(isequal(double(z), 2 + 3i));
+        bad = {@() h .* true, @() int8(1) .* h, @() h ./ 'a', @() true .\ h};
+        for k = 1:numel(bad)
+            threw = false;
+            try
+                bad{k}();
+            catch
+                threw = true;
+            end
+            assert(threw, sprintf('case %d', k));
+        end
+        "#,
+        "/tmp/runmat_vm_half_products.m",
+    );
+}
+
+#[test]
+fn compiled_half_operations_compute_in_double_and_round_once() {
+    execute_source_with_catalog(
+        r#"
+        h = half([1.5 -2; 3 0.25]);
+        r = h * h;
+        assert(isa(r, 'half') && isequal(double(r), [-3.75 -3.5; 5.25 -5.9375]));
+        assert(isa(h * 2, 'half') && isequal(double(2 * h), [3 -4; 6 0.5]));
+        a = half([0.1 0.2 0.3]); b = half([0.4; 0.5; 0.6]);
+        assert(double(a * b) == double(half(double(a) * double(b))));
+        assert(isa(h / h, 'half') && isequal(double(h / h), eye(2)));
+        assert(isa(h \ h, 'half') && isequal(double(mldivide(h, h)), eye(2)));
+        assert(isequal(double(h / 2), [0.75 -1; 1.5 0.125]));
+        r = h .^ 2;
+        assert(isa(r, 'half') && isequal(double(r), [2.25 4; 9 0.0625]));
+        assert(isa(h ^ 2, 'half') && isequal(double(mpower(h, 2)), double(h * h)));
+        assert(double(half(2) .^ 0.5) == double(half(sqrt(2))));
+        assert(double(exp(half(1))) == double(half(exp(1))));
+        z = log(half(-1));
+        assert(isa(z, 'half') && ~isreal(z) && double(z) == double(half(pi * 1i)));
+        names = {'exp', 'log', 'log2', 'log10', 'log1p', 'expm1', 'sin', 'cos', 'tan', ...
+            'atan', 'sinh', 'cosh', 'tanh', 'asinh', 'abs', 'sign', 'round', 'floor', 'ceil', 'fix'};
+        x = half([0.75 1.25 2.5]);
+        for k = 1:numel(names)
+            f = str2func(names{k});
+            r = f(x);
+            assert(isa(r, 'half'), names{k});
+            assert(isequal(double(r), double(half(f(double(x))))), names{k});
+        end
+        assert(isequal(double(atan2(x, half(2))), double(half(atan2(double(x), 2)))));
+        assert(isequal(double(hypot(x, x)), double(half(hypot(double(x), double(x))))));
+        assert(isequal(double(mod(x, 1)), [0.75 0.25 0.5]) && isa(rem(x, 1), 'half'));
+        s = sum(h);
+        assert(isa(s, 'half') && isequal(double(s), [4.5 -1.75]));
+        assert(isa(sum(h, 'double'), 'double') && isequal(sum(h, 2, 'double'), [-0.5; 3.25]));
+        assert(isa(prod(h), 'half') && isequal(double(prod(h)), [4.5 -0.5]));
+        assert(isa(mean(h), 'half') && isequal(double(mean(h)), [2.25 -0.875]));
+        assert(isa(cumsum(h), 'half') && isequal(double(cumsum(h, 2)), [1.5 -0.5; 3 3.25]));
+        assert(double(sum(half([2048 1 -1]))) == 2048);
+        [m, i] = min(h);
+        assert(isa(m, 'half') && isequal(double(m), [1.5 -2]) && isa(i, 'double') && isequal(i, [1 1]));
+        m = max(h, [], 2);
+        assert(isa(m, 'half') && isequal(double(m), [1.5; 3]));
+        assert(isa(max(h, 1), 'half') && isequal(double(max(h, 1)), [1.5 1; 3 1]));
+        [v, k] = sort(half([1.5 3 -2 0.25]));
+        assert(isa(v, 'half') && isequal(double(v), [-2 0.25 1.5 3]) && isequal(k, [3 4 1 2]));
+        assert(isequal(double(sort(half([1 3 2]), 'descend')), [3 2 1]));
+        t = h < 1;
+        assert(islogical(t) && isequal(t, [false true; false true]));
+        assert(isequal(h == half(3), [false false; true false]) && isequal(h >= 1.5, [true false; true false]));
+        assert(isequal(h ~= 3, [true true; false true]) && isequal(lt(1, h), [true false; true false]));
+        assert(isequal(h > 0 & h < 2, [true false; false true]));
+        assert(isa(h', 'half') && isequal(double(h.'), [1.5 3; -2 0.25]));
+        assert(typecast(half(1), 'uint16') == uint16(15360));
+        assert(isequal(typecast(half([1 2]), 'uint32'), uint32(1073757184)));
+        r = typecast(uint16(15360), 'half');
+        assert(isa(r, 'half') && double(r) == 1);
+        assert(double(typecast(uint8([0 60]), 'half')) == 1);
+        assert(isnan(double(typecast(uint16(32256), 'half'))));
+        r = typecast(uint16([15360 16384]), 'like', half(0));
+        assert(isa(r, 'half') && isequal(double(r), [1 2]));
+        bad = {@() h * true, @() int8(2) * h, @() h .^ int8(2), @() h / 'a', @() mpower(h, true)};
+        for k = 1:numel(bad)
+            threw = false;
+            try
+                bad{k}();
+            catch err
+                threw = endsWith(err.identifier, ':InvalidInput');
+            end
+            assert(threw, sprintf('case %d', k));
+        end
+        "#,
+        "/tmp/runmat_vm_half_operations.m",
+    );
+}
+
+#[test]
+fn compiled_half_concatenation_and_double_owner_functions() {
+    execute_source_with_catalog(
+        r#"
+        h1 = half(1.5); h2 = half(-2);
+        r = [h1 h2];
+        assert(isa(r, 'half') && isequal(size(r), [1 2]) && isequal(double(r), [1.5 -2]));
+        c = [h1; h2; 3];
+        assert(isa(c, 'half') && isequal(double(c), [1.5; -2; 3]));
+        m = [h1 0.1; 2 h2];
+        assert(isa(m, 'half') && isequal(double(m), [1.5 double(half(0.1)); 2 -2]));
+        assert(isa(horzcat(h1, h2), 'half') && isa(vertcat(h1, h2), 'half'));
+        t = cat(3, half([1 2]), [3 4]);
+        assert(isa(t, 'half') && isequal(size(t), [1 2 2]) && isequal(double(t(:))', [1 2 3 4]));
+        assert(isa([half(1) true], 'half') && isa([half(1) single(2)], 'half'));
+        assert(isa([half(1) int8(2)], 'int8'));
+        e = [half([]) h1];
+        assert(isa(e, 'half') && isequal(double(e), 1.5));
+
+        y = conv(half([1 2 3]), half([1 1]));
+        assert(isa(y, 'half') && isequal(double(y), [1 3 5 3]));
+        assert(isequal(double(conv(half([1 2]), [0.1 1])), double(half(conv([1 2], double(half([0.1 1])))))));
+        assert(isequal(double(conv(half([1 2 3]), half([1 1 1]), 'same')), [3 6 5]));
+        y2 = conv2(half(magic(3)), half([1 1]));
+        assert(isa(y2, 'half') && isequal(double(y2), conv2(magic(3), [1 1])));
+
+        f = fft(half([1 2 3 4]));
+        assert(isa(f, 'half') && ~isreal(f) && isequal(double(f), double(half(fft([1 2 3 4])))));
+        assert(isequal(size(fft(half([1 2]), 4)), [1 4]));
+        assert(isa(ifft(f), 'half') && isa(fft2(half(magic(3))), 'half') && isa(ifftn(half(magic(3))), 'half'));
+
+        R = chol(half([4 2; 2 3]));
+        assert(isa(R, 'half') && isequal(double(R), double(half(chol([4 2; 2 3])))));
+        [R, p] = chol(half([1 2; 2 1]));
+        assert(isa(R, 'half') && isa(p, 'double') && p == 2);
+        [L, U, P] = lu(half([1 2; 3 4]));
+        assert(isa(L, 'half') && isa(U, 'half') && max(max(abs(double(L) * double(U) - double(P) * [1 2; 3 4]))) < 1e-2);
+
+        s = half(1):half(3);
+        assert(isa(s, 'half') && isequal(double(s), [1 2 3]));
+        q = half(0):0.25:1;
+        assert(isa(q, 'half') && isequal(double(q), 0:0.25:1));
+        assert(isequal(double(colon(half(1), 2, 5)), [1 3 5]));
+
+        hp = plot(half([1 2 4]));
+        assert(isequal(get(hp, 'YData'), [1 2 4]));
+        "#,
+        "half_concatenation",
+    );
+}
+
+#[test]
+fn compiled_fixed_interp_lookup_tables() {
+    execute_source_with_catalog(
+        r#"
+        % fixed.interp1: methods, default grid, value sets, extrapval clamping.
+        x = [0 1 2 3]; v = [0 10 15 17];
+        assert(isequal(fixed.interp1(x, v, [0.5 2.5 4], "linear", 100), [5 16 17]));
+        assert(isequal(fixed.interp1(x, v, [0.5 2.5 -1], 'linear', -5), [5 16 0]));
+        q = fixed.interp1(x, v, [-1 1.5]);
+        assert(isnan(q(1)) && q(2) == 12.5);
+        assert(isequal(fixed.interp1(x, v, [0.4 0.5 2.2], 'nearest'), [0 10 15]));
+        assert(isequal(fixed.interp1(x, v, [0.4 2.2], 'next'), [10 17]));
+        assert(isequal(fixed.interp1(x, v, [0.4 2.2], 'previous'), [0 15]));
+        assert(isequal(fixed.interp1(v, [1.5 4]), [5 17]));
+        V = [v' 2*v'];
+        assert(isequal(size(fixed.interp1(x, V, 1:500/500:3)), [3 2]));
+        assert(isequal(fixed.interp1(x, V, [0.5 1.5]), [5 10; 12.5 25]));
+        assert(isequal(size(fixed.interp1(x, V, [0.5 1; 1.5 2])), [2 2 2]));
+        assert(isequal(size(fixed.interp1(x, v, [0.5; 1.5])), [2 1]));
+        c = fixed.interp1(x, v + 1i * v, 1.5);
+        assert(c == 12.5 + 12.5i);
+        s = fixed.interp1(single(x), single(v), single(1.5));
+        assert(isa(s, 'single') && s == 12.5);
+        h = fixed.interp1(half(x), half(v), half([0.5 9]), 'linear', half(100));
+        assert(isa(h, 'half') && isequal(double(h), [5 17]));
+        hn = fixed.interp1(half(x), half(v), half(9));
+        assert(isa(hn, 'half') && isnan(double(hn)));
+        % fixed.interp2 / fixed.interp3 on meshgrid data.
+        [X, Y] = meshgrid(1:3, 1:2); W = 10 * Y + X;
+        assert(isequal(fixed.interp2(X, Y, W, [1.5 2.5], [1 1.5]), [11.5 17.5]));
+        assert(isequal(fixed.interp2(1:3, (1:2)', W, [1 3], [1; 1.5; 2]), [11 13; 16 18; 21 23]));
+        assert(isequal(fixed.interp2(W, 2.5, 1.5), 17.5));
+        assert(isequal(fixed.interp2(W, [0 2], [1 1], 'nearest', 50), [23 12]));
+        m = single(magic(3));
+        assert(isequal(fixed.interp2(m, single([1 2]), single([1; 3]), 'nearest'), single([8 1; 4 9])));
+        hq = fixed.interp2(half(W), half(2.5), half(1.5));
+        assert(isa(hq, 'half') && double(hq) == 17.5);
+        [X3, Y3, Z3] = meshgrid(1:3, 1:2, 1:2); W3 = 100 * Z3 + 10 * Y3 + X3;
+        assert(abs(fixed.interp3(X3, Y3, Z3, W3, 2.5, 1.5, 1.25) - 142.5) < 1e-12);
+        assert(isequal(fixed.interp3(W3, [1 3], [1 2], [2 1]), [211 123]));
+        assert(isequal(size(fixed.interp3(W3, [1 2 3], [1; 2], 1.5)), [2 3]));
+        % fixed.interpn on ndgrid data, value sets and refinement.
+        [A1, A2] = ndgrid(1:2, 1:3); U = 10 * A1 + A2;
+        assert(isequal(fixed.interpn(A1, A2, U, [1.5 2], [2.5 3]), [17.5 23]));
+        assert(isequal(fixed.interpn(1:2, 1:3, U, 1.5, 2.5), 17.5));
+        assert(isequal(fixed.interpn(U, [1; 2], [1 3]), [11 13; 21 23]));
+        assert(isequal(fixed.interpn([0 2; 4 6]), [0 1 2; 2 3 4; 4 5 6]));
+        assert(isequal(fixed.interpn(U, 3, 1, 'linear', -100), 11));
+        S = cat(3, U, -U);
+        T = fixed.interpn(1:2, 1:3, S, [1 2], [1 3]);
+        assert(isequal(size(T), [1 2 2]) && isequal(T(:)', [11 23 -11 -23]));
+        assert(isequal(fixed.interpn(0:1, [1 2; 10 20], [0.5 0.25]), [5.5 11; 3.25 6.5]));
+        % Errors.
+        bad = {@() fixed.interp1(x, single(v), 1), 'RunMat:fixed.interp1:ClassMismatch'; ...
+            @() fixed.interp1(half(x), v, 1), 'RunMat:fixed.interp1:ClassMismatch'; ...
+            @() fixed.interp1([0 2 1 3], v, 1), 'RunMat:fixed.interp1:InvalidInput'; ...
+            @() fixed.interp1(x, v, 1, 'spline'), 'RunMat:fixed.interp1:InvalidMethod'; ...
+            @() fixed.interp2(W, 1, 1, 'next'), 'RunMat:fixed.interp2:InvalidMethod'; ...
+            @() fixed.interp2(W, ones(2), ones(3)), 'RunMat:fixed.interp2:InvalidInput'; ...
+            @() fixed.interp1(int8(x), int8(v), int8(1)), 'RunMat:fixed.interp1:InvalidInput'};
+        for k = 1:size(bad, 1)
+            try
+                bad{k, 1}();
+                error('expected failure %d', k);
+            catch err
+                assert(strcmp(err.identifier, bad{k, 2}), sprintf('%d: %s', k, err.identifier));
+            end
+        end
+        "#,
+        "fixed_interp_lookup_tables",
+    );
+}
+
+#[test]
+fn compiled_fma_and_stored_integer() {
+    execute_source_with_catalog(
+        r#"
+        x = fma(half(10), half(10), half(2));
+        assert(isa(x, 'half') && double(x) == 102);
+        e = 2^-30;
+        assert(fma(1 + e, 1 - e, -1) == -2^-60 && (1 + e)*(1 - e) - 1 == 0);
+        s = fma(single([1; 2; 3]), [10 20], 0.5);
+        assert(isa(s, 'single') && isequal(s, single([10.5 20.5; 20.5 40.5; 30.5 60.5])));
+        f = single(1 + 2^-13);
+        assert(isa(fma(f, 1 - 2^-13, -1), 'single') && fma(f, single(1 - 2^-13), single(-1)) == -single(2^-26));
+        h = fma(half([1 2]), 0.1, half(1));
+        assert(isa(h, 'half') && isequal(double(h), double(half(double([1 2]) * double(half(0.1)) + 1))));
+        assert(isequal(size(fma(ones(2, 1, 3), ones(1, 4), 0)), [2 4 3]));
+        assert(isempty(fma(zeros(0, 3), 1, 2)) && isequal(size(fma(zeros(0, 3), 1, 2)), [0 3]));
+        try
+            fma(int8(1), 2, 3);
+            error('expected failure');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:fma:InvalidInput'));
+        end
+        try
+            fma(1 + 2i, 2, 3);
+            error('expected failure');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:fma:InvalidInput'));
+        end
+        try
+            fma(half(1), int8(2), 3);
+            error('expected failure');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:fma:InvalidInput'));
+        end
+        try
+            fma([1 2], [1 2 3], 0);
+            error('expected failure');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:fma:SizeMismatch'));
+        end
+
+        y = storedInteger(half([1 -2 0.5 Inf]));
+        assert(isa(y, 'uint16') && isequal(y, uint16([15360 49152 14336 31744])));
+        m = storedInteger(half(magic(3)));
+        assert(isa(m, 'uint16') && isequal(size(m), [3 3]) && isequal(m, reshape(typecast(reshape(half(magic(3)), 1, []), 'uint16'), 3, 3)));
+        assert(storedInteger(half(NaN)) == typecast(half(NaN), 'uint16'));
+        z = storedInteger(half(complex(1, -2)));
+        assert(isa(z, 'uint16') && ~isreal(z) && real(z) == 15360 && imag(z) == 49152);
+        assert(isa(storedInteger(int16([-300 7])), 'int16') && isequal(storedInteger(int16([-300 7])), int16([-300 7])));
+        assert(isa(storedInteger(uint64(5)), 'uint64'));
+        try
+            storedInteger(1.5);
+            error('expected failure');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:storedInteger:InvalidInput'));
+        end
+        try
+            storedInteger(true);
+            error('expected failure');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:storedInteger:InvalidInput'));
+        end
+        "#,
+        "fma_stored_integer",
+    );
+}
+
+#[cfg(feature = "native-accel")]
+#[test]
+fn compiled_fma_and_mle_gpu_data_return_to_the_device() {
+    let provider_guard = scoped_provider();
+    execute_source_with_catalog(
+        r#"
+        g = gpuArray([1 2 3]);
+        x = fma(g, 2, 0.5);
+        assert(isgpuarray(x) && isequal(gather(x), [2.5 4.5 6.5]));
+        y = fma(1, single(2), gpuArray(single([1 2])));
+        assert(isgpuarray(y) && isa(gather(y), 'single') && isequal(gather(y), single([3 4])));
+        assert(isequal(gather(storedInteger(gpuArray(int8([1 -2])))), int8([1 -2])));
+
+        d = [0.5 1.2 2.3 0.8 1.9 3.1 1.1 0.7 2.6 1.4];
+        [p, ci] = mle(gpuArray(d), 'Distribution', 'gamma');
+        [ph, cih] = mle(d, 'Distribution', 'gamma');
+        assert(isgpuarray(p) && isgpuarray(ci) && isequal(gather(p), ph) && isequal(gather(ci), cih));
+        c = [0 0 1 0 0 1 0 0 0 0];
+        q = mle(d, 'Distribution', 'logistic', 'Censoring', gpuArray(c));
+        assert(isgpuarray(q) && isequal(gather(q), mle(d, 'Distribution', 'logistic', 'Censoring', c)));
+        threw = false;
+        try
+            mle(gpuArray(d), 'Distribution', 'Stable');
+        catch err
+            threw = strcmp(err.identifier, 'RunMat:mle:InvalidArgument');
+        end
+        assert(threw);
+        "#,
+        "/tmp/runmat_vm_fma_mle_gpu.m",
+    );
+    drop(provider_guard);
 }

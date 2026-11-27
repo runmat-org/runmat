@@ -1879,8 +1879,7 @@ pub trait RuntimeAuthoredBuildPlan {
         self: Box<Self>,
         runtime: RuntimeContext,
         requested: Vec<String>,
-        skip: Vec<String>,
-        continue_on_failure: bool,
+        options: RuntimeBuildPlanRunOptions,
     ) -> Result<RuntimeServiceFuture<Result<(), RuntimeError>>, RuntimeError>;
 }
 
@@ -1899,6 +1898,8 @@ pub struct RuntimeBuildPlanRunOptions {
     pub skip: Vec<String>,
     pub continue_on_failure: bool,
     pub task_arguments: Option<super::RuntimeBuildTaskArguments>,
+    /// Build output detail (`buildtool -verbosity`); `Concise` by default.
+    pub verbosity: runmat_types::verbosity::Verbosity,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1958,12 +1959,14 @@ pub trait RuntimeProgramService {
     /// Invoke only after the ordinary callable resolver declined this name.
     #[cfg(not(target_arch = "wasm32"))]
     #[doc(hidden)]
+    /// `words` are the evaluated text arguments, so the function form also
+    /// accepts variables: `buildtool(task, "-skip", other)`.
     fn invoke_selected_build_tool_command(
         &self,
         _runtime: RuntimeContext,
         _source: crate::source_context::RuntimeSourceRef,
         _span: runmat_types::Span,
-        _word_count: usize,
+        _words: Vec<String>,
     ) -> Option<RuntimeServiceFuture<Result<crate::execution::RootedValueSequence, RuntimeError>>>
     {
         None
@@ -2112,8 +2115,6 @@ impl RuntimeServicePorts {
                 deny_ambient_local: false,
                 call: None,
                 builtin: None,
-                #[cfg(feature = "portfolio-qualification")]
-                portfolio_qualification: None,
                 base_workspace: None,
                 object: None,
                 host: None,
@@ -2412,22 +2413,6 @@ impl RuntimeServicePorts {
             .as_ref()
             .map(|selected| &selected.service)
             .or(self.shared.builtin.as_ref())
-    }
-
-    #[cfg(feature = "portfolio-qualification")]
-    pub(crate) fn with_portfolio_qualification(
-        mut self,
-        qualification: Rc<crate::builtin::PortfolioQualification>,
-    ) -> Self {
-        Rc::make_mut(&mut self.shared).portfolio_qualification = Some(qualification);
-        self
-    }
-
-    #[cfg(feature = "portfolio-qualification")]
-    pub(crate) fn portfolio_qualification(
-        &self,
-    ) -> Option<&Rc<crate::builtin::PortfolioQualification>> {
-        self.shared.portfolio_qualification.as_ref()
     }
 
     pub fn require_builtin(

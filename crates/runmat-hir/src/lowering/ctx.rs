@@ -80,6 +80,9 @@ struct ScopeFrame {
     external_bindings_visible: bool,
 }
 
+/// The build tool command name; its bare statement form takes no words.
+const BUILD_TOOL_NAME: &str = "buildtool";
+
 struct LoweringCtx {
     assembly: HirAssembly,
     hir_index: HirIndex,
@@ -1035,6 +1038,13 @@ impl LoweringCtx {
                         RequestedOutputCount::One
                     },
                 );
+            }
+            // MATLAB's `buildtool` returns no outputs. A bare statement that
+            // no binding, local function or path function claims is the
+            // zero-word command; a late workspace variable still wins at run
+            // time through the workspace-first lookup.
+            if name == BUILD_TOOL_NAME {
+                return Ok(RequestedOutputCount::Zero);
             }
             // A catalogued no-auto-output call is an unobserved statement
             // invocation. Its own explicit console effect (if any) is still
@@ -2926,6 +2936,17 @@ impl LoweringCtx {
                         .selected_bare_calls
                         .iter()
                         .any(|call| call.name == name)
+                    || name == BUILD_TOOL_NAME
+                    // A bare class or project function name calls it with no
+                    // arguments, the same target `name()` resolves to.
+                    || self.class_id_for_name(name).is_some()
+                    || self.known_project_symbols.contains(name)
+                    // An ambiguous wildcard import leaves the bare name to
+                    // ordinary variable resolution.
+                    || matches!(
+                        self.resolve_imported_constructor_target(name, span),
+                        Ok(Some(_))
+                    )
                 {
                     let mut call = self.call_for_name(
                         name,
@@ -3092,7 +3113,7 @@ impl LoweringCtx {
                 args: args
                     .iter()
                     .map(|arg| {
-                        if name == "buildtool" {
+                        if name == BUILD_TOOL_NAME {
                             if let Ok(word) = runmat_parser::build_tool::command_word(arg) {
                                 return CommandArgument::Word(SymbolName(word));
                             }

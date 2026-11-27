@@ -34,6 +34,7 @@ fn internal_error(message: impl Into<String>) -> RuntimeError {
 
 mod compute;
 use compute::ridge_compute;
+pub(super) use compute::solve_weighted_centered_ridge;
 mod admission;
 use admission::{parse_resident_scaled, preflight_data, preflight_scaled, value_to_tensor};
 #[runtime_builtin(

@@ -171,6 +171,14 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
                             && crate::object::protocol::invocation::automatic_method_output_count(
                                 &method,
                             )? == 0;
+                        // The method body sees the caller's output count, as a
+                        // function-form call of the same method does.
+                        let _presentation =
+                            crate::output_context::push_output_count(if suppress {
+                                0
+                            } else {
+                                requested_outputs
+                            })?;
                         crate::object::protocol::invoke_resolved_object_method_retained(
                             runtime,
                             &method,
@@ -185,7 +193,9 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
                         member,
                         arguments,
                         semantic,
-                    } => Either::Right(Either::Left(
+                    } => Either::Right(Either::Left(async move {
+                        let _presentation =
+                            crate::output_context::push_output_count(requested_outputs)?;
                         crate::object::dispatch::call_method_or_member_index_retained_with_context(
                             runtime,
                             base,
@@ -195,8 +205,9 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
                             caller_function_name,
                             semantic,
                         )
-                        .map(|result| result.map(|values| Some(Some(values)))),
-                    )),
+                        .await
+                        .map(|values| Some(Some(values)))
+                    })),
                     SelectedCall::Stored(selected) => Either::Right(Either::Right(
                         stored(
                             runtime,
@@ -326,6 +337,13 @@ pub(super) fn precedes_builtin_subsref(
             object.is_class(standard::BUILD_PLAN)
                 && subsref.declaring_class.is(standard::BUILD_PLAN)
                 && object.property("run").is_none()
+        }
+        ("optim.problemdef.OptimizationProblem.subsref", "solve") => {
+            // The native property protocol reads Objective, Constraints and
+            // the other stored members; prob.solve(...) is the solve method.
+            object.is_class(standard::OPTIMIZATION_PROBLEM)
+                && subsref.declaring_class.is(standard::OPTIMIZATION_PROBLEM)
+                && object.property("solve").is_none()
         }
         _ => false,
     }

@@ -7,6 +7,7 @@ use super::support::{call, canonical, segments};
 
 #[test]
 fn skips_special_folders_and_their_descendants() {
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     let directory = tempdir().expect("directory");
     for relative in [
         "keep/child",
@@ -35,6 +36,7 @@ fn skips_special_folders_and_their_descendants() {
 
 #[test]
 fn resolves_relative_exclusions_from_the_root() {
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     let directory = tempdir().expect("directory");
     fs::create_dir(directory.path().join("keep")).expect("keep");
     fs::create_dir_all(directory.path().join("skip/child")).expect("skip");
@@ -57,6 +59,7 @@ fn resolves_relative_exclusions_from_the_root() {
 
 #[test]
 fn excluding_a_parent_omits_its_entire_subtree() {
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     let directory = tempdir().expect("directory");
     fs::create_dir_all(directory.path().join("alpha/child")).expect("alpha");
     fs::create_dir(directory.path().join("beta")).expect("beta");

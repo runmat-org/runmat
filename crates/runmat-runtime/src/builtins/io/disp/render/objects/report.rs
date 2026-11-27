@@ -2,8 +2,8 @@
 
 use super::super::NestedMember;
 use super::{
-    check_dynamic_display_definition, dynamic_is_visible, select_subject, unavailable,
-    RuntimeContext, RuntimeError, Subject, Value,
+    allocation_error, check_allocation, check_dynamic_display_definition, dynamic_is_visible,
+    select_subject, unavailable, RuntimeContext, RuntimeError, Subject, Value,
 };
 use crate::builtins::introspection::dynamicprops::dynamic_property_slot;
 use crate::console::{
@@ -11,8 +11,7 @@ use crate::console::{
     ConsoleStream,
 };
 use crate::context::host_allocation::{
-    host_allocation_runtime_error, require_unbounded_workspace, CapturedHostAllocation,
-    HostAllocationError, HostControlVec,
+    require_unbounded_workspace, CapturedHostAllocation, HostAllocationError, HostControlVec,
 };
 use crate::execution::RootedValue;
 use crate::object::handle_mutation::{HandleMutationError, SelectedHandleMutation};
@@ -527,7 +526,7 @@ fn write_member(
     presentation: DisplayPresentation,
 ) -> fmt::Result {
     for row in 0..member.rows() {
-        member.write_member_line(out, name, row, presentation)?;
+        member.write_member_line(out, name, 0, row, presentation)?;
         out.write_char('\n')?;
     }
     Ok(())
@@ -608,34 +607,6 @@ fn publish_supported_properties<const N: usize>(
         super::append_member_lines(&mut lines, name, &value);
     }
     publish(runtime, allocation, None, lines)
-}
-
-pub(super) fn capture_workspace(
-    runtime: &RuntimeContext,
-) -> Result<CapturedHostAllocation, RuntimeError> {
-    require_unbounded_workspace(
-        Some(runtime),
-        "details",
-        "display reports require an unbounded workspace",
-    )?;
-    let allocation = CapturedHostAllocation::capture(runtime)
-        .map_err(|source| allocation_error(runtime, source))?;
-    if allocation.is_managed() {
-        return Err(allocation_error(
-            runtime,
-            HostAllocationError::StaleAuthority,
-        ));
-    }
-    Ok(allocation)
-}
-
-pub(super) fn check_allocation(
-    runtime: &RuntimeContext,
-    allocation: &CapturedHostAllocation,
-) -> Result<(), RuntimeError> {
-    allocation
-        .check(runtime)
-        .map_err(|source| allocation_error(runtime, source))
 }
 
 async fn object_lines(
@@ -768,16 +739,4 @@ fn console_text_limit(runtime: &RuntimeContext) -> u64 {
         .map_or(MAX_CONSOLE_TEXT_BYTES, |limits| {
             limits.max_text_bytes.min(MAX_CONSOLE_TEXT_BYTES)
         })
-}
-
-pub(super) fn allocation_error(
-    runtime: &RuntimeContext,
-    cause: HostAllocationError,
-) -> RuntimeError {
-    host_allocation_runtime_error(
-        Some(runtime),
-        "RunMat:details:DisplayAllocation",
-        "details report lost its original allocation authority",
-        cause,
-    )
 }

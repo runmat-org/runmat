@@ -1361,6 +1361,10 @@ impl Figure {
             return (x, y);
         }
         let mut lines_only = false;
+        // Bar charts round only their value axis to ticks; the category
+        // axis keeps its half-bar padding.
+        let mut vertical_bars = false;
+        let mut horizontal_bars = false;
         for (plot, idx) in self.plots().zip(self.plot_axes_indices().iter().copied()) {
             if idx != axes_index {
                 continue;
@@ -1371,11 +1375,15 @@ impl Figure {
                 | PlotElement::Stairs(_)
                 | PlotElement::Stem(_)
                 | PlotElement::ErrorBar(_) => lines_only = true,
+                PlotElement::Bar(bar) => match bar.orientation {
+                    crate::plots::bar::Orientation::Horizontal => horizontal_bars = true,
+                    _ => vertical_bars = true,
+                },
                 PlotElement::ReferenceLine(_) => {}
                 _ => return (x, y),
             }
         }
-        if !lines_only {
+        if !lines_only && !vertical_bars && !horizontal_bars {
             return (x, y);
         }
         let axis = |(lo, hi): (f64, f64), explicit: Option<(f64, f64)>, log: bool, method| {
@@ -1387,9 +1395,19 @@ impl Figure {
                 resolve_axis_bounds(lo, hi, None, method)
             }
         };
+        let round_x = !vertical_bars || horizontal_bars;
+        let round_y = !horizontal_bars || vertical_bars;
         (
-            axis(x, meta.x_limits, meta.x_log, meta.x_limit_method),
-            axis(y, meta.y_limits, meta.y_log, meta.y_limit_method),
+            if round_x {
+                axis(x, meta.x_limits, meta.x_log, meta.x_limit_method)
+            } else {
+                x
+            },
+            if round_y {
+                axis(y, meta.y_limits, meta.y_log, meta.y_limit_method)
+            } else {
+                y
+            },
         )
     }
 

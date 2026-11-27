@@ -94,7 +94,6 @@ pub use object::zoned_datetime;
 pub use object::BuildPlanSourceLease;
 pub use object::FeaMeshLocation;
 pub use object::LinearRowRole;
-pub use object::PortfolioCovarianceCertificate;
 pub use object::{AnalyzerReportEvidence, AnalyzerSourceRevision};
 pub use object::{
     BootstrappedValueClass, BuiltinObjectArrayFamily, ContainersMapEntry, ContainersMapKey,

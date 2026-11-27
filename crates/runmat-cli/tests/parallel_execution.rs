@@ -1117,3 +1117,56 @@ local = getLocalPart(values);
         "retired distributed lease lost its typed diagnostic. stdout: {stdout} stderr: {stderr}"
     );
 }
+
+#[test]
+fn cast_converts_distributed_arrays_by_class_name_and_distributed_prototype() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(
+        &config,
+        r#"
+[runtime.accelerate]
+enabled = false
+provider = "inprocess"
+"#,
+    )
+    .expect("write test configuration");
+    let script = workspace.path().join("cast_distributed.m");
+    fs::write(
+        &script,
+        r#"
+pool = parpool(2);
+D = distributed([1.25 -2.5 300 4 5.5 6]);
+S = cast(D, 'single');
+assert(strcmp(class(S), 'distributed') && isa(gather(S), 'single'));
+assert(isequal(gather(S), single([1.25 -2.5 300 4 5.5 6])));
+I = cast(D, 'int8');
+assert(strcmp(class(I), 'distributed') && isa(gather(I), 'int8'));
+assert(isequal(gather(I), int8([1 -3 127 4 6 6])));
+P = distributed(int16([7 8 9 10 11 12]));
+L = cast(D, 'like', P);
+assert(strcmp(class(L), 'distributed') && isa(gather(L), 'int16'));
+assert(isequal(gather(L), int16([1 -3 300 4 6 6])));
+H = cast(D, 'like', 1);
+assert(isa(H, 'double') && isequal(H, [1.25 -2.5 300 4 5.5 6]));
+threw = false;
+try
+    cast([1 2], 'like', P);
+catch err
+    threw = strcmp(err.identifier, 'RunMat:cast:DistributedPrototype');
+end
+assert(threw);
+disp('cast-distributed-ok');
+delete(pool);
+"#,
+    )
+    .expect("write cast distributed script");
+
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("cast-distributed-ok"),
+        "distributed cast failed. stdout: {stdout} stderr: {stderr}"
+    );
+}

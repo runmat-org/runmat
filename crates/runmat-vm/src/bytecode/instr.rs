@@ -211,11 +211,41 @@ pub enum PropertyDefaultLiteral {
     Bool(bool),
     String(String),
     CharRow(String),
+    /// A 2-D array of scalar literals of one class, stored row-major.
+    Matrix {
+        rows: usize,
+        cols: usize,
+        elements: Vec<PropertyDefaultLiteral>,
+    },
+    /// A 2-D cell array of literals, stored row-major.
+    Cell {
+        rows: usize,
+        cols: usize,
+        elements: Vec<PropertyDefaultLiteral>,
+    },
 }
 
 impl PartialEq for PropertyDefaultLiteral {
     fn eq(&self, other: &Self) -> bool {
         match self {
+            Self::Matrix {
+                rows,
+                cols,
+                elements,
+            } => matches!(
+                other,
+                Self::Matrix { rows: r, cols: c, elements: e }
+                    if rows == r && cols == c && elements == e
+            ),
+            Self::Cell {
+                rows,
+                cols,
+                elements,
+            } => matches!(
+                other,
+                Self::Cell { rows: r, cols: c, elements: e }
+                    if rows == r && cols == c && elements == e
+            ),
             Self::Num(value) => {
                 matches!(other, Self::Num(other) if value.to_bits() == other.to_bits())
             }
@@ -754,6 +784,10 @@ pub enum Instr {
         bare_identifier: bool,
         arg_count: usize,
         out_count: usize,
+        /// The unsuppressed statement's echo bit (`MirCall::statement_echo`):
+        /// a bare name that resolves to a workspace variable displays it.
+        #[serde(default)]
+        statement_echo: bool,
     },
     CallWorkspaceFirstMultiUsingOutputSlot {
         name: String,

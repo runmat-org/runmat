@@ -749,11 +749,14 @@ fn native_ordered_inputs_keep_caller_ordinals_without_extra_locals() {
         for (reference, expected) in direct.into_iter().zip(&supplied) {
             assert_eq!(state.arena.get(reference).unwrap(), expected);
         }
+        // A deoptimizing ordered frame transfers by MIR local and keeps the
+        // original caller count; ignored positions own no local.
         let end = state.function.blocks[0].terminator.clone();
-        assert!(matches!(
-            state.materialize_deoptimization(&end.frame_state, &end.site),
-            Err(NativeExecutorError::Executable(_))
-        ));
+        let frame = state
+            .materialize_deoptimization(&end.frame_state, &end.site)
+            .expect("ordered frames materialize for the interpreter");
+        assert_eq!(frame.supplied_inputs, 5);
+        assert!(frame.missing_input_locals.is_empty());
     });
 }
 

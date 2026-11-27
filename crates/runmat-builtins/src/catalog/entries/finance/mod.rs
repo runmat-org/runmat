@@ -3,6 +3,7 @@
 
 mod black_scholes;
 mod indicators;
+mod portfolio;
 
 pub use self::black_scholes::*;
 pub use self::indicators::*;
@@ -10,4 +11,5 @@ pub use self::indicators::*;
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
     black_scholes::extend_entries(values);
     indicators::extend_entries(values);
+    portfolio::extend_entries(values);
 }

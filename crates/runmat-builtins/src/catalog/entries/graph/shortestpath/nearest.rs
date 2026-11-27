@@ -90,6 +90,7 @@ pub const NEAREST_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
             infer as fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
         )),
+        maturity: BuiltinContractMaturity::Complete,
         ..super::SHORTESTPATH_CATALOG_ENTRY.contract
     },
     ..super::SHORTESTPATH_CATALOG_ENTRY
@@ -98,6 +99,13 @@ pub const NEAREST_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
 const SOURCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
     label: "Shared shortest-path algorithms",
     target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/graph/domain/paths.rs"),
+};
+
+const REFERENCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
+    label: "MathWorks R2026a nearest reference",
+    target: BuiltinDocumentationLinkTarget::External(
+        "https://www.mathworks.com/help/matlab/ref/graph.nearest.html",
+    ),
 };
 
 const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
@@ -114,6 +122,9 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection { heading: "Choose a distance method", paragraphs: &[
             "Method defaults to 'auto': use edge weights when present and one per edge otherwise. Use 'unweighted' to count edges even in a weighted graph. Use 'positive' to require nonnegative weights. Use 'mixed' for a digraph with negative weights. A negative-weight cycle makes shortest paths undefined.",
         ] },
+        BuiltinDocumentationSection { heading: "Order, radius and empty results", paragraphs: &[
+            "Nodes are listed nearest first; nodes at the same distance are listed in increasing node index. A node exactly at the radius is included. Both outputs are columns. When no node lies within the radius, including a negative radius, `nodeIDs` and `dist` are 0-by-1. A NaN or non-scalar radius, an unknown source node, `Direction` with an undirected graph, `Method='mixed'` with an undirected graph, `Method='positive'` with negative weights and a negative-weight cycle raise `RunMat:graph:InvalidArgument`.",
+        ] },
         BuiltinDocumentationSection { heading: "Execution", paragraphs: &[
             "Path search runs on the host. In a session with a memory limit, graph scratch and the requested results must fit within that session's budget.",
         ] },
@@ -128,7 +139,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         requirements: BuiltinExampleRequirements::NONE,
         verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(nodes, [2;3])); assert(isequal(d, [1;3]));" },
     }],
-    example_exemption: None, faqs: &[], links: &[SOURCE], media: &[],
+    example_exemption: None, faqs: &[], links: &[REFERENCE, SOURCE], media: &[],
     evidence: BuiltinDocumentationEvidence {
         implementation: &[SOURCE],
         verification: &[BuiltinEvidenceReference {
@@ -136,7 +147,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             label: "Directed, weighted and named radius queries",
             location: "crates/runmat-runtime/src/builtins/graph/domain/tests.rs",
         }],
-        notes: &[],
+        notes: &["Reviewed against the MathWorks nearest reference (www.mathworks.com/help/matlab/ref/graph.nearest.html): the three call forms, Direction (digraph only), every Method value, numeric and named sources, the excluded source node and nearest-first order. The page does not state tie order or empty sizes; RunMat orders ties by node index and returns 0-by-1 columns."],
     },
-    introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
+    introduced: None, status: Some(BuiltinDocumentationStatus::Stable),
 };

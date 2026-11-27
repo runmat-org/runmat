@@ -3,6 +3,9 @@ pub mod single;
 
 mod errors;
 pub(crate) mod half;
+pub(crate) mod cast;
+pub(crate) mod fma;
+pub(crate) mod stored_integer;
 mod preparation;
 
 #[cfg(test)]

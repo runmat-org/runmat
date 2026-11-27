@@ -598,37 +598,21 @@ impl PreparedBuildToolChild {
             arguments.check_runtime(runtime)?;
         }
         let selected = requested.iter().map(String::as_str).collect::<Vec<_>>();
-        let observe = reporting.observes();
         plan.drive_serial(
             &selected,
             &options.skip,
             options.task_arguments.as_ref(),
             reporting,
+            options.verbosity,
             || Ok(check()?),
             async |task, group| {
                 let filesystem = task_filesystem(file, runtime).await?;
                 check()?;
-                if observe {
-                    runmat_runtime::console::record_console_line(
-                        runmat_runtime::console::ConsoleStream::Stdout,
-                        format!("Running task '{task}'."),
-                    )?;
-                }
-                let start = observe.then(runmat_time::Instant::now);
+                let start = runmat_time::Instant::now();
                 let result = self
                     .task_effect(check, &filesystem, file, plan, task, group)
                     .await?;
-                let duration = start.map(|start| start.elapsed()).unwrap_or_default();
-                if observe {
-                    check()?;
-                    if let Err(error) = &result {
-                        runmat_runtime::console::record_console_line(
-                            runmat_runtime::console::ConsoleStream::Stderr,
-                            format!("Task '{task}' failed: {error}"),
-                        )?;
-                    }
-                }
-                Ok((result.map_err(RunError::from), duration))
+                Ok((result.map_err(RunError::from), start.elapsed()))
             },
         )
         .await
@@ -768,8 +752,7 @@ impl RuntimeAuthoredBuildPlan for AuthoredBuildTool {
         self: Box<Self>,
         runtime: RuntimeContext,
         requested: Vec<String>,
-        skip: Vec<String>,
-        continue_on_failure: bool,
+        options: RuntimeBuildPlanRunOptions,
     ) -> Result<RuntimeServiceFuture<Result<(), RuntimeError>>, RuntimeError> {
         self.check_selected(&runtime)?;
         if self.intent != RuntimeBuildToolIntent::Run {
@@ -779,11 +762,6 @@ impl RuntimeAuthoredBuildPlan for AuthoredBuildTool {
         }
         Ok(Box::pin(async move {
             poll_in_frame(&self.frame, &runtime, async {
-                let options = RuntimeBuildPlanRunOptions {
-                    skip,
-                    continue_on_failure,
-                    ..Default::default()
-                };
                 self.child
                     .drive(
                         &self.frame,
