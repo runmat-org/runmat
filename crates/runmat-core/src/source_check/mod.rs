@@ -8,18 +8,19 @@ mod runtime_port;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
 
-/// Native hosts admit the run's memory at startup (the CLI bootstrap reads
-/// the machine capacity); tests admit a fixed figure the same way so fixes
-/// get the workspace budget a host would give them.
+/// Native hosts admit the run's memory per run (the native runner installs the
+/// publication memory authority; without one, this machine's admissible memory
+/// applies). Tests cap it at a fixed figure so fixes get the same workspace
+/// budget on every machine.
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn admit_test_run_memory() {
     use runmat_runtime::analysis::{replace_fea_runtime, FeaRuntimeConfig};
     let current = replace_fea_runtime(FeaRuntimeConfig::default()).expect("analysis config");
-    let staging = current
-        .publication_staging_bytes
+    let cap = current
+        .publication_staging_cap_bytes
         .or(Some(256 * 1024 * 1024));
     replace_fea_runtime(FeaRuntimeConfig {
-        publication_staging_bytes: staging,
+        publication_staging_cap_bytes: cap,
         ..current
     })
     .expect("admit test run memory");
