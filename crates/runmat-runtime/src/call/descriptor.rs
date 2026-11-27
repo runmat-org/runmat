@@ -981,6 +981,27 @@ pub fn execute_retained_callable_descriptor(
     }
 }
 
+/// Execute a retained descriptor for a statement call at nargout = 0
+/// (`obj.m()` / `obj.m();`): the callee's first output, when it returned one,
+/// is kept for ans. [`execute_retained_callable_descriptor`] discards it.
+pub(crate) fn execute_retained_callable_descriptor_for_statement(
+    runtime: Option<&crate::context::RuntimeContext>,
+    descriptor: CallableDescriptor<crate::call::BuiltinArguments>,
+) -> impl std::future::Future<Output = Result<crate::execution::RootedValueSequence, RuntimeError>> + '_
+{
+    let work = execution::execute_with_zero_output_result(
+        runtime,
+        descriptor,
+        execution::ZeroOutputResult::OptionalFirst,
+    );
+    async move {
+        match runtime {
+            Some(runtime) => runtime.scope(work).await,
+            None => work.await,
+        }
+    }
+}
+
 /// Evaluate the selected source call's automatic statement result. Binding and
 /// workspace selection have already run; this entrypoint is never used for
 /// assignment, Feval, argument expansion, or a host's explicit output count.

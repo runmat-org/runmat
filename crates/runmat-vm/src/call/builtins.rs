@@ -2159,7 +2159,7 @@ fn compile_dynamic_workspace_eval_inner_typed(
             .iter()
             .map(|(name, id)| (name.clone(), *id)),
     );
-    let lowering = runmat_hir::lower(
+    let mut lowering = runmat_hir::lower(
         ast,
         &runmat_hir::LoweringContext::new(lowering_bindings)
             .with_bound_functions(&bound_names)
@@ -2174,9 +2174,20 @@ fn compile_dynamic_workspace_eval_inner_typed(
             &format!("{builtin}: lowering error: {err}"),
         ),
     })?;
-    let Some(entrypoint) = lowering.assembly.entrypoints.first() else {
+    let Some(entrypoint) = lowering.assembly.entrypoints.first().cloned() else {
         return Ok(None);
     };
+    if requested_outputs > 0 {
+        // `x = eval(expression)` evaluates the expression for its value: a
+        // call in it requests one output and the result never goes to ans.
+        // Without the entrypoint's statement-result binding, MIR lowers the
+        // terminal expression statement as a value whose Pop the result
+        // capture below converts into the retained slot.
+        lowering
+            .assembly
+            .statement_result_bindings
+            .remove(&entrypoint.target);
+    }
     let mir = runmat_mir::lowering::lower_assembly(&lowering.assembly).map_err(|err| {
         mex(
             "DynamicWorkspaceLower",
@@ -2614,6 +2625,7 @@ fn remap_instr_slots(instr: &mut Instr, slot_remap: &HashMap<usize, usize>) {
             }
         }
         Instr::EmitStackTop { label } => remap_emit_label(label, slot_remap),
+        Instr::PublishAutomaticStatement { ans_slot, .. } => remap_slot(ans_slot, slot_remap),
         Instr::EmitVar { var_index, label } => {
             remap_slot(var_index, slot_remap);
             remap_emit_label(label, slot_remap);

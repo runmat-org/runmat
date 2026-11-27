@@ -493,6 +493,9 @@ fn semantic_profiler_records_selected_bodies_nested_parents_and_language_error_e
         instructions: vec![Instr::LoadConst(1.), Instr::StoreVar(0), Instr::Return],
         var_count: 1,
         output_slots: vec![0],
+        // The VM tracks output assignment by named slot, as compiled
+        // functions name every output.
+        var_names: std::collections::HashMap::from([(0, "y".to_string())]),
         ..crate::FunctionBytecode::default()
     };
     let failed = crate::FunctionBytecode {
@@ -515,6 +518,9 @@ fn semantic_profiler_records_selected_bodies_nested_parents_and_language_error_e
         ],
         var_count: 1,
         output_slots: vec![0],
+        // The VM tracks output assignment by named slot, as compiled
+        // functions name every output.
+        var_names: std::collections::HashMap::from([(0, "y".to_string())]),
         ..crate::FunctionBytecode::default()
     };
     let owners =
@@ -602,6 +608,9 @@ fn inactive_semantic_profiler_needs_no_clock_and_retains_no_definition_lease() {
         instructions: vec![Instr::LoadConst(7.), Instr::StoreVar(0), Instr::Return],
         var_count: 1,
         output_slots: vec![0],
+        // The VM tracks output assignment by named slot, as compiled
+        // functions name every output.
+        var_names: std::collections::HashMap::from([(0, "y".to_string())]),
         ..crate::FunctionBytecode::default()
     };
     let owner = std::sync::Arc::clone(&body.definition_owner);

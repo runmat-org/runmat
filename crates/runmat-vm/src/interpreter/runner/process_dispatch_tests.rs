@@ -108,6 +108,9 @@ fn nested_process_bytecode(depth: usize) -> Bytecode {
                     instructions,
                     var_count: 1,
                     output_slots: vec![0],
+                    // The VM tracks output assignment by named slot, as compiled
+                    // functions name every output.
+                    var_names: std::collections::HashMap::from([(0, "y".to_string())]),
                     ..FunctionBytecode::default()
                 },
             )
