@@ -3,7 +3,7 @@ mod env;
 mod file;
 mod layers;
 mod settings;
-pub use discovery::ApplicationSettingsDirectory;
+pub use discovery::{ApplicationSettingsDirectory, InstallationSettingsLocation};
 pub use layers::{
     ConfigLoadOptions, ConfigSource, ConfigurationPolicy, HostConfigDocument, HostRuntimeSettings,
     ResolvedRuntimeConfig, UserSettingsSource,

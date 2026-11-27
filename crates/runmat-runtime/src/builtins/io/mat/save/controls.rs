@@ -7,7 +7,7 @@ pub(super) fn preflight_known_options(
         let Some(token) = value_to_string_scalar(value)? else {
             continue;
         };
-        if !token.starts_with('-') {
+        if !token.starts_with('-') || version_option(&token).is_some() {
             continue;
         }
         match runmat_builtins::MatSaveOption::parse(&token) {
@@ -54,6 +54,25 @@ pub(super) struct SaveRequest {
     pub(super) structs: Vec<StructRequest>,
     pub(super) regex_patterns: Vec<String>,
     pub(super) append: bool,
+    /// Explicit `-v6`, `-v7` or `-v7.3`.
+    pub(super) version: Option<&'static str>,
+    pub(super) nocompression: bool,
+}
+
+/// MAT-file version and compression options of `save`.
+pub(super) enum VersionOption {
+    Version(&'static str),
+    NoCompression,
+}
+
+pub(super) fn version_option(token: &str) -> Option<VersionOption> {
+    Some(match token.to_ascii_lowercase().as_str() {
+        "-v6" => VersionOption::Version("v6"),
+        "-v7" => VersionOption::Version("v7"),
+        "-v7.3" => VersionOption::Version("v7.3"),
+        "-nocompression" => VersionOption::NoCompression,
+        _ => return None,
+    })
 }
 
 pub(super) async fn parse_arguments(
@@ -63,10 +82,25 @@ pub(super) async fn parse_arguments(
     let mut structs = Vec::new();
     let mut regex_patterns = Vec::new();
     let mut append = false;
+    let mut version = None;
+    let mut nocompression = false;
 
     let mut idx = 0;
     while idx < values.len() {
         if let Some(flag) = option_token(&values[idx])? {
+            match version_option(&flag) {
+                Some(VersionOption::Version(selected)) => {
+                    version = Some(selected);
+                    idx += 1;
+                    continue;
+                }
+                Some(VersionOption::NoCompression) => {
+                    nocompression = true;
+                    idx += 1;
+                    continue;
+                }
+                None => {}
+            }
             match runmat_builtins::MatSaveOption::parse(&flag) {
                 Some(runmat_builtins::MatSaveOption::Append) => append = true,
                 Some(runmat_builtins::MatSaveOption::Struct) => {
@@ -157,6 +191,8 @@ pub(super) async fn parse_arguments(
         structs,
         regex_patterns,
         append,
+        version,
+        nocompression,
     })
 }
 

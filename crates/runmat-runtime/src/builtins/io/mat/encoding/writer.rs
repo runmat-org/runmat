@@ -13,13 +13,30 @@ use futures::future::LocalBoxFuture;
 
 const ENCODE_WORK_CHUNK: usize = 64 * 1024;
 
+#[cfg(test)]
 pub(in crate::builtins::io::mat) async fn write_mat_file(
     path: &MatFsPath,
     vars: &[MatVar],
     owner: MatEncodingOwner,
     cooperation: &mut MatCodecCooperation<'_>,
 ) -> BuiltinResult<()> {
-    let bytes = write_mat_bytes_cooperative(vars, owner, Some(cooperation)).await?;
+    write_mat_file_with(path, vars, owner, cooperation, false).await
+}
+
+/// Write a Level-5 file; `compress` stores each variable as one
+/// zlib-compressed miCOMPRESSED element (MAT-file version 7).
+pub(in crate::builtins::io::mat) async fn write_mat_file_with(
+    path: &MatFsPath,
+    vars: &[MatVar],
+    owner: MatEncodingOwner,
+    cooperation: &mut MatCodecCooperation<'_>,
+    compress: bool,
+) -> BuiltinResult<()> {
+    let mut bytes = write_mat_bytes_cooperative(vars, owner, Some(cooperation)).await?;
+    if compress {
+        bytes = compress_elements(&bytes, owner)?;
+        cooperation.completed(0).await?;
+    }
     cooperation
         .await_io(path.write(&bytes))
         .await?
@@ -67,6 +84,42 @@ pub(in crate::builtins::io::mat) async fn write_mat_bytes_cooperative(
     }
     completed(&mut cooperation, 0).await?;
     Ok(bytes)
+}
+
+/// Replace every top-level data element after the header with a
+/// miCOMPRESSED element holding the zlib stream of that whole element.
+pub(in crate::builtins::io::mat) fn compress_elements(
+    bytes: &[u8],
+    owner: MatEncodingOwner,
+) -> BuiltinResult<Vec<u8>> {
+    use std::io::Write;
+    let malformed = || owner.error(MatEncodingFailure::Io, "MAT element layout is malformed");
+    let mut out = Vec::new();
+    reserve(&mut out, bytes.len(), owner)?;
+    out.extend_from_slice(bytes.get(..MAT_HEADER_LEN).ok_or_else(malformed)?);
+    let mut offset = MAT_HEADER_LEN;
+    while offset < bytes.len() {
+        let tag = bytes.get(offset..offset + 8).ok_or_else(malformed)?;
+        let length = u32::from_le_bytes([tag[4], tag[5], tag[6], tag[7]]) as usize;
+        let end = offset
+            .checked_add(8 + length.div_ceil(8) * 8)
+            .filter(|end| *end <= bytes.len())
+            .ok_or_else(malformed)?;
+        let mut encoder =
+            flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        let compressed = encoder
+            .write_all(&bytes[offset..end])
+            .and_then(|_| encoder.finish())
+            .map_err(|error| {
+                owner.with_source(MatEncodingFailure::Io, "MAT compression failed", error)
+            })?;
+        let compressed_len = u32::try_from(compressed.len()).map_err(|_| malformed())?;
+        out.extend_from_slice(&super::super::format::MI_COMPRESSED.to_le_bytes());
+        out.extend_from_slice(&compressed_len.to_le_bytes());
+        out.extend_from_slice(&compressed);
+        offset = end;
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

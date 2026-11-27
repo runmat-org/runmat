@@ -1,0 +1,283 @@
+#![cfg(target_arch = "wasm32")]
+
+//! Browser coverage for the 0.7.3 developer-tooling family: mtree parse
+//! trees, settings display and layers, and ismember on the text sets that
+//! mtree recipes pass it.
+
+use serde::Deserialize;
+use wasm_bindgen::JsValue;
+use wasm_bindgen_test::wasm_bindgen_test;
+
+wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExecPayload {
+    error: Option<ExecError>,
+}
+
+/// Read through `Debug` in failure messages.
+#[allow(dead_code)]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExecError {
+    message: String,
+    identifier: Option<String>,
+}
+
+fn init_options() -> JsValue {
+    let options = js_sys::Object::new();
+    js_sys::Reflect::set(&options, &JsValue::from_str("enableGpu"), &JsValue::FALSE)
+        .expect("disable browser GPU for portable examples");
+    js_sys::Reflect::set(
+        &options,
+        &JsValue::from_str("telemetryConsent"),
+        &JsValue::FALSE,
+    )
+    .expect("disable telemetry for browser qualification");
+    options.into()
+}
+
+fn text_request(name: &str, text: &str) -> JsValue {
+    let source = js_sys::Object::new();
+    for (key, value) in [("kind", "text"), ("name", name), ("text", text)] {
+        js_sys::Reflect::set(&source, &JsValue::from_str(key), &JsValue::from_str(value))
+            .expect("set source field");
+    }
+    let request = js_sys::Object::new();
+    js_sys::Reflect::set(&request, &JsValue::from_str("source"), source.as_ref())
+        .expect("set source request");
+    request.into()
+}
+
+async fn execute(runtime: &runmat_wasm::RunMatWasm, name: &str, program: &str) -> ExecPayload {
+    serde_wasm_bindgen::from_value(
+        runtime
+            .execute_request_js(text_request(name, program))
+            .await
+            .expect("execute browser program"),
+    )
+    .expect("decode browser execution payload")
+}
+
+async fn expect_success(runtime: &runmat_wasm::RunMatWasm, name: &str, program: &str) {
+    let payload = execute(runtime, name, program).await;
+    assert!(
+        payload.error.is_none(),
+        "{name} failed: {:?}",
+        payload.error
+    );
+}
+
+#[wasm_bindgen_test(async)]
+async fn mtree_parse_trees_match_the_published_recipes_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    expect_success(
+        &runtime,
+        "mtree_blocks.m",
+        r#"
+        str = ["function func1(x,y)", " ", " disp(x) ", " disp(y) ", " ", "end ", " ", ...
+               "function func2(z) ", " ", " ", "end ", " ", "function func3(z) ", " ", ...
+               " disp(z) ", " ", "end "];
+        T = mtree(strjoin(str, newline));
+        fnSet = T.mtfind('Kind', 'FUNCTION');
+        kset = fnSet.indices;
+        firstLine = zeros(1, fnSet.count);
+        lastLine = zeros(1, fnSet.count);
+        for k = 1:fnSet.count
+            fn = fnSet.select(kset(k));
+            firstLine(k) = fn.lineno;
+            lastLine(k) = fn.lastone;
+        end
+        assert(isequal(firstLine, [1 8 13]));
+        assert(isequal(lastLine, [6 11 17]));
+        "#,
+    )
+    .await;
+    expect_success(
+        &runtime,
+        "mtree_rename.m",
+        r#"
+        fstr = 'f = @(x, yyz) strrep(x, ''x'', yyz)';
+        tree = mtree(fstr);
+        [isrep, whichrep] = ismember(tree.strings, {'x', 'yyz'});
+        toreplace = strcmp(tree.kinds, 'ANONID') & isrep(:);
+        reps = {'str', 'reps'};
+        whichrep = reps(whichrep(toreplace));
+        varloc = tree.position;
+        starts = varloc(toreplace);
+        names = tree.strings;
+        lens = cellfun(@numel, names(toreplace));
+        splits = [starts(:)'; starts(:)' + lens(:)'];
+        fsplit = mat2cell(fstr, 1, diff([1; splits(:); numel(fstr) + 1]));
+        fsplit(2:2:end) = whichrep;
+        out = [fsplit{:}];
+        assert(strcmp(out, 'f = @(str, reps) strrep(str, ''x'', reps)'));
+        ids = mtree(sprintf('%% comment\ny = sin(x) + 1;')).mtfind('Kind', 'ID');
+        assert(isequal(ids.strings, {'y'; 'sin'; 'x'}));
+        assert(strcmp(mtree('x = (1 + ').kind, 'ERR'));
+        "#,
+    )
+    .await;
+}
+
+#[wasm_bindgen_test(async)]
+async fn settings_display_layers_and_installation_authority_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    expect_success(
+        &runtime,
+        "settings_display.m",
+        r#"
+        s = settings();
+        if hasGroup(s, 'browserlane')
+            removeGroup(s, 'browserlane');
+        end
+        g = addGroup(s, 'browserlane');
+        addGroup(g, 'zeta');
+        x = addSetting(g, 'MaxWidth', 'PersonalValue', 75);
+        addSetting(g, 'Secret', 'Hidden', true, 'PersonalValue', 1);
+        x.TemporaryValue = 80;
+        shown = evalc('s.browserlane.MaxWidth');
+        assert(contains(shown, "Setting 'browserlane.MaxWidth' with properties:"));
+        assert(contains(shown, "          ActiveValue: 80"));
+        assert(contains(shown, "       TemporaryValue: 80"));
+        assert(contains(shown, "        PersonalValue: 75"));
+        assert(contains(shown, "    InstallationValue: <no value>"));
+        assert(contains(shown, "         FactoryValue: <no value>"));
+        listed = evalc('disp(g)');
+        assert(contains(listed, "SettingsGroup 'browserlane' with properties:"));
+        assert(strfind(listed, 'zeta') < strfind(listed, 'MaxWidth'));
+        assert(~contains(listed, 'Secret'));
+        assert(isequal(fieldnames(g), {'zeta'; 'MaxWidth'}));
+        assert(contains(evalc('disp(g.zeta)'), "SettingsGroup 'browserlane.zeta' with no properties."));
+        assert(~hasInstallationValue(x));
+        assert(~hasFactoryValue(x));
+        caught = false;
+        try
+            x.InstallationValue = 1;
+        catch err
+            caught = contains(err.message, 'installation settings are not writable');
+        end
+        assert(caught);
+        caught = false;
+        try
+            addSetting(s, 'Loose');
+        catch
+            caught = true;
+        end
+        assert(caught);
+        clearTemporaryValue(x);
+        assert(x.ActiveValue == 75);
+        removeGroup(s, 'browserlane');
+        assert(~hasGroup(s, 'browserlane'));
+        "#,
+    )
+    .await;
+}
+
+#[wasm_bindgen_test(async)]
+async fn profile_info_viewer_and_profsave_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    expect_success(
+        &runtime,
+        "profile_info.m",
+        r#"
+        profile on
+        y = prof_main(3);
+        p = profile('info');
+        assert(isequal(fieldnames(p)', {'FunctionTable','FunctionHistory','ClockPrecision','ClockSpeed','Name','Overhead'}));
+        ft = p.FunctionTable;
+        assert(isequal(fieldnames(ft)', {'CompleteName','FunctionName','FileName','Type','NumCalls','TotalTime','TotalRecursiveTime','Children','Parents','ExecutedLines','IsRecursive','PartialData'}));
+        m = find(strcmp({ft.FunctionName}, 'prof_main'));
+        assert(isscalar(m) && ft(m).NumCalls == 1);
+        c = ft(m).Children;
+        assert(numel(c) == 1 && c.NumCalls == 1);
+        assert(ft(c.Index).Parents.Index == m);
+        assert(size(ft(m).ExecutedLines, 2) == 3);
+        assert(size(p.FunctionHistory, 1) == 4 && size(p.FunctionHistory, 2) == 4);
+        assert(p.ClockPrecision > 0);
+        s = profile('status');
+        assert(strcmp(s.ProfilerStatus, 'off'));
+        profile on -history -timer real
+        prof_main(1);
+        p = profile('info');
+        assert(size(p.FunctionHistory, 1) == 2);
+        % This harness installs no filesystem provider; profsave reports it.
+        try
+            profsave(p, 'browser_profile');
+            error('expected an error');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:profsave:Filesystem'), err.message);
+        end
+        function y = prof_main(n)
+            y = 0;
+            for k = 1:n
+                y = y + k;
+            end
+            y = y + prof_child(n);
+        end
+        function r = prof_child(x)
+            r = x * 2;
+        end
+        "#,
+    )
+    .await;
+}
+
+/// R2026a matlab.commandwindow, matlab.general, matlab.fonts and
+/// matlab.editor settings pages: factory layer, format in both directions,
+/// rng default and the browser editor settings.
+#[wasm_bindgen_test(async)]
+async fn product_settings_factory_format_and_rng_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    expect_success(
+        &runtime,
+        "product_settings.m",
+        r#"
+        s = settings();
+        names = fieldnames(s);
+        assert(strcmp(names{1}, 'matlab'));
+        assert(isequal(fieldnames(s.matlab), {'fonts'; 'general'; 'commandwindow'; 'editor'}));
+        cw = s.matlab.commandwindow;
+        assert(isequal(cw.NumericFormat.FactoryValue, 'short'));
+        assert(hasFactoryValue(cw.NumericFormat));
+        format long
+        assert(isequal(cw.NumericFormat.ActiveValue, 'long'));
+        format
+        assert(~hasTemporaryValue(cw.NumericFormat));
+        cw.NumericFormat.TemporaryValue = 'shortE';
+        assert(contains(evalc('disp(pi)'), 'e+00'));
+        clearTemporaryValue(cw.NumericFormat);
+        assert(~contains(evalc('disp(pi)'), 'e+00'));
+        r = s.matlab.general.randomnumbers;
+        r.DefaultSeed.TemporaryValue = 7;
+        rng default
+        a = rand(1, 2);
+        rng(7, 'twister');
+        assert(isequal(a, rand(1, 2)));
+        clearTemporaryValue(r.DefaultSeed);
+        e = s.matlab.editor;
+        assert(e.tab.TabSize.ActiveValue == 4);
+        e.tab.TabSize.PersonalValue = 2;
+        assert(e.tab.TabSize.ActiveValue == 2);
+        clearPersonalValue(e.tab.TabSize);
+        assert(isequal(s.matlab.fonts.editor.code.Name.ActiveValue, 'Monospaced'));
+        caught = false;
+        try
+            e.tab.TabSize.TemporaryValue = -1;
+        catch err
+            caught = strcmp(err.identifier, 'RunMat:settings:InvalidValue');
+        end
+        assert(caught);
+        "#,
+    )
+    .await;
+}

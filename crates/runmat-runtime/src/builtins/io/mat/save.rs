@@ -72,6 +72,7 @@ async fn save_builtin(
     }
 
     let request = parse_arguments(args.view().range(option_start..)?).await?;
+    let compress = selected_compression(runtime.as_ref(), &request).await?;
     let regex_patterns: Vec<Regex> = request
         .regex_patterns
         .iter()
@@ -158,6 +159,7 @@ async fn save_builtin(
             &destination,
             &mut cooperation,
             &deferred_preflight,
+            compress,
         )
         .await?;
         Ok(Value::Num(0.0))
@@ -269,6 +271,7 @@ async fn encode_selected_entries(
     destination: &MatFsPath,
     cooperation: &mut MatCodecCooperation<'_>,
     preflight: &MatDeferredPreflight,
+    compress: bool,
 ) -> BuiltinResult<()> {
     let roots = preflight.retain_batch(entries.iter().map(|(_, value)| value))?;
     inspect_deferred_values(&entries, cooperation, preflight).await?;
@@ -287,7 +290,45 @@ async fn encode_selected_entries(
         cooperation.completed(0).await?;
     }
     preflight.check_current()?;
-    write_mat_file(destination, &mat_vars, MatEncodingOwner::Save, cooperation).await
+    write_mat_file_with(
+        destination,
+        &mat_vars,
+        MatEncodingOwner::Save,
+        cooperation,
+        compress,
+    )
+    .await
+}
+
+/// Version and compression: explicit `-v6`/`-v7`/`-v7.3` and
+/// `-nocompression` first, else `matlab.general.matfile.SaveFormat` and
+/// `EnableCompression` (factory "v7", compressed). Version 6 is never
+/// compressed; version 7.3 (HDF5) is not written by RunMat.
+async fn selected_compression(
+    runtime: Option<&crate::context::RuntimeContext>,
+    request: &controls::SaveRequest,
+) -> BuiltinResult<bool> {
+    let (version, compression) = match request.version {
+        Some(version) => (version.to_owned(), !request.nocompression),
+        None => {
+            let defaults = match runtime {
+                Some(runtime) => crate::context::settings::factory::matfile_defaults(runtime)
+                    .await
+                    .map_err(crate::context::settings::language::service_error)?,
+                None => None,
+            };
+            let (version, compression) = defaults.unwrap_or_else(|| ("v7".into(), true));
+            (version, compression && !request.nocompression)
+        }
+    };
+    match version.as_str() {
+        "v6" => Ok(false),
+        "v7" => Ok(compression),
+        _ => Err(save_error_with(
+            &SAVE_ERROR_INVALID_OPTION,
+            "save: MAT-file version 7.3 (HDF5) is not supported in RunMat; use -v7 or -v6",
+        )),
+    }
 }
 
 async fn inspect_deferred_values(
@@ -346,7 +387,7 @@ use workspace_io::{
 };
 
 pub use super::encoding::encode_workspace_to_mat_bytes;
-use super::encoding::{convert_preflighted_value, write_mat_file, MatEncodingOwner, MatVar};
+use super::encoding::{convert_preflighted_value, write_mat_file_with, MatEncodingOwner, MatVar};
 
 #[cfg(test)]
 #[path = "save/tests.rs"]

@@ -71,6 +71,8 @@ pub enum PreferenceServiceError {
     Validation(#[source] RuntimeError),
     #[error("this preference host does not support hierarchical settings")]
     SettingsUnavailable,
+    #[error("installation settings are not writable in this host")]
+    InstallationSettingsUnwritable,
     #[error("preference '{name}' does not exist in group '{group}'")]
     Missing { group: String, name: String },
     #[error("invalid preference transaction: {0}")]

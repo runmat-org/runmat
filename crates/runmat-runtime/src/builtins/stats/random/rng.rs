@@ -56,13 +56,47 @@ async fn rng_builtin(
     }
 
     ensure_rng_state_extensions(args.view())?;
-    let command = parse_command(args.view())?;
+    let mut command = parse_command(args.view())?;
+    if matches!(command, ParsedCommand::Default) && default_keyword(args.view())? {
+        command = settings_default(runtime.as_ref()).await?;
+    }
     let mut turn = random::acquire_turn(runtime.as_ref(), NAME).await?;
     let previous = random::snapshot_in_turn(&mut turn)?;
     apply_command(runtime.as_ref(), &mut turn, command)?;
     // The explicit GPU stream is independent. A provider's Philox state is
     // not the host MT19937 state and must not be relabeled or reseeded here.
     snapshot_to_value(previous)
+}
+
+/// `rng default` (not the `twister` keyword) selects the generator named by
+/// `matlab.general.randomnumbers.DefaultAlgorithm` and `DefaultSeed`.
+fn default_keyword(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<bool> {
+    Ok(args.len() == 1 && keyword_of(&args[0])?.as_deref() == Some("default"))
+}
+
+async fn settings_default(
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<ParsedCommand> {
+    let Some(runtime) = runtime else {
+        return Ok(ParsedCommand::Default);
+    };
+    let selected = crate::context::settings::factory::default_generator(runtime)
+        .await
+        .map_err(crate::context::settings::language::service_error)?;
+    match selected {
+        None => Ok(ParsedCommand::Default),
+        Some((algorithm, seed)) if algorithm == "twister" => Ok(if seed == random::DEFAULT_USER_SEED {
+            ParsedCommand::Default
+        } else {
+            ParsedCommand::Seed(seed)
+        }),
+        Some((algorithm, _)) => Err(rng_error_with(
+            &RNG_ERROR_GENERATOR_UNSUPPORTED,
+            format!(
+                "rng: default generator '{algorithm}' (matlab.general.randomnumbers.DefaultAlgorithm) is not supported in RunMat"
+            ),
+        )),
+    }
 }
 
 #[derive(Debug, Clone)]

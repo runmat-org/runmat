@@ -29,6 +29,10 @@ mod native_deal;
 #[path = "tests/native_debug_frames.rs"]
 mod native_debug_frames;
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/dbstop_forms.rs"]
+mod dbstop_forms;
+mod product_settings;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_deep_learning.rs"]
 mod native_deep_learning;
 #[cfg(not(target_arch = "wasm32"))]

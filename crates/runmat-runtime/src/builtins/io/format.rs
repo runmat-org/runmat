@@ -10,6 +10,7 @@ use runmat_value::{
     set_display_format, set_display_spacing, DisplaySpacing, FormatMode, Tensor, Value,
 };
 
+use crate::context::FormatChange;
 use crate::{build_runtime_error, BuiltinResult};
 
 fn format_error_with(
@@ -26,9 +27,13 @@ fn format_error_with(
 #[runtime_builtin(
     name = "format",
     binding_variant = "default",
+    context = true,
     builtin_path = "crate::builtins::io::format"
 )]
-async fn format_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+async fn format_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
     if crate::output_count::current_output_count().unwrap_or(0) > 0 {
         return Err(format_error_with(
             &runmat_builtins::FORMAT_ERROR_TOO_MANY_OUTPUTS,
@@ -37,7 +42,10 @@ async fn format_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Va
     }
     let keyword = match (args.len(), args.first()) {
         (0, _) => {
+            // The factory display: short numbers, RunMat's compact spacing.
             set_display_format(FormatMode::Short);
+            set_display_spacing(DisplaySpacing::Compact);
+            settings_follow(runtime.as_ref(), FormatChange::Reset).await?;
             return Ok(empty_value());
         }
         (1, Some(Value::String(runmat_value::StringElement::Text(s)))) => std::borrow::Cow::Borrowed(s.as_str()),
@@ -60,12 +68,37 @@ async fn format_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Va
             ),
         )
     })?;
-    match command {
-        FormatCommand::Numeric(mode) => set_display_format(mode),
-        FormatCommand::Compact => set_display_spacing(DisplaySpacing::Compact),
-        FormatCommand::Loose => set_display_spacing(DisplaySpacing::Loose),
-    }
+    let change = match command {
+        FormatCommand::Numeric(mode) => {
+            set_display_format(mode);
+            FormatChange::Numeric(mode)
+        }
+        FormatCommand::Compact => {
+            set_display_spacing(DisplaySpacing::Compact);
+            FormatChange::Spacing(DisplaySpacing::Compact)
+        }
+        FormatCommand::Loose => {
+            set_display_spacing(DisplaySpacing::Loose);
+            FormatChange::Spacing(DisplaySpacing::Loose)
+        }
+    };
+    settings_follow(runtime.as_ref(), change).await?;
     Ok(empty_value())
+}
+
+/// `format` is session-scoped: it sets the TemporaryValue of
+/// `matlab.commandwindow.NumericFormat` or `DisplayLineSpacing`, and a bare
+/// `format` clears both so the stored or factory values apply again.
+async fn settings_follow(
+    runtime: Option<&crate::context::RuntimeContext>,
+    change: FormatChange,
+) -> BuiltinResult<()> {
+    let Some(runtime) = runtime else {
+        return Ok(());
+    };
+    crate::context::format_changed(runtime, change)
+        .await
+        .map_err(crate::context::settings::language::service_error)
 }
 
 fn empty_value() -> Value {
@@ -148,14 +181,14 @@ mod tests {
     #[test]
     fn test_spacing_modes_do_not_change_numeric_format() {
         block_on(async {
-            format_builtin(crate::builtins::common::test_support::builtin_arguments(
+            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
                 vec![Value::String("long".to_string().into())],
             ))
             .await
             .unwrap();
             assert_eq!(get_display_format(), FormatMode::Long);
 
-            format_builtin(crate::builtins::common::test_support::builtin_arguments(
+            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
                 vec![Value::String("compact".to_string().into())],
             ))
             .await
@@ -166,7 +199,7 @@ mod tests {
                 "compact must not reset numeric format"
             );
 
-            format_builtin(crate::builtins::common::test_support::builtin_arguments(
+            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
                 vec![Value::String("loose".to_string().into())],
             ))
             .await
@@ -193,7 +226,7 @@ mod tests {
     #[test]
     fn format_builtin_long_sets_mode_and_pi_displays_full_precision() {
         block_on(async {
-            format_builtin(crate::builtins::common::test_support::builtin_arguments(
+            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
                 vec![Value::String("long".to_string().into())],
             ))
             .await
@@ -206,7 +239,7 @@ mod tests {
     #[test]
     fn format_builtin_short_pi_displays_four_decimal_places() {
         block_on(async {
-            format_builtin(crate::builtins::common::test_support::builtin_arguments(
+            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
                 vec![Value::String("short".to_string().into())],
             ))
             .await
@@ -220,7 +253,7 @@ mod tests {
     #[test]
     fn format_builtin_short_e_always_scientific() {
         block_on(async {
-            format_builtin(crate::builtins::common::test_support::builtin_arguments(
+            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
                 vec![Value::String("shortE".to_string().into())],
             ))
             .await
@@ -234,12 +267,12 @@ mod tests {
     #[test]
     fn format_builtin_no_args_resets_to_short() {
         block_on(async {
-            format_builtin(crate::builtins::common::test_support::builtin_arguments(
+            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
                 vec![Value::String("long".to_string().into())],
             ))
             .await
             .unwrap();
-            format_builtin(crate::builtins::common::test_support::builtin_arguments(
+            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
                 vec![],
             ))
             .await
@@ -252,7 +285,7 @@ mod tests {
     fn format_builtin_rational_pi_approximation() {
         block_on(async {
             // Use MATLAB's canonical keyword "rat" (not "rational").
-            format_builtin(crate::builtins::common::test_support::builtin_arguments(
+            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
                 vec![Value::String("rat".to_string().into())],
             ))
             .await
@@ -266,7 +299,7 @@ mod tests {
     #[test]
     fn format_builtin_hex_pi() {
         block_on(async {
-            format_builtin(crate::builtins::common::test_support::builtin_arguments(
+            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
                 vec![Value::String("hex".to_string().into())],
             ))
             .await
@@ -279,7 +312,7 @@ mod tests {
     #[test]
     fn format_builtin_small_value_goes_scientific_in_short() {
         block_on(async {
-            format_builtin(crate::builtins::common::test_support::builtin_arguments(
+            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
                 vec![Value::String("short".to_string().into())],
             ))
             .await
@@ -293,6 +326,7 @@ mod tests {
         set_display_format(FormatMode::Long);
         let _outputs = crate::output_count::push_output_count(Some(1)).expect("output-count scope");
         let err = block_on(format_builtin(
+            None,
             crate::builtins::common::test_support::builtin_arguments(vec![Value::from("hex")]),
         ))
         .expect_err("sink output");
@@ -309,6 +343,7 @@ mod tests {
         )
         .expect("paged char");
         assert!(block_on(format_builtin(
+            None,
             crate::builtins::common::test_support::builtin_arguments(vec![Value::CharArray(paged)])
         ))
         .is_err());
@@ -318,6 +353,7 @@ mod tests {
         )
         .expect("trailing singleton");
         block_on(format_builtin(
+            None,
             crate::builtins::common::test_support::builtin_arguments(vec![Value::CharArray(
                 trailing,
             )]),

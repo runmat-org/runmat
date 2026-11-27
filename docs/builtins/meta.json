@@ -49723,6 +49723,12 @@
           "identifier": "RunMat:parallel:RuntimeContextUnavailable",
           "when": "Pool deletion is requested without an active runtime context.",
           "message": "delete: no active runtime context"
+        },
+        {
+          "code": "RM.DELETE.OUTPUT_COUNT",
+          "identifier": "RunMat:delete:TooManyOutputs",
+          "when": "The caller requests an output.",
+          "message": "delete returns no outputs"
         }
       ],
       "integer_capabilities": [
@@ -50576,14 +50582,47 @@
             }
           ],
           "outputs": []
+        },
+        {
+          "label": "diary(job)",
+          "inputs": [
+            {
+              "name": "job",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Batch job whose Command Window output to show."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "diary(job,filename)",
+          "inputs": [
+            {
+              "name": "job",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Batch job whose Command Window output to show."
+            },
+            {
+              "name": "filenameOrState",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Log filename, `on`, or `off`."
+            }
+          ],
+          "outputs": []
         }
       ],
       "errors": [
         {
           "code": "RM.DIARY.ARG_COUNT",
           "identifier": null,
-          "when": "More than one input argument is passed to diary.",
-          "message": "diary: expected zero or one input argument"
+          "when": "More than one input argument is passed to diary, other than diary(job,filename).",
+          "message": "diary: expected zero or one input argument, or a job and a filename"
         },
         {
           "code": "RM.DIARY.ARG_TYPE",
@@ -52379,6 +52418,55 @@
               "description": "Double row vector `[S R]`."
             }
           ]
+        },
+        {
+          "label": "dw = dist('dw',W,P,Z,FP)",
+          "inputs": [
+            {
+              "name": "'dw'",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Character vector selecting the weight derivative."
+            },
+            {
+              "name": "W",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "S-by-R weight matrix."
+            },
+            {
+              "name": "P",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "R-by-Q input matrix."
+            },
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "S-by-Q distances from `dist(W,P)`."
+            },
+            {
+              "name": "FP",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Empty scalar structure from `struct()`."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "dw",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "1-by-Q cell of S-by-R derivative matrices."
+            }
+          ]
         }
       ],
       "errors": [
@@ -52391,7 +52479,7 @@
         {
           "code": "RM.DIST.UNSUPPORTED_FORM",
           "identifier": "RunMat:dist:UnsupportedForm",
-          "when": "A legacy metadata, derivative, or parameterized computation form is requested.",
+          "when": "A legacy metadata or full-derivative command outside the documented forms is requested.",
           "message": "dist: this legacy neural-network call form is not supported"
         },
         {
@@ -52403,7 +52491,7 @@
       ],
       "integer_audit": {
         "kind": "NotApplicable",
-        "notes": "The legacy weight matrices and explicit size operands accept only real double values."
+        "notes": "The legacy weight, input, position and distance matrices accept real single or double values; the size operands accept real double values."
       }
     },
     {
@@ -60519,7 +60607,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "String array, character vector, or cell array of character vectors."
+              "description": "String array, character vector, cell array of character vectors, or a supported tall text value."
             },
             {
               "name": "pat",
@@ -60535,7 +60623,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Selected text. A string input produces strings; character and cell inputs produce a cell array of character vectors."
+              "description": "Selected text. A string input produces strings; character and cell inputs produce a cell array of character vectors. A tall input returns a deferred tall result."
             }
           ]
         },
@@ -60547,7 +60635,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "String array, character vector, or cell array of character vectors."
+              "description": "String array, character vector, cell array of character vectors, or a supported tall text value."
             },
             {
               "name": "pos",
@@ -60563,7 +60651,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Selected text. A string input produces strings; character and cell inputs produce a cell array of character vectors."
+              "description": "Selected text. A string input produces strings; character and cell inputs produce a cell array of character vectors. A tall input returns a deferred tall result."
             }
           ]
         }
@@ -137941,7 +138029,7 @@
               "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Finite dense square single or double matrix."
+              "description": "Finite square single or double matrix, full or sparse."
             }
           ],
           "outputs": [
@@ -137962,7 +138050,7 @@
               "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Finite dense square single or double matrix."
+              "description": "Finite square single or double matrix, full or sparse."
             }
           ],
           "outputs": [
@@ -137990,14 +138078,14 @@
               "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Finite dense square single or double matrix."
+              "description": "Finite square single or double matrix, full or sparse."
             },
             {
               "name": "B",
               "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Finite dense floating matrix of the same order."
+              "description": "Finite single or double matrix of the same order, full or sparse."
             }
           ],
           "outputs": [
@@ -138037,7 +138125,7 @@
           "code": "RM.HESS.INVALID_INPUT",
           "identifier": "RunMat:hess:InvalidInput",
           "when": "Input count, output count, dimensions, storage, placement or class is unsupported.",
-          "message": "hess: expected finite same-order dense floating matrices"
+          "message": "hess: expected finite same-order single or double matrices"
         },
         {
           "code": "RM.HESS.NUMERICAL",
@@ -175262,6 +175350,166 @@
       }
     },
     {
+      "name": "matlab.settings.mustBeIntegerScalar",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "matlab.settings.mustBeIntegerScalar(A)",
+          "inputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Proposed setting value."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.SETTINGS_MUST_BE_INTEGER_SCALAR.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:matlab.settings.mustBeIntegerScalar:TooManyOutputs",
+          "when": "Any output is requested from this zero-output validator.",
+          "message": "matlab.settings.mustBeIntegerScalar: too many output arguments"
+        },
+        {
+          "code": "RM.SETTINGS_MUST_BE_INTEGER_SCALAR.INVALID_ARGUMENT",
+          "identifier": "RunMat:matlab.settings.mustBeIntegerScalar:InvalidArgument",
+          "when": "The call does not supply exactly one input.",
+          "message": "matlab.settings.mustBeIntegerScalar: invalid argument"
+        },
+        {
+          "code": "RM.SETTINGS_MUST_BE_INTEGER_SCALAR.VALIDATION_FAILED",
+          "identifier": "RunMat:matlab.settings.mustBeIntegerScalar:ValidationFailed",
+          "when": "A is not a 1-by-1 real numeric value with an integer value. An integer class passes; a double or single passes when it is finite and has no fractional part. Logical, char, NaN, Inf and complex values fail.",
+          "message": "matlab.settings.mustBeIntegerScalar: value does not satisfy validator"
+        }
+      ]
+    },
+    {
+      "name": "matlab.settings.mustBeLogicalScalar",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "matlab.settings.mustBeLogicalScalar(A)",
+          "inputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Proposed setting value."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.SETTINGS_MUST_BE_LOGICAL_SCALAR.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:matlab.settings.mustBeLogicalScalar:TooManyOutputs",
+          "when": "Any output is requested from this zero-output validator.",
+          "message": "matlab.settings.mustBeLogicalScalar: too many output arguments"
+        },
+        {
+          "code": "RM.SETTINGS_MUST_BE_LOGICAL_SCALAR.INVALID_ARGUMENT",
+          "identifier": "RunMat:matlab.settings.mustBeLogicalScalar:InvalidArgument",
+          "when": "The call does not supply exactly one input.",
+          "message": "matlab.settings.mustBeLogicalScalar: invalid argument"
+        },
+        {
+          "code": "RM.SETTINGS_MUST_BE_LOGICAL_SCALAR.VALIDATION_FAILED",
+          "identifier": "RunMat:matlab.settings.mustBeLogicalScalar:ValidationFailed",
+          "when": "A is not a 1-by-1 logical value. Numeric 0 and 1 fail because their class is not logical.",
+          "message": "matlab.settings.mustBeLogicalScalar: value does not satisfy validator"
+        }
+      ]
+    },
+    {
+      "name": "matlab.settings.mustBeNumericScalar",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "matlab.settings.mustBeNumericScalar(A)",
+          "inputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Proposed setting value."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.SETTINGS_MUST_BE_NUMERIC_SCALAR.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:matlab.settings.mustBeNumericScalar:TooManyOutputs",
+          "when": "Any output is requested from this zero-output validator.",
+          "message": "matlab.settings.mustBeNumericScalar: too many output arguments"
+        },
+        {
+          "code": "RM.SETTINGS_MUST_BE_NUMERIC_SCALAR.INVALID_ARGUMENT",
+          "identifier": "RunMat:matlab.settings.mustBeNumericScalar:InvalidArgument",
+          "when": "The call does not supply exactly one input.",
+          "message": "matlab.settings.mustBeNumericScalar: invalid argument"
+        },
+        {
+          "code": "RM.SETTINGS_MUST_BE_NUMERIC_SCALAR.VALIDATION_FAILED",
+          "identifier": "RunMat:matlab.settings.mustBeNumericScalar:ValidationFailed",
+          "when": "A is not a 1-by-1 value of a numeric class (double, single or an integer class, real or complex). Logical, char and string values fail.",
+          "message": "matlab.settings.mustBeNumericScalar: value does not satisfy validator"
+        }
+      ]
+    },
+    {
+      "name": "matlab.settings.mustBeStringScalar",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "matlab.settings.mustBeStringScalar(A)",
+          "inputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Proposed setting value."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.SETTINGS_MUST_BE_STRING_SCALAR.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:matlab.settings.mustBeStringScalar:TooManyOutputs",
+          "when": "Any output is requested from this zero-output validator.",
+          "message": "matlab.settings.mustBeStringScalar: too many output arguments"
+        },
+        {
+          "code": "RM.SETTINGS_MUST_BE_STRING_SCALAR.INVALID_ARGUMENT",
+          "identifier": "RunMat:matlab.settings.mustBeStringScalar:InvalidArgument",
+          "when": "The call does not supply exactly one input.",
+          "message": "matlab.settings.mustBeStringScalar: invalid argument"
+        },
+        {
+          "code": "RM.SETTINGS_MUST_BE_STRING_SCALAR.VALIDATION_FAILED",
+          "identifier": "RunMat:matlab.settings.mustBeStringScalar:ValidationFailed",
+          "when": "A is not a 1-by-1 string array. Character vectors, string arrays with more than one element and other classes fail.",
+          "message": "matlab.settings.mustBeStringScalar: value does not satisfy validator"
+        }
+      ]
+    },
+    {
       "name": "matlab.unittest.TestCase",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -182512,7 +182760,7 @@
               "ty": "NumericArray",
               "arity": "Optional",
               "default": null,
-              "description": "2-by-k double array of lower and upper confidence limits for Normal, Lognormal, or Exponential parameters."
+              "description": "2-by-k double array of lower and upper confidence limits for the fitted parameters."
             }
           ]
         }
@@ -183674,6 +183922,152 @@
         "kind": "NotApplicable",
         "notes": "Source, destination, and force inputs are text; integer values reject before filesystem access."
       }
+    },
+    {
+      "name": "movegui",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "movegui",
+          "inputs": [],
+          "outputs": []
+        },
+        {
+          "label": "movegui(fig)",
+          "inputs": [
+            {
+              "name": "fig",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The Figure to move."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "movegui(location)",
+          "inputs": [
+            {
+              "name": "location",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A predefined position or a real two-element pixel offset."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "movegui(fig, location)",
+          "inputs": [
+            {
+              "name": "fig",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The Figure to move."
+            },
+            {
+              "name": "location",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A predefined position or a real two-element pixel offset."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.MOVEGUI.INVALID_INPUT",
+          "identifier": "RunMat:movegui:InvalidInput",
+          "when": "The call accepts at most two inputs and an explicit target must select a Figure.",
+          "message": "movegui: invalid inputs"
+        },
+        {
+          "code": "RM.MOVEGUI.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:movegui:TooManyOutputs",
+          "when": "The caller requests an output.",
+          "message": "movegui returns no outputs"
+        },
+        {
+          "code": "RM.MOVEGUI.INVALID_LOCATION",
+          "identifier": "RunMat:movegui:InvalidLocation",
+          "when": "The name is unknown or the offset is not a finite real two-element vector.",
+          "message": "movegui: invalid location"
+        },
+        {
+          "code": "RM.MOVEGUI.UNAVAILABLE",
+          "identifier": "RunMat:graphics:NativeWindowPlacementUnavailable",
+          "when": "The selected host does not offer native Figure placement.",
+          "message": "The selected graphics host does not support native Figure placement."
+        },
+        {
+          "code": "RM.MOVEGUI.PLACEMENT",
+          "identifier": "RunMat:graphics:NativeWindowPlacement",
+          "when": "The window owner cannot apply or confirm the move.",
+          "message": "Could not confirm native Figure placement."
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "movegui(integer_location)",
+          "inputs": [
+            {
+              "name": "location",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "Documented",
+              "scalar_double": "NotApplicable",
+              "notes": "Both elements must fit the signed 32-bit native coordinate range."
+            }
+          ],
+          "computation_domain": "Structural",
+          "output_class": "NotApplicable",
+          "overflow": "Error",
+          "backend": "HostOnly",
+          "overload": "StructuralParameter",
+          "notes": "RunMat checks the native coordinate range before converting the elements."
+        },
+        {
+          "form": "movegui(fig, integer_location)",
+          "inputs": [
+            {
+              "name": "location",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "Documented",
+              "scalar_double": "NotApplicable",
+              "notes": "Both elements must fit the signed 32-bit native coordinate range."
+            }
+          ],
+          "computation_domain": "Structural",
+          "output_class": "NotApplicable",
+          "overflow": "Error",
+          "backend": "HostOnly",
+          "overload": "StructuralParameter",
+          "notes": "RunMat checks the native coordinate range before converting the elements."
+        }
+      ]
     },
     {
       "name": "movmad",
@@ -187563,6 +187957,151 @@
           "notes": "When either operand is integer, the other must be scalar and use the same integer class or scalar double. The supported scalar product preserves the integer class and saturates; resident fallback gathers authoritative typed storage and restores the original owner."
         }
       ]
+    },
+    {
+      "name": "mtree",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "T = mtree(text)",
+          "inputs": [
+            {
+              "name": "source",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "MATLAB source text as a character vector, character matrix or string scalar, or a file name with '-file'."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "T",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Node set holding every node of the parse tree."
+            }
+          ]
+        },
+        {
+          "label": "T = mtree(filename, '-file')",
+          "inputs": [
+            {
+              "name": "source",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "MATLAB source text as a character vector, character matrix or string scalar, or a file name with '-file'."
+            },
+            {
+              "name": "option",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "'-file' to read the source from a file."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "T",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Node set holding every node of the parse tree."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM-MTREE-INPUT",
+          "identifier": "RunMat:mtree:InvalidInput",
+          "when": "The source, option, member or subscript is invalid.",
+          "message": "invalid mtree input"
+        },
+        {
+          "code": "RM-MTREE-FILE",
+          "identifier": "RunMat:mtree:FileNotFound",
+          "when": "The '-file' source is not in the current folder or on the search path.",
+          "message": "cannot open file"
+        },
+        {
+          "code": "RM-MTREE-RANGE",
+          "identifier": "RunMat:mtree:NodeOutOfRange",
+          "when": "A node number or set index is outside the tree or set.",
+          "message": "node is out of range"
+        },
+        {
+          "code": "RM-MTREE-PARSER",
+          "identifier": "RunMat:mtree:ParserUnavailable",
+          "when": "The host provides no source parser.",
+          "message": "this host does not provide a source parser"
+        }
+      ],
+      "integer_audit": {
+        "kind": "NotApplicable",
+        "notes": "Source text, file names and options are text."
+      }
+    },
+    {
+      "name": "mtree.subsref",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "value = mtree.subsref(T, S)",
+          "inputs": [
+            {
+              "name": "T",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "mtree node set."
+            },
+            {
+              "name": "S",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Standard object subscript structure."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "value",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Member value or selected node set."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM-MTREE-SUBSREF-INPUT",
+          "identifier": "RunMat:mtree:InvalidInput",
+          "when": "The receiver, member or subscript is invalid.",
+          "message": "invalid mtree input"
+        },
+        {
+          "code": "RM-MTREE-SUBSREF-MEMBER",
+          "identifier": "MATLAB:noSuchMethodOrField",
+          "when": "The member is not an mtree member.",
+          "message": "Unrecognized method, property, or field"
+        },
+        {
+          "code": "RM-MTREE-SUBSREF-RANGE",
+          "identifier": "RunMat:mtree:NodeOutOfRange",
+          "when": "A node number or set index is outside the tree or set.",
+          "message": "node is out of range"
+        }
+      ],
+      "integer_audit": {
+        "kind": "NotApplicable",
+        "notes": "Node numbers are doubles; member names are text."
+      }
     },
     {
       "name": "munlock",
@@ -219701,6 +220240,27 @@
           "outputs": []
         },
         {
+          "label": "p = profile('info')",
+          "inputs": [
+            {
+              "name": "actionAndOptions",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Profiler action and optional history or timer settings."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "p",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Profiler results: FunctionTable, FunctionHistory, ClockPrecision, ClockSpeed, Name and Overhead."
+            }
+          ]
+        },
+        {
           "label": "s = profile('status')",
           "inputs": [
             {
@@ -219729,6 +220289,11 @@
       "output_mode": "Fixed",
       "completion_policy": "Public",
       "signatures": [
+        {
+          "label": "profsave",
+          "inputs": [],
+          "outputs": []
+        },
         {
           "label": "profsave(profinfo)",
           "inputs": [
@@ -230329,6 +230894,34 @@
               "description": "Host pattern value."
             }
           ]
+        },
+        {
+          "label": "pat = regexpPattern(expr,Name=Value)",
+          "inputs": [
+            {
+              "name": "expr",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Regular-expression text."
+            },
+            {
+              "name": "NameValue",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "DotExceptNewline, FreeSpacing, IgnoreCase, and Anchors options."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "pat",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Host pattern value."
+            }
+          ]
         }
       ],
       "errors": [
@@ -230341,7 +230934,7 @@
       ],
       "integer_audit": {
         "kind": "NotApplicable",
-        "notes": "Only host regular-expression text is accepted. Integer, numeric and resident values reject before provider access."
+        "notes": "The expression must be host text. Logical or scalar double 0/1 option values do not change expression placement. Integer and resident expressions reject without provider access."
       }
     },
     {
@@ -258223,7 +258816,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Input array, table or timetable. The host route supports real dense numeric arrays, strings, duration arrays, selected categorical/logical statistics, table variables and supported duration timetable axes."
+              "description": "Input array, table, timetable, or tall table or timetable: numeric, logical, character, string, cell array of character vectors, categorical, datetime, duration, calendarDuration or enumeration data."
             }
           ],
           "outputs": [
@@ -258244,7 +258837,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Input array, table or timetable. The host route supports real dense numeric arrays, strings, duration arrays, selected categorical/logical statistics, table variables and supported duration timetable axes."
+              "description": "Input array, table, timetable, or tall table or timetable: numeric, logical, character, string, cell array of character vectors, categorical, datetime, duration, calendarDuration or enumeration data."
             }
           ],
           "outputs": [
@@ -258265,7 +258858,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Input array, table or timetable. The host route supports real dense numeric arrays, strings, duration arrays, selected categorical/logical statistics, table variables and supported duration timetable axes."
+              "description": "Input array, table, timetable, or tall table or timetable: numeric, logical, character, string, cell array of character vectors, categorical, datetime, duration, calendarDuration or enumeration data."
             },
             {
               "name": "dim",
@@ -258293,7 +258886,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Input array, table or timetable. The host route supports real dense numeric arrays, strings, duration arrays, selected categorical/logical statistics, table variables and supported duration timetable axes."
+              "description": "Input array, table, timetable, or tall table or timetable: numeric, logical, character, string, cell array of character vectors, categorical, datetime, duration, calendarDuration or enumeration data."
             },
             {
               "name": "Name",
@@ -258307,7 +258900,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Statistic name or a string/cell array of names. The default is 'default'."
+              "description": "Statistic name, function handle, or a string or cell array of names and function handles. The default is 'default'."
             }
           ],
           "outputs": [
@@ -258328,7 +258921,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Input array, table or timetable. The host route supports real dense numeric arrays, strings, duration arrays, selected categorical/logical statistics, table variables and supported duration timetable axes."
+              "description": "Input array, table, timetable, or tall table or timetable: numeric, logical, character, string, cell array of character vectors, categorical, datetime, duration, calendarDuration or enumeration data."
             },
             {
               "name": "dim",
@@ -258349,7 +258942,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Statistic name or a string/cell array of names. The default is 'default'."
+              "description": "Statistic name, function handle, or a string or cell array of names and function handles. The default is 'default'."
             }
           ],
           "outputs": [
@@ -258370,7 +258963,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Input array, table or timetable. The host route supports real dense numeric arrays, strings, duration arrays, selected categorical/logical statistics, table variables and supported duration timetable axes."
+              "description": "Input array, table, timetable, or tall table or timetable: numeric, logical, character, string, cell array of character vectors, categorical, datetime, duration, calendarDuration or enumeration data."
             },
             {
               "name": "Name",
@@ -258384,7 +258977,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Statistic name or a string/cell array of names. The default is 'default'."
+              "description": "Statistic name, function handle, or a string or cell array of names and function handles. The default is 'default'."
             },
             {
               "name": "Name",
@@ -258398,7 +258991,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Statistic name or a string/cell array of names. The default is 'default'."
+              "description": "Statistic name, function handle, or a string or cell array of names and function handles. The default is 'default'."
             }
           ],
           "outputs": [
@@ -258419,7 +259012,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Input array, table or timetable. The host route supports real dense numeric arrays, strings, duration arrays, selected categorical/logical statistics, table variables and supported duration timetable axes."
+              "description": "Input array, table, timetable, or tall table or timetable: numeric, logical, character, string, cell array of character vectors, categorical, datetime, duration, calendarDuration or enumeration data."
             },
             {
               "name": "Name",
@@ -258433,7 +259026,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Statistic name or a string/cell array of names. The default is 'default'."
+              "description": "Statistic name, function handle, or a string or cell array of names and function handles. The default is 'default'."
             },
             {
               "name": "Name",
@@ -258447,7 +259040,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Statistic name or a string/cell array of names. The default is 'default'."
+              "description": "Statistic name, function handle, or a string or cell array of names and function handles. The default is 'default'."
             },
             {
               "name": "Name",
@@ -258461,7 +259054,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Statistic name or a string/cell array of names. The default is 'default'."
+              "description": "Statistic name, function handle, or a string or cell array of names and function handles. The default is 'default'."
             }
           ],
           "outputs": [
@@ -261943,7 +262536,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Dense host numeric or logical array, table, timetable, a row-wise arrayDatastore with OutputType='same', a fileDatastore over selected immutable locations, or a parquetDatastore over selected immutable files."
+              "description": "Dense host numeric, logical, string, character, or cell array; table or timetable; a row-wise arrayDatastore with OutputType='same'; a fileDatastore over selected immutable locations; or a parquetDatastore over selected immutable files."
             }
           ],
           "outputs": [
@@ -271601,6 +272194,574 @@
       ]
     },
     {
+      "name": "uibutton",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "btn = uibutton",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "btn",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.Button or matlab.ui.control.StateButton handle."
+            }
+          ]
+        },
+        {
+          "label": "btn = uibutton(style)",
+          "inputs": [
+            {
+              "name": "style",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "The component style."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "btn",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.Button or matlab.ui.control.StateButton handle."
+            }
+          ]
+        },
+        {
+          "label": "btn = uibutton(parent)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "btn",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.Button or matlab.ui.control.StateButton handle."
+            }
+          ]
+        },
+        {
+          "label": "btn = uibutton(parent, style)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            },
+            {
+              "name": "style",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "The component style."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "btn",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.Button or matlab.ui.control.StateButton handle."
+            }
+          ]
+        },
+        {
+          "label": "btn = uibutton(___, Name, Value)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "A live figure or container handle."
+            },
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "btn",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.Button or matlab.ui.control.StateButton handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.UIBUTTON.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:uibutton:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "uibutton: too many output arguments"
+        }
+      ]
+    },
+    {
+      "name": "uibuttongroup",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "bg = uibuttongroup(parent)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "bg",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.ButtonGroup handle."
+            }
+          ]
+        },
+        {
+          "label": "bg = uibuttongroup(parent, Name, Value)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            },
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "bg",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.ButtonGroup handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.UIBUTTONGROUP.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:uibuttongroup:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "uibuttongroup: too many output arguments"
+        }
+      ]
+    },
+    {
+      "name": "uicheckbox",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "cbx = uicheckbox",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "cbx",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.CheckBox handle."
+            }
+          ]
+        },
+        {
+          "label": "cbx = uicheckbox(parent)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "cbx",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.CheckBox handle."
+            }
+          ]
+        },
+        {
+          "label": "cbx = uicheckbox(___, Name, Value)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "A live figure or container handle."
+            },
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "cbx",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.CheckBox handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.UICHECKBOX.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:uicheckbox:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "uicheckbox: too many output arguments"
+        }
+      ]
+    },
+    {
+      "name": "uicontextmenu",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "cm = uicontextmenu",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "cm",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.ContextMenu handle."
+            }
+          ]
+        },
+        {
+          "label": "cm = uicontextmenu(parent)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "cm",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.ContextMenu handle."
+            }
+          ]
+        },
+        {
+          "label": "cm = uicontextmenu(___, Name, Value)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "A live figure or container handle."
+            },
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "cm",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.ContextMenu handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.UICONTEXTMENU.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:uicontextmenu:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "uicontextmenu: too many output arguments"
+        }
+      ]
+    },
+    {
+      "name": "uicontrol",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "c = uicontrol",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "c",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.UIControl handle."
+            }
+          ]
+        },
+        {
+          "label": "c = uicontrol(Name, Value)",
+          "inputs": [
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "c",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.UIControl handle."
+            }
+          ]
+        },
+        {
+          "label": "c = uicontrol(parent)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "c",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.UIControl handle."
+            }
+          ]
+        },
+        {
+          "label": "c = uicontrol(parent, Name, Value)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            },
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "c",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.UIControl handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.UICONTROL.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:uicontrol:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "uicontrol: too many output arguments"
+        }
+      ]
+    },
+    {
+      "name": "uieditfield",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "edt = uieditfield",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "edt",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.EditField or matlab.ui.control.NumericEditField handle."
+            }
+          ]
+        },
+        {
+          "label": "edt = uieditfield(style)",
+          "inputs": [
+            {
+              "name": "style",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "The component style."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "edt",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.EditField or matlab.ui.control.NumericEditField handle."
+            }
+          ]
+        },
+        {
+          "label": "edt = uieditfield(parent)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "edt",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.EditField or matlab.ui.control.NumericEditField handle."
+            }
+          ]
+        },
+        {
+          "label": "edt = uieditfield(parent, style)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            },
+            {
+              "name": "style",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "The component style."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "edt",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.EditField or matlab.ui.control.NumericEditField handle."
+            }
+          ]
+        },
+        {
+          "label": "edt = uieditfield(___, Name, Value)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "A live figure or container handle."
+            },
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "edt",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.EditField or matlab.ui.control.NumericEditField handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.UIEDITFIELD.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:uieditfield:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "uieditfield: too many output arguments"
+        }
+      ]
+    },
+    {
       "name": "uifigure",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -271996,6 +273157,286 @@
           "backend": "HostOnly",
           "overload": "StructuralParameter",
           "notes": "Integer controls choose single/multiple selection; filename/path results remain text or cancellation zeros and filter index remains double."
+        }
+      ]
+    },
+    {
+      "name": "uigridlayout",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "g = uigridlayout",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "g",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.GridLayout handle."
+            }
+          ]
+        },
+        {
+          "label": "g = uigridlayout(parent)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "g",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.GridLayout handle."
+            }
+          ]
+        },
+        {
+          "label": "g = uigridlayout(parent, sz)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            },
+            {
+              "name": "sz",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The grid size as [rows columns]."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "g",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.GridLayout handle."
+            }
+          ]
+        },
+        {
+          "label": "g = uigridlayout(___, Name, Value)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "A live figure or container handle."
+            },
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "g",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.GridLayout handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.UIGRIDLAYOUT.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:uigridlayout:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "uigridlayout: too many output arguments"
+        }
+      ]
+    },
+    {
+      "name": "uilabel",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "lbl = uilabel",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "lbl",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.Label handle."
+            }
+          ]
+        },
+        {
+          "label": "lbl = uilabel(parent)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "lbl",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.Label handle."
+            }
+          ]
+        },
+        {
+          "label": "lbl = uilabel(___, Name, Value)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "A live figure or container handle."
+            },
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "lbl",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.control.Label handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.UILABEL.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:uilabel:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "uilabel: too many output arguments"
+        }
+      ]
+    },
+    {
+      "name": "uimenu",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "m = uimenu",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "m",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.Menu handle."
+            }
+          ]
+        },
+        {
+          "label": "m = uimenu(Name, Value)",
+          "inputs": [
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "m",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.Menu handle."
+            }
+          ]
+        },
+        {
+          "label": "m = uimenu(parent)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "m",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.Menu handle."
+            }
+          ]
+        },
+        {
+          "label": "m = uimenu(parent, Name, Value)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            },
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "m",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.Menu handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.UIMENU.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:uimenu:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "uimenu: too many output arguments"
         }
       ]
     },
@@ -272896,6 +274337,70 @@
       ]
     },
     {
+      "name": "uipanel",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "p = uipanel(parent)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "p",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.Panel handle."
+            }
+          ]
+        },
+        {
+          "label": "p = uipanel(parent, Name, Value)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            },
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "p",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.Panel handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.UIPANEL.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:uipanel:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "uipanel: too many output arguments"
+        }
+      ]
+    },
+    {
       "name": "uiputfile",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -273049,6 +274554,202 @@
         "kind": "NotApplicable",
         "notes": "uiputfile accepts textual filter, title, and default-name inputs. Its filter-index output is an integer-valued double scalar, not a native integer-class input boundary."
       }
+    },
+    {
+      "name": "uitab",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "t = uitab",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "t",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.Tab handle."
+            }
+          ]
+        },
+        {
+          "label": "t = uitab(Name, Value)",
+          "inputs": [
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "t",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.Tab handle."
+            }
+          ]
+        },
+        {
+          "label": "t = uitab(parent)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "t",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.Tab handle."
+            }
+          ]
+        },
+        {
+          "label": "t = uitab(parent, Name, Value)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            },
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "t",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.Tab handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.UITAB.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:uitab:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "uitab: too many output arguments"
+        }
+      ]
+    },
+    {
+      "name": "uitabgroup",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "tg = uitabgroup",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "tg",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.TabGroup handle."
+            }
+          ]
+        },
+        {
+          "label": "tg = uitabgroup(Name, Value)",
+          "inputs": [
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "tg",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.TabGroup handle."
+            }
+          ]
+        },
+        {
+          "label": "tg = uitabgroup(parent)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "tg",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.TabGroup handle."
+            }
+          ]
+        },
+        {
+          "label": "tg = uitabgroup(parent, Name, Value)",
+          "inputs": [
+            {
+              "name": "parent",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live figure or container handle."
+            },
+            {
+              "name": "properties",
+              "ty": "PropertyName",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Property names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "tg",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The live matlab.ui.container.TabGroup handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.UITABGROUP.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:uitabgroup:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "uitabgroup: too many output arguments"
+        }
+      ]
     },
     {
       "name": "uitable",

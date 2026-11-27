@@ -15,6 +15,9 @@ use std::time::Duration;
 pub(super) struct PlatformTimingService {
     origin: Instant,
     observation: Option<RuntimePhysicalObservationClock>,
+    /// One domain per other timer mode, created on first selection so that
+    /// later samples of the same mode share its domain.
+    other_modes: [std::cell::OnceCell<Option<RuntimePhysicalObservationClock>>; 3],
     calendar: Option<CapturedCalendar>,
 }
 
@@ -24,6 +27,7 @@ impl PlatformTimingService {
         Self {
             origin,
             observation: super::observation::platform(origin),
+            other_modes: Default::default(),
             calendar: CapturedCalendar::for_system(),
         }
     }
@@ -34,9 +38,18 @@ impl RuntimeTimingService for PlatformTimingService {
         &self,
         mode: RuntimeObservationClockMode,
     ) -> Option<RuntimePhysicalObservationClock> {
-        (mode == RuntimeObservationClockMode::Performance)
-            .then(|| self.observation.clone())
-            .flatten()
+        match mode {
+            RuntimeObservationClockMode::Performance => self.observation.clone(),
+            RuntimeObservationClockMode::Processor => self.other_modes[0]
+                .get_or_init(|| super::observation::for_mode(self.origin, mode))
+                .clone(),
+            RuntimeObservationClockMode::Real => self.other_modes[1]
+                .get_or_init(|| super::observation::for_mode(self.origin, mode))
+                .clone(),
+            RuntimeObservationClockMode::Cpu => self.other_modes[2]
+                .get_or_init(|| super::observation::for_mode(self.origin, mode))
+                .clone(),
+        }
     }
 
     fn monotonic_elapsed(&self) -> Duration {
@@ -92,7 +105,7 @@ impl RuntimeTimingService for PlatformTimingService {
 }
 
 #[cfg(all(unix, not(target_arch = "wasm32")))]
-fn process_cpu_seconds() -> Option<f64> {
+pub(super) fn process_cpu_seconds() -> Option<f64> {
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
     // SAFETY: the pointer is valid writable storage; success initializes it.
     if unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) } != 0 {
@@ -104,7 +117,7 @@ fn process_cpu_seconds() -> Option<f64> {
 }
 
 #[cfg(windows)]
-fn process_cpu_seconds() -> Option<f64> {
+pub(super) fn process_cpu_seconds() -> Option<f64> {
     use std::ffi::c_void;
     #[repr(C)]
     #[derive(Clone, Copy)]
@@ -148,7 +161,7 @@ fn process_cpu_seconds() -> Option<f64> {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn process_cpu_seconds() -> Option<f64> {
+pub(super) fn process_cpu_seconds() -> Option<f64> {
     None
 }
 

@@ -314,9 +314,22 @@ fn control_options_persist_without_reinterpreting_recorded_history() {
         apply(&["clear"]),
         Ok(ProfilerControlResult::Changed)
     ));
+    // Every documented timer collects; options persist after clear.
     assert!(matches!(
         apply(&["on", "-timer", "cpu"]),
-        Err(ProfilerCollectorError::UnavailableClock)
+        Ok(ProfilerControlResult::Changed)
+    ));
+    assert_eq!(
+        runtime.profiler_control_status().options.timer,
+        RuntimeObservationClockMode::Cpu
+    );
+    assert!(matches!(
+        apply(&["clear"]),
+        Ok(ProfilerControlResult::Changed)
+    ));
+    assert!(matches!(
+        apply(&["-timer", "performance"]),
+        Ok(ProfilerControlResult::Changed)
     ));
     assert!(runtime.profiler_collector_status().is_none());
     assert_eq!(
@@ -564,11 +577,13 @@ fn language_dispatch_projects_status_and_refuses_missing_report_metadata_after_s
         let args = crate::call::BuiltinArguments::from_borrowed(values, Some(&runtime)).unwrap();
         block_on(runtime.dispatch_selected_profile_arguments(args, outputs))
     };
-    let initial = apply(&[Value::String("status".into())], 1)
-        .unwrap()
-        .into_language_value()
-        .unwrap()
-        .unwrap();
+    let initial = block_on(
+        apply(&[Value::String("status".into())], 1)
+            .unwrap()
+            .into_language_value(&runtime),
+    )
+    .unwrap()
+    .unwrap();
     let Value::Struct(status) = initial.value() else {
         panic!("status structure");
     };
@@ -625,9 +640,25 @@ fn language_dispatch_projects_status_and_refuses_missing_report_metadata_after_s
         projection.prerequisites().clock_precision_unavailable,
         projection.snapshot().clock_precision().is_none()
     );
+    // The unidentified script has no FunctionTable row; the report is still
+    // the full structure with an empty 0-by-1 table.
+    let report = block_on(info.into_language_value(&runtime))
+        .unwrap()
+        .unwrap();
+    let Value::Struct(report) = report.value() else {
+        panic!("info structure");
+    };
+    let names: Vec<_> = report.fields.keys().map(|k| k.to_string()).collect();
     assert_eq!(
-        info.into_language_value().unwrap_err().identifier(),
-        Some("RunMat:Profiler:IncompleteReport")
+        names,
+        [
+            "FunctionTable",
+            "FunctionHistory",
+            "ClockPrecision",
+            "ClockSpeed",
+            "Name",
+            "Overhead"
+        ]
     );
     assert!(!runtime.profiler_collector_status().unwrap().running);
     assert_eq!(runtime.profiler_collector_status().unwrap().completed, 1);

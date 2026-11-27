@@ -135,6 +135,13 @@ async fn add(
         }
     }
     let parent = language::group_path(&receiver)?;
+    if setting && parent.is_empty() {
+        // R2026a "Create Custom Settings": adding settings directly to the
+        // root settings group is not supported.
+        return Err(error(
+            "settings: adding settings directly to the root settings group is not supported",
+        ));
+    }
     let mutation = if setting {
         CustomSettingsMutation::AddSetting {
             parent,
@@ -296,23 +303,40 @@ async fn setting_operation(
                 .await
                 .map_err(language::service_error)?
                 .is_some(),
-            _ => {
-                receiver
-                    .personal(&runtime)
-                    .await
-                    .map_err(language::service_error)?;
-                false
-            }
+            "installation" => receiver
+                .installation(&runtime)
+                .await
+                .map_err(language::service_error)?
+                .is_some(),
+            // Product (`matlab.*`) settings carry their documented factory
+            // values; custom settings cannot specify one.
+            _ => receiver
+                .factory(&runtime)
+                .await
+                .map_err(language::service_error)?
+                .is_some(),
         };
         return boolean(&runtime, present);
     }
     match layer {
-        "temporary" => receiver.clear_temporary(&runtime).await.map_err(language::service_error)?,
+        "temporary" => receiver
+            .clear_temporary(&runtime)
+            .await
+            .map_err(language::service_error)?,
         "personal" => {
             let (parent, name) = language::setting_path(&receiver)?;
-            receiver.mutate(&runtime, CustomSettingsMutation::ClearPersonalValue { parent, name }).await.map_err(language::service_error)?;
+            receiver
+                .mutate(
+                    &runtime,
+                    CustomSettingsMutation::ClearPersonalValue { parent, name },
+                )
+                .await
+                .map_err(language::service_error)?;
         }
-        _ => return Err(error("settings: custom setting has no installation value; installation authority is unavailable")),
+        _ => receiver
+            .clear_installation(&runtime)
+            .await
+            .map_err(language::service_error)?,
     }
     empty(&runtime)
 }
