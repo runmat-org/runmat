@@ -425,3 +425,57 @@ fn unsuppressed_expression_emits_at_its_own_mir_output_site() {
     }
     assert_eq!(outputs, 1, "one expression-output site owns both effects");
 }
+
+/// A nested function called as a statement shares its parent's variables
+/// (MATLAB R2026a, "Nested Functions": variables in the parent function are
+/// shared with the nested function). The statement form carries the same
+/// capture slots as the ordinary call.
+/// https://www.mathworks.com/help/releases/R2026a/matlab/matlab_prog/nested-functions.html
+#[test]
+fn nested_function_statement_call_carries_capture_slots() {
+    let bytecode = compile_source(
+        "function out = parent(x)\nshared = x;\nbump(1);\nout = shared;\nfunction y = bump(delta)\nshared = shared + delta;\ny = shared;\nend\nend",
+    );
+    let instructions = bytecode
+        .instructions
+        .iter()
+        .chain(
+            bytecode
+                .function_registry
+                .functions
+                .values()
+                .flat_map(|function| function.instructions.iter()),
+        )
+        .chain(
+            bytecode
+                .bound_functions
+                .values()
+                .flat_map(|function| function.instructions.iter()),
+        );
+    let statements: Vec<_> = instructions
+        .filter_map(|instruction| match instruction {
+            Instr::CallAutomaticStatement {
+                identity: runmat_types::CallableIdentity::BoundFunction(_),
+                capture_slots,
+                ..
+            } => Some(capture_slots.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        statements
+            .iter()
+            .any(|slots| slots.as_ref().is_some_and(|slots| slots.len() == 1)),
+        "nested statement call lacks its shared capture slot: {statements:?}"
+    );
+
+    // An ordinary local function keeps the plain statement form.
+    let local = compile_source("noop(7); function noop(x); end");
+    assert!(local.instructions.iter().any(|instruction| matches!(
+        instruction,
+        Instr::CallAutomaticStatement {
+            capture_slots: None,
+            ..
+        }
+    )));
+}
