@@ -291,6 +291,7 @@ impl DeepLearningLayerKind {
             | K::Dropout
             | K::GlobalAveragePooling1D
             | K::Relu
+            | K::Prelu
             | K::Elu
             | K::Gelu
             | K::Softmax

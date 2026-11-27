@@ -377,6 +377,7 @@ pub(super) fn admit<'a>(
                         stride,
                         dilation,
                         pad: [pad[0], pad[0], pad[1], pad[1]],
+                        same: false,
                         filters: outputs,
                         has_bias: bias,
                         groups: group_spec,

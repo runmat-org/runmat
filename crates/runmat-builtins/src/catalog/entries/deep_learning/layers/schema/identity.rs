@@ -40,6 +40,8 @@ pub enum DeepLearningLayerKind {
     Gelu,
     BatchNormalization,
     Flatten,
+    /// Imported Keras PReLU (learnable Alpha, retained RawAlpha).
+    Prelu,
 }
 
 impl DeepLearningLayerKind {
@@ -83,7 +85,7 @@ impl DeepLearningLayerKind {
         }
     }
 
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::Input,
         Self::FeatureInput,
         Self::SequenceInput,
@@ -112,6 +114,7 @@ impl DeepLearningLayerKind {
         Self::Gelu,
         Self::BatchNormalization,
         Self::Flatten,
+        Self::Prelu,
     ];
 
     pub const fn class(self) -> StaticClassIdentity {
@@ -146,6 +149,7 @@ impl DeepLearningLayerKind {
             Self::Gelu => runmat_types::standard::GELU_LAYER_CLASS,
             Self::BatchNormalization => runmat_types::standard::BATCH_NORMALIZATION_LAYER_CLASS,
             Self::Flatten => runmat_types::standard::FLATTEN_LAYER_CLASS,
+            Self::Prelu => runmat_types::standard::KERAS_PRELU_LAYER_CLASS,
         }
     }
 

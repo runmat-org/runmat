@@ -143,6 +143,13 @@ fn layout(kind: K) -> Option<Layout> {
             groups: &[(None, &["Name"])],
             compact: true,
         },
+        K::Prelu => Layout {
+            groups: &[
+                (None, &["Name", "RawAlpha"]),
+                (Some("Learnable Parameters"), &["Alpha"]),
+            ],
+            compact: true,
+        },
         K::Addition => Layout {
             groups: &[(None, &["Name", "NumInputs", "InputNames"])],
             compact: true,

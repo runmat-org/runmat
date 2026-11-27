@@ -47,6 +47,38 @@ pub(super) const LAYER_GRAPH: BuiltinDocumentation = BuiltinDocumentation {
     status: Some(BuiltinDocumentationStatus::Partial),
 };
 
+pub(super) const REPLACE_LAYER: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("replaceLayer"),
+    slug: Some("replaceLayer"),
+    summary: "Replace a layer of a layer graph and keep its connections.",
+    description: "`newgraph = replaceLayer(lgraph,layerName,larray)` replaces the layer named `layerName` with the layers in `larray`. The first replacement layer receives the replaced layer's inputs, the layers in `larray` are connected in order, and the last one drives the replaced layer's outputs.",
+    keywords: &["replaceLayer", "deep learning", "layer graph", "replace layer"],
+    related: &["layerGraph", "importKerasLayers", "importONNXLayers"],
+    sections: &[
+        BuiltinDocumentationSection { heading: "Connections", paragraphs: &[
+            "Connections into the replaced layer, including named input ports such as `concat/in2`, go to the same port of the first replacement layer. Connections out of it start from the last replacement layer. The replacement names must not repeat a name that remains in the graph.",
+            "`ReconnectBy` is not supported yet; the replacement keeps the port names of the connections it inherits.",
+        ] },
+    ],
+    examples: &[
+        BuiltinExample { id: "replace-activation", title: "Replace an activation layer", program: "lgraph = layerGraph([featureInputLayer(3,Name=\"in\"); reluLayer(Name=\"act\"); fullyConnectedLayer(2,Name=\"fc\")]);\nlgraph = replaceLayer(lgraph,'act',eluLayer(Name=\"elu\"));\ndisp(lgraph.Layers(2).Name)", display_output: Some("elu"), compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isa(lgraph.Layers(2), 'nnet.cnn.layer.ELULayer')); assert(isequal(lgraph.Connections.Destination, [\"elu\"; \"fc\"]));" } },
+    ],
+    example_exemption: None,
+    faqs: &[
+        BuiltinDocumentationFaq { question: "Can the replacement have a different name?", answer: "Yes. Connections that named the replaced layer are rewritten to the replacement's name." },
+    ],
+    links: &[SOURCE, BuiltinDocumentationLink { label: "layerGraph", target: BuiltinDocumentationLinkTarget::Builtin("layerGraph") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[SOURCE],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "importKerasLayers PReLU doc example", location: "crates/runmat-vm/tests/support/deep_learning_doc_examples.rs" }],
+        notes: &["R2026a replaceLayer for LayerGraph input. dlnetwork input and ReconnectBy are not supported yet."],
+    },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+
 pub(super) const ANALYZE_NETWORK: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("analyzeNetwork"),

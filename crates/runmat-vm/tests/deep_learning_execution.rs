@@ -390,3 +390,66 @@ fn traced_sum_along_a_dimension_records_its_own_adjoint() {
     )
     .expect("traced sum along a dimension");
 }
+
+#[test]
+fn same_padding_is_resolved_from_the_input_size_with_the_extra_cell_after() {
+    // R2026a convolution2dLayer and maxPooling2dLayer: Padding="same" keeps
+    // PaddingMode 'same' on the layer; at prediction the output has
+    // ceil(inputSize/Stride) elements and an odd total padding puts the
+    // extra row at the bottom and the extra column at the right.
+    execute_source(
+        r#"
+        x = reshape(1:20, 5, 4);
+        W3 = reshape([1 -2 3 0.5 1 -1 2 0 1], 3, 3);
+        conv = convolution2dLayer(3, 1, Padding="same", Name="conv", Weights=W3, Bias=0.25);
+        assert(strcmp(conv.PaddingMode, 'same') && isequal(conv.PaddingSize, [0 0 0 0]));
+        net = dlnetwork([imageInputLayer([5 4 1], Normalization="none", Name="in"); conv]);
+        y = extractdata(predict(net, dlarray(x, 'SSC')));
+        assert(isequal(size(y), [5 4]));
+        want = conv2(x, rot90(W3, 2), 'same') + 0.25;
+        assert(max(abs(y(:) - want(:))) < 1e-12);
+
+        % Even filter: total padding 1, all of it after.
+        W2 = [1 2; -1 3];
+        net = dlnetwork([imageInputLayer([5 4 1], Normalization="none", Name="in")
+            convolution2dLayer([2 2], 1, Padding="same", Name="c2", Weights=W2, Bias=0)]);
+        y = extractdata(predict(net, dlarray(x, 'SSC')));
+        xp = zeros(6, 5); xp(1:5, 1:4) = x;
+        want = zeros(5, 4);
+        for i = 1:5
+            for j = 1:4
+                want(i, j) = sum(W2 .* xp(i:i+1, j:j+1), 'all');
+            end
+        end
+        assert(isequal(size(y), [5 4]) && max(abs(y(:) - want(:))) < 1e-12);
+
+        % Stride 2: output ceil([5 4]/2) = [3 2]; height padding [1 1], width [0 1].
+        net = dlnetwork([imageInputLayer([5 4 1], Normalization="none", Name="in")
+            convolution2dLayer(3, 1, Stride=2, Padding="same", Name="c3", Weights=W3, Bias=0)]);
+        y = extractdata(predict(net, dlarray(x, 'SSC')));
+        xp = zeros(7, 5); xp(2:6, 1:4) = x;
+        want = zeros(3, 2);
+        for i = 1:3
+            for j = 1:2
+                want(i, j) = sum(W3 .* xp(2*i-1:2*i+1, 2*j-1:2*j+1), 'all');
+            end
+        end
+        assert(isequal(size(y), [3 2]) && max(abs(y(:) - want(:))) < 1e-12);
+
+        % Max pooling 2x2, stride 2: output [3 2]; the last row pools one row.
+        pool = maxPooling2dLayer(2, Stride=2, Padding="same", Name="pool");
+        assert(strcmp(pool.PaddingMode, 'same'));
+        net = dlnetwork([imageInputLayer([5 4 1], Normalization="none", Name="in"); pool]);
+        y = extractdata(predict(net, dlarray(-x, 'SSC')));
+        xp = -inf(6, 4); xp(1:5, 1:4) = -x;
+        want = zeros(3, 2);
+        for i = 1:3
+            for j = 1:2
+                want(i, j) = max(xp(2*i-1:2*i, 2*j-1:2*j), [], 'all');
+            end
+        end
+        assert(isequal(y, want));
+        "#,
+    )
+    .expect("'same' padding in the host executor");
+}

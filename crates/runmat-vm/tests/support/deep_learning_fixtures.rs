@@ -106,6 +106,7 @@ pub fn doc_example_files() -> Vec<(&'static str, Vec<u8>)> {
             DIGITS_DAG_NET_CONFIG.as_bytes().to_vec(),
         ),
         ("digitsDAGnet.weights.h5", digits_dag_net_weights_h5()),
+        ("digitsDAGnetwithPReLU.h5", digits_dag_net_prelu_h5()),
     ]
 }
 
@@ -151,55 +152,144 @@ const DIGITS_DAG_NET_LAYERS: &[&str] = &[
     "activation_1",
 ];
 
+/// One weight slot: (name, Keras extents, ramp scale).
+type KerasSlot<'a> = (&'a str, &'a [u64], f32);
+
 /// The Keras weight groups: layer_names, then one group per layer with a
-/// `weight_names` list and a same-named child holding `kernel:0`/`bias:0`.
-fn digits_dag_net_weights() -> hdf5::Group {
+/// `weight_names` list and a same-named child holding its slots
+/// (`kernel:0`/`bias:0`, `alpha:0`).
+fn keras_weight_groups(layers: &[&str], learnable: &[(&str, &[KerasSlot<'_>])]) -> hdf5::Group {
     use hdf5::{Attr, Group, Node};
-    let learnable: &[(&str, &[u64], &[u64])] = &[
-        ("conv2d_1", &[7, 7, 1, 20], &[20]),
-        ("conv2d_2", &[3, 3, 1, 20], &[20]),
-        ("dense_1", &[7840, 10], &[10]),
-    ];
-    let names = |items: &[&str]| Attr::Names(items.iter().map(|s| s.to_string()).collect());
+    let names = |items: &[String]| Attr::Names(items.to_vec());
+    let layer_names: Vec<String> = layers.iter().map(|s| s.to_string()).collect();
     let mut group = Group::default()
-        .attr("layer_names", names(DIGITS_DAG_NET_LAYERS))
+        .attr("layer_names", names(&layer_names))
         .attr("backend", Attr::Text("tensorflow".into()))
         .attr("keras_version", Attr::Text("2.2.4".into()));
-    for layer in DIGITS_DAG_NET_LAYERS {
+    for layer in layers {
         let mut entry = Group::default();
-        if let Some((_, kernel, bias)) = learnable.iter().find(|(name, ..)| name == layer) {
-            let kernel_count = kernel.iter().product::<u64>() as usize;
-            entry = entry
-                .attr(
-                    "weight_names",
-                    names(&[&format!("{layer}/kernel:0"), &format!("{layer}/bias:0")]),
-                )
-                .child(
-                    layer,
-                    Node::Group(
-                        Group::default()
-                            .child(
-                                "kernel:0",
-                                Node::Dataset {
-                                    shape: kernel.to_vec(),
-                                    data: ramp(kernel_count, 0.01),
-                                },
-                            )
-                            .child(
-                                "bias:0",
-                                Node::Dataset {
-                                    shape: bias.to_vec(),
-                                    data: ramp(bias[0] as usize, 0.001),
-                                },
-                            ),
-                    ),
+        if let Some((_, slots)) = learnable.iter().find(|(name, _)| name == layer) {
+            let weight_names: Vec<String> = slots
+                .iter()
+                .map(|(slot, ..)| format!("{layer}/{slot}"))
+                .collect();
+            let mut child = Group::default();
+            for (slot, shape, scale) in slots.iter() {
+                let count = shape.iter().product::<u64>() as usize;
+                child = child.child(
+                    slot,
+                    Node::Dataset {
+                        shape: shape.to_vec(),
+                        data: ramp(count, *scale),
+                    },
                 );
+            }
+            entry = entry
+                .attr("weight_names", names(&weight_names))
+                .child(layer, Node::Group(child));
         } else {
             entry = entry.attr("weight_names", names(&[]));
         }
         group = group.child(layer, Node::Group(entry));
     }
     group
+}
+
+fn digits_dag_net_weights() -> hdf5::Group {
+    keras_weight_groups(
+        DIGITS_DAG_NET_LAYERS,
+        &[
+            (
+                "conv2d_1",
+                &[("kernel:0", &[7, 7, 1, 20], 0.01), ("bias:0", &[20], 0.001)],
+            ),
+            (
+                "conv2d_2",
+                &[("kernel:0", &[3, 3, 1, 20], 0.01), ("bias:0", &[20], 0.001)],
+            ),
+            (
+                "dense_1",
+                &[("kernel:0", &[7840, 10], 0.01), ("bias:0", &[10], 0.001)],
+            ),
+        ],
+    )
+}
+
+/// `digitsDAGnetwithPReLU.h5` of the importKerasLayers PReLU example: the
+/// digitsDAGnet branches with Keras PReLU layers (alpha shared across the
+/// spatial axes, one value per channel) in place of the ReLU activations.
+pub fn digits_dag_net_prelu_h5() -> Vec<u8> {
+    use hdf5::{Attr, Group, Node};
+    let prelu = |name: &str, inbound: &str| {
+        format!(
+            r#"{{"name": "{name}", "class_name": "PReLU", "config": {{"name": "{name}", "trainable": true, "alpha_initializer": {{"class_name": "Zeros", "config": {{}}}}, "alpha_regularizer": null, "alpha_constraint": null, "shared_axes": [1, 2]}}, "inbound_nodes": [[["{inbound}", 0, 0, {{}}]]]}}"#
+        )
+    };
+    let config = DIGITS_DAG_NET_CONFIG
+        .trim_end_matches(r#", "keras_version": "2.2.4", "backend": "tensorflow"}"#)
+        .to_owned()
+        + "}";
+    let relu = |name: &str, inbound: &str| {
+        format!(
+            r#"{{"name": "{name}", "class_name": "Activation", "config": {{"name": "{name}", "trainable": true, "activation": "relu"}}, "inbound_nodes": [[["{inbound}", 0, 0, {{}}]]]}}"#
+        )
+    };
+    let config = config
+        .replace(
+            &relu("activation_2", "conv2d_1"),
+            &prelu("p_re_lu_1", "conv2d_1"),
+        )
+        .replace(
+            &relu("activation_3", "conv2d_2"),
+            &prelu("p_re_lu_2", "conv2d_2"),
+        )
+        .replace(
+            r#"[["activation_2", 0, 0, {}]]"#,
+            r#"[["p_re_lu_1", 0, 0, {}]]"#,
+        )
+        .replace(
+            r#"[["activation_3", 0, 0, {}]]"#,
+            r#"[["p_re_lu_2", 0, 0, {}]]"#,
+        );
+    assert!(config.contains("p_re_lu_2") && !config.contains("activation_2"));
+    let layers: Vec<&str> = DIGITS_DAG_NET_LAYERS
+        .iter()
+        .map(|name| match *name {
+            "activation_2" => "p_re_lu_1",
+            "activation_3" => "p_re_lu_2",
+            other => other,
+        })
+        .collect();
+    let weights = keras_weight_groups(
+        &layers,
+        &[
+            (
+                "conv2d_1",
+                &[("kernel:0", &[7, 7, 1, 20], 0.01), ("bias:0", &[20], 0.001)],
+            ),
+            (
+                "conv2d_2",
+                &[("kernel:0", &[3, 3, 1, 20], 0.01), ("bias:0", &[20], 0.001)],
+            ),
+            ("p_re_lu_1", &[("alpha:0", &[1, 1, 20], 0.001)]),
+            ("p_re_lu_2", &[("alpha:0", &[1, 1, 20], 0.002)]),
+            (
+                "dense_1",
+                &[("kernel:0", &[7840, 10], 0.01), ("bias:0", &[10], 0.001)],
+            ),
+        ],
+    );
+    hdf5::write(
+        &Group::default()
+            .attr("keras_version", Attr::Text("2.2.4".into()))
+            .attr("backend", Attr::Text("tensorflow".into()))
+            .attr("model_config", Attr::Text(config))
+            .attr(
+                "training_config",
+                Attr::Text(DIGITS_DAG_NET_TRAINING.into()),
+            )
+            .child("model_weights", Node::Group(weights)),
+    )
 }
 
 /// `digitsDAGnet.h5`: architecture, training configuration and weights.

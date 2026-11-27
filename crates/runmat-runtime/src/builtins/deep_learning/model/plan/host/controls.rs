@@ -44,6 +44,8 @@ pub(in crate::builtins::deep_learning) enum Controls {
     BatchNormalization {
         epsilon: f64,
     },
+    /// PReLU with its learnable Alpha (scalar or per channel).
+    Prelu,
     Pooling,
     Relu,
     Elu {
@@ -321,6 +323,7 @@ pub(super) fn decode(
         }
         K::GlobalAveragePooling1D => Controls::Pooling,
         K::Relu => Controls::Relu,
+        K::Prelu => Controls::Prelu,
         K::Elu => {
             let alpha = layer
                 .properties()

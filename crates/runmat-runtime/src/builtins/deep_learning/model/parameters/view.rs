@@ -526,6 +526,24 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
                 | DeepLearningLayerKind::ClassificationOutput
                 | DeepLearningLayerKind::RegressionOutput,
             ) => {}
+            Some(DeepLearningLayerKind::Prelu) => {
+                // A scalar, or one value per channel in the layer's
+                // channel position (1-by-1-by-C for 2-D images).
+                let shape = if image_extents.is_some() {
+                    vec![Some(1), Some(1), channels]
+                } else {
+                    vec![channels, Some(1)]
+                };
+                push_parameter(
+                    &mut out,
+                    layer,
+                    index,
+                    &names[index],
+                    ParameterRole::Alpha,
+                    ParameterShape::ScalarOr(shape),
+                    function,
+                )?;
+            }
             Some(DeepLearningLayerKind::BatchNormalization) => {
                 // R2026a shapes: 1-by-1-by-C for 2-D images, 1-by-C for 1-D
                 // images and spatial sequences, C-by-1 for features and

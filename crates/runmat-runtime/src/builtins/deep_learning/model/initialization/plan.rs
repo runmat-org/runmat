@@ -38,6 +38,7 @@ fn initializer_property(role: ParameterRole) -> &'static str {
         ParameterRole::Bias => "BiasInitializer",
         ParameterRole::Scale => "ScaleInitializer",
         ParameterRole::Offset => "OffsetInitializer",
+        ParameterRole::Alpha => "AlphaInitializer",
     }
 }
 
@@ -47,7 +48,7 @@ fn default_initializer(kind: DeepLearningLayerKind, role: ParameterRole) -> Buil
         (DeepLearningLayerKind::Lstm | DeepLearningLayerKind::Bilstm, ParameterRole::Bias) => {
             I::UnitForget
         }
-        (_, ParameterRole::Bias | ParameterRole::Offset) => I::Zeros,
+        (_, ParameterRole::Bias | ParameterRole::Offset | ParameterRole::Alpha) => I::Zeros,
         (_, ParameterRole::Scale) => I::Ones,
         (_, ParameterRole::RecurrentWeights) => I::Orthogonal,
         _ => I::Glorot,
@@ -115,7 +116,10 @@ fn parse_initializer(
                     | BuiltinInitializer::Ones
             )
         }
-        ParameterRole::Bias | ParameterRole::Scale | ParameterRole::Offset => {
+        ParameterRole::Bias
+        | ParameterRole::Scale
+        | ParameterRole::Offset
+        | ParameterRole::Alpha => {
             matches!(
                 builtin,
                 BuiltinInitializer::Zeros
@@ -166,6 +170,7 @@ fn exact_shape(
             })
             .collect::<BuiltinResult<Vec<_>>>()?,
         ParameterShape::Elements(count) => vec![*count, 1],
+        ParameterShape::ScalarOr(_) => vec![1, 1],
     };
     let count = dimensions
         .iter()

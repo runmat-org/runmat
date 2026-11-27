@@ -165,6 +165,23 @@ pub(super) fn layer_graph(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
     finish_fixed(entry, request, object(LAYER_GRAPH, properties), diagnostics)
 }
 
+pub(super) fn replace_layer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if request.arguments.len() != 3 {
+        diagnostics.push(argument_error(
+            "RM-DL-REPLACELAYER-ARITY",
+            "replaceLayer expects a layer graph, a layer name and replacement layers",
+            request.arguments.len().saturating_sub(1),
+        ));
+    }
+    finish_fixed(
+        entry,
+        request,
+        object(LAYER_GRAPH, BTreeMap::new()),
+        diagnostics,
+    )
+}
+
 pub(super) fn analyze_network(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     if request.arguments.len() != 1 {

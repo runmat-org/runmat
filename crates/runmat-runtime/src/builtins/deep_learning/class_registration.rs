@@ -129,7 +129,12 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
         {
             add(
                 property.canonical_name(),
-                if property == P::Probability {
+                // PReLU Alpha is learnable: the importKerasLayers example
+                // assigns a per-channel Alpha after import.
+                if property == P::Probability
+                    || (property == P::Alpha
+                        && kind == runmat_builtins::DeepLearningLayerKind::Prelu)
+                {
                     MemberAccess::Public
                 } else {
                     MemberAccess::Private

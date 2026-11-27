@@ -60,7 +60,10 @@ pub(in crate::builtins::deep_learning) fn convolution_2d_with(
 ) -> BuiltinResult<Value> {
     let mut properties = vec![
         ("FilterSize", row(&spec.kernel, function)?),
-        ("PaddingMode", character_row("manual")),
+        (
+            "PaddingMode",
+            character_row(if spec.same { "same" } else { "manual" }),
+        ),
         ("PaddingSize", row(&spec.pad, function)?),
     ];
     let (kind, label) = if let Some(groups) = spec.groups {
@@ -137,7 +140,10 @@ pub(in crate::builtins::deep_learning) fn pooling_2d(
     }
     let mut properties = vec![
         ("PoolSize", row(&spec.kernel, function)?),
-        ("PaddingMode", character_row("manual")),
+        (
+            "PaddingMode",
+            character_row(if spec.same { "same" } else { "manual" }),
+        ),
         ("PaddingSize", row(&spec.pad, function)?),
     ];
     let mut options = BTreeMap::from([

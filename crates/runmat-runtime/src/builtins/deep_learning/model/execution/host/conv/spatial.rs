@@ -9,7 +9,10 @@ use runmat_builtins::{
 use runmat_value::{ObjectInstance, Tensor};
 
 use crate::builtins::deep_learning::model::{
-    execution::host::{numeric::Real, spatial::ImageAxes},
+    execution::host::{
+        numeric::Real,
+        spatial::{same_padding, ImageAxes},
+    },
     plan::axes::AxisPlan,
 };
 use crate::builtins::deep_learning::{
@@ -50,8 +53,10 @@ pub(in crate::builtins::deep_learning) struct Spec {
     pub kernel: [usize; 2],
     pub stride: [usize; 2],
     pub dilation: [usize; 2],
-    /// Top, bottom, left, right.
+    /// Top, bottom, left, right. Ignored while `same` is set.
     pub pad: [usize; 4],
+    /// `PaddingMode` `'same'`: `resolve` computes `pad` from the input size.
+    pub same: bool,
     pub filters: usize,
     pub has_bias: bool,
     /// A grouped layer retains its group axis even when its group count is one.
@@ -72,11 +77,15 @@ impl Spec {
                 .try_into()
                 .map_err(|_| err("2-D convolution expects height and width geometry"))
         };
+        let mode = scalar_text(required("PaddingMode")?, function)?;
+        let same = mode.eq_ignore_ascii_case("same");
         if layer.property("Padding").is_some()
-            || !scalar_text(required("PaddingMode")?, function)?.eq_ignore_ascii_case("manual")
+            || !(same || mode.eq_ignore_ascii_case("manual"))
             || numeric_scalar(required("PaddingValue")?, function, "PaddingValue")? != 0.0
         {
-            return Err(err("2-D convolution supports only explicit zero padding"));
+            return Err(err(
+                "2-D convolution supports only 'same' or explicit zero padding",
+            ));
         }
         let extents = numeric_values(required("PaddingSize")?, function, "PaddingSize")?;
         let [top, bottom, left, right] = extents.as_slice() else {
@@ -155,13 +164,46 @@ impl Spec {
                 extent(*left)?,
                 extent(*right)?,
             ],
+            same,
             filters,
             has_bias,
             groups,
         })
     }
 
+    /// Fix `'same'` padding for an input of `[height, width]`. A manual
+    /// spec is returned unchanged.
+    pub fn resolve(self, [height, width]: [usize; 2]) -> Result<Self, ConvError> {
+        if !self.same {
+            return Ok(self);
+        }
+        let axis = |input: usize, n: usize| {
+            let window = self.kernel[n]
+                .checked_sub(1)
+                .and_then(|size| size.checked_mul(self.dilation[n]))
+                .and_then(|size| size.checked_add(1))
+                .ok_or(ConvError::Invalid(
+                    "2-D convolution requires nonzero spatial extents",
+                ))?;
+            same_padding(input, window, self.stride[n]).ok_or(ConvError::Invalid(
+                "2-D convolution requires nonzero spatial extents",
+            ))
+        };
+        let (top, bottom) = axis(height, 0)?;
+        let (left, right) = axis(width, 1)?;
+        Ok(Self {
+            pad: [top, bottom, left, right],
+            same: false,
+            ..self
+        })
+    }
+
     pub fn output_spatial(self, [height, width]: [usize; 2]) -> Result<[usize; 2], ConvError> {
+        self.resolve([height, width])?
+            .output_spatial_resolved([height, width])
+    }
+
+    fn output_spatial_resolved(self, [height, width]: [usize; 2]) -> Result<[usize; 2], ConvError> {
         let axis = |input: usize, n: usize, before: usize, after: usize| {
             if input == 0 || self.kernel[n] == 0 || self.dilation[n] == 0 || self.stride[n] == 0 {
                 return Err(ConvError::Invalid(
@@ -244,6 +286,19 @@ impl Spec {
     }
 }
 
+/// Equal MATLAB sizes: trailing singleton dimensions are ignored, so a
+/// 3-by-3 filter matches a 3-by-3-by-1-by-1 weight geometry.
+fn same_size(actual: &[usize], expected: &[usize]) -> bool {
+    let trim = |dims: &[usize]| {
+        let end = dims
+            .iter()
+            .rposition(|&n| n != 1)
+            .map_or(0, |last| last + 1);
+        dims[..end].to_vec()
+    };
+    trim(actual) == trim(expected)
+}
+
 pub(in crate::builtins::deep_learning) fn admit(
     axes: &AxisPlan,
     weights: &[usize],
@@ -256,9 +311,9 @@ pub(in crate::builtins::deep_learning) fn admit(
     if image.channels == 0
         || spec.filters == 0
         || image.batch == Some(0)
-        || weights != spec.weight_shape(image.channels)?.as_slice()
+        || !same_size(weights, &spec.weight_shape(image.channels)?)
         || !match bias {
-            Some(shape) => spec.has_bias && shape == spec.bias_shape().as_slice(),
+            Some(shape) => spec.has_bias && same_size(shape, &spec.bias_shape()),
             None => !spec.has_bias,
         }
     {
@@ -284,6 +339,7 @@ pub(in crate::builtins::deep_learning) fn forward(
             "2-D convolution input differs from admitted geometry",
         ));
     }
+    let spec = spec.resolve([axes.shape()[0], axes.shape()[1]])?;
     let shape = output.shape().to_vec();
     let tensor = match (input.as_f32_slice(), weights.as_f32_slice()) {
         (Some(x), Some(w)) => {

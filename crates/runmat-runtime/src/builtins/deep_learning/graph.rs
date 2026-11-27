@@ -174,6 +174,59 @@ pub(super) fn layer_graph_from_layers(
     })
 }
 
+/// R2026a `replaceLayer(lgraph,layerName,larray)` for a LayerGraph.
+#[runtime_builtin(
+    name = "replaceLayer",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::deep_learning::graph"
+)]
+pub(super) async fn replace_layer_builtin(
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    const NAME: &str = "replaceLayer";
+    super::errors::admit_single_output(NAME, &runmat_builtins::GRAPH_INVALID_INPUT)?;
+    let fail = |detail: &str| graph_error(NAME, format!("{NAME}: {detail}"));
+    if args.len() != 3 {
+        return Err(fail(
+            "expected a layer graph, a layer name and replacement layers",
+        ));
+    }
+    let Value::Object(graph) = &args[0] else {
+        return Err(fail("the first input must be a LayerGraph"));
+    };
+    if !graph.class_name().is(super::LAYER_GRAPH_CLASS) {
+        return Err(fail("the first input must be a LayerGraph"));
+    }
+    let old = super::scalar_text(&args[1], NAME)
+        .map_err(|_| fail("layerName must be a character vector or string scalar"))?;
+    let layers = stored_layers(graph, NAME)?;
+    let names = layer_names(layers, NAME)?;
+    let index = names
+        .iter()
+        .position(|name| *name == old)
+        .ok_or_else(|| fail(&format!("layer '{old}' does not exist")))?;
+    let replacement = layers_from_value(&args[2], NAME)?;
+    if replacement.is_empty() {
+        return Err(fail("larray must contain at least one layer"));
+    }
+    let chain = layer_names(replacement, NAME)?;
+    if chain.iter().enumerate().any(|(position, name)| {
+        chain[..position].contains(name)
+            || names
+                .iter()
+                .enumerate()
+                .any(|(other, kept)| other != index && kept == name)
+    }) {
+        return Err(fail("replacement layer names must be unique in the graph"));
+    }
+    let connections = topology::replace_layer_connections(graph, &old, &chain, NAME)?;
+    let mut updated = Vec::with_capacity(layers.len() + replacement.len() - 1);
+    updated.extend_from_slice(&layers[..index]);
+    updated.extend_from_slice(replacement);
+    updated.extend_from_slice(&layers[index + 1..]);
+    layer_graph_from_layers(None, &updated, Some(&connections), NAME)
+}
+
 #[runtime_builtin(
     name = "analyzeNetwork",
     binding_variant = "default",
@@ -211,4 +264,104 @@ pub(super) async fn analyze_network_builtin(network: Value) -> BuiltinResult<Val
             ),
         ],
     )
+}
+
+/// True for the values `plot` draws as a layer graph.
+pub(in crate::builtins) fn is_plottable_layer_graph(value: &Value) -> bool {
+    matches!(value, Value::Object(object)
+        if object.class_name().is(super::LAYER_GRAPH_CLASS)
+            || is_deep_learning_network_object(object))
+}
+
+/// R2026a `plot(lgraph)` / `plot(net)`: a layered top-down drawing of the
+/// network. Each layer is a marker labeled with its name; each connection is
+/// a line from the source layer to the destination layer. A layer's row is
+/// its longest path from an input, and layers that share a row are spread
+/// left to right in layer order.
+pub(in crate::builtins) async fn plot_layer_graph(value: &Value) -> BuiltinResult<f64> {
+    const NAME: &str = "plot";
+    let Value::Object(object) = value else {
+        unreachable!("checked by is_plottable_layer_graph")
+    };
+    let layers = stored_layers(object, NAME)?;
+    let names = layer_names(layers, NAME)?;
+    let edges = topology::layer_edges(value, &names, NAME)?;
+    let count = names.len();
+    // Longest-path depth by relaxation; a graph admitted at construction is acyclic.
+    let mut depth = vec![0usize; count];
+    for _ in 0..count {
+        let mut changed = false;
+        for &(from, to) in &edges {
+            if depth[to] < depth[from] + 1 {
+                depth[to] = depth[from] + 1;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let rows = depth.iter().copied().max().map_or(0, |deepest| deepest + 1);
+    let mut x = vec![0.0; count];
+    for row in 0..rows {
+        let members: Vec<usize> = (0..count).filter(|&index| depth[index] == row).collect();
+        let offset = (members.len() as f64 - 1.0) / 2.0;
+        for (position, &index) in members.iter().enumerate() {
+            x[index] = position as f64 - offset;
+        }
+    }
+    let y: Vec<f64> = depth.iter().map(|&row| -(row as f64)).collect();
+    let mut edge_x = Vec::with_capacity(edges.len() * 3);
+    let mut edge_y = Vec::with_capacity(edges.len() * 3);
+    for &(from, to) in &edges {
+        edge_x.extend([x[from], x[to], f64::NAN]);
+        edge_y.extend([y[from], y[to], f64::NAN]);
+    }
+    let row_vector = |values: Vec<f64>| {
+        let width = values.len();
+        runmat_value::Tensor::new(values, vec![1, width])
+            .map(Value::Tensor)
+            .map_err(|error| graph_error(NAME, error))
+    };
+    let color = row_vector(vec![0.0, 0.4470, 0.7410])?;
+    let was_held = crate::builtins::plotting::state::current_hold_enabled();
+    let handle = crate::builtins::plotting::plot::plot_builtin(vec![
+        row_vector(edge_x)?,
+        row_vector(edge_y)?,
+        Value::string("-"),
+        Value::string("Color"),
+        color.clone(),
+    ])
+    .await?;
+    crate::call_builtin_async("hold", &[Value::string("on")]).await?;
+    crate::builtins::plotting::plot::plot_builtin(vec![
+        row_vector(x.clone())?,
+        row_vector(y.clone())?,
+        Value::string("o"),
+        Value::string("MarkerSize"),
+        Value::Num(4.0),
+        Value::string("MarkerFaceColor"),
+        color.clone(),
+        Value::string("Color"),
+        color,
+    ])
+    .await?;
+    for (index, name) in names.iter().enumerate() {
+        crate::call_builtin_async(
+            "text",
+            &[
+                Value::Num(x[index] + 0.08),
+                Value::Num(y[index]),
+                Value::string(name.as_str()),
+                Value::string("Interpreter"),
+                Value::string("none"),
+            ],
+        )
+        .await?;
+    }
+    if !was_held {
+        crate::call_builtin_async("hold", &[Value::string("off")]).await?;
+    }
+    crate::call_builtin_async("axis", &[Value::string("off")]).await?;
+    Ok(handle)
 }

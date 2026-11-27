@@ -69,9 +69,7 @@ async fn strcmpi_builtin(
     // R2026a strcmpi, as strcmp: two character arrays compare as whole arrays (same size,
     // same content ignoring case) and give a logical scalar.
     let both_char_shapes = match (&a, &b) {
-        (Value::CharArray(left), Value::CharArray(right)) => {
-            Some(left.shape() == right.shape())
-        }
+        (Value::CharArray(left), Value::CharArray(right)) => Some(left.shape() == right.shape()),
         _ => None,
     };
     if both_char_shapes == Some(false) {
@@ -215,9 +213,8 @@ pub(crate) mod tests {
     fn strcmpi_char_array_to_char_array_casefold() {
         let left = CharArray::from_unicode_scalars(vec!['A', 'b', 'C', 'd'], 2, 2).unwrap();
         let right = CharArray::from_unicode_scalars(vec!['a', 'B', 'x', 'Y'], 2, 2).unwrap();
-        let result =
-            strcmpi_builtin(Value::CharArray(left.clone()), Value::CharArray(right))
-                .expect("strcmpi");
+        let result = strcmpi_builtin(Value::CharArray(left.clone()), Value::CharArray(right))
+            .expect("strcmpi");
         // Two character arrays give a logical scalar (R2026a strcmp/strcmpi).
         assert_eq!(result, Value::Bool(false));
         let upper = CharArray::from_unicode_scalars(vec!['a', 'B', 'c', 'D'], 2, 2).unwrap();
@@ -225,7 +222,10 @@ pub(crate) mod tests {
             strcmpi_builtin(Value::CharArray(left), Value::CharArray(upper)).expect("strcmpi");
         assert_eq!(same, Value::Bool(true));
         let empty = || Value::CharArray(CharArray::from_code_units(Vec::new(), 0, 0).unwrap());
-        assert_eq!(strcmpi_builtin(empty(), empty()).expect("strcmpi"), Value::Bool(true));
+        assert_eq!(
+            strcmpi_builtin(empty(), empty()).expect("strcmpi"),
+            Value::Bool(true)
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

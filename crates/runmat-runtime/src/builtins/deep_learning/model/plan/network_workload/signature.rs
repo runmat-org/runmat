@@ -209,6 +209,7 @@ impl Encoder {
             DeepLearningLayerKind::Gelu => 25,
             DeepLearningLayerKind::BatchNormalization => 26,
             DeepLearningLayerKind::Flatten => 27,
+            DeepLearningLayerKind::Prelu => 28,
         });
     }
 
@@ -272,6 +273,7 @@ impl Encoder {
                 {
                     self.number(extent);
                 }
+                self.tag(u8::from(spec.same));
                 self.number(spec.filters);
             }
             Controls::SpatialPooling(spec) => {
@@ -282,6 +284,7 @@ impl Encoder {
                 for extent in spec.kernel.into_iter().chain(spec.stride).chain(spec.pad) {
                     self.number(extent);
                 }
+                self.tag(u8::from(spec.same));
                 self.tag(match spec.reduction {
                     Reduction::Maximum => 0,
                     Reduction::Average => 1,
@@ -339,6 +342,7 @@ impl Encoder {
                 self.tag(32);
                 self.count(epsilon.to_bits());
             }
+            Controls::Prelu => self.tag(33),
             Controls::Pooling => self.tag(5),
             Controls::Relu => self.tag(6),
             Controls::Elu { alpha } => {
@@ -422,6 +426,7 @@ impl NetworkWorkload<'_> {
                 ParameterRole::Bias => 3,
                 ParameterRole::Scale => 4,
                 ParameterRole::Offset => 5,
+                ParameterRole::Alpha => 6,
             });
             encoder.payload(&resource.payload);
         }

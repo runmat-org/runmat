@@ -226,6 +226,36 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
              '    Connections: [13×2 table]', ...\n\
              '     InputNames: {''input_1''}', ...\n\
              '    OutputNames: {''ClassificationLayer_activation_1''}'});\n\
+         layers = importKerasLayers('digitsDAGnet.h5');\n\
+         conv = layers.Layers(2);\n\
+         figure; plot(layers);\n\
+         assert(numel(findobj(gca,'Type','text')) == 13);\n\
+         assert(numel(findobj(gca,'Type','line')) == 2);\n\
+         assert(strcmp(conv.PaddingMode, 'same') && isequal(conv.PaddingSize, [0 0 0 0]));\n\
+         assert(strcmp(layers.Layers(6).PaddingMode, 'same'));\n\
+         text = evalc('layers = importKerasLayers(''digitsDAGnetwithPReLU.h5'',''ImportWeights'',true);');\n\
+         assert(contains(text, 'Layer ''p_re_lu_1'' is a PReLU layer with a vector-valued parameter.'));\n\
+         assert(contains(text, 'Layer ''p_re_lu_2'' is a PReLU layer with a vector-valued parameter.'));\n\
+         assert(numel(layers.Layers) == 13 && strcmp(layers.Layers(4).Name, 'p_re_lu_1'));\n\
+         tempLayer = layers.Layers(4);\n\
+         assert(isa(tempLayer, 'nnet.keras.layer.PreluLayer'));\n\
+         assert(isa(tempLayer.RawAlpha, 'single') && isequal(size(tempLayer.RawAlpha), [20 1]));\n\
+         assert(isscalar(tempLayer.Alpha) && abs(tempLayer.Alpha - mean(tempLayer.RawAlpha)) < 1e-7);\n\
+         displayed = evalc('tempLayer');\n\
+         assert(contains(displayed, strjoin({'  PreluLayer with properties:', '', ...\n\
+             '        Name: ''p_re_lu_1'''}, newline)), displayed);\n\
+         % Member sizes print as [20x1 single]; MATLAB prints [20×1 single] (general display item).\n\
+         assert(~isempty(regexp(displayed, 'RawAlpha: \\[20.1 single\\]', 'once')), displayed);\n\
+         tempLayer.Alpha = reshape(tempLayer.RawAlpha,[1,1,numel(tempLayer.RawAlpha)]);\n\
+         assert(isequal(size(tempLayer.Alpha), [1 1 20]));\n\
+         layers = replaceLayer(layers,'p_re_lu_1', tempLayer);\n\
+         assert(isequal(size(layers.Layers(4).Alpha), [1 1 20]));\n\
+         assert(isequal(layers.Layers(4).Alpha(:), layers.Layers(4).RawAlpha));\n\
+         assert(height(layers.Connections) == 13);\n\
+         displayed = evalc('layers.Layers(4)');\n\
+         assert(contains(displayed, strjoin({'  PreluLayer with properties:', '', ...\n\
+             '        Name: ''p_re_lu_1'''}, newline)), displayed);\n\
+         assert(~isempty(regexp(displayed, '   Learnable Parameters\\n       Alpha: \\[1.1.20 single\\]', 'once')), displayed);\n\
 ",
     ),
     (
@@ -250,6 +280,21 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
          label = classify(net,I);\n\
          assert(iscategorical(label) && isscalar(label));\n\
          assert(ismember(char(label), classNames));\n\
+         figure; plot(net);\n\
+         assert(numel(findobj(gca,'Type','text')) == 13);\n\
+         title('DAG Network Architecture');\n\
+         figure; imshow(I);\n\
+         title(['Classification result: ' char(label)]);\n\
+         text = evalc('net = importKerasNetwork(''digitsDAGnet.h5'')');\n\
+         assert(contains(text, ['Warning: Saved Keras networks do not include classes. Classes will be set to ' ...\n\
+             'categorical(1:N), where N is the number of classes in the classification output layer of the network.']));\n\
+         % categories() is not available yet; char(categorical) gives the names.\n\
+         assert(isequal(cellstr(char(net.Layers(end).Classes))', {'1','2','3','4','5','6','7','8','9','10'}));\n\
+         text = evalc('net = importKerasNetwork(''digitsDAGnet.h5'',''Classes'',classNames);');\n\
+         assert(~contains(text, 'Warning'));\n\
+         net = importKerasNetwork('digitsDAGnetwithPReLU.h5','Classes',classNames);\n\
+         label = classify(net,I);\n\
+         assert(iscategorical(label) && ismember(char(label), classNames));\n\
 ",
     ),
 ];

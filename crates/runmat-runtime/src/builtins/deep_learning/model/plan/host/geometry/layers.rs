@@ -159,6 +159,12 @@ pub(super) fn admit(
             precision,
         )
         .map_err(|error| fail(function, error)),
+        Controls::Prelu => crate::builtins::deep_learning::model::execution::host::prelu::admit(
+            axes,
+            resources.parameter_shape(index, ParameterRole::Alpha, function)?,
+            precision,
+        )
+        .map_err(|error| fail(function, error)),
         Controls::Pooling => pooling::admit(axes).map_err(|error| fail(function, error)),
         Controls::Relu => {
             Activation::Relu

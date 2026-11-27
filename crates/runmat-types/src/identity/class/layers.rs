@@ -46,6 +46,9 @@ pub const ONNX_FLATTEN_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.onnx.layer.FlattenLayer");
 pub const KERAS_FLATTEN_C_STYLE_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.keras.layer.FlattenCStyleLayer");
+/// The PReLU layer that importKerasLayers/importKerasNetwork create.
+pub const KERAS_PRELU_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.keras.layer.PreluLayer");
 pub const MAX_POOLING_2D_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.MaxPooling2DLayer");
 pub const AVERAGE_POOLING_2D_LAYER_CLASS: StaticClassIdentity =
@@ -90,6 +93,7 @@ pub fn layer_array_leaf(identity: &ClassIdentity) -> Option<StaticClassIdentity>
         GROUPED_CONVOLUTION_2D_LAYER_CLASS,
         ONNX_FLATTEN_LAYER_CLASS,
         KERAS_FLATTEN_C_STYLE_LAYER_CLASS,
+        KERAS_PRELU_LAYER_CLASS,
         MAX_POOLING_2D_LAYER_CLASS,
         AVERAGE_POOLING_2D_LAYER_CLASS,
         ADDITION_LAYER_CLASS,

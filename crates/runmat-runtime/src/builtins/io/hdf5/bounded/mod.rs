@@ -157,7 +157,7 @@ enum LinkKind {
     Other,
 }
 
-fn first<'h>(header: &'h ObjectHeader, kind: u16) -> Option<&'h Message> {
+fn first(header: &ObjectHeader, kind: u16) -> Option<&Message> {
     header.messages.iter().find(|m| m.kind == kind)
 }
 

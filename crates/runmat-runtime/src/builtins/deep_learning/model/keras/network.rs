@@ -394,6 +394,18 @@ pub(super) async fn from_file(
             .ok_or_else(|| {
                 unsupported("classification requires a feature output of at most 4096 channels")
             })?;
+        if request.classes.is_none() {
+            // R2026a importKerasNetwork, examples 1-3.
+            crate::warnings::emit(crate::warnings::WarningRequest {
+                builtin: NETWORK,
+                identifier: "RunMat:importKerasNetwork:DefaultClasses",
+                message: "Saved Keras networks do not include classes. Classes will be set to \
+                          categorical(1:N), where N is the number of classes in the \
+                          classification output layer of the network.  To specify classes, \
+                          use the 'Classes' argument.",
+                show_identifier: false,
+            })?;
+        }
         Some(super::super::classification::imported_classes(
             request.classes,
             width,

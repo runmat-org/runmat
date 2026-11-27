@@ -842,6 +842,7 @@ const IMAGE_BIAS: &str = "conv2d/bias/.ATTRIBUTES/VARIABLE_VALUE";
 #[cfg(not(target_arch = "wasm32"))]
 enum SpatialTail<'a> {
     Pool(&'a str),
+    MaxPool(&'a str),
     Linear,
     Softmax,
     Classifier { batch: i64, int64_content: bool },
@@ -1024,8 +1025,13 @@ fn spatial_model(
             serving.push(unary("probabilities", "Softmax", "relu:activations:0"));
             ("probabilities:softmax:0", &dims)
         }
-        Some(SpatialTail::Pool(mode)) => {
-            let mut avg = unary("avg", "AvgPool", "relu:activations:0");
+        Some(tail @ (SpatialTail::Pool(_) | SpatialTail::MaxPool(_))) => {
+            let (op, mode) = match tail {
+                SpatialTail::Pool(mode) => ("AvgPool", mode),
+                SpatialTail::MaxPool(mode) => ("MaxPool", mode),
+                _ => unreachable!(),
+            };
+            let mut avg = unary("avg", op, "relu:activations:0");
             for (key, values) in [("ksize", [1, 2, 2, 1]), ("strides", [1, 1, 2, 1])] {
                 let mut list = Vec::new();
                 bytes(&mut list, 3, values);
@@ -1319,6 +1325,41 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
             output.as_f32_slice().unwrap(),
             [1., 1., 1., 1., big, big, 7., 17., 27., 37., 47., 57.]
         );
+    }
+
+    // R2026a importTensorFlowNetwork maps MaxPool to maxPooling2dLayer.
+    // The ReLU planes above pooled by 2x2 windows with strides [1 2]: SAME
+    // pads one row at the bottom and one column at the right.
+    for (padding, shape, expected) in [
+        (
+            "SAME",
+            [2, 2, 2],
+            &[64., 64., 6., 6., 36., 36., 54., 54.][..],
+        ),
+        ("VALID", [1, 1, 2], &[64., 36.][..]),
+    ] {
+        std::fs::write(
+            directory.path().join("saved_model.pb"),
+            spatial_model(&hwio, None, false, Some(SpatialTail::MaxPool(padding))),
+        )
+        .unwrap();
+        let net = import("dlnetwork", Some(image_size(3.))).unwrap();
+        let Value::Object(network) = net.value() else {
+            panic!("typed max-pooled dlnetwork");
+        };
+        let Some(Value::ObjectArray(layers)) = network.property("Layers") else {
+            panic!("typed layer column");
+        };
+        let Some(Value::Object(pool)) = layers.data().last() else {
+            panic!("typed max pooling layer");
+        };
+        assert!(pool.class_name().is(K::MaxPooling2D.class()));
+        let pooled = predict(net.value());
+        let Value::Tensor(pooled) = pooled.value() else {
+            panic!("max-pooled image tensor");
+        };
+        assert_eq!(pooled.shape(), shape);
+        assert_eq!(pooled.as_f32_slice(), Some(expected));
     }
 
     for (padding, shape, expected) in [

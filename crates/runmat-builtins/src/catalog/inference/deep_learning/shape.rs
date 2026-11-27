@@ -180,6 +180,7 @@ pub(super) fn output_shape(
             }
             DeepLearningLayerKind::LayerNormalization
             | DeepLearningLayerKind::BatchNormalization
+            | DeepLearningLayerKind::Prelu
             | DeepLearningLayerKind::Relu
             | DeepLearningLayerKind::Elu
             | DeepLearningLayerKind::Gelu

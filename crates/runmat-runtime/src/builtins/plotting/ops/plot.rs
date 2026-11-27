@@ -84,6 +84,19 @@ pub(super) async fn plot_builtin_with_runtime(
         &runmat_builtins::PLOT_ERROR_TOO_MANY_OUTPUTS,
         BUILTIN_NAME,
     )?;
+    // R2026a plot(lgraph) and plot(net) draw the network architecture.
+    if args.len() == 1
+        && args
+            .first()
+            .is_some_and(crate::builtins::deep_learning::graph::is_plottable_layer_graph)
+    {
+        let graph = args.first().expect("one argument").clone();
+        // Boxed: the layer-graph drawing calls plot for its lines.
+        return Box::pin(crate::builtins::deep_learning::graph::plot_layer_graph(
+            &graph,
+        ))
+        .await;
+    }
     let cancellation = runtime.map(crate::context::RuntimeContext::cancellation);
     let check_geometry = || {
         if let (Some(runtime), Some(original)) = (runtime, cancellation.as_ref()) {

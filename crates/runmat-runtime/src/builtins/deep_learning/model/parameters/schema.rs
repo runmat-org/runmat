@@ -9,6 +9,8 @@ pub(in crate::builtins::deep_learning) enum ParameterRole {
     Bias,
     Scale,
     Offset,
+    /// PReLU scaling of nonpositive inputs.
+    Alpha,
 }
 
 impl ParameterRole {
@@ -20,6 +22,7 @@ impl ParameterRole {
             Self::Bias => "Bias",
             Self::Scale => "Scale",
             Self::Offset => "Offset",
+            Self::Alpha => "Alpha",
         }
     }
 
@@ -31,6 +34,7 @@ impl ParameterRole {
             "Bias" => Some(Self::Bias),
             "Scale" => Some(Self::Scale),
             "Offset" => Some(Self::Offset),
+            "Alpha" => Some(Self::Alpha),
             _ => None,
         }
     }
@@ -52,6 +56,8 @@ pub(in crate::builtins::deep_learning) enum ParameterShape {
     Dimensions(Vec<Option<usize>>),
     /// The existing fully connected bias contract permits row or column form.
     Elements(usize),
+    /// A scalar, or exactly these dimensions (PReLU Alpha).
+    ScalarOr(Vec<Option<usize>>),
 }
 
 pub(in crate::builtins::deep_learning) struct ParameterView<'a> {

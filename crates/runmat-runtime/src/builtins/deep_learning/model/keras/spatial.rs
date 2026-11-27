@@ -45,6 +45,43 @@ pub(super) enum SpatialOp {
         scale: bool,
     },
     Concat(usize),
+    /// Keras PReLU with one alpha per channel (image alphas shared across
+    /// the spatial axes).
+    Prelu {
+        channels: usize,
+        image: bool,
+    },
+}
+
+/// Keras PReLU: image inputs must share alpha across both spatial axes, so
+/// the stored alpha holds one value per channel.
+pub(super) fn prelu(config: &Fields, channels: usize, image: bool) -> BuiltinResult<SpatialOp> {
+    let shared: Vec<i64> = match config.get("shared_axes") {
+        None | Some(Json::Null) => Vec::new(),
+        Some(Json::Array(items)) => items
+            .iter()
+            .map(|item| {
+                item.as_i64()
+                    .ok_or_else(|| invalid("PReLU shared_axes must contain integers"))
+            })
+            .collect::<BuiltinResult<_>>()?,
+        Some(value) => vec![value
+            .as_i64()
+            .ok_or_else(|| invalid("PReLU shared_axes must contain integers"))?],
+    };
+    let mut shared = shared;
+    shared.sort_unstable();
+    let admitted = if image {
+        shared == [1, 2]
+    } else {
+        shared.is_empty()
+    };
+    if !admitted {
+        return Err(unsupported(
+            "PReLU must share alpha across the spatial axes of an image",
+        ));
+    }
+    Ok(SpatialOp::Prelu { channels, image })
 }
 
 fn extents(config: &Fields, key: &str, default: Option<[usize; 2]>) -> BuiltinResult<[usize; 2]> {
@@ -80,35 +117,18 @@ fn channels_last(config: &Fields, class: &str) -> BuiltinResult<()> {
     }
 }
 
-/// `padding` and, for 'same', TensorFlow's split: the extra row or column
-/// goes after (bottom, right), as MATLAB's 'same' does. Returns the pad as
-/// [top, bottom, left, right]. The layer publishes these sizes with
-/// PaddingMode 'manual': the host plan runs explicit zero padding only.
-fn padding(
-    config: &Fields,
-    spatial: [usize; 2],
-    kernel: [usize; 2],
-    stride: [usize; 2],
-    dilation: [usize; 2],
-    class: &str,
-) -> BuiltinResult<[usize; 4]> {
+/// Keras `padding`: 'valid' is zero manual padding; 'same' publishes
+/// PaddingMode 'same', which the host plan resolves from the input size.
+/// Keras and MATLAB both put an odd extra row or column after (bottom,
+/// right), so the split matches.
+fn padding(config: &Fields, class: &str) -> BuiltinResult<bool> {
     match config
         .get("padding")
         .and_then(Json::as_str)
         .unwrap_or("valid")
     {
-        "valid" => Ok([0; 4]),
-        "same" => {
-            let mut pad = [0; 4];
-            for axis in 0..2 {
-                let output = spatial[axis].div_ceil(stride[axis]);
-                let span = (kernel[axis] - 1) * dilation[axis] + 1;
-                let total = ((output - 1) * stride[axis] + span).saturating_sub(spatial[axis]);
-                pad[2 * axis] = total / 2;
-                pad[2 * axis + 1] = total - total / 2;
-            }
-            Ok(pad)
-        }
+        "valid" => Ok(false),
+        "same" => Ok(true),
         other => Err(unsupported(format!(
             "{class} padding '{other}' is unsupported"
         ))),
@@ -142,12 +162,13 @@ pub(super) fn conv2d(
     if stride != [1, 1] && dilation != [1, 1] {
         return Err(unsupported("Conv2D cannot combine strides and dilation"));
     }
-    let pad = padding(config, [height, width], kernel, stride, dilation, "Conv2D")?;
+    let same = padding(config, "Conv2D")?;
     let spec = conv::Spec {
         kernel,
         stride,
         dilation,
-        pad,
+        pad: [0; 4],
+        same,
         filters,
         has_bias,
         groups: None,
@@ -187,13 +208,14 @@ pub(super) fn pooling(
     let [height, width, channels] = image;
     let kernel = extents(config, "pool_size", Some([2, 2]))?;
     let stride = extents(config, "strides", Some(kernel))?;
-    let pad = padding(config, [height, width], kernel, stride, [1, 1], class)?;
+    let same = padding(config, class)?;
     let spec = pool::Spec {
         kernel,
         stride,
-        pad,
+        pad: [0; 4],
+        same,
         // Keras average pooling divides by the in-bounds window size.
-        policy: if average && pad != [0; 4] {
+        policy: if average && same {
             pool::WindowPolicy::FullExcludePadding
         } else {
             pool::WindowPolicy::Full
@@ -304,6 +326,16 @@ impl SpatialOp {
                 slots.push(vector("moving_variance:0"));
                 slots
             }
+            SpatialOp::Prelu { channels, image } => vec![Slot {
+                name: "alpha:0",
+                keras: if *image {
+                    vec![1, 1, *channels]
+                } else {
+                    vec![*channels]
+                },
+                shape: vec![*channels, 1],
+                reorder: false,
+            }],
             SpatialOp::Pool(_) | SpatialOp::Concat(_) => Vec::new(),
         }
     }
@@ -393,6 +425,55 @@ impl SpatialOp {
                         ("Scale", gamma),
                     ],
                     BTreeMap::from([(O::Name, Value::string(name))]),
+                    function,
+                )
+            }
+            SpatialOp::Prelu { .. } => {
+                // R2026a importKerasLayers: a vector alpha is kept as RawAlpha
+                // and Alpha holds the average of its elements, with a warning.
+                let (raw, alpha) = match parameters {
+                    Some(mut values) if values.len() == 1 => {
+                        let raw = values.remove(0);
+                        let words: Vec<f64> = match raw.as_f32_slice() {
+                            Some(words) => words.iter().map(|&w| f64::from(w)).collect(),
+                            None => raw
+                                .as_f64_slice()
+                                .ok_or_else(|| invalid("PReLU alpha must be real"))?
+                                .to_vec(),
+                        };
+                        let mean = words.iter().sum::<f64>() / words.len().max(1) as f64;
+                        if words.len() > 1 {
+                            crate::warnings::emit(crate::warnings::WarningRequest {
+                                builtin: function,
+                                identifier: "RunMat:importKeras:PReLUVectorAlpha",
+                                message: &format!(
+                                    "Layer '{name}' is a PReLU layer with a vector-valued \
+                                     parameter. The function replaces the parameter with the \
+                                     average of the vector elements. You can change the \
+                                     parameter back to a vector after importing."
+                                ),
+                                show_identifier: false,
+                            })?;
+                        }
+                        let alpha = if raw.as_f32_slice().is_some() {
+                            Tensor::from_f32(vec![mean as f32], vec![1, 1])
+                        } else {
+                            Tensor::new(vec![mean], vec![1, 1])
+                        }
+                        .map_err(|error| invalid(format!("PReLU: {error}")))?;
+                        (Value::Tensor(raw), Value::Tensor(alpha))
+                    }
+                    Some(_) => return Err(invalid("PReLU expects one alpha array")),
+                    None => (empty()?, empty()?),
+                };
+                layer_object(
+                    K::Prelu.class(),
+                    "PReLU",
+                    vec![("RawAlpha", raw), ("Alpha", alpha)],
+                    BTreeMap::from([
+                        (O::Name, Value::string(name)),
+                        (O::Description, Value::string("PReLU layer")),
+                    ]),
                     function,
                 )
             }

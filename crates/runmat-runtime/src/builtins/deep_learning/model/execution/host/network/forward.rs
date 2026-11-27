@@ -48,11 +48,12 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
                     | HostStep::Pooling2d(_)
                     | HostStep::FlattenImage(_)
                     | HostStep::BatchNormalization { .. }
+                    | HostStep::Prelu { .. }
             )
         })
     {
         return Err(HostError::Invalid(
-            "2-D convolution, pooling, image flatten, and batch normalization do not yet support network differentiation",
+            "2-D convolution, pooling, image flatten, batch normalization, and PReLU do not yet support network differentiation",
         ));
     }
     if !matches_payload_axes(&input, &input_axes) {
@@ -478,6 +479,15 @@ fn apply(
         }
         (HostStep::BatchNormalization { channels, epsilon }, HostValue::Real(input)) => {
             let tensor = super::super::batch_norm::forward(input, channels, axes, *epsilon)?;
+            Ok((
+                HostValue::Real(tensor),
+                axes.clone(),
+                StepCache::None,
+                Vec::new(),
+            ))
+        }
+        (HostStep::Prelu { alpha }, HostValue::Real(input)) => {
+            let tensor = super::super::prelu::forward(input, alpha, axes)?;
             Ok((
                 HostValue::Real(tensor),
                 axes.clone(),

@@ -9,10 +9,31 @@ mod inference;
 #[cfg(test)]
 mod tests;
 
-pub use contract::{ANALYZE_NETWORK_DESCRIPTOR, GRAPH_INVALID_INPUT, LAYER_GRAPH_DESCRIPTOR};
+pub use contract::{
+    ANALYZE_NETWORK_DESCRIPTOR, GRAPH_INVALID_INPUT, LAYER_GRAPH_DESCRIPTOR,
+    REPLACE_LAYER_DESCRIPTOR,
+};
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
-    &[&LAYER_GRAPH_CATALOG_ENTRY, &ANALYZE_NETWORK_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &LAYER_GRAPH_CATALOG_ENTRY,
+    &ANALYZE_NETWORK_CATALOG_ENTRY,
+    &REPLACE_LAYER_CATALOG_ENTRY,
+];
+
+pub const REPLACE_LAYER_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity {
+        name: "replaceLayer",
+    },
+    documentation: documentation::REPLACE_LAYER,
+    descriptor: &REPLACE_LAYER_DESCRIPTOR,
+    contract: BuiltinContractDeclaration {
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
+            inference::replace_layer as fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
+        )),
+        ..LAYER_GRAPH_CATALOG_ENTRY.contract
+    },
+    ..LAYER_GRAPH_CATALOG_ENTRY
+};
 
 pub const LAYER_GRAPH_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,

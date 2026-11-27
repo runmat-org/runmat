@@ -228,8 +228,8 @@ pub(crate) mod tests {
             .expect("strcmp");
         // R2026a: "If both inputs are character arrays, tf is a scalar."
         assert_eq!(result, Value::Bool(false));
-        let same = strcmp_builtin(Value::CharArray(left.clone()), Value::CharArray(left))
-            .expect("strcmp");
+        let same =
+            strcmp_builtin(Value::CharArray(left.clone()), Value::CharArray(left)).expect("strcmp");
         assert_eq!(same, Value::Bool(true));
     }
 
@@ -238,9 +238,15 @@ pub(crate) mod tests {
     fn strcmp_empty_char_arrays_compare_by_size_and_content() {
         // R2026a: text is identical "if the size and content of each are the same".
         let empty = || Value::CharArray(CharArray::from_code_units(Vec::new(), 0, 0).unwrap());
-        assert_eq!(strcmp_builtin(empty(), empty()).expect("strcmp"), Value::Bool(true));
+        assert_eq!(
+            strcmp_builtin(empty(), empty()).expect("strcmp"),
+            Value::Bool(true)
+        );
         let row_empty = Value::CharArray(CharArray::from_code_units(Vec::new(), 1, 0).unwrap());
-        assert_eq!(strcmp_builtin(empty(), row_empty).expect("strcmp"), Value::Bool(false));
+        assert_eq!(
+            strcmp_builtin(empty(), row_empty).expect("strcmp"),
+            Value::Bool(false)
+        );
         let abc = CharArray::from_unicode_scalars(vec!['a', 'b', 'c'], 1, 3).unwrap();
         let abd = CharArray::from_unicode_scalars(vec!['a', 'b', 'd'], 1, 3).unwrap();
         assert_eq!(

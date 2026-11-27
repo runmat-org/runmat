@@ -88,7 +88,9 @@ enum Step<'a> {
         weights: Parameter<'a>,
         bias: Option<Parameter<'a>>,
     },
-    AveragePool(pool::Spec),
+    /// AvgPool or MaxPool, published as averagePooling2dLayer or
+    /// maxPooling2dLayer as MATLAB's importer does.
+    Pool(pool::Spec),
     FlattenImage,
     Relu,
     Softmax,
@@ -333,7 +335,7 @@ impl<'a> Lowering<'a, '_> {
             ),
             "Conv2D" => ("output", spatial::CONV_ATTRIBUTES),
             "Reshape" => ("output", &["T", "Tshape"][..]),
-            "AvgPool" => ("output", spatial::AVG_POOL_ATTRIBUTES),
+            "AvgPool" | "MaxPool" => ("output", spatial::AVG_POOL_ATTRIBUTES),
             "Relu" => ("activations", &["T"][..]),
             "Softmax" => ("softmax", &["T"][..]),
             "BiasAdd" => ("output", &["T", "data_format"][..]),
@@ -552,9 +554,9 @@ impl<'a> Lowering<'a, '_> {
                     dtype,
                 )
             }
-            "AvgPool" => {
+            "AvgPool" | "MaxPool" => {
                 let [Operand::Flow(input)] = values.as_slice() else {
-                    return Err(Unsupported("TensorFlow AvgPool requires one image input"));
+                    return Err(Unsupported("TensorFlow pooling requires one image input"));
                 };
                 let Geometry::Image(image) = input.geometry else {
                     return Err(Unsupported(
@@ -566,8 +568,9 @@ impl<'a> Lowering<'a, '_> {
                     return Err(Invalid("TensorFlow AvgPool operand type differs from T"));
                 }
                 self.require_tail(*input)?;
-                let (spec, output) = spatial::average_pooling(&node, image)?;
-                self.append(Step::AveragePool(spec), output, dtype)
+                let average = node.op == "AvgPool";
+                let (spec, output) = spatial::pooling(&node, image, average)?;
+                self.append(Step::Pool(spec), output, dtype)
             }
             "Reshape" => {
                 let [Operand::Flow(input)] = values.as_slice() else {
@@ -1022,8 +1025,13 @@ impl Plan<'_> {
                         .map_err(super::model_error)?,
                     name,
                 )?,
-                Step::AveragePool(spec) => {
-                    pooling_2d(spec, &format!("avgpool_{}", position + 1), name)?
+                Step::Pool(spec) => {
+                    let prefix = if spec.reduction == pool::Reduction::Maximum {
+                        "maxpool"
+                    } else {
+                        "avgpool"
+                    };
+                    pooling_2d(spec, &format!("{prefix}_{}", position + 1), name)?
                 }
                 Step::FlattenImage => layer_object(
                     K::KerasFlattenCStyle.class(),

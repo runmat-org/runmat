@@ -130,6 +130,7 @@ fn host_inference_only(kind: K) -> bool {
         || kind.is_spatial_pool()
         || kind.is_image_flatten()
         || kind == K::BatchNormalization
+        || kind == K::Prelu
 }
 
 impl<'a> HostNetworkPlan<'a> {

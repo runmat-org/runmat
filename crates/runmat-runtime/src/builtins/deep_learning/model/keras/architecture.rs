@@ -657,6 +657,25 @@ fn translate(
                 config, channels, is_image,
             )?))
         }
+        "PReLU" => {
+            admit(&[
+                "alpha_initializer",
+                "alpha_regularizer",
+                "alpha_constraint",
+                "shared_axes",
+            ])?;
+            if !none_present(config, &["alpha_regularizer", "alpha_constraint"]) {
+                return Err(unsupported(
+                    "regularized or constrained PReLU is unsupported",
+                ));
+            }
+            let (channels, is_image) = match geometry {
+                Geometry::Image([_, _, channels]) => (channels, true),
+                Geometry::Feature(width) => (width, false),
+            };
+            charge(parameter_count, channels, class)?;
+            unchanged(Op::Spatial(spatial::prelu(config, channels, is_image)?))
+        }
         "Concatenate" if inputs >= 2 => {
             admit(&["axis"])?;
             let axis = config.get("axis").map_or(Some(-1), Json::as_i64);

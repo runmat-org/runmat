@@ -113,6 +113,10 @@ fn options(role: ParameterRole) -> (O, O) {
         R::Bias => (O::BiasLearnRateFactor, O::BiasL2Factor),
         R::Scale => (O::ScaleLearnRateFactor, O::ScaleL2Factor),
         R::Offset => (O::OffsetLearnRateFactor, O::OffsetL2Factor),
+        // Imported PReLU layers carry no factor options and run inference
+        // only (the host planner rejects training through them first), so
+        // they read the weight factors, which are absent and keep defaults.
+        R::Alpha => (O::WeightLearnRateFactor, O::WeightL2Factor),
     }
 }
 
@@ -201,7 +205,7 @@ fn recurrent_geometry(
                 ))
             }
         },
-        ParameterShape::Elements(_) => {
+        ParameterShape::Elements(_) | ParameterShape::ScalarOr(_) => {
             return Err(fail(function, "recurrent factor requires row geometry"));
         }
     };
