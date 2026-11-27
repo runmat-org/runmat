@@ -1304,7 +1304,7 @@ mod tests {
 
     #[test]
     fn what_the_model_lacks_is_said_plainly() {
-        let request = json!({ "command": "part.revolve", "values": { "profile": ["feature:s1"], "axis": ["origin:y"], "type": "mid", "angle": 90 } });
+        let request = json!({ "command": "part.revolve", "values": { "profile": ["feature:s1"], "axis": ["origin:y"], "angle": 90, "thin": true } });
         let out: Value = serde_json::from_str(&edit_json(
             "/p/plate.part",
             PLATE,
@@ -1314,7 +1314,7 @@ mod tests {
         .unwrap();
         assert_eq!(out["ok"], false);
         assert!(
-            out["message"].as_str().unwrap().contains("mid-plane"),
+            out["message"].as_str().unwrap().contains("thin revolve"),
             "{out}"
         );
         let request =
