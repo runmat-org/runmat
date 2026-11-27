@@ -153,7 +153,10 @@ pub(crate) fn overlay(snapshot: &mut CustomSettingsSnapshot) {
     }
 }
 
-fn group_mut<'a>(root: &'a mut CustomSettingsGroup, path: &[String]) -> &'a mut CustomSettingsGroup {
+fn group_mut<'a>(
+    root: &'a mut CustomSettingsGroup,
+    path: &[String],
+) -> &'a mut CustomSettingsGroup {
     let mut group = root;
     for segment in path {
         group = group
@@ -261,7 +264,8 @@ fn check(kind: Kind, value: &Value) -> Result<(), String> {
                     names.sort_unstable();
                     names == ["bold", "italic"]
                 }
-                _ => text_of(value).is_some_and(|text| ["plain", "bold", "italic"].contains(&text.as_str())),
+                _ => text_of(value)
+                    .is_some_and(|text| ["plain", "bold", "italic"].contains(&text.as_str())),
             };
             if accepted {
                 Ok(())
@@ -389,13 +393,12 @@ async fn active_number(
     name: &str,
 ) -> Result<Option<f64>, PreferenceServiceError> {
     let receiver = receiver(runtime, group, name).await?;
-    Ok(receiver
-        .active(runtime)
-        .await?
-        .and_then(|value| match numbers_of(value.value()).as_deref() {
+    Ok(receiver.active(runtime).await?.and_then(|value| {
+        match numbers_of(value.value()).as_deref() {
             Some([number]) => Some(*number),
             _ => None,
-        }))
+        }
+    }))
 }
 
 /// Apply a changed factory setting's ActiveValue to the session owner it
@@ -420,11 +423,13 @@ pub(crate) async fn apply_effect(
         }
         "DisplayLineSpacing" => {
             if let Some(text) = active_text(runtime, COMMAND_WINDOW, name).await? {
-                runtime.display_format_owner().set_spacing(if text == "loose" {
-                    DisplaySpacing::Loose
-                } else {
-                    DisplaySpacing::Compact
-                });
+                runtime
+                    .display_format_owner()
+                    .set_spacing(if text == "loose" {
+                        DisplaySpacing::Loose
+                    } else {
+                        DisplaySpacing::Compact
+                    });
             }
         }
         _ => {}
@@ -460,7 +465,10 @@ pub async fn apply_session_start(runtime: &RuntimeContext) -> Result<(), Prefere
             } else if let Some(kind) = random::EngineKind::from_name(&algorithm) {
                 random::apply_snapshot_in_turn(
                     &mut turn,
-                    random::RngSnapshot::new(random::RandomState::seeded_engine(kind, seed), Some(seed)),
+                    random::RngSnapshot::new(
+                        random::RandomState::seeded_engine(kind, seed),
+                        Some(seed),
+                    ),
                 )
                 .map_err(PreferenceServiceError::Validation)?;
             }
@@ -486,7 +494,9 @@ pub(crate) async fn default_generator(
         let algorithm = active_text(runtime, RANDOM, "DefaultAlgorithm")
             .await?
             .unwrap_or_else(|| "twister".into());
-        let seed = active_number(runtime, RANDOM, "DefaultSeed").await?.unwrap_or(0.);
+        let seed = active_number(runtime, RANDOM, "DefaultSeed")
+            .await?
+            .unwrap_or(0.);
         Ok(Some((algorithm, seed as u64)))
     }
     .await;

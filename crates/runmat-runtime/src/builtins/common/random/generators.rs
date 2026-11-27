@@ -290,7 +290,9 @@ impl Mrg32k3a {
         let valid_first = s[..3].iter().all(|&v| v < MRG_M1) && s[..3].iter().any(|&v| v != 0);
         let valid_second = s[3..].iter().all(|&v| v < MRG_M2) && s[3..].iter().any(|&v| v != 0);
         if !(valid_first && valid_second) {
-            return Err("combRecursive State components must be below their moduli and not all zero".into());
+            return Err(
+                "combRecursive State components must be below their moduli and not all zero".into(),
+            );
         }
         Ok(Self { s })
     }

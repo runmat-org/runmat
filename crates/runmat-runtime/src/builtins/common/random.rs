@@ -22,6 +22,7 @@ pub(crate) use distributions::{
     fill_exponential_array, generate_binomial, generate_exponential, generate_gamma_shape_scale,
     generate_normal_scaled, generate_student_t, generate_weibull,
 };
+pub(crate) use generators::EngineKind;
 pub(crate) use normal::{
     fill_normal, fill_normal_cooperative, generate_normal, generate_normal_cooperative,
 };
@@ -32,7 +33,6 @@ pub use parallel::{
     reserve_parallel_random_streams, reserve_parallel_random_streams_async,
     reserve_parallel_randomness_context_async, ParallelRandomStreamGuard,
 };
-pub(crate) use generators::EngineKind;
 pub(crate) use state::{RandomState, RngAlgorithm, RngSnapshot, RuntimeRng};
 pub(crate) use turn::acquire as acquire_turn;
 pub(crate) use turn::acquire_original as acquire_original_turn;

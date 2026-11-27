@@ -952,7 +952,9 @@ mod tests {
                     info.snapshot()
                         .functions()
                         .iter()
-                        .map(|row| row.definition_metadata().map(|m| (m.local_name().map(str::to_owned), format!("{m:?}"))))
+                        .map(|row| row
+                            .definition_metadata()
+                            .map(|m| (m.local_name().map(str::to_owned), format!("{m:?}"))))
                         .collect::<Vec<_>>()
                 )
             });
@@ -1005,7 +1007,10 @@ mod tests {
         // A profile snapshot projects only in its own session; the ordinary
         // native session reports its own collector, which has no statistics.
         let native_info = control(native_runtime, &["info"], 1).await;
-        assert!(matches!(native_info, ProfilerLanguageProjection::EmptyInfo(_)));
+        assert!(matches!(
+            native_info,
+            ProfilerLanguageProjection::EmptyInfo(_)
+        ));
         drop(info);
         let report = native_info
             .into_language_value(native_runtime)

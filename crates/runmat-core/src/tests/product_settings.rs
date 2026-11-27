@@ -15,15 +15,17 @@ fn session_with(personal: Rc<IsolatedMemoryPreferenceService>) -> RunMatSession 
 }
 
 fn run(session: &mut RunMatSession, text: &str) {
-    let outcome = block_on(session.execute_request(crate::abi::ExecutionRequest::for_source(
-        crate::abi::SourceInput::Text {
-            name: "<product settings>".into(),
-            text: text.into(),
-        },
-        crate::CompatMode::RunMat,
-        crate::abi::HostExecutionPolicy::default(),
-        session.workspace_handle(),
-    )))
+    let outcome = block_on(
+        session.execute_request(crate::abi::ExecutionRequest::for_source(
+            crate::abi::SourceInput::Text {
+                name: "<product settings>".into(),
+                text: text.into(),
+            },
+            crate::CompatMode::RunMat,
+            crate::abi::HostExecutionPolicy::default(),
+            session.workspace_handle(),
+        )),
+    )
     .result
     .unwrap_or_else(|error| panic!("request failed: {text}\n{error:?}"));
     assert!(

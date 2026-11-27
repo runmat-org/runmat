@@ -25,7 +25,11 @@ fn simd_twister_matches_the_dsfmt_reference_output() {
 #[test]
 fn comb_recursive_matches_the_mrg32k3a_reference_sequence() {
     let mut generator = Mrg32k3a::seed(0);
-    for want in [0.127_011_122_046_577_1, 0.318_527_565_396_794_5, 0.309_186_015_583_270_1] {
+    for want in [
+        0.127_011_122_046_577_1,
+        0.318_527_565_396_794_5,
+        0.309_186_015_583_270_1,
+    ] {
         let got = generator.next_f64();
         assert!((got - want).abs() < 1e-15, "{got} vs {want}");
     }
@@ -56,14 +60,34 @@ fn philox_matches_random123_known_answers() {
 fn threefry_matches_random123_known_answers() {
     assert_eq!(
         threefry4x64_20([0; 4], [0; 4]),
-        [0x09218ebde6c85537, 0x55941f5266d86105, 0x4bd25e16282434dc, 0xee29ec846bd2e40b]
+        [
+            0x09218ebde6c85537,
+            0x55941f5266d86105,
+            0x4bd25e16282434dc,
+            0xee29ec846bd2e40b
+        ]
     );
     assert_eq!(
         threefry4x64_20(
-            [0x243f6a8885a308d3, 0x13198a2e03707344, 0xa4093822299f31d0, 0x082efa98ec4e6c89],
-            [0x452821e638d01377, 0xbe5466cf34e90c6c, 0xbe5466cf34e90c6c, 0xc0ac29b7c97c50dd]
+            [
+                0x243f6a8885a308d3,
+                0x13198a2e03707344,
+                0xa4093822299f31d0,
+                0x082efa98ec4e6c89
+            ],
+            [
+                0x452821e638d01377,
+                0xbe5466cf34e90c6c,
+                0xbe5466cf34e90c6c,
+                0xc0ac29b7c97c50dd
+            ]
         ),
-        [0xa7e8fde591651bd9, 0xbaafd0c30138319b, 0x84a5c1a729e685b9, 0x901d406ccebc1ba4]
+        [
+            0xa7e8fde591651bd9,
+            0xbaafd0c30138319b,
+            0x84a5c1a729e685b9,
+            0x901d406ccebc1ba4
+        ]
     );
 }
 
@@ -98,7 +122,10 @@ fn every_generator_is_open_unit_reproducible_and_restorable() {
             a.next_f64();
         }
         assert_eq!(skipped, a, "{kind:?} skip");
-        assert_ne!(Engine::seeded(kind, 1).words(), Engine::seeded(kind, 2).words());
+        assert_ne!(
+            Engine::seeded(kind, 1).words(),
+            Engine::seeded(kind, 2).words()
+        );
         let mean = (0..20_000).map(|_| a.next_f64()).sum::<f64>() / 20_000.0;
         assert!((mean - 0.5).abs() < 0.01, "{kind:?} mean {mean}");
         assert_eq!(EngineKind::from_name(kind.as_str()), Some(kind));

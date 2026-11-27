@@ -181,16 +181,22 @@ mod tests {
     #[test]
     fn test_spacing_modes_do_not_change_numeric_format() {
         block_on(async {
-            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
-                vec![Value::String("long".to_string().into())],
-            ))
+            format_builtin(
+                None,
+                crate::builtins::common::test_support::builtin_arguments(vec![Value::String(
+                    "long".to_string().into(),
+                )]),
+            )
             .await
             .unwrap();
             assert_eq!(get_display_format(), FormatMode::Long);
 
-            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
-                vec![Value::String("compact".to_string().into())],
-            ))
+            format_builtin(
+                None,
+                crate::builtins::common::test_support::builtin_arguments(vec![Value::String(
+                    "compact".to_string().into(),
+                )]),
+            )
             .await
             .unwrap();
             assert_eq!(
@@ -199,9 +205,12 @@ mod tests {
                 "compact must not reset numeric format"
             );
 
-            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
-                vec![Value::String("loose".to_string().into())],
-            ))
+            format_builtin(
+                None,
+                crate::builtins::common::test_support::builtin_arguments(vec![Value::String(
+                    "loose".to_string().into(),
+                )]),
+            )
             .await
             .unwrap();
             assert_eq!(
@@ -226,9 +235,12 @@ mod tests {
     #[test]
     fn format_builtin_long_sets_mode_and_pi_displays_full_precision() {
         block_on(async {
-            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
-                vec![Value::String("long".to_string().into())],
-            ))
+            format_builtin(
+                None,
+                crate::builtins::common::test_support::builtin_arguments(vec![Value::String(
+                    "long".to_string().into(),
+                )]),
+            )
             .await
             .unwrap();
             assert_eq!(format_number(PI), "3.141592653589793");
@@ -239,9 +251,12 @@ mod tests {
     #[test]
     fn format_builtin_short_pi_displays_four_decimal_places() {
         block_on(async {
-            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
-                vec![Value::String("short".to_string().into())],
-            ))
+            format_builtin(
+                None,
+                crate::builtins::common::test_support::builtin_arguments(vec![Value::String(
+                    "short".to_string().into(),
+                )]),
+            )
             .await
             .unwrap();
             assert_eq!(format_number(PI), "3.1416");
@@ -253,9 +268,12 @@ mod tests {
     #[test]
     fn format_builtin_short_e_always_scientific() {
         block_on(async {
-            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
-                vec![Value::String("shortE".to_string().into())],
-            ))
+            format_builtin(
+                None,
+                crate::builtins::common::test_support::builtin_arguments(vec![Value::String(
+                    "shortE".to_string().into(),
+                )]),
+            )
             .await
             .unwrap();
             assert_eq!(format_number(PI), "3.1416e+00");
@@ -267,14 +285,18 @@ mod tests {
     #[test]
     fn format_builtin_no_args_resets_to_short() {
         block_on(async {
-            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
-                vec![Value::String("long".to_string().into())],
-            ))
+            format_builtin(
+                None,
+                crate::builtins::common::test_support::builtin_arguments(vec![Value::String(
+                    "long".to_string().into(),
+                )]),
+            )
             .await
             .unwrap();
-            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
-                vec![],
-            ))
+            format_builtin(
+                None,
+                crate::builtins::common::test_support::builtin_arguments(vec![]),
+            )
             .await
             .unwrap();
             assert_eq!(get_display_format(), FormatMode::Short);
@@ -285,9 +307,12 @@ mod tests {
     fn format_builtin_rational_pi_approximation() {
         block_on(async {
             // Use MATLAB's canonical keyword "rat" (not "rational").
-            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
-                vec![Value::String("rat".to_string().into())],
-            ))
+            format_builtin(
+                None,
+                crate::builtins::common::test_support::builtin_arguments(vec![Value::String(
+                    "rat".to_string().into(),
+                )]),
+            )
             .await
             .unwrap();
             // 355/113 is the classic rational approximation of pi
@@ -299,9 +324,12 @@ mod tests {
     #[test]
     fn format_builtin_hex_pi() {
         block_on(async {
-            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
-                vec![Value::String("hex".to_string().into())],
-            ))
+            format_builtin(
+                None,
+                crate::builtins::common::test_support::builtin_arguments(vec![Value::String(
+                    "hex".to_string().into(),
+                )]),
+            )
             .await
             .unwrap();
             assert_eq!(format_number(PI), "400921fb54442d18");
@@ -312,9 +340,12 @@ mod tests {
     #[test]
     fn format_builtin_small_value_goes_scientific_in_short() {
         block_on(async {
-            format_builtin(None, crate::builtins::common::test_support::builtin_arguments(
-                vec![Value::String("short".to_string().into())],
-            ))
+            format_builtin(
+                None,
+                crate::builtins::common::test_support::builtin_arguments(vec![Value::String(
+                    "short".to_string().into(),
+                )]),
+            )
             .await
             .unwrap();
             assert_eq!(format_number(1e-5), "1.0000e-05");

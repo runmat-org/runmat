@@ -348,8 +348,13 @@ pub(crate) async fn store(
                 // `s.matlab.commandwindow.NumericFormat.TemporaryValue = 'long'`
                 // writes the same live child back into its group: accept it.
                 if let Some(Ok(assigned)) = recognize(runtime, rhs) {
-                    let child = receiver.child(runtime, field).await.map_err(service_error)?;
-                    if child.identity == assigned.identity && std::rc::Rc::ptr_eq(&child.host, &assigned.host) {
+                    let child = receiver
+                        .child(runtime, field)
+                        .await
+                        .map_err(service_error)?;
+                    if child.identity == assigned.identity
+                        && std::rc::Rc::ptr_eq(&child.host, &assigned.host)
+                    {
                         return Ok(());
                     }
                 }

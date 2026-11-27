@@ -1035,24 +1035,36 @@ pub(crate) mod tests {
             let args = |values: Vec<Value>| {
                 crate::builtins::common::test_support::builtin_arguments(values)
             };
-            block_on(rng_builtin(None, args(vec![Value::Num(7.0), Value::from(name)])))
-                .unwrap_or_else(|error| panic!("rng(7, {name}): {error:?}"));
+            block_on(rng_builtin(
+                None,
+                args(vec![Value::Num(7.0), Value::from(name)]),
+            ))
+            .unwrap_or_else(|error| panic!("rng(7, {name}): {error:?}"));
             let first = draw_uniform(6, name).expect("uniform");
             assert!(first.iter().all(|u| *u > 0.0 && *u < 1.0), "{name}");
             let saved = block_on(rng_builtin(None, args(Vec::new()))).expect("query");
             let Value::Struct(fields) = &saved else {
                 panic!("rng state structure")
             };
-            assert_eq!(fields.fields.get("Type"), Some(&Value::string(name.to_owned())));
+            assert_eq!(
+                fields.fields.get("Type"),
+                Some(&Value::string(name.to_owned()))
+            );
             assert_eq!(fields.fields.get("Seed"), Some(&Value::Num(7.0)));
             let next = draw_uniform(6, name).expect("uniform");
             block_on(rng_builtin(None, args(vec![saved]))).expect("restore");
             assert_eq!(draw_uniform(6, name).expect("uniform"), next, "{name}");
-            block_on(rng_builtin(None, args(vec![Value::Num(7.0), Value::from(name)])))
-                .expect("reseed");
+            block_on(rng_builtin(
+                None,
+                args(vec![Value::Num(7.0), Value::from(name)]),
+            ))
+            .expect("reseed");
             assert_eq!(draw_uniform(6, name).expect("uniform"), first, "{name}");
-            block_on(rng_builtin(None, args(vec![Value::Num(8.0), Value::from(name)])))
-                .expect("reseed");
+            block_on(rng_builtin(
+                None,
+                args(vec![Value::Num(8.0), Value::from(name)]),
+            ))
+            .expect("reseed");
             assert_ne!(draw_uniform(6, name).expect("uniform"), first, "{name}");
         }
         random::reset_rng();

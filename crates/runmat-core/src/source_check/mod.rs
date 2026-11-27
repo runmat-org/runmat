@@ -15,7 +15,9 @@ mod tests;
 pub(crate) fn admit_test_run_memory() {
     use runmat_runtime::analysis::{replace_fea_runtime, FeaRuntimeConfig};
     let current = replace_fea_runtime(FeaRuntimeConfig::default()).expect("analysis config");
-    let staging = current.publication_staging_bytes.or(Some(256 * 1024 * 1024));
+    let staging = current
+        .publication_staging_bytes
+        .or(Some(256 * 1024 * 1024));
     replace_fea_runtime(FeaRuntimeConfig {
         publication_staging_bytes: staging,
         ..current

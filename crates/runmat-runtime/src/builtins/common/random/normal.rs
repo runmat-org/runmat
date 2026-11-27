@@ -2,9 +2,9 @@
 
 mod ziggurat;
 
+use super::generators::NormalTransform;
 use super::reservation::{checked_length, output_storage, service_error};
 use super::turn::RandomTurn;
-use super::generators::NormalTransform;
 use super::RandomState;
 use super::{next_uniform_state, MIN_UNIFORM};
 use crate::context::RuntimeContext;
