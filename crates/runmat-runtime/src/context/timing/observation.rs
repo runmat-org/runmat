@@ -111,7 +111,9 @@ impl RuntimePhysicalObservationClock {
         let epoch = runmat_time::duration_since_epoch();
         let domain = &self.domain.0;
         let monotonic = match domain.source {
-            Source::Monotonic => runmat_time::Instant::now().checked_duration_since(domain.origin)?,
+            Source::Monotonic => {
+                runmat_time::Instant::now().checked_duration_since(domain.origin)?
+            }
             // An OS clock change can move this backwards; the elapsed
             // comparison then reports NonMonotonic, as the reference warns.
             Source::SystemTime => epoch.checked_sub(domain.epoch_origin)?,

@@ -642,14 +642,23 @@ fn language_dispatch_projects_status_and_refuses_missing_report_metadata_after_s
     );
     // The unidentified script has no FunctionTable row; the report is still
     // the full structure with an empty 0-by-1 table.
-    let report = block_on(info.into_language_value(&runtime)).unwrap().unwrap();
+    let report = block_on(info.into_language_value(&runtime))
+        .unwrap()
+        .unwrap();
     let Value::Struct(report) = report.value() else {
         panic!("info structure");
     };
     let names: Vec<_> = report.fields.keys().map(|k| k.to_string()).collect();
     assert_eq!(
         names,
-        ["FunctionTable", "FunctionHistory", "ClockPrecision", "ClockSpeed", "Name", "Overhead"]
+        [
+            "FunctionTable",
+            "FunctionHistory",
+            "ClockPrecision",
+            "ClockSpeed",
+            "Name",
+            "Overhead"
+        ]
     );
     assert!(!runtime.profiler_collector_status().unwrap().running);
     assert_eq!(runtime.profiler_collector_status().unwrap().completed, 1);

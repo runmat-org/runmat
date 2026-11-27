@@ -235,8 +235,16 @@ fn profsave_writes_the_summary_and_function_pages() {
         end
     "#
     ));
-    assert!(dir.path().join("profile_results").join("file0.html").exists());
-    assert!(dir.path().join("profile_results").join("file1.html").exists());
+    assert!(dir
+        .path()
+        .join("profile_results")
+        .join("file0.html")
+        .exists());
+    assert!(dir
+        .path()
+        .join("profile_results")
+        .join("file1.html")
+        .exists());
 }
 
 #[test]

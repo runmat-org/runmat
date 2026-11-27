@@ -176,20 +176,13 @@ impl SelectedExport {
         Ok(selected)
     }
 
-    async fn export(
-        &self,
-        runtime: &RuntimeContext,
-        report: &Value,
-    ) -> BuiltinResult<()> {
+    async fn export(&self, runtime: &RuntimeContext, report: &Value) -> BuiltinResult<()> {
         self.check(runtime)?;
         let rendered = prepare(runtime, self, report).await?;
         self.publish(runtime, rendered).await
     }
 
-    async fn export_current(
-        &self,
-        runtime: &RuntimeContext,
-    ) -> BuiltinResult<()> {
+    async fn export_current(&self, runtime: &RuntimeContext) -> BuiltinResult<()> {
         self.check(runtime)?;
         // The same stopped snapshot as profile('info') is required. Leave
         // the selected filesystem untouched if the full projection refuses.
@@ -260,7 +253,8 @@ impl SelectedExport {
         // Function pages first; the summary that links them is written last.
         for page in &rendered.functions {
             let path = self.path.join(&page.filename);
-            self.write_page(runtime, &path, page.html.as_bytes()).await?;
+            self.write_page(runtime, &path, page.html.as_bytes())
+                .await?;
         }
         let index = self.path.join("file0.html");
         self.write_page(runtime, &index, rendered.index.as_bytes())
@@ -411,7 +405,8 @@ fn relation_rows<'a>(value: &'a Value, field: &str) -> BuiltinResult<Option<Tabl
     Ok((rows.len() != 0).then_some(rows))
 }
 
-const STYLE: &str = "<style>body{font-family:sans-serif;margin:16px}table{border-collapse:collapse}\
+const STYLE: &str =
+    "<style>body{font-family:sans-serif;margin:16px}table{border-collapse:collapse}\
 th,td{border:1px solid #bbb;padding:2px 8px;text-align:left}td.n{text-align:right}</style>";
 
 async fn prepare(
@@ -444,7 +439,9 @@ async fn render(
         cooperation: runtime.cpu_cooperation(),
     };
     let mut facts = Vec::new();
-    facts.try_reserve_exact(table.len()).map_err(|_| too_large())?;
+    facts
+        .try_reserve_exact(table.len())
+        .map_err(|_| too_large())?;
     for row in 0..table.len() {
         checks.checkpoint(1).await?;
         table
@@ -513,8 +510,12 @@ async fn render(
         if links == Links::Files {
             page.write_str("<!doctype html><meta charset=utf-8><title>")
                 .map_err(|_| too_large())?;
-            write_text(&mut page, table.field(row, "FunctionName").expect("validated"), &mut checks)
-                .await?;
+            write_text(
+                &mut page,
+                table.field(row, "FunctionName").expect("validated"),
+                &mut checks,
+            )
+            .await?;
             page.write_str("</title>").map_err(|_| too_large())?;
             page.write_str(STYLE).map_err(|_| too_large())?;
         }
@@ -544,8 +545,13 @@ async fn write_function_page(
 ) -> BuiltinResult<()> {
     let name = table.field(row, "FunctionName").expect("validated");
     let fact = &facts[row];
-    write!(page, "<section id=file{}><p><a href=\"{}\">Profile Summary</a></p><h1>", row + 1, links.href(0))
-        .map_err(|_| too_large())?;
+    write!(
+        page,
+        "<section id=file{}><p><a href=\"{}\">Profile Summary</a></p><h1>",
+        row + 1,
+        links.href(0)
+    )
+    .map_err(|_| too_large())?;
     write_text(page, name, checks).await?;
     page.write_str("</h1><p>").map_err(|_| too_large())?;
     if let Some(kind) = table.field(row, "Type") {
@@ -587,7 +593,8 @@ async fn write_function_page(
             )
             .map_err(|_| too_large())?;
         }
-        page.write_str("</tbody></table>").map_err(|_| too_large())?;
+        page.write_str("</tbody></table>")
+            .map_err(|_| too_large())?;
     }
     if let Some(children) = table.field(row, "Children") {
         write_relations(page, table, Relation::Child, children, fact, links, checks).await?;
@@ -602,7 +609,8 @@ async fn write_function_page(
             )
             .map_err(|_| too_large())?;
         }
-        page.write_str("</tbody></table>").map_err(|_| too_large())?;
+        page.write_str("</tbody></table>")
+            .map_err(|_| too_large())?;
     }
     page.write_str("</section>").map_err(|_| too_large())
 }
@@ -702,8 +710,12 @@ async fn write_relations(
             .field(target, "FunctionName")
             .ok_or_else(|| invalid("missing related FunctionName"))?;
         let calls = whole_statistic(rows.field(row, "NumCalls"), "NumCalls")?;
-        write!(page, "<tr><td>{index}</td><td><a href=\"{}\">", links.href(index as usize))
-            .map_err(|_| too_large())?;
+        write!(
+            page,
+            "<tr><td>{index}</td><td><a href=\"{}\">",
+            links.href(index as usize)
+        )
+        .map_err(|_| too_large())?;
         write_text(page, name, checks).await?;
         page.write_str("</a></td><td>").map_err(|_| too_large())?;
         if let Some(kind) = functions.field(target, "Type") {
@@ -965,7 +977,9 @@ mod tests {
             let details = std::fs::read_to_string(directory.join("file1.html")).unwrap();
             assert!(details.contains("href=\"file0.html\""));
             assert!(details.contains("&lt;source&amp;name&gt;"));
-            assert!(details.contains("<td class=n>4</td><td class=n>2</td><td class=n>0.500000</td>"));
+            assert!(
+                details.contains("<td class=n>4</td><td class=n>2</td><td class=n>0.500000</td>")
+            );
             assert!(details.contains("<h2>Parents (calling functions)</h2>"));
             assert!(details.contains("<h2>Children (called functions)</h2>"));
             assert!(details.contains("<h2>Lines where the most time was spent</h2>"));
@@ -1087,8 +1101,8 @@ mod tests {
                 maximum_history: 8,
             };
             runtime.install_profiler_control_budget(budget).unwrap();
-            let start =
-                crate::context::ProfilerControlRequest::parse(&["on", "-historysize", "8"]).unwrap();
+            let start = crate::context::ProfilerControlRequest::parse(&["on", "-historysize", "8"])
+                .unwrap();
             runtime.control_profiler(start, budget).await.unwrap();
             assert!(runtime.profiler_collector_status().unwrap().running);
             let args = [Value::from("viewer")];
@@ -1102,7 +1116,9 @@ mod tests {
             let shown = shown.borrow();
             assert_eq!(shown.len(), 1);
             assert_eq!(shown[0].0, "Profile Summary");
-            assert!(shown[0].1.contains("<section id=file0><h1>Profile Summary</h1>"));
+            assert!(shown[0]
+                .1
+                .contains("<section id=file0><h1>Profile Summary</h1>"));
         });
     }
 }

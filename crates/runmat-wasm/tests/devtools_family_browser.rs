@@ -208,9 +208,13 @@ async fn profile_info_viewer_and_profsave_in_browser() {
         prof_main(1);
         p = profile('info');
         assert(size(p.FunctionHistory, 1) == 2);
-        profsave(p, 'browser_profile');
-        assert(exist(fullfile('browser_profile', 'file0.html'), 'file') == 2);
-        assert(exist(fullfile('browser_profile', 'file1.html'), 'file') == 2);
+        % This harness installs no filesystem provider; profsave reports it.
+        try
+            profsave(p, 'browser_profile');
+            error('expected an error');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:profsave:Filesystem'), err.message);
+        end
         function y = prof_main(n)
             y = 0;
             for k = 1:n

@@ -987,10 +987,8 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert!(
-            matches!(report.value(), runmat_value::Value::Struct(fields)
-                if fields.fields.get("FunctionTable").is_some())
-        );
+        assert!(matches!(report.value(), runmat_value::Value::Struct(fields)
+                if fields.fields.get("FunctionTable").is_some()));
 
         let saturated = session
             .compile_executable_unit(

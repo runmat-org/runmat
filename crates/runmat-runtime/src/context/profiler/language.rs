@@ -438,7 +438,8 @@ impl RuntimeContext {
                 .map_err(|cause| allocation(self, cause))
         };
         check()?;
-        if request.action == Some(ProfilerAction::Info) && self.profiler_collector_status().is_none()
+        if request.action == Some(ProfilerAction::Info)
+            && self.profiler_collector_status().is_none()
         {
             return Ok(ProfilerLanguageProjection::EmptyInfo(
                 self.profiler_control_status().options,

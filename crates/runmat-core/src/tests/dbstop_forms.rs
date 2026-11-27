@@ -9,7 +9,10 @@ use std::sync::{Arc, Mutex};
 
 const MAIN: &str = "function y = formsMain(x)\ny = x + 1;\ny = formsHelper(y);\nend\nfunction z = formsHelper(w)\nz = w * 2;\nend\n";
 
-fn request(session: &mut RunMatSession, text: &str) -> runmat_runtime::execution::RootedResult<crate::abi::ExecutionOutcome> {
+fn request(
+    session: &mut RunMatSession,
+    text: &str,
+) -> runmat_runtime::execution::RootedResult<crate::abi::ExecutionOutcome> {
     block_on(session.execute_request(crate::abi::ExecutionRequest {
         source: crate::abi::SourceInput::Text {
             name: "<dbstop forms>".into(),
@@ -37,7 +40,10 @@ fn file_function_and_conditional_forms_pause_where_documented() {
         seen.lock().unwrap().push(input.prompt.clone());
         async { Ok(crate::InputResponse::Line("dbcont".into())) }
     });
-    let cd = format!("cd('{}');", temp.path().to_str().unwrap().replace('\'', "''"));
+    let cd = format!(
+        "cd('{}');",
+        temp.path().to_str().unwrap().replace('\'', "''")
+    );
     let setup = request(&mut session, &cd);
     assert!(!setup.has_errors(), "{setup:?}");
     drop(setup);

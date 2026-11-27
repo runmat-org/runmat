@@ -89,7 +89,10 @@ impl ProfilerSnapshot {
                         "M-subfunction",
                     ),
                     Role::Nested => (
-                        owner.map_or_else(|| display.to_owned(), |owner| format!("{owner}>{display}")),
+                        owner.map_or_else(
+                            || display.to_owned(),
+                            |owner| format!("{owner}>{display}"),
+                        ),
                         "M-nested-function",
                     ),
                     Role::Anonymous => (display.to_owned(), "M-anonymous-function"),
@@ -160,8 +163,7 @@ impl ProfilerSnapshot {
             && labels[index + 1..]
                 .iter()
                 .any(|later| later.complete_name == labels[index].complete_name);
-        let interrupted =
-            self.status.fault.is_some() && row.calls > row.completed + row.failed;
+        let interrupted = self.status.fault.is_some() && row.calls > row.completed + row.failed;
         replaced || interrupted
     }
 
@@ -208,30 +210,32 @@ impl ProfilerSnapshot {
                 .incoming_edges(index)
                 .map(|edge| ((edge.parent + 1) as f64, edge.calls as f64))
                 .collect();
-            let children = crate::execution::structure::construct_generated_structure_owned_captured(
-                Some(runtime),
-                Some(captured),
-                CHILD_FIELDS.iter().copied(),
-                &[children.len(), 1],
-                |name, i| {
-                    let (index, calls, time) = children[i];
-                    Ok(Value::Num(match name {
-                        "Index" => index,
-                        "NumCalls" => calls,
-                        _ => time,
-                    }))
-                },
-            )?;
-            let parents = crate::execution::structure::construct_generated_structure_owned_captured(
-                Some(runtime),
-                Some(captured),
-                PARENT_FIELDS.iter().copied(),
-                &[parents.len(), 1],
-                |name, i| {
-                    let (index, calls) = parents[i];
-                    Ok(Value::Num(if name == "Index" { index } else { calls }))
-                },
-            )?;
+            let children =
+                crate::execution::structure::construct_generated_structure_owned_captured(
+                    Some(runtime),
+                    Some(captured),
+                    CHILD_FIELDS.iter().copied(),
+                    &[children.len(), 1],
+                    |name, i| {
+                        let (index, calls, time) = children[i];
+                        Ok(Value::Num(match name {
+                            "Index" => index,
+                            "NumCalls" => calls,
+                            _ => time,
+                        }))
+                    },
+                )?;
+            let parents =
+                crate::execution::structure::construct_generated_structure_owned_captured(
+                    Some(runtime),
+                    Some(captured),
+                    PARENT_FIELDS.iter().copied(),
+                    &[parents.len(), 1],
+                    |name, i| {
+                        let (index, calls) = parents[i];
+                        Ok(Value::Num(if name == "Index" { index } else { calls }))
+                    },
+                )?;
             let executed = self.row_executed_lines(index);
             let n = executed.len();
             let mut data = vec![0.0; n * 3];
@@ -309,7 +313,11 @@ pub(super) fn empty_info_report(
         &[0, 1],
         |_, _| Err(language::invalid("an empty FunctionTable has no rows")),
     )?;
-    let rows = if history == ProfilerHistoryMode::Timestamp { 4 } else { 2 };
+    let rows = if history == ProfilerHistoryMode::Timestamp {
+        4
+    } else {
+        2
+    };
     let history = Tensor::new_2d(Vec::new(), rows, 0).map_err(language::invalid)?;
     let precision = runtime
         .service_ports()
@@ -362,14 +370,18 @@ impl ProfilerSnapshot {
     /// -nohistory the array is 2-by-0.
     fn full_function_history(&self) -> Result<Tensor, crate::RuntimeError> {
         let rows = match self.history_mode {
-            ProfilerHistoryMode::None => return Tensor::new_2d(Vec::new(), 2, 0).map_err(language::invalid),
+            ProfilerHistoryMode::None => {
+                return Tensor::new_2d(Vec::new(), 2, 0).map_err(language::invalid)
+            }
             ProfilerHistoryMode::Sequence => 2,
             ProfilerHistoryMode::Timestamp => 4,
         };
         let mut data = Vec::new();
         let mut columns = 0;
         for event in self.history() {
-            let Some(function) = event.function.filter(|&index| index < self.functions().len())
+            let Some(function) = event
+                .function
+                .filter(|&index| index < self.functions().len())
             else {
                 continue;
             };
