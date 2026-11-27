@@ -1,12 +1,12 @@
 //! Stairs (step) plot implementation
 
 use crate::context::shared_wgpu_context;
+use crate::core::vertex_utils;
 use crate::core::{
     AlphaMode, BoundingBox, DrawCall, GpuVertexBuffer, Material, PipelineType, RenderData, Vertex,
 };
 use crate::gpu::stairs::StairsGpuInputs;
 use crate::gpu::util::readback_scalar_buffer_f64;
-use crate::core::vertex_utils;
 use crate::plots::line::{LineMarkerAppearance, LineStyle};
 use crate::plots::stroke;
 use crate::plots::NumericPlotData;

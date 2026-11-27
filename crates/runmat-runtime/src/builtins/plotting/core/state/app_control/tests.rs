@@ -2890,10 +2890,25 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             }
             assert!(!frame_of(p).classic_input.button_down);
             assert!(!frame_of(p).classic_input.size_changed);
-            // Normalized Units now measure against the panel.
+            // Normalized Units now measure against the panel's content box
+            // (inside the border and below the title), where hosts place it.
             assign(c, "Units", Value::from("normalized")).unwrap();
             assign(c, "Position", row(&[0.5, 0.5, 0.25, 0.25])).unwrap();
-            assert_eq!(frame_of(c).position, [100.0, 60.0, 50.0, 30.0]);
+            let Value::Tensor(inner) = property(p, "InnerPosition") else {
+                panic!("InnerPosition is numeric");
+            };
+            let [width, height] = [
+                inner.as_f64_slice().unwrap()[2],
+                inner.as_f64_slice().unwrap()[3],
+            ];
+            assert_eq!(
+                frame_of(c).position,
+                [0.5 * width, 0.5 * height, 0.25 * width, 0.25 * height]
+            );
+            assert_eq!(
+                frame_of(c).normalized_position,
+                Some([0.5, 0.5, 0.25, 0.25])
+            );
             assign(c, "Units", Value::from("pixels")).unwrap();
             // A classic control can also be created in the panel.
             let inner = make_classic(&[

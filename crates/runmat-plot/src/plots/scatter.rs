@@ -205,10 +205,6 @@ impl ScatterPlot {
             ));
         }
 
-        if x_data.is_empty() {
-            return Err("Cannot create scatter plot with empty data".to_string());
-        }
-
         Ok(Self {
             source_x: Some(x_data),
             source_y: Some(y_data),
@@ -401,10 +397,6 @@ impl ScatterPlot {
                 x_data.len(),
                 y_data.len()
             ));
-        }
-
-        if x_data.is_empty() {
-            return Err("Cannot update with empty data".to_string());
         }
 
         self.source_x = Some(x_data);
@@ -844,5 +836,14 @@ mod tests {
         let styled_scatter = scatter_with_style(x.clone(), y.clone(), 5.0, "g").unwrap();
         assert_eq!(styled_scatter.color, Vec4::new(0.0, 1.0, 0.0, 1.0));
         assert_eq!(styled_scatter.marker_size, 5.0);
+    }
+
+    #[test]
+    fn empty_scatter_draws_nothing() {
+        // scatter([], []) is valid MATLAB: a scatter object with no points.
+        let mut plot = ScatterPlot::new(Vec::new(), Vec::new()).unwrap();
+        let render = plot.render_data();
+        assert!(render.vertices.is_empty());
+        let _ = plot.bounds();
     }
 }
