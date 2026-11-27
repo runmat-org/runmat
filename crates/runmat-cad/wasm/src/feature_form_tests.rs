@@ -281,9 +281,15 @@ fn an_equation_curve_reopens_with_its_equations_as_typed() {
     let text = out["files"][0]["text"].as_str().unwrap().to_owned();
     let form = feature_form(path, &text, "equation1").unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(form.command, "part.curve-equation");
-    assert_eq!(form.values["x"], json!("cos(t) * 10 mm"), "{:?}", form.values);
+    assert_eq!(
+        form.values["x"],
+        json!("cos(t) * 10 mm"),
+        "{:?}",
+        form.values
+    );
     // Confirmed unchanged, the form writes the curve as it was.
-    let again = json!({ "command": form.command, "values": form.values, "replace": "feature:equation1" });
+    let again =
+        json!({ "command": form.command, "values": form.values, "replace": "feature:equation1" });
     let out: Value =
         serde_json::from_str(&edit_json(path, &text, &Files::new(), &again.to_string())).unwrap();
     let after = out["files"][0]["text"].as_str().unwrap_or(&text);

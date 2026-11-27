@@ -1091,18 +1091,33 @@ fn the_sync_record_survives_a_kicad_round_trip() {
 /// A hand-written layout's copper takes its ids on its first edit, so later reads keep them.
 #[test]
 fn an_unwritten_item_takes_its_id_on_the_first_edit() {
-    let mut b = Board::new("ctl", Polygon::default(), Stackup::standard(2, mm(1.6), 1.0, 0.5));
+    let mut b = Board::new(
+        "ctl",
+        Polygon::default(),
+        Stackup::standard(2, mm(1.6), 1.0, 0.5),
+    );
     let net = b.add_net("A", None);
     for k in 0..3 {
         let x = 1.0 + 4.0 * k as f64;
-        b.add_track(Some(net), 0, mm(0.2), Point::mm(x, 1.0), Point::mm(x + 4.0, 1.0));
+        b.add_track(
+            Some(net),
+            0,
+            mm(0.2),
+            Point::mm(x, 1.0),
+            Point::mm(x + 4.0, 1.0),
+        );
     }
     // The text an author writes: no ids.
     let source: String = print_board(&b, &[])
         .lines()
-        .map(|l| match l.split_once("{ id = ").and_then(|(head, rest)| Some((head, rest.split_once(", ")?.1))) {
-            Some((head, rest)) => format!("{head}{{ {rest}\n"),
-            None => format!("{l}\n"),
+        .map(|l| {
+            match l
+                .split_once("{ id = ")
+                .and_then(|(head, rest)| Some((head, rest.split_once(", ")?.1)))
+            {
+                Some((head, rest)) => format!("{head}{{ {rest}\n"),
+                None => format!("{l}\n"),
+            }
         })
         .collect();
     assert!(!source.contains("id = "), "{source}");
@@ -1120,9 +1135,11 @@ fn an_unwritten_item_takes_its_id_on_the_first_edit() {
     let again = parse_board(PATH, &change.source).board.unwrap();
     assert_eq!(again.tracks.keys().copied().collect::<Vec<_>>(), ids[1..]);
     // The same id written twice is an error.
-    let twice = change
-        .source
-        .replacen(&format!("id = {},", ids[2].0), &format!("id = {},", ids[1].0), 1);
+    let twice = change.source.replacen(
+        &format!("id = {},", ids[2].0),
+        &format!("id = {},", ids[1].0),
+        1,
+    );
     assert!(parse_board(PATH, &twice)
         .diagnostics
         .iter()

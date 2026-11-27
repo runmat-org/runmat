@@ -286,7 +286,10 @@ fn edit_reopens_an_annotation_in_its_command_and_confirm_changes_it_in_place() {
     let a = document(&after);
     assert_eq!(a.pmi.annotations.len(), 3, "{after}");
     assert_eq!(a.pmi.annotations[2].id, note, "{after}");
-    assert!(after.contains("Break all edges") && !after.contains("Break sharp edges"), "{after}");
+    assert!(
+        after.contains("Break all edges") && !after.contains("Break sharp edges"),
+        "{after}"
+    );
 }
 
 #[test]
