@@ -2,7 +2,7 @@
 //! identity and bounded bytes. The original caller polls the actual file
 //! capability under its selected Runtime/workspace/filesystem authority.
 use std::{
-    future::{poll_fn, Future},
+    future::poll_fn,
     io,
     ops::Range,
     rc::Rc,
