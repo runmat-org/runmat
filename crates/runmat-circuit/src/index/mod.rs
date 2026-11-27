@@ -78,6 +78,17 @@ pub struct SimulationRow {
     /// The probes that are pin currents.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub currents: Vec<String>,
+    /// Its analyses by name (`step` → `tran`), in name order: the Outline's rows under the
+    /// simulation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub analyses: Vec<SimulationAnalysisRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SimulationAnalysisRow {
+    pub name: String,
+    /// The analysis keyword (`op`, `dc`, `ac`, `tran`, `noise`, `temperature`, `monte_carlo`).
+    pub kind: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -610,6 +621,14 @@ pub fn build_index(
                     .iter()
                     .filter(|p| matches!(p, crate::simulation::SimProbe::Pin { .. }))
                     .map(|p| p.name())
+                    .collect(),
+                analyses: s
+                    .analyses
+                    .iter()
+                    .map(|(name, a)| SimulationAnalysisRow {
+                        name: name.clone(),
+                        kind: a.word().to_string(),
+                    })
                     .collect(),
             })
             .collect(),
