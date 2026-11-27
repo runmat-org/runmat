@@ -38,7 +38,7 @@ fn run(op: Op, values: Vec<Value>) -> RootedValue {
     futures::executor::block_on(invoke(op, None, arguments(values))).unwrap()
 }
 #[test]
-fn calendar_components_shapes_and_double_comparison_handle_missing_and_infinite_values() {
+fn calendar_components_shapes_and_logical_comparison_handle_missing_and_infinite_values() {
     for (left, right, equal) in [
         (0., 0., true),
         (0., 0.5e-12, true),
@@ -53,12 +53,9 @@ fn calendar_components_shapes_and_double_comparison_handle_missing_and_infinite_
         let rhs = scalar(right, 0.);
         assert_eq!(
             run(Op::Eq, vec![lhs.clone(), rhs.clone()]).value(),
-            &Value::Num(if equal { 1. } else { 0. })
+            &Value::Bool(equal)
         );
-        assert_eq!(
-            run(Op::Ne, vec![lhs, rhs]).value(),
-            &Value::Num(if equal { 0. } else { 1. })
-        );
+        assert_eq!(run(Op::Ne, vec![lhs, rhs]).value(), &Value::Bool(!equal));
     }
     let lhs = scalar(1., 2.);
     let rhs = calendar_value(vec![2., 3.], vec![4., 5.], vec![1, 2]);
@@ -74,10 +71,10 @@ fn calendar_components_shapes_and_double_comparison_handle_missing_and_infinite_
     }
     let empty = calendar_value(vec![], vec![], vec![0, 2]);
     let output = run(Op::Eq, vec![empty.clone(), empty]);
-    let Value::Tensor(tensor) = output.value() else {
-        panic!("empty comparison tensor")
+    let Value::LogicalArray(array) = output.value() else {
+        panic!("empty comparison logical array")
     };
-    assert_eq!(tensor.shape(), [0, 2]);
+    assert_eq!(array.shape.to_vec(), vec![0, 2]);
     let other_shape = calendar_value(vec![2., 3.], vec![4., 5.], vec![2, 1]);
     assert!(
         futures::executor::block_on(invoke(Op::Plus, None, arguments(vec![rhs, other_shape])))
@@ -134,8 +131,8 @@ fn public_residual_calls_keep_class_status_outputs_and_output_preflight() {
         match op {
             Op::IsDatetime => assert_eq!(output.value(), &Value::Bool(true)),
             Op::DateTick => assert_eq!(output.value(), &Value::Num(0.)),
-            Op::Eq => assert_eq!(output.value(), &Value::Num(1.)),
-            Op::Ne => assert_eq!(output.value(), &Value::Num(0.)),
+            Op::Eq => assert_eq!(output.value(), &Value::Bool(true)),
+            Op::Ne => assert_eq!(output.value(), &Value::Bool(false)),
             _ => assert!(is_calendar_duration_object(output.value())),
         }
         futures::executor::block_on(

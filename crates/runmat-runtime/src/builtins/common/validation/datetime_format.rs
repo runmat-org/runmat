@@ -13,7 +13,10 @@ pub(crate) fn datetime_format_to_strftime(format: &str) -> String {
 pub(crate) fn write_datetime_format_to_strftime(out: &mut dyn Write, format: &str) -> fmt::Result {
     const TOKENS: &[Replacement] = &[
         ('y', 4, "%Y"),
+        ('M', 4, "%B"),
         ('M', 3, "%b"),
+        ('E', 4, "%A"),
+        ('E', 3, "%a"),
         ('M', 2, "%m"),
         ('d', 2, "%d"),
         ('H', 2, "%H"),

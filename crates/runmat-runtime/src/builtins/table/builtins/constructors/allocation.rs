@@ -666,15 +666,20 @@ mod tests {
             run_tail(objects, 1.0);
             drop(request);
             let entries = crate::console::take_thread_buffer();
+            // MATLAB disp layout: centered names over underlines as wide as
+            // each column; the preview trims trailing alignment spaces.
             let mixed = format!(
-                "1x2 table\n{:<20}  Text    \n18446744073709551615  \"界\nx\"  \n",
+                "{:>16}{:>17}\n    {}    {}\n    18446744073709551615    \"界\nx\"\n",
                 "Exact",
+                "Text",
+                "_".repeat(20),
+                "_".repeat(6),
             );
             let date = "1969-12-31 19:00:01.500 -05:00";
             let zoned = format!(
-                "1x1 table\n{:<width$}\n{date}\n",
+                "{:>21}\n    {}\n    {date}\n",
                 "Time",
-                width = date.len()
+                "_".repeat(date.len())
             );
             assert_eq!(
                 entries.iter().map(|entry| entry.text.as_str()).collect::<Vec<_>>(),

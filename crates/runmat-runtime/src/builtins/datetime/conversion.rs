@@ -44,7 +44,7 @@ pub(super) fn component_tensor_from_datetime(
     label: &str,
     extractor: impl Fn(&NaiveDateTime) -> f64,
 ) -> BuiltinResult<Value> {
-    let serials = serials_from_datetime_value(value)?;
+    let serials = local_serials_from_datetime_value(value)?;
     let values = tensor::tensor_values_f64_cow(&serials);
     let mut out = Vec::with_capacity(values.len());
     for serial in values.iter().copied() {
@@ -198,7 +198,7 @@ pub(super) fn month_name(month: u32, short: bool) -> &'static str {
 }
 
 pub(super) fn month_names_from_datetime(value: &Value, short: bool) -> BuiltinResult<Value> {
-    let serials = serials_from_datetime_value(value)?;
+    let serials = local_serials_from_datetime_value(value)?;
     let values = tensor::tensor_values_f64_cow(&serials);
     let shape = tensor::default_shape_for(serials.shape(), values.len());
     let mut out = Vec::with_capacity(values.len());
@@ -225,13 +225,24 @@ pub(super) fn tensor_or_scalar(data: Vec<f64>, shape: Vec<usize>) -> BuiltinResu
     }
 }
 
+/// Comparison results: a logical scalar or a logical array of `shape`.
+pub(super) fn logical_or_scalar(data: Vec<bool>, shape: Vec<usize>) -> BuiltinResult<Value> {
+    if data.len() == 1 {
+        Ok(Value::Bool(data[0]))
+    } else {
+        runmat_value::LogicalArray::new(data.into_iter().map(u8::from).collect(), shape)
+            .map(Value::LogicalArray)
+            .map_err(|err| datetime_error(format!("datetime: {err}")))
+    }
+}
+
 pub(super) fn numeric_or_datetime_serial_tensor(
     runtime: Option<&crate::context::RuntimeContext>,
     value: Value,
     context: &str,
 ) -> BuiltinResult<Tensor> {
     match &value {
-        Value::Object(obj) if obj.is_class(DATETIME_CLASS) => serial_tensor_for_object(obj),
+        Value::Object(obj) if obj.is_class(DATETIME_CLASS) => local_serial_tensor_for_object(obj),
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
             let (serials, shape, _) = parse_text_input_with_runtime(&value, None, runtime)?;
             Tensor::new(serials, shape).map_err(|err| datetime_error(format!("{context}: {err}")))

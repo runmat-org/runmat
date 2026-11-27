@@ -1224,7 +1224,7 @@ fn managed_object_report_renders_only_exact_stored_members_and_table_properties(
     assert_eq!(entries.len(), 3);
     assert_eq!(entries[0].text.as_str(), concat!(
         "example.DetailedObject with properties:\n",
-        "    alpha: \"stored\"\n    sharedConstant: \"kept \"\"é\"\"\"\n    zeta: \"not the getter result\"\n",
+        "    alpha: \"stored\"\n    sharedConstant: \"kept \"é\"\"\n    zeta: \"not the getter result\"\n",
         "  Verified public method declarations: DetailedObject, assemble, display\n",
         "  Superclasses: example.DisplayBase\n",
     ));

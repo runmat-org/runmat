@@ -1568,7 +1568,7 @@ mod tests {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn cwd_lock() -> std::sync::MutexGuard<'static, ()> {
+    fn cwd_lock() -> runmat_filesystem::ProviderOverrideGuard {
         runmat_filesystem::provider_override_lock()
     }
 

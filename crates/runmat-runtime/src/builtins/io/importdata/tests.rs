@@ -2,14 +2,14 @@ use super::*;
 use futures::executor::block_on;
 use runmat_value::Tensor;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, MutexGuard};
+use std::sync::Arc;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture {
     path: PathBuf,
     _owner: fs::ProviderGuard,
-    _lock: MutexGuard<'static, ()>,
+    _lock: runmat_filesystem::ProviderOverrideGuard,
 }
 
 impl std::ops::Deref for Fixture {

@@ -37,7 +37,7 @@ impl Unit {
         }
     }
 
-    fn seconds(self) -> i64 {
+    pub(super) fn seconds(self) -> i64 {
         match self {
             Self::Second => 1,
             Self::Minute => 60,

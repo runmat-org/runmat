@@ -226,6 +226,20 @@ pub(super) fn nominal_addlevels(
     nominal_edit(request, entry, 2)
 }
 
+pub(super) fn nominal_mergelevels(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    nominal_edit(request, entry, 3)
+}
+
+pub(super) fn nominal_reorderlevels(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    nominal_edit(request, entry, 2)
+}
+
 pub(super) fn nominal_setlabels(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,
@@ -338,4 +352,115 @@ pub(super) fn dictionary_subsasgn(
     entry: &BuiltinCatalogEntry,
 ) -> CallInference {
     infer(request, entry, standard::DICTIONARY, true)
+}
+
+/// Categorical and nominal paren indexing: the receiver class is checked; the
+/// result shape depends on the runtime subscript, so it stays unknown.
+fn category_index(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+    class: StaticClassIdentity,
+    assignment: bool,
+) -> CallInference {
+    let expected_count = if assignment { 3 } else { 2 };
+    let mut diagnostics = Vec::new();
+    if request.arguments.len() != expected_count {
+        diagnostics.push(argument_error(
+            "RM-CATEGORICAL-SUBSCRIPT-ARITY",
+            format!("expected {expected_count} inputs"),
+            0,
+        ));
+    }
+    if let Some(receiver) = request.arguments.first() {
+        let admissible = match &receiver.kind {
+            ValueKindFact::Unknown => true,
+            ValueKindFact::Object(object) => object
+                .runtime_class
+                .as_ref()
+                .is_none_or(|actual| actual == &class.owned()),
+            _ => false,
+        };
+        if !admissible {
+            diagnostics.push(argument_error(
+                "RM-CATEGORICAL-SUBSCRIPT-RECEIVER",
+                format!("expected a {} object", class.display_name()),
+                0,
+            ));
+        }
+    }
+    let output = ValueFact::proven(
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(class.owned()),
+            properties: BTreeMap::new(),
+            properties_complete: false,
+            handle_semantics: Some(false),
+        }),
+        ShapeFact::Unknown,
+        StorageFact::Opaque,
+    );
+    finish_fixed(entry, request, output, diagnostics)
+}
+
+pub(super) fn nominal_subsasgn(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    category_index(request, entry, standard::NOMINAL, true)
+}
+
+pub(super) fn categorical_subsref(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    category_index(request, entry, standard::CATEGORICAL, false)
+}
+
+pub(super) fn categorical_subsasgn(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    category_index(request, entry, standard::CATEGORICAL, true)
+}
+
+pub(super) fn categories(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if request.arguments.len() != 1 {
+        diagnostics.push(argument_error(
+            "RM-CATEGORIES-ARITY",
+            "expected one categorical array",
+            0,
+        ));
+    }
+    if let Some(receiver) = request.arguments.first() {
+        let admissible = match &receiver.kind {
+            ValueKindFact::Unknown => true,
+            ValueKindFact::Object(object) => object
+                .runtime_class
+                .as_ref()
+                .is_none_or(|class| class == &standard::CATEGORICAL.owned()),
+            _ => false,
+        };
+        if !admissible {
+            diagnostics.push(argument_error(
+                "RM-CATEGORIES-RECEIVER",
+                "expected a categorical array",
+                0,
+            ));
+        }
+    }
+    let output = ValueFact::proven(
+        ValueKindFact::Cell(CellFact {
+            element: Box::new(ValueFact::proven(
+                ValueKindFact::Character,
+                ShapeFact::from(vec![Some(1), None]),
+                StorageFact::Dense,
+            )),
+            elements: Vec::new(),
+            elements_complete: false,
+        }),
+        ShapeFact::from(vec![None, Some(1)]),
+        StorageFact::Dense,
+    );
+    finish_fixed(entry, request, output, diagnostics)
 }

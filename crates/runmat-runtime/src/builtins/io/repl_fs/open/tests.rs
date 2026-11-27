@@ -71,7 +71,7 @@ fn set_workspace(entries: &[(&str, Value)]) {
     });
 }
 
-fn workspace_guard() -> std::sync::MutexGuard<'static, ()> {
+fn workspace_guard() -> crate::workspace::WorkspaceTestGuard {
     crate::workspace::test_guard()
 }
 

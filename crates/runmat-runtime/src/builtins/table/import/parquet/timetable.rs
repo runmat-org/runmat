@@ -13,6 +13,38 @@ pub(in crate::builtins::table) struct ParquetWriteAxis<'a> {
     pub value: &'a Value,
 }
 
+/// Table row names as the column parquetwrite writes for them: "Table row
+/// names ... are converted into a new table variable before being written"
+/// (www.mathworks.com/help/matlab/ref/parquetwrite.html). The column takes
+/// the first dimension name (`Row` by default).
+pub(in crate::builtins::table) fn parquet_write_row_names(
+    object: &ObjectInstance,
+    height: usize,
+) -> BuiltinResult<Option<(String, Vec<String>)>> {
+    if object.is_class(TIMETABLE_CLASS) {
+        return Ok(None);
+    }
+    let rows = (0..height).collect::<Vec<_>>();
+    let Some(names) = crate::builtins::table::selected_row_names(object, &rows)? else {
+        return Ok(None);
+    };
+    if names.len() != height {
+        return Err(invalid_variable(
+            "parquetwrite: table row names must have one name per row",
+        ));
+    }
+    let props = table_public_properties(object)?;
+    let name = props
+        .fields
+        .get(DIMENSION_NAMES)
+        .map(string_list)
+        .transpose()?
+        .and_then(|dimensions| dimensions.into_iter().next())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "Row".to_owned());
+    Ok(Some((name, names)))
+}
+
 pub(in crate::builtins::table) fn parquet_write_axis(
     object: &ObjectInstance,
     height: usize,
@@ -143,7 +175,7 @@ pub(super) fn publish(
     let Value::Object(object) = &mut result else {
         unreachable!("canonical timetable constructor")
     };
-    set_timetable_row_times(runtime, object, Some(times))?;
+    set_timetable_row_times(runtime, object, Some(times), None)?;
     if dimensions != ["Time", DEFAULT_VARIABLE_DIM_NAME] {
         let properties = table_public_properties(object)?;
         let dimensions =

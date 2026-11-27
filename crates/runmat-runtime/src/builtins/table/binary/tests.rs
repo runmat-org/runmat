@@ -194,7 +194,7 @@ fn timetable(values: &[f64], row_times: Vec<u64>) -> Value {
     let times = Value::Tensor(
         Tensor::new_integer(IntegerStorage::U64(row_times), vec![values.len(), 1]).unwrap(),
     );
-    super::super::set_timetable_row_times(None, object, Some(times)).unwrap();
+    super::super::set_timetable_row_times(None, object, Some(times), None).unwrap();
     value
 }
 

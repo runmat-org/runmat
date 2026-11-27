@@ -60,11 +60,6 @@ pub(crate) async fn parquetwrite_builtin(
                 "writing to this URL is not supported; write to a file or a remote storage location",
             ));
         }
-        if selected_row_names(table, &[])?.is_some() {
-            return Err(invalid(
-                "Parquet table row-name encoding is not available yet",
-            ));
-        }
         let writer = WriterIdentity {
             name: NAME,
             io_error: &PARQUETWRITE_IO_ERROR,
@@ -81,12 +76,14 @@ pub(crate) async fn parquetwrite_builtin(
         let original_names = table_variable_names_from_object(table)?;
         let rows = table_height(table)?;
         let axis = parquet_write_axis(table, rows).map_err(|cause| invalid(cause.message()))?;
+        let row_names = crate::builtins::table::import::parquet_write_row_names(table, rows)
+            .map_err(|cause| invalid(cause.message()))?;
         let options =
             controls::Options::parse(args.view().range(1..)?, original_names.clone(), rows)?;
         let values =
             table_variables_ref(table)?.ok_or_else(|| invalid("missing variable storage"))?;
         work.check()?;
-        let data = encoding::encode(rows, &original_names, values, options, axis)?;
+        let data = encoding::encode(rows, &original_names, values, options, axis, row_names)?;
         work.check()?;
         let publication = table_write::publish(runtime, writer, &selected, &data);
         match runtime {

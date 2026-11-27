@@ -45,8 +45,8 @@ async fn xmlread_builtin(
 #[path = "tests/write_owner.rs"]
 mod write_owner;
 
-fn fs_test_guard() -> Option<std::sync::MutexGuard<'static, ()>> {
-    crate::builtins::common::test_support::provider_override_test_lock()
+fn fs_test_guard() -> runmat_filesystem::ProviderOverrideGuard {
+    runmat_filesystem::provider_override_lock()
 }
 
 #[test]

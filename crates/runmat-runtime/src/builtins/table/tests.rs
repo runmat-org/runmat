@@ -3097,7 +3097,7 @@ fn array2table_supports_current_names_and_properties_rules() {
         vec![
             Value::from("VariableNames"),
             Value::StringArray(
-                StringArray::new(vec!["Rows".into(), "B".into()], vec![1, 2]).unwrap(),
+                StringArray::new(vec!["Row".into(), "B".into()], vec![1, 2]).unwrap(),
             ),
         ],
         vec![
@@ -4339,6 +4339,8 @@ fn parquet_datastore_rejects_sparse_complex_and_nested_integer_storage() {
 
 #[test]
 fn parquet_datastore_records_supported_double_controls_and_rejects_unknown_options() {
+    // The relative location resolves against the process provider and folder.
+    let _provider = runmat_filesystem::provider_override_lock();
     let location = [Value::from("sample.parquet")];
     assert!(block_on(crate::call_builtin_async_with_outputs(
         "parquetDatastore",

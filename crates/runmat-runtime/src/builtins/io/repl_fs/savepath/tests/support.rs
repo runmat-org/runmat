@@ -3,8 +3,8 @@ use std::path::Path;
 
 use runmat_value::Value;
 
-pub(super) fn lock() -> Option<std::sync::MutexGuard<'static, ()>> {
-    crate::builtins::common::test_support::provider_override_test_lock()
+pub(super) fn lock() -> runmat_filesystem::ProviderOverrideGuard {
+    runmat_filesystem::provider_override_lock()
 }
 
 pub(super) fn run(

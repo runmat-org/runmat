@@ -84,6 +84,26 @@ pub fn write_number(out: &mut dyn fmt::Write, value: f64, mode: FormatMode) -> f
     }
 }
 
+/// Write a single-precision value. The long styles show the digits a single
+/// carries (format.html: "long" has 7 digits after the decimal point for
+/// single, "longE" and "longG" likewise), and hex shows its 32 bits; the other
+/// styles match double.
+pub fn write_single_number(out: &mut dyn fmt::Write, value: f32, mode: FormatMode) -> fmt::Result {
+    let v = f64::from(value);
+    if !value.is_finite() || mode == FormatMode::Plus {
+        return write_number(out, v, mode);
+    }
+    let v = if v == 0.0 { 0.0 } else { v };
+    match mode {
+        FormatMode::Hex => write!(out, "{:08x}", value.to_bits()),
+        FormatMode::Long => write_fixed_or_scientific(out, v, 7, 7),
+        FormatMode::LongE => write_scientific(out, v, 7),
+        FormatMode::LongG => write_compact(out, v, 7),
+        FormatMode::LongEng => write_engineering(out, v, Some(6)),
+        other => write_number(out, v, other),
+    }
+}
+
 // Used only for scientific notation or the compact fixed interval [1e-4, 1e6).
 // The largest supported mantissa has 19 fractional digits; even with a sign,
 // point, seven integer digits, and an exponent, the scratch fits on the stack.

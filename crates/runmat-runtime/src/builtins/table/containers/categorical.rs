@@ -2,6 +2,7 @@ use super::*;
 use crate::builtins::table::display::trim_float;
 use runmat_value::{NumericScalar, StringElement};
 
+mod assign;
 mod labels;
 mod levels;
 mod level_queries;
@@ -11,16 +12,18 @@ mod dictionary;
 mod mat;
 mod row_append;
 pub(crate) use self::labels::{categorical_label_view, CategoricalLabelView};
+pub(crate) use assign::{categorical_paren_assign, categorical_paren_read};
 pub(crate) use clip::clip_categorical;
 pub(crate) use concat::{
-    categorical_concat_codes, categorical_concat_finish, is_categorical_operand,
+    categorical_concat_codes, categorical_concat_finish, categorical_values_equal,
+    is_categorical_operand,
 };
 pub(crate) use dictionary::{
     append_categorical_category, categorical_bin_column, categorical_bin_column_with_shape,
 };
 pub(in crate::builtins::table) use levels::{
     nominal_add_levels, nominal_drop_levels, nominal_is_level, nominal_level_counts,
-    nominal_levels, nominal_set_labels,
+    nominal_levels, nominal_merge_levels, nominal_reorder_levels, nominal_set_labels,
 };
 pub(crate) use mat::restore_categorical_mat;
 pub(in crate::builtins::table) use row_append::CategoricalRowAppend;
@@ -1508,22 +1511,20 @@ struct CategoricalCompareOperand {
 
 fn categorical_compare_base(value: &Value) -> Option<CategoricalCompareBase> {
     match value {
-        Value::Object(object) if object.is_class(CATEGORICAL_CLASS) => {
-            Some(CategoricalCompareBase {
-                categories: categorical_categories(object).ok()?,
-            })
-        }
+        Value::Object(object) if has_category_storage(object) => Some(CategoricalCompareBase {
+            categories: categorical_categories(object).ok()?,
+        }),
         _ => None,
     }
 }
 
 fn validate_categorical_category_compatibility(lhs: &Value, rhs: &Value) -> BuiltinResult<()> {
     let left = match lhs {
-        Value::Object(object) if object.is_class(CATEGORICAL_CLASS) => Some(object),
+        Value::Object(object) if has_category_storage(object) => Some(object),
         _ => None,
     };
     let right = match rhs {
-        Value::Object(object) if object.is_class(CATEGORICAL_CLASS) => Some(object),
+        Value::Object(object) if has_category_storage(object) => Some(object),
         _ => None,
     };
     let (Some(left), Some(right)) = (left, right) else {
@@ -1542,7 +1543,7 @@ fn categorical_compare_operand(
     categories: &[String],
 ) -> BuiltinResult<CategoricalCompareOperand> {
     match value {
-        Value::Object(object) if object.is_class(CATEGORICAL_CLASS) => {
+        Value::Object(object) if has_category_storage(object) => {
             let object_categories = categorical_categories(object)?;
             let codes = categorical_codes(object)?;
             let mapped = (0..codes.len())

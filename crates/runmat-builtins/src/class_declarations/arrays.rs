@@ -33,6 +33,7 @@ fn find(identity: &ClassIdentity) -> Option<&'static ExternalClassDeclaration> {
                 standard::CALENDAR_DURATION,
                 standard::DL_ARRAY,
                 standard::NOMINAL,
+                standard::CATEGORICAL,
             ]
             .into_iter()
             .map(|class| {
@@ -95,9 +96,21 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
                 "getlevels",
                 "isundefined",
                 "levelcounts",
+                "mergelevels",
+                "reorderlevels",
                 "setlabels",
+                "subsasgn",
                 "subsref",
             ],
+        )
+    } else if identity.is(standard::CATEGORICAL) {
+        // Parenthesis indexing and assignment of the stored codes
+        // (www.mathworks.com/help/matlab/ref/categorical.html).
+        (
+            standard::CATEGORICAL,
+            real_property("Codes"),
+            Vec::new(),
+            vec!["subsasgn", "subsref"],
         )
     } else if identity.is(standard::DL_ARRAY) {
         (
@@ -167,6 +180,7 @@ mod tests {
             standard::CALENDAR_DURATION,
             standard::DL_ARRAY,
             standard::NOMINAL,
+            standard::CATEGORICAL,
         ] {
             let declaration = declaration(&class.owned()).unwrap();
             assert!(declaration.array_shape.is_some());

@@ -214,6 +214,9 @@ pub async fn mutate_with_plan(
         Value::Bool(value) => {
             super::write_slice::delete_bool_with_plan(context, value, plan, &rhs).await
         }
+        Value::CharArray(value) => character::delete(context, value, plan, &rhs),
+        Value::StringArray(value) => text::delete(context, value, plan, &rhs),
+        Value::String(value) => text::delete_scalar(context, value, plan, &rhs),
         _ => Err(invalid_base()),
     }
 }

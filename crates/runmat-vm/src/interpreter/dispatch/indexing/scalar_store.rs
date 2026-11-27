@@ -63,6 +63,40 @@ pub(super) async fn dispatch(
                 "StackUnderflow",
                 "stack underflow",
             ))?;
+            if delete
+                && (matches!(
+                    base,
+                    Value::CharArray(_) | Value::StringArray(_) | Value::String(_)
+                ) || (indices.len() > 1 && matches!(base, Value::Cell(_))))
+            {
+                // Text and subscripted cell deletion use the runtime's one
+                // null-assignment owner.
+                let shape = index_value::shape_borrowed(&base)
+                    .map(|shape| shape.as_slice().to_vec())
+                    .unwrap_or_else(|| vec![1, 1]);
+                let selectors = runmat_runtime::context::host_allocation::initialize_host_array(
+                    Some(runtime),
+                    indices.len(),
+                    |ordinal| Ok(SliceSelector::Scalar(indices[ordinal])),
+                )?;
+                let plan = runmat_runtime::indexing::plan::build_index_plan_in_context(
+                    runtime,
+                    &selectors,
+                    indices.len(),
+                    &shape,
+                )?;
+                stack.try_push(
+                    index_value::mutate_with_plan(
+                        Some(runtime),
+                        base,
+                        &plan,
+                        rhs,
+                        runmat_types::PlaceMutationKind::Delete,
+                    )
+                    .await?,
+                )?;
+                return Ok(true);
+            }
             match base {
                 Value::Foreign(reference) => {
                     if delete {
@@ -133,12 +167,6 @@ pub(super) async fn dispatch(
                         return Err(crate::interpreter::errors::mex(
                             "UnsupportedAssignmentRank",
                             "Only 1D/2D scalar assignment supported",
-                        ));
-                    }
-                    if delete && indices.len() != 1 {
-                        return Err(crate::interpreter::errors::mex(
-                            "UnsupportedDeletion",
-                            "Indexed deletion is only supported for linear vector indices",
                         ));
                     }
                     let shape = index_value::shape_borrowed(&base).ok_or_else(|| {

@@ -182,7 +182,7 @@ mod tests {
     }
 
     fn test_guard() -> (
-        std::sync::MutexGuard<'static, ()>,
+        crate::workspace::WorkspaceTestGuard,
         std::sync::MutexGuard<'static, ()>,
     ) {
         let workspace = crate::workspace::test_guard();

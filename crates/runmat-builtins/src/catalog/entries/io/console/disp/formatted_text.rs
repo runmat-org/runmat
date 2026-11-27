@@ -72,7 +72,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationSection {
             heading: "Render logical values and markup",
-            paragraphs: &["Set UseTrueFalseForLogical=true to write true and false instead of 1 and 0. Set SuppressMarkup=true to omit generated table-heading markup. Markup in an input string is preserved. Both options take a logical scalar or the numbers 0 and 1."],
+            paragraphs: &["Set UseTrueFalseForLogical=true to write true and false instead of 1 and 0. Set SuppressMarkup=true to omit the <strong> markup around table headings and underlines. Markup in an input string is preserved. Both options take a logical scalar or the numbers 0 and 1.", "A table is written in the disp layout: each variable name centered over an underline as wide as its column, a blank line under the underlines in loose spacing, and the rows indented by four spaces with four spaces between columns. Numbers align right in the compact numeric style (5670, 868.54), or in the selected NumericFormat."],
         },
         BuiltinDocumentationSection {
             heading: "Capture output from a class",

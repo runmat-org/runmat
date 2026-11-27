@@ -123,8 +123,9 @@ impl<'a> ZonedWork<'a> {
                 [text] => text.text_ref().map(OptionText::Borrowed),
                 _ => None,
             },
+            // '' (0x0 char) is empty option text, as in 'TimeZone',''.
             Value::CharArray(array)
-                if array.rows == 1
+                if (array.rows == 1 || array.data().is_empty())
                     && crate::builtins::common::shape::effective_rank(array.shape()) == 2
                     && array.validate_layout().is_ok() =>
             {
@@ -312,6 +313,96 @@ pub(super) async fn from_fixed_civil_scalar(
     .await
 }
 
+/// `datetime(..., 'TimeZone', tz)` for every input form without a dedicated
+/// exact path: `civil` is the unzoned datetime the same inputs construct, and
+/// each clock time is read in `tz`. A clock time in a gap moves forward by the
+/// gap length; one in a fold takes the earlier instant.
+pub(super) async fn from_civil_datetime(
+    work: &mut ZonedWork<'_>,
+    civil: &Value,
+    options: &DatetimeOptions<'_>,
+) -> BuiltinResult<Value> {
+    let zone = explicit_zone(options)?;
+    clock_in_zone(work, civil, zone, options).await
+}
+
+/// The clock times of an unzoned datetime read in `zone` (as
+/// `datetime(t, 'TimeZone', zone)`), keeping its Format. Zoned calendar
+/// operations (dateshift) run on the clock times and come back through here.
+pub(crate) async fn datetime_clock_in_zone(
+    runtime: Option<&RuntimeContext>,
+    civil: &Value,
+    zone: &str,
+) -> BuiltinResult<Value> {
+    let zone = DatetimeZone::parse(zone)
+        .ok_or_else(|| datetime_argument_error("datetime: stored time zone is not supported"))?;
+    let mut work = ZonedWork::capture(runtime)?;
+    ensure_datetime_class_registered();
+    clock_in_zone(&mut work, civil, zone, &DatetimeOptions::default()).await
+}
+
+async fn clock_in_zone(
+    work: &mut ZonedWork<'_>,
+    civil: &Value,
+    zone: DatetimeZone<'_>,
+    options: &DatetimeOptions<'_>,
+) -> BuiltinResult<Value> {
+    let Value::Object(object) = civil else {
+        return Err(datetime_error("datetime: expected a datetime value"));
+    };
+    let serials = local_serial_tensor_for_object(object)?;
+    let len = serials.len();
+    let shape = if serials.shape().is_empty() {
+        vec![1, 1]
+    } else {
+        serials.shape().to_vec()
+    };
+    let default_format = datetime_format_from_value(civil)?;
+    let calendar = crate::context::ZonedCivilCalendar::capture(zone, work.runtime)?;
+    from_instants(work, zone, &shape, len, options, &default_format, |index| {
+        let serial = tensor::tensor_value_f64(&serials, index);
+        if serial.is_nan() {
+            return Ok(None);
+        }
+        calendar
+            .resolve_local(clock_from_serial(serial)?)
+            .map(Some)
+            .ok_or_else(|| datetime_error("datetime: civil time is outside the supported range"))
+    })
+    .await
+}
+
+/// `datetime(t)` and `datetime(t, 'TimeZone', tz)` for a zoned `t`: the same
+/// instants, displayed in `tz` when it is given.
+pub(super) async fn rezone(
+    work: &mut ZonedWork<'_>,
+    source: &Value,
+    options: &DatetimeOptions<'_>,
+) -> BuiltinResult<Value> {
+    let Value::Object(object) = source else {
+        return Err(datetime_error("datetime: expected a datetime value"));
+    };
+    let array = runmat_value::zoned_datetime::ZonedArray::from_object(object)
+        .map_err(datetime_error)?
+        .ok_or_else(|| datetime_error("datetime: expected a zoned datetime value"))?;
+    let zone = match options.time_zone {
+        Some(_) => explicit_zone(options)?,
+        None => array.time_zone(),
+    };
+    let default_format = datetime_format_from_value(source)?;
+    let shape = array.shape().to_vec();
+    from_instants(
+        work,
+        zone,
+        &shape,
+        array.len(),
+        options,
+        &default_format,
+        |index| array.at(index).map_err(datetime_error),
+    )
+    .await
+}
+
 pub(super) async fn from_posix(
     work: &mut ZonedWork<'_>,
     input: &Value,
@@ -383,6 +474,31 @@ pub(crate) async fn datetime_object_from_zoned_instants(
         instants.len(),
         &DatetimeOptions::default(),
         DEFAULT_DATETIME_FORMAT,
+        |row| Ok(instants[row]),
+    )
+    .await
+}
+
+/// A zoned datetime array of `shape` with display `format`, from instants in
+/// column-major order (None is NaT).
+pub(crate) async fn datetime_object_from_zoned_instants_shaped(
+    runtime: Option<&RuntimeContext>,
+    zone: &str,
+    shape: &[usize],
+    format: &str,
+    instants: &[Option<PosixInstant>],
+) -> BuiltinResult<Value> {
+    let zone = DatetimeZone::parse(zone)
+        .ok_or_else(|| datetime_argument_error("datetime: stored time zone is not supported"))?;
+    let mut work = ZonedWork::capture(runtime)?;
+    ensure_datetime_class_registered();
+    from_instants(
+        &mut work,
+        zone,
+        shape,
+        instants.len(),
+        &DatetimeOptions::default(),
+        format,
         |row| Ok(instants[row]),
     )
     .await

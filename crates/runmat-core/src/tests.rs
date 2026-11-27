@@ -89,6 +89,9 @@ mod runtime_contract_transfers;
 #[path = "tests/authored_class_values.rs"]
 mod authored_class_values;
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/data_family_programs.rs"]
+mod data_family_programs;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/data_family_forms.rs"]
 mod data_family_forms;
 #[cfg(not(target_arch = "wasm32"))]
@@ -318,7 +321,7 @@ struct PathStateGuard {
     previous: String,
 }
 
-fn cwd_lock() -> std::sync::MutexGuard<'static, ()> {
+fn cwd_lock() -> runmat_filesystem::ProviderOverrideGuard {
     runmat_filesystem::provider_override_lock()
 }
 

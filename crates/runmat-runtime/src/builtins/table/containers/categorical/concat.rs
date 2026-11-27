@@ -32,7 +32,7 @@ fn concat_error(message: impl Into<String>) -> crate::RuntimeError {
     invalid_argument(message.into())
 }
 
-fn operand(value: &Value) -> BuiltinResult<Operand<'_>> {
+fn operand<'a>(value: &'a Value, context: &str) -> BuiltinResult<Operand<'a>> {
     match value {
         Value::Object(object) if has_category_storage(object) => {
             categorical_label_view(object).map(Operand::Categorical)
@@ -53,7 +53,7 @@ fn operand(value: &Value) -> BuiltinResult<Operand<'_>> {
             ))
         }
         other => Err(concat_error(format!(
-            "cat: cannot concatenate a categorical array with a value of class '{}'",
+            "{context}: cannot combine a categorical array with a value of class '{}'",
             crate::builtins::introspection::class_identity::class_name_for_value(other)
         ))),
     }
@@ -71,9 +71,30 @@ fn defined_label(label: &StringElement) -> Option<&str> {
 pub(crate) fn categorical_concat_codes(
     inputs: &[Value],
 ) -> BuiltinResult<(CategoricalConcat, Vec<Value>)> {
+    categorical_union_codes(inputs, "cat", UnionMode::Concatenate)
+}
+
+/// Whose `Protected` flag governs a combination.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnionMode {
+    /// Concatenation: any protected operand protects the result.
+    Concatenate,
+    /// Assignment into the first operand: only the target's flag counts, and
+    /// the result keeps it.
+    AssignInto,
+}
+
+/// Plan the categories that combine `inputs` and map each operand to codes in
+/// them. Concatenation and assignment share these rules; `context` names the
+/// operation in error messages.
+pub(crate) fn categorical_union_codes(
+    inputs: &[Value],
+    context: &str,
+    mode: UnionMode,
+) -> BuiltinResult<(CategoricalConcat, Vec<Value>)> {
     let operands = inputs
         .iter()
-        .map(operand)
+        .map(|value| operand(value, context))
         .collect::<BuiltinResult<Vec<_>>>()?;
     let mut prototype: Option<(&ObjectInstance, bool)> = None;
     let mut protected = false;
@@ -90,26 +111,24 @@ pub(crate) fn categorical_concat_codes(
         let own_protected = matches!(
             object.properties().get("Protected"),
             Some(Value::Bool(true))
-        );
+        ) && (mode == UnionMode::Concatenate || prototype.is_none());
         match prototype {
             None => {
                 prototype = Some((object, view.is_ordinal()));
             }
             Some((first, ordinal)) => {
                 if first.is_class(NOMINAL_CLASS) != object.is_class(NOMINAL_CLASS) {
-                    return Err(concat_error(
-                        "cat: cannot concatenate nominal arrays with other categorical arrays",
-                    ));
+                    return Err(concat_error(format!(
+                        "{context}: cannot combine nominal arrays with other categorical arrays"
+                    )));
                 }
                 if ordinal != view.is_ordinal() {
-                    return Err(concat_error(
-                        "cat: cannot concatenate ordinal and unordered categorical arrays",
-                    ));
+                    return Err(concat_error(format!(
+                        "{context}: cannot combine ordinal and unordered categorical arrays"
+                    )));
                 }
                 if ordinal && own != categories {
-                    return Err(concat_error(
-                        "cat: ordinal categorical arrays must have the same categories in the same order",
-                    ));
+                    return Err(concat_error(format!("{context}: ordinal categorical arrays must have the same categories in the same order")));
                 }
             }
         }
@@ -119,9 +138,9 @@ pub(crate) fn categorical_concat_codes(
             sorted.sort();
             match &protected_set {
                 Some(existing) if *existing != sorted => {
-                    return Err(concat_error(
-                        "cat: protected categorical arrays must have the same categories",
-                    ));
+                    return Err(concat_error(format!(
+                        "{context}: protected categorical arrays must have the same categories"
+                    )));
                 }
                 _ => protected_set = Some(sorted),
             }
@@ -132,16 +151,15 @@ pub(crate) fn categorical_concat_codes(
             }
         }
     }
-    let (first, ordinal) = prototype.ok_or_else(|| {
-        concat_error("cat: categorical concatenation requires a categorical operand")
-    })?;
+    let (first, ordinal) = prototype
+        .ok_or_else(|| concat_error(format!("{context}: requires a categorical operand")))?;
     for operand in &operands {
         if let Operand::Labels(labels, _) = operand {
             for label in labels.iter().filter_map(defined_label) {
                 if !categories.iter().any(|category| category == label) {
                     if protected {
                         return Err(concat_error(format!(
-                            "cat: '{label}' is not a category of the protected categorical array"
+                            "{context}: '{label}' is not a category of the protected categorical array"
                         )));
                     }
                     categories.push(label.to_owned());
@@ -153,9 +171,7 @@ pub(crate) fn categorical_concat_codes(
         let mut all = categories.clone();
         all.sort();
         if &all != set {
-            return Err(concat_error(
-                "cat: an unprotected operand adds categories to a protected categorical array",
-            ));
+            return Err(concat_error(format!("{context}: an unprotected operand adds categories to a protected categorical array")));
         }
     }
     let code_of = |label: Option<&str>| -> f64 {
@@ -223,4 +239,42 @@ pub(crate) fn categorical_concat_finish(
         plan.ordinal,
         plan.protected,
     )
+}
+
+/// `isequal` of two categorical (or two nominal) arrays (categorical.html,
+/// isequal.html): the same class and size, the same label at every element,
+/// and for ordinal arrays the same categories in the same order. Undefined
+/// elements are equal only under `isequaln` (`nan_equal`).
+pub(crate) fn categorical_values_equal(
+    left: &ObjectInstance,
+    right: &ObjectInstance,
+    nan_equal: bool,
+) -> bool {
+    if left.class_name() != right.class_name() {
+        return false;
+    }
+    let (Ok(left_view), Ok(right_view)) =
+        (categorical_label_view(left), categorical_label_view(right))
+    else {
+        return false;
+    };
+    if left_view.shape() != right_view.shape() || left_view.is_ordinal() != right_view.is_ordinal()
+    {
+        return false;
+    }
+    if left_view.is_ordinal()
+        && categorical_categories(left).ok() != categorical_categories(right).ok()
+    {
+        return false;
+    }
+    (0..left_view.len()).all(|index| {
+        match (
+            left_view.observation_label_at(index),
+            right_view.observation_label_at(index),
+        ) {
+            (Ok(Some(a)), Ok(Some(b))) => a == b,
+            (Ok(None), Ok(None)) => nan_equal,
+            _ => false,
+        }
+    })
 }

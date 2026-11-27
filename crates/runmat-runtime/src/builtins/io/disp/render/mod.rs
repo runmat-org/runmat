@@ -5,11 +5,30 @@ const MISSING_STRING_TEXT: &str = "<missing>";
 pub(crate) enum DisplayAtom<'a> {
     Text(&'a str),
     Float(f64),
+    Single(f32),
     Integer(IntValue),
     Complex(f64, f64),
 }
 
 impl DisplayAtom<'_> {
+    /// `disp` of a double or single scalar uses the array field width
+    /// (`disp(pi)` is `    3.1416`); other atoms print as written.
+    pub(crate) fn write_top_level(
+        &self,
+        writer: &mut dyn std::fmt::Write,
+        mode: FormatMode,
+    ) -> std::fmt::Result {
+        let scalar = match self {
+            Self::Float(number) => runmat_value::NumericScalar::F64(*number),
+            Self::Single(number) => runmat_value::NumericScalar::F32(*number),
+            _ => return self.write(writer, mode),
+        };
+        match numeric_grid::FloatLayout::measure(std::iter::once(scalar), mode) {
+            Some(layout) => layout.write_padded(writer, scalar, mode),
+            None => self.write(writer, mode),
+        }
+    }
+
     pub(crate) fn write(
         &self,
         writer: &mut dyn std::fmt::Write,
@@ -18,6 +37,7 @@ impl DisplayAtom<'_> {
         match self {
             Self::Text(line) => writer.write_str(line),
             Self::Float(number) => runmat_value::write_number(writer, *number, mode),
+            Self::Single(number) => runmat_value::write_single_number(writer, *number, mode),
             Self::Integer(number) => write_int(writer, number, mode),
             Self::Complex(real, imaginary) => {
                 runmat_value::write_complex_number(writer, *real, *imaginary, mode)
@@ -43,7 +63,10 @@ pub(crate) fn display_atom(
             let number = tensor.numeric_value_at(0)?;
             match number.into_int_value() {
                 Some(integer) => DisplayAtom::Integer(integer),
-                None => DisplayAtom::Float(number.materialize_f64()),
+                None => match number {
+                    runmat_value::NumericScalar::F32(single) => DisplayAtom::Single(single),
+                    other => DisplayAtom::Float(other.materialize_f64()),
+                },
             }
         }
         _ => return None,
@@ -159,7 +182,7 @@ impl<'a> FinitePreview<'a> {
     ) -> std::fmt::Result {
         match self {
             Self::Atom(atom) => {
-                atom.write(out, presentation.numeric)?;
+                atom.write_top_level(out, presentation.numeric)?;
                 out.write_char('\n')
             }
             Self::Dense(grid) => grid.write_preview(out, widths, presentation, ending),
@@ -268,7 +291,7 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
         let presentation = get_display_presentation();
         if let Some(atom) = display_atom(value, presentation) {
             let mut line = String::new();
-            atom.write(&mut line, presentation.numeric)
+            atom.write_top_level(&mut line, presentation.numeric)
                 .expect("writing to a String");
             return vec![line];
         }
@@ -285,6 +308,19 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
                 .collect(),
             RenderMode::Nested => vec![crate::builtins::table::table_summary_text(value)
                 .unwrap_or_else(|_| value.to_string())],
+        },
+        Value::Object(_) if crate::builtins::table::is_categorical_operand(value) => match mode {
+            RenderMode::TopLevel => crate::builtins::table::categorical_display_text(value)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| value.to_string())
+                .lines()
+                .map(|line| line.to_string())
+                .collect(),
+            RenderMode::Nested => vec![crate::builtins::table::categorical_summary(value)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| value.to_string())],
         },
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => match mode {
             RenderMode::TopLevel => crate::builtins::datetime::datetime_display_text(value)

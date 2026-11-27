@@ -1144,23 +1144,48 @@ pub fn set_provider_override_lock_order_check(check: fn() -> Option<&'static str
     let _ = PROVIDER_OVERRIDE_LOCK_ORDER.set(check);
 }
 
+thread_local! {
+    static PROVIDER_OVERRIDE_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Holds [`provider_override_lock`]. The lock is re-entrant on the holding
+/// thread: nested guards only count, and the outermost guard releases it.
+#[must_use = "the provider override lock is released when the guard drops"]
+pub struct ProviderOverrideGuard {
+    _guard: Option<MutexGuard<'static, ()>>,
+}
+
+impl Drop for ProviderOverrideGuard {
+    fn drop(&mut self) {
+        PROVIDER_OVERRIDE_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    }
+}
+
 /// Serializes tests and embedders that temporarily replace the process-wide
 /// filesystem provider.
 ///
-/// Panics when a registered lock-order check reports that the current thread
-/// already holds a lock that must come after this one; taking the locks in
-/// the other order could deadlock against a thread that takes them in order.
-pub fn provider_override_lock() -> MutexGuard<'static, ()> {
-    if let Some(held) = PROVIDER_OVERRIDE_LOCK_ORDER.get().and_then(|check| check()) {
-        panic!(
-            "the filesystem provider lock was requested while this thread holds {held}; \
-             take the provider lock first"
-        );
-    }
-    PROVIDER_OVERRIDE_LOCK
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+/// Re-entrant on one thread, so a test helper that takes the lock can run
+/// inside a test that already holds it. Test lock order: this lock first, then
+/// any GC or runtime test-state lock. The outermost acquisition panics when a
+/// registered lock-order check reports that the current thread already holds
+/// one of those later locks; taking the locks in the other order could
+/// deadlock against a thread that takes them in order.
+pub fn provider_override_lock() -> ProviderOverrideGuard {
+    let outermost = PROVIDER_OVERRIDE_DEPTH.with(|depth| depth.get() == 0);
+    let guard = outermost.then(|| {
+        if let Some(held) = PROVIDER_OVERRIDE_LOCK_ORDER.get().and_then(|check| check()) {
+            panic!(
+                "the filesystem provider lock was requested while this thread holds {held}; \
+                 take the provider lock first"
+            );
+        }
+        PROVIDER_OVERRIDE_LOCK
+            .get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    });
+    PROVIDER_OVERRIDE_DEPTH.with(|depth| depth.set(depth.get() + 1));
+    ProviderOverrideGuard { _guard: guard }
 }
 
 fn current_dir_override() -> Option<PathBuf> {
@@ -1752,7 +1777,7 @@ mod tests {
     use std::sync::Mutex;
     use tempfile::tempdir;
 
-    fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+    fn test_lock() -> crate::ProviderOverrideGuard {
         provider_override_lock()
     }
 

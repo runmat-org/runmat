@@ -141,7 +141,7 @@ mod tests {
         static TEST_WORKSPACE: RefCell<HashMap<String, Value>> = RefCell::new(HashMap::new());
     }
 
-    fn test_workspace_guard() -> std::sync::MutexGuard<'static, ()> {
+    fn test_workspace_guard() -> crate::workspace::WorkspaceTestGuard {
         let guard = crate::workspace::test_guard();
         crate::workspace::register_workspace_resolver(crate::workspace::WorkspaceResolver {
             lookup: |name| TEST_WORKSPACE.with(|slot| slot.borrow().get(name).cloned()),

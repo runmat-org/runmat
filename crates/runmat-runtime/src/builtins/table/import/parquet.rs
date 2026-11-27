@@ -10,7 +10,6 @@ mod datastore_binding;
 pub(in crate::builtins::table) use datastore_binding::ParquetDatastoreBinding;
 mod naming;
 mod nested;
-pub(in crate::builtins::table) use nested::plain_nested_parquet_field;
 mod projection;
 mod selected;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -22,7 +21,7 @@ mod timetable;
 use super::parquet_category::{self, CategoryColumn};
 pub(in crate::builtins::table) use controls::ParquetReadOptions;
 pub(in crate::builtins::table) use timetable::{
-    parquet_write_axis, ParquetWriteAxis, PARQUET_AXIS_METADATA,
+    parquet_write_axis, parquet_write_row_names, ParquetWriteAxis, PARQUET_AXIS_METADATA,
 };
 
 pub(in crate::builtins::table) async fn read_parquet_table(
@@ -323,7 +322,7 @@ enum ParquetColumnBuilder {
     Text {
         values: Vec<StringElement>,
     },
-    StringLists(Vec<Value>),
+    Lists(nested::ListColumn),
     NestedTable(nested::StructColumn),
     Categorical(CategoryColumn),
     DateTime {
@@ -366,10 +365,8 @@ impl ParquetColumnBuilder {
             DataType::Float64 => Self::Number { values: Vec::new() },
             DataType::Boolean => Self::Logical { values: Vec::new() },
             DataType::Utf8 | DataType::LargeUtf8 => Self::Text { values: Vec::new() },
-            DataType::List(item) | DataType::LargeList(item)
-                if matches!(item.data_type(), DataType::Utf8 | DataType::LargeUtf8) =>
-            {
-                Self::StringLists(Vec::new())
+            DataType::List(item) | DataType::LargeList(item) => {
+                Self::Lists(nested::ListColumn::new(item)?)
             }
             DataType::Struct(fields) => Self::NestedTable(nested::StructColumn::new(fields)?),
             data_type if parquet_category::supports(data_type) => {
@@ -447,7 +444,7 @@ impl ParquetColumnBuilder {
                 None => values.push(StringElement::Missing),
                 _ => unreachable!("parquetread column kind changed within one Arrow array"),
             },
-            Self::StringLists(_) | Self::NestedTable(_) => {
+            Self::Lists(_) | Self::NestedTable(_) => {
                 unreachable!("parquetread nested columns do not accept scalar cells")
             }
             Self::Categorical(..) => {
@@ -497,12 +494,7 @@ impl ParquetColumnBuilder {
                     .map(Value::StringArray)
                     .map_err(|err| invalid_variable(format!("parquetread: {err}")))
             }
-            Self::StringLists(values) => {
-                let len = values.len();
-                CellArray::new(values, len, 1)
-                    .map(Value::Cell)
-                    .map_err(invalid_variable)
-            }
+            Self::Lists(lists) => lists.finish(runtime, _naming_rule).await,
             Self::NestedTable(table) => table.finish(runtime, _naming_rule).await,
             Self::Categorical(column) => column.finish(runtime),
             Self::DateTime { values } => {

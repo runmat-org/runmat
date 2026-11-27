@@ -224,12 +224,23 @@ fn owned_clock_drives_current_relative_and_timezone_calendar_consumers() {
     };
     let format = "d-MMM-y HH:mm:ss Z";
     assert!(construct(Value::from("now"), "America/Unknown_City", format).is_err());
-    assert!(construct(
+    // 01:30 occurs twice on 2024-11-03 in New York; the earlier (EDT) instant
+    // is 05:30 UTC.
+    let Value::Object(fold) = construct(
         Value::from("2024-11-03 01:30:00"),
         "America/New_York",
-        format
+        format,
     )
-    .is_err());
+    .unwrap() else {
+        panic!("zoned datetime");
+    };
+    let fold = runmat_value::zoned_datetime::ZonedArray::from_object(&fold)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        fold.at(0).unwrap().map(|instant| instant.parts()),
+        Some((1_730_611_800, 0))
+    );
     let zoned = construct(
         Value::CharArray(CharArray::new_row("now")),
         "Asia/Seoul",
@@ -803,7 +814,7 @@ fn datetime_invalid_options_precede_resident_provider_access() {
                 Value::from("TimeZone"),
                 Value::from("UTC"),
             ],
-            "unsupported option",
+            "TimeZone construction does not accept gpuArray inputs",
         ),
         (
             vec![
@@ -1646,7 +1657,7 @@ fn datetime_supports_indexing_and_comparison() {
         crate::builtins::common::test_support::builtin_arguments(vec![lhs, rhs]),
     ))
     .expect("lt");
-    assert_eq!(cmp, Value::Num(1.0));
+    assert_eq!(cmp, Value::Bool(true));
 }
 
 #[test]

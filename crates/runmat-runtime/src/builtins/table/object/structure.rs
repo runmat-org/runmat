@@ -342,7 +342,8 @@ pub(crate) fn table_from_columns_like(
             } else {
                 timetable_row_times(source)?
             };
-            set_timetable_row_times(runtime, object, row_times)?;
+            let row_dimension = timetable_row_dimension_name(source)?;
+            set_timetable_row_times(runtime, object, row_times, Some(row_dimension))?;
         }
     }
     Ok(out)

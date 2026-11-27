@@ -7,7 +7,7 @@ pub(in crate::builtins::table) fn table_member_get(
 ) -> BuiltinResult<Value> {
     let name = scalar_text(payload, "table member")?;
     if name == PROPERTIES_MEMBER {
-        return Ok(Value::Struct(table_public_properties(object)?));
+        return public_properties_view(object).map(Value::Struct);
     }
     if object.is_class(TIMETABLE_CLASS) {
         let props = table_public_properties(object)?;
@@ -24,6 +24,32 @@ pub(in crate::builtins::table) fn table_member_get(
         .get(&name)
         .cloned()
         .ok_or_else(|| invalid_variable(format!("table: unrecognized variable '{name}'")))
+}
+
+/// `T.Properties` as a user reads it (table.html "Properties"):
+/// VariableNames and DimensionNames are cell arrays of character vectors,
+/// whatever text type named them. The stored metadata keeps its string rows.
+fn public_properties_view(object: &ObjectInstance) -> BuiltinResult<StructValue> {
+    let props = table_public_properties(object)?;
+    let mut updates = Vec::with_capacity(2);
+    for field in [VARIABLE_NAMES, DIMENSION_NAMES] {
+        let Some(Value::StringArray(names)) = props.fields.get(field) else {
+            continue;
+        };
+        let cells = names
+            .data()
+            .iter()
+            .map(|name| Value::CharArray(CharArray::new_row(name.as_str().unwrap_or_default())))
+            .collect::<Vec<_>>();
+        let count = cells.len();
+        let cells = CellArray::new(cells, 1, count)
+            .map_err(|err| invalid_variable(format!("table: {err}")))?;
+        updates.push((field, Value::Cell(cells)));
+    }
+    if updates.is_empty() {
+        return Ok(props);
+    }
+    replace_struct_fields(None, &props, &updates).map(|(props, _)| props)
 }
 
 pub(in crate::builtins::table) fn table_member_set(

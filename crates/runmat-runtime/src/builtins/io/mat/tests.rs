@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// provider callback cannot invert it while another fixture is active.
 pub(super) struct MatTestStateGuard {
     // Field order is drop order: the reverse of acquisition.
-    _workspace: std::sync::MutexGuard<'static, ()>,
+    _workspace: crate::workspace::WorkspaceTestGuard,
     _accelerator: crate::builtins::common::test_support::AccelTestGuard,
     _filesystem_state: crate::builtins::common::test_support::FilesystemStateTestGuard,
 }

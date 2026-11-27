@@ -10,11 +10,11 @@ fn disp_preserves_rank_zero_scalar_and_rank_one_row_display() {
     let cases = [
         (
             Value::Tensor(Tensor::new(vec![7.0], Vec::new()).unwrap()),
-            "7\n",
+            "     7\n",
         ),
         (
             Value::Tensor(Tensor::new(vec![7.0, 8.0], vec![2]).unwrap()),
-            "     7       8\n",
+            "     7     8\n",
         ),
         (
             Value::ComplexTensor(ComplexTensor::new(vec![(1.0, 2.0)], Vec::new()).unwrap()),
@@ -173,9 +173,9 @@ fn formatted_display_text_scopes_all_options_and_does_not_emit_console_output() 
     assert_eq!(capture(Some(runtime.clone()), true, "compact"), plain);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
-    assert!(rich.contains("<b>Amount"), "{rich}");
+    assert!(rich.contains("<strong>Amount</strong>"), "{rich}");
     assert!(rich.contains("\n\n"), "{rich}");
-    assert!(!plain.contains("<b>"), "{plain}");
+    assert!(!plain.contains("<strong>"), "{plain}");
     assert!(!plain.contains("\n\n"), "{plain}");
     assert!(plain.contains("12.50") && plain.contains("true"), "{plain}");
     assert_eq!(get_display_format(), FormatMode::Long);
@@ -456,7 +456,7 @@ fn numeric_matrix_right_aligned() {
     let lines = format_for_disp(&Value::Tensor(tensor));
     assert_eq!(
         lines,
-        vec!["     1       2".to_string(), "     3       4".to_string()]
+        vec!["     1     2".to_string(), "     3     4".to_string()]
     );
 }
 
@@ -469,12 +469,12 @@ fn numeric_tensor_three_dimensional_pages() {
         lines,
         vec![
             "(:,:,1) =".to_string(),
-            "     1       3".to_string(),
-            "     2       4".to_string(),
+            "     1     3".to_string(),
+            "     2     4".to_string(),
             String::new(),
             "(:,:,2) =".to_string(),
-            "     5       7".to_string(),
-            "     6       8".to_string()
+            "     5     7".to_string(),
+            "     6     8".to_string()
         ]
     );
 }

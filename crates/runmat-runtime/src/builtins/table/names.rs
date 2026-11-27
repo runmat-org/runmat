@@ -13,24 +13,30 @@ pub(super) fn input_variable_names(
     count: usize,
     total_arguments: usize,
 ) -> Vec<String> {
-    let from_callsite = crate::callsite::current_callsite()
-        .is_some_and(|callsite| callsite.arg_spans.len() == total_arguments);
     (0..count)
         .map(|index| {
-            from_callsite
-                .then(|| crate::callsite::arg_text(first_argument + index))
-                .flatten()
-                .map(|text| text.trim().to_string())
-                .filter(|text| {
-                    let mut chars = text.chars();
-                    chars
-                        .next()
-                        .is_some_and(|first| first.is_ascii_alphabetic())
-                        && chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
-                })
+            input_argument_name(first_argument + index, total_arguments)
                 .unwrap_or_else(|| format!("Var{}", index + 1))
         })
         .collect()
+}
+
+/// The workspace variable name of argument `index` when the call site passed a
+/// plain variable there (the `inputname` rule), otherwise `None`.
+pub(super) fn input_argument_name(index: usize, total_arguments: usize) -> Option<String> {
+    let from_callsite = crate::callsite::current_callsite()
+        .is_some_and(|callsite| callsite.arg_spans.len() == total_arguments);
+    from_callsite
+        .then(|| crate::callsite::arg_text(index))
+        .flatten()
+        .map(|text| text.trim().to_string())
+        .filter(|text| {
+            let mut chars = text.chars();
+            chars
+                .next()
+                .is_some_and(|first| first.is_ascii_alphabetic())
+                && chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
+        })
 }
 
 pub(super) fn make_unique_variable_names(names: Vec<String>) -> Vec<String> {

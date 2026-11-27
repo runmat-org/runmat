@@ -53,5 +53,5 @@ pub(in crate::builtins::table) const VARIABLE_UNITS: &str = "VariableUnits";
 pub(in crate::builtins::table) const VARIABLE_DESCRIPTIONS: &str = "VariableDescriptions";
 pub(in crate::builtins::table) const DESCRIPTION: &str = "Description";
 pub(in crate::builtins::table) const USER_DATA: &str = "UserData";
-pub(in crate::builtins::table) const DEFAULT_ROW_DIM_NAME: &str = "Rows";
+pub(in crate::builtins::table) const DEFAULT_ROW_DIM_NAME: &str = "Row";
 pub(in crate::builtins::table) const DEFAULT_VARIABLE_DIM_NAME: &str = "Variables";

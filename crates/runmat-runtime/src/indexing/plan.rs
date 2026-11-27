@@ -179,6 +179,9 @@ const MAX_INDEX_PLAN_ELEMENTS: usize = 50_000_000;
 pub struct IndexPlanProperties {
     pub full_row: Option<usize>,
     pub full_column: Option<usize>,
+    /// Bit `d` is set when subscript `d` was a literal `:`. Deletion uses it to
+    /// pick the deleted dimension when every subscript spans its extent.
+    pub colon_dims: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -276,6 +279,7 @@ fn derive_plan_properties_with<I: Copy>(
     let mut properties = IndexPlanProperties {
         full_row: None,
         full_column: None,
+        colon_dims: 0,
     };
     if dims != 2 || indices.is_empty() {
         return properties;
@@ -698,7 +702,13 @@ fn build_index_plan_with_sink<I: Copy>(
         Ok(base_shape[dimension])
     })?;
     owner.check()?;
-    let properties = derive_plan_properties_with(&indices, dims, &base_shape, position);
+    let mut properties = derive_plan_properties_with(&indices, dims, &base_shape, position);
+    properties.colon_dims = selectors
+        .iter()
+        .take(dims.min(32))
+        .enumerate()
+        .filter(|(_, selector)| matches!(selector, SliceSelector::Colon))
+        .fold(0, |mask, (dimension, _)| mask | (1 << dimension));
     Ok(IndexPlan {
         indices,
         output_shape,

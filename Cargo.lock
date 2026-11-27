@@ -10144,6 +10144,7 @@ dependencies = [
  "allocator-api2",
  "anyhow",
  "arrow-array",
+ "arrow-buffer",
  "arrow-ipc",
  "arrow-schema",
  "arrow-select",
