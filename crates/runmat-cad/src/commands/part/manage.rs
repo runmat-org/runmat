@@ -246,16 +246,34 @@ pub(super) fn manage() -> Vec<CommandDescriptor> {
 
 /// Right-click actions on tree nodes (§6.4): edit, edit sketch, suppress, roll back, rename,
 /// reorder, show references, delete.
+/// What Edit reopens: features (a datum feature picks as its plane, axis, point or connector),
+/// 3D annotations and views, and the part's named items.
+const EDITABLE: &[SelectKind] = &[
+    K::Feature,
+    K::Sketch,
+    K::Annotation,
+    K::Plane,
+    K::Axis,
+    K::Point,
+    K::MateConnector,
+    K::Representation,
+    K::Publish,
+    K::Configuration,
+    K::Part,
+    K::View,
+];
+
 pub(super) fn tree_actions() -> Vec<CommandDescriptor> {
     let f = &[K::Feature, K::Sketch];
     vec![
         // The canvas runs it: the command that made the feature reopens, filled from it, and
         // Confirm changes the feature in place. A feature no command's form can show (a
         // sketch) opens in Properties, where each change is a `part.set-property` edit.
+        // A 3D annotation reopens its Annotate command the same way.
         cmd("part.edit-feature", "Edit feature", "edit", P)
             .desc("Reopen the command that made the feature, filled with its inputs.")
-            .when(selected_one(f))
-            .on(f)
+            .when(selected_one(EDITABLE))
+            .on(EDITABLE)
             .edit(view_action("edit_feature")),
         cmd("part.edit-sketch", "Edit sketch", "sketch", P)
             .desc("Open the sketch for editing.")

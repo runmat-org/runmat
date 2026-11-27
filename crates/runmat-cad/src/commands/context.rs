@@ -316,13 +316,13 @@ pub(super) fn add(catalog: &mut Catalog) {
             K::Feature,
             &[EditorKind::Assembly],
             &[
-                "assembly.feature",
+                "assembly.edit",
                 "assembly.suppress",
                 "assembly.delete",
                 "design.show-source",
             ],
             vec![
-                vec![c("assembly.feature")],
+                vec![c("assembly.edit"), c("assembly.feature")],
                 vec![c("assembly.suppress"), c("assembly.delete")],
                 vec![c("design.show-source"), c("design.copy-reference")],
             ],
@@ -582,12 +582,14 @@ pub(super) fn add(catalog: &mut Catalog) {
             K::Annotation,
             P,
             &[
+                "part.edit-feature",
                 "view.zoom-selection",
                 "design.show-source",
                 "design.copy-reference",
                 "part.delete",
             ],
             vec![
+                vec![c("part.edit-feature")],
                 vec![c("view.zoom-selection")],
                 vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("part.delete")],
@@ -597,12 +599,14 @@ pub(super) fn add(catalog: &mut Catalog) {
             K::View,
             P,
             &[
+                "part.edit-feature",
                 "view.zoom-selection",
                 "design.show-source",
                 "design.copy-reference",
                 "part.delete",
             ],
             vec![
+                vec![c("part.edit-feature")],
                 vec![c("view.zoom-selection")],
                 vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("part.delete")],

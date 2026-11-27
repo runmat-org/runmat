@@ -80,7 +80,7 @@ pub fn a_kind(kind: &str) -> String {
 pub struct Picks<'a> {
     pub document: &'a PartDocument,
     path: &'a str,
-    text: &'a str,
+    pub(crate) text: &'a str,
     display: OnceCell<Value>,
 }
 

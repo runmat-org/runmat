@@ -259,8 +259,19 @@ pub fn run_or(
             .first()
             .map(String::as_str)
             .unwrap_or_default();
-        let id = id.strip_prefix("feature:").unwrap_or(id);
         return match runmat_cad_wasm::feature_form::feature_form(path, text, id) {
+            Ok(form) => json!({ "ok": true, "command": form.command, "values": form.values }),
+            Err(e) => failed(e.to_string()),
+        };
+    }
+    if request.command == "assembly.edit" && editor == EditorKind::Assembly {
+        // Edit on an assembly item: the command that made it, with the values that make it again.
+        let id = request
+            .selection
+            .first()
+            .map(String::as_str)
+            .unwrap_or_default();
+        return match runmat_cad_wasm::edit::assembly_item_form(path, text, files, id) {
             Ok(form) => json!({ "ok": true, "command": form.command, "values": form.values }),
             Err(e) => failed(e.to_string()),
         };

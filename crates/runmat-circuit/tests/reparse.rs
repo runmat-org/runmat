@@ -4,11 +4,13 @@
 use runmat_circuit::layout::{Board, ItemId};
 use runmat_circuit::syntax::board::{parse_board, reparse_board, same_board};
 
-
 /// A route record's line without its id: `{ id = 12, layer = … }` reads `{ layer = … }`.
 fn without_id(line: &str) -> String {
     let t = line.trim_start();
-    match t.strip_prefix("{ id = ").and_then(|rest| rest.split_once(", ")) {
+    match t
+        .strip_prefix("{ id = ")
+        .and_then(|rest| rest.split_once(", "))
+    {
         Some((_, rest)) => format!("{{ {rest}"),
         None => t.to_owned(),
     }

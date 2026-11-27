@@ -275,6 +275,13 @@ pub fn weldment_kind(
         .and_then(Value::as_str)
         .filter(|m| !m.trim().is_empty())
         .unwrap_or(MEMBER_MATERIAL);
+    let material = imported_spelling(
+        runmat_cad::model::materials::declared_spelling(
+            material,
+            &picks.document.material_densities,
+        ),
+        picks.text,
+    );
     let groups: Vec<Value> = segments(values, picks)?
         .into_iter()
         .map(|(sketch, segments)| json!({ "sketch": sketch, "segments": segments, "profile": profile, "material": material, "corner": corner, "rotation": rotation }))
@@ -283,6 +290,21 @@ pub fn weldment_kind(
         "members",
         json!({ "feature": "weldment", "weldment": "structural_member", "groups": groups }),
     )))
+}
+
+/// `material` as the part's imports spell it (`import { S235 } from "./materials.module"`), when
+/// one matches it in another case: the form's `s235` is the imported `S235`.
+fn imported_spelling<'a>(material: &'a str, text: &'a str) -> &'a str {
+    text.lines()
+        .filter_map(|l| l.trim().strip_prefix("import"))
+        .filter_map(|l| {
+            l.split_once('{')
+                .and_then(|(_, r)| r.split_once('}'))
+                .map(|(names, _)| names)
+        })
+        .flat_map(|names| names.split(',').map(str::trim))
+        .find(|n| *n != material && n.eq_ignore_ascii_case(material))
+        .unwrap_or(material)
 }
 
 #[cfg(test)]

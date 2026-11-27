@@ -7,7 +7,9 @@
 //! its values, the fields' options and defaults) and keeps the values that lower to the same
 //! feature exactly. A field's candidates come from its catalog kind, so a new command or field
 //! round-trips without a mapping of its own; a feature that no command's form can write again
-//! is refused with its reason, and the Desktop opens Properties on it instead.
+//! is refused with its reason, and the Desktop opens Properties on it instead. A 3D annotation
+//! (`annotation:<id>`) reopens its Annotate command with the values Properties shows, and the
+//! part's other named items theirs ([`crate::edit::part_items`]).
 
 use crate::picks::Picks;
 use runmat_cad::commands::{CommandDescriptor, EditOp, EditorKind, Field, FieldKind};
@@ -78,6 +80,26 @@ pub fn feature_form(path: &str, text: &str, id: &str) -> Result<Form, EditFailur
     let document = parsed
         .document
         .ok_or(EditFailure::Invalid(parsed.diagnostics))?;
+    // A 3D annotation: its Annotate command's values, the ones Properties shows.
+    if let Some(name) = id.strip_prefix(crate::annotate::ANNOTATION) {
+        let annotation = document
+            .pmi
+            .annotations
+            .iter()
+            .find(|a| a.id == name)
+            .ok_or_else(|| model(format!("the part has no annotation `{name}`")))?;
+        let (command, values) = crate::annotate::form::values(&document, annotation)
+            .ok_or_else(|| model(format!("`{name}` is edited in the source")))?;
+        return Ok(Form {
+            command: command.to_owned(),
+            values,
+        });
+    }
+    // A representation, publish, configuration, promoted part or annotation view.
+    if crate::edit::part_items::is_item(id) {
+        return crate::edit::part_items::form(&document, id);
+    }
+    let id = id.strip_prefix("feature:").unwrap_or(id);
     let feature = document
         .features
         .iter()
@@ -228,6 +250,10 @@ fn candidates_of(kind: &FieldKind, h: &Harvest, out: &mut Vec<Value>) {
                     push(out, edit);
                 }
             }
+            // A plain number the feature keeps (an equation curve's parameter range).
+            for n in &h.numbers {
+                push(out, n.clone());
+            }
         }
         FieldKind::Count { .. } => {
             for v in &h.values {
@@ -257,6 +283,23 @@ fn candidates_of(kind: &FieldKind, h: &Harvest, out: &mut Vec<Value>) {
             for s in &h.strings {
                 push(out, json!(s));
             }
+            // An expression typed as text, printed back. A form writes a curve's parameter `t`
+            // as the source's `input.t`, so the bare spelling is a candidate too.
+            for v in &h.values {
+                let Some(text) = serde_json::from_value::<ValueExpr>(v.clone())
+                    .ok()
+                    .and_then(|e| print_value(&e))
+                else {
+                    continue;
+                };
+                for name in h.strings.iter().filter(|s| is_word(s)) {
+                    let bare = text.replace(&format!("input.{name}"), name);
+                    if bare != text {
+                        push(out, json!(bare));
+                    }
+                }
+                push(out, json!(text));
+            }
         }
         // A catalog part record is a circuit field; no part feature holds one.
         FieldKind::Part => {}
@@ -280,8 +323,40 @@ fn candidates_of(kind: &FieldKind, h: &Harvest, out: &mut Vec<Value>) {
             for a in &h.arrays {
                 push(out, a.clone());
             }
+            // A list of counts the feature keeps as records (a pattern's skipped instances,
+            // `{instance: "linear", step: 2}`): each record's one integer.
+            if matches!(**item, FieldKind::Count { .. }) {
+                for a in &h.arrays {
+                    let counts: Option<Vec<Value>> = a
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|i| match i {
+                            Value::Number(n) if n.is_u64() => Some(i.clone()),
+                            Value::Object(o) => {
+                                let mut ints = o.values().filter(|v| v.is_u64());
+                                let one = ints.next()?;
+                                ints.next().is_none().then(|| one.clone())
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    if let Some(counts) = counts.filter(|c| !c.is_empty()) {
+                        push(out, Value::Array(counts));
+                    }
+                }
+            }
         }
     }
+}
+
+/// Whether `s` is one identifier (a curve's parameter name).
+fn is_word(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// A value as the form's value editor holds it, its text printed.
@@ -300,7 +375,7 @@ fn push<T: PartialEq>(out: &mut Vec<T>, v: T) {
 
 /// The picks a model value can be written as: a reference's text, a datum's, a sketch or
 /// feature by its Outline id, a profile's regions.
-fn pick_texts(v: &Value, document: &PartDocument) -> Vec<String> {
+pub(crate) fn pick_texts(v: &Value, document: &PartDocument) -> Vec<String> {
     let mut out = Vec::new();
     match v {
         Value::String(s) => {

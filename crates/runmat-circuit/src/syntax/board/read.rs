@@ -366,7 +366,13 @@ impl Reader<'_> {
                     if let Some(site) = self.out.sites.remove(&id) {
                         self.out.sites.insert(new, site);
                     }
-                    if let Some(s) = self.out.statements.iter_mut().rev().find(|s| s.item == Some(id)) {
+                    if let Some(s) = self
+                        .out
+                        .statements
+                        .iter_mut()
+                        .rev()
+                        .find(|s| s.item == Some(id))
+                    {
                         s.item = Some(new);
                     }
                     self.ids.numbered.insert(new);
@@ -381,13 +387,16 @@ impl Reader<'_> {
                     Some(Ok(id)) => self.out.diagnostics.push(diagnostic(
                         "circuit.board.invalid",
                         v.map_or(Span::default(), |v| v.span),
-                        format!("id {} is written on another item; each board item has its own id", id.0),
+                        format!(
+                            "id {} is written on another item; each board item has its own id",
+                            id.0
+                        ),
                     )),
                     Some(Err(d)) => self.out.diagnostics.push(d),
                     None => {}
                 }
-                let reused =
-                    reuse.filter(|r| !self.ids.written.contains(r) && !self.ids.numbered.contains(r));
+                let reused = reuse
+                    .filter(|r| !self.ids.written.contains(r) && !self.ids.numbered.contains(r));
                 let id = match reused {
                     Some(id) => id,
                     None if self.ids.whole => {
@@ -405,7 +414,9 @@ impl Reader<'_> {
     /// Ends a whole read: each unwritten item takes the lowest id no item writes, in source
     /// order, and the board's next id follows every id.
     pub(super) fn number_items(&mut self, board: &mut Board) {
-        let mut free = (1u64..).map(ItemId).filter(|id| !self.ids.written.contains(id));
+        let mut free = (1u64..)
+            .map(ItemId)
+            .filter(|id| !self.ids.written.contains(id));
         let mut to: HashMap<ItemId, ItemId> = HashMap::new();
         for k in 0..self.ids.placeholders {
             let from = ItemId(PLACEHOLDER + k);

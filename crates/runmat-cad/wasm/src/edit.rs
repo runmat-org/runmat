@@ -23,6 +23,8 @@
 pub(crate) mod assembly;
 mod configuration;
 mod history;
+pub(crate) mod item_swap;
+pub(crate) mod part_items;
 mod library;
 mod manage;
 mod material_import;
@@ -149,6 +151,17 @@ fn part_edit(
     files: &Files,
     request: &EditRequest,
 ) -> Result<(SourceChange, String), EditFailure> {
+    // Confirm on a command Edit reopened on an item that isn't a feature (a representation, a
+    // publish, a configuration, a promoted part, an annotation view).
+    if let Some(id) = request
+        .replace
+        .as_deref()
+        .filter(|id| part_items::is_item(id))
+    {
+        return part_items::replace(path, text, request, id, |text, request| {
+            part_edit(path, text, files, request)
+        });
+    }
     // Annotations first: a delete or property change on a selected annotation is theirs.
     if let Some(result) = crate::annotate::edit(path, text, request) {
         return result;
@@ -510,6 +523,17 @@ fn replace_feature(
 
 fn text_value<'a>(values: &'a Map<String, Value>, id: &str) -> &'a str {
     values.get(id).and_then(Value::as_str).unwrap_or("")
+}
+
+/// Edit on an assembly item (`operation:cut1`, `envelope:service_space`, an explode step): the
+/// command that made it, with the values that make it again ([`assembly::item_form`]).
+pub fn assembly_item_form(
+    path: &str,
+    text: &str,
+    files: &Files,
+    id: &str,
+) -> Result<crate::feature_form::Form, EditFailure> {
+    assembly::item_form::form(path, text, files, id)
 }
 
 /// Runs a catalog command on the part or assembly `path`.

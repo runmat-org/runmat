@@ -121,7 +121,6 @@ const PROPERTIES_ONLY: &[&str] = &[
     "pattern runmat-cad/tests/corpus/features.part#pat_1",
     "pattern runmat-cad/tests/corpus/features.part#pat_2",
     "pattern runmat-cad/tests/corpus/features.part#pat_3",
-    "pattern runmat-cad/tests/corpus/features.part#row",
     "plane runmat-cad/tests/corpus/features.part#slope",
     "plane runmat-cad/tests/corpus/features.part#tilted",
     "plane runmat-cad/wasm/tests/drone/mechanical/body/battery.part#rear_left_notch_seat",
@@ -268,4 +267,30 @@ fn edit_changes_the_feature_in_place() {
     // Still before the fillet, and still one extrude.
     assert!(after.find("feature body").unwrap() < after.find("feature round").unwrap());
     assert_eq!(after.matches("extrude(").count(), 1, "{after}");
+}
+
+#[test]
+fn an_equation_curve_reopens_with_its_equations_as_typed() {
+    let path = "/p/curve.part";
+    let start = "part curve {\n}\n";
+    let add = json!({ "command": "part.curve-equation", "values": { "x": "cos(t) * 10 mm", "y": "sin(t) * 10 mm", "z": "t * 2 mm", "t0": 0, "t1": 6.0 } });
+    let out: Value =
+        serde_json::from_str(&edit_json(path, start, &Files::new(), &add.to_string())).unwrap();
+    assert_eq!(out["ok"], true, "{out}");
+    let text = out["files"][0]["text"].as_str().unwrap().to_owned();
+    let form = feature_form(path, &text, "equation1").unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(form.command, "part.curve-equation");
+    assert_eq!(
+        form.values["x"],
+        json!("cos(t) * 10 mm"),
+        "{:?}",
+        form.values
+    );
+    // Confirmed unchanged, the form writes the curve as it was.
+    let again =
+        json!({ "command": form.command, "values": form.values, "replace": "feature:equation1" });
+    let out: Value =
+        serde_json::from_str(&edit_json(path, &text, &Files::new(), &again.to_string())).unwrap();
+    let after = out["files"][0]["text"].as_str().unwrap_or(&text);
+    assert_eq!(after, text, "{out}");
 }

@@ -166,7 +166,12 @@ fn delete_takes_board_items_and_rooms_off_the_layout() {
     let again = runmat_circuit::syntax::board::parse_board(LAYOUT, &next[LAYOUT])
         .board
         .expect("the edited layout reads");
-    let mut kept: Vec<_> = board.tracks.keys().copied().filter(|id| *id != track).collect();
+    let mut kept: Vec<_> = board
+        .tracks
+        .keys()
+        .copied()
+        .filter(|id| *id != track)
+        .collect();
     kept.sort();
     assert_eq!(again.tracks.keys().copied().collect::<Vec<_>>(), kept);
     assert_eq!(

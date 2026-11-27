@@ -215,7 +215,7 @@ fn circuit_checks_report_the_board_and_fail_on_an_unrouted_one() {
     let line = layout
         .lines()
         .skip_while(|l| !l.trim_start().starts_with("route USB_DP = {"))
-        .find(|l| l.trim_start().starts_with("{ layer = "))
+        .find(|l| l.trim_start().starts_with("{ ") && l.contains("layer = "))
         .unwrap()
         .to_owned();
     *layout = layout.replacen(&format!("{line}\n"), "", 1);

@@ -113,7 +113,7 @@ impl<'a, 'b> Run<'a, 'b> {
                         id,
                         Some("parting"),
                         DiagCode::RegenInvalid,
-                        "the parting plane passes through the part, so the block splits into a core and a cavity".into(),
+                        "the parting plane misses the part: pick a plane that passes through it, so the block splits into a core and a cavity".into(),
                         Vec::new(),
                     ));
                 }
