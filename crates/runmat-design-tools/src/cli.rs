@@ -434,6 +434,7 @@ fn run(args: &[String], io: &mut Io) -> ExitCode {
         command: command.clone(),
         values: values.as_object().cloned().unwrap_or_default(),
         selection,
+        replace: None,
     };
     let answer = crate::circuit_values::with_native_values(&files, || {
         crate::commands::run(&path, &text, &files, &request)

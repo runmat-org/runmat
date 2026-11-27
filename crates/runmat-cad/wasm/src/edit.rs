@@ -45,6 +45,10 @@ pub struct EditRequest {
     pub values: Map<String, Value>,
     #[serde(default)]
     pub selection: Vec<String>,
+    /// The feature an Edit reopened this command on (`feature:extrude1`): Confirm changes it in
+    /// place, keeping its id and its place in the history, instead of adding a feature.
+    #[serde(default)]
+    pub replace: Option<String>,
 }
 
 /// An edit in UTF-16 offsets of the old text.
@@ -387,6 +391,9 @@ fn part_edit(
                 return Err(model(reason));
             }
             let picks = crate::picks::Picks::new(&document, path, text);
+            if let Some(id) = request.replace.as_deref() {
+                return replace_feature(path, text, command, id, &request.values, &picks);
+            }
             let values = sketch::with_selection(&request.values, &request.selection);
             if let Some(result) = sketch::sketch_edit(path, text, command, &values, &picks) {
                 return result;
@@ -402,17 +409,19 @@ fn part_edit(
                 }
             }
             // Extrude, revolve and sweep add one feature per profile picked.
-            if let Some(kinds) =
-                crate::features::profile_features(command, &request.values, &picks)?
-            {
-                let kinds: Vec<(&str, runmat_cad::model::FeatureKind)> = kinds
-                    .into_iter()
-                    .map(|(stem, kind)| {
-                        serde_json::from_value(kind)
-                            .map(|k| (stem, k))
-                            .map_err(|e| model(format!("the {stem}: {e}")))
-                    })
-                    .collect::<Result<_, _>>()?;
+            let Some(kinds) = crate::feature_form::lowered(command, &request.values, &picks)?
+            else {
+                return Err(unhandled(command));
+            };
+            let mut kinds: Vec<(&str, runmat_cad::model::FeatureKind)> = kinds
+                .into_iter()
+                .map(|(stem, kind)| {
+                    serde_json::from_value(kind)
+                        .map(|k| (stem, k))
+                        .map_err(|e| model(format!("the {stem}: {e}")))
+                })
+                .collect::<Result<_, _>>()?;
+            if kinds.len() != 1 {
                 let mut added: Vec<String> = Vec::new();
                 let change = edit_part(text, path, |document| {
                     for (stem, kind) in &kinds {
@@ -424,43 +433,7 @@ fn part_edit(
                 })?;
                 return Ok((change, format!("Added {}", added.join(", "))));
             }
-            let lowered = match crate::direct_edits::direct_kind(command, &request.values, &picks)?
-            {
-                Some(kind) => Some(kind),
-                None => match crate::surface_edits::surface_kind(command, &request.values, &picks)?
-                {
-                    Some(kind) => Some(kind),
-                    None => match crate::weldment_edits::weldment_kind(
-                        command,
-                        &request.values,
-                        &picks,
-                    )? {
-                        Some(kind) => Some(kind),
-                        None => {
-                            match crate::mold_edits::mold_kind(command, &request.values, &picks)? {
-                                Some(kind) => Some(kind),
-                                None => match crate::sheet_metal_edits::sheet_metal_kind(
-                                    command,
-                                    &request.values,
-                                    &picks,
-                                )? {
-                                    Some(kind) => Some(kind),
-                                    None => crate::features::feature_kind(
-                                        command,
-                                        &request.values,
-                                        &picks,
-                                    )?,
-                                },
-                            }
-                        }
-                    },
-                },
-            };
-            let Some((stem, kind)) = lowered else {
-                return Err(unhandled(command));
-            };
-            let kind: runmat_cad::model::FeatureKind =
-                serde_json::from_value(kind).map_err(|e| model(format!("the {stem}: {e}")))?;
+            let (stem, kind) = kinds.remove(0);
             let mut added = String::new();
             // A mate connector takes the form's Name: other files mate to it by that name.
             let named = match text_value(&request.values, "name").trim() {
@@ -494,6 +467,45 @@ fn part_edit(
             Ok((change, format!("Added {added}")))
         }
     }
+}
+
+/// Confirm on a command an Edit reopened: the feature `id` takes what the form now makes, in
+/// place, keeping its id, its place in the history and its suppression.
+fn replace_feature(
+    path: &str,
+    text: &str,
+    command: &str,
+    id: &str,
+    values: &Map<String, Value>,
+    picks: &crate::picks::Picks,
+) -> Result<(SourceChange, String), EditFailure> {
+    let id = feature_of(id).unwrap_or(id).to_owned();
+    let Some(mut kinds) = crate::feature_form::lowered(command, values, picks)? else {
+        return Err(unhandled(command));
+    };
+    if kinds.len() != 1 {
+        return Err(model(format!(
+            "`{id}` is one feature: pick one profile for it, and add the others with a new command"
+        )));
+    }
+    let (stem, mut kind) = kinds.remove(0);
+    if let Some(old) = picks.document.features.iter().find(|f| f.id.0 == id) {
+        if let Ok(old) = serde_json::to_value(&old.kind) {
+            crate::feature_form::keep_names(&old, &mut kind);
+        }
+    }
+    let kind: runmat_cad::model::FeatureKind =
+        serde_json::from_value(kind).map_err(|e| model(format!("the {stem}: {e}")))?;
+    let change = edit_part(text, path, |document| {
+        let feature = document
+            .features
+            .iter_mut()
+            .find(|f| f.id.0 == id)
+            .ok_or_else(|| model(format!("the part has no feature `{id}`")))?;
+        feature.kind = kind;
+        Ok(())
+    })?;
+    Ok((change, format!("Edited {id}")))
 }
 
 fn text_value<'a>(values: &'a Map<String, Value>, id: &str) -> &'a str {

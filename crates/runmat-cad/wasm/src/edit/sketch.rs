@@ -394,23 +394,38 @@ fn draw(
         }
         "sketch.polygon" => polygon(values, &mut name),
         "sketch.ellipse" => ellipse::draw(values, kind, &mut name),
-        "sketch.text" => text::draw(values, &mut name),
+        "sketch.text" => text::draw(values, sketch, &mut name),
         "sketch.spline" => {
-            if !kind.is_empty() && kind != "through_points" {
-                let what = match kind {
-                    "control_points" => "control-point splines",
-                    "equation" => "equation curves",
-                    _ => "style splines",
-                };
-                return Err(model(format!(
-                    "{what} aren't in the sketch model yet; draw a spline through points"
-                )));
+            if kind == "equation" {
+                return Err(model(
+                    "equation curves aren't in the sketch model yet; draw a spline through points",
+                ));
             }
             let points = spline_points(values)?;
             let closed = values
                 .get("closed")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
+            let fit = match kind {
+                "" | "through_points" => runmat_cad::model::sketch::SplineFit::Through,
+                "control_points" | "style" => {
+                    let written = values.get("degree").and_then(num);
+                    let degree = match (kind, written) {
+                        // A style spline is one Bezier span: its degree is set by its points.
+                        ("style", _) => points.len().saturating_sub(1).max(1) as u32,
+                        (_, Some(d)) if d >= 1.0 && d.fract() == 0.0 && d <= 25.0 => d as u32,
+                        (_, None) => 3,
+                        _ => return Err(model("a spline's degree is a whole number from 1 to 25")),
+                    };
+                    if kind == "style" && closed {
+                        return Err(model(
+                            "a style spline is one open span; draw a closed control-point spline",
+                        ));
+                    }
+                    runmat_cad::model::sketch::SplineFit::Control { degree }
+                }
+                other => return Err(model(format!("a spline has no `{other}` form"))),
+            };
             if points.len() < if closed { 3 } else { 2 } {
                 return Err(model(if closed {
                     "a closed spline runs through at least three points"
@@ -419,7 +434,15 @@ fn draw(
                 }));
             }
             Ok((
-                vec![entity(&name("sp"), G::Spline { points, closed }, false)],
+                vec![entity(
+                    &name("sp"),
+                    G::Spline {
+                        points,
+                        closed,
+                        fit,
+                    },
+                    false,
+                )],
                 Vec::new(),
             ))
         }
@@ -1133,7 +1156,9 @@ fn arc_slot(
     let (Some((cx, cy)), Some((sx, sy)), Some((ex, ey))) =
         (xy(values, "center"), xy(values, "start"), xy(values, "end"))
     else {
-        return Err(model("pick the arc's centre and the slot's two ends on the sketch"));
+        return Err(model(
+            "pick the arc's centre and the slot's two ends on the sketch",
+        ));
     };
     let w = values
         .get("width")
@@ -1151,7 +1176,10 @@ fn arc_slot(
             "an arc slot {w} mm wide needs its ends more than {h} mm from the centre"
         )));
     }
-    let (us, ue) = (((sx - cx) / r, (sy - cy) / r), ((ex - cx) / re, (ey - cy) / re));
+    let (us, ue) = (
+        ((sx - cx) / r, (sy - cy) / r),
+        ((ex - cx) / re, (ey - cy) / re),
+    );
     if (us.0 - ue.0).hypot(us.1 - ue.1) < 1e-9 {
         return Err(model("an arc slot needs two different ends"));
     }
@@ -1206,11 +1234,26 @@ fn arc_slot(
     ];
     let t = SketchTarget::entity;
     let relations = vec![
-        constraint(K::Tangent { a: t(&outer), b: t(&cap_end) }),
-        constraint(K::Tangent { a: t(&cap_end), b: t(&inner) }),
-        constraint(K::Tangent { a: t(&inner), b: t(&cap_start) }),
-        constraint(K::Tangent { a: t(&cap_start), b: t(&outer) }),
-        constraint(K::Equal { a: t(&cap_start), b: t(&cap_end) }),
+        constraint(K::Tangent {
+            a: t(&outer),
+            b: t(&cap_end),
+        }),
+        constraint(K::Tangent {
+            a: t(&cap_end),
+            b: t(&inner),
+        }),
+        constraint(K::Tangent {
+            a: t(&inner),
+            b: t(&cap_start),
+        }),
+        constraint(K::Tangent {
+            a: t(&cap_start),
+            b: t(&outer),
+        }),
+        constraint(K::Equal {
+            a: t(&cap_start),
+            b: t(&cap_end),
+        }),
     ];
     Ok((entities, relations))
 }

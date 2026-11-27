@@ -87,7 +87,7 @@ fn text_is_closed_outlines_at_its_anchor_height_and_angle() {
     let (_, s) = solved(&part(
         "        t1 = text(text = \"RUNMAT\", at = [10 mm, 20 mm], height = 6 mm, angle = 90 deg, stroke = 1 mm)\n",
     ));
-    let loops = s.text_loops(&"t1".into(), "RUNMAT");
+    let loops = s.text_loops(&"t1".into(), "RUNMAT", None);
     assert_closed(&loops, "RUNMAT");
     // R, U, N, M, A, T are one outline each; R and A each have a counter (a hole).
     let holes = loops.iter().filter(|l| signed_area(l) < 0.0).count();

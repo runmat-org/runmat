@@ -860,7 +860,7 @@ This file is generated from the command catalog.
   - Required: `type` (one of `straight`, `center`, `arc`, default `straight`); `center` (pick: sketch point or vertex or point) when `type` is arc; `start` (pick: sketch point or vertex or point); `end` (pick: sketch point or vertex or point); `width` (number in mm, default 6)
   - Optional: `dimension` (true or false, default true)
 - `sketch.spline`: Draw a spline through points, by control points, from an equation or as a style spline.
-  - Required: `type` (one of `through_points`, `control_points`, `equation`, `style`, default `through_points`); `points` (picks: sketch point or vertex or point) when `type` is through_points or control_points or style; `degree` (whole number, default 3) when `type` is control_points or style; `x` (text) when `type` is equation; `y` (text) when `type` is equation
+  - Required: `type` (one of `through_points`, `control_points`, `equation`, `style`, default `through_points`); `points` (picks: sketch point or vertex or point) when `type` is through_points or control_points or style; `degree` (whole number, default 3) when `type` is control_points; `x` (text) when `type` is equation; `y` (text) when `type` is equation
   - Optional: `closed` (true or false, default false)
 - `sketch.split`: Split an entity at a point.
   - Required: `entity` (pick: sketch entity); `at` (pick: sketch point or vertex or point)

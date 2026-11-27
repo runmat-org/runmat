@@ -644,7 +644,7 @@ fn a_spline_runs_through_the_picked_points_and_closes_on_request() {
             .any(|l| l.contains("spline(") && l.contains("closed")),
         "{new:?}"
     );
-    // One point, or a type the sketch model lacks, says why.
+    // One point, or an equation curve the sketch model lacks, says why.
     let short = run(
         PLATE,
         "sketch.spline",
@@ -654,13 +654,13 @@ fn a_spline_runs_through_the_picked_points_and_closes_on_request() {
     let control = run(
         PLATE,
         "sketch.spline",
-        json!({ "sketch": "s1", "type": "control_points" }),
+        json!({ "sketch": "s1", "type": "equation", "x": "t", "y": "sin(t)" }),
     );
     assert!(
         control["message"]
             .as_str()
             .unwrap()
-            .contains("control-point splines"),
+            .contains("equation curves"),
         "{control}"
     );
 }

@@ -102,6 +102,9 @@ pub struct RunRequest {
     pub values: Map<String, Value>,
     #[serde(default)]
     pub selection: Vec<String>,
+    /// The feature an Edit reopened the command on: Confirm changes it in place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replace: Option<String>,
 }
 
 thread_local! {
@@ -249,6 +252,19 @@ pub fn run_or(
     let Some(editor) = editor_of(path) else {
         return failed(format!("{path} isn't a design file"));
     };
+    if request.command == "part.edit-feature" && editor == EditorKind::Part {
+        // Edit on a feature: the command that made it, with the values that make it again.
+        let id = request
+            .selection
+            .first()
+            .map(String::as_str)
+            .unwrap_or_default();
+        let id = id.strip_prefix("feature:").unwrap_or(id);
+        return match runmat_cad_wasm::feature_form::feature_form(path, text, id) {
+            Ok(form) => json!({ "ok": true, "command": form.command, "values": form.values }),
+            Err(e) => failed(e.to_string()),
+        };
+    }
     let handler = match route(&request.command, editor) {
         Some(r) if r.surfaces.is_empty() => {
             let label = catalog()
@@ -324,7 +340,10 @@ fn edit(path: &str, text: &str, files: &Files, request: &RunRequest, editor: Edi
             Err(e) => json!({ "ok": false, "message": e.message, "diagnostics": e.diagnostics }),
         };
     }
-    let body = json!({ "command": request.command, "values": request.values, "selection": request.selection });
+    let mut body = json!({ "command": request.command, "values": request.values, "selection": request.selection });
+    if let Some(replace) = &request.replace {
+        body["replace"] = json!(replace);
+    }
     serde_json::from_str(&runmat_cad_wasm::edit::edit_json(
         path,
         text,
