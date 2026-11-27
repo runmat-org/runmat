@@ -180,7 +180,7 @@ fn script_statement_calls_run_at_nargout_zero() {
         // Expanded arguments take the same nargout-0 route.
         ("a = {4};\ntwice(a{:});\ndisp(ans)\ntwice(a{:})", "8\nans = 8\n"),
         ("a = {0};\nsin(a{:});\ndisp(ans)", "0\n"),
-        ("5;\na = {1};\nnoout(a{:});\nmaybe(a{1} - 1);\ndisp(ans)", "5\n"),
+        ("5;\na = {0};\nmaybe(a{:});\ndisp(ans)", "5\n"),
         ("5;\na = {'x'};\nfprintf('%s\\n', a{:});\ndisp(ans)", "x\n5\n"),
     ] {
         let source = format!("{statements}\n{FUNCTIONS}");

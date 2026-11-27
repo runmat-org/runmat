@@ -58,6 +58,7 @@ fn extracted_declarations_keep_all_public_identity_and_extension_exports() {
             "calyears",
             "iscalendarduration",
             "isdatetime",
+            "isnat",
             "datetick",
             "calendarDuration.plus",
             "calendarDuration.minus",

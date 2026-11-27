@@ -1,7 +1,6 @@
 //! Device-independent WGSL source text shared by fusion and WGPU.
 
 #[cfg(any(feature = "wgpu", test))]
-use std::borrow::Cow;
 
 pub(crate) mod ieee_words;
 #[cfg(any(feature = "wgpu", test))]
@@ -55,12 +54,12 @@ impl<'a> TokenSource<'a> {
     }
     /// Coupled transfer; any owned source must keep its claim in the successor.
     #[cfg(feature = "wgpu")]
-    pub(crate) fn into_parts(self) -> (Cow<'a, str>, host_buffers::Claim) {
+    pub(crate) fn into_parts(self) -> (std::borrow::Cow<'a, str>, host_buffers::Claim) {
         match self {
-            Self::Borrowed(source) => (Cow::Borrowed(source), None),
+            Self::Borrowed(source) => (std::borrow::Cow::Borrowed(source), None),
             Self::Owned(source) => {
                 let (source, claim) = source.into_parts();
-                (Cow::Owned(source), claim)
+                (std::borrow::Cow::Owned(source), claim)
             }
         }
     }
