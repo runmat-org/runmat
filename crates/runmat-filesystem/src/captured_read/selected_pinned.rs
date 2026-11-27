@@ -148,7 +148,7 @@ impl<'input> SelectedPinnedFile<'input> {
         Ok(self
             .input
             .pinned_provider()?
-            .supports_selected_version_range_into())
+            .supports_selected_version_range_into(&self.path))
     }
 
     /// Fill a bounded region from the original file receipt. A caller must

@@ -332,7 +332,6 @@ pub(super) async fn store_handle(
         Store::Stored => {
             let selected =
                 SelectedHandleMutation::capture(context, &handle).map_err(publication_error)?;
-            #[cfg(not(target_arch = "wasm32"))]
             if crate::builtins::table::builtins::tall::needs_prepared_store(
                 selected.original(),
                 &field,
@@ -376,7 +375,6 @@ pub(super) async fn store_handle(
             };
             let mut replacement = selected.original().clone();
             replace_stored_property(context, &mut replacement, &field, rhs)?;
-            #[cfg(not(target_arch = "wasm32"))]
             let rewind = crate::builtins::table::builtins::tall::scalar_store_rewinds(
                 selected.original(),
                 &replacement,
@@ -390,7 +388,6 @@ pub(super) async fn store_handle(
                             "Property changed before assignment",
                         ));
                     }
-                    #[cfg(not(target_arch = "wasm32"))]
                     if rewind {
                         crate::builtins::table::builtins::tall::rewind_read_size_store(
                             context, live,

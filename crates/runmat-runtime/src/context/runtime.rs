@@ -467,6 +467,7 @@ impl RuntimeContext {
         runmat_accelerate_api::register_execution_provider_authorizer(
             super::scope::execution_provider_authorization,
         );
+        crate::builtins::common::env::install_remote_setting_source();
         runmat_accelerate_api::register_device_allocation_scope_resolver(
             super::gpu_device::current_device_allocation_scope,
         );

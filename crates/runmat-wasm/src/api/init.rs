@@ -74,6 +74,8 @@ pub async fn init_runmat(options: JsValue) -> Result<RunMatWasm, JsValue> {
         )
     })?;
     #[cfg(target_arch = "wasm32")]
+    install_remote_location_settings(&options);
+    #[cfg(target_arch = "wasm32")]
     {
         if !options.is_null() && !options.is_undefined() {
             if let Ok(emitter_value) =
@@ -311,4 +313,20 @@ impl TelemetrySink for WasmTelemetrySink {
         let value = js_sys::JSON::parse(&payload_json).unwrap_or_else(|_| payload_json.into());
         let _ = self.callback.call1(&JsValue::NULL, &value);
     }
+}
+
+/// Applies the `remoteLocations` init option (see
+/// [`super::remote_inputs::apply_remote_locations`]) when present.
+#[cfg(target_arch = "wasm32")]
+fn install_remote_location_settings(options: &JsValue) {
+    if options.is_null() || options.is_undefined() {
+        return;
+    }
+    let Ok(remote) = js_sys::Reflect::get(options, &JsValue::from_str("remoteLocations")) else {
+        return;
+    };
+    if remote.is_null() || remote.is_undefined() {
+        return;
+    }
+    super::remote_inputs::apply_remote_locations(&remote);
 }

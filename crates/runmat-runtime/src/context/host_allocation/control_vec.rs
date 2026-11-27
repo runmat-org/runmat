@@ -65,7 +65,6 @@ impl<T> HostControlVec<T> {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl HostControlVec<u8> {
     /// Initialize only the next already-allocated part. No implicit growth
     /// or uninitialized slice is handed to the I/O provider.

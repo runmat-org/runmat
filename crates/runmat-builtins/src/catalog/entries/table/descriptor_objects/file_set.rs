@@ -35,7 +35,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("matlab.io.datastore.FileSet"),
     slug: Some("matlab.io.datastore.fileset"),
     summary: "Select explicit immutable files for a Parquet datastore.",
-    description: "Create a fresh FileSet in a native session with an unrestricted, pinned input workspace.",
+    description: "Create a fresh FileSet in a session with an unrestricted, pinned input workspace.",
     keywords: &["FileSet", "datastore", "Parquet"],
     related: &["parquetDatastore"],
     sections: &[BuiltinDocumentationSection {
@@ -91,7 +91,7 @@ pub const FILE_SET_ENTRY: BuiltinCatalogEntry = {
         EffectKind::MayThrow,
     ];
     entry.contract.capabilities = &[CapabilityRequirement::Filesystem];
-    entry.placement.portability = BuiltinPortability::NativeOnly;
+    entry.placement.portability = BuiltinPortability::NativeAndWasm;
     entry.placement.residency = BuiltinResidencyPolicy::Host;
     entry.bindings = &[BuiltinBindingDeclaration {
         availability: BuiltinBindingAvailability::TargetConditional,

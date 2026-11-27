@@ -152,6 +152,15 @@ jiff = { version = "=0.2.28", default-features = false, features = [
 windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_Networking_WinSock", "Win32_System_Performance"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# Parquet (parquetread, parquetwrite, parquetinfo, parquetDatastore) in the
+# browser. Codecs: Snappy, Brotli, Gzip (pure-Rust zlib), LZ4 (raw and
+# frame) and Zstandard (C library compiled to wasm32).
+arrow-array = "59.0.0"
+arrow-ipc = "59.0.0"
+arrow-schema = "59.0.0"
+arrow-select = "59.0.0"
+bytes = "1.12.0"
+parquet = { version = "59.0.0", default-features = false, features = ["arrow", "snap", "brotli", "flate2-rust_backend", "lz4", "zstd", "simdutf8"] }
 js-sys = "0.3"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"

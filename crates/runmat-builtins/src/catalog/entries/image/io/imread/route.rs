@@ -31,6 +31,10 @@ impl ImreadSourceRoute {
                 }
                 _ => Self::FileUrl(url),
             },
+            // Other hierarchical URLs (s3://, gs://, wasbs://, hdfs://,
+            // runmat-server://) are file names: the filesystem layer routes
+            // remote locations and reports anything else as not found.
+            _ if !url.cannot_be_a_base() => Self::LocalPath,
             _ => Self::UnsupportedScheme {
                 scheme: scheme.to_string(),
             },

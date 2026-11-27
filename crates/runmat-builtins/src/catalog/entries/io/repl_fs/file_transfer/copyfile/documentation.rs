@@ -9,6 +9,12 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         ],
     },
     BuiltinDocumentationSection {
+        heading: "Remote locations",
+        paragraphs: &[
+            "Either the source or the destination may be a remote location given by its full URL: `s3://bucket/path`, `wasbs://container@account/path`, `gs://bucket/path`, `hdfs:///path` or `hdfs://host:port/path`, and `runmat-server://org/project/path` for a RunMat server project. A copy between a local folder and a remote location, or between two storage locations, streams the bytes; folders copy recursively. Remote storage has no read-only attribute, so that state is not carried to a remote destination. Credentials come from the environment variables listed in Work with Remote Data (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_DEFAULT_REGION`; `MW_WASB_SAS_TOKEN` or `MW_WASB_SECRET_KEY`; the Hadoop installation variables), plus `GOOGLE_APPLICATION_CREDENTIALS` for `gs://` and `RUNMAT_SERVER_URL` and `RUNMAT_API_KEY` for `runmat-server://`. A value set with `setenv` applies to the next file call. Remote locations are not yet available in the browser.",
+        ],
+    },
+    BuiltinDocumentationSection {
         heading: "Results and execution",
         paragraphs: &[
             "`status` is a double scalar: 1 after success and 0 after an operational failure. `msg` and `msgID` are empty character rows after success and describe a failure otherwise. Invalid argument types and malformed flags raise an error before filesystem access.",

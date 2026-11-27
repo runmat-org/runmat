@@ -34,6 +34,7 @@ pub use file_lock::ExclusiveFileLock;
 mod publication;
 pub use publication::{AtomicCreateResult, AtomicReplaceOutcome, PublicationDurability};
 pub mod remote;
+pub mod remote_location;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod sandbox;
 #[cfg(target_arch = "wasm32")]
@@ -67,8 +68,8 @@ pub use native_path::{
 pub use native_path_intent::NativePathIntent;
 pub use provider_path::{
     capture_provider_file_url, capture_provider_for_paths, capture_provider_path,
-    is_portable_relative, logical_path_string, normalize_virtual_path, CapturedProviderPaths,
-    FsPathNamespace,
+    is_portable_relative, logical_path_string, normalize_virtual_path,
+    provider_for_captured_path, CapturedProviderPaths, FsPathNamespace,
 };
 use provider_path::{capture_provider_many, capture_provider_pair};
 pub use remote::{RemoteFsConfig, RemoteFsProvider};
@@ -687,6 +688,16 @@ pub trait FsProvider: Send + Sync + 'static {
     async fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
     /// Read an immutable version through the provider's normal authorization.
     /// Never fall back to a live head when the version is unavailable.
+    /// The version id and size that pin a file's current content as an
+    /// immutable run input. `read_version` and `read_version_range` given
+    /// that id read exactly that content later, or fail when it changed.
+    /// Remote-location backends implement it; others refuse.
+    async fn input_version(&self, _path: &Path) -> io::Result<(String, u64)> {
+        Err(io::Error::new(
+            ErrorKind::Unsupported,
+            "this storage cannot pin file versions",
+        ))
+    }
     async fn read_version(
         &self,
         _path: &Path,
@@ -1560,16 +1571,26 @@ pub async fn data_upload_chunk_async(
 
 /// Copy a file from `from` to `to`, truncating the destination when it exists.
 /// Returns the number of bytes written, matching `std::fs::copy`.
+/// Either side may be a remote location; each side uses its own provider.
 pub fn copy_file(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
-    let (provider, from, to) = capture_provider_pair(from.as_ref(), to.as_ref())?;
+    let (source, from, target, to) = if remote_location::is_remote_location(from.as_ref())
+        || remote_location::is_remote_location(to.as_ref())
+    {
+        let (source, from) = capture_provider_path(from.as_ref())?;
+        let (target, to) = capture_provider_path(to.as_ref())?;
+        (source, from, target, to)
+    } else {
+        let (provider, from, to) = capture_provider_pair(from.as_ref(), to.as_ref())?;
+        (Arc::clone(&provider), from, provider, to)
+    };
     let mut reader = OpenOptions::new()
         .read(true)
-        .open_on(provider.as_ref(), &from)?;
+        .open_on(source.as_ref(), &from)?;
     let mut writer = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
-        .open_on(provider.as_ref(), &to)?;
+        .open_on(target.as_ref(), &to)?;
     io::copy(&mut reader, &mut writer)
 }
 
@@ -1604,7 +1625,7 @@ pub fn copy_file_on(provider: &dyn FsProvider, from: &Path, to: &Path) -> io::Re
 
 #[path = "copy_stream.rs"]
 mod copy_stream;
-pub use copy_stream::{copy_file_on_async, FsCopyCheckpoint, FsCopyError};
+pub use copy_stream::{copy_file_between_async, copy_file_on_async, FsCopyCheckpoint, FsCopyError};
 
 #[cfg(test)]
 #[path = "copy_tests.rs"]
