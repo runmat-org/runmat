@@ -244,6 +244,52 @@ fn an_annotation_edits_in_place_moves_and_deletes_with_its_pmi() {
 }
 
 #[test]
+fn edit_reopens_an_annotation_in_its_command_and_confirm_changes_it_in_place() {
+    let mut t = run(
+        PLATE,
+        json!({ "command": "annotate.datum", "values": { "label": "A", "target": [BOTTOM] } }),
+    );
+    t = run(
+        &t,
+        json!({ "command": "annotate.gdt", "values": { "characteristic": "perpendicularity", "tolerance": 0.05, "datums": "A", "targets": [HOLE] } }),
+    );
+    t = run(
+        &t,
+        json!({ "command": "annotate.note", "values": { "text": "Break sharp edges", "anchor": [NEAR] } }),
+    );
+    let form = crate::feature_form::feature_form(PATH, &t, "annotation:gdt1").unwrap();
+    assert_eq!(form.command, "annotate.gdt");
+    let mut values = form.values.clone();
+    values.insert("tolerance".into(), json!(0.02));
+    t = run(
+        &t,
+        json!({ "command": form.command, "values": values, "replace": "annotation:gdt1" }),
+    );
+    let d = document(&t);
+    assert_eq!(d.pmi.annotations.len(), 3, "{t}");
+    assert_eq!(d.pmi.annotations[1].id, "gdt1", "{t}");
+    assert_eq!(d.pmi.tolerances.len(), 1, "{t}");
+    assert_eq!(
+        runmat_cad::units::length_mm(&d.pmi.tolerances[0].tolerance),
+        Some(0.02)
+    );
+    // The note's text changes; it keeps its id and place.
+    let note = d.pmi.annotations[2].id.clone();
+    let form = crate::feature_form::feature_form(PATH, &t, &format!("annotation:{note}")).unwrap();
+    assert_eq!(form.command, "annotate.note");
+    let mut values = form.values.clone();
+    values.insert("text".into(), json!("Break all edges"));
+    let after = run(
+        &t,
+        json!({ "command": form.command, "values": values, "replace": format!("annotation:{note}") }),
+    );
+    let a = document(&after);
+    assert_eq!(a.pmi.annotations.len(), 3, "{after}");
+    assert_eq!(a.pmi.annotations[2].id, note, "{after}");
+    assert!(after.contains("Break all edges") && !after.contains("Break sharp edges"), "{after}");
+}
+
+#[test]
 fn annotations_follow_the_geometry_on_rebuild() {
     let t = run(
         PLATE,

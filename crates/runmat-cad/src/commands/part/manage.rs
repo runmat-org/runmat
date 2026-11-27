@@ -252,10 +252,11 @@ pub(super) fn tree_actions() -> Vec<CommandDescriptor> {
         // The canvas runs it: the command that made the feature reopens, filled from it, and
         // Confirm changes the feature in place. A feature no command's form can show (a
         // sketch) opens in Properties, where each change is a `part.set-property` edit.
+        // A 3D annotation reopens its Annotate command the same way.
         cmd("part.edit-feature", "Edit feature", "edit", P)
             .desc("Reopen the command that made the feature, filled with its inputs.")
-            .when(selected_one(f))
-            .on(f)
+            .when(selected_one(&[K::Feature, K::Sketch, K::Annotation]))
+            .on(&[K::Feature, K::Sketch, K::Annotation])
             .edit(view_action("edit_feature")),
         cmd("part.edit-sketch", "Edit sketch", "sketch", P)
             .desc("Open the sketch for editing.")

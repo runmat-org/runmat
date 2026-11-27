@@ -65,8 +65,13 @@ pub(crate) fn edit(path: &str, text: &str, request: &EditRequest) -> Option<Edit
         "part.set-property" if views.len() == 1 => {
             view::set_property(path, text, views[0], &request.values)
         }
+        // Confirm on a command an Edit reopened changes that annotation in place.
         command if command.starts_with("annotate.") => {
-            run(path, text, command, &request.values, None)
+            let replace = request
+                .replace
+                .as_deref()
+                .and_then(|r| r.strip_prefix(ANNOTATION));
+            run(path, text, command, &request.values, replace)
         }
         _ => return None,
     })
