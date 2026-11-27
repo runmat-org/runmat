@@ -184,23 +184,29 @@ pub(super) fn load_solver_mesh_artifact(
             .map_err(SolverMeshArtifactLoadError::Invalid)?;
         return Ok(mesh);
     }
+    // A content-addressed mesh is read through the filesystem selected for its
+    // path. A provider that allows access only through a captured transaction
+    // (a cloud project's result store) refuses that read; the mesh is then read
+    // where it was published, through the result store's provider: from the
+    // open artifact scope or a read-only snapshot.
+    let maximum = SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64;
+    let read_published = |error: std::io::Error| match super::storage::read_result_file(
+        path, maximum,
+    ) {
+        Some(result) if error.kind() == std::io::ErrorKind::Unsupported => result,
+        _ => Err(error),
+    };
     let bytes = if expected_content_address(path).is_some() {
         let (selection, resolved) = select_path(path).map_err(SolverMeshArtifactLoadError::Read)?;
         let owned = selection
-            .read_published_workspace(
-                &resolved,
-                SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64,
-            )
+            .read_published_workspace(&resolved, maximum)
             .map_err(SolverMeshArtifactLoadError::Read)?;
         match owned {
             Some(bytes) => bytes,
             None => {
                 use futures::FutureExt;
                 selection
-                    .read(
-                        &resolved,
-                        SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64,
-                    )
+                    .read(&resolved, maximum)
                     .now_or_never()
                     .ok_or_else(|| {
                         SolverMeshArtifactLoadError::Read(std::io::Error::new(
@@ -208,11 +214,16 @@ pub(super) fn load_solver_mesh_artifact(
                             "selected mesh must be loaded asynchronously",
                         ))
                     })?
+                    .or_else(read_published)
                     .map_err(SolverMeshArtifactLoadError::Read)?
             }
         }
     } else {
-        runmat_filesystem::read(path).map_err(SolverMeshArtifactLoadError::Read)?
+        match super::storage::read_result_file(path, maximum) {
+            Some(result) => result,
+            None => runmat_filesystem::read(path),
+        }
+        .map_err(SolverMeshArtifactLoadError::Read)?
     };
     let artifact = SolverMeshArtifact::canonical_decode(&bytes)
         .map_err(SolverMeshArtifactLoadError::Invalid)?;
