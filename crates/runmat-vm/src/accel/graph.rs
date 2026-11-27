@@ -264,9 +264,9 @@ impl<'a> GraphBuilder<'a> {
                 identity: runmat_types::CallableIdentity::Builtin(id),
                 specs,
                 ..
-            } if specs
-                .iter()
-                .all(|spec| matches!(spec, runmat_runtime::call::arguments::ArgumentSpec::Single)) =>
+            } if specs.iter().all(|spec| {
+                matches!(spec, runmat_runtime::call::arguments::ArgumentSpec::Single)
+            }) =>
             {
                 // The completion goes to the statement register, not the stack.
                 self.handle_call_builtin(pc, &id.0, specs.len(), 0);
