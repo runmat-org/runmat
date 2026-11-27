@@ -104,6 +104,9 @@ fn add_probe_extends_the_probe_list_in_place() {
     )
     .unwrap();
     assert_eq!(picked, out);
+    // From the form: a pick field sends its picks as a list.
+    let listed = edit(&text, "simulate.probe", json!({ "at": ["net:OUT"] })).unwrap();
+    assert_eq!(listed, out);
 }
 
 #[test]

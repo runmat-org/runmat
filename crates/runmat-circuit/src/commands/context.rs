@@ -207,7 +207,8 @@ pub(super) fn add(catalog: &mut Catalog) {
                 "circuit.delete",
             ],
             vec![
-                vec![c("board.rules")],
+                // One labeled entry shows as that entry: "Edit rule", not the ribbon's "Rules".
+                vec![menu("edit-rule", "Edit rule", "rules", vec![labeled("board.rules", "Edit rule")])],
                 vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("circuit.delete")],
             ],

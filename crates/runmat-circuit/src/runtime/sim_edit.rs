@@ -264,12 +264,12 @@ fn indent_of(text: &str, line_start: usize) -> String {
         .collect()
 }
 
+/// Field `id`'s text: a typed value, or the first pick of a pick field (sent as a list).
 fn string(v: &Map<String, Value>, id: &str) -> Option<String> {
-    v.get(id)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
+    super::picks::listed(v, id)
+        .into_iter()
+        .map(|s| s.trim().to_owned())
+        .find(|s| !s.is_empty())
 }
 
 fn number(v: &Map<String, Value>, id: &str) -> Option<f64> {
