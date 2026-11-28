@@ -1703,6 +1703,17 @@ fn implicit_placement_selects_a_new_figure_only_after_host_completion() {
 
 #[test]
 fn selected_control_read_delete_and_slot_reuse_are_exact() {
+    // The unoptimized async frames of this long scenario exceed the default
+    // 2 MiB test thread stack.
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(selected_control_read_delete_and_slot_reuse_scenario)
+        .expect("test thread")
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+}
+
+fn selected_control_read_delete_and_slot_reuse_scenario() {
     let _registry = lock_plot_test_registry();
     runmat_gc::gc_test_context(|| {
         reset_plot_state();

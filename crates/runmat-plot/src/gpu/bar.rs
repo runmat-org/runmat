@@ -12,6 +12,8 @@ pub struct BarGpuInputs {
     pub values_buffer: crate::gpu::GpuInputBuffer,
     pub row_count: u32,
     pub scalar: ScalarType,
+    /// Bar centers from X, one per row (`bar(x, y)`); `None` places bars at 1..n.
+    pub positions: Option<Vec<f32>>,
 }
 
 /// Parameters describing how the GPU vertices should be generated.
@@ -73,7 +75,8 @@ struct BarUniforms {
     group_count: u32,
     orientation: u32,
     layout: u32,
-    _pad: [u32; 2],
+    has_positions: u32,
+    _pad: u32,
 }
 
 /// Builds a GPU-resident vertex buffer for bar charts directly from provider-owned value arrays.
@@ -86,6 +89,13 @@ pub fn pack_vertices_from_values(
     let queue = emission.queue();
     if inputs.row_count == 0 {
         return Err("bar: input cannot be empty".to_string());
+    }
+    if inputs
+        .positions
+        .as_ref()
+        .is_some_and(|positions| positions.len() != inputs.row_count as usize)
+    {
+        return Err("bar: X must have one value per bar".to_string());
     }
 
     let workgroup_size = tuning::effective_workgroup_size();
@@ -119,6 +129,16 @@ pub fn pack_vertices_from_values(
                 visibility: wgpu::ShaderStages::COMPUTE,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
                     has_dynamic_offset: false,
                     min_binding_size: None,
                 },
@@ -165,7 +185,8 @@ pub fn pack_vertices_from_values(
         group_count: params.group_count.max(1),
         orientation: params.orientation.as_u32(),
         layout: params.layout.as_u32(),
-        _pad: [0, 0],
+        has_positions: u32::from(inputs.positions.is_some()),
+        _pad: 0,
     };
     let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("bar-pack-uniforms"),
@@ -173,6 +194,12 @@ pub fn pack_vertices_from_values(
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     });
 
+    let positions: &[f32] = inputs.positions.as_deref().unwrap_or(&[0.0]);
+    let positions_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("bar-pack-positions"),
+        contents: bytemuck::cast_slice(positions),
+        usage: wgpu::BufferUsages::STORAGE,
+    });
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("bar-pack-bind-group"),
         layout: &bind_group_layout,
@@ -192,6 +219,10 @@ pub fn pack_vertices_from_values(
             wgpu::BindGroupEntry {
                 binding: 2,
                 resource: uniform_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: positions_buffer.as_entire_binding(),
             },
         ],
     });
@@ -228,4 +259,119 @@ fn compile_shader(
         label: Some("bar-pack-shader"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pollster::FutureExt;
+
+    fn pack(
+        access: &runmat_accelerate_api::WgpuDeviceAccess,
+        positions: Option<Vec<f32>>,
+        bar_width: f32,
+    ) -> Vec<f32> {
+        let values = runmat_accelerate_api::WgpuBufferOwner::new(
+            access
+                .with_shared(|emission| {
+                    emission
+                        .device()
+                        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                            label: Some("bar-test-values"),
+                            contents: bytemuck::cast_slice(&[3.0f32, 5.0, 2.0]),
+                            usage: wgpu::BufferUsages::STORAGE,
+                        })
+                })
+                .expect("test device access"),
+        );
+        let inputs = BarGpuInputs {
+            values_buffer: values.into(),
+            row_count: 3,
+            scalar: ScalarType::F32,
+            positions,
+        };
+        let params = BarGpuParams {
+            color: Vec4::ONE,
+            bar_width,
+            series_index: 0,
+            series_count: 1,
+            source_row_count: 3,
+            transpose_source: false,
+            group_index: 0,
+            group_count: 1,
+            orientation: BarOrientation::Vertical,
+            layout: BarLayoutMode::Grouped,
+        };
+        let packed = access
+            .with_shared(|emission| pack_vertices_from_values(emission, &inputs, &params))
+            .expect("test device access")
+            .expect("bar pack");
+        let floats = std::mem::size_of::<Vertex>() / 4;
+        let raw = crate::gpu::util::copy_readback_bytes(
+            access,
+            &packed.buffer.into(),
+            packed.vertex_count * floats * 4,
+        )
+        .block_on()
+        .expect("readback");
+        let data: Vec<f32> = raw
+            .chunks_exact(4)
+            .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
+            .collect();
+        // Each bar is six vertices; the first float of a vertex is x.
+        (0..3)
+            .map(|bar| {
+                let vertex = |index: usize| data[(bar * 6 + index) * floats];
+                (vertex(0) + vertex(1)) * 0.5
+            })
+            .collect()
+    }
+
+    #[test]
+    fn gpu_bars_center_on_one_to_n_or_on_the_given_positions() {
+        let Some(access) = super::super::test_device::maybe_scatter_device("bar-positions-test")
+        else {
+            return;
+        };
+        assert_eq!(pack(&access, None, 0.8), vec![1.0, 2.0, 3.0]);
+        assert_eq!(
+            pack(&access, Some(vec![10.0, 20.0, 40.0]), 8.0),
+            vec![10.0, 20.0, 40.0]
+        );
+        let wrong = BarGpuInputs {
+            values_buffer: runmat_accelerate_api::WgpuBufferOwner::new(
+                access
+                    .with_shared(|emission| {
+                        emission
+                            .device()
+                            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                                label: Some("bar-test-short"),
+                                contents: bytemuck::cast_slice(&[1.0f32]),
+                                usage: wgpu::BufferUsages::STORAGE,
+                            })
+                    })
+                    .expect("test device access"),
+            )
+            .into(),
+            row_count: 1,
+            scalar: ScalarType::F32,
+            positions: Some(vec![1.0, 2.0]),
+        };
+        let params = BarGpuParams {
+            color: Vec4::ONE,
+            bar_width: 0.8,
+            series_index: 0,
+            series_count: 1,
+            source_row_count: 1,
+            transpose_source: false,
+            group_index: 0,
+            group_count: 1,
+            orientation: BarOrientation::Vertical,
+            layout: BarLayoutMode::Grouped,
+        };
+        assert!(access
+            .with_shared(|emission| pack_vertices_from_values(emission, &wrong, &params))
+            .expect("test device access")
+            .is_err());
+    }
 }

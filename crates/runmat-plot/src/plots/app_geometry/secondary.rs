@@ -765,7 +765,7 @@ impl ProgrammaticContextPopup {
             let Some(viewport) = frame
                 .presented
                 .as_ref()
-                .and_then(|frame| frame.figure_viewport)
+                .and_then(|frame| frame.layout.figure_viewport)
                 .filter(|viewport| valid_rect(*viewport))
             else {
                 return Retired;
@@ -1170,13 +1170,13 @@ impl ContextTableLayout {
     }
 
     /// Body bands that fit the table height, at most
-    /// `UiTablePresentation::MAX_ROWS`, independent of the data row count.
+    /// `UiTablePresentation::MAX_PAINTED_ROWS`, independent of the data row count.
     #[cfg(feature = "egui-overlay")]
     pub(crate) fn visible_bands(full: Rect) -> usize {
         use crate::plots::figure::UiTablePresentation;
 
         let [_, top, _, bottom] = full;
-        (0..UiTablePresentation::MAX_ROWS)
+        (0..UiTablePresentation::MAX_PAINTED_ROWS)
             .take_while(|&row| {
                 Self::row_top(top, row + 1) + Self::ROW_HEIGHT <= bottom - Self::ROW_HEIGHT
             })

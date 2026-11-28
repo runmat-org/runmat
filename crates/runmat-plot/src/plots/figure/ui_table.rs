@@ -227,8 +227,11 @@ pub struct UiTableStyleLayer {
 
 impl UiTablePresentation {
     pub const MAX_COMPONENTS: usize = 4;
-    /// Rows painted at once. The table scrolls through the carried rows.
+    /// Rows a table in a 'fit' grid row measures to.
     pub const MAX_ROWS: usize = 16;
+    /// Rows painted at once when the table is taller than `MAX_ROWS` rows;
+    /// the table scrolls through the carried rows.
+    pub const MAX_PAINTED_ROWS: usize = 96;
     /// Data rows carried by the presentation. The retained scene budget still
     /// bounds the bytes; this bounds the row count.
     pub const MAX_DATA_ROWS: usize = 4096;

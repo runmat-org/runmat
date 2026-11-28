@@ -136,25 +136,16 @@ impl BarChart {
         self.positions.as_deref()
     }
 
-    /// Smallest gap between distinct finite positions; bar widths scale by it.
+    /// Bar positions for a chart whose GPU vertices were already packed at
+    /// them (`bar(x, y)` with gpuArray Y). Keeps the packed vertices and the
+    /// supplied bounds.
+    pub fn with_gpu_positions(mut self, positions: Vec<f64>) -> Self {
+        self.positions = Some(positions);
+        self
+    }
+
     fn position_spacing(&self) -> f32 {
-        let Some(positions) = self.positions.as_ref() else {
-            return 1.0;
-        };
-        let mut sorted: Vec<f64> = positions
-            .iter()
-            .copied()
-            .filter(|p| p.is_finite())
-            .collect();
-        sorted.sort_by(|a, b| a.total_cmp(b));
-        sorted
-            .windows(2)
-            .map(|pair| pair[1] - pair[0])
-            .filter(|gap| *gap > 0.0)
-            .fold(None, |min: Option<f64>, gap| {
-                Some(min.map_or(gap, |m| m.min(gap)))
-            })
-            .map_or(1.0, |gap| gap as f32)
+        self.positions.as_deref().map_or(1.0, bar_position_spacing)
     }
 
     /// Extent of bar `index` along the category axis.
@@ -1080,6 +1071,25 @@ pub mod matlab_compat {
             _ => Err(format!("Unknown color: {color}")),
         }
     }
+}
+
+/// Smallest gap between distinct finite bar positions (1 when there is none);
+/// bar widths scale by it, as R2026a `bar(x, y)` does.
+pub fn bar_position_spacing(positions: &[f64]) -> f32 {
+    let mut sorted: Vec<f64> = positions
+        .iter()
+        .copied()
+        .filter(|p| p.is_finite())
+        .collect();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    sorted
+        .windows(2)
+        .map(|pair| pair[1] - pair[0])
+        .filter(|gap| *gap > 0.0)
+        .fold(None, |min: Option<f64>, gap| {
+            Some(min.map_or(gap, |m| m.min(gap)))
+        })
+        .map_or(1.0, |gap| gap as f32)
 }
 
 #[cfg(test)]

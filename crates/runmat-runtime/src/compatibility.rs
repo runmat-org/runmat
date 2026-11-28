@@ -2902,6 +2902,8 @@ mod tests {
                 "mfilename",
                 "mkdir",
                 "movefile",
+                "mtree",
+                "mtree.subsref",
                 "mustBeFile",
                 "mustBeFolder",
                 "mustBeNonzeroLengthText",
