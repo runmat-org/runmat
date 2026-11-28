@@ -790,7 +790,7 @@ fn char_rows_from_strings(rows: Vec<String>, fn_name: &str) -> BuiltinResult<Val
         .map_err(|e| compat_error(fn_name, e))
 }
 
-fn mat2str_value(
+pub(crate) fn mat2str_value(
     value: &Value,
     precision: Option<usize>,
     include_class: bool,
@@ -816,15 +816,22 @@ fn mat2str_value(
             )
         }
         Value::Tensor(tensor) => tensor_to_matrix_string(tensor, precision),
-        Value::LogicalArray(array) => {
+        // mat2str.html: logical elements are written `true` and `false`
+        // (`mat2str([true false])` is `[true false]`).
+        Value::LogicalArray(array) if !array.data.is_empty() => {
             let rows = array.shape.first().copied().unwrap_or(array.data.len());
             let cols = array.shape.get(1).copied().unwrap_or(1);
-            let data = array
-                .data
-                .iter()
-                .map(|v| f64::from(*v != 0))
-                .collect::<Vec<_>>();
-            matrix_to_string(&data, rows, cols, precision)
+            let text = |v: u8| if v != 0 { "true" } else { "false" }.to_string();
+            if array.data.len() == 1 {
+                text(array.data[0])
+            } else {
+                matrix_to_string_with(rows, cols, |index| text(array.data[index]))
+            }
+        }
+        Value::LogicalArray(array) => {
+            let rows = array.shape.first().copied().unwrap_or(0);
+            let cols = array.shape.get(1).copied().unwrap_or(1);
+            matrix_to_string(&[], rows, cols, precision)
         }
         _ => value.to_string(),
     };
@@ -841,7 +848,8 @@ fn mat2str_class_name(value: &Value) -> Option<&'static str> {
     match value {
         Value::Num(_) => Some("double"),
         Value::Int(value) => Some(value.class_name()),
-        Value::Bool(_) | Value::LogicalArray(_) => Some("logical"),
+        // true and false already name the logical class.
+        Value::Bool(_) | Value::LogicalArray(_) => None,
         Value::Tensor(tensor) => Some(tensor.numeric_dtype().class_name()),
         _ => None,
     }

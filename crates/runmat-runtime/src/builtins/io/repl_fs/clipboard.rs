@@ -44,11 +44,7 @@ async fn clipboard_builtin(
     let request = match action.as_str() {
         "copy" if args.len() == 2 => {
             if outputs.is_some_and(|n| n > 0) { return Err(invalid("clipboard('copy',data) returns no outputs".into())); }
-            if matches!(&args[1], Value::Num(_) | Value::Int(_) | Value::Complex(..) | Value::Tensor(_) | Value::ComplexTensor(_) | Value::SparseTensor(_)) {
-                return Err(error("RunMat:clipboard:NumericFormattingUnavailable",
-                    "numeric clipboard formatting requires pinned MATLAB representation evidence; convert explicitly to text before copying"));
-            }
-            ClipboardRequest::WriteText { text: text(&args[1])? }
+            ClipboardRequest::WriteText { text: copy_text(&args[1]).await? }
         }
         "paste" if args.len() == 1 => {
             if outputs.is_some_and(|n| n > 1) { return Err(invalid("clipboard('paste') returns one character vector".into())); }
@@ -82,6 +78,29 @@ async fn clipboard_builtin(
             "clipboard host response differs from the issued action",
         )),
     }
+}
+
+/// clipboard.html: data is a numeric array, character vector or string
+/// scalar. Numeric and logical arrays are copied as their `mat2str` text
+/// (`[1 2;3 4]`), the conversion the page refers readers to.
+async fn copy_text(value: &Value) -> BuiltinResult<String> {
+    let numeric = matches!(
+        value,
+        Value::Num(_)
+            | Value::Int(_)
+            | Value::Bool(_)
+            | Value::Complex(..)
+            | Value::Tensor(_)
+            | Value::ComplexTensor(_)
+            | Value::LogicalArray(_)
+            | Value::GpuTensor(_)
+    );
+    if !numeric {
+        return text(value);
+    }
+    let value = crate::gather_if_needed_async(value).await?;
+    crate::builtins::strings::core::compat::mat2str_value(&value, None, false)
+        .map_err(|cause| invalid(format!("clipboard: {}", cause.message)))
 }
 
 fn text(value: &Value) -> BuiltinResult<String> {
