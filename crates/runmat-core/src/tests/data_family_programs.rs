@@ -1311,6 +1311,16 @@ if isempty(strfind(s, sprintf('L = calendarDuration\n   1y 3mo 15d'))), f{end+1}
 s = evalc('C = calmonths(0:3)');
 if isempty(strfind(s, '3mo')) || ~isempty(strfind(s, 'C = calendarDuration')), f{end+1} = ['calendarDuration array display: ' s]; end
 if ~strcmp(mat2str([true false; false true]), '[true false;false true]') || ~strcmp(mat2str(true), 'true') || ~strcmp(mat2str(true, 'class'), 'true'), f{end+1} = ['mat2str logical: ' mat2str([true false])]; end
+t = datetime(2026, 1, 1) + caldays(0:2);
+e = t(1:0);
+if ~isdatetime(e) || ~isequal(size(e), [1 0]), f{end+1} = 'datetime empty index'; end
+r = t([3 1]);
+if ~isequal(size(r), [1 2]) || day(r(1)) ~= 3, f{end+1} = 'datetime vector index'; end
+if ~isequal(size(t(:)), [3 1]), f{end+1} = 'datetime colon index'; end
+e = hours(1:3); e = e(1:0);
+if ~isduration(e) || ~isequal(size(e), [1 0]), f{end+1} = 'duration empty index'; end
+e = calmonths(1:3); e = e(1:0);
+if ~iscalendarduration(e) || ~isequal(size(e), [1 0]), f{end+1} = 'calendarDuration empty index'; end
 setappdata(0, 'Name', 'Smith');
 if ~strcmp(getappdata(0, 'Name'), 'Smith'), f{end+1} = 'root app data'; end
 fig = figure('Visible', 'off');

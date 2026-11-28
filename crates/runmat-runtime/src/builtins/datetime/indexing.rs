@@ -4,7 +4,7 @@ use crate::execution::RootedValue;
 pub(super) async fn datetime_indexing(
     runtime: Option<&crate::context::RuntimeContext>,
     obj: Value,
-    payload: Value,
+    step: crate::object::indexing::ObjectSubscript,
 ) -> BuiltinResult<RootedValue> {
     let Value::Object(object) = obj else {
         return Err(datetime_error(
@@ -23,50 +23,27 @@ pub(super) async fn datetime_indexing(
         .map_err(|err| datetime_error(format!("datetime.subsref: {err}")))?,
         None => serial_tensor_for_object(&object)?,
     };
-
-    let Value::Cell(cell) = payload else {
-        return Err(datetime_error(
-            "datetime.subsref: indexing payload must be a cell array",
-        ));
+    let crate::object::indexing::ObjectIndexSelector::IndexValues { components } = step.selector()
+    else {
+        return Err(datetime_error("datetime.subsref: invalid index selector"));
     };
-    if cell.data().is_empty() {
-        if zoned.is_some() {
-            return RootedValue::new(Value::Object(object.clone()))
-                .map_err(|error| error.into_runtime_error());
-        }
-        return RootedValue::new(datetime_object_from_serial_tensor(
-            runtime, serials, format,
-        )?)
-        .map_err(|error| error.into_runtime_error());
+    if components.is_empty() {
+        return RootedValue::new(Value::Object(object.clone()))
+            .map_err(|error| error.into_runtime_error());
     }
-    if cell.data().len() != 1 {
-        return Err(datetime_error(
-            "datetime.subsref: only linear datetime indexing is currently supported",
-        ));
-    }
-    let selector = cell.data()[0].clone();
-    let selector = match selector {
-        Value::Tensor(tensor) => tensor,
-        Value::Num(value) => Tensor::new(vec![value], vec![1, 1])
-            .map_err(|err| datetime_error(format!("datetime.subsref: {err}")))?,
-        Value::Int(value) => {
-            Tensor::new_integer(runmat_value::IntegerStorage::from_scalar(value), vec![1, 1])
-                .map_err(|err| datetime_error(format!("datetime.subsref: {err}")))?
-        }
-        Value::LogicalArray(logical) => tensor::logical_to_tensor(&logical)
-            .map_err(|err| datetime_error(format!("datetime.subsref: {err}")))?,
-        other => {
-            return Err(datetime_error(format!(
-                "datetime.subsref: unsupported index value {other:?}"
-            )))
-        }
-    };
-    let indexed = crate::perform_indexing(
-        &Value::Tensor(serials),
-        &tensor::tensor_values_f64(&selector),
-    )
-    .await
-    .map_err(|err| datetime_error(format!("datetime.subsref: {}", err.message())))?;
+    // One index plan, as for numeric arrays: `t(1:0)` is 1x0, `t([3 1])`
+    // keeps the selector's shape and `t(2,:)` selects a row.
+    let index_error =
+        |err: crate::RuntimeError| datetime_error(format!("datetime.subsref: {}", err.message()));
+    let selectors =
+        crate::indexing::selectors::build_component_selectors(components, serials.shape(), false)
+            .await
+            .map_err(index_error)?;
+    let plan =
+        crate::indexing::plan::build_index_plan(&selectors, components.len(), serials.shape())
+            .map_err(index_error)?;
+    let indexed = crate::indexing::value::read_with_plan(Value::Tensor(serials), &plan)
+        .map_err(index_error)?;
     let indexed_serials = match indexed {
         Value::Num(value) => Tensor::new(vec![value], vec![1, 1])
             .map_err(|err| datetime_error(format!("datetime.subsref: {err}")))?,

@@ -42,10 +42,9 @@ pub(super) async fn datetime_read_step(
     obj: Value,
     step: crate::object::indexing::ObjectSubscript,
 ) -> crate::BuiltinResult<RootedValue> {
-    let payload = step.selector_value()?;
     match step.kind() {
         crate::object::indexing::ObjectIndexKind::Paren => {
-            datetime_indexing(runtime, obj, payload).await
+            datetime_indexing(runtime, obj, step).await
         }
         crate::object::indexing::ObjectIndexKind::Member => {
             let Value::Object(object) = obj else {
@@ -53,6 +52,7 @@ pub(super) async fn datetime_read_step(
                     "datetime.subsref: receiver must be a datetime object",
                 ));
             };
+            let payload = step.selector_value()?;
             let field = scalar_text(&payload, "field selector")?;
             match field.as_str() {
                 FORMAT_FIELD => RootedValue::new(Value::string(format_for_object(&object)?))
