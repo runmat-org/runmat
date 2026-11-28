@@ -107,23 +107,33 @@ async fn deep_learning_doc_examples_execute_in_browser() {
             payload.error
         );
     }
-    // The importKerasLayers training example (Plots="training-progress") left
-    // its Training Progress figure: an accuracy panel and a loss panel, each
-    // with a training line and the dashed validation points.
+    // trainNetwork with Plots="training-progress" draws the Training
+    // Progress figure: an accuracy panel and a loss panel, each with a
+    // training line and the dashed validation points. Figures do not persist
+    // between executions, so one program trains and inspects the figure.
     let payload = execute(
         &runtime,
         "training_progress_panels.m",
-        "f = findobj('Type','figure','Name','Training Progress');\n\
+        "rng(5); X = [randn(20,2)+2; randn(20,2)-2]; Y = categorical([ones(20,1); 2*ones(20,1)]);\n\
+         layers = [featureInputLayer(2); fullyConnectedLayer(2); softmaxLayer; classificationLayer];\n\
+         options = trainingOptions('sgdm', MaxEpochs=3, MiniBatchSize=10, Verbose=false, ...\n\
+             ValidationData={X,Y}, ValidationFrequency=4, Plots='training-progress');\n\
+         net = trainNetwork(X, Y, layers, options);\n\
+         f = findobj('Type','figure','Name','Training Progress');\n\
          assert(~isempty(f), 'no Training Progress figure');\n\
          ax = findobj(f(end),'Type','axes');\n\
          assert(numel(ax) == 2, sprintf('%d panels', numel(ax)));\n\
          for k = 1:2\n\
              lines = findobj(ax(k),'Type','line');\n\
              assert(numel(lines) >= 2, sprintf('panel %d has %d lines', k, numel(lines)));\n\
-             assert(any(strcmp(get(lines,'LineStyle'), '--')), 'no dashed validation line');\n\
+             dashed = false;\n\
+             for j = 1:numel(lines)\n\
+                 dashed = dashed || strcmp(get(lines(j),'LineStyle'), '--');\n\
+             end\n\
+             assert(dashed, 'no dashed validation line');\n\
          end\n\
-         labels = sort({get(get(ax(1),'YLabel'),'String'), get(get(ax(2),'YLabel'),'String')});\n\
-         assert(isequal(labels, sort({'Accuracy (%)', 'Loss'})), strjoin(labels, ', '));\n",
+         l1 = string(get(get(ax(1),'YLabel'),'String')); l2 = string(get(get(ax(2),'YLabel'),'String'));\n\
+         assert((l1 == \"Accuracy (%)\" && l2 == \"Loss\") || (l1 == \"Loss\" && l2 == \"Accuracy (%)\"), l1 + \", \" + l2);\n",
     )
     .await;
     assert!(
