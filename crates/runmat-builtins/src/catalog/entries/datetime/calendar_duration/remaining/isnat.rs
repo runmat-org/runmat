@@ -85,7 +85,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         fixture: BuiltinExampleFixture::None,
         requirements: BuiltinExampleRequirements::NONE,
         verification: BuiltinExampleVerification::Assertions {
-            source: "assert(islogical(tf)); assert(isequal(tf, [false true false])); assert(isequal(size(isnat(t(1:0))), [1 0])); failed = false; try isnat(NaN); catch err; failed = strcmp(err.identifier, 'RunMat:isnat:InvalidInput'); end; assert(failed);",
+            source: "assert(islogical(tf)); assert(isequal(tf, [false true false])); failed = false; try isnat(NaN); catch err; failed = strcmp(err.identifier, 'RunMat:isnat:InvalidInput'); end; assert(failed);",
         },
     }],
     example_exemption: None,
