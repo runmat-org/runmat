@@ -250,15 +250,23 @@ fn compile_shader(
     workgroup_size: u32,
     scalar: ScalarType,
 ) -> wgpu::ShaderModule {
-    let template = match scalar {
-        ScalarType::F32 => shaders::bar::F32,
-        ScalarType::F64 => shaders::bar::F64,
-    };
-    let source = shaders::compute_source(template, workgroup_size);
+    let source = shaders::compute_source(&bar_template(scalar, device.features()), workgroup_size);
     device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("bar-pack-shader"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     })
+}
+
+/// The packer reads binary64 values natively when the device enables SHADER_F64
+/// and decodes their words otherwise, so an F32 device can draw a native F64 buffer.
+fn bar_template(scalar: ScalarType, features: wgpu::Features) -> std::borrow::Cow<'static, str> {
+    match scalar {
+        ScalarType::F32 => shaders::bar::F32.into(),
+        ScalarType::F64 if features.contains(wgpu::Features::SHADER_F64) => {
+            shaders::bar::F64.into()
+        }
+        ScalarType::F64 => shaders::bar::f64_words().into(),
+    }
 }
 
 #[cfg(test)]
@@ -271,6 +279,26 @@ mod tests {
         positions: Option<Vec<f32>>,
         bar_width: f32,
     ) -> Vec<f32> {
+        pack_bars(
+            access,
+            bytemuck::cast_slice(&[3.0f32, 5.0, 2.0]),
+            ScalarType::F32,
+            positions,
+            bar_width,
+        )
+        .into_iter()
+        .map(|(center, _)| center)
+        .collect()
+    }
+
+    /// Packs three bars and returns each bar's (center, top).
+    fn pack_bars(
+        access: &runmat_accelerate_api::WgpuDeviceAccess,
+        contents: &[u8],
+        scalar: ScalarType,
+        positions: Option<Vec<f32>>,
+        bar_width: f32,
+    ) -> Vec<(f32, f32)> {
         let values = runmat_accelerate_api::WgpuBufferOwner::new(
             access
                 .with_shared(|emission| {
@@ -278,7 +306,7 @@ mod tests {
                         .device()
                         .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                             label: Some("bar-test-values"),
-                            contents: bytemuck::cast_slice(&[3.0f32, 5.0, 2.0]),
+                            contents,
                             usage: wgpu::BufferUsages::STORAGE,
                         })
                 })
@@ -287,7 +315,7 @@ mod tests {
         let inputs = BarGpuInputs {
             values_buffer: values.into(),
             row_count: 3,
-            scalar: ScalarType::F32,
+            scalar,
             positions,
         };
         let params = BarGpuParams {
@@ -321,10 +349,63 @@ mod tests {
         // Each bar is six vertices; the first float of a vertex is x.
         (0..3)
             .map(|bar| {
-                let vertex = |index: usize| data[(bar * 6 + index) * floats];
-                (vertex(0) + vertex(1)) * 0.5
+                let vertex = |index: usize, axis: usize| data[(bar * 6 + index) * floats + axis];
+                ((vertex(0, 0) + vertex(1, 0)) * 0.5, vertex(2, 1))
             })
             .collect()
+    }
+
+    #[test]
+    fn f64_shader_follows_the_device_float_support() {
+        let words = bar_template(ScalarType::F64, wgpu::Features::empty());
+        assert!(
+            !words.contains("array<f64>") && words.contains("f64_words_to_f32(values[prev_index])")
+        );
+        assert!(bar_template(ScalarType::F64, wgpu::Features::SHADER_F64).contains("array<f64>"));
+        assert!(!bar_template(ScalarType::F32, wgpu::Features::SHADER_F64).contains("f64"));
+    }
+
+    #[test]
+    fn gpu_bars_read_binary64_values_on_any_device() {
+        for access in [
+            super::super::test_device::maybe_f32_device("bar-f64-words-test"),
+            super::super::test_device::maybe_scatter_device("bar-f64-test"),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            check_binary64_bars(&access);
+        }
+    }
+
+    fn check_binary64_bars(access: &runmat_accelerate_api::WgpuDeviceAccess) {
+        // Without SHADER_F64 the packer decodes the words; with it, it reads f64 natively.
+        let values = [3.0f64, -5.25, 1.0e-3];
+        let bars = pack_bars(
+            access,
+            bytemuck::cast_slice(&values),
+            ScalarType::F64,
+            None,
+            0.8,
+        );
+        assert_eq!(
+            bars.iter().map(|bar| bar.0).collect::<Vec<_>>(),
+            vec![1.0, 2.0, 3.0]
+        );
+        // A vertical bar's third vertex is its top: max(0, value).
+        assert_eq!(bars[0].1, 3.0);
+        assert_eq!(bars[1].1, 0.0);
+        assert!((bars[2].1 - 1.0e-3).abs() <= 1.0e-3 * f32::EPSILON * 2.0);
+        let extreme = [1.0e300f64, f64::NAN, 0.5];
+        let bars = pack_bars(
+            access,
+            bytemuck::cast_slice(&extreme),
+            ScalarType::F64,
+            None,
+            0.8,
+        );
+        // Values beyond binary32 become infinite and, like NaN, draw no bar.
+        assert_eq!((bars[0].1, bars[1].1, bars[2].1), (0.0, 0.0, 0.5));
     }
 
     #[test]

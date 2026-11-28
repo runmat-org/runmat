@@ -1158,6 +1158,16 @@ pub(crate) fn read(
                 _ => {}
             }
         }
+        // GridLayout BusyAction: stored with the grid's own properties; its
+        // Interruptible lives with its CreateFcn/DeleteFcn lifecycle.
+        if entry.class == runmat_types::standard::UI_GRID_LAYOUT
+            && name.is_some_and(|name| name.eq_ignore_ascii_case("BusyAction"))
+        {
+            let cancel = entry.properties.busy_cancel.unwrap_or(false);
+            return Ok(Value::CharArray(runmat_value::CharArray::new_row(
+                if cancel { "cancel" } else { "queue" },
+            )));
+        }
         let action = if name.is_some_and(|name| name.eq_ignore_ascii_case("ValueChangingFcn")) {
             &entry.editor_draft
         } else if let Some(index) = name
@@ -1380,11 +1390,15 @@ pub(crate) fn read(
         {
             Value::Num(frame.points)
         }
-        "fontcolor" if frame.kind == AppControlKind::Label => {
-            let rgb = frame.label_font_color(|| {
+        // Text controls read the theme text color until FontColor is set.
+        "fontcolor"
+            if frame.kind.takes_interpreter() && class != runmat_types::standard::UI_CONTROL =>
+        {
+            let rgb = frame.font_color.unwrap_or_else(|| {
                 current_plot_theme_config()
                     .for_figure(figure_theme)
                     .text_srgb()
+                    .map(|channel| f64::from(channel) / 255.0)
             });
             work.check()?;
             selection
@@ -1448,8 +1462,7 @@ pub(crate) fn read(
             ))
         }
         "interpreter"
-            if class != runmat_types::standard::UI_CONTROL
-                && frame.kind == AppControlKind::Label =>
+            if class != runmat_types::standard::UI_CONTROL && frame.kind.takes_interpreter() =>
         {
             Value::CharArray(runmat_value::CharArray::new_row(
                 frame

@@ -6896,5 +6896,113 @@ fn grid_uicontrol_and_component_callback_policy() {
             super::callback_execution_policy(&runtime, selected(button.value()).receiver())
                 .unwrap();
         assert!(policy.interruptible && !policy.cancel_when_busy);
+        // R2026a GridLayout BusyAction reads 'queue' and takes 'cancel'.
+        let char = |text: &str| Value::CharArray(runmat_value::CharArray::new_row(text));
+        let grid = selected(outer.value());
+        assert_eq!(
+            read(Some(&runtime), &grid, Some("BusyAction"), "test").unwrap(),
+            char("queue")
+        );
+        call(
+            "set",
+            &[
+                outer.value().clone(),
+                Value::from("BusyAction"),
+                Value::from("cancel"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            read(
+                Some(&runtime),
+                &selected(outer.value()),
+                Some("BusyAction"),
+                "test"
+            )
+            .unwrap(),
+            char("cancel")
+        );
+        assert!(call(
+            "set",
+            &[
+                outer.value().clone(),
+                Value::from("BusyAction"),
+                Value::from("later")
+            ],
+        )
+        .is_err());
+        // R2026a CheckBox and Button Interpreter: 'none' by default, then 'tex'.
+        for constructor in ["uicheckbox", "uibutton"] {
+            let control = call(
+                constructor,
+                &[
+                    figure.value().clone(),
+                    Value::from("Text"),
+                    Value::from("\\alpha"),
+                ],
+            )
+            .unwrap();
+            let selection = selected(control.value());
+            assert_eq!(
+                read(Some(&runtime), &selection, Some("Interpreter"), "test").unwrap(),
+                char("none")
+            );
+            // FontColor reads the theme text color, which sets back unchanged.
+            let font_color = read(Some(&runtime), &selection, Some("FontColor"), "test").unwrap();
+            assert!(matches!(&font_color, Value::Tensor(rgb) if rgb.shape() == [1, 3]));
+            call(
+                "set",
+                &[
+                    control.value().clone(),
+                    Value::from("FontColor"),
+                    font_color,
+                ],
+            )
+            .unwrap();
+            assert_eq!(
+                read(
+                    Some(&runtime),
+                    &selected(control.value()),
+                    Some("InnerPosition"),
+                    "test"
+                )
+                .unwrap(),
+                read(
+                    Some(&runtime),
+                    &selected(control.value()),
+                    Some("Position"),
+                    "test"
+                )
+                .unwrap()
+            );
+            call(
+                "set",
+                &[
+                    control.value().clone(),
+                    Value::from("Interpreter"),
+                    Value::from("tex"),
+                ],
+            )
+            .unwrap();
+            assert_eq!(
+                read(
+                    Some(&runtime),
+                    &selected(control.value()),
+                    Some("Interpreter"),
+                    "test"
+                )
+                .unwrap(),
+                char("tex")
+            );
+            assert!(call(
+                "set",
+                &[
+                    control.value().clone(),
+                    Value::from("Interpreter"),
+                    Value::from("bold")
+                ],
+            )
+            .is_err());
+        }
     });
 }

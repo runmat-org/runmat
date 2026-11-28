@@ -3596,7 +3596,12 @@ impl Figure {
                 continue;
             }
             if idx >= labels.len() {
-                break;
+                // MATLAB: with fewer labels than objects the legend lists the first N
+                // objects only, so later objects already in the axes leave the legend.
+                if !matches!(plot, PlotElement::Pie(_)) {
+                    plot.set_label(None);
+                }
+                continue;
             }
             match plot {
                 PlotElement::Pie(pie) => {
@@ -4639,6 +4644,32 @@ mod tests {
             .map(|e| e.label)
             .collect();
         assert_eq!(labels, vec!["first".to_string(), "second".to_string()]);
+    }
+
+    #[test]
+    fn fewer_labels_than_objects_lists_the_first_objects_only() {
+        let mut figure = Figure::new();
+        for (k, label) in ["a", "b", "c", "fit"].iter().enumerate() {
+            figure.add_line_plot(
+                LinePlot::new(vec![0.0, 1.0], vec![k as f64, 1.0])
+                    .unwrap()
+                    .with_label(*label),
+            );
+        }
+        figure.set_labels(&["Al".into(), "Ti".into(), "Steel".into()]);
+        let labels: Vec<String> = figure
+            .legend_entries()
+            .into_iter()
+            .map(|e| e.label)
+            .collect();
+        assert_eq!(labels, vec!["Al", "Ti", "Steel"]);
+        // An object plotted after the legend call joins it (AutoUpdate).
+        figure.add_line_plot(
+            LinePlot::new(vec![0.0, 1.0], vec![5.0, 1.0])
+                .unwrap()
+                .with_label("later"),
+        );
+        assert_eq!(figure.legend_entries().len(), 4);
     }
 
     #[test]

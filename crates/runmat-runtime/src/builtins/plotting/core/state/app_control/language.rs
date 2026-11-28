@@ -1158,11 +1158,7 @@ fn edit<'a>(
             {
                 edited.interruptible = Some(on_off(value, name)?);
             }
-            "busyaction"
-                if !classic
-                    && panel_range.is_none()
-                    && frame.kind != AppControlKind::GridLayout =>
-            {
+            "busyaction" if !classic && panel_range.is_none() => {
                 edited.busy_cancel =
                     Some(match text(value, 8, name)?.to_ascii_lowercase().as_str() {
                         "queue" => false,
@@ -1391,8 +1387,9 @@ fn edit<'a>(
                         }
                     };
             }
-            // R2026a uilabel Interpreter: 'none', 'tex', 'latex' or 'html'.
-            "interpreter" if !classic && frame.kind == AppControlKind::Label => {
+            // R2026a Interpreter (uilabel, uibutton, uicheckbox, uiradiobutton):
+            // 'none', 'tex', 'latex' or 'html'.
+            "interpreter" if !classic && frame.kind.takes_interpreter() => {
                 use runmat_plot::plots::text_markup::TextInterpreter;
                 frame.label_text_style.interpreter =
                     match TextInterpreter::parse(&text(value, 8, name)?) {

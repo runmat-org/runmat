@@ -236,6 +236,49 @@ drawnow;
     shot(&canvas, surface, "uigridlayout-browser").await;
 }
 
+/// The uigridlayout reference example (a title label over a uiaxes spanning
+/// both columns) and every R2026a GridLayout property read and set back.
+/// The default and size-vector call forms run in the native probe: a
+/// browser session binds one Figure per canvas.
+#[wasm_bindgen_test(async)]
+async fn uigridlayout_example_and_properties_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Grid example', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+g = uigridlayout(fig, [2 2], 'RowHeight', {30, '1x'});
+lbl = uilabel(g, 'Text', 'Title');
+lbl.Layout.Column = [1 2];
+ax = uiaxes(g);
+ax.Layout.Row = 2;
+ax.Layout.Column = [1 2];
+plot(ax, 1:10, (1:10).^2);
+assert(strcmp(g.Type, 'uigridlayout') && numel(g.Children) == 2);
+props = {'RowHeight','ColumnWidth','Padding','RowSpacing','ColumnSpacing','Scrollable','BackgroundColor', ...
+    'Visible','Layout','HandleVisibility','BusyAction','Interruptible','CreateFcn','DeleteFcn','Tag','UserData'};
+for k = 1:numel(props)
+    set(g, props{k}, get(g, props{k}));
+end
+readOnly = {'Parent','Children','BeingDeleted','Type'};
+for k = 1:numel(readOnly)
+    get(g, readOnly{k});
+end
+g.BusyAction = 'cancel';
+assert(strcmp(g.BusyAction, 'cancel'));
+set(fig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uigridlayout-example-browser").await;
+}
+
 #[wasm_bindgen_test(async)]
 async fn app_form_with_grid_and_menu_renders_in_a_browser_figure() {
     let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
@@ -575,10 +618,10 @@ e1 = uieditfield(lf, 'Value', 'bold monospace edit', 'FontName', 'monospace', 'F
 e2 = uieditfield(lf, 'Value', 'regular monospace edit', 'FontName', 'monospace', 'FontSize', 16, 'Position', [330 140 280 30]);
 assert(strcmp(a.Interpreter, 'tex') && strcmp(c.Interpreter, 'none'));
 try
-    c.Interpreter = 'latex';
-    error('latex accepted');
+    c.Interpreter = 'bold';
+    error('bold accepted');
 catch e
-    assert(contains(e.message, 'not available'));
+    assert(contains(e.message, 'Interpreter must be'));
 end
 set(lf, 'Visible', 'on');
 drawnow;
@@ -800,4 +843,67 @@ drawnow;
     .await;
     assert!(run.error.is_none(), "{:?}", run.error);
     shot(&canvas, surface, "uicontextmenu-open-browser").await;
+}
+
+fn pointer(kind: &str, x: f32, y: f32) -> JsValue {
+    serde::Serialize::serialize(
+        &serde_json::json!({"kind": kind, "x": x, "y": y, "button": 0, "buttons": 1}),
+        &serde_wasm_bindgen::Serializer::json_compatible(),
+    )
+    .unwrap()
+}
+
+/// The uicheckbox reference example, then a click on the box through the
+/// browser pointer path: the click toggles Value and runs ValueChangedFcn
+/// with the ValueChangedData event.
+#[wasm_bindgen_test(async)]
+async fn uicheckbox_example_and_click_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Check box', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+cbx = uicheckbox(fig, 'Text', 'Show grid', 'Value', true);
+assert(strcmp(class(cbx), 'matlab.ui.control.CheckBox'));
+assert(strcmp(cbx.Type, 'uicheckbox'));
+assert(isequal(cbx.Position, [100 100 84 22]));
+cbx.ValueChangedFcn = @(src, event) set(src, 'UserData', {src.Value, event.PreviousValue, event.EventName});
+wrap = uicheckbox(fig, 'Text', 'A long label that wraps onto a second line', 'WordWrap', 'on', 'Position', [200 60 180 44]);
+assert(logical(wrap.WordWrap));
+tex = uicheckbox(fig, 'Text', '\alpha > 0', 'Interpreter', 'tex', 'Position', [200 120 180 22]);
+assert(strcmp(tex.Interpreter, 'tex'));
+set(fig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uicheckbox-example-browser").await;
+    // The box sits at the left of the default [100 100 84 22], 111 px above
+    // the canvas bottom.
+    let epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
+    let (x, y) = (108.0, 480.0 - 111.0);
+    runtime
+        .handle_app_graphics_pointer(surface, epoch, pointer("mouseDown", x, y))
+        .await
+        .expect("press on the check box");
+    runtime
+        .handle_app_graphics_pointer(surface, epoch, pointer("mouseUp", x, y))
+        .await
+        .expect("release on the check box");
+    let after = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(cbx.Value == false, 'the click clears the check box');
+info = cbx.UserData;
+assert(iscell(info) && info{1} == false && info{2} == true && strcmp(info{3}, 'ValueChanged'));
+"#,
+    )
+    .await;
+    assert!(after.error.is_none(), "{:?}", after.error);
 }

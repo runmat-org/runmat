@@ -249,7 +249,7 @@ pub struct AppLabelTextStyle {
     pub font_weight: AppFontWeight,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_name: Option<String>,
-    /// uilabel Interpreter; `None` is the default, 'none'.
+    /// Text Interpreter (uilabel, uibutton, uicheckbox, uiradiobutton); `None` is the default, 'none'.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interpreter: Option<super::text_markup::TextInterpreter>,
 }
@@ -701,7 +701,7 @@ impl AppControlFrame {
             && (self.kind.has_text_style() || self.label_text_style.is_default())
             && self.panel_border.is_valid()
             && (self.kind.has_panel_body() || self.panel_border.is_default())
-            && (self.kind == AppControlKind::Label || self.label_text_style.interpreter.is_none())
+            && (self.kind.takes_interpreter() || self.label_text_style.interpreter.is_none())
             && self
                 .label_text_style
                 .font_name
@@ -896,6 +896,16 @@ impl AppControlKind {
         }
     }
 
+    /// R2026a Label, Button, StateButton, CheckBox and RadioButton take an
+    /// `Interpreter` ('none', 'tex', 'latex' or 'html') for their text.
+    pub fn takes_interpreter(self) -> bool {
+        self.is_button()
+            || matches!(
+                self,
+                Self::Label | Self::CheckBox { .. } | Self::RadioButton { .. }
+            )
+    }
+
     pub fn has_styled_text(self) -> bool {
         self.is_button()
             || matches!(
@@ -914,7 +924,11 @@ impl AppControlKind {
 
     /// These controls expose InnerPosition as an alias of Position.
     pub fn has_matching_inner_position(self) -> bool {
-        self.is_button() || self == Self::Label
+        self.is_button()
+            || matches!(
+                self,
+                Self::Label | Self::CheckBox { .. } | Self::RadioButton { .. }
+            )
     }
 
     /// Keeping an ordinary Figure in its original plotting mode does not
