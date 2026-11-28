@@ -125,7 +125,6 @@ fn superclasses_returns_parent_chain_for_class_name_text() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn superclasses_returns_parent_chain_for_objects_and_class_refs() {
-    let _gc = runmat_gc::gc_test_guard();
     let (grand, parent, child) = register_hierarchy("Object");
     let target = runmat_gc::gc_allocate(Value::Object(ObjectInstance::new(child.clone())))
         .expect("gc allocation");
@@ -155,7 +154,6 @@ fn superclasses_returns_empty_cell_for_leaf_builtin_classes() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn superclasses_handles_known_runtime_leaf_classes_without_registry_metadata() {
-    let _gc = runmat_gc::gc_test_guard();
     assert!(call(Value::GpuTensor(test_support::with_test_provider(
         |provider| {
             let tensor = Tensor::new(vec![1.0], vec![1, 1]).expect("tensor");

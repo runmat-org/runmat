@@ -16,7 +16,6 @@ fn object_includes_inherited_and_dynamic_instance_properties() {
 
 #[test]
 fn handle_merges_inherited_class_and_target_names() {
-    let _gc = runmat_gc::gc_test_guard();
     let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
     let parent = "runmat.unittest.FieldnamesHandleParent";
     let child = "runmat.unittest.FieldnamesHandleChild";
@@ -36,7 +35,6 @@ fn handle_merges_inherited_class_and_target_names() {
 
 #[test]
 fn listener_exposes_stable_public_metadata_names() {
-    let _gc = runmat_gc::gc_test_guard();
     let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
     let listener = Listener {
         id: 1,

@@ -124,7 +124,6 @@ fn qualified_delete_rejects_requested_output_before_removing_property() {
 
 #[test]
 fn delete_keeps_both_objects_live_during_collection_between_invalidity_and_removal() {
-    let _gc = runmat_gc::gc_test_guard();
     let (target, target_root) = dynamic_target_handle("DynDeleteCollectionGuard");
     let prop_root =
         block_on(addprop_builtin(None, target.clone(), "gain".into())).expect("property");

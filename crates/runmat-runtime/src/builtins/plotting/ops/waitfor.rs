@@ -522,7 +522,6 @@ mod tests {
 
     #[test]
     fn language_wait_uses_exact_receiver_and_canonical_property_values() {
-        let _gc = runmat_gc::gc_test_guard();
         let _guard = lock_plot_registry();
         ensure_plot_test_env();
         let figure = FigureHandle::from(742);

@@ -380,7 +380,6 @@ fn length_delegates_to_map_count() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn map_handle_rejects_missing_typed_payload() {
-    let _gc = runmat_gc::gc_test_guard();
     let target = runmat_gc::gc_allocate(Value::Object(ObjectInstance::new(CLASS_IDENTITY)))
         .expect("storage");
     let handle = Value::HandleObject(HandleRef {

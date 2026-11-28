@@ -1614,7 +1614,6 @@ mod tests {
 
     #[test]
     fn memoized_state_reads_enabled_from_typed_integer_tensor_storage() {
-        let _gc = runmat_gc::gc_test_guard();
         let function = Value::BoundFunctionHandle(runmat_value::BoundFunctionHandle::from_data(
             runmat_value::BoundFunctionHandleData {
                 name: "step".into(),
@@ -2212,7 +2211,6 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn handle_valued_outputs_are_reported_from_object_backed_cache() {
-        let _gc = runmat_gc::gc_test_guard();
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
         let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
         let _runmat = crate::compatibility::push_runmat_extensions_enabled(true);

@@ -1961,7 +1961,6 @@ mod tests {
 
     #[test]
     fn non_object_handle_targets_are_invalid() {
-        let _gc = runmat_gc::gc_test_guard();
         let target = runmat_gc::gc_allocate(Value::Num(1.0)).expect("gc allocate target");
         let handle = HandleRef {
             class_name: "MalformedHandle".into(),
@@ -1974,7 +1973,6 @@ mod tests {
 
     #[test]
     fn handle_validity_requires_exact_target_class_and_retains_derived_receivers() {
-        let _gc = runmat_gc::gc_test_guard();
         let child: runmat_types::ClassIdentity = "HandleValidityDerivedSourceTest".into();
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
             display: None,
@@ -3749,7 +3747,6 @@ mod tests {
 
     #[test]
     fn addlistener_rejects_invalid_handle_target_with_identifier() {
-        let _gc = runmat_gc::gc_test_guard();
         listener_gc_test(|| {
             let target = runmat_value::HandleRef {
                 class_name: "EventTarget".into(),
@@ -3798,7 +3795,6 @@ mod tests {
 
     #[test]
     fn addlistener_preserves_handle_target_when_callback_allocation_collects() {
-        let _gc = runmat_gc::gc_test_guard();
         listener_gc_test(|| {
             reset_event_registry_for_test();
             struct ConfigGuard(runmat_gc::GcConfig);
@@ -4151,7 +4147,6 @@ mod tests {
 
     #[test]
     fn dropping_pending_notify_does_not_replay_or_invalidate_listener() {
-        let _gc = runmat_gc::gc_test_guard();
         listener_gc_test(|| {
             use std::future::Future;
             use std::task::{Context, Poll};

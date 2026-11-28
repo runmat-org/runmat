@@ -289,7 +289,6 @@ fn language_settings_issue_live_handles_and_use_canonical_property_dispatch() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn language_settings_authority_cannot_be_forged_serialized_or_rebound() {
-    let _gc = runmat_gc::gc_test_guard();
     block_on(async {
         let (runtime, _) = runtime();
         let root = settings_builtin(Some(runtime.clone()), args(&runtime, &[]))

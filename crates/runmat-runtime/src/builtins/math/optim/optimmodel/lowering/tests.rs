@@ -71,7 +71,6 @@ fn policy() -> Policy {
 }
 #[test]
 fn sparse_public_solve_keeps_original_layout_objective_duals_and_context() {
-    let _gc = runmat_gc::gc_test_guard();
     block_on(async {
         let original = crate::user_functions::test_support::exact_fixture_runtime();
         let foreign = crate::user_functions::test_support::exact_fixture_runtime();

@@ -127,7 +127,6 @@ fn ne_string_array_broadcast() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn ne_handle_identity() {
-    let _gc = runmat_gc::gc_test_guard();
     let gc = runmat_gc::gc_allocate(Value::Num(1.0)).expect("gc allocation");
     let handle = HandleRef {
         class_name: "TestHandle".into(),
@@ -143,7 +142,6 @@ fn ne_handle_identity() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn ne_handle_difference() {
-    let _gc = runmat_gc::gc_test_guard();
     let handle_a = HandleRef {
         class_name: "TestHandle".into(),
         target: runmat_gc::gc_allocate(Value::Num(1.0)).expect("gc allocation"),
@@ -161,7 +159,6 @@ fn ne_handle_difference() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn ne_listener_identity_is_disjoint_from_target_identity() {
-    let _gc = runmat_gc::gc_test_guard();
     let target = runmat_gc::gc_allocate(Value::Num(1.0)).expect("gc target");
     let callback = runmat_gc::gc_allocate(Value::FunctionHandle("cb".into())).expect("gc callback");
     let handle = HandleRef {
