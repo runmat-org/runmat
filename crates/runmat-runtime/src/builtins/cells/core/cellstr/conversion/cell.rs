@@ -12,6 +12,14 @@ pub(super) fn convert(array: CellArray) -> crate::BuiltinResult<Value> {
         .map_err(super::super::error::internal)
 }
 
+/// Every element is a character vector (1xN, or the 0x0 `''`).
+pub(super) fn is_cellstr(array: &CellArray) -> bool {
+    array
+        .data()
+        .iter()
+        .all(|value| matches!(value, Value::CharArray(chars) if is_vector(chars)))
+}
+
 fn character(value: &Value) -> crate::BuiltinResult<Value> {
     match value {
         Value::CharArray(array) if is_vector(array) => Ok(Value::CharArray(array.clone())),
