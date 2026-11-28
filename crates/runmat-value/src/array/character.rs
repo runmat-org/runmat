@@ -157,6 +157,17 @@ impl CharArray {
         Ok(())
     }
 
+    /// The value of a character literal: `''` is 0x0, any other text a
+    /// 1xN row (MATLAB `''` and `'abc'`).
+    pub fn literal(s: &str) -> Self {
+        let mut chars = Self::new_row(s);
+        if chars.cols == 0 {
+            chars.shape = SharedShape::new_unmanaged(vec![0, 0]);
+            chars.rows = 0;
+        }
+        chars
+    }
+
     pub fn new_row(s: &str) -> Self {
         let data = encode_utf16_code_units(s);
         let cols = data.len();

@@ -60,7 +60,7 @@ fn registration(
                     Value::String(value.clone().into())
                 }
                 runmat_native_codegen::NativeClassDefaultLiteral::CharRow(value) => {
-                    Value::CharArray(runmat_value::CharArray::new_row(value))
+                    Value::CharArray(runmat_value::CharArray::literal(value))
                 }
             });
         let attributes = &property.attributes;

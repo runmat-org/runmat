@@ -114,7 +114,10 @@ pub fn infer_literal(literal: &LiteralValue) -> FactInference {
         LiteralValue::Bool(_) => ValueFact::scalar(ValueKindFact::Logical),
         LiteralValue::Character(value) => ValueFact::proven(
             ValueKindFact::Character,
-            ShapeFact::from(vec![Some(1), Some(value.encode_utf16().count())]),
+            ShapeFact::from(match value.encode_utf16().count() {
+                0 => vec![Some(0), Some(0)],
+                count => vec![Some(1), Some(count)],
+            }),
             StorageFact::Dense,
         ),
         LiteralValue::String(_) | LiteralValue::Keyword(_) => {

@@ -9,9 +9,9 @@ use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
 use runmat_value::{CharArray, Utf16CodeUnit};
 
-/// Build a cell array of character vectors of `shape`. An empty text has the
-/// shape of RunMat's `''` literal (1x0; MATLAB's is 0x0), so `isequal` with
-/// an authored `{'m', ''}` holds. Change both together.
+/// Build a cell array of character vectors of `shape`. An empty text is
+/// 0x0, the shape of the `''` literal, so `isequal` with an authored
+/// `{'m', ''}` holds.
 pub(in crate::builtins::table) fn text_list_cell<'t>(
     runtime: Option<&RuntimeContext>,
     shape: [usize; 2],
@@ -39,7 +39,13 @@ pub(in crate::builtins::table) fn text_list_cell<'t>(
                 .next()
                 .ok_or_else(|| invalid_variable("table: Properties text changed length"))
         })?;
-        let char_shape = admission::shape(runtime, 2, |axis| Ok(if axis == 0 { 1 } else { len }))?;
+        let char_shape = admission::shape(runtime, 2, |axis| {
+            Ok(match (axis, len) {
+                (_, 0) => 0,
+                (0, _) => 1,
+                _ => len,
+            })
+        })?;
         let chars = if managed {
             CharArray::from_admitted(data, char_shape)
         } else {
@@ -59,7 +65,7 @@ pub(in crate::builtins::table) fn text_list_cell<'t>(
     RootedValue::in_optional_context(Value::Cell(cell), runtime)
 }
 
-/// `''` for an empty Description, with the shape of RunMat's `''` literal.
+/// `''` (0x0) for an empty Description.
 pub(in crate::builtins::table) fn empty_character_vector(
     runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<Value> {
@@ -73,7 +79,7 @@ pub(in crate::builtins::table) fn empty_character_vector(
         )
     })? == HostAllocationPolicy::Managed;
     let data = admission::array(runtime, 0, |_| Ok(Utf16CodeUnit::from_raw(0)))?;
-    let shape = admission::shape(runtime, 2, |axis| Ok(usize::from(axis == 0)))?;
+    let shape = admission::shape(runtime, 2, |_| Ok(0))?;
     if managed {
         CharArray::from_admitted(data, shape)
     } else {
