@@ -37,7 +37,8 @@ pub(in crate::builtins::io::repl_fs) async fn getpref_builtin(
                 groups
                     .into_iter()
                     .filter(|(group, _)| {
-                        !group.starts_with(crate::parallel::cluster::profiles::RESERVED_GROUP_PREFIX)
+                        !group
+                            .starts_with(crate::parallel::cluster::profiles::RESERVED_GROUP_PREFIX)
                     })
                     .map(|(group, values)| (group, Value::Struct(service::values_struct(values)))),
             )))

@@ -27,10 +27,9 @@ pub struct ProfileSettings {
 
 impl ProfileSettings {
     fn to_value(&self) -> Value {
-        Value::Struct(StructValue::from_fields_unbounded(
-            self.num_workers
-                .map(|workers| ("NumWorkers".to_string(), Value::Num(f64::from(workers)))),
-        ))
+        Value::Struct(StructValue::from_fields_unbounded(self.num_workers.map(
+            |workers| ("NumWorkers".to_string(), Value::Num(f64::from(workers))),
+        )))
     }
 
     fn from_value(value: &Value) -> Option<Self> {
@@ -145,12 +144,20 @@ pub async fn resolve(
 
 /// The default profile name; `Processes` until `parallel.defaultProfile`
 /// selects another.
-pub async fn default_profile(runtime: &RuntimeContext, builtin: &'static str) -> BuiltinResult<String> {
+pub async fn default_profile(
+    runtime: &RuntimeContext,
+    builtin: &'static str,
+) -> BuiltinResult<String> {
     let (default, profiles) = read(runtime, builtin).await?;
     Ok(match default {
         // A default whose saved profile was removed falls back to the factory
         // default.
-        Some(name) if builtin_name(&name).is_some() || profiles.iter().any(|(saved, _)| *saved == name) => name,
+        Some(name)
+            if builtin_name(&name).is_some()
+                || profiles.iter().any(|(saved, _)| *saved == name) =>
+        {
+            name
+        }
         _ => PROCESSES.into(),
     })
 }
@@ -165,7 +172,12 @@ pub async fn set_default_profile(runtime: &RuntimeContext, name: &str) -> Builti
             format!("parallel.defaultProfile: profile '{name}' does not exist; save it with saveAsProfile first"),
         ));
     };
-    write(runtime, BUILTIN, vec![(DEFAULT_NAME.into(), Value::from(selected.as_str()))]).await?;
+    write(
+        runtime,
+        BUILTIN,
+        vec![(DEFAULT_NAME.into(), Value::from(selected.as_str()))],
+    )
+    .await?;
     Ok(previous)
 }
 
@@ -182,5 +194,10 @@ pub async fn save(
         Some((_, existing)) => *existing = settings,
         None => profiles.push((key, settings)),
     }
-    write(runtime, builtin, vec![(PROFILES_NAME.into(), profiles_value(&profiles)?)]).await
+    write(
+        runtime,
+        builtin,
+        vec![(PROFILES_NAME.into(), profiles_value(&profiles)?)],
+    )
+    .await
 }

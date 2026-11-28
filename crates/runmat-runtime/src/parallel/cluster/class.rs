@@ -268,13 +268,9 @@ pub(crate) fn set_num_workers(
         Some(Value::Num(n)) => *n,
         _ => 0.0,
     };
-    let requested = match value {
-        Value::Num(n) => Some(*n),
-        Value::Int(i) => Some(i.to_f64()),
-        Value::Tensor(t) if t.data.len() == 1 => Some(t.data[0]),
-        _ => None,
-    }
-    .filter(|n| *n >= 1.0 && n.fract() == 0.0)
+    let requested = f64::try_from(value)
+        .ok()
+        .filter(|n| *n >= 1.0 && n.fract() == 0.0)
     .ok_or_else(|| {
         error(
             "RunMat:parcluster:InvalidNumWorkers",

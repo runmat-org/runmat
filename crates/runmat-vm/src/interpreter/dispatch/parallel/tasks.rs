@@ -820,10 +820,7 @@ pub(super) fn statement_output_count(futures: &Value) -> usize {
     }
     match runmat_runtime::parallel::future::output_tasks(futures) {
         Some(tasks)
-            if !tasks.is_empty()
-                && tasks
-                    .iter()
-                    .all(|task| task.outputs.requested_outputs > 0) =>
+            if !tasks.is_empty() && tasks.iter().all(|task| task.outputs.requested_outputs > 0) =>
         {
             1
         }

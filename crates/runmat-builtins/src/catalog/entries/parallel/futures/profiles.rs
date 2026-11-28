@@ -32,7 +32,8 @@ const PROFILE_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Default profile name (character vector); the previous default when a new one is set.",
+    description:
+        "Default profile name (character vector); the previous default when a new one is set.",
 }];
 const ERRORS: &[BuiltinErrorDescriptor] = &[
     BuiltinErrorDescriptor {
@@ -124,11 +125,31 @@ macro_rules! profile_descriptor {
         };
     };
 }
-profile_descriptor!(DEFAULT_DESCRIPTOR, DEFAULT_SIGNATURES, BuiltinCompletionPolicy::Public);
-profile_descriptor!(SAVE_DESCRIPTOR, SAVE_SIGNATURES, BuiltinCompletionPolicy::Public);
-profile_descriptor!(SAVE_AS_DESCRIPTOR, SAVE_AS_SIGNATURES, BuiltinCompletionPolicy::Public);
-profile_descriptor!(GET_DESCRIPTOR, GET_SIGNATURES, BuiltinCompletionPolicy::MethodOnly);
-profile_descriptor!(SET_DESCRIPTOR, SET_SIGNATURES, BuiltinCompletionPolicy::MethodOnly);
+profile_descriptor!(
+    DEFAULT_DESCRIPTOR,
+    DEFAULT_SIGNATURES,
+    BuiltinCompletionPolicy::Public
+);
+profile_descriptor!(
+    SAVE_DESCRIPTOR,
+    SAVE_SIGNATURES,
+    BuiltinCompletionPolicy::Public
+);
+profile_descriptor!(
+    SAVE_AS_DESCRIPTOR,
+    SAVE_AS_SIGNATURES,
+    BuiltinCompletionPolicy::Public
+);
+profile_descriptor!(
+    GET_DESCRIPTOR,
+    GET_SIGNATURES,
+    BuiltinCompletionPolicy::MethodOnly
+);
+profile_descriptor!(
+    SET_DESCRIPTOR,
+    SET_SIGNATURES,
+    BuiltinCompletionPolicy::MethodOnly
+);
 
 const STORE_EFFECTS: [EffectKind; 4] = [
     EffectKind::EnvironmentRead,
@@ -253,7 +274,10 @@ parallel_entry!(
     SAVE_PROFILE_BASE_ENTRY,
     "saveProfile",
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_dynamic)),
-    documentation("saveProfile", "Save a cluster's changed settings to its profile."),
+    documentation(
+        "saveProfile",
+        "Save a cluster's changed settings to its profile."
+    ),
     SAVE_DESCRIPTOR,
     BuiltinContractMaturity::Complete,
     BuiltinAsyncBehavior::MaySuspend,
@@ -264,7 +288,10 @@ parallel_entry!(
     SAVE_AS_PROFILE_BASE_ENTRY,
     "saveAsProfile",
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_dynamic)),
-    documentation("saveAsProfile", "Save a cluster's settings as a new profile."),
+    documentation(
+        "saveAsProfile",
+        "Save a cluster's settings as a new profile."
+    ),
     SAVE_AS_DESCRIPTOR,
     BuiltinContractMaturity::Complete,
     BuiltinAsyncBehavior::MaySuspend,

@@ -532,6 +532,8 @@ mod tests {
         )
         .unwrap();
         let failure = futures::executor::block_on(select(&context, arguments.view())).unwrap_err();
-        assert!(failure.to_string().contains("not Processes or a saved profile"));
+        assert!(failure
+            .to_string()
+            .contains("not Processes or a saved profile"));
     }
 }

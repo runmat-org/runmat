@@ -78,9 +78,11 @@ async fn default_profile_builtin(
 ) -> crate::BuiltinResult<Value> {
     let context = active_context("parallel.defaultProfile")?;
     match arguments.len() {
-        0 => crate::parallel::cluster::profiles::default_profile(&context, "parallel.defaultProfile")
-            .await
-            .map(|name| char_value(&name)),
+        0 => {
+            crate::parallel::cluster::profiles::default_profile(&context, "parallel.defaultProfile")
+                .await
+                .map(|name| char_value(&name))
+        }
         1 => {
             let name = profile_name("parallel:defaultProfile", &arguments[0])?;
             crate::parallel::cluster::profiles::set_default_profile(&context, &name)

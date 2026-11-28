@@ -66,7 +66,9 @@ pub(super) async fn submit(
         .service_ports()
         .require_source_evaluation("batch Script capture")
         .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?;
-    let settings = options.settings.resolve(&context.runtime, cluster_workers)?;
+    let settings = options
+        .settings
+        .resolve(&context.runtime, cluster_workers)?;
     // The Script and the user functions it calls resolve on the job's path.
     let lookup = settings
         .as_ref()
