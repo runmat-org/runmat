@@ -270,6 +270,31 @@ fn selected_local_source_fix_recovers_only_its_exact_receipt() {
     }
 }
 
+/// A native workspace keeps its publication journal out of every capture; a
+/// fix to a file outside it publishes.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn native_source_fix_publishes_beside_the_workspace_journal() {
+    crate::source_check::admit_test_run_memory();
+    let temp = tempfile::tempdir().unwrap();
+    let live = temp.path().join("values.m");
+    std::fs::write(&live, b"x = 1\n").unwrap();
+    let provider: Arc<dyn FsProvider> =
+        Arc::new(runmat_filesystem::SandboxFsProvider::new(temp.path().to_owned()).unwrap());
+    let path = PathBuf::from("/values.m");
+    let request = AnalyzerSourceEdits {
+        path: path.clone(),
+        source_revision: Digest::sha256(b"x = 1\n"),
+        edits: vec![AnalyzerReplacement {
+            range: 5..5,
+            text: ";".into(),
+        }],
+    };
+    futures::executor::block_on(apply_on(&provider, path, request, || Ok(()), || Ok(())))
+        .expect("the fix publishes");
+    assert_eq!(std::fs::read(live).unwrap(), b"x = 1;\n");
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod streamed {
     use super::*;
