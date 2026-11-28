@@ -274,9 +274,17 @@ fn a_curved_edge_extends_along_its_plane() {
     // An arc of a sheet's outline (a 40 x 20 mm rectangle whose right side bulges 10 mm) grows a
     // band of the plane: the bulge's area plus a band 5 mm wide along the 10 mm radius arc.
     let bulged = part("    sketch s on origin.xy {\n        a = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        b = arc(center = [40 mm, 10 mm], start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        c = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        e = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n");
-    let (patch, p) = edit(&bulged, "surface.planar", json!({ "profile": ["sketch:s"] }));
+    let (patch, p) = edit(
+        &bulged,
+        "surface.planar",
+        json!({ "profile": ["sketch:s"] }),
+    );
     let half_disc = std::f64::consts::PI * 100.0 / 2.0;
-    near(area(&patch, &format!("feature.{p}.body")), 800.0 + half_disc, "the bulged patch");
+    near(
+        area(&patch, &format!("feature.{p}.body")),
+        800.0 + half_disc,
+        "the bulged patch",
+    );
     let (grown, _) = edit(
         &patch,
         "surface.extend",
