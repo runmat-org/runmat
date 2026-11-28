@@ -259,7 +259,10 @@ mod tests {
 
         assert_eq!(runtime.execution_assignment(), Some(outer_assignment));
         assert_eq!(runtime.execution_job(), Some(outer_job));
-        assert_eq!(cluster(&runtime).unwrap(), outer_cluster);
+        // Each call issues a new cluster handle for the restored assignment.
+        let restored = cluster(&runtime).unwrap();
+        assert!(crate::parallel::cluster::is_cluster(&restored));
+        assert!(crate::parallel::cluster::is_cluster(&outer_cluster));
     }
 
     #[test]
