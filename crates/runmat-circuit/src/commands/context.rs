@@ -24,6 +24,9 @@ const EDITABLE: &[SelectKind] = &[
     K::Rule,
     K::SheetSymbol,
     K::BoardOutline,
+    K::Room,
+    K::Analysis,
+    K::Probe,
 ];
 
 /// The menu entry that reopens the item's command, under the item's own label ("Edit track").
@@ -323,17 +326,57 @@ pub(super) fn add(catalog: &mut Catalog) {
                 vec![c("circuit.delete")],
             ],
         ),
+        // A simulation's analysis or probe: reopen the command that wrote it, or delete it.
+        context_menu(
+            K::Analysis,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "simulate.run",
+                "simulate.monte-carlo",
+                "simulate.temperature",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-analysis", "Edit analysis")],
+                vec![
+                    c("simulate.run"),
+                    c("simulate.monte-carlo"),
+                    c("simulate.temperature"),
+                ],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        context_menu(
+            K::Probe,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "simulate.run",
+                "simulate.probe",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-probe", "Edit probe")],
+                vec![c("simulate.run"), c("simulate.probe")],
+                vec![c("circuit.delete")],
+            ],
+        ),
         context_menu(
             K::Room,
             CIRCUIT,
             &[
+                "circuit.edit",
                 "board.copy-room-formats",
                 "design.show-source",
                 "design.copy-reference",
                 "circuit.delete",
             ],
             vec![
-                vec![c("board.copy-room-formats")],
+                vec![
+                    edit_entry("edit-room", "Edit room"),
+                    c("board.copy-room-formats"),
+                ],
                 vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("circuit.delete")],
             ],

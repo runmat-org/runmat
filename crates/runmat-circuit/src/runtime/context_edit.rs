@@ -186,18 +186,30 @@ fn delete(project: &Project, request: &EditRequest) -> Result<EditOutput, EditEr
     let mut rooms = Vec::new();
     let mut rules = Vec::new();
     let mut outline = false;
+    // A simulation's analyses and probes are lines of the circuit's simulation section.
+    let simulated = |id: &String| id.starts_with("analysis:") || id.starts_with("probe:");
+    if request.selection.iter().any(simulated) {
+        if !request.selection.iter().all(simulated) {
+            return Err(EditError::new(
+                "delete a simulation's analyses and probes on their own",
+            ));
+        }
+        return super::sim_edit::delete(project, &request.selection);
+    }
     for id in &request.selection {
         let (kind, key) = id.split_once(':').unwrap_or(("", id.as_str()));
         match kind {
             "component" => components.push(key.to_owned()),
             "sheet" => instances.push(id.clone()),
-            "track" | "via" | "zone" | "pour" | "keepout" => board_items.push(id.clone()),
+            "track" | "via" | "zone" | "pour" | "keepout" | "dimension" => {
+                board_items.push(id.clone())
+            }
             "room" => rooms.push(key.to_owned()),
             "rule" => rules.push(key.to_owned()),
             "board" if key == "outline" => outline = true,
             _ => {
                 return Err(EditError::new(format!(
-                    "`{id}` can't be deleted here; select components, sheet symbols, tracks, vias, pours, keepouts, rooms, rules or the board outline"
+                    "`{id}` can't be deleted here; select components, sheet symbols, tracks, vias, pours, keepouts, dimensions, rooms, rules, the board outline, or a simulation's analyses and probes"
                 )))
             }
         }

@@ -720,8 +720,17 @@ pub(super) fn board_edit(
         "board.rules" => super::rule_edit::rule(board, request),
         "board.route" | "board.place-via" | "board.pour" | "board.keepout" | "board.room"
         | "board.dimension" | "board.outline" | "board.fill" => {
-            crate::drawn::drawn_edit(board, command, values, &request.selection)
-                .map_err(EditError::new)
+            let mut edit = crate::drawn::drawn_edit(board, command, values, &request.selection)
+                .map_err(EditError::new)?;
+            // Edit on a room renames it in place when its name changes.
+            if let BoardEdit::Room { replaces, .. } = &mut edit {
+                *replaces = request
+                    .replace
+                    .as_deref()
+                    .and_then(|id| id.strip_prefix("room:"))
+                    .map(str::to_owned);
+            }
+            Ok(edit)
         }
         other => {
             UNHANDLED.with(|u| u.set(true));

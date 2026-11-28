@@ -422,6 +422,7 @@ pub fn drawn_edit(
                 name,
                 outline,
                 members,
+                replaces: None,
             })
         }
         "board.outline" if text(values, "source") == Some("enclosure") => {

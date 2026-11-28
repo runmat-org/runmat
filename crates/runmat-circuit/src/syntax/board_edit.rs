@@ -924,6 +924,8 @@ pub enum BoardEdit {
         name: String,
         outline: Polygon,
         members: Vec<String>,
+        /// The room an Edit reopened (its old name): a new name renames it in place.
+        replaces: Option<String>,
     },
     /// `board.route`: a routed path as track segments on one layer.
     Route {
@@ -1167,12 +1169,23 @@ pub fn apply_board_edit(
             name,
             outline,
             members,
+            replaces,
         } => {
             let room = Room {
                 name: name.clone(),
                 outline: outline.clone(),
                 members: members.clone(),
             };
+            if let Some(old) = replaces.as_ref().filter(|old| *old != name) {
+                if board.rooms.iter().any(|r| &r.name == name) {
+                    return Err(format!("the board already has a room `{name}`"));
+                }
+                match board.rooms.iter_mut().find(|r| &r.name == old) {
+                    Some(r) => *r = room,
+                    None => return Err(format!("the board has no room `{old}`")),
+                }
+                return Ok(());
+            }
             match board.rooms.iter_mut().find(|r| &r.name == name) {
                 Some(r) => *r = room,
                 None => board.rooms.push(room),

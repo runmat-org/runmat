@@ -216,3 +216,126 @@ fn a_pour_whose_net_field_was_left_empty_refuses_instead_of_taking_the_selection
     );
     assert!(taken.is_ok(), "{:?}", taken.err().map(|e| e.message));
 }
+
+/// The io circuit with the ribbon seed's simulation: source VIN, analysis `response`, probe OUT.
+fn simulated() -> Files {
+    let mut files = files();
+    let text = files[CIRCUIT].clone();
+    let end = text.rfind('}').unwrap();
+    let bench = "    simulation bench {\n        sheet = channel\n        source VIN = { p = net.IN, ac = 1 V }\n        analysis response : ac = { from = 10 Hz, to = 1 MHz, points = 20 }\n        probe = [net.OUT]\n    }\n";
+    files.insert(
+        CIRCUIT.into(),
+        format!("{}{bench}{}", &text[..end], &text[end..]),
+    );
+    compiles(&files);
+    files
+}
+
+fn delete(files: &mut Files, path: &str, ids: &[&str]) -> runtime::EditOutput {
+    let request = EditRequest {
+        command: "circuit.delete".into(),
+        values: Default::default(),
+        selection: ids.iter().map(|s| s.to_string()).collect(),
+        options: CompileOptions::default(),
+        replace: None,
+    };
+    run(files, path, request)
+}
+
+#[test]
+fn an_analysis_reopens_in_its_command_and_confirm_changes_or_renames_it_in_place() {
+    let mut files = simulated();
+    let reopen = form(&files, CIRCUIT, "analysis:bench/response");
+    assert_eq!(reopen.command, "simulate.ac");
+    assert_eq!(reopen.values["name"], json!("response"));
+    assert_eq!(reopen.values["start"], json!(10.0));
+    assert_eq!(reopen.values["stop"], json!(1.0e6));
+    assert_eq!(reopen.values["points"], json!(20));
+    let mut wider = reopen.clone();
+    wider.values.insert("stop".into(), json!(1.0e7));
+    run(
+        &mut files,
+        CIRCUIT,
+        reopened(wider, "analysis:bench/response"),
+    );
+    let text = files[CIRCUIT].clone();
+    assert_eq!(text.matches("analysis response").count(), 1, "{text}");
+    assert!(text.contains("10 MHz"), "{text}");
+    let mut renamed = reopen;
+    renamed.values.insert("name".into(), json!("sweep"));
+    run(
+        &mut files,
+        CIRCUIT,
+        reopened(renamed, "analysis:bench/response"),
+    );
+    let text = &files[CIRCUIT];
+    assert!(!text.contains("analysis response"), "{text}");
+    assert_eq!(text.matches("analysis sweep").count(), 1, "{text}");
+    compiles(&files);
+}
+
+#[test]
+fn a_probe_reopens_on_its_net_and_confirm_swaps_it_in_place() {
+    let mut files = simulated();
+    let reopen = form(&files, CIRCUIT, "probe:bench/OUT");
+    assert_eq!(reopen.command, "simulate.probe");
+    assert_eq!(reopen.values["at"], json!(["net:OUT"]));
+    let mut moved = reopen;
+    moved.values.insert("at".into(), json!(["net:IN"]));
+    run(&mut files, CIRCUIT, reopened(moved, "probe:bench/OUT"));
+    let text = &files[CIRCUIT];
+    assert!(text.contains("probe = [net.IN]"), "{text}");
+    compiles(&files);
+}
+
+#[test]
+fn deleting_an_analysis_or_a_probe_takes_its_line_out_of_the_simulation() {
+    let mut files = simulated();
+    delete(&mut files, CIRCUIT, &["analysis:bench/response"]);
+    assert!(
+        !files[CIRCUIT].contains("analysis response"),
+        "{}",
+        files[CIRCUIT]
+    );
+    delete(&mut files, CIRCUIT, &["probe:bench/OUT"]);
+    assert!(!files[CIRCUIT].contains("probe ="), "{}", files[CIRCUIT]);
+    assert!(files[CIRCUIT].contains("simulation bench"));
+    compiles(&files);
+}
+
+#[test]
+fn a_room_reopens_in_room_and_a_new_name_renames_it_in_place() {
+    let mut files = files();
+    let reopen = form(&files, LAYOUT, "room:ch[0]");
+    assert_eq!(reopen.command, "board.room");
+    assert_eq!(reopen.values["name"], json!("ch[0]"));
+    assert_eq!(reopen.values["points"].as_array().unwrap().len(), 4);
+    assert!(reopen.values["components"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("component:U1")));
+    let rooms = parse_board(LAYOUT, &files[LAYOUT])
+        .board
+        .unwrap()
+        .rooms
+        .len();
+    let mut renamed = reopen;
+    renamed.values.insert("name".into(), json!("input"));
+    run(&mut files, LAYOUT, reopened(renamed, "room:ch[0]"));
+    let board = parse_board(LAYOUT, &files[LAYOUT]).board.unwrap();
+    assert_eq!(board.rooms.len(), rooms);
+    assert!(board
+        .rooms
+        .iter()
+        .any(|r| r.name == "input" && r.members.contains(&"U1".to_string())));
+    assert!(!board.rooms.iter().any(|r| r.name == "ch[0]"));
+    delete(&mut files, LAYOUT, &["room:input"]);
+    assert_eq!(
+        parse_board(LAYOUT, &files[LAYOUT])
+            .board
+            .unwrap()
+            .rooms
+            .len(),
+        rooms - 1
+    );
+}
