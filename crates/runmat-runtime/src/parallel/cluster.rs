@@ -97,14 +97,6 @@ pub(super) fn local_for_worker(context: &RuntimeContext) -> BuiltinResult<Value>
     class::create(context, profiles::PROCESSES, &Default::default())
 }
 
-fn empty_double() -> Value {
-    empty(vec![0, 0])
-}
-
-fn empty(shape: Vec<usize>) -> Value {
-    Value::Tensor(runmat_value::Tensor::new(Vec::new(), shape).expect("empty shape is valid"))
-}
-
 fn host_name() -> String {
     #[cfg(not(target_arch = "wasm32"))]
     {
