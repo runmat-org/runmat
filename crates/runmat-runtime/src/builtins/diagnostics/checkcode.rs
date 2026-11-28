@@ -249,13 +249,26 @@ fn text_report(files: &[AnalyzedSource], request: &Request) -> String {
             let _ = writeln!(text, "========== {} ==========", path_to_string(&file.path));
         }
         for message in messages(file, request) {
-            if let Some(at) = message.location {
-                let (start, end) = displayed_columns(at);
-                if start == end {
-                    let _ = write!(text, "L {} (C {start}): ", at.start_line);
-                } else {
-                    let _ = write!(text, "L {} (C {start}-{end}): ", at.start_line);
+            // A message over several lines has one occurrence per line, as
+            // its struct `line` vector and `column` rows do; the text form
+            // lists each occurrence, joined by " and ".
+            if !message.multiline.is_empty() {
+                for (index, extent) in message.multiline.iter().enumerate() {
+                    if index > 0 {
+                        text.push_str(" and ");
+                    }
+                    write_location(
+                        &mut text,
+                        extent.line,
+                        extent.first_column,
+                        extent.last_column,
+                    );
                 }
+                text.push_str(": ");
+            } else if let Some(at) = message.location {
+                let (start, end) = displayed_columns(at);
+                write_location(&mut text, at.start_line, start, end);
+                text.push_str(": ");
             }
             if request.include_ids {
                 let _ = write!(text, "{}: ", message.id);
@@ -264,6 +277,14 @@ fn text_report(files: &[AnalyzedSource], request: &Request) -> String {
         }
     }
     text
+}
+
+fn write_location(text: &mut String, line: usize, start: usize, end: usize) {
+    if start == end {
+        let _ = write!(text, "L {line} (C {start})");
+    } else {
+        let _ = write!(text, "L {line} (C {start}-{end})");
+    }
 }
 
 fn char_value(text: &str) -> Value {
@@ -446,6 +467,10 @@ mod tests {
             matches!(multi.fields.get("column"), Some(Value::Tensor(columns))
             if columns.shape() == [3, 2]
                 && columns.as_f64_slice() == Some(&[4., 1., 1., 9., 8., 2.]))
+        );
+        assert_eq!(
+            text_report(std::slice::from_ref(&report), &request),
+            "L 3 (C 4-9) and L 4 (C 1-8) and L 5 (C 1-2): RM-TEST: Sample notice.\n"
         );
         report.diagnostics.extend(source().diagnostics);
         let two = struct_report(&runtime, &report, &request).unwrap();

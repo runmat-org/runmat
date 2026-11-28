@@ -486,9 +486,97 @@ async fn load(path: &Path) -> Result<Option<Document>, String> {
     if text.len() as u64 > MAX_CONFIG_BYTES {
         return Err(display(path, "configuration exceeds 1 MiB"));
     }
+    if path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("txt"))
+    {
+        return legacy_settings(&text)
+            .map(Some)
+            .map_err(|error| display(path, error));
+    }
     serde_json::from_slice(&strip_comments(&text))
         .map(Some)
         .map_err(|error| display(path, error))
+}
+
+/// Read a RunMat legacy settings file (`-config=settings.txt`). MATLAB does
+/// not publish the line format of its saved `.txt` settings, so RunMat
+/// defines one: each line is `CHECKID = on`, `CHECKID = off` or, for a check
+/// with a limit, `CHECKID = <positive integer>`, which enables the check with
+/// that limit. `%` starts a comment; blank lines are ignored. Check IDs that
+/// RunMat does not implement are ignored, so a file can list more checks
+/// than RunMat runs. The file is a complete snapshot: checks it does not name
+/// keep their factory settings, and no folder configuration applies.
+fn legacy_settings(text: &str) -> Result<Document, String> {
+    let mut checks = Checks::default();
+    for (index, raw) in text.lines().enumerate() {
+        let line = raw.split('%').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let number = index + 1;
+        let (id, value) = line
+            .split_once('=')
+            .map(|(id, value)| (id.trim(), value.trim()))
+            .ok_or_else(|| format!("line {number}: expected CHECKID = on, off or a limit"))?;
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Err(format!("line {number}: '{id}' is not a check ID"));
+        }
+        let setting = match value.to_ascii_lowercase().as_str() {
+            "on" => LegacySetting::Enabled(true),
+            "off" => LegacySetting::Enabled(false),
+            other => match other.parse::<usize>() {
+                Ok(limit) if limit > 0 => LegacySetting::Limit(limit),
+                _ => {
+                    return Err(format!(
+                        "line {number}: {id} must be on, off or a positive integer limit"
+                    ))
+                }
+            },
+        };
+        let limit = match id {
+            LINE_LENGTH_CHECK => Some(&mut checks.line_length),
+            INPUT_COUNT_CHECK => Some(&mut checks.input_count),
+            OUTPUT_COUNT_CHECK => Some(&mut checks.output_count),
+            FUNCTION_LENGTH_CHECK => Some(&mut checks.function_length),
+            NESTING_CHECK => Some(&mut checks.nesting),
+            _ => None,
+        };
+        if let Some(limit) = limit {
+            match setting {
+                LegacySetting::Enabled(enabled) => limit.enabled = Some(enabled),
+                LegacySetting::Limit(value) => {
+                    limit.enabled = Some(true);
+                    limit.limit = Some(value);
+                }
+            }
+            continue;
+        }
+        let toggle = match id {
+            "NOPTS" => &mut checks.script_output,
+            "NOPRT" => &mut checks.function_output,
+            "STRQUOT" => &mut checks.string_literal,
+            "GVMIS" => &mut checks.global_declaration,
+            "DAFPV" => &mut checks.persistent_declaration,
+            _ => continue,
+        };
+        match setting {
+            LegacySetting::Enabled(enabled) => toggle.enabled = Some(enabled),
+            LegacySetting::Limit(_) => {
+                return Err(format!("line {number}: {id} takes on or off, not a limit"))
+            }
+        }
+    }
+    Ok(Document {
+        base_configuration: Base::Factory,
+        checks,
+        ..Document::default()
+    })
+}
+
+enum LegacySetting {
+    Enabled(bool),
+    Limit(usize),
 }
 
 fn strip_comments(text: &str) -> Vec<u8> {
@@ -512,4 +600,28 @@ fn strip_comments(text: &str) -> Vec<u8> {
         }
     }
     bytes
+}
+
+#[cfg(test)]
+mod legacy_settings_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_settings_read_toggles_and_limits_and_name_the_bad_line() {
+        let document = legacy_settings(
+            "% saved settings\n\nLLMNC = 80 % width\nNOPTS = off\nFCNIL = on\nOTHER = on\n",
+        )
+        .unwrap();
+        assert!(matches!(document.base_configuration, Base::Factory));
+        assert_eq!(document.checks.line_length.enabled, Some(true));
+        assert_eq!(document.checks.line_length.limit, Some(80));
+        assert_eq!(document.checks.script_output.enabled, Some(false));
+        assert_eq!(document.checks.input_count.enabled, Some(true));
+        assert_eq!(document.checks.input_count.limit, None);
+        let error = legacy_settings("NOPTS = on\nLLMNC: twenty\n").unwrap_err();
+        assert!(error.starts_with("line 2:"), "{error}");
+        let error = legacy_settings("NOPTS = 4\n").unwrap_err();
+        assert!(error.contains("on or off"), "{error}");
+        assert!(legacy_settings("LLMNC = 0\n").is_err());
+    }
 }

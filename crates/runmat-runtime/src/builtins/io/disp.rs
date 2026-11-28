@@ -146,9 +146,10 @@ async fn disp_builtin(
     Ok(empty_return_value())
 }
 
-mod render;
+pub(crate) mod render;
 #[cfg(test)]
-pub(crate) use render::DETAILS_STAGED_BINDING;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) use render::details_binding;
 pub(crate) mod formatted_text;
 #[cfg(test)]
 use render::render_value;

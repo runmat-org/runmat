@@ -416,10 +416,9 @@ pub(crate) fn format_member_lines(name: &str, value: &Value) -> Vec<String> {
 mod left_grid;
 use left_grid::LeftGrid;
 
-#[cfg(test)]
-mod objects;
-#[cfg(test)]
-pub(crate) use objects::DETAILS_STAGED_BINDING;
+pub(crate) mod objects;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) use objects::details_binding;
 
 mod utility;
 use utility::*;

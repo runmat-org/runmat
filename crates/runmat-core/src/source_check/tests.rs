@@ -49,6 +49,14 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
             r#"{"checks":{"LLMNC":{"severity":"info"},"GVMIS":{"messageText":"Pass an input instead."}}}"#,
         ),
         (
+            "/analyzer/legacy.txt",
+            "% RunMat legacy Code Analyzer settings\nLLMNC = 20   % line length limit\nNOPTS = off\nUNKNOWNID = on\n",
+        ),
+        (
+            "/analyzer/legacy-bad.txt",
+            "LLMNC: twenty\n",
+        ),
+        (
             "/analyzer/analysis.json",
             r#"{
             // The slash inside the message belongs to the quoted value.
@@ -136,6 +144,10 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(contains(chosenText, 'Read https://example.invalid/rules'));
         fallbackText = checkcode('support/limits.m', '-string', '-id', '-config=missing-settings.json');
         assert(~contains(fallbackText, 'LLMNC'));
+        legacyText = checkcode('support/limits.m', '-string', '-id', '-config=legacy.txt');
+        assert(contains(legacyText, 'LLMNC'), legacyText);
+        badText = checkcode('support/limits.m', '-string', '-id', '-config=legacy-bad.txt');
+        assert(~contains(badText, 'LLMNC'), badText);
         issues = codeIssues('/analyzer', IncludeSubfolders=false, CodeAnalyzerConfiguration='factory');
         assert(isa(issues, 'codeIssues') && isdatetime(issues.Date));
         assert(numel(issues.Files) == 2 && strcmp(issues.CodeAnalyzerConfiguration, 'factory'));

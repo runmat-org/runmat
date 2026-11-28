@@ -281,3 +281,95 @@ async fn product_settings_factory_format_and_rng_in_browser() {
     )
     .await;
 }
+
+/// R2026a `demo` in the browser: the session's external web handler receives
+/// the featured examples address and each product's R2026a examples page.
+#[wasm_bindgen_test(async)]
+async fn demo_opens_examples_through_the_session_browser_handler() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    let handler = js_sys::Function::new_with_args(
+        "url, signal",
+        "(globalThis.__runmatDemoUrls = globalThis.__runmatDemoUrls || []).push(String(url)); return 'opened';",
+    );
+    runtime
+        .set_external_web_handler(handler.into())
+        .expect("install the external web handler");
+    expect_success(
+        &runtime,
+        "demo_browser.m",
+        r#"
+        demo
+        demo matlab
+        demo toolbox stats
+        demo('simulink', "slcontrol")
+        demo blockset mcb
+        caught = '';
+        try
+            demo('toolbox', 'Statistics and Machine Learning Toolbox')
+        catch err
+            caught = err.identifier;
+        end
+        assert(strcmp(caught, 'RunMat:demo:ExamplesUnavailable'), caught);
+        caught = '';
+        try
+            demo toolbox
+        catch err
+            caught = err.identifier;
+        end
+        assert(strcmp(caught, 'RunMat:demo:InvalidArgument'), caught);
+        "#,
+    )
+    .await;
+    let urls = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("__runmatDemoUrls"))
+        .expect("recorded launches");
+    let urls: Vec<String> = serde_wasm_bindgen::from_value(urls).expect("launch list");
+    let base = "https://www.mathworks.com/help/releases/R2026a";
+    assert_eq!(
+        urls,
+        [
+            "https://github.com/runmat-org/runmat-examples".to_owned(),
+            format!("{base}/matlab/examples.html"),
+            format!("{base}/stats/examples.html"),
+            format!("{base}/slcontrol/examples.html"),
+            format!("{base}/mcb/examples.html"),
+        ]
+    );
+}
+
+/// R2026a `details` in the browser: a registered command that prints a
+/// report and returns nothing.
+#[wasm_bindgen_test(async)]
+async fn details_reports_arrays_and_exceptions_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    expect_success(
+        &runtime,
+        "details_browser.m",
+        r#"
+        text = evalc('details(struct(''solver'', ''cg''))');
+        assert(contains(text, 'solver') && contains(text, 'cg'), text);
+        text = evalc('details(zeros(0, 3))');
+        assert(contains(text, [sprintf('0%s3', char(215)) ' empty double matrix']), text);
+        text = evalc('details(MException(''demo:bad'', ''Bad value %d'', 3))');
+        assert(contains(text, 'Bad value 3') && contains(text, 'demo:bad'), text);
+        caught = '';
+        try
+            details(1, 2);
+        catch err
+            caught = err.identifier;
+        end
+        assert(strcmp(caught, 'RunMat:details:ArgumentCount'), caught);
+        caught = '';
+        try
+            x = details(1); %#ok<NASGU>
+        catch err
+            caught = err.identifier;
+        end
+        assert(strcmp(caught, 'RunMat:details:TooManyOutputs'), caught);
+        "#,
+    )
+    .await;
+}

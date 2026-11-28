@@ -152,7 +152,6 @@ impl SelectedReceiverView {
     }
 
     /// Borrow display facts from this exact receiver and its retained ancestry.
-    #[cfg(test)]
     pub(crate) fn display_layout(
         &self,
     ) -> Result<SelectedReceiverDisplayLayout<'_>, crate::RuntimeError> {
@@ -179,7 +178,6 @@ impl SelectedReceiverView {
 
     /// Check dynamic display names against all selected class declarations,
     /// including hidden and inaccessible fields.
-    #[cfg(test)]
     pub(crate) fn declares_display_property(&self, name: &str) -> bool {
         let classes = self.declarations.class_declarations();
         self.declarations
@@ -191,7 +189,6 @@ impl SelectedReceiverView {
     /// Borrow the exact public stored field for a default display plan. The
     /// receiver and declaration must match; this route never invokes a getter
     /// or protocol and never substitutes a missing field's default.
-    #[cfg(test)]
     pub(crate) fn stored_display_property<'a>(
         &self,
         object: &'a runmat_value::ObjectInstance,
@@ -233,7 +230,6 @@ impl SelectedReceiverView {
     /// Report visible ancestors from the issuing class product. The
     /// intrinsic handle base terminates the sealed chain without its own
     /// authored record. A nominal registry lookup cannot fill omitted facts.
-    #[cfg(test)]
     pub(crate) fn visible_superclasses(
         &self,
     ) -> impl Iterator<Item = Result<&ClassIdentity, crate::RuntimeError>> + '_ {
@@ -278,13 +274,11 @@ fn receiver_event<'a>(
 
 /// Borrowed, port-free display facts. Use the checked property indices for
 /// ordering. The method inventory retains unknown facts and has no list order.
-#[cfg(test)]
 pub(crate) struct SelectedReceiverDisplayLayout<'a> {
     declarations: &'a runmat_value::SelectedReceiverDeclarations,
     class: &'a runmat_value::SelectedReceiverClassDeclaration,
 }
 
-#[cfg(test)]
 impl<'a> SelectedReceiverDisplayLayout<'a> {
     pub(crate) fn class(&self) -> &ClassIdentity {
         self.declarations.class()
@@ -331,12 +325,14 @@ impl<'a> SelectedReceiverDisplayLayout<'a> {
     /// The exact constructor declaration in the receiver's class, with its
     /// original access and visibility. Absence does not describe MATLAB's
     /// implicit default constructor.
+    #[cfg(test)]
     pub(crate) fn constructor(&self) -> &runmat_value::SelectedReceiverConstructorDisplay {
         &self.class.constructor
     }
 
     /// Exact Ordinary declarations only, including static/access/visibility
     /// facts. This inventory does not include constructor bindings.
+    #[cfg(test)]
     pub(crate) fn ordinary_methods(
         &self,
     ) -> impl Iterator<Item = &runmat_value::SelectedReceiverMethodDeclaration> {
@@ -382,6 +378,7 @@ impl<'a> SelectedReceiverDisplayLayout<'a> {
     }
 
     /// Authored events do not describe the unrecorded intrinsic handle base.
+    #[cfg(test)]
     pub(crate) fn event_inventory_needs_intrinsics(&self) -> bool {
         self.declarations.is_handle_class()
     }
@@ -389,13 +386,11 @@ impl<'a> SelectedReceiverDisplayLayout<'a> {
 
 /// Exact declared method members, with an independent check for omitted
 /// evidence. This owns no methods, code leases, or presentation targets.
-#[cfg(test)]
 pub(crate) struct SelectedPublicMethodInventory<'a> {
     declarations: &'a runmat_value::SelectedReceiverDeclarations,
     constructor: &'a runmat_value::SelectedReceiverConstructorDisplay,
 }
 
-#[cfg(test)]
 impl SelectedPublicMethodInventory<'_> {
     fn candidates(&self) -> impl Iterator<Item = &runmat_value::SelectedReceiverMethodDeclaration> {
         self.constructor
@@ -413,6 +408,7 @@ impl SelectedPublicMethodInventory<'_> {
             .filter(|method| method_display_admission(method) == MethodDisplayAdmission::Include)
     }
 
+    #[cfg(test)]
     pub(crate) fn needs_more_evidence(&self) -> bool {
         self.declarations.is_handle_class()
             || self.constructor.declaration().is_none()
@@ -431,7 +427,6 @@ impl SelectedPublicMethodInventory<'_> {
     }
 }
 
-#[cfg(test)]
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum MethodDisplayAdmission {
     Include,
@@ -439,7 +434,6 @@ enum MethodDisplayAdmission {
     Unqualified,
 }
 
-#[cfg(test)]
 fn method_display_admission(
     method: &runmat_value::SelectedReceiverMethodDeclaration,
 ) -> MethodDisplayAdmission {
@@ -459,7 +453,6 @@ fn method_display_admission(
     }
 }
 
-#[cfg(test)]
 pub(crate) fn display_metadata_unavailable(detail: &'static str) -> crate::RuntimeError {
     crate::build_runtime_error(detail)
         .with_identifier("RunMat:ClassDisplayMetadataUnavailable")

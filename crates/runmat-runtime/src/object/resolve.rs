@@ -33,7 +33,6 @@ use access::*;
 #[path = "resolve/exception.rs"]
 mod exception;
 pub(crate) use exception::exception_property_value;
-#[cfg(test)]
 pub(crate) use exception::exception_property_value_captured;
 #[path = "resolve/graphics.rs"]
 mod graphics;

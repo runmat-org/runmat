@@ -137,7 +137,6 @@ impl TaskSnapshotProperty {
 
 /// The implemented public FevalFuture properties from the selected task.
 /// Reading the snapshot does not run the future or claim its outputs.
-#[cfg(test)]
 pub(crate) fn selected_feval_future_display_properties(
     context: &RuntimeContext,
     task: &runmat_execution::TaskHandle,
@@ -201,7 +200,6 @@ impl PoolProperty {
 
 /// The implemented MATLAB pool fields in one authenticated service snapshot.
 /// RunMat-specific diagnostics and execution identifiers stay out of this view.
-#[cfg(test)]
 pub(crate) fn selected_pool_display_properties(
     context: &RuntimeContext,
     handle: &runmat_execution::PoolHandle,

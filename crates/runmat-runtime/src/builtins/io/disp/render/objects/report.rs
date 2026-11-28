@@ -14,6 +14,7 @@ use crate::context::host_allocation::{
     host_allocation_runtime_error, require_unbounded_workspace, CapturedHostAllocation,
     HostAllocationError, HostControlVec,
 };
+#[cfg(test)]
 use crate::execution::RootedValue;
 use crate::object::handle_mutation::{HandleMutationError, SelectedHandleMutation};
 use crate::object::resolve::exception_property_value_captured;
@@ -22,6 +23,7 @@ use runmat_types::ExceptionProperty;
 use runmat_value::{DisplayPresentation, SelectedReceiverConstant};
 use std::fmt;
 
+#[cfg(test)]
 pub(super) fn prepare_report(
     runtime: &RuntimeContext,
     value: Value,
@@ -610,6 +612,7 @@ fn publish_supported_properties<const N: usize>(
     publish(runtime, allocation, None, lines)
 }
 
+#[cfg(test)]
 pub(super) fn capture_workspace(
     runtime: &RuntimeContext,
 ) -> Result<CapturedHostAllocation, RuntimeError> {

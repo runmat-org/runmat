@@ -932,13 +932,12 @@ fn selected_object_property_section_refuses_unknown_or_managed_layout_before_get
 
 #[test]
 fn selected_scalar_details_is_a_console_command_with_no_result_values() {
-    use super::invocation::DETAILS_STAGED_BINDING;
+    use super::invocation::details_binding;
     use crate::builtin::RuntimeBuiltinInvocation;
     use crate::dispatcher::call_selected_builtin_async_with_outputs;
 
-    // The test has an exact selected binding; shipping name lookups cannot
-    // select any version of this unfinished command.
-    assert!(runmat_builtins::builtin_catalog_entry_by_name("details").is_none());
+    assert!(runmat_builtins::public_builtin_catalog_entry_by_name("details").is_some());
+    let binding = details_binding();
     let (managed, _) = crate::builtins::io::disp::tests::managed_display_context(262_144);
     for (runtime, finite) in [(exact_fixture_runtime(), false), (managed, true)] {
         let _scope = runtime.enter();
@@ -946,7 +945,7 @@ fn selected_scalar_details_is_a_console_command_with_no_result_values() {
         let arguments = [Value::string("selected scalar details")];
         let call = |arguments: &[Value], requested_outputs| {
             futures::executor::block_on(call_selected_builtin_async_with_outputs(
-                DETAILS_STAGED_BINDING,
+                binding,
                 arguments,
                 requested_outputs,
                 Some(runtime.clone()),
@@ -967,7 +966,7 @@ fn selected_scalar_details_is_a_console_command_with_no_result_values() {
             Some("RunMat:details:ArgumentCount")
         );
         assert!(call(&arguments, 0).unwrap().is_empty());
-        let implicit = (DETAILS_STAGED_BINDING.implementation)(RuntimeBuiltinInvocation::new(
+        let implicit = (binding.implementation)(RuntimeBuiltinInvocation::new(
             &arguments,
             Some(runtime.clone()),
             None,

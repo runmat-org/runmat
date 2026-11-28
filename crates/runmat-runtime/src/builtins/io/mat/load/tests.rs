@@ -246,7 +246,7 @@ fn load_entries_from_bytes(bytes: Vec<u8>) -> Vec<(String, Value)> {
 }
 
 #[test]
-fn parsed_struct_fields_are_consumed_in_mat_field_major_order() {
+fn parsed_struct_node_fields_are_consumed_in_field_major_order() {
     let _state = crate::builtins::io::mat::tests::state_guard();
     fn scalar(value: f64) -> MatArray {
         MatArray {
@@ -259,8 +259,8 @@ fn parsed_struct_fields_are_consumed_in_mat_field_major_order() {
         }
     }
 
-    // This models the ordered matrix subelements from an independently
-    // produced Level-5 structure: every element of `left`, then `right`.
+    // The codec node is field-major: every element of `left`, then `right`.
+    // The Level-5 byte reader reorders the file's element-major subelements.
     let fixture = MatArray {
         class: MatClass::Struct,
         dims: vec![2, 2],
@@ -299,6 +299,143 @@ fn parsed_struct_fields_are_consumed_in_mat_field_major_order() {
             Value::Num(30.0),
             Value::Num(40.0),
         ]
+    );
+}
+
+/// Level-5 bytes built by hand from the published MAT-file format
+/// (matfile_format.pdf, "Structure MAT-File Data Element"): after the field
+/// name table come the field values of element 1 (`a`, `b`), then the field
+/// values of element 2. `field_name_width` 32 and small data elements for
+/// short names are how the format's own examples are laid out; width 2 with
+/// full tags is how RunMat writes them.
+mod level5_reference {
+    pub const MI_INT8: u32 = 1;
+    pub const MI_INT32: u32 = 5;
+    pub const MI_UINT32: u32 = 6;
+    pub const MI_DOUBLE: u32 = 9;
+    pub const MI_MATRIX: u32 = 14;
+    pub const MI_UINT16: u32 = 4;
+    pub const MX_STRUCT: u8 = 2;
+    pub const MX_CHAR: u8 = 4;
+    pub const MX_DOUBLE: u8 = 6;
+
+    pub fn header() -> Vec<u8> {
+        let mut out = vec![b' '; 116];
+        let text = b"MATLAB 5.0 MAT-file, hand-built reference";
+        out[..text.len()].copy_from_slice(text);
+        out.extend_from_slice(&[0u8; 8]);
+        out.extend_from_slice(&0x0100u16.to_le_bytes());
+        out.extend_from_slice(b"IM");
+        out
+    }
+
+    pub fn element(data_type: u32, payload: &[u8], small: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        if small && payload.len() <= 4 {
+            out.extend_from_slice(&(((payload.len() as u32) << 16) | data_type).to_le_bytes());
+            out.extend_from_slice(payload);
+            out.resize(8, 0);
+            return out;
+        }
+        out.extend_from_slice(&data_type.to_le_bytes());
+        out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        out.extend_from_slice(payload);
+        while out.len() % 8 != 0 {
+            out.push(0);
+        }
+        out
+    }
+
+    pub fn matrix(class: u8, dims: &[i32], name: &str, body: &[u8], small: bool) -> Vec<u8> {
+        let mut payload = Vec::new();
+        let mut flags = [0u8; 8];
+        flags[0] = class;
+        payload.extend(element(MI_UINT32, &flags, false));
+        let dims = dims
+            .iter()
+            .flat_map(|d| d.to_le_bytes())
+            .collect::<Vec<_>>();
+        payload.extend(element(MI_INT32, &dims, false));
+        payload.extend(element(MI_INT8, name.as_bytes(), small));
+        payload.extend_from_slice(body);
+        element(MI_MATRIX, &payload, false)
+    }
+
+    pub fn double(value: f64) -> Vec<u8> {
+        matrix(
+            MX_DOUBLE,
+            &[1, 1],
+            "",
+            &element(MI_DOUBLE, &value.to_le_bytes(), false),
+            false,
+        )
+    }
+
+    pub fn chars(text: &str) -> Vec<u8> {
+        let units = text
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>();
+        let dims = [1, text.encode_utf16().count() as i32];
+        matrix(
+            MX_CHAR,
+            &dims,
+            "",
+            &element(MI_UINT16, &units, false),
+            false,
+        )
+    }
+
+    /// `s = struct('a', {1, 2}, 'b', {'x', 'yz'})`, a 1x2 struct array.
+    pub fn struct_file(width: usize, small: bool) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.extend(element(MI_INT32, &(width as i32).to_le_bytes(), small));
+        let mut names = vec![0u8; width * 2];
+        names[0] = b'a';
+        names[width] = b'b';
+        body.extend(element(MI_INT8, &names, false));
+        body.extend(double(1.0));
+        body.extend(chars("x"));
+        body.extend(double(2.0));
+        body.extend(chars("yz"));
+        let mut out = header();
+        out.extend(matrix(MX_STRUCT, &[1, 2], "s", &body, small));
+        out
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
+fn level5_struct_arrays_read_and_write_element_major_reference_bytes() {
+    let _state = crate::builtins::io::mat::tests::state_guard();
+    use runmat_value::CharArray;
+    for (width, small) in [(32, true), (2, false)] {
+        let entries = load_entries_from_bytes(level5_reference::struct_file(width, small));
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].0, "s");
+        let Value::StructArray(array) = &entries[0].1 else {
+            panic!("expected structure array, got {:?}", entries[0].1)
+        };
+        assert_eq!(array.shape(), [1, 2]);
+        assert_eq!(
+            array.field_values("a").unwrap(),
+            [Value::Num(1.0), Value::Num(2.0)]
+        );
+        assert_eq!(
+            array.field_values("b").unwrap(),
+            [
+                Value::CharArray(CharArray::new_row("x")),
+                Value::CharArray(CharArray::new_row("yz")),
+            ]
+        );
+    }
+    let entries = load_entries_from_bytes(level5_reference::struct_file(2, false));
+    let written = block_on(encode_workspace_to_mat_bytes(&entries)).expect("encode struct");
+    let reference = level5_reference::struct_file(2, false);
+    assert_eq!(
+        written[MAT_HEADER_LEN..],
+        reference[MAT_HEADER_LEN..],
+        "RunMat must write struct-array fields element-major"
     );
 }
 
