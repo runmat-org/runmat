@@ -767,6 +767,7 @@ fn catalog_edits_run_through_the_minimal_diff() {
                 holes: vec![],
             },
             members: vec!["U100".into()],
+            replaces: None,
         },
         BoardEdit::Route {
             net: gnd.clone(),

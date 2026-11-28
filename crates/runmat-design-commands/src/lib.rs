@@ -205,6 +205,12 @@ pub enum SelectKind {
     Rule,
     /// A circuit board's outline, its row at the top of the board's Outline folders.
     BoardOutline,
+    /// An analysis of a circuit's `simulation` section (`analysis step : tran = …`).
+    Analysis,
+    /// A probed net or pin of a circuit's `simulation` section (`probe = [net.OUT]`).
+    Probe,
+    /// A dimension drawn on a circuit board's mechanical layer.
+    Dimension,
 }
 
 impl SelectKind {
@@ -267,6 +273,9 @@ impl SelectKind {
             Layer => "layer",
             Rule => "rule",
             BoardOutline => "board outline",
+            Analysis => "analysis",
+            Probe => "probe",
+            Dimension => "dimension",
         }
     }
 }

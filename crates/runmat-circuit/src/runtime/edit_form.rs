@@ -41,15 +41,18 @@ pub fn edit_form(
     let (kind, key) = id
         .split_once(':')
         .ok_or_else(|| EditError::new(format!("`{id}` isn't an item Edit can reopen")))?;
-    if kind == "component" {
+    if matches!(kind, "component" | "analysis" | "probe") {
         let project = load(path, text, files, options).map_err(|diagnostics| EditError {
             message: format!(
-                "the circuit has {} error(s), so Edit can't read the component",
+                "the circuit has {} error(s), so Edit can't read the {kind}",
                 diagnostics.len()
             ),
             diagnostics,
         })?;
-        return component_form(&project, key);
+        return match kind {
+            "component" => component_form(&project, key),
+            _ => simulation_form(&project, kind, key),
+        };
     }
     let out = compile(path, text, files, options);
     let index = out.index.ok_or_else(|| EditError {
@@ -139,6 +142,30 @@ pub fn edit_form(
             })?;
             "schematic.edit-sheet-symbol"
         }
+        "room" => {
+            let room = board()?
+                .rooms
+                .iter()
+                .find(|r| r.name == key)
+                .ok_or_else(missing)?;
+            let components: Vec<Value> = room
+                .members
+                .iter()
+                .map(|m| json!(format!("component:{m}")))
+                .collect();
+            let corners = match room.outline.as_slice() {
+                [first, .., last] if first == last => &room.outline[..room.outline.len() - 1],
+                all => all,
+            };
+            let points: Vec<Value> = corners
+                .iter()
+                .map(|[x, y]| json!(crate::drawn::point_id(*x, *y)))
+                .collect();
+            values.insert("name".into(), json!(room.name));
+            values.insert("components".into(), Value::Array(components));
+            values.insert("points".into(), Value::Array(points));
+            "board.room"
+        }
         "board" if key == "outline" => {
             let outline = &board()?.outline;
             let outer = outline
@@ -173,7 +200,11 @@ fn sheet_symbol_values(
         _ => key,
     };
     let base = match path.rsplit_once('[') {
-        Some((b, n)) if n.ends_with(']') && n[..n.len() - 1].chars().all(|c| c.is_ascii_digit()) => b,
+        Some((b, n))
+            if n.ends_with(']') && n[..n.len() - 1].chars().all(|c| c.is_ascii_digit()) =>
+        {
+            b
+        }
         _ => path,
     };
     let row = hierarchy.iter().find(|s| s.path == path)?;
@@ -262,4 +293,100 @@ pub(super) fn part_record(project: &Project, mpn: &str) -> Option<PartRecord> {
         datasheet: part.datasheet.clone(),
         ..PartRecord::default()
     })
+}
+
+/// An analysis (`analysis:bench/step`) reopens the command of its kind with its settings; a
+/// probe (`probe:bench/OUT`, `probe:bench/R1.2`) reopens Probe on its net or pin.
+fn simulation_form(project: &Project, kind: &str, key: &str) -> Result<EditForm, EditError> {
+    use crate::simulation::{SimAnalysis, SimProbe};
+    let missing = || EditError::new(format!("the circuit has no `{kind}:{key}`"));
+    let (sim, name) = key.split_once('/').ok_or_else(missing)?;
+    let def = project.own.simulations.get(sim).ok_or_else(missing)?;
+    let mut values = Map::new();
+    values.insert("simulation".into(), json!(sim));
+    if kind == "probe" {
+        let probe = def
+            .probes
+            .iter()
+            .find(|p| p.name() == name)
+            .ok_or_else(missing)?;
+        let at = match probe {
+            SimProbe::Net(n) => format!("net:{n}"),
+            SimProbe::Pin { component, pin } => format!("pin:{component}.{pin}"),
+        };
+        values.insert("at".into(), json!([at]));
+        return Ok(form("simulate.probe", Value::Object(values)));
+    }
+    let analysis = def.analyses.get(name).ok_or_else(missing)?;
+    values.insert("name".into(), json!(name));
+    let command = match analysis {
+        SimAnalysis::Op => "simulate.op-point",
+        SimAnalysis::Dc {
+            source,
+            from,
+            to,
+            step,
+        } => {
+            values.insert("source".into(), json!(source));
+            values.insert("start".into(), json!(from));
+            values.insert("stop".into(), json!(to));
+            values.insert("step".into(), json!(step));
+            "simulate.dc-sweep"
+        }
+        SimAnalysis::Ac { from, to, points } => {
+            values.insert("start".into(), json!(from));
+            values.insert("stop".into(), json!(to));
+            values.insert("points".into(), json!(points));
+            "simulate.ac"
+        }
+        SimAnalysis::Tran {
+            stop,
+            step,
+            max_step,
+        } => {
+            values.insert("stop".into(), json!(stop));
+            values.insert("step".into(), json!(step));
+            if let Some(m) = max_step {
+                values.insert("max_step".into(), json!(m));
+            }
+            "simulate.transient"
+        }
+        SimAnalysis::MonteCarlo {
+            of,
+            runs,
+            seed,
+            uniform,
+        } => {
+            values.insert("kind".into(), json!("monte_carlo"));
+            values.insert("of".into(), json!(of));
+            values.insert("runs".into(), json!(runs));
+            values.insert("seed".into(), json!(seed));
+            if *uniform {
+                values.insert("distribution".into(), json!("uniform"));
+            }
+            "simulate.monte-carlo"
+        }
+        SimAnalysis::Noise {
+            output,
+            input,
+            from,
+            to,
+            points,
+            ..
+        } => {
+            values.insert("output".into(), json!(output));
+            values.insert("input".into(), json!(input));
+            values.insert("start".into(), json!(from));
+            values.insert("stop".into(), json!(to));
+            values.insert("points".into(), json!(points));
+            "simulate.noise"
+        }
+        SimAnalysis::Temperature { of, values: temps } => {
+            values.insert("of".into(), json!(of));
+            let list: Vec<String> = temps.iter().map(|t| format!("{t}")).collect();
+            values.insert("values".into(), json!(list.join(", ")));
+            "simulate.temperature"
+        }
+    };
+    Ok(form(command, Value::Object(values)))
 }

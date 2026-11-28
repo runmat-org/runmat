@@ -24,6 +24,9 @@ const EDITABLE: &[SelectKind] = &[
     K::Rule,
     K::SheetSymbol,
     K::BoardOutline,
+    K::Room,
+    K::Analysis,
+    K::Probe,
 ];
 
 /// The menu entry that reopens the item's command, under the item's own label ("Edit track").
@@ -323,17 +326,57 @@ pub(super) fn add(catalog: &mut Catalog) {
                 vec![c("circuit.delete")],
             ],
         ),
+        // A simulation's analysis or probe: reopen the command that wrote it, or delete it.
+        context_menu(
+            K::Analysis,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "simulate.run",
+                "simulate.monte-carlo",
+                "simulate.temperature",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-analysis", "Edit analysis")],
+                vec![
+                    c("simulate.run"),
+                    c("simulate.monte-carlo"),
+                    c("simulate.temperature"),
+                ],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        context_menu(
+            K::Probe,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "simulate.run",
+                "simulate.probe",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-probe", "Edit probe")],
+                vec![c("simulate.run"), c("simulate.probe")],
+                vec![c("circuit.delete")],
+            ],
+        ),
         context_menu(
             K::Room,
             CIRCUIT,
             &[
+                "circuit.edit",
                 "board.copy-room-formats",
                 "design.show-source",
                 "design.copy-reference",
                 "circuit.delete",
             ],
             vec![
-                vec![c("board.copy-room-formats")],
+                vec![
+                    edit_entry("edit-room", "Edit room"),
+                    c("board.copy-room-formats"),
+                ],
                 vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("circuit.delete")],
             ],
@@ -348,7 +391,11 @@ pub(super) fn add(catalog: &mut Catalog) {
                 "design.copy-reference",
             ],
             vec![
-                vec![edit_entry("edit-track", "Edit track"), c("board.lock"), c("circuit.delete")],
+                vec![
+                    edit_entry("edit-track", "Edit track"),
+                    c("board.lock"),
+                    c("circuit.delete"),
+                ],
                 vec![c("design.show-source"), c("design.copy-reference")],
             ],
         ),
@@ -362,7 +409,11 @@ pub(super) fn add(catalog: &mut Catalog) {
                 "design.copy-reference",
             ],
             vec![
-                vec![edit_entry("edit-via", "Edit via"), c("board.lock"), c("circuit.delete")],
+                vec![
+                    edit_entry("edit-via", "Edit via"),
+                    c("board.lock"),
+                    c("circuit.delete"),
+                ],
                 vec![c("design.show-source"), c("design.copy-reference")],
             ],
         ),
@@ -376,7 +427,11 @@ pub(super) fn add(catalog: &mut Catalog) {
                 "design.copy-reference",
             ],
             vec![
-                vec![edit_entry("edit-pour", "Edit pour"), c("board.lock"), c("circuit.delete")],
+                vec![
+                    edit_entry("edit-pour", "Edit pour"),
+                    c("board.lock"),
+                    c("circuit.delete"),
+                ],
                 vec![c("design.show-source"), c("design.copy-reference")],
             ],
         ),
@@ -410,7 +465,11 @@ pub(super) fn add(catalog: &mut Catalog) {
             ],
             vec![
                 vec![c("board.highlight-net"), c("circuit.cross-probe")],
-                vec![edit_entry("edit-net", "Edit net"), class, c("circuit.rename-net")],
+                vec![
+                    edit_entry("edit-net", "Edit net"),
+                    class,
+                    c("circuit.rename-net"),
+                ],
                 vec![c("circuit.net-length"), c("board.route-net")],
                 vec![c("simulate.probe-net")],
                 vec![c("design.copy-reference")],

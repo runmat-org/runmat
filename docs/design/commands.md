@@ -251,7 +251,7 @@ This file is generated from the command catalog.
   - Required: `part` (text)
   - Runs on the `selection`: `component`
 - `circuit.delete`: Delete the selected items.
-  - Runs on the `selection`: `component`, `sheet_symbol`, `wire`, `track`, `via`, `zone`, `keepout`, `room`, `rule`, `board_outline`
+  - Runs on the `selection`: `component`, `sheet_symbol`, `wire`, `track`, `via`, `zone`, `keepout`, `room`, `rule`, `board_outline`, `analysis`, `probe`, `dimension`
 - `circuit.edit-net`: Rename the net or put it in another net class.
   - Required: `name` (text)
   - Optional: `class` (text)
@@ -775,6 +775,7 @@ This file is generated from the command catalog.
 - `simulate.monte-carlo`: Add a Monte Carlo over the section's tolerances that reruns another analysis of the section.
   - Required: `kind` (one of `monte_carlo`, default `monte_carlo`); `of` (text); `runs` (whole number, default 1000); `seed` (whole number, default 1)
   - Optional: `name` (text)
+  - Runs on the `selection`: `analysis`
 - `simulate.noise`: Add a noise sweep: the output noise density at a net and the noise referred to an input source.
   - Required: `output` (text); `input` (text); `start` (number in Hz, default 10); `stop` (number in Hz, default 1000000); `points` (whole number, default 20)
   - Optional: `name` (text)
@@ -782,6 +783,7 @@ This file is generated from the command catalog.
   - Optional: `name` (text)
 - `simulate.probe`: Probe a net's voltage or the current into a pin: click it on the schematic, or pick it.
   - Required: `at` (pick: net or pin)
+  - Runs on the `selection`: `probe`
 - `simulate.probe-net`: Plot the net's voltage when the simulation section runs.
   - Runs on the `selection`: `net`
 - `simulate.probe-pin`: Plot the current into the pin when the simulation section runs.
@@ -799,6 +801,7 @@ This file is generated from the command catalog.
 - `simulate.temperature`: Add a temperature sweep that reruns another analysis of the section at each temperature.
   - Required: `of` (text); `values` (text)
   - Optional: `name` (text)
+  - Runs on the `selection`: `analysis`
 - `simulate.transient`: Add a transient (over time) to the simulation section.
   - Required: `stop` (number in s, default 0.001); `step` (number in s, default 0.000001)
   - Optional: `name` (text)

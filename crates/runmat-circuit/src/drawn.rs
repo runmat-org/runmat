@@ -100,7 +100,11 @@ fn layer_value(board: &Board, values: &Map<String, Value>) -> Result<String, Str
 /// (an agent's, a script's) takes the first selected item's net; a form sends the field, and a
 /// field the user left empty is no net, never the selection's.
 fn net(board: &Board, values: &Map<String, Value>, selection: &[String]) -> Option<String> {
-    let from: &[String] = if values.contains_key("net") { &[] } else { selection };
+    let from: &[String] = if values.contains_key("net") {
+        &[]
+    } else {
+        selection
+    };
     ids(values, "net")
         .iter()
         .chain(from.iter())
@@ -418,6 +422,7 @@ pub fn drawn_edit(
                 name,
                 outline,
                 members,
+                replaces: None,
             })
         }
         "board.outline" if text(values, "source") == Some("enclosure") => {
