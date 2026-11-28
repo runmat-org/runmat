@@ -46,7 +46,11 @@ impl Compiler {
             }
             ParallelExecutorIntrinsic::SubmitJob => {
                 // MATLAB submit has no output argument.
-                if call.requested_outputs.known_count().is_some_and(|count| count > 0) {
+                if call
+                    .requested_outputs
+                    .known_count()
+                    .is_some_and(|count| count > 0)
+                {
                     return Err(self
                         .compile_error("submit does not return an output")
                         .with_identifier("RunMat:submit:TooManyOutputs"));

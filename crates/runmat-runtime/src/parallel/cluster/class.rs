@@ -35,7 +35,12 @@ const READ_ONLY: &[&str] = &[
     "JobStorageLocation",
 ];
 
-pub(super) fn property(name: &str, get: MemberAccess, set: MemberAccess, dependent: bool) -> RuntimeProperty {
+pub(super) fn property(
+    name: &str,
+    get: MemberAccess,
+    set: MemberAccess,
+    dependent: bool,
+) -> RuntimeProperty {
     RuntimeProperty {
         display: None,
         name: name.into(),

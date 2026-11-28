@@ -416,10 +416,8 @@ pub(super) async fn submit_job(
         ));
     }
     let job = values.remove(0);
-    let job_group = runmat_runtime::parallel::cluster::job_group::pending_tasks(
-        &context.runtime,
-        &job,
-    )?;
+    let job_group =
+        runmat_runtime::parallel::cluster::job_group::pending_tasks(&context.runtime, &job)?;
     runmat_runtime::parallel::cluster::require_local_jobs(&context.runtime)?;
     let mut submitted = Vec::with_capacity(job_group.len());
     for task in job_group {

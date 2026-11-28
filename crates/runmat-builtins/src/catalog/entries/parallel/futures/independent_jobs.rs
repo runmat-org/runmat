@@ -23,10 +23,14 @@ const fn param(name: &'static str, description: &'static str) -> BuiltinParamDes
     }
 }
 
-const CLUSTER_INPUT: BuiltinParamDescriptor =
-    param("cluster", "A local cluster object that parcluster returned in this session.");
-const JOB_INPUT: BuiltinParamDescriptor =
-    param("job", "An independent job that createJob returned in this session.");
+const CLUSTER_INPUT: BuiltinParamDescriptor = param(
+    "cluster",
+    "A local cluster object that parcluster returned in this session.",
+);
+const JOB_INPUT: BuiltinParamDescriptor = param(
+    "job",
+    "An independent job that createJob returned in this session.",
+);
 const JOB_OUTPUT: &[BuiltinParamDescriptor] = &[param("job", "Pending independent job.")];
 const TASK_OUTPUT: &[BuiltinParamDescriptor] = &[param(
     "task",
@@ -85,8 +89,14 @@ const CREATE_TASK_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignature
     label: "task = createTask(job, fcn, N, {x1,...,xn})",
     inputs: &[
         JOB_INPUT,
-        param("fcn", "Function handle or function name the task evaluates."),
-        param("N", "Number of outputs the task returns (nonnegative integer)."),
+        param(
+            "fcn",
+            "Function handle or function name the task evaluates.",
+        ),
+        param(
+            "N",
+            "Number of outputs the task returns (nonnegative integer).",
+        ),
         param("args", "Cell array of input arguments for fcn."),
     ],
     outputs: TASK_OUTPUT,
@@ -111,10 +121,26 @@ macro_rules! job_descriptor {
         };
     };
 }
-job_descriptor!(CREATE_JOB_DESCRIPTOR, CREATE_JOB_SIGNATURES, BuiltinCompletionPolicy::Public);
-job_descriptor!(CREATE_TASK_DESCRIPTOR, CREATE_TASK_SIGNATURES, BuiltinCompletionPolicy::Public);
-job_descriptor!(SUBMIT_DESCRIPTOR, SUBMIT_SIGNATURES, BuiltinCompletionPolicy::Public);
-job_descriptor!(STATE_DESCRIPTOR, STATE_SIGNATURES, BuiltinCompletionPolicy::MethodOnly);
+job_descriptor!(
+    CREATE_JOB_DESCRIPTOR,
+    CREATE_JOB_SIGNATURES,
+    BuiltinCompletionPolicy::Public
+);
+job_descriptor!(
+    CREATE_TASK_DESCRIPTOR,
+    CREATE_TASK_SIGNATURES,
+    BuiltinCompletionPolicy::Public
+);
+job_descriptor!(
+    SUBMIT_DESCRIPTOR,
+    SUBMIT_SIGNATURES,
+    BuiltinCompletionPolicy::Public
+);
+job_descriptor!(
+    STATE_DESCRIPTOR,
+    STATE_SIGNATURES,
+    BuiltinCompletionPolicy::MethodOnly
+);
 
 const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
@@ -150,17 +176,17 @@ const fn link(label: &'static str, url: &'static str) -> BuiltinDocumentationLin
 
 const LINKS: &[BuiltinDocumentationLink] = &[
     link(
-                "MATLAB R2026a createJob",
-                "https://www.mathworks.com/help/releases/R2026a/parallel-computing/createjob.html",
-            ),
-            link(
-                "MATLAB R2026a createTask",
-                "https://www.mathworks.com/help/releases/R2026a/parallel-computing/createtask.html",
-            ),
-            link(
-                "MATLAB R2026a submit",
-                "https://www.mathworks.com/help/releases/R2026a/parallel-computing/submit.html",
-            ),
+        "MATLAB R2026a createJob",
+        "https://www.mathworks.com/help/releases/R2026a/parallel-computing/createjob.html",
+    ),
+    link(
+        "MATLAB R2026a createTask",
+        "https://www.mathworks.com/help/releases/R2026a/parallel-computing/createtask.html",
+    ),
+    link(
+        "MATLAB R2026a submit",
+        "https://www.mathworks.com/help/releases/R2026a/parallel-computing/submit.html",
+    ),
 ];
 
 const fn documentation(name: &'static str, summary: &'static str) -> BuiltinDocumentation {
@@ -226,7 +252,10 @@ parallel_entry!(
     CREATE_JOB_CATALOG_ENTRY,
     "createJob",
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_dynamic)),
-    documentation("createJob", "Create a pending independent job on a local cluster."),
+    documentation(
+        "createJob",
+        "Create a pending independent job on a local cluster."
+    ),
     CREATE_JOB_DESCRIPTOR,
     BuiltinContractMaturity::Complete,
     BuiltinAsyncBehavior::NeverSuspends,
@@ -248,7 +277,10 @@ parallel_entry!(
     SUBMIT_BASE_ENTRY,
     "submit",
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_dynamic)),
-    documentation("submit", "Run every task of an independent job as a durable local job."),
+    documentation(
+        "submit",
+        "Run every task of an independent job as a durable local job."
+    ),
     SUBMIT_DESCRIPTOR,
     BuiltinContractMaturity::Complete,
     BuiltinAsyncBehavior::MaySuspend,
@@ -272,5 +304,9 @@ parallel_entry!(
     BuiltinContractMaturity::Complete,
     BuiltinAsyncBehavior::MaySuspend,
     BuiltinPurity::Impure,
-    &[EffectKind::EnvironmentRead, EffectKind::MaySuspend, EffectKind::MayThrow]
+    &[
+        EffectKind::EnvironmentRead,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow
+    ]
 );

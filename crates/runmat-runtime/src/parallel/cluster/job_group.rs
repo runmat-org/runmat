@@ -42,7 +42,12 @@ fn ensure_class() {
         }
         properties.insert(
             "UserData".into(),
-            property("UserData", MemberAccess::Public, MemberAccess::Public, false),
+            property(
+                "UserData",
+                MemberAccess::Public,
+                MemberAccess::Public,
+                false,
+            ),
         );
         properties.insert(
             "State".into(),
@@ -283,7 +288,10 @@ pub fn pending_tasks(runtime: &RuntimeContext, job: &Value) -> BuiltinResult<Vec
                     arguments: field("InputArguments"),
                 })
             }
-            _ => Err(error("RunMat:submit:InvalidJob", "job task list is invalid")),
+            _ => Err(error(
+                "RunMat:submit:InvalidJob",
+                "job task list is invalid",
+            )),
         })
         .collect()
 }
@@ -369,8 +377,8 @@ pub(crate) async fn wait(
     let jobs = task_jobs(runtime, "wait", job)?.ok_or_else(|| not_submitted("wait"))?;
     let deadline = timeout.and_then(|timeout| runmat_time::Instant::now().checked_add(timeout));
     for task in &jobs {
-        let remaining =
-            deadline.map(|deadline| deadline.saturating_duration_since(runmat_time::Instant::now()));
+        let remaining = deadline
+            .map(|deadline| deadline.saturating_duration_since(runmat_time::Instant::now()));
         let reached = match historical {
             Some(state) => super::wait_historical(runtime, task, state, remaining).await?,
             None if timeout.is_none() => {
