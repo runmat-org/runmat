@@ -498,9 +498,8 @@ pub(super) fn port(e: &mut Editor) -> Result<String, EditError> {
             Ok(format!("Port {name} on {}", describe(e, &end)))
         }
         None => {
-            let sheet_name = e
-                .value_str("sheet")
-                .unwrap_or_else(|| e.project.design.root.clone());
+            // The page in view (`sheet:/ch[0]`) names the sheet its instance draws.
+            let sheet_name = super::target_sheet(e.project, e.request)?;
             let sheet = e.own_sheet(&sheet_name)?;
             declare_port(e, sheet, &name, dir)?;
             Ok(format!("Port {name} on sheet {sheet_name}"))
