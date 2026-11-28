@@ -16,6 +16,9 @@ enum FigurePropertyEdit {
     Color(glam::Vec4),
     Theme(ThemeEdit),
     Tag(String),
+    /// UserData is rooted when applied, in the Runtime that sets it.
+    UserData(Value),
+    Units(super::super::state::FigureUnits),
     CurrentAxes {
         index: usize,
         receiver: Option<runmat_value::GraphicsReceiverRef>,
@@ -79,6 +82,8 @@ impl PreparedFigureProperties {
                     | FigurePropertyEdit::Position(_)
                     | FigurePropertyEdit::Color(_)
                     | FigurePropertyEdit::Theme(_)
+                    | FigurePropertyEdit::UserData(_)
+                    | FigurePropertyEdit::Units(_)
                     | FigurePropertyEdit::Tag(_) => {}
                 }
                 overlay
@@ -202,6 +207,22 @@ impl FigurePropertyEdit {
             "numbertitle" => Self::NumberTitle(value_as_bool(value).ok_or_else(|| {
                 plotting_error(builtin, format!("{builtin}: NumberTitle must be logical"))
             })?),
+            "userdata" => Self::UserData(value.clone()),
+            "units" => Self::Units(
+                value_as_string(value)
+                    .ok()
+                    .flatten()
+                    .as_deref()
+                    .and_then(super::super::state::FigureUnits::parse)
+                    .ok_or_else(|| {
+                        plotting_error(
+                            builtin,
+                            format!(
+                                "{builtin}: figure Units must be 'pixels', 'normalized', 'inches', 'centimeters' or 'points'"
+                            ),
+                        )
+                    })?,
+            ),
             "visible" => Self::Visible(value_as_bool(value).ok_or_else(|| {
                 plotting_error(builtin, format!("{builtin}: Visible must be logical"))
             })?),
@@ -297,8 +318,12 @@ impl FigurePropertyEdit {
     ) -> BuiltinResult<()> {
         use super::super::state;
         match self {
+            Self::UserData(value) => {
+                return state::set_figure_user_data_for_property(authority, handle, value, builtin)
+            }
             Self::Name(name) => state::set_figure_name_for_property(authority, handle, name),
             Self::Tag(tag) => state::set_figure_tag_for_property(authority, handle, tag),
+            Self::Units(units) => state::set_figure_units_for_property(authority, handle, units),
             Self::NumberTitle(enabled) => {
                 state::set_figure_number_title_for_property(authority, handle, enabled)
             }
@@ -340,7 +365,7 @@ pub(super) fn validate(
 pub(crate) fn prepare_app_figure(
     args: crate::call::FunctionArgumentView<'_>,
     builtin: &'static str,
-) -> BuiltinResult<(Figure, String)> {
+) -> BuiltinResult<(Figure, String, super::super::state::AppFigureLanguage)> {
     if !args.len().is_multiple_of(2) {
         return Err(plotting_error(
             builtin,
@@ -349,13 +374,18 @@ pub(crate) fn prepare_app_figure(
     }
     let mut initial = Figure::new_with_kind(FigureKind::Ui);
     let mut tag = String::new();
+    let mut language = super::super::state::AppFigureLanguage::default();
     for pair in args.chunks_exact(2) {
         match FigurePropertyEdit::parse(&pair[0], &pair[1], None, builtin)? {
             FigurePropertyEdit::Name(value) => initial.set_name(value),
             FigurePropertyEdit::Tag(value) => tag = value,
+            FigurePropertyEdit::UserData(value) => language.user_data = Some(value),
+            FigurePropertyEdit::Units(units) => language.units = units,
             FigurePropertyEdit::NumberTitle(value) => initial.set_number_title(value),
             FigurePropertyEdit::Visible(value) => initial.set_visible(value),
-            FigurePropertyEdit::Position(value) => initial.set_position(value),
+            FigurePropertyEdit::Position(value) => {
+                initial.set_position(language.units.to_pixels(value))
+            }
             FigurePropertyEdit::Color(value) => initial.set_background_color(value),
             FigurePropertyEdit::Theme(edit) => {
                 initial.theme_mode = edit.resolve(initial.theme_mode);
@@ -368,5 +398,5 @@ pub(crate) fn prepare_app_figure(
             }
         }
     }
-    Ok((initial, tag))
+    Ok((initial, tag, language))
 }

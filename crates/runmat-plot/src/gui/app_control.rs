@@ -1631,7 +1631,7 @@ fn is_bold(frame: &AppControlFrame) -> bool {
 }
 
 /// The text size a host paints for a control: the user's FontSize, or the
-/// Desktop's default control text size when FontSize was never set.
+/// documented default FontSize (12) when FontSize was never set.
 pub(crate) fn control_points(frame: &AppControlFrame) -> f32 {
     if frame.font_size_set {
         frame.points as f32
@@ -1899,8 +1899,11 @@ pub(crate) struct ControlStyle {
     /// Width of the keyboard focus ring (points).
     pub(crate) focus_width: f32,
     /// Control text size when the user has not set FontSize (points): the
-    /// Desktop's `text-sm` controls.
+    /// documented default FontSize of app components (12).
     pub(crate) text_size: f32,
+    /// Menu rows (uimenu, uicontextmenu) keep the Desktop's menu text size;
+    /// menus have no FontSize property.
+    pub(crate) menu_text_size: f32,
     /// How far hover and press move a button face toward the background.
     hover_mix: f32,
     pressed_mix: f32,
@@ -1939,6 +1942,7 @@ pub(crate) const CONTROL_STYLE: ControlStyle = ControlStyle {
     tab_padding: 12.0,
     focus_width: 2.0,
     text_size: crate::plots::app_control::DEFAULT_APP_CONTROL_TEXT_POINTS,
+    menu_text_size: 14.0,
     hover_mix: 0.10,
     pressed_mix: 0.20,
     dark_input_fill: 0.30,
@@ -2038,8 +2042,8 @@ impl ControlColors {
     /// Menu chrome for egui's popups and menu rows: the popup radius,
     /// border and fill, and the row hover fill and radius.
     fn apply_menu_style(&self, ctx: &egui::Context, style: &mut egui::Style) {
-        // Menu rows use the Desktop's control text size and UI font.
-        let font = crate::overlay::ui_font::control_font(ctx, CONTROL_STYLE.text_size, false);
+        // Menu rows use the Desktop's menu text size and UI font.
+        let font = crate::overlay::ui_font::control_font(ctx, CONTROL_STYLE.menu_text_size, false);
         for text_style in [egui::TextStyle::Body, egui::TextStyle::Button] {
             style.text_styles.insert(text_style, font.clone());
         }

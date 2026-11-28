@@ -132,3 +132,85 @@ fn uifigure_publishes_only_valid_initial_state_and_a_live_object() {
         drop(bare);
     });
 }
+
+#[test]
+fn uifigure_keeps_user_data_and_reads_position_in_its_units() {
+    let _guard = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        let runtime = RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        let _scope = runtime.enter();
+        reset_plot_state();
+        let fig = futures::executor::block_on(uifigure_builtin(
+            Some(runtime.clone()),
+            BuiltinArguments::from_borrowed(
+                &[
+                    Value::from("Visible"),
+                    Value::from("off"),
+                    Value::from("UserData"),
+                    Value::Num(7.0),
+                    Value::from("Position"),
+                    Value::Tensor(
+                        runmat_value::Tensor::new(vec![97.0, 97.0, 480.0, 288.0], vec![1, 4])
+                            .unwrap(),
+                    ),
+                ],
+                Some(&runtime),
+            )
+            .unwrap(),
+        ))
+        .unwrap();
+        let fig = fig.value().clone();
+        // `set` on the typed object needs a presentation adapter; the
+        // numeric alias selects the same Figure through the registry.
+        let alias = Value::Num(f64::from(current_figure_handle().as_u32()));
+        let get = |property: &str| {
+            let values = [fig.clone(), Value::from(property)];
+            futures::executor::block_on(crate::builtins::plotting::get::get_builtin_async(
+                BuiltinArguments::from_borrowed(&values, Some(&runtime)).unwrap(),
+            ))
+            .unwrap()
+        };
+        let set =
+            |property: &str, value: Value| {
+                futures::executor::block_on(crate::builtins::plotting::set::set_builtin_async(
+                    vec![alias.clone(), Value::from(property), value],
+                ))
+                .unwrap();
+            };
+        assert_eq!(get("UserData"), Value::Num(7.0));
+        set("UserData", Value::from("note"));
+        assert_eq!(get("UserData"), Value::from("note"));
+        assert_eq!(get("Units"), Value::from("pixels"));
+        set("Units", Value::from("inches"));
+        assert_eq!(get("Units"), Value::from("inches"));
+        let Value::Tensor(inches) = get("Position") else {
+            panic!("Position is numeric");
+        };
+        assert_eq!(
+            crate::builtins::common::tensor::tensor_values_f64(&inches),
+            [1.0, 1.0, 5.0, 3.0]
+        );
+        set(
+            "Position",
+            Value::Tensor(runmat_value::Tensor::new(vec![2.0, 1.0, 4.0, 3.0], vec![1, 4]).unwrap()),
+        );
+        set("Units", Value::from("pixels"));
+        let Value::Tensor(pixels) = get("Position") else {
+            panic!("Position is numeric");
+        };
+        assert_eq!(
+            crate::builtins::common::tensor::tensor_values_f64(&pixels),
+            [193.0, 97.0, 384.0, 288.0]
+        );
+        assert!(
+            futures::executor::block_on(crate::builtins::plotting::set::set_builtin_async(vec![
+                alias.clone(),
+                Value::from("Units"),
+                Value::from("furlongs"),
+            ]))
+            .is_err()
+        );
+    });
+}

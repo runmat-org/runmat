@@ -101,6 +101,21 @@ pub(crate) fn set_legend_for_axes_for_property(
     labels: Option<&[String]>,
     style: Option<LegendStyle>,
 ) -> Result<f64, FigureError> {
+    set_legend_subset_for_axes_for_property(property, handle, axes_index, edit, None, labels, style)
+}
+
+/// `legend(subset, labels)` names the `subset` plots in order; other plots in
+/// the axes leave the legend. With no subset, labels go to the visible
+/// plots in order.
+pub(crate) fn set_legend_subset_for_axes_for_property(
+    property: &PropertyMutationTarget,
+    handle: FigureHandle,
+    axes_index: usize,
+    edit: LegendEdit,
+    subset: Option<&[usize]>,
+    labels: Option<&[String]>,
+    style: Option<LegendStyle>,
+) -> Result<f64, FigureError> {
     let transition = match edit {
         LegendEdit::Upsert | LegendEdit::Show => DecorationTransition::CreateOrUpdate,
         LegendEdit::Update | LegendEdit::Hide => DecorationTransition::UpdateIfLive,
@@ -136,8 +151,14 @@ pub(crate) fn set_legend_for_axes_for_property(
                 LegendEdit::Upsert | LegendEdit::Update => {
                     if exists || matches!(edit, LegendEdit::Upsert) {
                         state.figure.set_axes_legend_enabled(axes_index, true);
-                        if let Some(labels) = labels {
-                            state.figure.set_labels_for_axes(axes_index, labels);
+                        match (subset, labels) {
+                            (Some(subset), Some(labels)) => state
+                                .figure
+                                .set_labels_for_axes_subset(axes_index, subset, labels),
+                            (None, Some(labels)) => {
+                                state.figure.set_labels_for_axes(axes_index, labels)
+                            }
+                            (_, None) => {}
                         }
                         if let Some(style) = style {
                             state.figure.set_axes_legend_style(axes_index, style);

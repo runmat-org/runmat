@@ -1334,7 +1334,7 @@ pub(crate) fn read(
         property @ ("text" | "tooltip" | "userdata")
             if frame.kind.has_styled_text()
                 || (property != "text" && frame.kind.has_text_style())
-                || (property == "userdata" && frame.kind == AppControlKind::GridLayout) =>
+                || (property == "userdata" && frame.kind.keeps_container_user_data()) =>
         {
             match label_value {
                 Some(value) => value.resolve_in_context(Some(runtime)).ok_or_else(|| {
@@ -1390,9 +1390,13 @@ pub(crate) fn read(
         {
             Value::Num(frame.points)
         }
-        // Text controls read the theme text color until FontColor is set.
+        // Check boxes and radio buttons read the theme text color until
+        // FontColor is set. Buttons paint their text on a theme button face
+        // and read `[]`; setting `[]` back keeps the theme color.
         "fontcolor"
-            if frame.kind.takes_interpreter() && class != runmat_types::standard::UI_CONTROL =>
+            if frame.kind.takes_interpreter()
+                && !frame.kind.is_button()
+                && class != runmat_types::standard::UI_CONTROL =>
         {
             let rgb = frame.font_color.unwrap_or_else(|| {
                 current_plot_theme_config()

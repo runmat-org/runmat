@@ -6947,9 +6947,14 @@ fn grid_uicontrol_and_component_callback_policy() {
                 read(Some(&runtime), &selection, Some("Interpreter"), "test").unwrap(),
                 char("none")
             );
-            // FontColor reads the theme text color, which sets back unchanged.
+            // A check box's FontColor reads the theme text color; a button's
+            // reads `[]` (theme text on the theme face). Both set back unchanged.
             let font_color = read(Some(&runtime), &selection, Some("FontColor"), "test").unwrap();
-            assert!(matches!(&font_color, Value::Tensor(rgb) if rgb.shape() == [1, 3]));
+            if constructor == "uibutton" {
+                assert!(matches!(&font_color, Value::Tensor(rgb) if rgb.is_empty()));
+            } else {
+                assert!(matches!(&font_color, Value::Tensor(rgb) if rgb.shape() == [1, 3]));
+            }
             call(
                 "set",
                 &[

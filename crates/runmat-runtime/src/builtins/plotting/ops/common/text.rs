@@ -63,6 +63,9 @@ pub struct LegendCommand {
     pub target: (FigureHandle, usize),
     pub edit: LegendEdit,
     pub labels: Option<Vec<String>>,
+    /// `legend(subset, labels)`: plot indices named in order; other objects
+    /// in the axes leave the legend.
+    pub subset: Option<Vec<usize>>,
     pub style: LegendStyle,
 }
 
@@ -265,6 +268,7 @@ pub fn parse_legend_command(
             target,
             edit: LegendEdit::Upsert,
             labels: None,
+            subset: None,
             style,
         });
     }
@@ -284,6 +288,7 @@ pub fn parse_legend_command(
                         target,
                         edit: LegendEdit::Show,
                         labels: None,
+                        subset: None,
                         style,
                     });
                 }
@@ -296,6 +301,7 @@ pub fn parse_legend_command(
                             LegendEdit::Hide
                         },
                         labels: None,
+                        subset: None,
                         style,
                     });
                 }
@@ -306,6 +312,7 @@ pub fn parse_legend_command(
                         target,
                         edit: LegendEdit::Upsert,
                         labels: None,
+                        subset: None,
                         style,
                     });
                 }
@@ -316,6 +323,7 @@ pub fn parse_legend_command(
                         target,
                         edit: LegendEdit::Upsert,
                         labels: None,
+                        subset: None,
                         style,
                     });
                 }
@@ -324,6 +332,14 @@ pub fn parse_legend_command(
         }
     }
 
+    // legend(subset, labels): the first operand lists the objects to name.
+    let (target, subset, rest) = match legend_subset(builtin, &rest[0])? {
+        Some((axes, plots)) if rest.len() > 1 => {
+            let (_, labels) = rest.split_first().expect("subset precedes labels");
+            (axes, Some(plots), labels)
+        }
+        _ => (target, None, rest),
+    };
     let labels = collect_label_strings(builtin, rest)?;
     if labels.is_empty() {
         return Err(plotting_error(builtin, "legend: labels cannot be empty"));
@@ -332,8 +348,58 @@ pub fn parse_legend_command(
         target,
         edit: LegendEdit::Upsert,
         labels: Some(labels),
+        subset,
         style,
     })
+}
+
+/// Target axes and figure plot indices of a `legend(subset, labels)` call.
+type LegendSubset = ((FigureHandle, usize), Vec<usize>);
+
+/// The plot objects of a `legend(subset, labels)` call, in the order given,
+/// with the axes they belong to. `None` when the operand is not a vector of
+/// plot object handles.
+fn legend_subset(builtin: &'static str, value: &Value) -> BuiltinResult<Option<LegendSubset>> {
+    let handles: Vec<Value> = match value {
+        Value::Num(_) | Value::HandleObject(_) => vec![value.clone()],
+        Value::Tensor(tensor) if tensor.integer_storage().is_none() => {
+            let values = crate::builtins::common::tensor::tensor_values_f64(tensor);
+            if values.is_empty() {
+                return Ok(None);
+            }
+            values.into_iter().map(Value::Num).collect()
+        }
+        _ => return Ok(None),
+    };
+    let mut axes = None;
+    let mut plots = Vec::with_capacity(handles.len());
+    for (position, handle) in handles.iter().enumerate() {
+        let resolved =
+            match crate::builtins::plotting::properties::resolve_plot_handle(handle, builtin) {
+                Ok(crate::builtins::plotting::properties::PlotHandle::PlotChild(_, state)) => {
+                    state.plot_index().map(|index| (state.figure_axes(), index))
+                }
+                _ => None,
+            };
+        let Some((owner, index)) = resolved else {
+            if position == 0 {
+                return Ok(None);
+            }
+            return Err(plotting_error(
+                builtin,
+                "legend: subset must list plot objects of one axes",
+            ));
+        };
+        if axes.is_some_and(|axes| axes != owner) {
+            return Err(plotting_error(
+                builtin,
+                "legend: subset must list plot objects of one axes",
+            ));
+        }
+        axes = Some(owner);
+        plots.push(index);
+    }
+    Ok(axes.map(|axes| (axes, plots)))
 }
 
 pub(crate) fn split_axes_target<'a>(

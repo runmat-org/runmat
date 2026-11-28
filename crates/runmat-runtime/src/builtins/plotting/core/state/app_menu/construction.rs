@@ -139,6 +139,7 @@ fn construct_staged(
         Some(publish_app_figure(
             FigureState::blank(FigureKind::Plot),
             String::new(),
+            Default::default(),
             None,
             None,
             name,

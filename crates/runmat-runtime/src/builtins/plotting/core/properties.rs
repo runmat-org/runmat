@@ -772,7 +772,8 @@ fn root_children_value() -> Value {
 }
 
 fn root_screen_size_value() -> Value {
-    tensor_from_vec(vec![1.0, 1.0, 1920.0, 1080.0])
+    let [width, height] = super::state::screen_size_pixels();
+    tensor_from_vec(vec![1.0, 1.0, width, height])
 }
 
 fn empty_handle_value() -> Value {

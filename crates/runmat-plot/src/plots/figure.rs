@@ -3624,6 +3624,32 @@ impl Figure {
         self.dirty = true;
     }
 
+    /// `legend(subset, labels)`: label the plots at `subset` (figure plot
+    /// indices) in order. Every other plot in the axes leaves the legend,
+    /// as in MATLAB.
+    pub fn set_labels_for_axes_subset(
+        &mut self,
+        axes_index: usize,
+        subset: &[usize],
+        labels: &[String],
+    ) {
+        for (plot_idx, plot) in self.plots.iter_mut().enumerate() {
+            if *self.plot_axes_indices.get(plot_idx).unwrap_or(&0) != axes_index {
+                continue;
+            }
+            let label = subset
+                .iter()
+                .position(|&index| index == plot_idx)
+                .and_then(|position| labels.get(position))
+                .cloned();
+            match plot {
+                PlotElement::Pie(pie) => pie.set_legend_labels(label.into_iter().collect()),
+                _ => plot.set_label(label),
+            }
+        }
+        self.dirty = true;
+    }
+
     /// Get figure statistics
     pub fn statistics(&self) -> FigureStatistics {
         let plot_counts = self.plots.iter().fold(HashMap::new(), |mut acc, plot| {
@@ -4670,6 +4696,21 @@ mod tests {
                 .with_label("later"),
         );
         assert_eq!(figure.legend_entries().len(), 4);
+    }
+
+    #[test]
+    fn subset_labels_name_only_the_listed_objects() {
+        let mut figure = Figure::new();
+        for k in 0..4 {
+            figure.add_line_plot(LinePlot::new(vec![0.0, 1.0], vec![k as f64, 1.0]).unwrap());
+        }
+        figure.set_labels_for_axes_subset(0, &[2, 0], &["third".into(), "first".into()]);
+        let labels: Vec<String> = figure
+            .legend_entries()
+            .into_iter()
+            .map(|e| e.label)
+            .collect();
+        assert_eq!(labels, vec!["first", "third"]);
     }
 
     #[test]

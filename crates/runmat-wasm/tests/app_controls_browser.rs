@@ -876,6 +876,15 @@ wrap = uicheckbox(fig, 'Text', 'A long label that wraps onto a second line', 'Wo
 assert(logical(wrap.WordWrap));
 tex = uicheckbox(fig, 'Text', '\alpha > 0', 'Interpreter', 'tex', 'Position', [200 120 180 22]);
 assert(strcmp(tex.Interpreter, 'tex'));
+assert(cbx.FontSize == 12, 'components default to FontSize 12');
+btn = uibutton(fig, 'Position', [400 100 100 22]);
+ef = uieditfield(fig, 'Position', [400 60 100 22]);
+for h = {btn, ef}
+    c = h{1}.FontColor; h{1}.FontColor = c;
+    bg = h{1}.BackgroundColor; h{1}.BackgroundColor = bg;
+end
+assert(isempty(btn.FontColor), 'an unset button FontColor reads [] and sets back');
+assert(btn.FontSize == 12 && ef.FontSize == 12);
 set(fig, 'Visible', 'on');
 drawnow;
 "#,

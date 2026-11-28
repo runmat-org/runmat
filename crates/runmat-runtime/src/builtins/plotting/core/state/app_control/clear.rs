@@ -521,6 +521,8 @@ pub(crate) async fn clear_selected_figure(
         }
         successor.revision = state.revision.wrapping_add(1);
         successor.figure_app_data = std::mem::take(&mut state.figure_app_data);
+        successor.user_data = state.user_data.take();
+        successor.units = state.units;
         successor.control_owner = state.control_owner;
         #[cfg(any(test, feature = "app-ui"))]
         {

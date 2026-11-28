@@ -465,8 +465,11 @@ fn bounded_grid_order<'de, D: Deserializer<'de>>(
 /// Most items a classic list box or pop-up menu presents.
 pub const MAX_APP_CHOICE_ITEMS: usize = 4_096;
 
-/// Control text size, in egui points, when FontSize was not assigned.
-pub const DEFAULT_APP_CONTROL_TEXT_POINTS: f32 = 14.0;
+/// Control text size, in egui points, when FontSize was not assigned: the
+/// documented default FontSize (12) of every app component, so MATLAB's
+/// default component widths fit their default text. Colors and styling keep
+/// the Desktop look; an assigned FontSize overrides this.
+pub const DEFAULT_APP_CONTROL_TEXT_POINTS: f32 = 12.0;
 
 /// The documented default uicontrol SliderStep `[minor major]`.
 pub const DEFAULT_APP_SLIDER_STEP: [f64; 2] = [0.01, 0.1];
@@ -989,6 +992,11 @@ impl AppControlKind {
             Self::TabGroup { selected_slot, .. } => selected_slot,
             _ => None,
         }
+    }
+
+    /// Containers without text style that still keep UserData.
+    pub fn keeps_container_user_data(self) -> bool {
+        matches!(self, Self::GridLayout | Self::TabGroup { .. } | Self::Tab)
     }
 
     pub fn has_tab_header(self) -> bool {
