@@ -166,6 +166,46 @@ pub fn edit_form(
             values.insert("points".into(), Value::Array(points));
             "board.room"
         }
+        "keepout" => {
+            let n: u64 = key.parse().map_err(|_| missing())?;
+            let keepout = board()?
+                .keepouts
+                .iter()
+                .find(|k| k.id == n)
+                .ok_or_else(missing)?;
+            let corners = match keepout.outline.as_slice() {
+                [first, .., last] if first == last => &keepout.outline[..keepout.outline.len() - 1],
+                all => all,
+            };
+            let points: Vec<Value> = corners
+                .iter()
+                .map(|[x, y]| json!(crate::drawn::point_id(*x, *y)))
+                .collect();
+            values.insert("name".into(), json!(keepout.name));
+            values.insert("points".into(), Value::Array(points));
+            if let Some(layer) = keepout.layers.first() {
+                values.insert("layer".into(), json!(layer));
+            }
+            for kind in ["tracks", "vias", "pads", "pours", "components"] {
+                values.insert(kind.into(), json!(keepout.forbids.iter().any(|f| f == kind)));
+            }
+            "board.keepout"
+        }
+        "dimension" => {
+            let n: u64 = key.parse().map_err(|_| missing())?;
+            let dimension = board()?
+                .dimensions
+                .iter()
+                .find(|d| d.id == n)
+                .ok_or_else(missing)?;
+            let points: Vec<Value> = [dimension.a, dimension.b]
+                .iter()
+                .map(|[x, y]| json!(crate::drawn::point_id(*x, *y)))
+                .collect();
+            values.insert("points".into(), Value::Array(points));
+            values.insert("layer".into(), json!(dimension.layer));
+            "board.dimension"
+        }
         "board" if key == "outline" => {
             let outline = &board()?.outline;
             let outer = outline

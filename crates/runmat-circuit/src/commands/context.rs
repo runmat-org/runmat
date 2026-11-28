@@ -25,6 +25,8 @@ const EDITABLE: &[SelectKind] = &[
     K::SheetSymbol,
     K::BoardOutline,
     K::Room,
+    K::Keepout,
+    K::Dimension,
     K::Analysis,
     K::Probe,
 ];
@@ -366,8 +368,8 @@ pub(super) fn add(catalog: &mut Catalog) {
             K::Room,
             CIRCUIT,
             &[
-                "circuit.edit",
                 "board.copy-room-formats",
+                "circuit.edit",
                 "design.show-source",
                 "design.copy-reference",
                 "circuit.delete",
@@ -377,6 +379,36 @@ pub(super) fn add(catalog: &mut Catalog) {
                     edit_entry("edit-room", "Edit room"),
                     c("board.copy-room-formats"),
                 ],
+                vec![c("design.show-source"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        context_menu(
+            K::Keepout,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "design.show-source",
+                "design.copy-reference",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-keepout", "Edit keepout")],
+                vec![c("design.show-source"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        context_menu(
+            K::Dimension,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "design.show-source",
+                "design.copy-reference",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-dimension", "Edit dimension")],
                 vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("circuit.delete")],
             ],

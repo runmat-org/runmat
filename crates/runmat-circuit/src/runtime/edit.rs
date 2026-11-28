@@ -723,12 +723,20 @@ pub(super) fn board_edit(
             let mut edit = crate::drawn::drawn_edit(board, command, values, &request.selection)
                 .map_err(EditError::new)?;
             // Edit on a room renames it in place when its name changes.
-            if let BoardEdit::Room { replaces, .. } = &mut edit {
-                *replaces = request
+            let reopened = |prefix: &str| {
+                request
                     .replace
                     .as_deref()
-                    .and_then(|id| id.strip_prefix("room:"))
-                    .map(str::to_owned);
+                    .and_then(|id| id.strip_prefix(prefix))
+                    .map(str::to_owned)
+            };
+            let reopened_id = |prefix: &str| reopened(prefix).and_then(|n| n.parse::<u64>().ok());
+            match &mut edit {
+                BoardEdit::Room { replaces, .. } => *replaces = reopened("room:"),
+                // Edit on a keepout or a dimension redraws it in place.
+                BoardEdit::Keepout { replaces, .. } => *replaces = reopened_id("keepout:"),
+                BoardEdit::Dimension { replaces, .. } => *replaces = reopened_id("dimension:"),
+                _ => {}
             }
             Ok(edit)
         }

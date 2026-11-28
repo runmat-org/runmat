@@ -363,6 +363,7 @@ pub fn drawn_edit(
                 outline: polygon(&pts, "keepout")?,
                 layers: vec![layer_value(board, values)?],
                 rules,
+                replaces: None,
             })
         }
         "board.room" => {
@@ -463,6 +464,7 @@ pub fn drawn_edit(
                 a,
                 b,
                 offset,
+                replaces: None,
             })
         }
         other => Err(format!("{other} isn't drawn in the board view")),

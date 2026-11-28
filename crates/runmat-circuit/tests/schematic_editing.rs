@@ -543,6 +543,23 @@ fn hierarchy_sheet_symbols_entries_ports_and_channels() {
 }
 
 #[test]
+fn a_port_with_no_pick_goes_on_the_sheet_of_the_page_in_view() {
+    let mut t = step(
+        &wired_regulator(),
+        "schematic.sheet-symbol",
+        json!({ "name": "led", "sheet": "indicator", "channels": 1 }),
+    );
+    // The editor names the page in view (`sheet:/led`), not the sheet it draws.
+    t = step(
+        &t,
+        "schematic.port",
+        json!({ "name": "EN", "direction": "input", "sheet": "sheet:/led" }),
+    );
+    let indicator = &t[t.find("sheet indicator {").expect("the child sheet")..];
+    assert!(indicator.contains("port EN : in"), "{t}");
+}
+
+#[test]
 fn a_sheet_entry_binds_to_a_pin_or_a_bus_from_the_canvas() {
     let mut t = step(
         &wired_regulator(),

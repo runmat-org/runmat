@@ -809,12 +809,14 @@ fn catalog_edits_run_through_the_minimal_diff() {
                 vias: true,
                 ..Default::default()
             },
+            replaces: None,
         },
         BoardEdit::Dimension {
             layer: Layer::User(2),
             a: Point::ORIGIN,
             b: Point::mm(10.0, 0.0),
             offset: mm(2.0),
+            replaces: None,
         },
         BoardEdit::Rule(
             RuleSpec::single("hv", ":net-class(hv)").set("clearance", RuleValue::Len(mm(1.0))),
