@@ -832,6 +832,7 @@ fn catalog_edits_run_through_the_minimal_diff() {
             at: Point::mm(4.0, 4.0),
             side: Side::Bottom,
             diameter: mm(1.0),
+            replaces: None,
         },
     ];
     let catalog = runmat_circuit::commands::catalog();
