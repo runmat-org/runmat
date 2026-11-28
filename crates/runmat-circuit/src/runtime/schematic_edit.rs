@@ -17,7 +17,7 @@
 //! included. The edited source is compiled before it's returned, so a wire that would join two
 //! differently named nets is refused with the compiler's message.
 
-mod part;
+pub(super) mod part;
 mod sheet;
 mod wire;
 

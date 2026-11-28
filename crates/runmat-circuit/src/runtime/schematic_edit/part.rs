@@ -436,6 +436,26 @@ pub(super) fn place_text(
         .filter(|s| !s.is_empty())
         .ok_or_else(|| EditError::new("type the text to place"))?;
     let text = &project.circuit_text;
+    // Edit on a note (its Outline row) rewrites its text in place, under its name and place.
+    if let Some(id) = request.replace.as_deref().filter(|id| id.starts_with("text:")) {
+        let (sheet_name, name, at) = note_statement(project, id)?;
+        let line = format!("{} {name} = {}", words::TEXT, quote(words_in));
+        let edit = TextEdit::replace(
+            Span {
+                start: at.start,
+                end: at.end,
+            },
+            line,
+        );
+        return finish(
+            project,
+            files,
+            request,
+            vec![edit],
+            Vec::new(),
+            format!("changed {name} on sheet {sheet_name}"),
+        );
+    }
     let sheet_name = super::target_sheet(project, request)?;
     let sheet = project.own.sheets.get(&sheet_name).ok_or_else(|| {
         EditError::new(format!(
@@ -495,6 +515,90 @@ pub(super) fn place_text(
         vec![edit],
         places,
         format!("placed {name} on sheet {sheet_name}"),
+    )
+}
+
+/// The note a selection id names: its sheet, its name and its statement. The Outline names a
+/// note by the page it is on (`text:/ch[0]/note1`, `text://note1` on the root page), the canvas
+/// by its sheet (`text:main/note1`).
+fn note_statement(project: &Project, id: &str) -> Result<(String, String, super::At), EditError> {
+    let bad = || EditError::new(format!("`{id}` isn't a note"));
+    let (page, name) = id
+        .strip_prefix("text:")
+        .and_then(|rest| rest.rsplit_once('/'))
+        .ok_or_else(bad)?;
+    let sheet_name = if page.is_empty() || page.starts_with('/') {
+        super::sheet_def_of(project, &crate::ids::NamePath::parse(if page.is_empty() { "/" } else { page }))?
+    } else {
+        page.to_owned()
+    };
+    if !project.own.sheets.contains_key(&sheet_name) {
+        return Err(EditError::new(format!(
+            "sheet `{sheet_name}` comes from another file; open that file to edit it"
+        )));
+    }
+    let text = &project.circuit_text;
+    let at = super::blocks(text)
+        .and_then(|b| b.sheets.into_iter().find(|s| s.name == sheet_name))
+        .and_then(|block| {
+            block.statements.into_iter().find(|s| {
+                s.word == words::TEXT
+                    && text[s.start..s.end][words::TEXT.len()..]
+                        .trim_start()
+                        .strip_prefix(name)
+                        .is_some_and(|rest| rest.starts_with(|c: char| c.is_whitespace() || c == '='))
+            })
+        })
+        .ok_or_else(|| EditError::new(format!("sheet `{sheet_name}` has no note `{name}`")))?;
+    Ok((sheet_name, name.to_owned(), at))
+}
+
+/// What a note says, for Edit's form.
+pub(in super::super) fn note_text(project: &Project, id: &str) -> Result<String, EditError> {
+    let (sheet, name, _) = note_statement(project, id)?;
+    project
+        .own
+        .sheets
+        .get(&sheet)
+        .and_then(|s| s.texts.iter().find(|t| t.name == name))
+        .map(|t| t.text.clone())
+        .ok_or_else(|| EditError::new(format!("sheet `{sheet}` has no note `{name}`")))
+}
+
+/// `circuit.delete` on notes: their statements go, with their lines.
+pub(in super::super) fn delete_notes(
+    project: &Project,
+    files: &Files,
+    request: &EditRequest,
+) -> Result<EditOutput, EditError> {
+    let text = &project.circuit_text;
+    let mut edits = Vec::new();
+    let mut names = Vec::new();
+    for id in &request.selection {
+        let (_, name, at) = note_statement(project, id)?;
+        let from = super::line_start(text, at.start);
+        let only = text[from..at.start].trim().is_empty();
+        let to = if only && text[at.end..].starts_with('\n') {
+            at.end + 1
+        } else {
+            at.end
+        };
+        edits.push(TextEdit::replace(
+            Span {
+                start: if only { from } else { at.start },
+                end: to,
+            },
+            String::new(),
+        ));
+        names.push(name);
+    }
+    finish(
+        project,
+        files,
+        request,
+        edits,
+        Vec::new(),
+        format!("deleted {}", names.join(", ")),
     )
 }
 

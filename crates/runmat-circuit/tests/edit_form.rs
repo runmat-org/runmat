@@ -391,3 +391,74 @@ fn a_keepout_and_a_dimension_reopen_filled_and_confirm_redraws_them_in_place() {
     assert_eq!(board.dimensions.len(), dimensions, "the dimension changed in place");
     assert!(board.keepouts.values().any(|k| k.name == "mount" && k.rules.tracks && k.rules.vias));
 }
+
+#[test]
+fn a_note_reopens_in_text_and_confirm_rewrites_it_then_delete_takes_its_line() {
+    let mut files = files();
+    let place = EditRequest {
+        command: "schematic.text".into(),
+        values: json!({ "text": "check the bias", "sheet": "sheet:/ch[0]" })
+            .as_object()
+            .cloned()
+            .unwrap(),
+        selection: Vec::new(),
+        options: CompileOptions::default(),
+        replace: None,
+    };
+    run(&mut files, CIRCUIT, place);
+    assert!(files[CIRCUIT].contains("text note1 = \"check the bias\""));
+    // The Outline names the note by the page it is on; the canvas by its sheet.
+    for id in ["text:/ch[0]/note1", "text:channel/note1"] {
+        let reopened_form = form(&files, CIRCUIT, id);
+        assert_eq!(reopened_form.command, "schematic.text");
+        assert_eq!(reopened_form.values["text"], json!("check the bias"));
+    }
+    let mut again = form(&files, CIRCUIT, "text:/ch[0]/note1");
+    again.values.insert("text".into(), json!("bias at 2.5 V"));
+    run(&mut files, CIRCUIT, reopened(again, "text:/ch[0]/note1"));
+    assert!(files[CIRCUIT].contains("text note1 = \"bias at 2.5 V\""));
+    assert!(!files[CIRCUIT].contains("check the bias"));
+    assert_eq!(files[CIRCUIT].matches("text note").count(), 1);
+    compiles(&files);
+    delete(&mut files, CIRCUIT, &["text:/ch[0]/note1"]);
+    assert!(!files[CIRCUIT].contains("text note1"));
+    compiles(&files);
+}
+
+#[test]
+fn a_test_point_reopens_from_its_pad_in_place_and_delete_takes_it_off_the_board() {
+    let mut files = files();
+    let place = EditRequest {
+        command: "board.test-points".into(),
+        values: json!({ "nets": ["net:GND"], "side": "bottom", "diameter": 1.0 })
+            .as_object()
+            .cloned()
+            .unwrap(),
+        selection: Vec::new(),
+        options: CompileOptions::default(),
+        replace: None,
+    };
+    run(&mut files, LAYOUT, place);
+    let board = parse_board(LAYOUT, &files[LAYOUT]).board.unwrap();
+    let at = board.footprint_by_ref("TP1").expect("TP1 placed").at;
+    let mut again = form(&files, LAYOUT, "pad:TP1.1");
+    assert_eq!(again.command, "board.test-points");
+    assert_eq!(again.values["nets"], json!(["net:GND"]));
+    assert_eq!(again.values["side"], json!("bottom"));
+    assert_eq!(again.values["diameter"], json!(1.0));
+    again.values.insert("side".into(), json!("top"));
+    again.values.insert("diameter".into(), json!(1.5));
+    run(&mut files, LAYOUT, reopened(again, "pad:TP1.1"));
+    let board = parse_board(LAYOUT, &files[LAYOUT]).board.unwrap();
+    let tp = board.footprint_by_ref("TP1").expect("TP1 kept its designator");
+    assert_eq!(tp.at, at, "the test point stays where it was");
+    assert_eq!(tp.side, runmat_circuit::layout::Side::Top);
+    assert!(board.footprint_by_ref("TP2").is_none(), "Edit replaced TP1");
+    // A component's pad reopens nothing.
+    let refused = runtime::edit_form(LAYOUT, &files[LAYOUT], &files, &CompileOptions::default(), "pad:C900.1");
+    assert!(refused.is_err());
+    delete(&mut files, LAYOUT, &["pad:TP1.1"]);
+    let board = parse_board(LAYOUT, &files[LAYOUT]).board.unwrap();
+    assert!(board.footprint_by_ref("TP1").is_none());
+    compiles(&files);
+}

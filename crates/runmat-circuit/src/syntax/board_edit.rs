@@ -991,6 +991,9 @@ pub enum BoardEdit {
         at: Point,
         side: Side,
         diameter: Coord,
+        /// The test point an Edit reopened (its designator): it goes, and this one takes its
+        /// place and its designator.
+        replaces: Option<String>,
     },
 }
 
@@ -1350,11 +1353,23 @@ pub fn apply_board_edit(
             at,
             side,
             diameter,
+            replaces,
         } => {
             let net_id = board
                 .net(net)
                 .ok_or_else(|| format!("the board has no net `{net}`"))?;
             let package = test_point_package(*diameter);
+            let mut at = *at;
+            if let Some(old) = replaces {
+                let f = board
+                    .footprint_by_ref(old)
+                    .filter(|f| f.properties.get("board_only").is_some_and(|v| v == "true"))
+                    .ok_or_else(|| format!("the board has no test point `{old}`"))?;
+                let id = f.id;
+                at = f.at;
+                board.footprints.remove(&id);
+            }
+            let at = &at;
             let mut n = 1;
             while board.footprint_by_ref(&format!("TP{n}")).is_some() {
                 n += 1;

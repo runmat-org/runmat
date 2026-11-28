@@ -41,7 +41,7 @@ pub fn edit_form(
     let (kind, key) = id
         .split_once(':')
         .ok_or_else(|| EditError::new(format!("`{id}` isn't an item Edit can reopen")))?;
-    if matches!(kind, "component" | "analysis" | "probe") {
+    if matches!(kind, "component" | "analysis" | "probe" | "text" | "pad") {
         let project = load(path, text, files, options).map_err(|diagnostics| EditError {
             message: format!(
                 "the circuit has {} error(s), so Edit can't read the {kind}",
@@ -51,6 +51,12 @@ pub fn edit_form(
         })?;
         return match kind {
             "component" => component_form(&project, key),
+            // A note reopens in Text with what it says; Confirm rewrites it in place.
+            "pad" => test_point_form(&project, key),
+            "text" => Ok(form(
+                "schematic.text",
+                json!({ "text": super::schematic_edit::part::note_text(&project, id)? }),
+            )),
             _ => simulation_form(&project, kind, key),
         };
     }
@@ -227,6 +233,41 @@ pub fn edit_form(
         }
     };
     Ok(form(command, Value::Object(values)))
+}
+
+/// A test point (its pad's row, `pad:TP1.1`) reopens in Test points with its net, side and pad
+/// diameter; a component's pad reopens nothing (its component's row does).
+fn test_point_form(project: &Project, pad: &str) -> Result<EditForm, EditError> {
+    let reference = pad.rsplit_once('.').map_or(pad, |(r, _)| r);
+    let board = project
+        .layout
+        .as_ref()
+        .and_then(|l| l.parsed.board.as_ref())
+        .ok_or_else(|| EditError::new("the circuit has no board"))?;
+    let f = board
+        .footprint_by_ref(reference)
+        .filter(|f| f.properties.get("board_only").is_some_and(|v| v == "true"))
+        .ok_or_else(|| {
+            EditError::new(format!(
+                "pad `{pad}` belongs to a component; Edit the component instead"
+            ))
+        })?;
+    let net = f
+        .pad_nets
+        .values()
+        .next()
+        .map(|n| board.net_name(*n).to_owned())
+        .ok_or_else(|| EditError::new(format!("test point `{reference}` is on no net")))?;
+    let mut values = Map::new();
+    values.insert("nets".into(), json!([format!("net:{net}")]));
+    values.insert(
+        "side".into(),
+        json!(if f.side == crate::layout::Side::Top { "top" } else { "bottom" }),
+    );
+    if let Some(crate::library::PadShape::Circle { d }) = f.package.pads.first().map(|p| &p.shape) {
+        values.insert("diameter".into(), json!(crate::geom::to_mm(*d)));
+    }
+    Ok(form("board.test-points", Value::Object(values)))
 }
 
 /// A sheet symbol's instance name, sheet and channels (`/ch[1]` is channel 2 of `ch`).

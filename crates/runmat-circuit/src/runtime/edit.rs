@@ -155,6 +155,13 @@ pub fn edit(
         "circuit.edit-net" | "board.edit-track" | "board.edit-zone" | "board.edit-via" => {
             super::context_edit::edit_properties(path, text, files, request)
         }
+        // Notes are lines of their sheet: deleting them is a schematic edit.
+        "circuit.delete"
+            if !request.selection.is_empty()
+                && request.selection.iter().all(|id| id.starts_with("text:")) =>
+        {
+            super::schematic_edit::part::delete_notes(&project, files, request)
+        }
         c if super::context_edit::COMMANDS.contains(&c) => {
             super::context_edit::run(&project, request)
         }
@@ -713,6 +720,12 @@ pub(super) fn board_edit(
                     Side::Bottom
                 },
                 diameter: mm_value(values, "diameter").unwrap_or(crate::geom::mm(1.0)),
+                // Edit on a test point's pad (`pad:TP1.1`) puts the new one in its place.
+                replaces: request
+                    .replace
+                    .as_deref()
+                    .and_then(|id| id.strip_prefix("pad:"))
+                    .map(|pad| pad.rsplit_once('.').map_or(pad, |(r, _)| r).to_owned()),
             })
         }
         "board.place" => super::placement::place(board, sites, request),
