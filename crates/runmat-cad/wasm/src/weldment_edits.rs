@@ -285,7 +285,10 @@ pub(crate) fn member_form(target: &Value) -> Option<Values> {
     if let Some(material) = first["material"].as_str() {
         let lower = material.to_ascii_lowercase();
         let choice = ["s235", "al_6061", "stainless_304"].contains(&lower.as_str());
-        values.insert("material".into(), json!(if choice { lower } else { material.to_owned() }));
+        values.insert(
+            "material".into(),
+            json!(if choice { lower } else { material.to_owned() }),
+        );
     }
     values.insert("segments".into(), Value::Array(segments));
     if let Some(corner) = first["corner"].as_str() {

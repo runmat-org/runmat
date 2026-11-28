@@ -88,7 +88,7 @@ fn round_trip(path: &str, text: &str, id: &str, kind: &FeatureKind) -> Result<()
 /// Features whose inputs the creating form can't hold yet, so Edit opens Properties on them:
 /// written by hand in forms the panels don't offer (a plane through coordinate points, keyed
 /// pattern skips, a hole's standard sizes typed in other units, imports, a library feature,
-/// sheet-metal and weldment groups, surfaces made by commands with other fields). Each is
+/// sheet-metal groups, surfaces made by commands with other fields). Each is
 /// `<kind> <path under crates>#<feature>`. The test fails when one of them starts to round-trip
 /// (take it off) or another feature stops. A listed feature that round-trips in one run and not
 /// the next (the search's budget) is not reported as fixed.
@@ -141,8 +141,6 @@ const PROPERTIES_ONLY: &[&str] = &[
     "surface runmat-cad/tests/corpus/features.part#skin",
     "surface runmat-cad/tests/corpus/features.part#skin_1",
     "thread runmat-cad/tests/corpus/features.part#m6_thread",
-    "weldment runmat-cad/tests/corpus/features.part#members",
-    "weldment runmat-cad/wasm/tests/drone/mechanical/ground/launch_stand.part#frame",
 ];
 
 /// Each feature of one file that doesn't round-trip, with why.
@@ -327,13 +325,22 @@ part frame {
 ";
     let form = feature_form(path, text, "members").unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(form.command, "weldment.structural-member");
-    assert_eq!(form.values["profile"], json!("rect_tube"), "{:?}", form.values);
+    assert_eq!(
+        form.values["profile"],
+        json!("rect_tube"),
+        "{:?}",
+        form.values
+    );
     assert_eq!(form.values["size"], json!("20x30x2.5"), "{:?}", form.values);
     assert_eq!(form.values["material"], json!("s235"), "{:?}", form.values);
     assert_eq!(form.values["rotation"], json!(0.0), "{:?}", form.values);
     assert_eq!(
         form.values["segments"],
-        json!(["sketch.layout.left", "sketch.layout.bottom", "sketch.cross.mid"])
+        json!([
+            "sketch.layout.left",
+            "sketch.layout.bottom",
+            "sketch.cross.mid"
+        ])
     );
     // Confirmed unchanged, the form writes the members as they were.
     let mut files = Files::new();
