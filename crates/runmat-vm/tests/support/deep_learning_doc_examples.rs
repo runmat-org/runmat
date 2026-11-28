@@ -255,6 +255,45 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
          assert(contains(displayed, strjoin({'  PreluLayer with properties:', '', ...\n\
              '        Name: ''p_re_lu_1'''}, newline)), displayed);\n\
          assert(~isempty(regexp(displayed, '   Learnable Parameters\\n       Alpha: \\[1.1.20 single\\]', 'once')), displayed);\n\
+         % Example 3 (Import Keras Network Layers and Train Network). The\n\
+         % DigitDataset ships only with MATLAB (toolboxdir('nnet')), so this\n\
+         % fixture writes a folder of the same shape: label folders '0'..'9'\n\
+         % of 28-by-28 grayscale PNG images, 12 per label, each label a bar\n\
+         % at its own rows. numTrainFiles is 8 of the 12 (750 of 1000 in the\n\
+         % doc); every other line is the doc example's.\n\
+         digitDatasetPath = fullfile(pwd,'DigitDataset');\n\
+         for d = 0:9\n\
+             mkdir(fullfile(digitDatasetPath,num2str(d)));\n\
+             for k = 1:12\n\
+                 img = zeros(28,28,'uint8');\n\
+                 img(3+2*d:8+2*d, 4+mod(k,5):20+mod(k,5)) = 255;\n\
+                 imwrite(img, fullfile(digitDatasetPath,num2str(d),sprintf('image%d.png',100*d+k)));\n\
+             end\n\
+         end\n\
+         modelfile = 'digitsDAGnet.h5';\n\
+         layers = importKerasLayers(modelfile);\n\
+         imds = imageDatastore(digitDatasetPath, ...\n\
+             'IncludeSubfolders',true, ...\n\
+             'LabelSource','foldernames');\n\
+         numTrainFiles = 8;\n\
+         [imdsTrain,imdsValidation] = splitEachLabel(imds,numTrainFiles,'randomize');\n\
+         options = trainingOptions('sgdm', ...\n\
+             'MaxEpochs',10, ...\n\
+             'InitialLearnRate',0.001, ...\n\
+             'ValidationData',imdsValidation, ...\n\
+             'ValidationFrequency',30, ...\n\
+             'Verbose',false, ...\n\
+             'Plots','training-progress');\n\
+         net = trainNetwork(imdsTrain,layers,options);\n\
+         YPred = classify(net,imdsValidation);\n\
+         YValidation = imdsValidation.Labels;\n\
+         accuracy = sum(YPred == YValidation)/numel(YValidation);\n\
+         assert(isa(net, 'DAGNetwork') && numel(net.Layers) == 13);\n\
+         assert(numel(imdsTrain.Files) == 80 && numel(imdsValidation.Files) == 40);\n\
+         assert(iscategorical(YPred) && isequal(size(YPred), [40 1]));\n\
+         assert(iscategorical(YValidation) && isequal(size(YValidation), [40 1]));\n\
+         assert(isscalar(accuracy) && accuracy >= 0 && accuracy <= 1);\n\
+         assert(isequal(size(net.Layers(2).Weights), [7 7 1 20]));\n\
 ",
     ),
     (

@@ -56,7 +56,9 @@ pub(in crate::builtins) use predict::predict_deep_learning_object_in_runtime;
 
 #[cfg(test)]
 pub(in crate::builtins) use construction::network_object;
-pub(in crate::builtins::deep_learning) use construction::network_object_from_layer_graph;
+pub(in crate::builtins::deep_learning) use construction::{
+    copy_layers_for_network, network_object_from_layer_graph, training_layers_from_network_ref,
+};
 pub(in crate::builtins) use construction::{
     is_deep_learning_network_object, layers_from_network_ref, layers_from_network_value,
     network_object_from_layer_cell,
@@ -325,14 +327,17 @@ async fn dlnetwork_in_scope(
             if graph.class_name().is(LAYER_GRAPH_CLASS) && graph.property("Layers").is_some() =>
         {
             let layers = layer_collection::stored_layers(graph, "dlnetwork")?;
-            let (_, dag) = topology::Topology::for_dlnetwork(
+            // An uninitialized network may be disconnected: admission waits
+            // for the Initialize option.
+            let dag = topology::Topology::for_dlnetwork(
                 layers,
                 graph.property("Connections"),
                 "dlnetwork",
-            )?;
+            )
+            .map(|(_, dag)| dag);
             (layers, dag)
         }
-        other => (layers_from_network_ref(other, "dlnetwork")?, None),
+        other => (layers_from_network_ref(other, "dlnetwork")?, Ok(None)),
     };
     let mut examples = Vec::new();
     while let Some((Value::Object(object), tail)) = rest.split_first() {
@@ -343,6 +348,18 @@ async fn dlnetwork_in_scope(
         rest = tail;
     }
     let options = parse_network_options(rest)?;
+    let dag = match dag {
+        Ok(dag) => dag,
+        Err(error) if options.initialize => return Err(error),
+        Err(_) => {
+            topology::Topology::for_uninitialized_dlnetwork(
+                layers,
+                topology::connections_value(layers_value),
+                "dlnetwork",
+            )?
+            .1
+        }
+    };
     validate_forward_layers(layers, "dlnetwork")?;
     options.preflight_layers(layers, "dlnetwork")?;
     if !examples.is_empty() {

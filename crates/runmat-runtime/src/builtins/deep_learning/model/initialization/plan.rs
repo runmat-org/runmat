@@ -259,10 +259,11 @@ fn missing_shapes(
 /// before any initializer effect.
 pub(super) fn planned_shapes(
     layers: &[Value],
+    dag: Option<&super::super::topology::HostDag>,
     function: &'static str,
 ) -> BuiltinResult<Vec<(usize, ParameterRole, Vec<usize>)>> {
     super::super::state::admit_initial(layers, function)?;
-    let rows = parameters::view_layers(layers, function)?;
+    let rows = parameters::view_layers_with_dag(layers, dag, function)?;
     let shapes = missing_shapes(&rows, function)?;
     Ok(rows
         .iter()

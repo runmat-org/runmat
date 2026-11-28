@@ -131,6 +131,33 @@ pub(super) const CONNECT_LAYERS: BuiltinDocumentation = BuiltinDocumentation {
     status: Some(BuiltinDocumentationStatus::Partial),
 };
 
+pub(super) const INITIALIZE: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("initialize"),
+    slug: Some("initialize"),
+    summary: "Initialize the learnable parameters and state of a dlnetwork.",
+    description: "`netUpdated = initialize(net)` sets every unset learnable parameter and state value of an uninitialized dlnetwork, using the sizes of its input layers and each layer's initializers. `initialize(net,X1,...,XN)` takes the sizes from example dlarray inputs, one per network input. Set values are kept. An initialized network is returned unchanged.",
+    keywords: &["initialize", "deep learning", "dlnetwork", "learnables", "custom training loop"],
+    related: &["dlnetwork", "addLayers", "connectLayers"],
+    sections: &[BuiltinDocumentationSection { heading: "Connected networks", paragraphs: &[
+        "`addLayers` and `connectLayers` return an uninitialized dlnetwork, which can be disconnected while you edit it. `initialize` requires every layer input to be connected and fails with the unconnected port otherwise.",
+    ]}],
+    examples: &[
+        BuiltinExample { id: "initialize-edited-network", title: "Initialize an edited network", program: "net = dlnetwork([featureInputLayer(3,Name=\"in\"); fullyConnectedLayer(4,Name=\"fc\")]);\nnet = addLayers(net,reluLayer(Name=\"act\"));\nnet = connectLayers(net,\"fc\",\"act\");\nfprintf('%d\\n', net.Initialized);\nnet = initialize(net);\nfprintf('%d\\n', net.Initialized);", display_output: Some("0\n1"), compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(net.Initialized && isequal(size(net.Layers(2).Weights), [4 3]));" } },
+    ],
+    example_exemption: None,
+    faqs: &[],
+    links: &[SOURCE, BuiltinDocumentationLink { label: "dlnetwork", target: BuiltinDocumentationLinkTarget::Builtin("dlnetwork") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[SOURCE],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "dlnetwork edits and initialize", location: "crates/runmat-vm/tests/deep_learning_builtins.rs" }],
+        notes: &["R2026a initialize (https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/dlnetwork.initialize.html)."],
+    },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+
 pub(super) const ANALYZE_NETWORK: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("analyzeNetwork"),

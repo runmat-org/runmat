@@ -368,7 +368,8 @@ fn require_ordinary_roots() -> BuiltinResult<()> {
 /// shape metadata escapes; no parameter payload or initializer is run here.
 pub(in crate::builtins::deep_learning) fn planned_parameter_shapes(
     layers: &[Value],
+    dag: Option<&super::topology::HostDag>,
     function: &'static str,
 ) -> BuiltinResult<Vec<(usize, ParameterRole, Vec<usize>)>> {
-    plan::planned_shapes(layers, function)
+    plan::planned_shapes(layers, dag, function)
 }

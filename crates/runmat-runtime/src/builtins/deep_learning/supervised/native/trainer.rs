@@ -55,6 +55,7 @@ fn admit_host_residency(
     source: &Value,
     input: &Value,
     layers: &[Value],
+    dag: Option<&model::topology::HostDag>,
     function: &'static str,
 ) -> BuiltinResult<()> {
     if explicit_resident(input) {
@@ -63,7 +64,7 @@ fn admit_host_residency(
             "explicit gpuArray input cannot enter host training",
         ));
     }
-    for row in model::parameters::view_layers(layers, function)? {
+    for row in model::parameters::view_layers_with_dag(layers, dag, function)? {
         if row.value.is_some_and(explicit_resident) {
             return Err(fail(
                 function,
@@ -122,20 +123,15 @@ async fn initialized_network(
             return Ok((network, roots));
         }
     }
-    let prepared_layers = model::layers_from_network_value(source.clone(), function)?;
+    // A branched graph initializes along its routes, as dlnetwork does.
+    let (routed_layers, dag) = model::training_layers_from_network_ref(source, function)?;
+    let prepared_layers = model::copy_layers_for_network(routed_layers)?;
     let _layer_roots = prepared_layers.1;
     let mut layers = prepared_layers.0;
     let slots = layers
         .try_data_mut_unique()
         .expect("private Layers destination");
     stage_image_statistics(slots, fitted_image_statistics, function)?;
-    // A branched graph initializes along its routes, as dlnetwork does.
-    let routed_layers = model::layers_from_network_ref(source, function)?;
-    let (_, dag) = model::topology::Topology::for_inference(
-        routed_layers,
-        model::topology::connections_value(source),
-        function,
-    )?;
     let _initialized_roots =
         model::initialise_routed_layers_in_runtime(runtime, slots, dag.as_ref(), function).await?;
     let class = match caller {
@@ -244,7 +240,7 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
     let sorted_source =
         crate::builtins::deep_learning::graph::topologically_sorted_graph(source, function)?;
     let source = sorted_source.as_ref().unwrap_or(source);
-    let layers = model::layers_from_network_ref(source, function)?;
+    let (layers, dag) = model::training_layers_from_network_ref(source, function)?;
     model::validate_forward_layers(layers, function)?;
     if config.reset_input_normalization
         && layers.iter().any(|value| {
@@ -272,8 +268,8 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
     }
     let geometry =
         model::plan::host::admit_training_geometry(source, input, fit_image_statistics, function)?;
-    resources::admit(source, layers, function)?;
-    admit_host_residency(source, input, layers, function)?;
+    resources::admit(source, layers, dag.as_ref(), function)?;
+    admit_host_residency(source, input, layers, dag.as_ref(), function)?;
     let count = geometry
         .input_axes
         .axis_size(DeepLearningAxisLabel::Batch)
@@ -284,7 +280,7 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
     let loss_kind = admitted_target.loss();
     let classes = admitted_target.classes_value()?;
     let domain = prediction_domain(layers);
-    let factors = FactorPlan::admit(layers, function)?;
+    let factors = FactorPlan::admit(layers, dag.as_ref(), function)?;
     let validation = match &config.validation {
         Some((predictors, responses)) => {
             Some(Validation::admit(caller, loss_kind, source, layers, predictors, responses).await?)

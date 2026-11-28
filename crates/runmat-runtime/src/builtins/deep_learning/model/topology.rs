@@ -12,6 +12,9 @@ mod tests;
 pub(super) const SEQUENTIAL_FEEDFORWARD: &str = "sequential-feedforward";
 pub(super) const HOST_DAG_FEEDFORWARD: &str = "host-dag-feedforward";
 pub(super) const NAMED_PREDICTOR_METADATA: &str = "named-predictor-metadata";
+/// An uninitialized dlnetwork whose graph is not yet executable, such as one
+/// left with an unconnected layer by `addLayers`.
+pub(super) const UNINITIALIZED_GRAPH_METADATA: &str = "uninitialized-graph-metadata";
 
 pub(in crate::builtins) fn validate_sequential_connections(
     network: &ObjectInstance,
@@ -192,6 +195,26 @@ impl Topology {
             ));
         }
         Ok((topology, dag))
+    }
+
+    /// Admit an uninitialized dlnetwork. R2026a keeps an edited dlnetwork
+    /// uninitialized, and possibly disconnected, until `initialize`: when the
+    /// graph is not executable, its connections must still name existing
+    /// layers and ports, and the result is marked as metadata only (`true`).
+    /// Execution and `initialize` admit the graph again and report why it is
+    /// not executable.
+    pub(super) fn for_uninitialized_dlnetwork(
+        layers: &[Value],
+        connections: Option<&Value>,
+        function: &'static str,
+    ) -> BuiltinResult<(Self, Option<HostDag>, bool)> {
+        match Self::for_dlnetwork(layers, connections, function) {
+            Ok((topology, dag)) => Ok((topology, dag, false)),
+            Err(error) => match Self::inspect(layers, connections, function) {
+                Ok(topology) => Ok((topology, None, true)),
+                Err(_) => Err(error),
+            },
+        }
     }
 
     pub(in crate::builtins::deep_learning) fn for_inference(
