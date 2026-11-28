@@ -174,6 +174,10 @@ impl InstructionWireRevision {
                     instruction,
                     Instr::CallAutomaticStatement { .. }
                         | Instr::PublishAutomaticStatement { .. }
+                        | Instr::FetchOutputs {
+                            automatic_statement: true,
+                            ..
+                        }
                         | Instr::ReadSubscriptPath {
                             context: runmat_types::ObjectIndexingContext::AutomaticStatement,
                             ..
