@@ -234,18 +234,7 @@ fn joint_kind(
 /// `None` when the groups differ in anything but their paths, or the profile is one the form
 /// doesn't offer (a round bar, a standard size, a sketch's region).
 pub(crate) fn member_form(target: &Value) -> Option<Values> {
-    if target["weldment"] != "structural_member" {
-        return None;
-    }
-    let groups = target["groups"].as_array()?;
-    let first = groups.first()?;
-    if !["profile", "material", "corner", "rotation"]
-        .iter()
-        .all(|k| groups.iter().all(|g| g[*k] == first[*k]))
-    {
-        return None;
-    }
-    let profile = &first["profile"];
+    let (profile, mut values) = member_groups_form(target)?;
     let kind = profile["profile"].as_str()?;
     let names: &[&str] = match kind {
         "rect_tube" => &["width", "height", "wall"],
@@ -269,6 +258,28 @@ pub(crate) fn member_form(target: &Value) -> Option<Values> {
         }
         size.push(q["value"].as_f64()?.to_string());
     }
+    values.insert("standard".into(), json!(standard));
+    values.insert("profile".into(), json!(kind));
+    values.insert("size".into(), json!(size.join("x")));
+    values.insert("mirror_profile".into(), json!(false));
+    Some(values)
+}
+
+/// What every group of a structural member (`target`'s model) shares, as the member forms read
+/// it: the groups' profile, and the form values for their path segments, material, corner
+/// treatment and rotation. `None` when the groups differ in anything but their paths.
+pub(crate) fn member_groups_form(target: &Value) -> Option<(&Value, Values)> {
+    if target["weldment"] != "structural_member" {
+        return None;
+    }
+    let groups = target["groups"].as_array()?;
+    let first = groups.first()?;
+    if !["profile", "material", "corner", "rotation"]
+        .iter()
+        .all(|k| groups.iter().all(|g| g[*k] == first[*k]))
+    {
+        return None;
+    }
     let mut segments = Vec::new();
     for group in groups {
         let sketch = group["sketch"].as_str()?;
@@ -277,9 +288,6 @@ pub(crate) fn member_form(target: &Value) -> Option<Values> {
         }
     }
     let mut values = Values::new();
-    values.insert("standard".into(), json!(standard));
-    values.insert("profile".into(), json!(kind));
-    values.insert("size".into(), json!(size.join("x")));
     // The material as the form's choice names it (`s235` for an imported `S235`); the lowering
     // spells it as the part imports it. Another material stays as written.
     if let Some(material) = first["material"].as_str() {
@@ -302,8 +310,7 @@ pub(crate) fn member_form(target: &Value) -> Option<Values> {
         }
         _ => return None,
     }
-    values.insert("mirror_profile".into(), json!(false));
-    Some(values)
+    Some((&first["profile"], values))
 }
 
 /// A Weldments command as its feature's model, or `None` for other commands.

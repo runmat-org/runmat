@@ -748,6 +748,9 @@ pub struct GeometrySceneChunk {
     pub instances: Vec<GeometrySceneInstance>,
     /// The projected diameters, in device pixels, an instanced chunk draws its placements at.
     pub lod_pixels: Option<[f32; 2]>,
+    /// A face pick takes this chunk only where no other chunk lies under the cursor: a CAD
+    /// view's translucent datum planes, drawn through the body, leave its faces to the click.
+    pub pick_last: bool,
 }
 
 impl GeometrySceneChunk {
@@ -792,6 +795,7 @@ impl GeometrySceneChunk {
             wireframe_only: false,
             instances: Vec::new(),
             lod_pixels: None,
+            pick_last: false,
         }
     }
 
@@ -818,6 +822,7 @@ impl GeometrySceneChunk {
             wireframe_only: false,
             instances: Vec::new(),
             lod_pixels: None,
+            pick_last: false,
         }
     }
 
@@ -919,6 +924,12 @@ impl GeometrySceneChunk {
 
     pub fn with_owner_node_ids(mut self, owner_node_ids: Vec<String>) -> Self {
         self.owner_node_ids = owner_node_ids;
+        self
+    }
+
+    /// See [`GeometrySceneChunk::pick_last`].
+    pub fn with_pick_last(mut self, pick_last: bool) -> Self {
+        self.pick_last = pick_last;
         self
     }
 

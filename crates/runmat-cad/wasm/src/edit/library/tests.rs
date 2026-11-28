@@ -279,3 +279,46 @@ fn a_library_part_inserts_as_a_body() {
         "{all}"
     );
 }
+
+#[test]
+fn members_in_a_standard_size_reopen_in_the_profile_library_and_change_in_place() {
+    let files = crate::test_materials::files();
+    let text = own(&run(
+        FRAME,
+        &files,
+        "weldment.profile-library",
+        json!({ "profile": "IPE 200", "segments": ["sketch:layout"], "corner": "butt1" }),
+    ));
+    let form = crate::feature_form::feature_form("/p/frame.part", &text, "members1")
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(form.command, "weldment.profile-library");
+    assert_eq!(form.values["action"], json!("place"));
+    assert_eq!(form.values["profile"], json!("IPE 200"));
+    assert_eq!(form.values["corner"], json!("butt1"));
+    assert_eq!(
+        form.values["segments"],
+        json!(["sketch.layout.bottom", "sketch.layout.right"])
+    );
+    // Confirm with a heavier size changes members1 where it is: no second feature.
+    let mut values = form.values.clone();
+    values.insert("profile".into(), json!("HEA 200"));
+    let request = json!({ "command": "weldment.profile-library", "values": values, "replace": "feature:members1" });
+    let out: Value = serde_json::from_str(&edit_json(
+        "/p/frame.part",
+        &text,
+        &files,
+        &request.to_string(),
+    ))
+    .unwrap();
+    let changed = own(&out);
+    assert!(changed.contains("designation = \"HEA 200\""), "{changed}");
+    assert!(!changed.contains("IPE 200"), "{changed}");
+    assert!(!changed.contains("members2"), "{changed}");
+    assert!(
+        out["summary"]
+            .as_str()
+            .unwrap()
+            .starts_with("Changed members1"),
+        "{out}"
+    );
+}

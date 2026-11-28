@@ -25,7 +25,7 @@ mod configuration;
 mod history;
 pub(crate) mod item_swap;
 pub(crate) mod part_items;
-mod library;
+pub(crate) mod library;
 mod manage;
 mod material_import;
 mod publish;

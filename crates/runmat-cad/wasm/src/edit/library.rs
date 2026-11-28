@@ -249,6 +249,23 @@ fn document_of_file(file: &str, source: &str) -> Result<PartDocument, EditFailur
         .ok_or_else(|| model(format!("{file} doesn't parse")))
 }
 
+/// The Profile library form that places `target` (a structural member's model) again: a
+/// standard size by its designation (`IPE 200`), a sketch's region by the sketch
+/// (`sketch.z_rail`, as a project profile's copied sketch reads too), with the groups' paths,
+/// material, corner treatment and rotation. `None` for the profiles the Structural member form
+/// writes, and when the groups differ in anything but their paths.
+pub(crate) fn member_form(target: &Value) -> Option<Values> {
+    let (profile, mut values) = crate::weldment_edits::member_groups_form(target)?;
+    let written = match profile["profile"].as_str()? {
+        "standard" => profile["designation"].as_str()?.to_owned(),
+        "sketch_region" => format!("sketch.{}", profile["sketch"].as_str()?),
+        _ => return None,
+    };
+    values.insert("action".into(), json!("place"));
+    values.insert("profile".into(), json!(written));
+    Some(values)
+}
+
 fn place_members(
     path: &str,
     text: &str,
@@ -288,6 +305,11 @@ fn place_members(
         json!({ "feature": "weldment", "weldment": "structural_member", "groups": groups }),
     )
     .map_err(|e| model(format!("the members: {e}")))?;
+    // An Edit that reopened members here changes them in place, keeping their id and place.
+    let replace = request
+        .replace
+        .as_deref()
+        .map(|r| r.strip_prefix("feature:").unwrap_or(r).to_owned());
     let mut added = String::new();
     let change = edit_part(text, path, |document| {
         if let Some((id, sketch)) = &copy {
@@ -298,13 +320,28 @@ fn place_members(
                     .insert(0, Feature::new(id, FeatureKind::Sketch(sketch.clone())));
             }
         }
+        if let Some(id) = &replace {
+            let feature = document
+                .features
+                .iter_mut()
+                .find(|f| f.id.0 == *id)
+                .ok_or_else(|| model(format!("the part has no feature `{id}`")))?;
+            feature.kind = kind.clone();
+            added = id.clone();
+            return Ok(());
+        }
         added = fresh_id(document, "members");
         document.features.push(Feature::new(&added, kind.clone()));
         Ok(())
     })?;
     let what = written.trim();
+    let verb = if replace.is_some() {
+        "Changed"
+    } else {
+        "Added"
+    };
     let mut summary = format!(
-        "Added {added}: {count} member{} in {what}",
+        "{verb} {added}: {count} member{} in {what}",
         if count == 1 { "" } else { "s" }
     );
     if let Some(section) = section {

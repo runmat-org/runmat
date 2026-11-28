@@ -323,6 +323,10 @@ pub enum ScenePlot {
         /// replayed scene can be isolated by owner.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         owner_node_ids: Vec<String>,
+        /// A face pick takes the mesh only where no other mesh lies under the cursor (a CAD
+        /// view's translucent datum planes leave the body's faces to the click).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pick_last: bool,
         visible: bool,
     },
     Line3 {

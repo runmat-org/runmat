@@ -122,6 +122,13 @@ pub fn feature_form(path: &str, text: &str, id: &str) -> Result<Form, EditFailur
             });
         }
     }
+    // Members in a standard size or a sketch's region reopen in the Profile library.
+    if let Some(values) = crate::edit::library::member_form(&target) {
+        return Ok(Form {
+            command: "weldment.profile-library".into(),
+            values,
+        });
+    }
     let harvest = Harvest::of(&target, &document);
     let commands: Vec<CommandDescriptor> = ADDERS.with(|all| {
         let mut matching: Vec<CommandDescriptor> = all

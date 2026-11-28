@@ -1215,3 +1215,65 @@ fn a_section_hides_the_symbols_its_removed_side_anchors() {
         "the held face's support went with the removed side: {cut:?}"
     );
 }
+
+#[test]
+fn a_pick_last_plane_in_front_of_a_face_leaves_the_click_to_the_face() {
+    // A translucent datum plane in front of a body's face: the click picks the face where the
+    // two overlap and the plane only where nothing else lies under the cursor.
+    let square = |id: &str, z: f32, half: f32| {
+        GeometrySceneChunk::indexed_triangles(
+            id,
+            [
+                [-half, -half, z],
+                [half, -half, z],
+                [half, half, z],
+                [-half, half, z],
+            ]
+            .map(|p| vertex(p, [0.5, 0.5, 0.5, 1.0], [0.0, 0.0, 1.0]))
+            .to_vec(),
+            vec![0, 1, 2, 0, 2, 3],
+            cad_default_material(),
+        )
+        .with_regions(vec![GeometrySceneRegion::new(
+            id,
+            None,
+            None,
+            vec![GeometrySceneTriangleRange::new(0, 2)],
+        )])
+    };
+    let scene = GeometryScene::new(
+        "scene",
+        1,
+        vec![
+            square("face", -1.0, 0.5),
+            square("plane", 0.0, 2.0).with_pick_last(true),
+        ],
+    );
+    let index = GeometryScenePickIndex::build(&scene);
+    let mut camera = Camera::new();
+    camera.position = Vec3::new(0.0, 0.0, 5.0);
+    camera.target = Vec3::ZERO;
+    camera.up = Vec3::Y;
+    camera.aspect_ratio = 1.0;
+    camera.projection = ProjectionType::Perspective {
+        fov: 45.0_f32.to_radians(),
+        near: 0.1,
+        far: 100.0,
+    };
+    camera.mark_dirty();
+    let mut at = |world: Vec3| {
+        let screen = project_pick_point(camera.view_proj_matrix(), world, Vec2::splat(800.0))
+            .unwrap()
+            .0;
+        index
+            .pick(GeometryScenePickRequest {
+                camera: camera.clone(),
+                surface_size: [800.0, 800.0],
+                position: [screen.x, screen.y],
+                mode: GeometryScenePickMode::Face,
+            })
+            .and_then(|hit| hit.region_id)
+    };
+    assert_eq!(at(Vec3::new(0.0, 0.0, -1.0)).as_deref(), Some("face"));
+    assert_eq!(at(Vec3::new(1.5, 1.5, 0.0)).as_deref(), Some("plane"));
+}

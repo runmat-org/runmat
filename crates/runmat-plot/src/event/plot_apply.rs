@@ -489,6 +489,7 @@ impl ScenePlot {
                 instances: _,
                 lod_pixels: _,
                 owner_node_ids: _,
+                pick_last: _,
                 packed,
                 visible,
             } => {
