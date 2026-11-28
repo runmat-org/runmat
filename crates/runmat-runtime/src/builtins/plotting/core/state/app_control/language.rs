@@ -447,7 +447,18 @@ async fn construct(
             "create the grouped radio without Value or Callback, then select it through the group",
         ));
     }
-    let position_supplied = classic
+    // A classic control keeps its default Position, except in a grid cell:
+    // the GridLayout owns the Position of its children (R2026a uigridlayout).
+    let grid_parent = parent.as_ref().is_some_and(|parent| {
+        parent.parent_slot().is_some_and(|slot| {
+            parent
+                .figure()
+                .app_control_frames()
+                .iter()
+                .any(|frame| frame.slot == slot && frame.grid.is_some())
+        })
+    });
+    let position_supplied = (classic && !grid_parent)
         || args.chunks_exact(2).any(|pair| {
             text(&pair[0], 32, name).is_ok_and(|key| {
                 key.eq_ignore_ascii_case("position")
@@ -842,6 +853,8 @@ struct EditedControl<'a> {
     label_user_data: Option<&'a Value>,
     label_icon: Option<&'a Value>,
     classic_range: Option<classic::ControlRange>,
+    interruptible: Option<bool>,
+    busy_cancel: Option<bool>,
     edit_field: Option<edit_field::EditFieldState>,
     #[cfg(any(test, feature = "app-ui"))]
     create_action: Option<(&'a Value, &'static str)>,
@@ -935,6 +948,8 @@ impl EditedControl<'_> {
                 tag: self.tag,
                 handle_visibility: self.handle_visibility,
                 classic_range: self.classic_range,
+                interruptible: self.interruptible,
+                busy_cancel: self.busy_cancel,
                 edit_field: self.edit_field,
                 #[cfg(any(test, feature = "app-ui"))]
                 lifecycle,
@@ -950,6 +965,8 @@ impl EditedControl<'_> {
             user_data: retain_label_value(runtime, self.label_user_data, name)?,
             icon: retain_label_value(runtime, self.label_icon, name)?,
             classic_range: self.classic_range,
+            interruptible: self.interruptible,
+            busy_cancel: self.busy_cancel,
             // Set by the constructor, or by `activation::park`.
             parked_callback: None,
             edit_field: self.edit_field,
@@ -1131,6 +1148,27 @@ fn edit<'a>(
                     _ => return Err(failure(name, "BusyAction must be 'queue' or 'cancel'")),
                 };
                 classic_range_changed = true;
+            }
+            // A UI component's own policy (classic controls, panels and grid
+            // layouts keep theirs elsewhere).
+            "interruptible"
+                if !classic
+                    && panel_range.is_none()
+                    && frame.kind != AppControlKind::GridLayout =>
+            {
+                edited.interruptible = Some(on_off(value, name)?);
+            }
+            "busyaction"
+                if !classic
+                    && panel_range.is_none()
+                    && frame.kind != AppControlKind::GridLayout =>
+            {
+                edited.busy_cancel =
+                    Some(match text(value, 8, name)?.to_ascii_lowercase().as_str() {
+                        "queue" => false,
+                        "cancel" => true,
+                        _ => return Err(failure(name, "BusyAction must be 'queue' or 'cancel'")),
+                    });
             }
             "buttondownfcn" | "keypressfcn" | "keyreleasefcn" | "sizechangedfcn" | "resizefcn"
                 if construction_parent.is_some()

@@ -684,14 +684,17 @@ pub(super) fn validate_parent(
         frame.slot == slot
             && matches!(
                 frame.kind,
-                AppControlKind::Panel | AppControlKind::ButtonGroup | AppControlKind::Tab
+                AppControlKind::Panel
+                    | AppControlKind::ButtonGroup
+                    | AppControlKind::Tab
+                    | AppControlKind::GridLayout
             )
     }) {
         Ok(())
     } else {
         Err(super::failure(
             name,
-            "Parent must be a Figure, Panel, ButtonGroup or Tab",
+            "Parent must be a Figure, Panel, ButtonGroup, Tab or GridLayout",
         ))
     }
 }

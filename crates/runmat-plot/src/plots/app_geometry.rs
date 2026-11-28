@@ -88,7 +88,6 @@ pub struct AppFrameGeometry {
     pub(crate) secondary_contacts: SecondaryContacts,
     #[cfg(any(feature = "egui-overlay", test))]
     pub(crate) request_focused_context: bool,
-    pub(crate) figure_viewport: Option<[f32; 4]>,
 }
 
 /// Layout of the last acknowledged pixels, independent of input admission.
@@ -101,6 +100,9 @@ struct LayoutReadback {
     grid_scroll: Vec<GridScrollObservation>,
     #[cfg(feature = "egui-overlay")]
     visible_grid_axes: u128,
+    /// The full Figure viewport in logical pixels. A routine redraw carries
+    /// it, so a Position read after a window resize sees the new size.
+    figure_viewport: Option<[f32; 4]>,
 }
 
 #[cfg(feature = "egui-overlay")]
@@ -243,7 +245,7 @@ impl AppFrameGeometry {
     #[doc(hidden)]
     pub fn record_figure_viewport(&mut self, rect: [f32; 4]) {
         let [left, top, right, bottom] = rect;
-        self.figure_viewport =
+        self.layout.figure_viewport =
             (rect.into_iter().all(f32::is_finite) && left < right && top < bottom).then_some(rect);
     }
 
@@ -1774,12 +1776,18 @@ impl AppGeometrySurface {
             current.secondary_click = click;
             geometry
         };
+        // A presented size change (SizeChangedFcn/ResizeFcn) comes from the
+        // paint, not a pointer, so its panel needs no input region.
         let issued = slot.filter(|&slot| {
             attempt.input_epoch.is_some()
-                && geometry
+                && (geometry
                     .input_regions
                     .iter()
                     .any(|&(owner, _)| owner == slot)
+                    || matches!(
+                        geometry.choice(slot),
+                        Some(GraphicsAppControlChoice::SizeChanged { .. })
+                    ))
         });
         let mut non_leaf_menu_intent = false;
         let menu = attempt.previous_menu.and_then(|previous| {
@@ -1981,6 +1989,22 @@ impl AppGeometrySurface {
             return None;
         }
         frame.acknowledged_layout()?.get(slot)
+    }
+
+    /// The logical size of the Figure viewport in the last acknowledged
+    /// paint of this exact scene: the window's inner size after a resize.
+    pub fn read_figure_size(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) -> Option<[f64; 2]> {
+        let guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        let frame = guard.as_ref()?;
+        if !frame.figure.shares_lease(figure) || !frame.scene.shares_lease(scene) {
+            return None;
+        }
+        let [left, top, right, bottom] = frame.acknowledged_layout()?.figure_viewport?;
+        Some([f64::from(right - left), f64::from(bottom - top)])
     }
 
     pub fn read_table_position(
@@ -2718,10 +2742,8 @@ mod tests {
         // in two acknowledged frames of the exact selected surface.
         surface.invalidate();
         let focus = |slot, request| {
-            let mut geometry = AppFrameGeometry {
-                figure_viewport: Some([6., 8., 86., 68.]),
-                ..AppFrameGeometry::default()
-            };
+            let mut geometry = AppFrameGeometry::default();
+            geometry.record_figure_viewport([6., 8., 86., 68.]);
             geometry.secondary.set_viewport([6., 12., 86., 68.]);
             geometry
                 .secondary
@@ -2836,6 +2858,69 @@ mod tests {
         );
         assert!(surface.presented(surface.begin(&figure, &scene).unwrap(), sample()));
         assert!(!input.matches(&figure, &scene, 3));
+    }
+
+    #[test]
+    fn a_presented_size_change_issues_without_an_input_region() {
+        let surface = AppGeometrySurface::default();
+        let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 7 }, 1);
+        let scene = GraphicsSceneLease::candidate(7);
+        assert!(surface.presented(
+            surface.begin(&figure, &scene).unwrap(),
+            AppFrameGeometry::default()
+        ));
+        let size = || {
+            let mut geometry = AppFrameGeometry::default();
+            geometry.record_choice(
+                4,
+                GraphicsAppControlChoice::SizeChanged {
+                    width: 350.0,
+                    height: 370.0,
+                },
+            );
+            geometry
+        };
+        // A pointer activation of a slot with no input region issues nothing.
+        let attempt = surface.begin(&figure, &scene).unwrap();
+        assert!(surface
+            .presented_with_gesture(attempt, AppFrameGeometry::default(), Some(4), None)
+            .is_none());
+        let attempt = surface.begin(&figure, &scene).unwrap();
+        let gesture = surface
+            .presented_with_gesture(attempt, size(), Some(4), None)
+            .expect("size change gesture");
+        assert_eq!(gesture.slot(), 4);
+    }
+
+    #[test]
+    fn figure_size_reads_through_routine_redraws_and_follows_a_resize() {
+        let surface = AppGeometrySurface::default();
+        let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 7 }, 1);
+        let scene = GraphicsSceneLease::candidate(7);
+        assert_eq!(surface.read_figure_size(&figure, &scene), None);
+        let present = |rect| {
+            let mut geometry = AppFrameGeometry::default();
+            geometry.record_figure_viewport(rect);
+            assert!(surface.presented(surface.begin(&figure, &scene).unwrap(), geometry));
+        };
+        present([0., 0., 700., 460.]);
+        assert_eq!(
+            surface.read_figure_size(&figure, &scene),
+            Some([700., 460.])
+        );
+        // A redraw that has begun but not yet presented keeps the last size.
+        let _attempt = surface.begin(&figure, &scene).unwrap();
+        assert_eq!(
+            surface.read_figure_size(&figure, &scene),
+            Some([700., 460.])
+        );
+        present([0., 0., 900., 650.]);
+        assert_eq!(
+            surface.read_figure_size(&figure, &scene),
+            Some([900., 650.])
+        );
+        let other = GraphicsSceneLease::candidate(8);
+        assert_eq!(surface.read_figure_size(&figure, &other), None);
     }
 
     #[test]

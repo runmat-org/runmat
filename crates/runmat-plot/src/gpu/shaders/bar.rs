@@ -19,6 +19,7 @@ struct BarParams {
     group_count: u32,
     orientation: u32,
     bar_layout: u32,
+    has_positions: u32,
 };
 
 @group(0) @binding(0)
@@ -29,6 +30,17 @@ var<storage, read_write> out_vertices: array<VertexRaw>;
 
 @group(0) @binding(2)
 var<uniform> params: BarParams;
+
+// Bar centers from X (bar(x, y)); unused when has_positions is 0.
+@group(0) @binding(3)
+var<storage, read> positions: array<f32>;
+
+fn bar_center(idx: u32) -> f32 {
+    if (params.has_positions == 1u) {
+        return positions[idx];
+    }
+    return f32(idx) + 1.0;
+}
 
 fn encode_vertex(position: vec3<f32>) -> VertexRaw {
     var vertex: VertexRaw;
@@ -57,7 +69,7 @@ fn write_vertices(base_index: u32, quad: array<vec3<f32>, 4u>) {
 }
 
 fn build_vertical_quad(idx: u32, start: f32, end: f32, per_group_width: f32, local_offset: f32) -> array<vec3<f32>, 4u> {
-    let center = (f32(idx) + 1.0) + local_offset;
+    let center = bar_center(idx) + local_offset;
     let half = per_group_width * 0.5;
     let left = center - half;
     let right = center + half;
@@ -73,7 +85,7 @@ fn build_vertical_quad(idx: u32, start: f32, end: f32, per_group_width: f32, loc
 }
 
 fn build_horizontal_quad(idx: u32, start: f32, end: f32, per_group_width: f32, local_offset: f32) -> array<vec3<f32>, 4u> {
-    let center = (f32(idx) + 1.0) + local_offset;
+    let center = bar_center(idx) + local_offset;
     let half = per_group_width * 0.5;
     let bottom = center - half;
     let top = center + half;
@@ -187,6 +199,7 @@ struct BarParams {
     group_count: u32,
     orientation: u32,
     bar_layout: u32,
+    has_positions: u32,
 };
 
 @group(0) @binding(0)
@@ -197,6 +210,17 @@ var<storage, read_write> out_vertices: array<VertexRaw>;
 
 @group(0) @binding(2)
 var<uniform> params: BarParams;
+
+// Bar centers from X (bar(x, y)); unused when has_positions is 0.
+@group(0) @binding(3)
+var<storage, read> positions: array<f32>;
+
+fn bar_center(idx: u32) -> f32 {
+    if (params.has_positions == 1u) {
+        return positions[idx];
+    }
+    return f32(idx) + 1.0;
+}
 
 fn encode_vertex(position: vec3<f32>) -> VertexRaw {
     var vertex: VertexRaw;
@@ -225,7 +249,7 @@ fn write_vertices(base_index: u32, quad: array<vec3<f32>, 4u>) {
 }
 
 fn build_vertical_quad(idx: u32, start: f32, end: f32, per_group_width: f32, local_offset: f32) -> array<vec3<f32>, 4u> {
-    let center = (f32(idx) + 1.0) + local_offset;
+    let center = bar_center(idx) + local_offset;
     let half = per_group_width * 0.5;
     let left = center - half;
     let right = center + half;
@@ -241,7 +265,7 @@ fn build_vertical_quad(idx: u32, start: f32, end: f32, per_group_width: f32, loc
 }
 
 fn build_horizontal_quad(idx: u32, start: f32, end: f32, per_group_width: f32, local_offset: f32) -> array<vec3<f32>, 4u> {
-    let center = (f32(idx) + 1.0) + local_offset;
+    let center = bar_center(idx) + local_offset;
     let half = per_group_width * 0.5;
     let bottom = center - half;
     let top = center + half;

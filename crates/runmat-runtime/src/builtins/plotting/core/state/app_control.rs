@@ -276,6 +276,11 @@ struct ControlProperties {
     /// The authored button Icon value; the frame holds the prepared icon.
     icon: Option<callbacks::GraphicsValueToken>,
     classic_range: Option<classic::ControlRange>,
+    /// A UI component's Interruptible and BusyAction 'cancel' (uibutton,
+    /// uieditfield and the other components; unset means 'on' and 'queue').
+    /// Classic controls and panels keep theirs in `classic_range`.
+    interruptible: Option<bool>,
+    busy_cancel: Option<bool>,
     /// The Callback of a classic style with no callback role ('text'),
     /// held with no queue registration; see [`activation::park`].
     parked_callback: Option<callbacks::PlotCallableToken>,
@@ -299,6 +304,8 @@ impl ControlProperties {
             || self.user_data.is_some()
             || self.icon.is_some()
             || self.classic_range.is_some()
+            || self.interruptible.is_some()
+            || self.busy_cancel.is_some()
             || self.edit_field.is_some()
             || self.drop_edit_field
     }
@@ -320,6 +327,12 @@ impl ControlProperties {
             classic_range: self
                 .classic_range
                 .and_then(|range| current.classic_range.replace(range)),
+            interruptible: self
+                .interruptible
+                .and_then(|on| current.interruptible.replace(on)),
+            busy_cancel: self
+                .busy_cancel
+                .and_then(|cancel| current.busy_cancel.replace(cancel)),
             // `activation::park` owns the held Callback.
             parked_callback: None,
             edit_field: if self.drop_edit_field {
@@ -545,15 +558,30 @@ pub(crate) fn callback_execution_policy(
         .app_controls
         .get(&slot)
         .filter(|entry| {
-            entry.receiver.shares_lease(control)
-                && entry.owner == runtime.local_identity()
-                && entry.class == runmat_types::standard::UI_CONTROL
+            entry.receiver.shares_lease(control) && entry.owner == runtime.local_identity()
         })?;
+    if entry.class != runmat_types::standard::UI_CONTROL {
+        if !component_policy_applies(entry.class) {
+            return None;
+        }
+        return Some(super::app_menu::CallbackExecutionPolicy {
+            interruptible: entry.properties.interruptible.unwrap_or(true),
+            cancel_when_busy: entry.properties.busy_cancel.unwrap_or(false),
+        });
+    }
     let range = entry.properties.classic_range.unwrap_or_default();
     Some(super::app_menu::CallbackExecutionPolicy {
         interruptible: range.interruptible,
         cancel_when_busy: range.busy_cancel,
     })
+}
+
+/// UI components that keep Interruptible and BusyAction in the component
+/// fields. Classic controls, panels, button groups and grid layouts keep
+/// their own.
+fn component_policy_applies(class: runmat_types::StaticClassIdentity) -> bool {
+    use runmat_types::standard::{UI_BUTTON_GROUP, UI_CONTROL, UI_GRID_LAYOUT, UI_PANEL};
+    ![UI_CONTROL, UI_PANEL, UI_BUTTON_GROUP, UI_GRID_LAYOUT].contains(&class)
 }
 
 pub(crate) fn owns_action(
@@ -1116,6 +1144,20 @@ pub(crate) fn read(
                 }));
         let classic_parent_size = classic::parent_size(state, frame.parent_slot);
         let entry = &state.app_controls[&slot];
+        if component_policy_applies(entry.class) && !frame.kind.has_panel_body() {
+            match name.map(str::to_ascii_lowercase).as_deref() {
+                Some("interruptible") => {
+                    return Ok(Value::Bool(entry.properties.interruptible.unwrap_or(true)))
+                }
+                Some("busyaction") => {
+                    let cancel = entry.properties.busy_cancel.unwrap_or(false);
+                    return Ok(Value::CharArray(runmat_value::CharArray::new_row(
+                        if cancel { "cancel" } else { "queue" },
+                    )));
+                }
+                _ => {}
+            }
+        }
         let action = if name.is_some_and(|name| name.eq_ignore_ascii_case("ValueChangingFcn")) {
             &entry.editor_draft
         } else if let Some(index) = name

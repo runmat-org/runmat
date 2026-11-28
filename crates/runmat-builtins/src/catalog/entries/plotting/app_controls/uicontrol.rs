@@ -56,7 +56,7 @@ pub const UICONTROL_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         title: Some("uicontrol"),
         slug: Some("uicontrol"),
         summary: "Create a classic user interface control.",
-        description: "Use `uicontrol` to add a classic control to a figure. The `Style` property selects the control: `'pushbutton'` (default), `'togglebutton'`, `'checkbox'`, `'radiobutton'`, `'edit'`, `'text'`, `'slider'`, `'listbox'` or `'popupmenu'`. With no parent, RunMat uses the current figure or creates one.",
+        description: "Use `uicontrol` to add a classic control to a figure. The `Style` property selects the control: `'pushbutton'` (default), `'togglebutton'`, `'checkbox'`, `'radiobutton'`, `'edit'`, `'text'`, `'slider'`, `'listbox'` or `'popupmenu'`. The parent is a figure, panel, button group, tab or grid layout. With no parent, RunMat uses the current figure or creates one. In a `uigridlayout` the control takes the next free cell, or the cell in its `Layout` property, and the grid sets its `Position`.",
         related: &["figure", "uibutton", "uicheckbox"],
         keywords: &["gui", "control", "button", "slider", "ui"],
         sections: &[
