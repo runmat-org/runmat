@@ -114,9 +114,14 @@ fn browser_inventory_capabilities(
     capabilities: BrowserExecutionCapabilities,
 ) -> BTreeSet<Capability> {
     let mut available = browser_capabilities(capabilities);
-    if capabilities.selected_program_work {
-        // Qualified hosts use this exact versioned VM decoder. Never turn
-        // these available software schemas into ordinary Direct requirements.
+    // Qualified hosts use this exact versioned VM decoder. A serial worker
+    // runs every request on this thread through `execute_local_worker_program`
+    // (in process, or through the serial host's `executeWorkerProgram`), which
+    // decodes graphs with the same VM. Never turn these available software
+    // schemas into ordinary Direct requirements.
+    if capabilities.selected_program_work
+        || capabilities.topology == super::model::BrowserWorkerTopology::Serial
+    {
         available.extend(runmat_vm::compiled_graph_execution_capabilities());
     }
     available
@@ -172,5 +177,15 @@ mod tests {
             browser_worker_inventory(legacy, Vec::new()).capabilities,
             BTreeSet::from([Capability::BrowserWorker])
         );
+    }
+
+    #[wasm_bindgen_test]
+    fn serial_worker_advertises_the_graph_decoder_it_runs() {
+        let serial = BrowserExecutionCapabilities::default();
+        let available = browser_worker_inventory(serial, Vec::new()).capabilities;
+        assert!(runmat_vm::compiled_graph_execution_capabilities().is_subset(&available));
+        assert!(browser_request(serial, Vec::new())
+            .required_capabilities
+            .is_empty());
     }
 }
