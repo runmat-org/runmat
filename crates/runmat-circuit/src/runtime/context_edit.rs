@@ -186,6 +186,8 @@ fn delete(project: &Project, request: &EditRequest) -> Result<EditOutput, EditEr
     let mut rooms = Vec::new();
     let mut rules = Vec::new();
     let mut outline = false;
+    // Test points (board-only footprints) by their pad's row (`pad:TP1.1`).
+    let mut test_points = Vec::new();
     // A simulation's analyses and probes are lines of the circuit's simulation section.
     let simulated = |id: &String| id.starts_with("analysis:") || id.starts_with("probe:");
     if request.selection.iter().any(simulated) {
@@ -206,10 +208,11 @@ fn delete(project: &Project, request: &EditRequest) -> Result<EditOutput, EditEr
             }
             "room" => rooms.push(key.to_owned()),
             "rule" => rules.push(key.to_owned()),
+            "pad" => test_points.push(key.rsplit_once('.').map_or(key, |(r, _)| r).to_owned()),
             "board" if key == "outline" => outline = true,
             _ => {
                 return Err(EditError::new(format!(
-                    "`{id}` can't be deleted here; select components, sheet symbols, tracks, vias, pours, keepouts, dimensions, rooms, rules, the board outline, or a simulation's analyses and probes"
+                    "`{id}` can't be deleted here; select components, sheet symbols, notes, test points, tracks, vias, pours, keepouts, dimensions, rooms, rules, the board outline, or a simulation's analyses and probes"
                 )))
             }
         }
@@ -244,6 +247,22 @@ fn delete(project: &Project, request: &EditRequest) -> Result<EditOutput, EditEr
         }
         None => Vec::new(),
     };
+    if !test_points.is_empty() {
+        let layout = project.layout_or_err()?;
+        let board = layout.parsed.board.as_ref().expect("read");
+        for reference in &test_points {
+            let board_only = board
+                .footprint_by_ref(reference)
+                .is_some_and(|f| f.properties.get("board_only").is_some_and(|v| v == "true"));
+            if !board_only {
+                return Err(EditError::new(format!(
+                    "a pad goes with its component; delete {reference} instead"
+                )));
+            }
+        }
+        said.push(format!("test point {}", test_points.join(", ")));
+    }
+    let footprints: Vec<String> = footprints.into_iter().chain(test_points).collect();
     if !footprints.is_empty()
         || !board_items.is_empty()
         || !rooms.is_empty()

@@ -27,6 +27,8 @@ const EDITABLE: &[SelectKind] = &[
     K::Room,
     K::Keepout,
     K::Dimension,
+    K::Annotation,
+    K::Pad,
     K::Analysis,
     K::Probe,
 ];
@@ -409,6 +411,39 @@ pub(super) fn add(catalog: &mut Catalog) {
             ],
             vec![
                 vec![edit_entry("edit-dimension", "Edit dimension")],
+                vec![c("design.show-source"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        // A pad: a test point's (Test points places one) reopens or goes; a component's pad
+        // says to edit its component.
+        context_menu(
+            K::Pad,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "board.highlight-net",
+                "design.copy-reference",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-test-point", "Edit test point")],
+                vec![c("board.highlight-net"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        // A schematic note (Text places one).
+        context_menu(
+            K::Annotation,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "design.show-source",
+                "design.copy-reference",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-note", "Edit note")],
                 vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("circuit.delete")],
             ],
