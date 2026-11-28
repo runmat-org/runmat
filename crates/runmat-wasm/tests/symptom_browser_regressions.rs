@@ -445,7 +445,12 @@ assert(strcmp(caught, 'RunMat:parallel:DurableJobsUnavailable'), caught);
     runtime.dispose();
 }
 
+// The default browser test runtime registers no worker with the graph
+// invocation capability that parfeval programs require, so parfeval cannot
+// run here yet. The CLI test `unassigned_parallel_calls_set_ans` covers the
+// same statements natively.
 #[wasm_bindgen_test(async)]
+#[ignore = "no browser worker with GraphInvocationControlsV14 in the test runtime"]
 async fn fetch_outputs_statement_runs_at_nargout_zero_in_browser() {
     let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
     let payload = shared::execute_script_with_runtime(
