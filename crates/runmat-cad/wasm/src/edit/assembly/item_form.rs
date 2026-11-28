@@ -37,6 +37,8 @@ const COMMANDS: &[(&str, &str)] = &[
     ("option:", "assembly.options-effectivity"),
     ("explode_step:", "explode.step"),
     ("exploded:", "explode.new"),
+    ("motion:", "motion.animation"),
+    ("position:", "motion.mate-controller"),
 ];
 
 /// The command and form values that make the assembly item `id` (an Outline id) again.
@@ -172,12 +174,103 @@ pub(crate) fn form(path: &str, text: &str, files: &Files, id: &str) -> Result<Fo
         "exploded:" => {
             values.insert("name".into(), json!(name));
         }
+        "motion:" => {
+            let study = row("motion", "name")?;
+            let track = study["track"]
+                .as_str()
+                .map_or_else(Vec::new, |t| vec![uuid_of(t)]);
+            let (command, values) = motion_form(&study, name, Value::Array(track));
+            return Ok(Form {
+                command: command.into(),
+                values,
+            });
+        }
+        "position:" => {
+            row("positions", "name")?;
+            // Move to position is the usual reason to start the controller on a position.
+            values.insert("name".into(), json!(name));
+            values.insert("action".into(), json!("move"));
+            values.insert("mates".into(), json!([]));
+        }
         _ => unreachable!("every prefix has a reading"),
     }
     Ok(Form {
         command: (*command).into(),
         values,
     })
+}
+
+/// A motion study's form: an animation's driven mate, range, duration and profile (Animation), or a
+/// dynamic study's duration, gravity and the spring, damper and load on its mate (Basic motion).
+/// The mate field names the mate as its Outline row does (`mate:/<name>`); a new pick replaces it.
+fn motion_form(study: &Value, name: &str, track: Value) -> (&'static str, Map<String, Value>) {
+    let mut values = Map::new();
+    values.insert("name".into(), json!(name));
+    values.insert("duration".into(), study["duration"].clone());
+    values.insert("track".into(), track);
+    let mate = |m: &Value| {
+        m.as_str()
+            .map_or_else(|| json!([]), |m| json!([format!("mate:/{m}")]))
+    };
+    if study["kind"].as_str() == Some("dynamic") {
+        let setup = &study["setup"];
+        let distance = setup["quantity"].as_str() == Some("distance");
+        let or_zero = |v: &Value| if v.is_null() { json!(0) } else { v.clone() };
+        values.insert("gravity".into(), json!(gravity_choice(&setup["gravity"])));
+        values.insert("mate".into(), mate(&setup["mate"]));
+        values.insert(
+            "quantity".into(),
+            json!(if distance { "distance" } else { "angle" }),
+        );
+        let (k, c, load) = if distance {
+            ("stiffness_linear", "damping_linear", "force")
+        } else {
+            ("stiffness", "damping", "torque")
+        };
+        values.insert(k.into(), or_zero(&setup["stiffness"]));
+        values.insert(c.into(), or_zero(&setup["damping"]));
+        values.insert(load.into(), or_zero(&setup["load"]));
+        return ("motion.basic", values);
+    }
+    let drive = &study["drives"][0];
+    let distance = drive["quantity"].as_str() == Some("length");
+    let or_zero = |v: &Value| if v.is_null() { json!(0) } else { v.clone() };
+    values.insert("mate".into(), mate(&drive["mate"]));
+    values.insert(
+        "quantity".into(),
+        json!(if distance { "distance" } else { "angle" }),
+    );
+    let (from, to) = if distance {
+        ("from_distance", "to_distance")
+    } else {
+        ("from_angle", "to_angle")
+    };
+    values.insert(from.into(), or_zero(&drive["from"]));
+    values.insert(to.into(), or_zero(&drive["to"]));
+    values.insert("profile".into(), study["profile"].clone());
+    ("motion.animation", values)
+}
+
+/// The Gravity choice a direction vector (m/s²) matches; Earth's, along -Z, when it has none.
+fn gravity_choice(g: &Value) -> &'static str {
+    let at = |i: usize| g[i].as_f64().unwrap_or(0.0);
+    let (x, y, z) = if g.is_array() {
+        (at(0), at(1), at(2))
+    } else {
+        (0.0, 0.0, -9.80665)
+    };
+    let only = |a: f64, b: f64| a == 0.0 && b == 0.0;
+    if x == 0.0 && only(y, z) {
+        "none"
+    } else if x < 0.0 && only(y, z) {
+        "-x"
+    } else if y < 0.0 && only(x, z) {
+        "-y"
+    } else if z > 0.0 && only(x, y) {
+        "+z"
+    } else {
+        "-z"
+    }
 }
 
 fn value_edit(e: &ValueExpr) -> Value {

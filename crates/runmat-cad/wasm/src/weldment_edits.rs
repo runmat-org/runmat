@@ -228,6 +228,84 @@ fn joint_kind(
     Ok(Some(kind))
 }
 
+/// The Structural member form that writes `target` (a structural member's model) again: the
+/// profile's type and its parameters as the Size (`20x30x2` for a 20 x 30 mm tube with a 2 mm
+/// wall), the material, every group's path segments, the corner treatment and the rotation.
+/// `None` when the groups differ in anything but their paths, or the profile is one the form
+/// doesn't offer (a round bar, a standard size, a sketch's region).
+pub(crate) fn member_form(target: &Value) -> Option<Values> {
+    if target["weldment"] != "structural_member" {
+        return None;
+    }
+    let groups = target["groups"].as_array()?;
+    let first = groups.first()?;
+    if !["profile", "material", "corner", "rotation"]
+        .iter()
+        .all(|k| groups.iter().all(|g| g[*k] == first[*k]))
+    {
+        return None;
+    }
+    let profile = &first["profile"];
+    let kind = profile["profile"].as_str()?;
+    let names: &[&str] = match kind {
+        "rect_tube" => &["width", "height", "wall"],
+        "pipe" => &["diameter", "wall"],
+        "angle" => &["a", "b", "thickness"],
+        "channel" | "i_beam" => &["depth", "flange", "web", "flange_thickness"],
+        "flat_bar" => &["width", "thickness"],
+        _ => return None,
+    };
+    let unit = profile[names[0]]["unit"].as_str()?;
+    let standard = match unit {
+        "mm" => "iso",
+        "in" => "ansi",
+        _ => return None,
+    };
+    let mut size = Vec::new();
+    for name in names {
+        let q = &profile[*name];
+        if q["form"] != "quantity" || q["unit"].as_str() != Some(unit) {
+            return None;
+        }
+        size.push(q["value"].as_f64()?.to_string());
+    }
+    let mut segments = Vec::new();
+    for group in groups {
+        let sketch = group["sketch"].as_str()?;
+        for segment in group["segments"].as_array()? {
+            segments.push(json!(format!("sketch.{sketch}.{}", segment.as_str()?)));
+        }
+    }
+    let mut values = Values::new();
+    values.insert("standard".into(), json!(standard));
+    values.insert("profile".into(), json!(kind));
+    values.insert("size".into(), json!(size.join("x")));
+    // The material as the form's choice names it (`s235` for an imported `S235`); the lowering
+    // spells it as the part imports it. Another material stays as written.
+    if let Some(material) = first["material"].as_str() {
+        let lower = material.to_ascii_lowercase();
+        let choice = ["s235", "al_6061", "stainless_304"].contains(&lower.as_str());
+        values.insert(
+            "material".into(),
+            json!(if choice { lower } else { material.to_owned() }),
+        );
+    }
+    values.insert("segments".into(), Value::Array(segments));
+    if let Some(corner) = first["corner"].as_str() {
+        values.insert("corner".into(), json!(corner));
+    }
+    // The Rotation box takes degrees as a number.
+    match &first["rotation"] {
+        Value::Null => {}
+        q if q["form"] == "quantity" && q["unit"] == "deg" => {
+            values.insert("rotation".into(), json!(q["value"].as_f64()?));
+        }
+        _ => return None,
+    }
+    values.insert("mirror_profile".into(), json!(false));
+    Some(values)
+}
+
 /// A Weldments command as its feature's model, or `None` for other commands.
 pub fn weldment_kind(
     command: &str,

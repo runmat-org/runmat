@@ -1,7 +1,7 @@
 //! Motion studies from the canvas: a study added on a hinge, solved frame by frame in the
 //! compile's `motion` rows (poses, drive values, the tracked component's speed), changed from
 //! its row, refused on a mate that can't be driven, and deleted.
-use crate::edit::edit_json;
+use crate::edit::{assembly_item_form, edit_json};
 use crate::runtime::{compile_assembly, Files};
 use serde_json::{json, Value};
 
@@ -266,5 +266,67 @@ fn a_dynamic_study_names_a_part_without_a_material() {
     assert!(
         problems.contains("has no mass: give its part a material"),
         "{problems}"
+    );
+}
+
+#[test]
+fn edit_reopens_an_animation_study_filled_and_confirm_changes_it_in_place() {
+    let text = run(
+        HINGE,
+        json!({ "command": "motion.animation", "values": {
+            "name": "swing", "mate": "mate:/hinge", "quantity": "angle",
+            "from_angle": 0, "to_angle": 90, "duration": 2, "profile": "linear" } }),
+    );
+    let form = assembly_item_form(PATH, &text, &files(), "motion:swing").unwrap();
+    assert_eq!(form.command, "motion.animation");
+    let v = Value::Object(form.values.clone());
+    assert_eq!(v["name"], "swing", "{v}");
+    assert_eq!(v["mate"], json!(["mate:/hinge"]), "{v}");
+    assert_eq!(v["quantity"], "angle", "{v}");
+    assert_eq!(v["to_angle"].as_f64(), Some(90.0), "{v}");
+    assert_eq!(v["duration"].as_f64(), Some(2.0), "{v}");
+    assert_eq!(v["profile"], "linear", "{v}");
+    let mut values = form.values.clone();
+    values.insert("to_angle".into(), json!(45));
+    let edited = run(
+        &text,
+        json!({ "command": "motion.animation", "values": values, "replace": "motion:swing" }),
+    );
+    assert_eq!(edited.matches("motion ").count(), 1, "{edited}");
+    assert!(
+        edited.contains("45 deg") && !edited.contains("90 deg"),
+        "{edited}"
+    );
+}
+
+#[test]
+fn edit_reopens_a_dynamic_study_in_basic_motion() {
+    let text = HINGE.replace(
+        "    mate hinge",
+        "    motion fall = { kind = dynamic, duration = 0.5 s, gravity = [0 m/s^2, -9.80665 m/s^2, 0 m/s^2] }\n    mate hinge",
+    );
+    let form = assembly_item_form(PATH, &text, &files(), "motion:fall").unwrap();
+    assert_eq!(form.command, "motion.basic");
+    let v = Value::Object(form.values);
+    assert_eq!(v["name"], "fall", "{v}");
+    assert_eq!(v["gravity"], "-y", "{v}");
+    assert_eq!(v["quantity"], "angle", "{v}");
+}
+
+#[test]
+fn a_saved_position_starts_the_mate_controller_on_move() {
+    let held = HINGE.replace(
+        "mate = revolute }",
+        "mate = revolute, angle = { target = exact, value = 30 deg } }",
+    );
+    let text = run(
+        &held,
+        json!({ "command": "motion.mate-controller", "values": { "name": "open", "action": "save", "mates": ["mate:/hinge"] } }),
+    );
+    let form = assembly_item_form(PATH, &text, &files(), "position:open").unwrap();
+    assert_eq!(form.command, "motion.mate-controller");
+    assert_eq!(
+        Value::Object(form.values),
+        json!({ "name": "open", "action": "move", "mates": [] })
     );
 }

@@ -290,6 +290,9 @@ pub(super) fn sheet_metal_commands() -> Vec<CommandDescriptor> {
         )
         .desc("Show the flat pattern with bend lines, for drawings and DXF.")
         .kw(&["flatten", "blank", "dxf"])
+        .inputs(vec![pick("fixed_face", "Fixed face", &[K::Face])
+            .optional()
+            .help("The face that stays still; with none, the base flange's flat")])
         .when(sheet_metal())
         .edit(add_feature_variant(
             "sheet_metal",
