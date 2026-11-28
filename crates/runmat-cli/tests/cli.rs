@@ -1364,7 +1364,10 @@ fn script_statement_calls_run_at_nargout_zero() {
         ("maybe(1)", "ans = 1\n"),
         ("k = @() 9;\nk()", "ans = 9\n"),
         ("s.f = @() 7;\ns.f();\ndisp(ans)", "     7\n"),
-        ("x = [10 20 30];\nx(2);\ndisp(ans)\nx(3)", "    20\nans = 30\n"),
+        (
+            "x = [10 20 30];\nx(2);\ndisp(ans)\nx(3)",
+            "    20\nans = 30\n",
+        ),
         ("c = {6, 7};\nc{1};\ndisp(ans)", "     6\n"),
         ("s.f = 4;\ns.f;\ndisp(ans)", "     4\n"),
         ("5;\ntic\ntic;\ndisp(ans)", "     5\n"),
