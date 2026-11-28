@@ -193,7 +193,10 @@ pub fn edit_form(
                 values.insert("layer".into(), json!(layer));
             }
             for kind in ["tracks", "vias", "pads", "pours", "components"] {
-                values.insert(kind.into(), json!(keepout.forbids.iter().any(|f| f == kind)));
+                values.insert(
+                    kind.into(),
+                    json!(keepout.forbids.iter().any(|f| f == kind)),
+                );
             }
             "board.keepout"
         }

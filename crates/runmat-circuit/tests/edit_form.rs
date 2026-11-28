@@ -362,7 +362,10 @@ fn a_keepout_and_a_dimension_reopen_filled_and_confirm_redraws_them_in_place() {
     run(
         &mut files,
         LAYOUT,
-        new("board.dimension", json!({ "points": ["point:30,10", "point:60,10"] })),
+        new(
+            "board.dimension",
+            json!({ "points": ["point:30,10", "point:60,10"] }),
+        ),
     );
     let board = parse_board(LAYOUT, &files[LAYOUT]).board.unwrap();
     let (keepouts, dimensions) = (board.keepouts.len(), board.dimensions.len());
@@ -381,15 +384,31 @@ fn a_keepout_and_a_dimension_reopen_filled_and_confirm_redraws_them_in_place() {
 
     let reopen = form(&files, LAYOUT, &dimension);
     assert_eq!(reopen.command, "board.dimension");
-    assert_eq!(reopen.values["points"], json!(["point:30,10", "point:60,10"]));
+    assert_eq!(
+        reopen.values["points"],
+        json!(["point:30,10", "point:60,10"])
+    );
     let mut longer = reopen;
-    longer.values.insert("points".into(), json!(["point:30,10", "point:70,10"]));
+    longer
+        .values
+        .insert("points".into(), json!(["point:30,10", "point:70,10"]));
     run(&mut files, LAYOUT, reopened(longer, &dimension));
 
     let board = parse_board(LAYOUT, &files[LAYOUT]).board.unwrap();
-    assert_eq!(board.keepouts.len(), keepouts, "the keepout changed in place");
-    assert_eq!(board.dimensions.len(), dimensions, "the dimension changed in place");
-    assert!(board.keepouts.values().any(|k| k.name == "mount" && k.rules.tracks && k.rules.vias));
+    assert_eq!(
+        board.keepouts.len(),
+        keepouts,
+        "the keepout changed in place"
+    );
+    assert_eq!(
+        board.dimensions.len(),
+        dimensions,
+        "the dimension changed in place"
+    );
+    assert!(board
+        .keepouts
+        .values()
+        .any(|k| k.name == "mount" && k.rules.tracks && k.rules.vias));
 }
 
 #[test]
