@@ -66,9 +66,9 @@ assert(all(B2.log(4:6)) && all(B2.str(4:6) == ""));
 T = table([1; 2], {'x'; 'y'}, 'RowNames', {'r1', 'r2'});
 P = paddata(T, 4);
 assert(height(P) == 4 && isequal(P.Var1, [1; 2; 0; 0]) && isequal(P.Var2, {'x'; 'y'; []; []}));
-assert(isequal(cellstr(P.Properties.RowNames), {'r1'; 'r2'; 'Row3'; 'Row4'}));
+assert(isequal(P.Properties.RowNames, {'r1'; 'r2'; 'Row3'; 'Row4'}));
 Q = paddata(T, 4, Side="both");
-assert(isequal(cellstr(Q.Properties.RowNames), {'Row1'; 'r1'; 'r2'; 'Row4'}));
+assert(isequal(Q.Properties.RowNames, {'Row1'; 'r1'; 'r2'; 'Row4'}));
 E = paddata(table([1; 2]), 4, Pattern="edge");
 assert(isequal(E.Var1, [1; 2; 2; 2]));
 L = paddata(table([1; 2]), 4, Side="leading");
@@ -1329,6 +1329,60 @@ v = getappdata(fig, 'Info');
 if ~isstruct(v) || v.a ~= 1, f{end+1} = 'figure app data'; end
 if ~isempty(getappdata(fig, 'Missing')), f{end+1} = 'missing app data is empty'; end
 close(fig);
+msg = '';
+for i = 1:numel(f)
+    msg = [msg sprintf('%s', f{i}) ' | '];
+end
+assert(isempty(f), msg);"#;
+
+/// Table and timetable Properties text lists are cell arrays of character
+/// vectors (table.html and timetable.html "Properties"); assignment accepts
+/// cellstr or string arrays.
+pub(crate) const ROUND_EIGHTEEN_FORMS: &str = r#"f = {};
+T = table([1;2], [3;4], 'VariableNames', ["A" "B"]);
+P = T.Properties;
+if ~iscellstr(P.VariableNames) || ~isequal(P.VariableNames, {'A', 'B'}), f{end+1} = 'VariableNames cellstr'; end
+if ~iscellstr(P.DimensionNames) || ~isequal(P.DimensionNames, {'Row', 'Variables'}), f{end+1} = 'DimensionNames cellstr'; end
+if ~iscell(P.RowNames) || ~isempty(P.RowNames), f{end+1} = 'RowNames default {}'; end
+if ~iscell(P.VariableUnits) || ~isempty(P.VariableUnits), f{end+1} = 'VariableUnits default {}'; end
+if ~iscell(P.VariableDescriptions) || ~isempty(P.VariableDescriptions), f{end+1} = 'VariableDescriptions default {}'; end
+if ~ischar(P.Description) || ~isempty(P.Description), f{end+1} = 'Description default char'; end
+T.Properties.VariableUnits = ["m" "s"];
+if ~iscellstr(T.Properties.VariableUnits) || ~isequal(T.Properties.VariableUnits, {'m', 's'}), f{end+1} = 'VariableUnits from string'; end
+T.Properties.VariableDescriptions = {'first', ''};
+d = T.Properties.VariableDescriptions;
+if ~isequal(d, {'first', ''}), f{end+1} = ['VariableDescriptions cellstr: ' class(d) mat2str(size(d)) evalc('disp(d)')]; end
+T.Properties.RowNames = ["r1"; "r2"];
+if ~iscellstr(T.Properties.RowNames) || ~isequal(T.Properties.RowNames, {'r1'; 'r2'}), f{end+1} = 'RowNames from string'; end
+T.Properties.DimensionNames = ["Obs" "Vars"];
+if ~isequal(T.Properties.DimensionNames, {'Obs', 'Vars'}), f{end+1} = 'DimensionNames from string'; end
+T.Properties.VariableNames = ["X" "Y"];
+if ~isequal(T.Properties.VariableNames, {'X', 'Y'}) || ~isequal(T.X, [1; 2]), f{end+1} = 'VariableNames from string'; end
+if ~isequal(T.Properties.VariableUnits, {'m', 's'}), f{end+1} = 'units survive rename'; end
+R = T('r2', :);
+if ~isequal(R.Properties.RowNames, {'r2'}) || R.X ~= 2, f{end+1} = 'row-name selection'; end
+R = T(2, :);
+if ~isequal(R.Properties.RowNames, {'r2'}), f{end+1} = 'row selection keeps names'; end
+T.Z = [5; 6];
+d = T.Properties.VariableUnits;
+if ~isequal(T.Properties.VariableNames, {'X', 'Y', 'Z'}) || ~isequal(d, {'m', 's', ''}), f{end+1} = ['added variable metadata: ' strjoin(T.Properties.VariableNames, ',') ' ' class(d) mat2str(size(d)) evalc('disp(d)')]; end
+try
+    T.Properties.VariableUnits = {'m'};
+    f{end+1} = 'unit count is checked';
+catch
+end
+T.Properties.Description = "survey";
+if ~strcmp(T.Properties.Description, 'survey'), f{end+1} = 'Description'; end
+s = evalc('disp(T.Properties.VariableNames)');
+if isempty(strfind(s, '{''X''}')) && isempty(strfind(s, '''X''')), f{end+1} = ['VariableNames display: ' s]; end
+U = table([1;2], 'RowNames', {'a', 'b'});
+if ~isequal(U.Properties.RowNames, {'a'; 'b'}), f{end+1} = 'RowNames option'; end
+TT = timetable(hours(1:2)', [1; 2]);
+if ~isequal(TT.Properties.DimensionNames, {'Time', 'Variables'}) || ~isequal(TT.Properties.VariableNames, {'Var1'}), f{end+1} = 'timetable text lists'; end
+TT.Properties.VariableUnits = {'degC'};
+if ~isequal(TT.Properties.VariableUnits, {'degC'}), f{end+1} = 'timetable units'; end
+TT.Properties.DimensionNames{1} = 'When';
+if ~isequal(TT.Properties.DimensionNames, {'When', 'Variables'}) || ~isequal(TT.When, hours(1:2)'), f{end+1} = 'timetable dimension rename'; end
 msg = '';
 for i = 1:numel(f)
     msg = [msg sprintf('%s', f{i}) ' | '];

@@ -649,13 +649,13 @@ fn checked_named_targets(
     data: &Value,
     columns: usize,
 ) -> BuiltinResult<Box<[UiTableStyleTarget]>> {
-    let Some((_, fields, names)) = live_table_columns(data).map_err(terminal)? else {
+    let Some((_, fields)) = live_table_columns(data).map_err(terminal)? else {
         return Err(style_error(
             ADD,
             "named columns require a built-in table as Data",
         ));
     };
-    if names.data().len() != columns {
+    if fields.fields.len() != columns {
         return Err(style_error(
             ADD,
             "Data variable order disagrees with the table scene",
@@ -664,15 +664,12 @@ fn checked_named_targets(
     let requested = named_selectors(selector)?;
     let mut positions: HashMap<&str, Option<usize>> =
         requested.iter().map(|name| (name.as_ref(), None)).collect();
-    for (column, name) in names.data().iter().enumerate() {
+    for (column, name) in fields.fields.keys().enumerate() {
         work.check()?;
-        let name = name
-            .as_str()
-            .ok_or_else(|| style_error(ADD, "Data has a missing variable name"))?;
         let Some(position) = positions.get_mut(name) else {
             continue;
         };
-        if !fields.fields.contains_key(name) || position.replace(column).is_some() {
+        if position.replace(column).is_some() {
             return Err(style_error(ADD, "Data has an inconsistent named variable"));
         }
     }

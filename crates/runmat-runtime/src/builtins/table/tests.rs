@@ -1577,12 +1577,10 @@ fn detect_import_options_read_row_names_replays_through_readtable() {
         vec!["Name".to_string(), "Score".to_string()]
     );
     let props = table_public_properties(&table).unwrap();
-    match props.fields.get(ROW_NAMES).unwrap() {
-        Value::StringArray(array) => {
-            assert_eq!(array.data(), vec!["r1".to_string(), "r2".to_string()])
-        }
-        other => panic!("expected row names, got {other:?}"),
-    }
+    assert_eq!(
+        text_list_strings(props.fields.get(ROW_NAMES).unwrap()).0,
+        ["r1", "r2"]
+    );
     match table_member_get(&table, &Value::from("Score")).unwrap() {
         Value::Tensor(tensor) => assert_eq!(tensor.materialize_f64(), vec![10.0, 12.0]),
         other => panic!("expected tensor, got {other:?}"),
@@ -2338,10 +2336,10 @@ fn table_paren_selects_rows_by_row_names() {
         other => panic!("expected tensor, got {other:?}"),
     }
     let props = table_public_properties(&subset).unwrap();
-    match props.fields.get(ROW_NAMES).unwrap() {
-        Value::StringArray(array) => assert_eq!(array.data(), vec!["r3", "r1"]),
-        other => panic!("expected selected row names, got {other:?}"),
-    }
+    assert_eq!(
+        text_list_strings(props.fields.get(ROW_NAMES).unwrap()).0,
+        ["r3", "r1"]
+    );
 }
 
 #[test]
@@ -2356,15 +2354,10 @@ fn sortrows_preserves_row_names() {
     let (sorted, _) = sortrows_table(table, &[Value::from("X")]).unwrap();
     let sorted = object(sorted);
     let props = table_public_properties(&sorted).unwrap();
-    match props.fields.get(ROW_NAMES).unwrap() {
-        Value::StringArray(array) => {
-            assert_eq!(
-                array.data(),
-                vec!["first".to_string(), "second".to_string()]
-            );
-        }
-        other => panic!("expected row names, got {other:?}"),
-    }
+    assert_eq!(
+        text_list_strings(props.fields.get(ROW_NAMES).unwrap()).0,
+        ["first", "second"]
+    );
 }
 
 #[test]
@@ -3035,14 +3028,16 @@ fn array2table_supports_current_names_and_properties_rules() {
     let properties = table_public_properties(&table_object_value).unwrap();
     assert_eq!(
         properties.fields.get(ROW_NAMES),
-        Some(&Value::StringArray(
-            StringArray::new(vec!["first".into(), "second".into()], vec![2, 1]).unwrap()
+        Some(&crate::builtins::table::cellstr_value(
+            &["first", "second"],
+            [2, 1]
         ))
     );
     assert_eq!(
         properties.fields.get(DIMENSION_NAMES),
-        Some(&Value::StringArray(
-            StringArray::new(vec!["Samples".into(), "Signals".into()], vec![1, 2]).unwrap()
+        Some(&crate::builtins::table::cellstr_value(
+            &["Samples", "Signals"],
+            [1, 2]
         ))
     );
     let case_distinct = block_on(array2table_builtin(
@@ -3080,8 +3075,9 @@ fn array2table_supports_current_names_and_properties_rules() {
             .unwrap()
             .fields
             .get(DIMENSION_NAMES),
-        Some(&Value::StringArray(
-            StringArray::new(vec!["  ".into(), "Variables".into()], vec![1, 2]).unwrap()
+        Some(&crate::builtins::table::cellstr_value(
+            &["  ", "Variables"],
+            [1, 2]
         ))
     );
     match table_member_get(&whitespace, &Value::from(" ")).unwrap() {
@@ -3379,8 +3375,9 @@ fn array2timetable_supports_current_timing_and_name_rules() {
             .unwrap()
             .fields
             .get(DIMENSION_NAMES),
-        Some(&Value::StringArray(
-            StringArray::new(vec!["Observations".into(), "Signals".into()], vec![1, 2]).unwrap()
+        Some(&crate::builtins::table::cellstr_value(
+            &["Observations", "Signals"],
+            [1, 2]
         ))
     );
 

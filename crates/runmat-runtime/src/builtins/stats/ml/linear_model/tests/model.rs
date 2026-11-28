@@ -263,13 +263,10 @@ fn coefficients_table_exposes_row_names() {
         Value::Struct(props) => props,
         other => panic!("properties {other:?}"),
     };
-    match props.fields.get("RowNames").unwrap() {
-        Value::StringArray(array) => {
-            assert_eq!(array.data(), vec!["(Intercept)", "x1"]);
-            assert_eq!(array.shape, vec![2, 1]);
-        }
-        other => panic!("row names {other:?}"),
-    }
+    let (names, shape) =
+        crate::builtins::table::text_list_strings(props.fields.get("RowNames").unwrap());
+    assert_eq!(names, ["(Intercept)", "x1"]);
+    assert_eq!(shape, [2, 1]);
 }
 
 #[test]

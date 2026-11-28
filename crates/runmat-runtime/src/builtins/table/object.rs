@@ -33,7 +33,10 @@ pub(super) use analytics::cell_key_string;
 pub(super) use analytics::{groupsummary_impl, grpstats_impl, pivot_impl};
 pub(crate) use clip::clip_tabular;
 pub(super) use indexing::*;
+pub(crate) use properties::table_row_names_value;
 pub(super) use properties::*;
+#[cfg(test)]
+pub(crate) use properties::{cellstr_value, text_list_strings};
 pub(in crate::builtins::table) use rows::temporal_row_fields;
 use rows::{assign_rows, concatenate_numeric_columns, selected_row_times};
 pub(crate) use rows::{select_rows, select_rows_in_context, selected_row_names, value_row_count};

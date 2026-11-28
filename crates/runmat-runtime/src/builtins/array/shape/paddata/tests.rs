@@ -737,14 +737,14 @@ fn trailing_named_table_padding_uses_default_names_independently_of_data_pattern
                 let Some(Value::Struct(props)) = output.property("Properties") else {
                     panic!("properties")
                 };
-                let Some(Value::StringArray(names)) = props.fields.get("RowNames") else {
-                    panic!("canonical row names")
-                };
+                let (names, names_shape) = crate::builtins::table::text_list_strings(
+                    props.fields.get("RowNames").expect("row names"),
+                );
                 assert_eq!(
-                    names.data(),
+                    names,
                     &["Thomas", "Gordon", "Percy", "Row4", "Row5", "Row6"]
                 );
-                assert_eq!(names.shape(), &[6, 1]);
+                assert_eq!(names_shape, [6, 1]);
                 assert_eq!(
                     output.property("Properties"),
                     output.property("__table_properties")
@@ -762,8 +762,11 @@ fn trailing_named_table_padding_uses_default_names_independently_of_data_pattern
                     );
                 }
                 if managed {
-                    assert!(names.data().iter().all(|name| name.has_retained_claim()));
-                    assert!(names.shape.is_admitted());
+                    let Some(Value::Cell(stored)) = props.fields.get("RowNames") else {
+                        panic!("row-name cell")
+                    };
+                    assert!(stored.shape.is_admitted());
+                    assert!(stored.data_owner().is_exact());
                 }
                 drop(result);
                 drop(source);
@@ -783,11 +786,10 @@ fn trailing_named_table_padding_uses_default_names_independently_of_data_pattern
     let Some(Value::Struct(props)) = output.property("Properties") else {
         panic!("properties")
     };
-    let Some(Value::StringArray(names)) = props.fields.get("RowNames") else {
-        panic!("row names")
-    };
+    let (names, _) =
+        crate::builtins::table::text_list_strings(props.fields.get("RowNames").expect("row names"));
     assert_eq!(
-        names.data(),
+        names,
         &["Thomas", "Gordon", "Percy", "Row4", "Row5", "Row6"]
     );
     let variables = crate::builtins::table::table_variables_ref(output)
@@ -818,14 +820,10 @@ fn trailing_named_table_padding_uses_default_names_independently_of_data_pattern
         let Some(Value::Struct(props)) = table.property("Properties") else {
             panic!("properties")
         };
-        let Some(Value::StringArray(names)) = props.fields.get("RowNames") else {
-            panic!("row names")
-        };
+        let (names, _) = crate::builtins::table::text_list_strings(
+            props.fields.get("RowNames").expect("row names"),
+        );
         names
-            .data()
-            .iter()
-            .map(|name| name.as_str().unwrap().to_string())
-            .collect()
     };
     let named = named_table_padding_fixture(&["Thomas", "Gordon", "Percy"], false);
     for (side, expected) in [
@@ -864,10 +862,9 @@ fn trailing_named_table_padding_uses_default_names_independently_of_data_pattern
     let Some(Value::Struct(props)) = table.property("Properties") else {
         panic!("properties")
     };
-    let Some(Value::StringArray(names)) = props.fields.get("RowNames") else {
-        panic!("row names")
-    };
-    assert_eq!(names.data(), &["Row+4", "Row04", "Percy", "Row4"]);
+    let (names, _) =
+        crate::builtins::table::text_list_strings(props.fields.get("RowNames").expect("row names"));
+    assert_eq!(names, &["Row+4", "Row04", "Percy", "Row4"]);
 }
 #[test]
 fn managed_named_row_extension_refunds_rejected_prefixes() {
@@ -960,11 +957,11 @@ fn trailing_named_empty_width_padding_updates_the_shared_row_axis() {
         let Some(Value::Struct(props)) = output.property("Properties") else {
             panic!("properties")
         };
-        let Some(Value::StringArray(names)) = props.fields.get("RowNames") else {
-            panic!("row names")
-        };
+        let (names, _) = crate::builtins::table::text_list_strings(
+            props.fields.get("RowNames").expect("row names"),
+        );
         assert_eq!(
-            names.data(),
+            names,
             &["Thomas", "Gordon", "Percy", "Row4", "Row5", "Row6"]
         );
         assert_eq!(

@@ -250,3 +250,11 @@ fn round_seventeen_forms() {
     let mut session = RunMatSession::with_options(false, false).expect("session");
     run_clean(&mut session, ROUND_SEVENTEEN_FORMS);
 }
+
+/// Round 18 forms: Properties text lists are cell arrays of character
+/// vectors and accept cellstr or string assignment.
+#[test]
+fn round_eighteen_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, ROUND_EIGHTEEN_FORMS);
+}
