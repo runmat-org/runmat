@@ -241,7 +241,7 @@ pub(super) async fn submit_batch(
     function_registry: &FunctionRegistry,
     mut values: Vec<Value>,
 ) -> Result<(), RuntimeError> {
-    let mut target = runmat_runtime::parallel::cluster::BatchJobTarget::Local;
+    let mut target = runmat_runtime::parallel::cluster::BatchJobTarget::Local(None);
     let explicit_cluster = values
         .first()
         .is_some_and(runmat_runtime::parallel::cluster::is_cluster);
@@ -318,7 +318,6 @@ pub(super) async fn submit_batch(
         function_registry,
     )?;
     let mut call = prepare_deferred_call(context, descriptor, function_registry)?;
-    let settings = settings.resolve(&context.runtime)?;
     // Selected remote profile resolution can suspend before the job service
     // takes ownership. Retain this exact captured invocation across that gap.
     let _selection_roots = profile
@@ -340,6 +339,11 @@ pub(super) async fn submit_batch(
         .await?;
         target = runmat_runtime::parallel::cluster::job_target(&context.runtime, &cluster)?;
     }
+    let cluster_workers = match &target {
+        runmat_runtime::parallel::cluster::BatchJobTarget::Local(workers) => *workers,
+        runmat_runtime::parallel::cluster::BatchJobTarget::Remote(_) => None,
+    };
+    let settings = settings.resolve(&context.runtime, cluster_workers)?;
     let job = match target {
         runmat_runtime::parallel::cluster::BatchJobTarget::Remote(token) => {
             if explicit_settings {
@@ -362,7 +366,7 @@ pub(super) async fn submit_batch(
                 .await
                 .map_err(execution_error)?
         }
-        runmat_runtime::parallel::cluster::BatchJobTarget::Local => {
+        runmat_runtime::parallel::cluster::BatchJobTarget::Local(_) => {
             runmat_runtime::parallel::cluster::require_local_jobs(&context.runtime)?;
             let mut options = context
                 .runtime

@@ -185,9 +185,12 @@ impl BatchJobSettings {
     ///
     /// Browser workers have no native folder or process environment: there
     /// the default settings resolve to `None` and explicit ones are refused.
+    /// `cluster_workers` is the selected cluster object's `NumWorkers`; the
+    /// service's local capacity applies when no cluster object selected it.
     pub fn resolve(
         self,
         runtime: &RuntimeContext,
+        cluster_workers: Option<u32>,
     ) -> Result<Option<ResolvedBatchJobSettings>, RuntimeError> {
         if cfg!(target_arch = "wasm32") {
             let default = Self::default();
@@ -254,12 +257,12 @@ impl BatchJobSettings {
         let job_path = path.join(&PATH_LIST_SEPARATOR.to_string());
         // The job's worker opens a pool as large as possible in this range,
         // leaving one cluster worker for the job itself (the N+1 rule).
-        let pool = self.pool_range(
+        let pool = self.pool_range(cluster_workers.or_else(|| {
             runtime
                 .execution()
                 .local_cluster_capacity()
-                .map(|capacity| capacity.num_workers),
-        )?;
+                .map(|capacity| capacity.num_workers)
+        }))?;
         Ok(Some(ResolvedBatchJobSettings {
             current_folder,
             environment,

@@ -38,3 +38,107 @@ async fn parcluster_builtin(
 ) -> crate::BuiltinResult<Value> {
     crate::parallel::cluster::select(&active_context("parcluster")?, arguments.view()).await
 }
+
+/// The save calls return no output; `x = saveProfile(c)` is an error.
+fn no_outputs(builtin: &str) -> crate::BuiltinResult<Value> {
+    if crate::output_count::current_output_count().is_some_and(|count| count > 0) {
+        return Err(crate::runtime_error::semantic_error(
+            &format!("RunMat:{builtin}:TooManyOutputs"),
+            format!("{builtin} returns no outputs"),
+        ));
+    }
+    Ok(Value::Num(0.0))
+}
+
+fn char_value(text: &str) -> Value {
+    Value::CharArray(runmat_value::CharArray::new_row(text))
+}
+
+fn profile_name(builtin: &str, value: &Value) -> crate::BuiltinResult<String> {
+    String::try_from(value)
+        .ok()
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| {
+            crate::runtime_error::semantic_error(
+                &format!("RunMat:{builtin}:InvalidProfile"),
+                format!("{builtin}: the profile name must be nonempty scalar text"),
+            )
+        })
+}
+
+/// `profile = parallel.defaultProfile` and
+/// `oldProfile = parallel.defaultProfile(newProfile)` (MATLAB R2026a).
+#[runtime_builtin(
+    name = "parallel.defaultProfile",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn default_profile_builtin(
+    arguments: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    let context = active_context("parallel.defaultProfile")?;
+    match arguments.len() {
+        0 => crate::parallel::cluster::profiles::default_profile(&context, "parallel.defaultProfile")
+            .await
+            .map(|name| char_value(&name)),
+        1 => {
+            let name = profile_name("parallel:defaultProfile", &arguments[0])?;
+            crate::parallel::cluster::profiles::set_default_profile(&context, &name)
+                .await
+                .map(|previous| char_value(&previous))
+        }
+        _ => Err(crate::runtime_error::semantic_error(
+            "RunMat:parallel:TooManyInputs",
+            "parallel.defaultProfile accepts at most one profile name",
+        )),
+    }
+}
+
+/// `saveProfile(cluster)` (MATLAB R2026a).
+#[runtime_builtin(
+    name = "saveProfile",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn save_profile_builtin(cluster: Value) -> crate::BuiltinResult<Value> {
+    let context = active_context("saveProfile")?;
+    no_outputs("saveProfile")?;
+    crate::parallel::cluster::class::save(&context, "saveProfile", &cluster, None).await?;
+    no_outputs("saveProfile")
+}
+
+/// `saveAsProfile(cluster, profileName)` (MATLAB R2026a).
+#[runtime_builtin(
+    name = "saveAsProfile",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn save_as_profile_builtin(cluster: Value, profile: Value) -> crate::BuiltinResult<Value> {
+    let context = active_context("saveAsProfile")?;
+    let name = profile_name("saveAsProfile", &profile)?;
+    no_outputs("saveAsProfile")?;
+    crate::parallel::cluster::class::save(&context, "saveAsProfile", &cluster, Some(&name)).await?;
+    no_outputs("saveAsProfile")
+}
+
+#[runtime_builtin(
+    name = "__runmat_cluster_get_num_workers",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn cluster_num_workers_builtin(cluster: Value) -> crate::BuiltinResult<Value> {
+    crate::parallel::cluster::class::num_workers(&cluster)
+}
+
+#[runtime_builtin(
+    name = "__runmat_cluster_set_num_workers",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn cluster_set_num_workers_builtin(
+    cluster: Value,
+    value: Value,
+) -> crate::BuiltinResult<Value> {
+    let context = active_context("parcluster")?;
+    crate::parallel::cluster::class::set_num_workers(&context, cluster, &value)
+}

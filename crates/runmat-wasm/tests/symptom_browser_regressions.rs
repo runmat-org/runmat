@@ -423,6 +423,21 @@ catch err
   caught = err.identifier;
 end
 assert(strcmp(caught, 'RunMat:batch:UnsupportedSignature'), caught);
+assert(strcmp(parallel.defaultProfile, 'Processes'), 'factory default profile');
+caught = '';
+try
+  parallel.defaultProfile('NoSuchProfile');
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parallel:defaultProfile:UnknownProfile'), caught);
+caught = '';
+try
+  c = parcluster;
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parallel:DurableJobsUnavailable'), caught);
 "#,
     )
     .await;

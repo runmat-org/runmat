@@ -32,8 +32,13 @@ pub(in crate::builtins::io::repl_fs) async fn getpref_builtin(
                 .await
                 .map_err(|source| service::service_error("getpref", source))?;
             Ok(Value::Struct(service::values_struct(
+                // Reserved runtime groups (cluster profiles) are not user
+                // preferences.
                 groups
                     .into_iter()
+                    .filter(|(group, _)| {
+                        !group.starts_with(crate::parallel::cluster::profiles::RESERVED_GROUP_PREFIX)
+                    })
                     .map(|(group, values)| (group, Value::Struct(service::values_struct(values)))),
             )))
         }

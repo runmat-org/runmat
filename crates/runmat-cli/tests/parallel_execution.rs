@@ -1575,3 +1575,147 @@ fprintf('WAIT_RECEIVERS_OK\n');
         "wait did not reach the receiver's method. stdout: {stdout} stderr: {stderr}"
     );
 }
+
+fn run_script_with_home(script: &Path, config: &Path, home: &Path) -> Output {
+    let state = config
+        .parent()
+        .expect("test configuration has a parent")
+        .join("execution-state");
+    Command::new(runmat_binary())
+        .args(["--no-jit", "run"])
+        .arg(script)
+        .env("RUNMAT_CONFIG", config)
+        .env("RUNMAT_EXECUTION_STATE_DIR", state)
+        .env("HOME", home)
+        .env("NO_GUI", "1")
+        .output()
+        .expect("runmat starts")
+}
+
+/// MATLAB R2026a parallel.defaultProfile, saveProfile and saveAsProfile:
+/// profiles persist in the application preference store across sessions.
+#[test]
+fn cluster_profiles_are_saved_selected_and_persist() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let home = workspace.path().join("home");
+    fs::create_dir_all(&home).expect("home folder");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let first = workspace.path().join("profiles_first.m");
+    fs::write(
+        &first,
+        r#"
+assert(strcmp(parallel.defaultProfile, 'Processes'), 'factory default');
+assert(ischar(parallel.defaultProfile));
+c = parcluster;
+assert(strcmp(class(c), 'parallel.cluster.Local'), class(c));
+assert(strcmp(c.Profile, 'Processes') && ~c.Modified, 'fresh cluster');
+n = c.NumWorkers;
+alias = c;
+alias.NumWorkers = 1;
+assert(c.NumWorkers == 1 && c.Modified, 'clusters are handles; a set marks Modified');
+bad = '';
+try
+    c.NumWorkers = 0;
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parcluster:InvalidNumWorkers'), bad);
+bad = '';
+try
+    c.NumWorkers = n + 1;
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parcluster:InvalidNumWorkers'), bad);
+saveAsProfile(c, 'OneWorker');
+assert(strcmp(c.Profile, 'OneWorker') && ~c.Modified, 'saveAsProfile renames and clears Modified');
+d = parcluster('OneWorker');
+assert(strcmp(d.Profile, 'OneWorker') && d.NumWorkers == 1, 'saved profile');
+e = parcluster('Processes');
+assert(e.NumWorkers == n, 'Processes keeps its own settings');
+old = parallel.defaultProfile('OneWorker');
+assert(strcmp(old, 'Processes'), old);
+f = parcluster;
+assert(strcmp(f.Profile, 'OneWorker') && f.NumWorkers == 1, 'default profile');
+bad = '';
+try
+    batch(@plus, 1, {2, 3}, 'Profile', 'OneWorker', 'Pool', 1);
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:batch:InsufficientWorkers'), bad);
+bad = '';
+try
+    batch(f, @plus, 1, {2, 3}, 'Pool', 1);
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:batch:InsufficientWorkers'), bad);
+j = batch(f, @plus, 1, {2, 3});
+wait(j);
+o = fetchOutputs(j);
+assert(o{1} == 5, 'job on a saved profile');
+d.NumWorkers = 1;
+assert(d.Modified);
+saveProfile(d);
+assert(~d.Modified && strcmp(d.Profile, 'OneWorker'));
+bad = '';
+try
+    parallel.defaultProfile('NoSuchProfile');
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parallel:defaultProfile:UnknownProfile'), bad);
+bad = '';
+try
+    saveProfile(42);
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:saveProfile:InvalidCluster'), bad);
+bad = '';
+try
+    saveAsProfile(d, '');
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:saveAsProfile:InvalidProfile'), bad);
+prefs = getpref;
+assert(~isfield(prefs, '__runmat_parallel_profiles'), 'profiles are not user preferences');
+fprintf('PROFILES_FIRST_OK\n');
+"#,
+    )
+    .expect("write first profile script");
+    let output = run_script_with_home(&first, &config, &home);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("PROFILES_FIRST_OK"),
+        "cluster profiles failed. stdout: {stdout} stderr: {stderr}"
+    );
+    let second = workspace.path().join("profiles_second.m");
+    fs::write(
+        &second,
+        r#"
+assert(strcmp(parallel.defaultProfile, 'OneWorker'), 'the default persists');
+c = parcluster;
+assert(strcmp(c.Profile, 'OneWorker') && c.NumWorkers == 1, 'the saved profile persists');
+old = parallel.defaultProfile('local');
+assert(strcmp(old, 'OneWorker') && strcmp(parallel.defaultProfile, 'Processes'));
+fprintf('PROFILES_SECOND_OK\n');
+"#,
+    )
+    .expect("write second profile script");
+    let output = run_script_with_home(&second, &config, &home);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("PROFILES_SECOND_OK"),
+        "cluster profiles did not persist. stdout: {stdout} stderr: {stderr}"
+    );
+}

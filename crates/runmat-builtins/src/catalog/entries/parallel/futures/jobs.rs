@@ -122,8 +122,8 @@ const CLUSTER_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDesc
         name: "profile",
         ty: BuiltinParamType::StringScalar,
         arity: BuiltinParamArity::Optional,
-        default: Some("'Processes'"),
-        description: "Processes or local, or an explicit remote cluster name in the authenticated project; omission selects Processes.",
+        default: Some("parallel.defaultProfile"),
+        description: "Processes or local, a profile saved with saveAsProfile, or an explicit remote cluster name in the authenticated project; omission selects the default profile.",
     }],
     outputs: OUTPUTS,
 }];
