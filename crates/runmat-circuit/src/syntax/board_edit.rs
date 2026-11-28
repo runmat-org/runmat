@@ -959,6 +959,8 @@ pub enum BoardEdit {
         outline: Polygon,
         layers: Vec<String>,
         rules: KeepoutRules,
+        /// The keepout an Edit reopened (`keepout:<id>`): it goes, and this one takes its place.
+        replaces: Option<u64>,
     },
     /// `board.dimension`.
     Dimension {
@@ -966,6 +968,8 @@ pub enum BoardEdit {
         a: Point,
         b: Point,
         offset: Coord,
+        /// The dimension an Edit reopened (`dimension:<id>`): it goes, and this one takes its place.
+        replaces: Option<u64>,
     },
     /// `board.rules`: adds a rule, or replaces the rule with the same id.
     Rule(crate::board_rules::RuleSpec),
@@ -1255,11 +1259,15 @@ pub fn apply_board_edit(
             outline,
             layers,
             rules,
+            replaces,
         } => {
             let layers = layers
                 .iter()
                 .map(|l| copper_of(board, l))
                 .collect::<Result<Vec<_>, _>>()?;
+            if let Some(old) = replaces {
+                board.keepouts.remove(&ItemId(*old));
+            }
             let id = board.alloc();
             board.keepouts.insert(
                 id,
@@ -1277,7 +1285,11 @@ pub fn apply_board_edit(
             a,
             b,
             offset,
+            replaces,
         } => {
+            if let Some(old) = replaces {
+                board.dimensions.remove(&ItemId(*old));
+            }
             let id = board.alloc();
             board.dimensions.insert(
                 id,
