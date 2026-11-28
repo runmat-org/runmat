@@ -178,14 +178,12 @@ async fn publish_value(
         Value::Distributed(handle) => {
             // Like a gpuArray, report the global size without gathering
             // any partition.
-            handle
-                .validate()
-                .map_err(|error| {
-                    crate::build_runtime_error(format!("distributed array: {error}"))
-                        .with_builtin("details")
-                        .with_identifier("RunMat:details:DisplayUnavailable")
-                        .build()
-                })?;
+            handle.validate().map_err(|error| {
+                crate::build_runtime_error(format!("distributed array: {error}"))
+                    .with_builtin("details")
+                    .with_identifier("RunMat:details:DisplayUnavailable")
+                    .build()
+            })?;
             let mut header = String::new();
             let shape = handle
                 .global_shape
@@ -214,8 +212,14 @@ async fn publish_value(
             allocation,
             value,
             [
-                ("Family", Value::string(reference.type_identity.family.to_string())),
-                ("Type", Value::string(reference.type_identity.name.to_string())),
+                (
+                    "Family",
+                    Value::string(reference.type_identity.family.to_string()),
+                ),
+                (
+                    "Type",
+                    Value::string(reference.type_identity.name.to_string()),
+                ),
             ],
         ),
         Value::OutputList(_) => Err(unavailable(
@@ -235,7 +239,12 @@ fn publish_listener(
     check_allocation(runtime, allocation)?;
     let class = crate::builtins::introspection::class_identity::class_name_view(value);
     if !listener.valid {
-        return publish(runtime, allocation, None, vec![format!("handle to deleted {class}")]);
+        return publish(
+            runtime,
+            allocation,
+            None,
+            vec![format!("handle to deleted {class}")],
+        );
     }
     let mut lines = vec![format!("{class} with properties:")];
     for (shown, field) in [

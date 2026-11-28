@@ -1889,26 +1889,60 @@ fn details_reports_service_and_reference_values_through_their_owners() {
     let cases: Vec<(Value, Vec<&str>)> = vec![
         (
             Value::Listener(listener),
-            vec!["event.listener with properties:", "Source", "EventName", "Changed", "Callback", "Enabled"],
+            vec![
+                "event.listener with properties:",
+                "Source",
+                "EventName",
+                "Changed",
+                "Callback",
+                "Enabled",
+            ],
         ),
-        (Value::Listener(deleted), vec!["handle to deleted event.listener"]),
-        (class_ref, vec!["meta.class with supported properties:", "Name", "pkg.Point"]),
+        (
+            Value::Listener(deleted),
+            vec!["handle to deleted event.listener"],
+        ),
+        (
+            class_ref,
+            vec!["meta.class with supported properties:", "Name", "pkg.Point"],
+        ),
         (
             Value::Future(future.into()),
-            vec!["parallel.Future with supported properties:", "NumOutputArguments", "State", "Read"],
+            vec![
+                "parallel.Future with supported properties:",
+                "NumOutputArguments",
+                "State",
+                "Read",
+            ],
         ),
         (
             Value::Task(task.into()),
-            vec!["parallel.Task with supported properties:", "State", "queued"],
+            vec![
+                "parallel.Task with supported properties:",
+                "State",
+                "queued",
+            ],
         ),
         (
             distributed,
-            vec!["distributed array with supported properties:", "NumPartitions", "2"],
+            vec![
+                "distributed array with supported properties:",
+                "NumPartitions",
+                "2",
+            ],
         ),
-        (composite, vec!["Composite with supported properties:", "Length", "3"]),
+        (
+            composite,
+            vec!["Composite with supported properties:", "Length", "3"],
+        ),
         (
             foreign,
-            vec!["collections.OrderedDict with supported properties:", "Family", "python", "Type"],
+            vec![
+                "collections.OrderedDict with supported properties:",
+                "Family",
+                "python",
+                "Type",
+            ],
         ),
     ];
     let _scope = runtime.enter();
@@ -1929,7 +1963,9 @@ fn details_reports_service_and_reference_values_through_their_owners() {
     let output_list = Value::output_list(vec![Value::Num(1.0)]);
     let report = super::report::prepare_report(&runtime, output_list).unwrap();
     assert_eq!(
-        futures::executor::block_on(report).unwrap_err().identifier(),
+        futures::executor::block_on(report)
+            .unwrap_err()
+            .identifier(),
         Some("RunMat:details:DisplayUnavailable")
     );
     runtime.execution().close_pool(&pool.handle).unwrap();

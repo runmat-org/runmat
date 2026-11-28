@@ -249,10 +249,10 @@ mod tests {
     fn bench_session_command_returns_six_task_times_in_a_private_workspace() {
         use runmat_runtime::{
             context::{
-                GraphicsCallbackReceipt, GraphicsFlushDisposition, GraphicsFlushReceipt,
-                GraphicsFlushRequest, GraphicsPresentation, RuntimeGraphicsFlushOperation,
-                RuntimeGraphicsPresentationService, RuntimeGraphicsScene,
-                RuntimeGraphicsSceneProposal,
+                GraphicsCallbackPolicy, GraphicsCallbackReceipt, GraphicsFlushDisposition,
+                GraphicsFlushReceipt, GraphicsFlushRequest, GraphicsPresentation,
+                RuntimeGraphicsFlushOperation, RuntimeGraphicsPresentationService,
+                RuntimeGraphicsScene, RuntimeGraphicsSceneProposal,
             },
             RuntimeError,
         };
@@ -265,14 +265,14 @@ mod tests {
 
         /// A host that presents every flush at once, so the 2-D and 3-D
         /// tasks' drawnow calls complete as they do with a figure window.
-        struct Presented(bool);
+        struct Presented(bool, GraphicsCallbackReceipt);
         impl Future for Presented {
             type Output = Result<GraphicsFlushReceipt, RuntimeError>;
             fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
                 self.0 = true;
                 Poll::Ready(Ok(GraphicsFlushReceipt {
                     presentation: GraphicsPresentation::Presented,
-                    callbacks: GraphicsCallbackReceipt::Deferred,
+                    callbacks: self.1,
                 }))
             }
         }
@@ -290,8 +290,15 @@ mod tests {
         }
         struct Presenter;
         impl RuntimeGraphicsPresentationService for Presenter {
-            fn flush(&self, _: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
-                Box::pin(Presented(false))
+            fn flush(
+                &self,
+                request: GraphicsFlushRequest,
+            ) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
+                let callbacks = match request.callbacks {
+                    GraphicsCallbackPolicy::Process => GraphicsCallbackReceipt::Processed,
+                    GraphicsCallbackPolicy::Defer => GraphicsCallbackReceipt::Deferred,
+                };
+                Box::pin(Presented(false, callbacks))
             }
             fn admit_scene_update(
                 &self,
@@ -303,7 +310,10 @@ mod tests {
                 &self,
                 _: RuntimeGraphicsScene,
             ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
-                Ok(Box::pin(Presented(false)))
+                Ok(Box::pin(Presented(
+                    false,
+                    GraphicsCallbackReceipt::Deferred,
+                )))
             }
         }
 

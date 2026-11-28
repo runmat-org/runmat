@@ -20,9 +20,21 @@ const TIMES: BuiltinParamDescriptor = BuiltinParamDescriptor {
 
 const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
-        BuiltinSignatureDescriptor { label: "bench", inputs: &[], outputs: &[] },
-        BuiltinSignatureDescriptor { label: "bench(N)", inputs: &[COUNT], outputs: &[] },
-        BuiltinSignatureDescriptor { label: "t = bench(N)", inputs: &[COUNT], outputs: &[TIMES] },
+        BuiltinSignatureDescriptor {
+            label: "bench",
+            inputs: &[],
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "bench(N)",
+            inputs: &[COUNT],
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "t = bench(N)",
+            inputs: &[COUNT],
+            outputs: &[TIMES],
+        },
     ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,

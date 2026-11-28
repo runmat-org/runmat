@@ -222,7 +222,10 @@ mod tests {
         assert!(names("y = 1:5;\nfor i = 1:3\n  y = y + 1;\nend\n").is_empty());
         assert!(names("x(3) = 1;\nparfor i = 1:3\n  z(i) = i;\nend\n").is_empty());
         assert!(names("function y = f(y)\nfor i = 1:3\n  y(i) = 0;\nend\nend\n").is_empty());
-        assert_eq!(names("function y = f(n)\nfor i = 1:n\n  y(i) = i;\nend\nend\n"), ["y"]);
+        assert_eq!(
+            names("function y = f(n)\nfor i = 1:n\n  y(i) = i;\nend\nend\n"),
+            ["y"]
+        );
         assert!(names("x = ones(3);\nfor i = 1:3\n  x(i, y(end)) = 0;\nend\n").is_empty());
     }
 

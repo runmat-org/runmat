@@ -6,7 +6,9 @@ fn comparison_lists_references_and_this_computer_fastest_first() {
     let rows = comparison_rows(Some(&this));
     assert_eq!(rows.len(), BENCH_REFERENCES.len() + 1);
     assert_eq!(rows.iter().filter(|row| row.this_computer).count(), 1);
-    assert!(rows.windows(2).all(|pair| pair[0].total() <= pair[1].total()));
+    assert!(rows
+        .windows(2)
+        .all(|pair| pair[0].total() <= pair[1].total()));
     let table = comparison_table(&rows);
     assert!(table.starts_with("Computer"));
     for heading in ["LU", "FFT", "ODE", "Sparse", "2-D", "3-D", "Total"] {
@@ -33,6 +35,9 @@ fn references_are_labelled_and_complete() {
     for reference in BENCH_REFERENCES {
         assert!(!reference.label.is_empty());
         assert!(!reference.measured_with.is_empty());
-        assert!(reference.times.iter().all(|seconds| seconds.is_finite() && *seconds > 0.0));
+        assert!(reference
+            .times
+            .iter()
+            .all(|seconds| seconds.is_finite() && *seconds > 0.0));
     }
 }

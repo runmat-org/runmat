@@ -16,6 +16,7 @@ pub struct BenchReference {
 
 pub const BENCH_REFERENCES: &[BenchReference] = &[BenchReference {
     label: "Linux cloud VM, 32 vCPU x86-64, 256 GB, no display",
-    measured_with: "PLACEHOLDER: not yet measured; replace with the release CLI measurement before publishing",
+    measured_with:
+        "PLACEHOLDER: not yet measured; replace with the release CLI measurement before publishing",
     times: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
 }];

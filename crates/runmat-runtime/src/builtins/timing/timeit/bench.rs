@@ -8,8 +8,8 @@
 //! only adds rows to the comparison.
 
 use crate::call::BuiltinArguments;
-use crate::context::{measure_selected_benchmark, BenchmarkTask, RuntimeContext};
 use crate::context::SessionSourceEvaluation;
+use crate::context::{measure_selected_benchmark, BenchmarkTask, RuntimeContext};
 use crate::execution::{RootedValue, RootedValueSequence};
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use runmat_value::{Tensor, Value};
