@@ -148,6 +148,21 @@ const fn link(label: &'static str, url: &'static str) -> BuiltinDocumentationLin
     }
 }
 
+const LINKS: &[BuiltinDocumentationLink] = &[
+    link(
+                "MATLAB R2026a createJob",
+                "https://www.mathworks.com/help/releases/R2026a/parallel-computing/createjob.html",
+            ),
+            link(
+                "MATLAB R2026a createTask",
+                "https://www.mathworks.com/help/releases/R2026a/parallel-computing/createtask.html",
+            ),
+            link(
+                "MATLAB R2026a submit",
+                "https://www.mathworks.com/help/releases/R2026a/parallel-computing/submit.html",
+            ),
+];
+
 const fn documentation(name: &'static str, summary: &'static str) -> BuiltinDocumentation {
     BuiltinDocumentation {
         authority: BuiltinDocumentationAuthority::Catalog,
@@ -161,20 +176,7 @@ const fn documentation(name: &'static str, summary: &'static str) -> BuiltinDocu
         examples: EXAMPLES,
         example_exemption: None,
         faqs: &[],
-        links: &[
-            link(
-                "MATLAB R2026a createJob",
-                "https://www.mathworks.com/help/releases/R2026a/parallel-computing/createjob.html",
-            ),
-            link(
-                "MATLAB R2026a createTask",
-                "https://www.mathworks.com/help/releases/R2026a/parallel-computing/createtask.html",
-            ),
-            link(
-                "MATLAB R2026a submit",
-                "https://www.mathworks.com/help/releases/R2026a/parallel-computing/submit.html",
-            ),
-        ],
+        links: LINKS,
         media: &[],
         evidence: BuiltinDocumentationEvidence {
             implementation: &[BuiltinDocumentationLink {
