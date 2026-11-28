@@ -73,11 +73,21 @@ fn ensure_class() {
         }
         properties.insert(
             "UserData".into(),
-            property("UserData", MemberAccess::Public, MemberAccess::Public, false),
+            property(
+                "UserData",
+                MemberAccess::Public,
+                MemberAccess::Public,
+                false,
+            ),
         );
         properties.insert(
             "NumWorkers".into(),
-            property("NumWorkers", MemberAccess::Public, MemberAccess::Public, true),
+            property(
+                "NumWorkers",
+                MemberAccess::Public,
+                MemberAccess::Public,
+                true,
+            ),
         );
         for name in [SCOPE, NUM_WORKERS, CAPACITY] {
             properties.insert(
@@ -114,15 +124,19 @@ pub(crate) fn create(
     ensure_class();
     let capacity = runtime.execution().local_cluster_capacity();
     let scope = runtime.execution().scope_id().to_string();
-    let empty = Value::Tensor(runmat_value::Tensor::new(Vec::new(), vec![0, 0]).map_err(
-        |message| error("RunMat:parcluster:Allocation", message),
-    )?);
+    let empty = Value::Tensor(
+        runmat_value::Tensor::new(Vec::new(), vec![0, 0])
+            .map_err(|message| error("RunMat:parcluster:Allocation", message))?,
+    );
     let mut fields: Vec<(&str, Value)> = vec![
         ("Profile", Value::from(profile)),
         ("Type", Value::from("local")),
         ("Modified", Value::Bool(false)),
         ("Host", Value::from(super::host_name().as_str())),
-        ("OperatingSystem", Value::from(super::operating_system_name())),
+        (
+            "OperatingSystem",
+            Value::from(super::operating_system_name()),
+        ),
         ("RequiresOnlineLicensing", Value::Bool(false)),
         ("LicenseNumber", Value::from("")),
         ("UserData", empty),
@@ -130,9 +144,9 @@ pub(crate) fn create(
         (crate::HANDLE_VALID_FLAG_PROPERTY, Value::Bool(true)),
     ];
     if let Some(capacity) = capacity {
-        let workers = settings
-            .num_workers
-            .map_or(capacity.num_workers, |saved| saved.min(capacity.num_workers));
+        let workers = settings.num_workers.map_or(capacity.num_workers, |saved| {
+            saved.min(capacity.num_workers)
+        });
         fields.push((CAPACITY, Value::Num(f64::from(capacity.num_workers))));
         fields.push((NUM_WORKERS, Value::Num(f64::from(workers))));
         fields.push(("PreferredPoolNumWorkers", Value::Num(f64::from(workers))));
@@ -149,7 +163,10 @@ pub(crate) fn create(
     )?;
     object.with_owned(|object| {
         let target = runmat_gc::gc_allocate_rooted(object).map_err(|cause| {
-            error("RunMat:parcluster:Allocation", format!("cluster allocation failed: {cause}"))
+            error(
+                "RunMat:parcluster:Allocation",
+                format!("cluster allocation failed: {cause}"),
+            )
         })?;
         let handle = Value::HandleObject(HandleRef {
             class_name: CLUSTER_CLASS.into(),
@@ -157,7 +174,10 @@ pub(crate) fn create(
             valid: true,
         });
         target.unroot().map_err(|cause| {
-            error("RunMat:parcluster:Allocation", format!("cluster publication failed: {cause}"))
+            error(
+                "RunMat:parcluster:Allocation",
+                format!("cluster publication failed: {cause}"),
+            )
         })?;
         Ok(handle)
     })
@@ -194,7 +214,9 @@ pub(crate) fn session_cluster(
     if object.property(SCOPE) != Some(&Value::from(scope.as_str())) {
         return None;
     }
-    let profile = object.property("Profile").and_then(|v| String::try_from(v).ok())?;
+    let profile = object
+        .property("Profile")
+        .and_then(|v| String::try_from(v).ok())?;
     let num_workers = match object.property(NUM_WORKERS) {
         Some(Value::Num(n)) => Some(*n as u32),
         _ => None,
@@ -205,7 +227,9 @@ pub(crate) fn session_cluster(
 fn invalid_cluster(builtin: &str) -> crate::RuntimeError {
     error(
         &format!("RunMat:{builtin}:InvalidCluster"),
-        format!("{builtin} requires a local cluster object that parcluster returned in this session"),
+        format!(
+            "{builtin} requires a local cluster object that parcluster returned in this session"
+        ),
     )
 }
 
@@ -233,7 +257,10 @@ fn publish(
     let replacement = Value::Object(replacement);
     let old = runmat_gc::gc_with_value_mut(&handle.target, |target| {
         let Value::Object(live) = target else {
-            return Err(error("RunMat:parcluster:InvalidProperty", "cluster target is not an object"));
+            return Err(error(
+                "RunMat:parcluster:InvalidProperty",
+                "cluster target is not an object",
+            ));
         };
         if !live.shares_generation_with(snapshot) {
             return Err(error(
@@ -253,7 +280,10 @@ fn publish(
 
 pub(crate) fn num_workers(value: &Value) -> BuiltinResult<Value> {
     let (_, object) = live_object(value).ok_or_else(|| invalid_cluster("parcluster"))?;
-    Ok(object.property(NUM_WORKERS).cloned().unwrap_or(Value::Num(0.0)))
+    Ok(object
+        .property(NUM_WORKERS)
+        .cloned()
+        .unwrap_or(Value::Num(0.0)))
 }
 
 /// `c.NumWorkers = n`: a positive integer no larger than the workers the
@@ -271,12 +301,12 @@ pub(crate) fn set_num_workers(
     let requested = f64::try_from(value)
         .ok()
         .filter(|n| *n >= 1.0 && n.fract() == 0.0)
-    .ok_or_else(|| {
-        error(
-            "RunMat:parcluster:InvalidNumWorkers",
-            "NumWorkers must be a positive integer scalar",
-        )
-    })?;
+        .ok_or_else(|| {
+            error(
+                "RunMat:parcluster:InvalidNumWorkers",
+                "NumWorkers must be a positive integer scalar",
+            )
+        })?;
     if requested > capacity {
         return Err(error(
             "RunMat:parcluster:InvalidNumWorkers",
@@ -310,7 +340,9 @@ pub(crate) async fn save(
     super::profiles::save(runtime, builtin, &target, settings).await?;
     // Saving may suspend; publish against the object as it is now.
     let (handle, object) = live_object(receiver).ok_or_else(|| invalid_cluster(builtin))?;
-    let stored = super::profiles::builtin_name(&target).unwrap_or(&target).to_owned();
+    let stored = super::profiles::builtin_name(&target)
+        .unwrap_or(&target)
+        .to_owned();
     publish(
         runtime,
         &handle,
