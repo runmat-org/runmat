@@ -437,7 +437,11 @@ pub(super) fn place_text(
         .ok_or_else(|| EditError::new("type the text to place"))?;
     let text = &project.circuit_text;
     // Edit on a note (its Outline row) rewrites its text in place, under its name and place.
-    if let Some(id) = request.replace.as_deref().filter(|id| id.starts_with("text:")) {
+    if let Some(id) = request
+        .replace
+        .as_deref()
+        .filter(|id| id.starts_with("text:"))
+    {
         let (sheet_name, name, at) = note_statement(project, id)?;
         let line = format!("{} {name} = {}", words::TEXT, quote(words_in));
         let edit = TextEdit::replace(
@@ -528,7 +532,10 @@ fn note_statement(project: &Project, id: &str) -> Result<(String, String, super:
         .and_then(|rest| rest.rsplit_once('/'))
         .ok_or_else(bad)?;
     let sheet_name = if page.is_empty() || page.starts_with('/') {
-        super::sheet_def_of(project, &crate::ids::NamePath::parse(if page.is_empty() { "/" } else { page }))?
+        super::sheet_def_of(
+            project,
+            &crate::ids::NamePath::parse(if page.is_empty() { "/" } else { page }),
+        )?
     } else {
         page.to_owned()
     };
@@ -546,7 +553,9 @@ fn note_statement(project: &Project, id: &str) -> Result<(String, String, super:
                     && text[s.start..s.end][words::TEXT.len()..]
                         .trim_start()
                         .strip_prefix(name)
-                        .is_some_and(|rest| rest.starts_with(|c: char| c.is_whitespace() || c == '='))
+                        .is_some_and(|rest| {
+                            rest.starts_with(|c: char| c.is_whitespace() || c == '=')
+                        })
             })
         })
         .ok_or_else(|| EditError::new(format!("sheet `{sheet_name}` has no note `{name}`")))?;

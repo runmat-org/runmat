@@ -265,7 +265,11 @@ fn test_point_form(project: &Project, pad: &str) -> Result<EditForm, EditError> 
     values.insert("nets".into(), json!([format!("net:{net}")]));
     values.insert(
         "side".into(),
-        json!(if f.side == crate::layout::Side::Top { "top" } else { "bottom" }),
+        json!(if f.side == crate::layout::Side::Top {
+            "top"
+        } else {
+            "bottom"
+        }),
     );
     if let Some(crate::library::PadShape::Circle { d }) = f.package.pads.first().map(|p| &p.shape) {
         values.insert("diameter".into(), json!(crate::geom::to_mm(*d)));

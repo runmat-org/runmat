@@ -469,12 +469,20 @@ fn a_test_point_reopens_from_its_pad_in_place_and_delete_takes_it_off_the_board(
     again.values.insert("diameter".into(), json!(1.5));
     run(&mut files, LAYOUT, reopened(again, "pad:TP1.1"));
     let board = parse_board(LAYOUT, &files[LAYOUT]).board.unwrap();
-    let tp = board.footprint_by_ref("TP1").expect("TP1 kept its designator");
+    let tp = board
+        .footprint_by_ref("TP1")
+        .expect("TP1 kept its designator");
     assert_eq!(tp.at, at, "the test point stays where it was");
     assert_eq!(tp.side, runmat_circuit::layout::Side::Top);
     assert!(board.footprint_by_ref("TP2").is_none(), "Edit replaced TP1");
     // A component's pad reopens nothing.
-    let refused = runtime::edit_form(LAYOUT, &files[LAYOUT], &files, &CompileOptions::default(), "pad:C900.1");
+    let refused = runtime::edit_form(
+        LAYOUT,
+        &files[LAYOUT],
+        &files,
+        &CompileOptions::default(),
+        "pad:C900.1",
+    );
     assert!(refused.is_err());
     delete(&mut files, LAYOUT, &["pad:TP1.1"]);
     let board = parse_board(LAYOUT, &files[LAYOUT]).board.unwrap();
