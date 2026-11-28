@@ -1,11 +1,19 @@
 use super::*;
 use crate::context::{IsolatedMemoryPreferenceService, RuntimeServicePorts};
 use crate::execution::{value_codec::encode_durable_value, RuntimeExecutionService};
-use futures::executor::block_on;
 use runmat_value::{IntValue, UnboundedObjectBuilder};
 use std::rc::Rc;
 mod display;
 mod validation;
+
+/// Settings handles live on the process-wide GC heap. Other runtime tests
+/// (the preference store tests among them) reset that heap under the GC test
+/// lock, so every settings test holds the same lock and starts from a clean
+/// heap.
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    let _gc = runmat_gc::gc_test_guard();
+    futures::executor::block_on(future)
+}
 
 fn runtime() -> (RuntimeContext, Rc<IsolatedMemoryPreferenceService>) {
     crate::builtins::wasm_registry::register_all();
