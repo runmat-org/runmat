@@ -132,10 +132,10 @@ fn script_output_contract_values_are_rendered_once() {
             "syms Y(X)\ncondition = eq(Y(0), 0)",
             "condition = Y(0) == 0\n",
         ),
-        ("disp(5); disp(5); 5", "5\n5\nans = 5\n"),
+        ("disp(5); disp(5); 5", "     5\n     5\nans = 5\n"),
         ("x = 42;", ""),
         ("2 + 3;", ""),
-        ("disp(5); x = 42;", "5\n"),
+        ("disp(5); x = 42;", "     5\n"),
         ("fprintf('a'); fprintf('a');", "aa"),
     ] {
         let output = run_output_contract_script(source, false);
@@ -1097,7 +1097,7 @@ fn dash_aliases_compile_multiline_stdin_as_one_script() -> Result<(), Box<dyn st
             "args={args:?}, stderr={}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert_eq!(String::from_utf8_lossy(&output.stdout), "4\n");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "     4\n");
     }
     Ok(())
 }
@@ -1356,18 +1356,18 @@ fn script_statement_calls_run_at_nargout_zero() {
         function r = seen()\nr = nargout;\nend\n";
     for (statements, expected) in [
         ("twice(4)", "ans = 8\n"),
-        ("twice(4);\ndisp(ans)", "8\n"),
+        ("twice(4);\ndisp(ans)", "     8\n"),
         ("seen()", "ans = 0\n"),
         ("noout()\nnoout;\nnoout", ""),
         ("h = @noout;\nh()\nh();", ""),
-        ("5;\nmaybe(0)\nmaybe(0);\ndisp(ans)", "5\n"),
+        ("5;\nmaybe(0)\nmaybe(0);\ndisp(ans)", "     5\n"),
         ("maybe(1)", "ans = 1\n"),
         ("k = @() 9;\nk()", "ans = 9\n"),
-        ("s.f = @() 7;\ns.f();\ndisp(ans)", "7\n"),
-        ("x = [10 20 30];\nx(2);\ndisp(ans)\nx(3)", "20\nans = 30\n"),
-        ("c = {6, 7};\nc{1};\ndisp(ans)", "6\n"),
-        ("s.f = 4;\ns.f;\ndisp(ans)", "4\n"),
-        ("5;\ntic\ntic;\ndisp(ans)", "5\n"),
+        ("s.f = @() 7;\ns.f();\ndisp(ans)", "     7\n"),
+        ("x = [10 20 30];\nx(2);\ndisp(ans)\nx(3)", "    20\nans = 30\n"),
+        ("c = {6, 7};\nc{1};\ndisp(ans)", "     6\n"),
+        ("s.f = 4;\ns.f;\ndisp(ans)", "     4\n"),
+        ("5;\ntic\ntic;\ndisp(ans)", "     5\n"),
     ] {
         let source = format!("{statements}\n{FUNCTIONS}");
         let output = run_output_contract_script(&source, false);
