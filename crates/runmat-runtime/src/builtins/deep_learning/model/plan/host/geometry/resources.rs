@@ -88,11 +88,12 @@ impl ResourceShapes {
 
     pub(super) fn before_initialization(
         layers: &[Value],
+        dag: Option<&crate::builtins::deep_learning::model::topology::HostDag>,
         canonical_network: Option<&ObjectInstance>,
         function: &'static str,
     ) -> BuiltinResult<Self> {
-        let rows = parameters::view_layers(layers, function)?;
-        let planned = initialization::planned_parameter_shapes(layers, function)?
+        let rows = parameters::view_layers_with_dag(layers, dag, function)?;
+        let planned = initialization::planned_parameter_shapes(layers, dag, function)?
             .into_iter()
             .map(|(index, role, shape)| ((index, role), shape))
             .collect::<HashMap<_, _>>();

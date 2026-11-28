@@ -15,7 +15,7 @@ pub(in crate::builtins) fn layers_from_network_value(
     copy_layers_for_network(layers)
 }
 
-pub(super) fn copy_layers_for_network(
+pub(in crate::builtins::deep_learning) fn copy_layers_for_network(
     layers: &[Value],
 ) -> BuiltinResult<(CellArray, RootedValueLease)> {
     let context = crate::context::legacy::active();
@@ -51,6 +51,38 @@ pub(in crate::builtins) fn layers_from_network_ref<'a>(
             }
         }
         other => layer_slice(other, function),
+    }
+}
+
+/// Borrow the layers a training call consumes, with their data routes.
+/// Training runs a branched graph along the host DAG route, so a layer graph
+/// or network is admitted with `Topology::for_inference` (a dlnetwork with
+/// `Topology::for_dlnetwork`) instead of the chain-only check of
+/// [`layers_from_network_ref`]. A chain has no routes.
+pub(in crate::builtins::deep_learning) fn training_layers_from_network_ref<'a>(
+    value: &'a Value,
+    function: &'static str,
+) -> BuiltinResult<(&'a [Value], Option<super::topology::HostDag>)> {
+    use super::topology::Topology;
+    match value {
+        Value::Object(object)
+            if object.class_name().is(super::LAYER_GRAPH_CLASS)
+                || is_deep_learning_network_object(object) =>
+        {
+            if object.property("Layers").is_none() {
+                validate_sequential_connections(object, function)?;
+                return Ok((&[], None));
+            }
+            let layers = super::layer_collection::stored_layers(object, function)?;
+            let connections = object.property("Connections");
+            let (_, dag) = if object.class_name().is(DLNETWORK_CLASS) {
+                Topology::for_dlnetwork(layers, connections, function)?
+            } else {
+                Topology::for_inference(layers, connections, function)?
+            };
+            Ok((layers, dag))
+        }
+        other => layer_slice(other, function).map(|layers| (layers, None)),
     }
 }
 
@@ -115,6 +147,7 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
 ) -> BuiltinResult<Value> {
     use super::topology::{
         Topology, HOST_DAG_FEEDFORWARD, NAMED_PREDICTOR_METADATA, SEQUENTIAL_FEEDFORWARD,
+        UNINITIALIZED_GRAPH_METADATA,
     };
 
     let context = crate::context::legacy::active();
@@ -168,10 +201,21 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
     )?;
     let layers_data = layers.data();
     let names = layer_names(layers_data, function)?;
+    let requested_initialize = if named {
+        Some(false)
+    } else {
+        take_initialize(&mut options, function)?
+    };
+    let mut graph_metadata = false;
     let (topology, dag) = if let Some(topology) = named_topology {
         (topology, None)
     } else if class_name == super::DAG_NETWORK_CLASS {
         Topology::for_inference(layers_data, connections.as_ref(), function)?
+    } else if class_name == super::DLNETWORK_CLASS && requested_initialize == Some(false) {
+        let (topology, dag, metadata) =
+            Topology::for_uninitialized_dlnetwork(layers_data, connections.as_ref(), function)?;
+        graph_metadata = metadata;
+        (topology, dag)
     } else if class_name == super::DLNETWORK_CLASS {
         Topology::for_dlnetwork(layers_data, connections.as_ref(), function)?
     } else {
@@ -243,11 +287,6 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
     } else {
         port_names_value(class_name, ports.input_names(), function)?
     };
-    let requested_initialize = if named {
-        Some(false)
-    } else {
-        take_initialize(&mut options, function)?
-    };
     let initial_state = super::state::initial_with_defaults(
         layers_data,
         requested_initialize.unwrap_or(true),
@@ -277,6 +316,8 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
             "SupportedExecution".to_string(),
             Value::string(if named {
                 NAMED_PREDICTOR_METADATA
+            } else if graph_metadata {
+                UNINITIALIZED_GRAPH_METADATA
             } else if dag.is_some() {
                 HOST_DAG_FEEDFORWARD
             } else {

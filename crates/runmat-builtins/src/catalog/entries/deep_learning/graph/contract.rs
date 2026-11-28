@@ -124,6 +124,54 @@ const CONNECT_LAYERS_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSigna
     inputs: &CONNECT_INPUTS,
     outputs: &GRAPH,
 }];
+const INITIALIZE_INPUTS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "net",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "dlnetwork to initialize.",
+    },
+    BuiltinParamDescriptor {
+        name: "X1,...,XN",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Example dlarray inputs, one per network input.",
+    },
+];
+const INITIALIZE_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "netUpdated",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Initialized dlnetwork.",
+}];
+const INITIALIZE_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+    BuiltinSignatureDescriptor {
+        label: "netUpdated = initialize(net)",
+        inputs: &INITIALIZE_INPUTS_NET,
+        outputs: &INITIALIZE_OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "netUpdated = initialize(net,X1,...,XN)",
+        inputs: &INITIALIZE_INPUTS,
+        outputs: &INITIALIZE_OUTPUT,
+    },
+];
+const INITIALIZE_INPUTS_NET: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "net",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "dlnetwork to initialize.",
+}];
+pub const INITIALIZE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &INITIALIZE_SIGNATURES,
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &GRAPH_ERRORS,
+};
 pub const ADD_LAYERS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &ADD_LAYERS_SIGNATURES,
     output_mode: BuiltinOutputMode::Fixed,

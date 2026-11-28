@@ -444,6 +444,57 @@ pub(super) async fn connect_layers_builtin(
     .await
 }
 
+/// R2026a `netUpdated = initialize(net)` and `initialize(net,X1,...,XN)`:
+/// the network's layers and connections are admitted again as a connected
+/// dlnetwork, and every unset learnable and state value is initialized (from
+/// the example inputs when given). Set values are kept; an initialized
+/// network is returned unchanged.
+#[runtime_builtin(
+    name = "initialize",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::deep_learning::graph"
+)]
+pub(super) async fn initialize_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    const NAME: &str = "initialize";
+    super::errors::admit_single_output(NAME, &runmat_builtins::GRAPH_INVALID_INPUT)?;
+    let Some(Value::Object(net)) = args.view().first() else {
+        return Err(graph_error(
+            NAME,
+            "initialize: the first input must be a dlnetwork",
+        ));
+    };
+    if !net.class_name().is(super::model::DLNETWORK_CLASS) {
+        return Err(graph_error(
+            NAME,
+            "initialize: the first input must be a dlnetwork",
+        ));
+    }
+    if matches!(net.property("Initialized"), Some(Value::Bool(true))) {
+        if args.len() > 1 {
+            return Err(graph_error(
+                NAME,
+                "initialize: example inputs require an uninitialized network",
+            ));
+        }
+        return Ok(Value::Object(net.clone()));
+    }
+    let (layers, sources, destinations, _) = editable_graph(&args[0], NAME)?;
+    let connections = topology::connection_rows(sources, destinations, NAME)?;
+    let graph = layer_graph_from_layers(runtime.as_ref(), layers, Some(&connections), NAME)?;
+    let mut call = Vec::with_capacity(args.len());
+    call.push(graph);
+    call.extend(args.view().iter().skip(1).cloned());
+    let rooted = match runtime.as_ref() {
+        Some(runtime) => crate::call_builtin_async_in_context(runtime, "dlnetwork", &call).await?,
+        None => crate::call_builtin_async("dlnetwork", &call).await?,
+    };
+    Ok(rooted.value().clone())
+}
+
 #[runtime_builtin(
     name = "analyzeNetwork",
     binding_variant = "default",

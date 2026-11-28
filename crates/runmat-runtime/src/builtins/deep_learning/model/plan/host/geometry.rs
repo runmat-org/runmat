@@ -383,11 +383,16 @@ fn admit_uninitialized_geometry(
     invocation: UninitializedInput,
     function: &'static str,
 ) -> BuiltinResult<TrainingGeometry> {
-    let layers = layers_from_network_ref(source, function)?;
-    validate_sequential_topology(layers, function)?;
     // Training admits branched graphs through the host DAG route; example
     // initialization stays chain-only.
-    let (topology, dag) = if matches!(invocation, UninitializedInput::Training { .. }) {
+    let training = matches!(invocation, UninitializedInput::Training { .. });
+    let layers = if training {
+        crate::builtins::deep_learning::model::training_layers_from_network_ref(source, function)?.0
+    } else {
+        layers_from_network_ref(source, function)?
+    };
+    validate_sequential_topology(layers, function)?;
+    let (topology, dag) = if training {
         Topology::for_inference(layers, topology::connections_value(source), function)?
     } else {
         (
@@ -419,8 +424,12 @@ fn admit_uninitialized_geometry(
         Value::Object(object) if is_deep_learning_network_object(object) => Some(object),
         _ => None,
     };
-    let mut shapes =
-        resources::ResourceShapes::before_initialization(layers, canonical_network, function)?;
+    let mut shapes = resources::ResourceShapes::before_initialization(
+        layers,
+        dag.as_ref(),
+        canonical_network,
+        function,
+    )?;
     let hidden_inputs = ports
         .into_iter()
         .zip(hidden_examples.iter().copied())

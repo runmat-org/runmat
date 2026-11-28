@@ -11,7 +11,7 @@ mod tests;
 
 pub use contract::{
     ADD_LAYERS_DESCRIPTOR, ANALYZE_NETWORK_DESCRIPTOR, CONNECT_LAYERS_DESCRIPTOR,
-    GRAPH_INVALID_INPUT, LAYER_GRAPH_DESCRIPTOR, REPLACE_LAYER_DESCRIPTOR,
+    GRAPH_INVALID_INPUT, INITIALIZE_DESCRIPTOR, LAYER_GRAPH_DESCRIPTOR, REPLACE_LAYER_DESCRIPTOR,
 };
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
@@ -20,7 +20,21 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &REPLACE_LAYER_CATALOG_ENTRY,
     &ADD_LAYERS_CATALOG_ENTRY,
     &CONNECT_LAYERS_CATALOG_ENTRY,
+    &INITIALIZE_CATALOG_ENTRY,
 ];
+
+pub const INITIALIZE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "initialize" },
+    documentation: documentation::INITIALIZE,
+    descriptor: &INITIALIZE_DESCRIPTOR,
+    contract: BuiltinContractDeclaration {
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
+            inference::edit_graph as fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
+        )),
+        ..LAYER_GRAPH_CATALOG_ENTRY.contract
+    },
+    ..LAYER_GRAPH_CATALOG_ENTRY
+};
 
 pub const ADD_LAYERS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     identity: BuiltinCatalogIdentity { name: "addLayers" },

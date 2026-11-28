@@ -220,9 +220,13 @@ fn recurrent_geometry(
 }
 
 impl FactorPlan {
-    pub(super) fn admit(layers: &[Value], function: &'static str) -> BuiltinResult<Self> {
+    pub(super) fn admit(
+        layers: &[Value],
+        dag: Option<&crate::builtins::deep_learning::model::topology::HostDag>,
+        function: &'static str,
+    ) -> BuiltinResult<Self> {
         let mut values = HashMap::new();
-        for row in parameters::view_layers(layers, function)? {
+        for row in parameters::view_layers_with_dag(layers, dag, function)? {
             let Value::Object(layer) = &layers[row.key.layer_index] else {
                 unreachable!("canonical parameter view admitted layer")
             };
@@ -319,7 +323,7 @@ mod tests {
         ))
         .unwrap();
         let mut layers = vec![input, dense];
-        let plan = FactorPlan::admit(&layers, "test").unwrap();
+        let plan = FactorPlan::admit(&layers, None, "test").unwrap();
         let rows = parameters::view_layers(&layers, "test").unwrap();
         assert_eq!(
             plan.get(&rows[0].key, "test").unwrap().learning.at_slot(0),
@@ -337,7 +341,7 @@ mod tests {
         layer
             .replace_dl_property("BiasL2Factor", Value::Num(f64::NAN))
             .expect("fixture property");
-        assert!(FactorPlan::admit(&layers, "test").is_err());
+        assert!(FactorPlan::admit(&layers, None, "test").is_err());
     }
 
     #[test]
@@ -367,7 +371,7 @@ mod tests {
             .replace_dl_property(&name, value)
             .expect("fixture property");
         let rows = parameters::view_layers(&layers, "test").unwrap();
-        let plan = FactorPlan::admit(&layers, "test").unwrap();
+        let plan = FactorPlan::admit(&layers, None, "test").unwrap();
         for row in rows {
             let native = plan
                 .get(&row.key, "test")
@@ -412,7 +416,7 @@ mod tests {
             .iter()
             .find(|row| row.key.role == ParameterRole::Bias)
             .unwrap();
-        let plan = FactorPlan::admit(&layers, "test").unwrap();
+        let plan = FactorPlan::admit(&layers, None, "test").unwrap();
         let native = plan
             .get(&bias.key, "test")
             .unwrap()
@@ -432,7 +436,7 @@ mod tests {
         layer
             .replace_dl_property(&name, column)
             .expect("fixture property");
-        assert!(FactorPlan::admit(&layers, "test").is_err());
+        assert!(FactorPlan::admit(&layers, None, "test").is_err());
         let Value::Object(layer) = &mut layers[1] else {
             unreachable!()
         };
@@ -440,7 +444,7 @@ mod tests {
         layer
             .replace_dl_property(&name, short)
             .expect("fixture property");
-        assert!(FactorPlan::admit(&layers, "test").is_err());
+        assert!(FactorPlan::admit(&layers, None, "test").is_err());
     }
 
     #[test]
