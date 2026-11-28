@@ -226,7 +226,7 @@ async fn cat_builtin(
         if like.explicit {
             return Err(cat_err("cat: 'like' does not support datetime arrays"));
         }
-        return temporal::concatenate(dim_zero, inputs, &like, context.as_ref());
+        return temporal::concatenate(dim_zero, inputs, &like, context.as_ref()).await;
     }
 
     if inputs

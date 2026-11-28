@@ -49,6 +49,23 @@ pub fn parse_with_profile(input: &str, profile: ParseProfile) -> Result<Program,
     parse_with_profile_observing_line_comments(input, profile, |_, _| {})
 }
 
+/// Parse one interactive submission. `workspace_variables` are the names the
+/// workspace already holds: like names the source assigns, a statement that
+/// starts with one of them is an expression, never command syntax, so after
+/// `x = 5` in an earlier submission `x -1` subtracts
+/// (www.mathworks.com/help/matlab/matlab_prog/command-vs-function-syntax.html).
+pub fn parse_with_profile_and_variables<'a>(
+    input: &str,
+    profile: ParseProfile,
+    workspace_variables: impl IntoIterator<Item = &'a str>,
+) -> Result<Program, SyntaxError> {
+    let mut parser = prepare_parser(input, profile, |_, _| {}, None)?;
+    parser
+        .assigned_names
+        .extend(workspace_variables.into_iter().map(str::to_owned));
+    parser.parse_program()
+}
+
 /// Pass genuine lexer line comments to a source tooling consumer during the
 /// canonical parse. Strings, section markers and block comments stay separate.
 pub fn parse_with_options_observing_line_comments(

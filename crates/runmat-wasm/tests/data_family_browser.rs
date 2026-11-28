@@ -272,6 +272,8 @@ async fn data_family_documented_forms_execute_in_browser() {
         ("temporal_text_forms.m", TEMPORAL_TEXT_FORMS),
         ("evalc_callsite_forms.m", EVALC_CALLSITE_FORMS),
         ("round_fifteen_forms.m", ROUND_FIFTEEN_FORMS),
+        ("round_sixteen_setup.m", "x16 = 5;"),
+        ("round_sixteen_forms.m", ROUND_SIXTEEN_FORMS),
     ];
     let mut failures = Vec::new();
     for (name, program) in programs {

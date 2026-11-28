@@ -7,6 +7,7 @@ mod business_day_builtins;
 mod calendar;
 mod calendar_duration;
 mod calendar_duration_builtins;
+mod calendar_duration_display;
 mod capabilities;
 mod char_conversion;
 mod component_builtins;
@@ -62,6 +63,10 @@ pub(crate) use self::calendar_duration_builtins::{
     __runmat_wasm_register_builtin_calweeks_builtin,
     __runmat_wasm_register_builtin_calyears_builtin,
     __runmat_wasm_register_builtin_iscalendarduration_builtin,
+};
+pub(crate) use self::calendar_duration_display::CalendarDurationTextView;
+pub use self::calendar_duration_display::{
+    calendar_duration_display_text, calendar_duration_summary,
 };
 pub use self::capabilities::{
     DATESHIFT_EXTENSIONS, DAY_EXTENSIONS, HOUR_EXTENSIONS, MINUTE_EXTENSIONS, MONTH_EXTENSIONS,
@@ -125,6 +130,7 @@ pub(crate) use self::operators::{
     __runmat_wasm_register_builtin_calendar_duration_minus,
     __runmat_wasm_register_builtin_calendar_duration_ne,
     __runmat_wasm_register_builtin_calendar_duration_plus,
+    __runmat_wasm_register_builtin_calendar_duration_subsref,
     __runmat_wasm_register_builtin_datetick_builtin, __runmat_wasm_register_builtin_datetime_eq,
     __runmat_wasm_register_builtin_datetime_ge, __runmat_wasm_register_builtin_datetime_gt,
     __runmat_wasm_register_builtin_datetime_le, __runmat_wasm_register_builtin_datetime_lt,

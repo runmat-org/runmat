@@ -2,7 +2,9 @@
 //! Function Syntax"
 //! (www.mathworks.com/help/matlab/matlab_prog/command-vs-function-syntax.html).
 
-use runmat_parser::{parse_with_options, CompatMode, Expr, ParserOptions, Stmt};
+use runmat_parser::{
+    parse_with_options, parse_with_profile_and_variables, CompatMode, Expr, ParserOptions, Stmt,
+};
 
 mod parse;
 use parse::parse;
@@ -157,6 +159,17 @@ fn assigned_names_stay_expressions() {
     // The function's own name is not a variable.
     let program = parse("function f(x)\nend\nf -1").unwrap();
     assert!(format!("{program:?}").contains("CommandCall(\"f\""));
+}
+
+/// At the prompt, a variable from an earlier submission is a variable too.
+#[test]
+fn workspace_variables_stay_expressions() {
+    let profile: runmat_parser::ParseProfile = ParserOptions::new(CompatMode::Matlab).into();
+    let program = parse_with_profile_and_variables("x -1", profile, ["x"]).unwrap();
+    assert!(!format!("{program:?}").contains("CommandCall"));
+    // Other names keep command syntax.
+    let program = parse_with_profile_and_variables("ls -1", profile, ["x"]).unwrap();
+    assert!(format!("{program:?}").contains("CommandCall(\"ls\""));
 }
 
 #[test]

@@ -82,7 +82,7 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
                 payload: ClassArrayPayload::RealNumeric,
             },
             Vec::new(),
-            vec!["plus", "minus", "uplus", "uminus", "eq", "ne"],
+            vec!["plus", "minus", "uplus", "uminus", "eq", "ne", "subsref"],
         )
     } else if identity.is(standard::NOMINAL) {
         (

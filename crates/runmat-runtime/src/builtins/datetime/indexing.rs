@@ -99,3 +99,46 @@ pub(super) async fn datetime_indexing(
     )?)
     .map_err(|error| error.into_runtime_error())
 }
+
+/// `c(idx)` on a calendarDuration array: one index plan selects the month and
+/// day components together, so the result keeps the selected shape.
+pub(super) async fn calendar_duration_indexing(
+    runtime: Option<&crate::context::RuntimeContext>,
+    obj: Value,
+    step: crate::object::indexing::ObjectSubscript,
+) -> BuiltinResult<RootedValue> {
+    let (months, days) = calendar_duration_tensors_from_value(&obj).map_err(|_| {
+        datetime_error("calendarDuration.subsref: receiver must be a calendarDuration object")
+    })?;
+    let crate::object::indexing::ObjectIndexSelector::IndexValues { components } = step.selector()
+    else {
+        return Err(datetime_error(
+            "calendarDuration.subsref: invalid index selector",
+        ));
+    };
+    if components.is_empty() {
+        return RootedValue::new(obj).map_err(|error| error.into_runtime_error());
+    }
+    let index_error = |err: crate::RuntimeError| {
+        datetime_error(format!("calendarDuration.subsref: {}", err.message()))
+    };
+    let selectors =
+        crate::indexing::selectors::build_component_selectors(components, months.shape(), false)
+            .await
+            .map_err(index_error)?;
+    let plan =
+        crate::indexing::plan::build_index_plan(&selectors, components.len(), months.shape())
+            .map_err(index_error)?;
+    let read = |values: Tensor| -> BuiltinResult<Tensor> {
+        let indexed = crate::indexing::value::read_with_plan(Value::Tensor(values), &plan)
+            .map_err(index_error)?;
+        tensor::value_into_tensor_for("calendarDuration index", indexed)
+            .map_err(|message| datetime_error(format!("calendarDuration.subsref: {message}")))
+    };
+    let months = read(months)?;
+    let days = read(days)?;
+    RootedValue::new(calendar_duration_object_from_tensors(
+        runtime, months, days,
+    )?)
+    .map_err(|error| error.into_runtime_error())
+}

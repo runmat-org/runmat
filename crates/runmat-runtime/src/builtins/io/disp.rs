@@ -159,7 +159,8 @@ pub(crate) mod formatted_text;
 use render::render_value;
 use render::FinitePreview;
 pub(crate) use render::{
-    default_object_display_lines, display_atom, format_for_disp, format_for_display,
+    default_object_display_lines, dense_array_display_text, display_atom, format_for_disp,
+    format_for_display,
     format_member_lines, write_display_string_element,
 };
 

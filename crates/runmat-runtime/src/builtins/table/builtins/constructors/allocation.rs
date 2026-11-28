@@ -696,7 +696,7 @@ mod tests {
                     &zoned,
                     "1970-01-02  NaT       \nNaT         1970-01-03\n",
                     "-00:00:01.25\nInf         \n",
-                    "calendarDuration(props=2)\n",
+                    "2mo 5d\n",
                     "2x1 struct array with fields:\n    Payload\n    Details\n",
                     "    Payload: 18446744073709551615\n    Details: '''x'\n        'yz'\n",
                     "2x1 pkg.PreviewItem array\n",

@@ -614,7 +614,37 @@ fn integer_tensor_display_uses_exact_backing_storage() {
 
     let lines = format_for_disp(&Value::Tensor(tensor));
 
-    assert_eq!(lines, vec![format!("{}  {}", u64::MAX, 1_u64 << 63)]);
+    // One field for the array: the widest element after three spaces.
+    assert_eq!(lines, vec![format!("   {}    {}", u64::MAX, 1_u64 << 63)]);
+}
+
+/// MATLAB's integer and logical layout: `int8([-5.5 5.5])` is `   -6    6`
+/// (www.mathworks.com/help/matlab/ref/int8.html) and logical arrays show
+/// `   1   0   1`; double matrices keep the disp field (`     1     2`).
+#[test]
+fn integer_and_logical_arrays_share_one_field() {
+    let int8 = Tensor::new_integer(IntegerStorage::I8(vec![-6, 6]), vec![1, 2]).unwrap();
+    assert_eq!(format_for_disp(&Value::Tensor(int8)), vec!["   -6    6"]);
+    let mixed = Tensor::new_integer(IntegerStorage::I32(vec![1, 2, 100, 3]), vec![2, 2]).unwrap();
+    assert_eq!(
+        format_for_disp(&Value::Tensor(mixed)),
+        vec!["     1   100", "     2     3"]
+    );
+    let logical = LogicalArray::new(vec![1, 0, 1], vec![1, 3]).unwrap();
+    assert_eq!(
+        format_for_disp(&Value::LogicalArray(logical.clone())),
+        vec!["   1   0   1"]
+    );
+    let matrix = Tensor::new(vec![1.0, 2.0, 3.0], vec![1, 3]).unwrap();
+    assert_eq!(
+        crate::builtins::io::disp::dense_array_display_text(&Value::Tensor(matrix)).as_deref(),
+        Some("     1     2     3")
+    );
+    assert_eq!(
+        crate::builtins::io::disp::dense_array_display_text(&Value::LogicalArray(logical))
+            .as_deref(),
+        Some("   1   0   1")
+    );
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -69,7 +69,8 @@ fn stored_datetime_component(
     if serial.is_nan() {
         return Ok(f64::NAN);
     }
-    naive_from_datenum(serial).map(|date| extract(&date))
+    // Clock components read through the same whole-second snap as display.
+    clock_from_serial(serial).map(|date| extract(&date))
 }
 
 pub(super) fn component_tensor_from_serials(
@@ -81,7 +82,7 @@ pub(super) fn component_tensor_from_serials(
     let mut out = Vec::with_capacity(values.len());
     for serial in values.iter().copied() {
         out.push(if serial.is_finite() {
-            extractor(&naive_from_datenum(serial)?)
+            extractor(&clock_from_serial(serial)?)
         } else {
             f64::NAN
         });
@@ -204,7 +205,7 @@ pub(super) fn month_names_from_datetime(value: &Value, short: bool) -> BuiltinRe
     let mut out = Vec::with_capacity(values.len());
     for serial in values.iter().copied() {
         let text = if serial.is_finite() {
-            month_name(naive_from_datenum(serial)?.month(), short)
+            month_name(clock_from_serial(serial)?.month(), short)
         } else {
             ""
         };
@@ -252,7 +253,7 @@ pub(super) fn numeric_or_datetime_serial_tensor(
 }
 
 pub(super) fn datevec_components_from_serial(serial: f64) -> BuiltinResult<[f64; 6]> {
-    let naive = naive_from_datenum(serial)?;
+    let naive = clock_from_serial(serial)?;
     Ok([
         naive.year() as f64,
         naive.month() as f64,

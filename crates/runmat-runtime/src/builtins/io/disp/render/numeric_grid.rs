@@ -84,6 +84,19 @@ impl<'a> DenseDisplayGrid<'a> {
         output.lines
     }
 
+    /// The `name =` body of an array with more than one element, laid out as
+    /// disp lays it out (`y = [1 2 3]` shows `     1     2     3`). N-D arrays
+    /// keep their page display.
+    pub(super) fn array_display_lines(
+        &self,
+        presentation: DisplayPresentation,
+    ) -> Option<Vec<String>> {
+        if self.len <= 1 || self.scalar() || self.shape.len() > 2 {
+            return None;
+        }
+        Some(self.lines(presentation))
+    }
+
     pub(super) fn write_preview(
         &self,
         out: &mut dyn fmt::Write,
@@ -117,6 +130,7 @@ impl<'a> DenseDisplayGrid<'a> {
         }
         let page_length = self.rows.checked_mul(self.columns).ok_or(fmt::Error)?;
         let mut element = NumericCell::new();
+        let integer_width = self.integer_width(presentation)?;
         for (page, start) in (0..self.len).step_by(page_length).enumerate() {
             if self.shape.len() > 2 {
                 if page != 0 {
@@ -132,6 +146,23 @@ impl<'a> DenseDisplayGrid<'a> {
                     for column in 0..self.columns {
                         let value = self.real_at(start + column * self.rows + row)?;
                         layout.write_padded(out, value, presentation.numeric)?;
+                    }
+                    out.write_char('\n')?;
+                }
+                continue;
+            }
+            if let Some(width) = integer_width {
+                for row in 0..self.rows {
+                    for column in 0..self.columns {
+                        element.clear();
+                        self.write_element(
+                            &mut element,
+                            start + column * self.rows + row,
+                            presentation,
+                        )?;
+                        let text = element.as_str().trim();
+                        write_spaces(out, INTEGER_GAP + width.saturating_sub(text.len()))?;
+                        out.write_str(text)?;
                     }
                     out.write_char('\n')?;
                 }
@@ -177,6 +208,31 @@ impl<'a> DenseDisplayGrid<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Integer-class and logical arrays share one field across the array: the
+    /// widest element, after three spaces (MATLAB shows `int8([-5.5 5.5])` as
+    /// `   -6    6` and `[true false true]` as `   1   0   1`).
+    fn integer_width(
+        &self,
+        presentation: DisplayPresentation,
+    ) -> Result<Option<usize>, fmt::Error> {
+        let uniform = match self.elements {
+            Elements::Real(tensor) => tensor.integer_storage().is_some(),
+            Elements::Logical(_) => true,
+            Elements::Complex(_) => false,
+        };
+        if !uniform {
+            return Ok(None);
+        }
+        let mut element = NumericCell::new();
+        let mut width = 0usize;
+        for index in 0..self.len {
+            element.clear();
+            self.write_element(&mut element, index, presentation)?;
+            width = width.max(element.as_str().trim().len());
+        }
+        Ok(Some(width))
     }
 
     fn real_at(&self, index: usize) -> Result<NumericScalar, fmt::Error> {
@@ -248,6 +304,9 @@ fn write_page_header(out: &mut dyn fmt::Write, mut page: usize, axes: &[usize]) 
 
 // The longest element is a complex Bank rendering: two signed f64 values,
 // each at most 309 integer digits and two decimal places, plus +/− and i.
+/// Spaces before each integer-class or logical element.
+const INTEGER_GAP: usize = 3;
+
 struct NumericCell {
     bytes: [u8; 640],
     len: usize,
