@@ -152,9 +152,9 @@ mod tests {
             .unwrap();
             assert_eq!(observed, BenchmarkTask::ORDER.repeat(2));
             let runmat_value::Value::Tensor(samples) = completed.value() else {
-                panic!("one exact five-column timing matrix");
+                panic!("one exact six-column timing matrix");
             };
-            assert_eq!(samples.shape(), &[2, 5]);
+            assert_eq!(samples.shape(), &[2, 6]);
             assert!(samples
                 .as_f64_slice()
                 .unwrap()
@@ -167,7 +167,7 @@ mod tests {
                 count,
                 async |task| -> crate::BuiltinResult<()> {
                     observed.push(task);
-                    if task == BenchmarkTask::Graphics {
+                    if task == BenchmarkTask::Graphics3d {
                         return Err(
                             crate::build_runtime_error("fixture: no graphics completion")
                                 .with_identifier("RunMat:bench:FixtureGraphicsUnavailable")

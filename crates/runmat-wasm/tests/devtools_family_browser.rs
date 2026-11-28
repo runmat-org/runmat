@@ -373,3 +373,38 @@ async fn details_reports_arrays_and_exceptions_in_browser() {
     )
     .await;
 }
+
+/// `bench` in the browser session: six task times from a private workspace,
+/// the comparison table and figure, and `bench(0)`.
+#[wasm_bindgen_test(async)]
+async fn bench_runs_six_tasks_and_shows_the_comparison_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    expect_success(
+        &runtime,
+        "bench_browser.m",
+        r#"
+        lu = 7;
+        t = bench(1);
+        assert(isequal(size(t), [1 6]) && all(isfinite(t)) && all(t >= 0), mat2str(t));
+        assert(lu == 7 && ~exist('A', 'var') && ~exist('spectrum', 'var'), 'private workspace');
+        text = evalc('bench(1)');
+        assert(contains(text, 'This computer') && contains(text, 'Sparse') && contains(text, '3-D'), text);
+        assert(strcmp(get(gcf, 'Name'), 'Computer Type Comparison'), 'comparison figure');
+        text = evalc('bench(0)');
+        assert(~contains(text, 'This computer') && contains(text, 'Linux cloud VM'), text);
+        z = bench(0);
+        assert(isequal(size(z), [0 6]), 'bench(0)');
+        caught = '';
+        try
+            bench(-2);
+        catch err
+            caught = err.identifier;
+        end
+        assert(strcmp(caught, 'RunMat:bench:InvalidCount'), caught);
+        close all;
+        "#,
+    )
+    .await;
+}

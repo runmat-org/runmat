@@ -25,7 +25,8 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         heading: "Other arrays",
         paragraphs: &[
             "Numeric, logical, character, string, cell, structure, sparse, function handle and table values print with the ordinary display renderer, without a variable name. Empty arrays print their size and class, such as `0×3 empty double matrix`.",
-            "A `gpuArray` prints its size and class without downloading its data. Exceptions, parallel pools, jobs and futures print their supported properties.",
+            "A `gpuArray` prints its size and class without downloading its data, and a distributed array prints its size and partition count without gathering a partition. Exceptions, parallel pools, jobs, futures, tasks and Composite values print their supported properties.",
+            "An event listener prints `event.listener with properties:` with its Source, EventName, Callback and Enabled values; a deleted listener prints `handle to deleted event.listener`. A class reference prints its class Name, and an object from another language runtime prints its Family and Type.",
             "`details` takes exactly one input and returns no output; other forms raise `RunMat:details:ArgumentCount` or `RunMat:details:TooManyOutputs`.",
         ],
     },

@@ -6,7 +6,7 @@ use runmat_builtins::{GETFIELD_ERROR_INVALID_HANDLE, GETFIELD_ERROR_MISSING_FIEL
 use runmat_types::ExceptionProperty;
 use runmat_value::{Listener, MException, Value};
 
-pub(super) fn listener_field(listener: &Listener, name: &str) -> BuiltinResult<Value> {
+pub(crate) fn listener_field(listener: &Listener, name: &str) -> BuiltinResult<Value> {
     match name {
         "Enabled" | "enabled" => Ok(Value::Bool(listener.enabled)),
         "Valid" | "valid" => Ok(Value::Bool(listener.valid)),

@@ -39,52 +39,8 @@ impl CompiledNumericalBenchmark {
 }
 
 fn numerical_source(task: NumericalBenchmarkTask) -> ExecutableSource {
-    let (path, text) = match task {
-        NumericalBenchmarkTask::Lu => (
-            "runmat_bench_v1_lu.m",
-            r#"
-n = 512;
-i = (1:n)';
-j = 1:n;
-A = mod(i*17 + j*31 + i*j, 257)/257 + n*eye(n);
-[L,U,P] = lu(A);
-L = gather(L);
-U = gather(U);
-P = gather(P);
-"#,
-        ),
-        NumericalBenchmarkTask::Fft => (
-            "runmat_bench_v1_fft.m",
-            r#"
-k = (0:65535)';
-signal = cos(k*(2*pi/4096)) + sin(k*(2*pi/1024));
-spectrum = gather(fft(signal));
-"#,
-        ),
-        NumericalBenchmarkTask::Ode => (
-            "runmat_bench_v1_ode.m",
-            // Based on the MathWorks R2023a van der Pol example, which
-            // describes itself as inspired by bench rather than its source.
-            r#"
-[t,y] = ode45(@vdp_bench, [0 20000], [2;0]);
-t = gather(t);
-y = gather(y);
-
-function dy = vdp_bench(time, y)
-    dy = [y(2); (1-y(1)^2)*y(2)-y(1)];
-end
-"#,
-        ),
-        NumericalBenchmarkTask::Sparse => (
-            "runmat_bench_v1_sparse.m",
-            r#"
-n = 4096;
-e = ones(n,1);
-A = spdiags([-e,4*e,-e], [-1,0,1], n, n);
-x = gather(A\e);
-"#,
-        ),
-    };
+    // One recipe text, shared with the `bench` builtin.
+    let (path, text) = task.recipe();
     ExecutableSource::new(NUMERICAL_BENCHMARK_RECIPE_V1, path, text)
 }
 
@@ -282,6 +238,65 @@ mod tests {
             let source = workloads.unit(task).source();
             assert_eq!(source.owner_identity, workloads.recipe());
             assert_eq!(source.relative_path, expected_path);
+        }
+    }
+
+    /// `bench` through an ordinary session: an N-by-6 result, recipes that
+    /// neither see nor change the caller's variables, the comparison table
+    /// and figure without outputs, `bench(0)` and argument errors.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn bench_session_command_returns_six_task_times_in_a_private_workspace() {
+        let _plot = runmat_runtime::builtins::plotting::lock_plot_test_context();
+        let mut session = RunMatSession::with_options(false, false).unwrap();
+        let result = crate::execute_text_request_for_testing(
+            &mut session,
+            r#"
+            lu = 7; fft = 'shadow'; n = -1;
+            t = bench(1);
+            assert(isequal(size(t), [1 6]) && isa(t, 'double'), 'shape');
+            assert(all(isfinite(t(:))) && all(t(:) >= 0), 'finite');
+            assert(lu == 7 && strcmp(fft, 'shadow') && n == -1, 'caller variables');
+            assert(~exist('A', 'var') && ~exist('spectrum', 'var') && ~exist('f', 'var'), 'no recipe variables');
+            bench;
+            assert(strcmp(get(gcf, 'Name'), 'Computer Type Comparison'), 'comparison figure');
+            z = bench(0);
+            assert(isequal(size(z), [0 6]), 'bench(0)');
+            codes = {};
+            for bad = {-1, 1.5, [1 2], 'x'}
+                try
+                    bench(bad{1});
+                catch err
+                    codes{end+1} = err.identifier;
+                end
+            end
+            assert(numel(codes) == 4 && all(strcmp(codes, 'RunMat:bench:InvalidCount')), strjoin(codes, ','));
+            try
+                bench(1, 2);
+            catch err
+                assert(strcmp(err.identifier, 'RunMat:bench:TooManyInputs'));
+            end
+            try
+                [a, b] = bench(1);
+            catch err
+                assert(strcmp(err.identifier, 'RunMat:bench:TooManyOutputs'));
+            end
+            close all;
+            "#,
+        )
+        .unwrap();
+        assert!(result.error.is_none(), "{:?}", result.error);
+        let stdout: String = result
+            .streams
+            .iter()
+            .map(|entry| entry.text.as_str().to_owned())
+            .collect();
+        assert!(stdout.contains("This computer"), "{stdout}");
+        for heading in ["LU", "FFT", "ODE", "Sparse", "2-D", "3-D", "Total"] {
+            assert!(stdout.contains(heading), "{heading}: {stdout}");
+        }
+        for reference in runmat_runtime::builtins::timing::timeit::bench::BENCH_REFERENCES {
+            assert!(stdout.contains(reference.label), "{stdout}");
         }
     }
 

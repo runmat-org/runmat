@@ -453,6 +453,9 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn linux_portal_file_keeps_the_original_opened_object() {
+        // The GC heap is process-wide; hold it so a parallel test's reset
+        // cannot invalidate this test's handles.
+        let _gc = runmat_gc::gc_test_guard();
         use std::io::Read;
 
         let root = tempfile::tempdir().unwrap();
@@ -548,6 +551,9 @@ mod tests {
 
     #[test]
     fn web_call_projects_status_empty_browser_outputs_and_viewer_text_class() {
+        // The GC heap is process-wide; hold it so a parallel test's reset
+        // cannot invalidate this test's handles.
+        let _gc = runmat_gc::gc_test_guard();
         let host = Rc::new(Host {
             launches: Cell::new(0),
             launch_target: Cell::new("https://example.test/"),
@@ -635,6 +641,9 @@ mod tests {
 
     #[test]
     fn demo_opens_product_examples_only_in_the_selected_browser() {
+        // The GC heap is process-wide; hold it so a parallel test's reset
+        // cannot invalidate this test's handles.
+        let _gc = runmat_gc::gc_test_guard();
         let host = Rc::new(Host {
             launches: Cell::new(0),
             launch_target: Cell::new("https://github.com/runmat-org/runmat-examples"),
@@ -784,6 +793,9 @@ mod tests {
 
     #[test]
     fn replacing_invocation_does_not_poll_a_pending_external_launch_again() {
+        // The GC heap is process-wide; hold it so a parallel test's reset
+        // cannot invalidate this test's handles.
+        let _gc = runmat_gc::gc_test_guard();
         let runtime =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
         let polls = Cell::new(0);

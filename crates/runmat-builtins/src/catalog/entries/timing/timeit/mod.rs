@@ -1,3 +1,4 @@
+mod bench;
 mod contract;
 mod documentation;
 mod inference;
@@ -25,6 +26,7 @@ use runmat_types::{EffectKind, ExecutionStackRequirement};
 
 pub(crate) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TIMEIT_CATALOG_ENTRY,
+    &bench::BENCH,
     &profiling::PROFILE,
     &profiling::PROFSAVE,
 ];

@@ -42,11 +42,37 @@ fn init_options(enable_gpu: bool) -> JsValue {
 }
 
 pub(crate) fn test_fs_provider() -> JsValue {
-    js_sys::eval(
-        r#"
-(function () {
+    fs_provider(false)
+}
+
+/// The test provider with the coherent workspace contract the SDK's
+/// in-memory and IndexedDB providers declare (`localWorkspaceTransactions`):
+/// `captureWorkspace`, `publishWorkspace` and `lookupWorkspacePublication`
+/// with the semantics of `bindings/ts/src/fs/browser-workspace.ts` and
+/// `workspace-memory.ts` (revision over the captured scope, compare and
+/// publish against the expected revision, idempotent receipts, `id_reused`
+/// for a reused identity with other contents).
+#[allow(dead_code)]
+pub(crate) fn test_workspace_fs_provider() -> JsValue {
+    fs_provider(true)
+}
+
+fn fs_provider(workspace: bool) -> JsValue {
+    use wasm_bindgen::JsCast;
+    let factory: js_sys::Function = js_sys::eval(FS_PROVIDER_SOURCE)
+        .expect("compile wasm test filesystem provider")
+        .dyn_into()
+        .expect("provider factory is a function");
+    factory
+        .call1(&JsValue::NULL, &JsValue::from_bool(workspace))
+        .expect("create wasm test filesystem provider")
+}
+
+const FS_PROVIDER_SOURCE: &str = r#"
+(function (workspace) {
   const files = new Map();
   const dirs = new Set(["/"]);
+  let generation = 0;
   const now = () => Date.now();
   const modified = new Map([["/", now()]]);
   const normalize = (path) => {
@@ -84,6 +110,7 @@ pub(crate) fn test_fs_provider() -> JsValue {
       dirs.add(current);
       modified.set(current, now());
     }
+    generation += 1;
   };
   const bytesOf = (data) => {
     if (data instanceof Uint8Array) return data.slice();
@@ -98,6 +125,7 @@ pub(crate) fn test_fs_provider() -> JsValue {
     createDirAll(parentOf(normalized));
     files.set(normalized, bytesOf(data));
     modified.set(normalized, now());
+    generation += 1;
   };
   const readFile = async (path) => {
     await Promise.resolve();
@@ -114,12 +142,14 @@ pub(crate) fn test_fs_provider() -> JsValue {
     if (existing) return {kind: "existing", result: Array.from(existing)};
     files.set(normalized, bytesOf(data));
     modified.set(normalized, now());
+    generation += 1;
     return {kind: "published", result: {durability: "atomic_visibility"}};
   };
   const removeFile = (path) => {
     const normalized = normalize(path);
     if (!files.delete(normalized)) throw notFound(normalized);
     modified.delete(normalized);
+    generation += 1;
   };
   const metadata = (path) => {
     const normalized = normalize(path);
@@ -157,6 +187,7 @@ pub(crate) fn test_fs_provider() -> JsValue {
     ensureDir(parentOf(normalized));
     dirs.add(normalized);
     modified.set(normalized, now());
+    generation += 1;
   };
   const removeDir = (path) => {
     const normalized = normalize(path);
@@ -164,6 +195,7 @@ pub(crate) fn test_fs_provider() -> JsValue {
     if (readDir(normalized).length > 0) throw new Error(`DirectoryNotEmpty: ${normalized}`);
     dirs.delete(normalized);
     modified.delete(normalized);
+    generation += 1;
   };
   const removeDirAll = (path) => {
     const normalized = normalize(path);
@@ -180,6 +212,7 @@ pub(crate) fn test_fs_provider() -> JsValue {
         modified.delete(file);
       }
     }
+    generation += 1;
   };
   const rename = (from, to) => {
     const src = normalize(from);
@@ -201,7 +234,167 @@ pub(crate) fn test_fs_provider() -> JsValue {
     }
     removeDirAll(src);
   };
+  // Coherent workspace contract (port of browser-workspace.ts).
+  const receipts = new Map();
+  const invalid = (message) => {
+    const err = new Error(message);
+    err.name = "InvalidInput";
+    err.code = "InvalidInput";
+    return err;
+  };
+  const within = (path, root) => root === "/" ? path !== "/" : path.startsWith(`${root}/`);
+  const join = (root, rel) => {
+    const text = String(rel);
+    if (!text || text.startsWith("/")) throw invalid("Workspace paths must be relative project files");
+    const path = normalize(`${root}/${text}`);
+    if (!within(path, root)) throw invalid("Workspace path leaves its root");
+    return path;
+  };
+  const scope = (request) => {
+    const root = normalize(request.root);
+    if (!dirs.has(root)) throw notFound(root);
+    const excluded = [...new Set((request.excluded_subtrees || []).map((value) => join(root, value)))].sort();
+    const included = (path) => within(path, root)
+      && !excluded.some((value) => path === value || path.startsWith(`${value}/`));
+    return { root, excluded, included };
+  };
+  const wire = (value) => JSON.stringify(value, (_key, item) =>
+    item instanceof Uint8Array ? Array.from(item) : item);
+  const sha256 = async (value) => {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(wire(value)));
+    return Array.from(new Uint8Array(digest));
+  };
+  const sameRevision = (left, right) => left.length === right.length
+    && left.every((value, index) => value === right[index]);
+  const selected = (request) => {
+    const { root, excluded, included } = scope(request);
+    const fileEntries = [...files].filter(([path]) => included(path)).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+    const dirEntries = [...dirs].filter(included).sort();
+    return { root, excluded, fileEntries, dirEntries };
+  };
+  const captureWorkspace = async (request) => {
+    if (!Number.isSafeInteger(Number(request.max_files)) || Number(request.max_files) < 1
+      || !Number.isSafeInteger(Number(request.max_bytes)) || Number(request.max_bytes) < 1) {
+      throw invalid("Invalid workspace capture budget");
+    }
+    const { root, excluded, fileEntries, dirEntries } = selected(request);
+    let bytes = 0;
+    for (const [, data] of fileEntries) bytes += data.length;
+    if (fileEntries.length > Number(request.max_files) || bytes > Number(request.max_bytes)) {
+      throw invalid("Workspace capture exceeds its budget");
+    }
+    const contents = fileEntries.map(([path, data]) => [path, data.slice()]);
+    const revision = await sha256(["runmat-test-workspace-v1", root, excluded, dirEntries, contents]);
+    const version = revision.map((value) => value.toString(16).padStart(2, "0")).join("");
+    const offset = root === "/" ? 1 : root.length + 1;
+    return {
+      root: request.root,
+      excluded_subtrees: [...(request.excluded_subtrees || [])],
+      revision,
+      files: contents.map(([path, data]) => ({ path: path.slice(offset), version, bytes: data, readonly: false })),
+    };
+  };
+  const publicationKey = (request) => {
+    const id = Array.from(request.id || []);
+    if (id.length !== 16 || id.some((value) => !Number.isInteger(value) || value < 0 || value > 255)) {
+      throw invalid("Invalid publication identity");
+    }
+    return id.map((value) => value.toString(16).padStart(2, "0")).join("");
+  };
+  const reconcile = (receipt, digest) => receipt
+    ? sameRevision(receipt.digest, digest) ? structuredClone(receipt.outcome) : { type: "id_reused" }
+    : null;
+  const lookupWorkspacePublication = async (request) =>
+    reconcile(receipts.get(publicationKey(request)), await sha256(request));
+  const publishWorkspace = async (request, budget) => {
+    const maxBytes = Number(budget && budget.max_bytes);
+    const maxEntries = Number(budget && budget.max_entries);
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || !Number.isSafeInteger(maxEntries) || maxEntries < 1) {
+      throw invalid("Invalid workspace budget");
+    }
+    const key = publicationKey(request);
+    const digest = await sha256(request);
+    const prior = reconcile(receipts.get(key), digest);
+    if (prior) return prior;
+    const edits = request.edits || [];
+    if (!edits.length) throw invalid("Invalid publication edit count");
+    if (edits.length > maxEntries) throw invalid("Publication exceeds the run's workspace entry budget");
+    const capture = { root: request.root, excluded_subtrees: request.excluded_subtrees, max_files: maxEntries, max_bytes: maxBytes };
+    const started = generation;
+    const current = await captureWorkspace(capture);
+    if (!sameRevision(current.revision, Array.from(request.expected_revision))) {
+      return { type: "conflict", current: current.revision };
+    }
+    if (generation !== started) {
+      return { type: "conflict", current: (await captureWorkspace(capture)).revision };
+    }
+    // Validate every edit on copies, then commit with no await in between.
+    const { root, included } = scope(request);
+    const nextFiles = new Map(files);
+    const nextDirs = new Set(dirs);
+    const target = (rel) => {
+      const path = join(root, rel);
+      if (!included(path)) throw invalid("Workspace edit targets an excluded subtree");
+      return path;
+    };
+    const parents = (path) => {
+      let current = "";
+      const parts = path.split("/").filter(Boolean);
+      for (const part of parts.slice(0, -1)) {
+        current = `${current}/${part}`;
+        if (nextFiles.has(current)) throw invalid("Workspace parent is a file");
+        nextDirs.add(current);
+      }
+    };
+    let written = 0;
+    for (const edit of edits) {
+      if (edit.type === "write") {
+        const path = target(edit.path);
+        if (nextDirs.has(path)) throw invalid("Workspace source edit targets a directory");
+        written += edit.bytes.length;
+        if (written > maxBytes) throw invalid("Publication exceeds the run's workspace byte budget");
+        parents(path);
+        nextFiles.set(path, bytesOf(edit.bytes));
+      } else if (edit.type === "remove") {
+        const path = target(edit.path);
+        if (!nextFiles.delete(path)) throw notFound(path);
+      } else if (edit.type === "rename") {
+        const from = target(edit.from);
+        const to = target(edit.to);
+        const data = nextFiles.get(from);
+        if (!data) throw notFound(from);
+        if (nextFiles.has(to) || nextDirs.has(to)) throw invalid("Workspace rename destination exists");
+        parents(to);
+        nextFiles.delete(from);
+        nextFiles.set(to, data);
+      } else {
+        throw invalid("Unknown workspace edit");
+      }
+    }
+    const committed = Date.now();
+    files.clear();
+    for (const [path, data] of nextFiles) files.set(path, data);
+    for (const dir of nextDirs) if (!dirs.has(dir)) { dirs.add(dir); modified.set(dir, committed); }
+    for (const edit of edits) {
+      for (const rel of edit.type === "rename" ? [edit.from, edit.to] : [edit.path]) {
+        const path = join(root, rel);
+        if (files.has(path)) modified.set(path, committed); else modified.delete(path);
+      }
+    }
+    generation += 1;
+    const after = await captureWorkspace(capture);
+    const outcome = { type: "published", receipt: { id: Array.from(request.id), revision: after.revision } };
+    receipts.set(key, { digest, outcome });
+    return structuredClone(outcome);
+  };
+  const workspaceContract = workspace ? {
+    localWorkspaceTransactions: true,
+    captureWorkspace,
+    lookupWorkspacePublication,
+    publishWorkspace,
+  } : {};
   return {
+    ...workspaceContract,
     readFile,
     writeFile,
     atomicCreateNew,
@@ -217,11 +410,8 @@ pub(crate) fn test_fs_provider() -> JsValue {
     rename,
     setReadonly: function () {}
   };
-})()
-"#,
-    )
-    .expect("create wasm test filesystem provider")
-}
+})
+"#;
 
 pub(crate) async fn execute_script_with_runtime(runtime: &RunMatWasm, script: &str) -> ExecPayload {
     execute_script_payload(runtime, script).await
