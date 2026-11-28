@@ -352,7 +352,7 @@ fn persist_mesh_in(
 
 /// How each file of an [`EncodedMeshPair`] is identified when one is already stored: the solver
 /// mesh by its decoded canonical digest, the evidence by the SHA-256 of its bytes.
-const MESH_PAIR_IDENTITIES: [&dyn Fn(&[u8]) -> Option<String>; 2] =
+const MESH_PAIR_IDENTITIES: [persistence::StoredFileIdentity; 2] =
     [&solver_mesh_digest, &content_sha256];
 
 struct EncodedMeshPair {

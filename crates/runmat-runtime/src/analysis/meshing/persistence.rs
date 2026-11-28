@@ -11,6 +11,10 @@ use std::{
 use super::super::storage::{AnalysisPublicationError, ResultStoreProvider};
 use runmat_filesystem::{workspace_access::WorkspaceAccess, AtomicCreateResult};
 
+/// Names a stored file by its content: `None` when the bytes are not a valid
+/// file of that kind.
+pub(super) type StoredFileIdentity = &'static dyn Fn(&[u8]) -> Option<String>;
+
 /// Snapshot and commit through one admitted workspace scope. An existing
 /// identical file is reusable; a collision in either half must be found
 /// before storing either edit.
@@ -18,7 +22,7 @@ pub(super) fn publish_supplied_pair(
     scope: &dyn WorkspaceAccess,
     files: [(PathBuf, Vec<u8>); 2],
     digests: &[String; 2],
-    identities: [&dyn Fn(&[u8]) -> Option<String>; 2],
+    identities: [StoredFileIdentity; 2],
     maximum: u64,
     check: &impl Fn() -> io::Result<()>,
 ) -> Result<(), AnalysisPublicationError> {

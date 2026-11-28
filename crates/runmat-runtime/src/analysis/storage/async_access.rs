@@ -356,7 +356,7 @@ enum CapturedArtifactAccess<F> {
     Direct(Arc<dyn AnalysisArtifactStore>),
     /// The provider requires one captured transaction, committed in `finish`.
     Transaction {
-        transaction: WorkspaceTransaction,
+        transaction: Box<WorkspaceTransaction>,
         scoped: Arc<dyn AnalysisArtifactStore>,
         owner: TransactionOwner<F>,
     },
@@ -436,7 +436,7 @@ impl<F: Fn() -> std::io::Result<()>> CapturedArtifactAccess<F> {
             manifests: RwLock::new(FilesystemManifestCache::default()),
         });
         Ok(Self::Transaction {
-            transaction,
+            transaction: Box::new(transaction),
             scoped,
             owner,
         })
@@ -466,6 +466,7 @@ impl<F: Fn() -> std::io::Result<()>> CapturedArtifactAccess<F> {
         else {
             return Ok(output);
         };
+        let transaction = *transaction;
         if output.is_err() {
             return Ok(output);
         }
