@@ -1,7 +1,5 @@
 //! Device-independent WGSL source text shared by fusion and WGPU.
 
-#[cfg(any(feature = "wgpu", test))]
-
 pub(crate) mod ieee_words;
 #[cfg(any(feature = "wgpu", test))]
 pub(crate) mod f64_math;
