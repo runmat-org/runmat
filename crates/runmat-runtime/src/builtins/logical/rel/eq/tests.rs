@@ -243,6 +243,7 @@ fn eq_symbolic_array_shape_mismatch_errors() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn eq_handle_identity() {
+    let _gc = runmat_gc::gc_test_guard();
     let ptr = runmat_gc::gc_allocate(Value::Num(1.0)).expect("gc allocation");
     let handle = HandleRef {
         class_name: "Dummy".into(),
@@ -266,6 +267,7 @@ fn eq_handle_identity() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn eq_listener_identity_is_disjoint_from_target_identity() {
+    let _gc = runmat_gc::gc_test_guard();
     let target = runmat_gc::gc_allocate(Value::Num(1.0)).expect("gc target");
     let callback = runmat_gc::gc_allocate(Value::FunctionHandle("cb".into())).expect("gc callback");
     let handle = HandleRef {

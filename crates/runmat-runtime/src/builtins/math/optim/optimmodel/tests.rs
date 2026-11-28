@@ -389,6 +389,7 @@ fn canonical_numeric_functions_and_named_expression_assignment_share_real_shape_
 
 #[test]
 fn immutable_graph_roots_survive_collection_and_original_admission_stays_typed() {
+    let _gc = runmat_gc::gc_test_guard();
     block_on(async {
         let runtime = crate::user_functions::test_support::exact_fixture_runtime();
         let expression = {

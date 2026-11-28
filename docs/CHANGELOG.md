@@ -10,9 +10,9 @@ _What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/r
 
 * `save` and `load` now store the fields of struct arrays and object arrays in Level-5 MAT-files (`-v7`, `-v6`) element by element, as the MAT-file format specifies: every field of element 1, then every field of element 2. RunMat 0.7.1 and 0.7.2 stored them field by field. Their files load in other tools with values on the wrong elements, and other tools' files loaded in those releases the same way.
 
-  **Affected files:** Level-5 MAT-files that RunMat 0.7.1 or 0.7.2 saved and that hold a struct array with more than one element and more than one field, or an object array with more than one element, at the top level or nested in a field or cell. Scalar structs, one-field struct arrays, `-v7.3` files and files written by other tools are not affected. RunMat 0.7.3 does not read the old order.
+  **Affected files:** Level-5 MAT-files that RunMat 0.7.1 or 0.7.2 saved and that hold a struct array with more than one element and more than one field, at the top level or nested in a field or cell. Scalar structs, one-field struct arrays, `-v7.3` files and files written by other tools are not affected. RunMat 0.7.3 does not read the old order. RunMat 0.7.1 and 0.7.2 cannot build object arrays (concatenating objects and assigning an object to an indexed element both fail), so their files hold object arrays only when an object array loaded from another tool's file was saved again. Load the original file in RunMat 0.7.3 instead.
 
-  **To repair a struct array** after loading an affected file in RunMat 0.7.3, regroup its values and save it again:
+  **To repair a struct array**, load the affected file in RunMat 0.7.3, regroup the values, and save it again:
 
   ```matlab
   load('results.mat', 's')
@@ -23,18 +23,7 @@ _What's new across RunMat. See [GitHub Releases](https://github.com/runmat-org/r
   save('results.mat', 's')
   ```
 
-  Repair nested struct arrays the same way, innermost first.
-
-  **To repair an object array**, or to avoid repairing by hand, open the file in RunMat 0.7.2, which reads its own order, and save each element into a cell array. Cell arrays store their elements in the correct order:
-
-  ```matlab
-  load('results.mat', 'objs')
-  c = cell(size(objs));
-  for k = 1:numel(objs), c{k} = objs(k); end
-  save('results.mat', 'c')
-  ```
-
-  In RunMat 0.7.3, rebuild the array with `objs = reshape([c{:}], size(c))`.
+  The loaded array has the right size and field names; only the values sit on the wrong elements, and the regrouping moves each one back. A struct array nested in a field or cell has the same fault: repair the array that holds it first, then repair the nested array with the same steps, for example `t(1).inner` after `t`.
 
 ## v0.7.2 - November 2026
 

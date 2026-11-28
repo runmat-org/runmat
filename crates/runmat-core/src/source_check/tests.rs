@@ -100,6 +100,10 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
             "plain = string(('café ''quoted'' \"text\"'));\nalready = string(\"already\");\n",
         ),
         (
+            "/analyzer/support/grow.m",
+            "squares = [];\nfor k = 1:4\n    squares(k) = k^2;\nend\nkept = zeros(1, 4);\nfor k = 1:4\n    kept(k) = k;\n    names{end+1} = 'a'; %#ok<AGROW>\nend\nlabel = string('done');\n",
+        ),
+        (
             "/analyzer/support/plain_live.m",
             "%[text] # Saved measurements\n%[text] Ignore this sample: example_only(3).\n%%\nmeasurement = 17\n\n%[appendix]{\"version\":\"1.0\"}\n%---\n",
         ),
@@ -226,6 +230,22 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         [fixedLabels, labelResult] = fix(labels, 'STRQUOT');
         assert(height(labelResult) == 1 && labelResult.Success(1));
         assert(~any((fixedLabels.Issues.CheckID == 'STRQUOT')));
+        grown = codeIssues('support/grow.m', CodeAnalyzerConfiguration='factory');
+        agrow = (grown.Issues.CheckID == 'AGROW');
+        assert(sum(agrow) == 1 && grown.Issues.LineStart(agrow) == 3 && grown.Issues.ColumnStart(agrow) == 5);
+        assert(all(grown.Issues.Fixability == 'manual' | ~agrow) && all(grown.Issues.Severity == 'warning' | ~agrow));
+        assert(contains(grown.Issues.Description(agrow), 'squares'));
+        assert(sum((grown.SuppressedIssues.CheckID == 'AGROW')) == 1);
+        [unchanged, growResult] = fix(grown, 'AGROW');
+        assert(height(growResult) == 1 && ~growResult.Success(1));
+        assert(strcmp(growResult.ErrorID(1), 'MATLAB:codeanalyzer:CheckIDHasNoFix'));
+        assert(sum((unchanged.Issues.CheckID == 'AGROW')) == 1);
+        [allFixed, allResults] = fix(grown, grown.Issues);
+        assert(height(allResults) == height(grown.Issues));
+        assert(sum(allResults.Success) == sum((grown.Issues.Fixability == 'auto')) && sum(allResults.Success) == 1);
+        assert(~any((allFixed.Issues.CheckID == 'STRQUOT')) && any((allFixed.Issues.CheckID == 'AGROW')));
+        growText = checkcode('support/grow.m', '-string', '-id', '-config=factory');
+        assert(contains(growText, 'AGROW') && contains(growText, 'squares'));
         liveCheck = checkcode('support/plain_live.m', '-id', '-config=factory');
         assert(numel(liveCheck) == 1 && strcmp(liveCheck.id, 'NOPTS') && liveCheck.line == 4);
         liveReport = codeIssues('support/plain_live.m', CodeAnalyzerConfiguration='factory');

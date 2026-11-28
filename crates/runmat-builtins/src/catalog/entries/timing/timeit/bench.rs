@@ -34,6 +34,12 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             message: "bench: N must be a nonnegative integer scalar",
         },
         BuiltinErrorDescriptor {
+            code: "RM.BENCH.GRAPHICS",
+            identifier: Some("RunMat:bench:GraphicsUnavailable"),
+            when: "N is above zero and the session has no host that presents figures.",
+            message: "bench times 2-D and 3-D graphics, and this session has no figure display",
+        },
+        BuiltinErrorDescriptor {
             code: "RM.BENCH.INPUTS",
             identifier: Some("RunMat:bench:TooManyInputs"),
             when: "More than one input is supplied.",
@@ -77,7 +83,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         paragraphs: &[
             "`bench` times six fixed tasks and returns their times in this order: LU (factor a 512-by-512 dense matrix), FFT (transform 65,536 samples), ODE (solve the van der Pol equation with `ode45` over [0, 400]), Sparse (solve a 4096-by-4096 tridiagonal system with `\\`), 2-D (draw 20 frames of line plots with `plot` and `drawnow`) and 3-D (turn a 160-by-160 `surf` through 24 views with `view` and `drawnow`).",
             "Each task runs in a private workspace, so variables in your workspace do not change the tasks and the tasks leave no variables behind. The graphics tasks open a figure and close it when they finish. Every numerical task gathers its results, so a task that runs on a GPU is timed until its results are on the host.",
-            "The times measure this session on this computer. They depend on the RunMat build, other work on the computer and, for the graphics tasks, the display host: a session with no display updates the figures without drawing them.",
+            "The times measure this session on this computer. They depend on the RunMat build, other work on the computer and, for the graphics tasks, the host that draws the figures. A session with no figure display, such as the command-line tool in headless mode, cannot run the graphics tasks: `bench` and `bench(N)` with N above zero fail with `RunMat:bench:GraphicsUnavailable` before any task runs, and `bench(0)` still shows the reference computers.",
         ],
     },
     BuiltinDocumentationSection {

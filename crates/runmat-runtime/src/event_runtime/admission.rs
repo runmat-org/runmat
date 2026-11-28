@@ -334,6 +334,7 @@ mod admission_tests {
 
     #[test]
     fn admission_resolves_inherited_events_and_rechecks_republication() {
+        let _gc = runmat_gc::gc_test_guard();
         let parent = ClassIdentity::from("RuntimeEventAdmissionParentTest");
         let child = ClassIdentity::from("RuntimeEventAdmissionChildTest");
         let mut parent_events = std::collections::HashMap::new();

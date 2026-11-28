@@ -135,6 +135,7 @@ fn getfield_exception_stack_preserves_typed_sources_and_true_empty() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn getfield_invalid_handle_errors() {
+    let _gc = runmat_gc::gc_test_guard();
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     let target = runmat_gc::gc_allocate(Value::Num(1.0)).expect("gc allocate target");
     let handle = HandleRef {
@@ -151,6 +152,7 @@ fn getfield_invalid_handle_errors() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn getfield_listener_fields_resolved() {
+    let _gc = runmat_gc::gc_test_guard();
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     let target = runmat_gc::gc_allocate(Value::Num(7.0)).expect("gc allocate target");
     let callback =
@@ -187,6 +189,7 @@ fn getfield_listener_fields_resolved() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn getfield_invalid_listener_rejects_rooted_fields() {
+    let _gc = runmat_gc::gc_test_guard();
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     let target = runmat_gc::gc_allocate(Value::Num(7.0)).expect("gc allocate target");
     let callback =

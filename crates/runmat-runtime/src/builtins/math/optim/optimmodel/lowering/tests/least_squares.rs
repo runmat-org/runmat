@@ -6,6 +6,7 @@ mod reflective;
 mod scales;
 #[test]
 fn squared_residual_model_preserves_original_dag_shapes_duals_and_terminal_authority() {
+    let _gc = runmat_gc::gc_test_guard();
     block_on(async {
         let original = crate::user_functions::test_support::exact_fixture_runtime();
         let foreign = crate::user_functions::test_support::exact_fixture_runtime();

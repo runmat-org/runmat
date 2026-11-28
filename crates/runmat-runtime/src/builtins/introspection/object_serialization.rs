@@ -1304,6 +1304,7 @@ mod tests {
 
     #[test]
     fn loadobj_preserves_nested_value_and_handle_objects() {
+        let _gc = runmat_gc::gc_test_guard();
         let mut value_object = runmat_value::UnboundedObjectBuilder::new("NestedValue");
         value_object.insert("payload".into(), Value::Int(IntValue::U64(u64::MAX)));
 

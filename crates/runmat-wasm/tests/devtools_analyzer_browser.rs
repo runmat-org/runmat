@@ -180,6 +180,12 @@ async fn checkcode_code_issues_live_scripts_and_v73_refusal_in_browser() {
     write_browser_file(&provider, "/check_sample.m", b"answer = 3\nother = 4;\n").await;
     write_browser_file(
         &provider,
+        "/check_grow.m",
+        b"total = [];\nfor k = 1:3\n    total = [total k];\nend\n",
+    )
+    .await;
+    write_browser_file(
+        &provider,
         "/check_live.mlx",
         &live_script_package(&[("text", "Measured values"), ("code", "measurement = 17")]),
     )
@@ -220,6 +226,12 @@ async fn checkcode_code_issues_live_scripts_and_v73_refusal_in_browser() {
         [~, stale] = fix(report, 'NOPTS');
         source = stale.FullFilename == "/check_sample.m";
         assert(~stale.Success(source) && stale.ErrorID(source) == "RunMat:CodeAnalyzer:StaleSource", 'step 14');
+        % AGROW: reported as a manual issue that fix leaves unchanged.
+        grown = codeIssues('/check_grow.m', CodeAnalyzerConfiguration='factory');
+        assert(height(grown.Issues) == 1 && grown.Issues.CheckID == 'AGROW' && grown.Issues.LineStart == 3, 'step 15');
+        assert(grown.Issues.Fixability == 'manual', 'step 16');
+        [~, growResult] = fix(grown, grown.Issues);
+        assert(~growResult.Success && growResult.ErrorID == "MATLAB:codeanalyzer:CheckIDHasNoFix", 'step 17');
         x = 1;
         try
             save('/browser_v73.mat', 'x', '-v7.3');

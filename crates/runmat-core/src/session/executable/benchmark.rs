@@ -247,8 +247,69 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn bench_session_command_returns_six_task_times_in_a_private_workspace() {
+        use runmat_runtime::{
+            context::{
+                GraphicsCallbackReceipt, GraphicsFlushDisposition, GraphicsFlushReceipt,
+                GraphicsFlushRequest, GraphicsPresentation, RuntimeGraphicsFlushOperation,
+                RuntimeGraphicsPresentationService, RuntimeGraphicsScene,
+                RuntimeGraphicsSceneProposal,
+            },
+            RuntimeError,
+        };
+        use std::{
+            future::Future,
+            pin::Pin,
+            rc::Rc,
+            task::{Context, Poll},
+        };
+
+        /// A host that presents every flush at once, so the 2-D and 3-D
+        /// tasks' drawnow calls complete as they do with a figure window.
+        struct Presented(bool);
+        impl Future for Presented {
+            type Output = Result<GraphicsFlushReceipt, RuntimeError>;
+            fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
+                self.0 = true;
+                Poll::Ready(Ok(GraphicsFlushReceipt {
+                    presentation: GraphicsPresentation::Presented,
+                    callbacks: GraphicsCallbackReceipt::Deferred,
+                }))
+            }
+        }
+        impl RuntimeGraphicsFlushOperation for Presented {
+            fn disposition(&self) -> GraphicsFlushDisposition {
+                if self.0 {
+                    GraphicsFlushDisposition::Published
+                } else {
+                    GraphicsFlushDisposition::NotPublished
+                }
+            }
+            fn abandon(self: Pin<&mut Self>) -> GraphicsFlushDisposition {
+                self.disposition()
+            }
+        }
+        struct Presenter;
+        impl RuntimeGraphicsPresentationService for Presenter {
+            fn flush(&self, _: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
+                Box::pin(Presented(false))
+            }
+            fn admit_scene_update(
+                &self,
+                _: &RuntimeGraphicsSceneProposal,
+            ) -> Result<(), RuntimeError> {
+                Ok(())
+            }
+            fn present_scene_update(
+                &self,
+                _: RuntimeGraphicsScene,
+            ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
+                Ok(Box::pin(Presented(false)))
+            }
+        }
+
         let _plot = runmat_runtime::builtins::plotting::lock_plot_test_context();
         let mut session = RunMatSession::with_options(false, false).unwrap();
+        session.install_graphics_presentation_service(Rc::new(Presenter));
         let result = crate::execute_text_request_for_testing(
             &mut session,
             r#"

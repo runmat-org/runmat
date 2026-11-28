@@ -33,6 +33,7 @@ fn point(values: Vec<f64>) -> Value {
 }
 #[test]
 fn original_problem_generations_project_live_variables_and_real_collections() {
+    let _gc = runmat_gc::gc_test_guard();
     block_on(async {
         let runtime = crate::user_functions::test_support::exact_fixture_runtime();
         runtime.set_runmat_extensions_enabled(true);

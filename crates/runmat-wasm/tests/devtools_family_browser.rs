@@ -5,8 +5,13 @@
 //! mtree recipes pass it.
 
 use serde::Deserialize;
-use wasm_bindgen::JsValue;
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_test::wasm_bindgen_test;
+
+#[path = "support/symptom_regressions_shared.rs"]
+#[allow(dead_code)]
+mod shared;
 
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
@@ -372,6 +377,88 @@ async fn details_reports_arrays_and_exceptions_in_browser() {
         "#,
     )
     .await;
+}
+
+fn path_request(path: &str) -> JsValue {
+    let source = js_sys::Object::new();
+    for (key, value) in [("kind", "path"), ("path", path)] {
+        js_sys::Reflect::set(&source, &JsValue::from_str(key), &JsValue::from_str(value))
+            .expect("set source field");
+    }
+    let request = js_sys::Object::new();
+    js_sys::Reflect::set(&request, &JsValue::from_str("source"), source.as_ref())
+        .expect("set source request");
+    request.into()
+}
+
+async fn write_browser_file(provider: &JsValue, path: &str, contents: &str) {
+    let write: js_sys::Function = js_sys::Reflect::get(provider, &JsValue::from_str("writeFile"))
+        .expect("browser filesystem writeFile")
+        .dyn_into()
+        .expect("writeFile is a function");
+    let pending = write
+        .call2(
+            provider,
+            &JsValue::from_str(path),
+            &js_sys::Uint8Array::from(contents.as_bytes()).into(),
+        )
+        .expect("write through the browser filesystem");
+    JsFuture::from(js_sys::Promise::resolve(&pending))
+        .await
+        .expect("browser file saved");
+}
+
+/// `details` on the value kinds that have their own display owner: an
+/// event listener (live and deleted) on a handle class read from a class
+/// file, and a future with its task state.
+#[wasm_bindgen_test(async)]
+async fn details_reports_listeners_and_futures_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    let provider = shared::test_fs_provider();
+    runtime
+        .set_fs_provider(provider.clone())
+        .expect("select the browser filesystem");
+    write_browser_file(
+        &provider,
+        "/detailscase/DetailsSource.m",
+        "classdef DetailsSource < handle\nevents\n    Changed\nend\nend\n",
+    )
+    .await;
+    write_browser_file(
+        &provider,
+        "/detailscase/details_kinds.m",
+        r#"
+        s = DetailsSource();
+        l = addlistener(s, 'Changed', @(~, ~) disp('changed'));
+        text = evalc('details(l)');
+        assert(contains(text, 'event.listener with properties:'), text);
+        assert(contains(text, 'EventName') && contains(text, 'Changed'), text);
+        assert(contains(text, 'Enabled') && ~contains(text, '0x'), text);
+        delete(l);
+        text = evalc('details(l)');
+        assert(contains(text, 'handle to deleted event.listener'), text);
+        f = parfeval(@zeros, 1, 2);
+        wait(f);
+        text = evalc('details(f)');
+        assert(contains(text, 'with supported properties:') && contains(text, 'State'), text);
+        assert(contains(text, 'NumOutputArguments') && contains(text, 'Read'), text);
+        "#,
+    )
+    .await;
+    let payload: ExecPayload = serde_wasm_bindgen::from_value(
+        runtime
+            .execute_request_js(path_request("/detailscase/details_kinds.m"))
+            .await
+            .expect("execute browser path request"),
+    )
+    .expect("decode browser execution payload");
+    assert!(
+        payload.error.is_none(),
+        "details_kinds.m failed: {:?}",
+        payload.error
+    );
 }
 
 /// `bench` in the browser session: six task times from a private workspace,

@@ -196,6 +196,7 @@ mod tests {
 
     #[test]
     fn standard_data_identity_and_subclass_admission() {
+        let _gc = runmat_gc::gc_test_guard();
         let name = ClassIdentity::from("EventDataDerivedSourceTest");
         register_class(RuntimeClass {
             display: None,
@@ -229,6 +230,7 @@ mod tests {
 
     #[test]
     fn default_data_binds_actual_source_and_event_name() {
+        let _gc = runmat_gc::gc_test_guard();
         let source_name = ClassIdentity::from("EventDataSourceTest");
         let source = Value::HandleObject(runmat_value::HandleRef {
             class_name: source_name.clone().into(),

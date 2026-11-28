@@ -847,6 +847,7 @@ mod tests {
 
     #[test]
     fn selected_project_lifecycle_requires_the_exact_descriptor_session_and_host() {
+        let _gc = runmat_gc::gc_test_guard();
         const OPEN: MatlabProjectState = MatlabProjectState {
             load_state: MatlabProjectLoadState::Open,
             read_only: false,

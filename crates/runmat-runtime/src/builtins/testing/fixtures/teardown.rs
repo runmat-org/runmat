@@ -69,6 +69,7 @@ mod tests {
 
     #[test]
     fn registers_portable_command_and_runtime_callback() {
+        let _gc = runmat_gc::gc_test_guard();
         let guard = crate::testing::install_test_context(
             crate::testing::ActiveTestContext {
                 execution: TestExecutionContext {

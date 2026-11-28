@@ -86,6 +86,8 @@ struct Checks {
     global_declaration: ToggleSettings,
     #[serde(rename = "DAFPV", default)]
     persistent_declaration: ToggleSettings,
+    #[serde(rename = "AGROW", default)]
+    loop_growth: ToggleSettings,
     #[serde(flatten)]
     custom: BTreeMap<String, custom::Settings>,
 }
@@ -175,6 +177,7 @@ pub(super) struct AnalyzerPolicy {
     string_literal: ToggleSettings,
     global_declaration: ToggleSettings,
     persistent_declaration: ToggleSettings,
+    loop_growth: ToggleSettings,
     custom: Arc<custom::CustomChecks>,
 }
 
@@ -238,6 +241,7 @@ impl AnalyzerPolicy {
                     persistent_declaration: child
                         .persistent_declaration
                         .overlay(inherited.persistent_declaration),
+                    loop_growth: child.loop_growth.overlay(inherited.loop_growth),
                     custom: inherited.custom,
                 }
             });
@@ -252,6 +256,7 @@ impl AnalyzerPolicy {
             string_literal: merged.string_literal,
             global_declaration: merged.global_declaration,
             persistent_declaration: merged.persistent_declaration,
+            loop_growth: merged.loop_growth,
             custom: Arc::new(custom::CustomChecks::compile(merged.custom)?),
         })
     }
@@ -364,6 +369,22 @@ impl AnalyzerPolicy {
                         &settings.message_text,
                         span,
                         || message.to_owned(),
+                    ));
+                }
+            }
+            if self.loop_growth.enabled.unwrap_or(true) {
+                for growth in &annotations.loop_growth {
+                    diagnostics.push(diagnostic(
+                        "AGROW",
+                        self.loop_growth.severity.unwrap_or_default(),
+                        &self.loop_growth.message_text,
+                        growth.span,
+                        || {
+                            format!(
+                                "The variable '{}' appears to change size on every loop iteration. Consider preallocating for speed.",
+                                growth.name
+                            )
+                        },
                     ));
                 }
             }
@@ -558,6 +579,7 @@ fn legacy_settings(text: &str) -> Result<Document, String> {
             "STRQUOT" => &mut checks.string_literal,
             "GVMIS" => &mut checks.global_declaration,
             "DAFPV" => &mut checks.persistent_declaration,
+            "AGROW" => &mut checks.loop_growth,
             _ => continue,
         };
         match setting {

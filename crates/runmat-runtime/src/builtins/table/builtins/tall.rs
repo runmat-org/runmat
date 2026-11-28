@@ -1042,6 +1042,7 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn tall_plan_keeps_shape_session_and_deferred_predicate_authority() {
+        let _gc = runmat_gc::gc_test_guard();
         let owner = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
         let other = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
         let source = Value::Tensor(runmat_value::Tensor::new(vec![1.0, 2.0], vec![2, 1]).unwrap());

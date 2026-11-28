@@ -2,6 +2,7 @@ use super::*;
 
 #[test]
 fn setfield_object_extension_rejects_before_handle_mutation() {
+    let _gc = runmat_gc::gc_test_guard();
     let mut object = ObjectInstance::new("StrictHandle");
     object.replace_property_unbounded("value".into(), Value::Num(1.0));
     let target = gc_allocate(Value::Object(object)).expect("handle target");
@@ -31,6 +32,7 @@ fn setfield_object_extension_rejects_before_handle_mutation() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn setfield_updates_handle_target() {
+    let _gc = runmat_gc::gc_test_guard();
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     let mut inner = ObjectInstance::new("PointHandle".to_string());
     inner.replace_property_unbounded("x".to_string(), Value::Num(0.0));

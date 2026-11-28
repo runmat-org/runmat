@@ -1045,6 +1045,7 @@ fn datetime_posix_mat_round_trip_retains_exact_instants_in_a_new_session() {
     use std::rc::Rc;
 
     let _provider = runmat_filesystem::provider_override_lock();
+    let _gc = runmat_gc::gc_test_guard();
     let directory = tempfile::tempdir().unwrap();
     let path = Value::string(
         directory

@@ -259,6 +259,7 @@ mod tests {
 
     #[test]
     fn spawn_capture_recurses_through_cells_closures_and_handle_objects() {
+        let _gc = runmat_gc::gc_test_guard();
         let _guard = ThreadProviderGuard::set(Some(reject_provider()));
         let cell = Value::Cell(
             CellArray::new(vec![Value::Num(1.0), gpu(&reject_provider().owner)], 1, 2)
