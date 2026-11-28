@@ -93,6 +93,7 @@ const FAMILY: &[&str] = &[
     "ismember",
     "paddata",
     "extract",
+    "isnat",
 ];
 
 #[wasm_bindgen_test(async)]

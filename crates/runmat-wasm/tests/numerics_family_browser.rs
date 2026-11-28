@@ -89,6 +89,7 @@ const FAMILY: &[&str] = &[
     "nearest",
     "Portfolio",
     "storedInteger",
+    "tstat",
 ];
 
 #[wasm_bindgen_test(async)]

@@ -2601,3 +2601,35 @@ fn every_business_day_entrypoint_rejects_resident_input_before_provider_access()
     allocation.handle.release().unwrap();
     assert_eq!(allocation.probe.retirements(), 1);
 }
+
+/// MATLAB R2026a isnat: a logical array the size of the datetime input,
+/// true at NaT; any other class is an error.
+#[test]
+fn isnat_marks_nat_elements_with_the_input_shape() {
+    let value = datetime_object_from_serial_tensor(
+        None,
+        Tensor::new(vec![738000.0, f64::NAN, 738100.0, f64::NAN], vec![2, 2]).unwrap(),
+        DEFAULT_DATETIME_FORMAT,
+    )
+    .expect("datetime object");
+    let mask = isnat_builtin(None, value).expect("isnat");
+    let Value::LogicalArray(mask) = mask else {
+        panic!("isnat returns a logical array: {mask:?}")
+    };
+    assert_eq!(mask.shape, vec![2, 2]);
+    assert_eq!(mask.data, vec![0, 1, 0, 1]);
+    let empty = datetime_object_from_serial_tensor(
+        None,
+        Tensor::new(Vec::new(), vec![0, 3]).unwrap(),
+        DEFAULT_DATETIME_FORMAT,
+    )
+    .expect("empty datetime");
+    let Value::LogicalArray(mask) = isnat_builtin(None, empty).expect("empty isnat") else {
+        panic!("empty isnat returns a logical array")
+    };
+    assert_eq!(mask.shape, vec![0, 3]);
+    for value in [Value::Num(f64::NAN), Value::from("NaT")] {
+        let error = isnat_builtin(None, value).expect_err("non-datetime input");
+        assert_eq!(error.identifier(), Some("RunMat:isnat:InvalidInput"));
+    }
+}

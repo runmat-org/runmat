@@ -840,12 +840,8 @@ pub(super) async fn fetch_outputs(
     }
     let mut worker_outputs = Vec::with_capacity(tasks.len());
     for task in &tasks {
-        if usize::from(task.outputs.requested_outputs) < requested_outputs {
-            return Err(crate::interpreter::errors::mex(
-                "OutputCountMismatch",
-                "each future must provide at least the requested number of outputs",
-            ));
-        }
+        // A future that failed raises its own error first (MATLAB
+        // fetchOutputs reference), whatever output count was requested.
         let result = await_sequence(context, Value::Task(task.clone())).await;
         context
             .runtime
@@ -853,6 +849,12 @@ pub(super) async fn fetch_outputs(
             .mark_task_result_read(task)
             .map_err(execution_error)?;
         let result = result?;
+        if usize::from(task.outputs.requested_outputs) < requested_outputs {
+            return Err(crate::interpreter::errors::mex(
+                "OutputCountMismatch",
+                "each future must provide at least the requested number of outputs",
+            ));
+        }
         if tasks.len() == 1 {
             return select_outputs(result, requested_outputs);
         }

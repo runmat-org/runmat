@@ -50,6 +50,16 @@ use runmat_builtins::{
 #[cfg(test)]
 mod tests;
 
+/// The missing-element mask of a datetime array: true where an element is
+/// NaT. `isnat` reads it; `ismissing` reads the same mask for datetime.
+pub(crate) fn datetime_nat_mask(
+    runtime: Option<&crate::context::RuntimeContext>,
+    value: &Value,
+) -> BuiltinResult<Value> {
+    detection::standard_class_mask(runtime, value)?
+        .ok_or_else(|| internal_error("isnat: datetime input has no element mask"))
+}
+
 #[cfg(target_arch = "wasm32")]
 pub(crate) use entrypoints::{
     __runmat_wasm_register_builtin_anymissing_builtin,

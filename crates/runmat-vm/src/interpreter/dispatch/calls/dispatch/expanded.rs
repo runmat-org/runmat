@@ -30,14 +30,35 @@ pub(super) async fn dispatch(
         } => {
             let out_count = *requested_outputs;
             if let (0, runmat_types::CallableIdentity::Builtin(id)) = (out_count, identity) {
-                // A suppressed builtin call runs on the ordinary builtin route
-                // with nargout = 0; a value it returns anyway becomes ans.
+                // A builtin statement call runs on the ordinary builtin route
+                // with nargout = 0; an output it produces there becomes ans.
+                // Expanded arguments (`f(c{:})`) become ordinary operands first.
+                let arg_count = if specs.iter().all(|spec| {
+                    matches!(spec, runmat_runtime::call::arguments::ArgumentSpec::Single)
+                }) {
+                    specs.len()
+                } else {
+                    let args = calls::build_builtin_expand_multi_args(
+                        stack,
+                        specs,
+                        sequence_register,
+                        &context.runtime,
+                    )
+                    .await?;
+                    args.with_unbounded_values(|values| {
+                        let count = values.len();
+                        for value in values {
+                            stack.try_push(value)?;
+                        }
+                        Ok::<_, RuntimeError>(count)
+                    })??
+                };
                 let result = calls::handle_builtin_statement_call(calls::BuiltinCallContext {
                     runtime: &context.runtime,
                     process_driver: context.process_driver.clone(),
                     stack,
                     name: &id.0,
-                    arg_count: specs.len(),
+                    arg_count,
                     source_id,
                     call_arg_spans: call_arg_spans.as_ref().cloned(),
                     imports: imports.as_slice(),
