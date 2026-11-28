@@ -174,6 +174,7 @@ fn construct_staged(
         parent: parent.receiver().clone(),
         fields,
         properties: properties.retain(runtime, name)?,
+        app_data: Default::default(),
         deleting: false,
         deletion_reserved: false,
         callback: None,

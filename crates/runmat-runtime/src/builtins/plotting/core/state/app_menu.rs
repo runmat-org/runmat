@@ -76,6 +76,8 @@ pub(super) struct Entry {
     parent: GraphicsReceiverRef,
     fields: Fields,
     properties: UserProperties,
+    /// getappdata/setappdata values of this menu.
+    pub(super) app_data: super::app_data::AppData,
     #[cfg(any(test, feature = "app-ui"))]
     deleting: bool,
     #[cfg(any(test, feature = "app-ui"))]
@@ -191,6 +193,16 @@ impl MenuTree {
         self.entries
             .iter()
             .find(|entry| entry.receiver.shares_lease(receiver) && entry.value.is_live())
+    }
+
+    pub(super) fn entry_mut(&mut self, receiver: &GraphicsReceiverRef) -> Option<&mut Entry> {
+        self.entries
+            .iter_mut()
+            .find(|entry| entry.receiver.shares_lease(receiver) && entry.value.is_live())
+    }
+
+    pub(super) fn app_data_mut(&mut self) -> impl Iterator<Item = &mut super::app_data::AppData> {
+        self.entries.iter_mut().map(|entry| &mut entry.app_data)
     }
 }
 

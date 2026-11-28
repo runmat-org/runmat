@@ -242,3 +242,11 @@ fn round_sixteen_forms() {
     run_clean(&mut session, "x16 = 5;");
     run_clean(&mut session, ROUND_SIXTEEN_FORMS);
 }
+
+/// Round 17 forms: N-D page headers, the scalar calendarDuration header and
+/// application data on the root and figures.
+#[test]
+fn round_seventeen_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, ROUND_SEVENTEEN_FORMS);
+}

@@ -1293,3 +1293,34 @@ for i = 1:numel(f)
     msg = [msg sprintf('%s', f{i}) ' | '];
 end
 assert(isempty(f), msg);"#;
+
+/// Round 17 forms: N-D page headers as MATLAB writes them
+/// (multidimensional-arrays.html: `A(:,:,1,2) =`), the scalar
+/// calendarDuration class header (calendarduration.html: `L = calendarDuration`
+/// then `   1y 3mo 15d`), and application data on figures, app controls and
+/// menus (getappdata.html, setappdata.html).
+pub(crate) const ROUND_SEVENTEEN_FORMS: &str = r#"f = {};
+s = evalc('A = repmat(5, [2 3 1 2])');
+if isempty(strfind(s, 'A(:,:,1,1) =')) || isempty(strfind(s, 'A(:,:,1,2) =')) || ~isempty(strfind(s, '[')) || ~isempty(strfind(s, 'A =')), f{end+1} = ['4-D name display: ' s]; end
+s = evalc('disp(reshape(1:4, 1, 1, 2, 2))');
+if isempty(strfind(s, '(:,:,2,1) =')) || isempty(strfind(s, '(:,:,1,2) =')) || ~isempty(strfind(s, '[')), f{end+1} = ['4-D disp: ' s]; end
+s = evalc('B = reshape(1:8, 2, 2, 2)');
+if isempty(strfind(s, 'B(:,:,1) =')) || isempty(strfind(s, 'B(:,:,2) =')) || ~isempty(strfind(s, 'B =')) || ~isempty(strfind(s, '(:, :')), f{end+1} = ['3-D name display: ' s]; end
+s = evalc('L = calendarDuration(1, 3, 15)');
+if isempty(strfind(s, sprintf('L = calendarDuration\n   1y 3mo 15d'))), f{end+1} = ['calendarDuration scalar header: ' s]; end
+s = evalc('C = calmonths(0:3)');
+if isempty(strfind(s, '3mo')) || ~isempty(strfind(s, 'C = calendarDuration')), f{end+1} = ['calendarDuration array display: ' s]; end
+if ~strcmp(mat2str([true false; false true]), '[true false;false true]') || ~strcmp(mat2str(true), 'true') || ~strcmp(mat2str(true, 'class'), 'true'), f{end+1} = ['mat2str logical: ' mat2str([true false])]; end
+setappdata(0, 'Name', 'Smith');
+if ~strcmp(getappdata(0, 'Name'), 'Smith'), f{end+1} = 'root app data'; end
+fig = figure('Visible', 'off');
+setappdata(fig, 'Info', struct('a', 1));
+v = getappdata(fig, 'Info');
+if ~isstruct(v) || v.a ~= 1, f{end+1} = 'figure app data'; end
+if ~isempty(getappdata(fig, 'Missing')), f{end+1} = 'missing app data is empty'; end
+close(fig);
+msg = '';
+for i = 1:numel(f)
+    msg = [msg sprintf('%s', f{i}) ' | '];
+end
+assert(isempty(f), msg);"#;

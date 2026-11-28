@@ -5434,3 +5434,78 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         assert!(registry().link_axes_groups.is_empty());
     });
 }
+
+/// getappdata.html and setappdata.html: application data on an app control
+/// and on a menu item, through the same receiver owner as figures and axes.
+#[test]
+fn application_data_round_trips_on_app_controls_and_menus() {
+    let _registry = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let limit = std::num::NonZeroUsize::new(8).unwrap();
+        let queue = RuntimeGraphicsCallbackQueue::new_for_selected(&runtime, limit, limit);
+        let host = Rc::new(Host {
+            lazy_surface: Some(Rc::new(LazySurface::default())),
+            ..Host::default()
+        });
+        let runtime = runtime.with_service_ports(
+            RuntimeServicePorts::default()
+                .with_graphics_presentation(host.clone())
+                .with_graphics_callback_queue(queue.downgrade()),
+        );
+        let _scope = runtime.enter();
+        let call = |name: &str, args: &[Value], outputs: usize| {
+            futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
+                &runtime, name, args, outputs,
+            ))
+        };
+        let parent =
+            futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            ))
+            .unwrap();
+        let button = futures::executor::block_on(create(
+            &runtime,
+            parent.value(),
+            AppControlFrame::defaults(0, AppControlKind::StateButton { value: false }),
+        ))
+        .unwrap();
+        use super::super::app_menu::{self, Role};
+        let menu = futures::executor::block_on(app_menu::construct(
+            &runtime,
+            Role::Item,
+            FunctionArgumentView::from_slice(&[
+                parent.value().clone(),
+                Value::from("Text"),
+                Value::from("File"),
+            ]),
+        ))
+        .unwrap();
+        let clicks =
+            Value::Tensor(runmat_value::Tensor::new(vec![1.0, 2.0, 3.0], vec![1, 3]).unwrap());
+        for (receiver, name, value) in [
+            (button.value(), "Clicks", clicks.clone()),
+            (menu.value(), "Count", Value::Num(3.0)),
+        ] {
+            call(
+                "setappdata",
+                &[receiver.clone(), Value::from(name), value.clone()],
+                0,
+            )
+            .unwrap();
+            let read = call("getappdata", &[receiver.clone(), Value::from(name)], 1).unwrap();
+            assert_eq!(read.value(), &value);
+            let missing =
+                call("getappdata", &[receiver.clone(), Value::from("Missing")], 1).unwrap();
+            assert!(matches!(missing.value(), Value::Tensor(t) if t.is_empty()));
+            let all = call("getappdata", std::slice::from_ref(receiver), 1).unwrap();
+            let Value::Struct(fields) = all.value() else {
+                panic!("getappdata(h) returns a structure");
+            };
+            assert!(fields.field_names().any(|field| field == name));
+        }
+    });
+}

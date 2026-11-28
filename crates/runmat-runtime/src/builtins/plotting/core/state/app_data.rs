@@ -252,7 +252,12 @@ impl PlotRegistry {
                 .app_controls
                 .get(&slot)
                 .map(|entry| &entry.app_data),
-            GraphicsReceiverKind::GridLayoutOptions { .. } | GraphicsReceiverKind::Menu => None,
+            GraphicsReceiverKind::Menu => self
+                .figures
+                .values()
+                .find_map(|state| state.app_menus.entry(receiver))
+                .map(|entry| &entry.app_data),
+            GraphicsReceiverKind::GridLayoutOptions { .. } => None,
         }
     }
 
@@ -286,7 +291,12 @@ impl PlotRegistry {
                 .app_controls
                 .get_mut(&slot)
                 .map(|entry| &mut entry.app_data),
-            GraphicsReceiverKind::GridLayoutOptions { .. } | GraphicsReceiverKind::Menu => None,
+            GraphicsReceiverKind::Menu => self
+                .figures
+                .values_mut()
+                .find_map(|state| state.app_menus.entry_mut(receiver))
+                .map(|entry| &mut entry.app_data),
+            GraphicsReceiverKind::GridLayoutOptions { .. } => None,
         }
     }
 }
@@ -309,6 +319,9 @@ pub(crate) fn retire_session(owner: RuntimeContextLocalId) {
         }
         for control in figure.app_controls.values_mut() {
             control.app_data.extract(owned, &mut retired);
+        }
+        for menu in figure.app_menus.app_data_mut() {
+            menu.extract(owned, &mut retired);
         }
     }
     for child in reg.plot_children.entries.values_mut() {
