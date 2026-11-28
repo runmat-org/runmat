@@ -438,6 +438,13 @@ catch err
   caught = err.identifier;
 end
 assert(strcmp(caught, 'RunMat:parallel:DurableJobsUnavailable'), caught);
+caught = '';
+try
+  j = createJob(42);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parallel:DurableJobsUnavailable'), caught);
 "#,
     )
     .await;
