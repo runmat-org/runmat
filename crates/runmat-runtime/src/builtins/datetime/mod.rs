@@ -66,7 +66,7 @@ pub(crate) use self::calendar_duration_builtins::{
 };
 pub(crate) use self::calendar_duration_display::CalendarDurationTextView;
 pub use self::calendar_duration_display::{
-    calendar_duration_display_text, calendar_duration_summary,
+    calendar_duration_display_text, calendar_duration_summary, is_scalar_calendar_duration,
 };
 pub use self::capabilities::{
     DATESHIFT_EXTENSIONS, DAY_EXTENSIONS, HOUR_EXTENSIONS, MINUTE_EXTENSIONS, MONTH_EXTENSIONS,

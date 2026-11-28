@@ -82,6 +82,11 @@ pub fn calendar_duration_display_text(value: &Value) -> BuiltinResult<Option<Str
     Ok(Some(text))
 }
 
+/// Whether a value is a calendarDuration with exactly one element.
+pub fn is_scalar_calendar_duration(value: &Value) -> BuiltinResult<bool> {
+    Ok(CalendarDurationTextView::new(value)?.is_some_and(|view| view.months.len() == 1))
+}
+
 /// Nested (cell, structure field) summary: the element text for a scalar,
 /// `[m×n calendarDuration]` otherwise.
 pub fn calendar_duration_summary(value: &Value) -> BuiltinResult<Option<String>> {
