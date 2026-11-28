@@ -5,8 +5,6 @@ pub(super) struct Prepared<'a> {
     session: &'a mut RunMatSession,
     input: &'a str,
     return_original_error: bool,
-    #[cfg(not(target_arch = "wasm32"))]
-    vault: Option<ApprovedForegroundScriptVault>,
     previous_workspace_bindings: HashMap<String, crate::abi::WorkspaceBindingKey>,
     services: runmat_runtime::testing::TestServicesGuard,
 }
@@ -15,16 +13,10 @@ pub(super) async fn prepare<'a>(
     session: &'a mut RunMatSession,
     input: &'a str,
     return_original_error: bool,
-    #[cfg(not(target_arch = "wasm32"))] vault: Option<ApprovedForegroundScriptVault>,
-    #[cfg(not(target_arch = "wasm32"))] vault_preflight: bool,
 ) -> Result<Prepared<'a>, RunError> {
     let _test_services =
         runmat_runtime::testing::install_test_services(session.builtin_test_services());
     session.configure_dynamic_function_services();
-    #[cfg(not(target_arch = "wasm32"))]
-    if vault_preflight || vault.is_some() {
-        super::script_vault::ensure_no_vault_name_shadow(&session.runtime_context).await?;
-    }
     let companion = super::super::compile::companion_source_statements_for_input_async(
         session.current_source_fullpath_name(),
         session.compat_mode,
@@ -60,25 +52,9 @@ pub(super) async fn prepare<'a>(
         session,
         input,
         return_original_error,
-        #[cfg(not(target_arch = "wasm32"))]
-        vault,
         previous_workspace_bindings,
         services: _test_services,
     })
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) async fn prepare_vault_product(
-    session: &mut RunMatSession,
-    input: &str,
-) -> Result<runmat_execution::Digest, RunError> {
-    let Prepared {
-        session,
-        input,
-        services: _services,
-        ..
-    } = prepare(session, input, false, None, true).await?;
-    session.prepare_interactive_vault_digest(input)
 }
 
 pub(super) async fn execute(
@@ -90,8 +66,6 @@ pub(super) async fn execute(
         session,
         input,
         return_original_error,
-        #[cfg(not(target_arch = "wasm32"))]
-        vault,
         previous_workspace_bindings,
         ..
     } = prepared;
@@ -104,8 +78,6 @@ pub(super) async fn execute(
             input,
             true,
             return_original_error,
-            #[cfg(not(target_arch = "wasm32"))]
-            vault,
         )
     })?
     .await?;

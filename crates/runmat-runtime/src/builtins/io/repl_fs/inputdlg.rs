@@ -113,6 +113,7 @@ fn parse(args: &BuiltinArguments) -> BuiltinResult<InputDialogRequest> {
                 rows,
                 columns,
                 default_value,
+                masked: false,
             },
         )
         .collect();

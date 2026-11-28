@@ -274,7 +274,6 @@ pub struct RuntimeContext {
     tape_poll_authority: Option<crate::builtins::deep_learning::autodiff::TapePollAuthority>,
     search_path: Option<Arc<crate::builtins::common::path_state::SearchPath>>,
     services: RuntimeServicePorts,
-    pub(super) script_secret_vault: Option<super::host_script_vault::InvocationScriptVault>,
     state: Rc<RuntimeContextState>,
     /// Deterministic parfor task RNG only; all other mutable language state
     /// remains on the original session owner.
@@ -524,7 +523,6 @@ impl RuntimeContext {
             tape_poll_authority: None,
             search_path: None,
             services,
-            script_secret_vault: None,
             state,
             parallel_random_scope: None,
             invocation_language_policy: None,
@@ -1663,7 +1661,6 @@ impl RuntimeContext {
         };
         self.execution = Rc::clone(&parent.execution);
         self.cancellation = Rc::clone(&parent.cancellation);
-        self.script_secret_vault = None;
         self.suppress_value_tracing |= !parent.allows_value_tracing();
         // Code and binding owners belong to the retained target; the live
         // environment and debug ancestry belong to its physical caller.
@@ -1735,7 +1732,6 @@ impl RuntimeContext {
     pub fn with_cancellation_token(mut self, cancellation: CancellationToken) -> Self {
         self.profiler_parent = None;
         self.cancellation = Rc::new(RefCell::new(cancellation));
-        self.script_secret_vault = None;
         self.prepared_host_execution = None;
         self.vm_fusion_host_route = None;
         self.native_region_host_route = None;

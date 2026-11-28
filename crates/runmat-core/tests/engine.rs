@@ -55,43 +55,6 @@ fn test_simple_arithmetic_execution() {
 }
 
 #[test]
-fn foreground_vault_preflight_leaves_an_ordinary_script_unexecuted() {
-    use runmat_core::abi::{ExecutionRequest, HostExecutionPolicy, SourceInput};
-
-    gc_test_context(|| {
-        let mut session = RunMatSession::new().unwrap();
-        let fixture = tempfile::TempDir::new().unwrap();
-        let path = fixture.path().join("example.m");
-        std::fs::write(&path, "vault_route_witness = 17;").unwrap();
-        let path = path.canonicalize().unwrap();
-        let source = SourceInput::Path(path.to_str().unwrap().into());
-        let request = ExecutionRequest::for_source(
-            source,
-            runmat_core::CompatMode::RunMat,
-            HostExecutionPolicy::default(),
-            session.workspace_handle(),
-        );
-        let approval =
-            futures::executor::block_on(session.preflight_foreground_script_vault(&request));
-        let Err(RunError::Runtime(error)) = approval else {
-            panic!("a script with no vault operation must not request approval")
-        };
-        assert_eq!(error.identifier(), Some("RunMat:getSecret:Denied"));
-        assert!(!session
-            .get_variables()
-            .unwrap()
-            .contains_key("vault_route_witness"));
-
-        let normal = futures::executor::block_on(session.execute_request(request));
-        assert!(normal.result.is_ok());
-        assert!(session
-            .get_variables()
-            .unwrap()
-            .contains_key("vault_route_witness"));
-    });
-}
-
-#[test]
 fn test_matrix_operations() {
     gc_test_context(|| {
         let mut engine = RunMatSession::new().unwrap();

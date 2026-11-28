@@ -11,6 +11,7 @@ pub(in crate::builtins::table) use args::*;
 pub(crate) use categorical::*;
 pub(in crate::builtins::table) use columns::*;
 pub(in crate::builtins::table) use dictionary::*;
+pub(crate) use dictionary::{dictionary_entries, string_cell_dictionary};
 pub(in crate::builtins::table) use rows::*;
 pub(crate) use timetable::extend_regular_row_times;
 pub(crate) use timetable::timetable_row_times;

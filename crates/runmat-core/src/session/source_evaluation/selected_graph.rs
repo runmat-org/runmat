@@ -485,45 +485,6 @@ impl SelectedGraphPrimary {
             })
             .clone()
     }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(in crate::session) fn script_vault_product_digest(&self) -> Result<Digest, &'static str> {
-        let unit = self
-            .unit
-            .as_ref()
-            .ok_or("Vault approval requires a locally compiled script")?;
-        let primary = self
-            .primary_source
-            .ok_or("Vault approval requires a selected primary source")?;
-        // Direct import digests alone cannot attest a transitive graph.
-        if !self.static_targets.is_empty()
-            || !unit.original_static_imports().is_empty()
-            || self.interop != runmat_types::InteropManifest::empty()
-            || self.interop_receipt.is_some()
-            || !unit.original_dependencies().is_empty()
-        {
-            return Err("Vault approval does not yet cover external executable products");
-        }
-        let unverified = "The selected script product could not be verified";
-        let selected_sources = &self.source_owner.portable_map().entries;
-        let unit_sources = unit.source_map().entries();
-        if unit_sources.len() != selected_sources.len()
-            || unit_sources
-                .iter()
-                .zip(selected_sources)
-                .any(|(unit, selected)| {
-                    unit.source_id != selected.source_id
-                        || unit.owner_identity != selected.owner_identity
-                        || unit.relative_path != selected.relative_path
-                        || unit.content_revision != selected.content_revision
-                        || unit.text != selected.text
-                })
-        {
-            return Err(unverified);
-        }
-        unit.local_script_vault_code_digest(&self.current_functions, primary)
-            .map_err(|_| unverified)
-    }
 }
 
 fn static_import_section_for(

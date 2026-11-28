@@ -217,9 +217,15 @@ impl RunMatSession {
                 directory.settings_file(),
                 driver.handle().clone(),
             )?);
+            // Values in the OS credential store, names and metadata next to
+            // the settings document: one vault for CLI and Desktop sessions.
+            let secrets = std::rc::Rc::new(runmat_runtime::context::NativeSecretVault::new(
+                directory.secrets_index_file(),
+            ));
             runtime_services
                 .with_preferences(settings.clone())
                 .with_user_path(settings)
+                .with_secret_vault(secrets)
         } else {
             // The first async hydration returns CapabilityUnavailable before
             // source resolution; no session-memory fallback can hide storage.

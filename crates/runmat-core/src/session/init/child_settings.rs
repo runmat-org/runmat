@@ -15,6 +15,9 @@ pub(super) fn inherit_caller_settings(
     if let Some(user_path) = ports.user_path() {
         child = child.with_user_path(user_path.clone());
     }
+    if let Some(secrets) = ports.secret_vault() {
+        child = child.with_secret_vault(secrets.clone());
+    }
     child
 }
 
