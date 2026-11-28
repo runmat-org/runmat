@@ -808,6 +808,25 @@ pub(super) async fn fetch_next(
     }
 }
 
+/// Output count of a statement call `fetchOutputs(F);` (nargout = 0): one
+/// when the job or every future provides a first output, else none.
+pub(super) fn statement_output_count(futures: &Value) -> usize {
+    if matches!(futures, Value::Job(_)) {
+        return 1;
+    }
+    match runmat_runtime::parallel::future::output_tasks(futures) {
+        Some(tasks)
+            if !tasks.is_empty()
+                && tasks
+                    .iter()
+                    .all(|task| task.outputs.requested_outputs > 0) =>
+        {
+            1
+        }
+        _ => 0,
+    }
+}
+
 pub(super) async fn fetch_outputs(
     context: &ExecutionContext,
     futures: &Value,

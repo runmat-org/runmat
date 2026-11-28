@@ -13,6 +13,12 @@ impl BuiltinExecutorIntrinsic {
             Self::Parallel(operation) => operation.requires_executor_lowering(),
         }
     }
+
+    pub const fn takes_statement_nargout(self) -> bool {
+        match self {
+            Self::Parallel(operation) => operation.takes_statement_nargout(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,5 +48,12 @@ impl ParallelExecutorIntrinsic {
             | Self::FetchNext
             | Self::Wait => true,
         }
+    }
+
+    /// A statement call (`fetchOutputs(F);`) runs at nargout = 0, as MATLAB
+    /// does: the executor publishes the first output to ans only when the
+    /// operation produced one (a zero-output future produces none).
+    pub const fn takes_statement_nargout(self) -> bool {
+        matches!(self, Self::FetchOutputs)
     }
 }

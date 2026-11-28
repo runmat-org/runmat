@@ -1490,6 +1490,18 @@ catch err
     caught = contains(err.message, 'future failure');
 end
 assert(caught, 'wait does not raise a future error; fetchOutputs does');
+ans = 11;
+z = parfeval(@pause, 0, 0);
+fetchOutputs(z);
+assert(ans == 11, 'fetchOutputs on a zero-output future returns nothing');
+fetchOutputs(z)
+assert(ans == 11, 'unsuppressed zero-output fetchOutputs returns nothing');
+g = parfeval(@plus, 1, 3, 4);
+fetchOutputs(g);
+assert(ans == 7, 'suppressed fetchOutputs assigns its first output to ans');
+gs = [parfeval(@plus, 1, 1, 0), parfeval(@plus, 1, 2, 0)];
+fetchOutputs(gs);
+assert(isequal(ans, [1; 2]), 'fetchOutputs on a future array assigns the concatenated output');
 stateError = '';
 try
     wait(f, 'queued');

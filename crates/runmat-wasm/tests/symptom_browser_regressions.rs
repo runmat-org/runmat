@@ -431,6 +431,26 @@ assert(strcmp(caught, 'RunMat:batch:UnsupportedSignature'), caught);
 }
 
 #[wasm_bindgen_test(async)]
+async fn fetch_outputs_statement_runs_at_nargout_zero_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+ans = 11;
+z = parfeval(@pause, 0, 0);
+fetchOutputs(z);
+assert(ans == 11, 'fetchOutputs on a zero-output future returns nothing');
+g = parfeval(@plus, 1, 3, 4);
+fetchOutputs(g);
+assert(ans == 7, 'suppressed fetchOutputs assigns its first output to ans');
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runtime.dispose();
+}
+
+#[wasm_bindgen_test(async)]
 async fn figure_theme_round_trips_through_browser_runtime() {
     let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
     let payload = shared::execute_script_with_runtime(

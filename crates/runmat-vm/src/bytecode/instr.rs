@@ -672,9 +672,13 @@ pub enum Instr {
     // Explicit await boundary.
     Await,
     // Retrieve and combine outputs from a scalar or array of parallel futures.
+    // A statement call (`automatic_statement`) runs at nargout = 0 and stages
+    // the first output, when the futures produced one, for ans.
     FetchOutputs {
         args: Vec<ArgumentSpec>,
         requested_outputs: usize,
+        #[serde(default)]
+        automatic_statement: bool,
     },
     // Atomically retrieve the next completed unread task in completion order.
     FetchNext {
@@ -1189,6 +1193,7 @@ impl Instr {
             | Instr::FetchOutputs {
                 args,
                 requested_outputs,
+                ..
             } => effect(
                 args.iter().map(ArgumentSpec::stack_operand_count).sum(),
                 *requested_outputs,

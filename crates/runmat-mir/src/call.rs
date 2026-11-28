@@ -109,8 +109,10 @@ impl MirCall {
     /// function or an unresolved name) and calls it with nargout = 0, as
     /// MATLAB does; the semicolon changes display only. The callee's first
     /// output, when it returns one, becomes ans; expanded arguments
-    /// (`f(c{:})`) take the same route. Executor intrinsics, workspace-first
-    /// names and authored arguments keep their ordinary statement output. A
+    /// (`f(c{:})`) take the same route. Executor intrinsics keep their
+    /// ordinary statement output unless their contract takes the statement
+    /// count (`fetchOutputs`); workspace-first names and authored arguments
+    /// keep theirs. A
     /// bare name (`f;`) is a call only when it resolved to a function at
     /// compile time.
     pub fn statement_nargout_zero(&self) -> bool {
@@ -135,7 +137,9 @@ impl MirCall {
             && self.local_script_secret.is_none()
             && self.workspace_effect.is_none()
             && self.environment_effect.is_none()
-            && self.executor_intrinsic().is_none()
+            && self
+                .executor_intrinsic()
+                .is_none_or(|intrinsic| intrinsic.takes_statement_nargout())
             && !self.requires_local_script_secret()
     }
 

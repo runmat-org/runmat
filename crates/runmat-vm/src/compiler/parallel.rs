@@ -62,9 +62,12 @@ impl Compiler {
                         "fetchOutputs output count cannot be derived from an assignment destination",
                     )
                 })?;
+                // A statement call requests no outputs; the dispatch stages
+                // the first output for ans when the futures produced one.
                 self.emit(Instr::FetchOutputs {
                     args,
                     requested_outputs,
+                    automatic_statement: requested_outputs == 0,
                 });
             }
             ParallelExecutorIntrinsic::FetchNext => {

@@ -26,6 +26,7 @@ async fn dispatch(state: ParallelDispatchState<'_>) -> ParallelDispatchResult {
         Instr::FetchOutputs {
             args,
             requested_outputs,
+            automatic_statement,
         } => {
             let mut arguments = build_user_function_expand_multi_args(
                 stack,
@@ -49,6 +50,18 @@ async fn dispatch(state: ParallelDispatchState<'_>) -> ParallelDispatchResult {
                 ));
             }
             let uniform_output = tasks::fetch_outputs_options(&arguments)?;
+            if *automatic_statement {
+                // MATLAB calls a statement `fetchOutputs(F);` at nargout = 0:
+                // the first output becomes ans when every future has one; a
+                // zero-output future returns nothing.
+                let count = tasks::statement_output_count(&futures);
+                let outputs =
+                    tasks::fetch_outputs(execution, &futures, count, uniform_output).await?;
+                sequence_state.stage_automatic_statement(outputs.into_optional_first()?)?;
+                return Ok(Some(DispatchHandled::Generic(
+                    DispatchDecision::FallThrough,
+                )));
+            }
             super::calls::publish_rooted_fixed_outputs(
                 stack,
                 tasks::fetch_outputs(execution, &futures, *requested_outputs, uniform_output)
