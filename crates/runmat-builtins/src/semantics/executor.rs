@@ -30,6 +30,8 @@ pub enum ParallelExecutorIntrinsic {
     FetchOutputs,
     FetchNext,
     SubmitBatch,
+    /// `submit(job)` captures each task's callable, as `batch` does.
+    SubmitJob,
     /// `wait` on futures needs the executor that drives them; other
     /// receivers (jobs, timers, devices) keep their ordinary call path.
     Wait,
@@ -44,6 +46,7 @@ impl ParallelExecutorIntrinsic {
             Self::ScheduleFeval
             | Self::ScheduleFevalOnAll
             | Self::SubmitBatch
+            | Self::SubmitJob
             | Self::FetchOutputs
             | Self::FetchNext
             | Self::Wait => true,

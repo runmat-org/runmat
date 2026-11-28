@@ -32,6 +32,7 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::CreateExternalFuture(..)
         | Instr::ScheduleFeval { .. }
         | Instr::SubmitBatch { .. }
+        | Instr::SubmitJob { .. }
         | Instr::Spawn
         | Instr::SpawnOn
         | Instr::Await

@@ -43,7 +43,10 @@ async fn dispatch(state: ParallelDispatchState<'_>) -> ParallelDispatchResult {
                 ));
             }
             let futures = arguments.remove(0);
-            if matches!(futures, Value::Job(_)) && !arguments.is_empty() {
+            if (matches!(futures, Value::Job(_))
+                || runmat_runtime::parallel::cluster::job_group::is_job(&futures))
+                && !arguments.is_empty()
+            {
                 return Err(crate::interpreter::errors::mex(
                     "RunMat:fetchOutputs:InvalidJobOptions",
                     "fetchOutputs(job) does not accept future-array name-value options",

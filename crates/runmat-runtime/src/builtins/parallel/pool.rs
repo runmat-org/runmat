@@ -144,3 +144,53 @@ async fn cluster_set_num_workers_builtin(
     let context = active_context("parcluster")?;
     crate::parallel::cluster::class::set_num_workers(&context, cluster, &value)
 }
+
+/// `job = createJob(cluster)` (MATLAB R2026a createJob).
+#[runtime_builtin(
+    name = "createJob",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn create_job_builtin(cluster: Value) -> crate::BuiltinResult<Value> {
+    let context = active_context("createJob")?;
+    crate::parallel::cluster::job_group::create(&context, &cluster)
+}
+
+/// `t = createTask(job, fcn, N, {args})` (MATLAB R2026a createTask).
+#[runtime_builtin(
+    name = "createTask",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn create_task_builtin(
+    job: Value,
+    function: Value,
+    outputs: Value,
+    arguments: Value,
+) -> crate::BuiltinResult<Value> {
+    let context = active_context("createTask")?;
+    crate::parallel::cluster::job_group::create_task(&context, &job, function, outputs, arguments)
+}
+
+/// `submit(job)` captures task callables, so the executor lowers it.
+#[runtime_builtin(
+    name = "submit",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn submit_builtin(_job: Value) -> crate::BuiltinResult<Value> {
+    Err(crate::runtime_error::semantic_error(
+        "RunMat:submit:ExecutorRequired",
+        "submit must be lowered by the active executor",
+    ))
+}
+
+#[runtime_builtin(
+    name = "__runmat_job_get_state",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn job_state_builtin(job: Value) -> crate::BuiltinResult<Value> {
+    let context = active_context("createJob")?;
+    crate::parallel::cluster::job_group::state(&context, &job).await
+}

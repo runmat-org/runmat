@@ -6,6 +6,7 @@ use super::*;
 
 mod inference;
 mod fetch_inference;
+mod independent_jobs;
 mod jobs;
 mod profiles;
 
@@ -357,6 +358,10 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &profiles::SAVE_AS_PROFILE_CATALOG_ENTRY,
     &profiles::CLUSTER_GET_NUM_WORKERS_CATALOG_ENTRY,
     &profiles::CLUSTER_SET_NUM_WORKERS_CATALOG_ENTRY,
+    &independent_jobs::CREATE_JOB_CATALOG_ENTRY,
+    &independent_jobs::CREATE_TASK_CATALOG_ENTRY,
+    &independent_jobs::SUBMIT_CATALOG_ENTRY,
+    &independent_jobs::JOB_GET_STATE_CATALOG_ENTRY,
     &jobs::WAIT_CATALOG_ENTRY,
     &FETCH_NEXT_CATALOG_ENTRY,
     &FETCH_OUTPUTS_CATALOG_ENTRY,

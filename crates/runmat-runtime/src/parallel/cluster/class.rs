@@ -35,7 +35,7 @@ const READ_ONLY: &[&str] = &[
     "JobStorageLocation",
 ];
 
-fn property(name: &str, get: MemberAccess, set: MemberAccess, dependent: bool) -> RuntimeProperty {
+pub(super) fn property(name: &str, get: MemberAccess, set: MemberAccess, dependent: bool) -> RuntimeProperty {
     RuntimeProperty {
         display: None,
         name: name.into(),
@@ -48,7 +48,7 @@ fn property(name: &str, get: MemberAccess, set: MemberAccess, dependent: bool) -
     }
 }
 
-fn method(name: MethodName, binding: &'static str) -> RuntimeMethod {
+pub(super) fn method(name: MethodName, binding: &'static str) -> RuntimeMethod {
     RuntimeMethod {
         display: None,
         name,
@@ -239,6 +239,20 @@ fn publish(
     snapshot: &runmat_value::ObjectInstance,
     updates: &[(&str, Value)],
 ) -> BuiltinResult<()> {
+    publish_object(runtime, "parcluster", handle, snapshot, updates)
+}
+
+/// Replace properties of a live builtin handle object, provided no other
+/// write changed it since `snapshot` was read.
+pub(super) fn publish_object(
+    runtime: &RuntimeContext,
+    builtin: &str,
+    handle: &HandleRef,
+    snapshot: &runmat_value::ObjectInstance,
+    updates: &[(&str, Value)],
+) -> BuiltinResult<()> {
+    let allocation = format!("RunMat:{builtin}:Allocation");
+    let invalid = format!("RunMat:{builtin}:InvalidProperty");
     let mut replacement = snapshot.clone();
     crate::execution::object::replacement::replace_properties(
         Some(runtime),
@@ -247,31 +261,25 @@ fn publish(
         |message, source| {
             crate::context::host_allocation::host_allocation_runtime_error(
                 Some(runtime),
-                "RunMat:parcluster:Allocation",
+                &allocation,
                 message,
                 source,
             )
         },
-        |message| error("RunMat:parcluster:InvalidProperty", message),
+        |message| error(&invalid, message),
     )?;
     let replacement = Value::Object(replacement);
     let old = runmat_gc::gc_with_value_mut(&handle.target, |target| {
         let Value::Object(live) = target else {
-            return Err(error(
-                "RunMat:parcluster:InvalidProperty",
-                "cluster target is not an object",
-            ));
+            return Err(error(&invalid, "handle target is not an object"));
         };
         if !live.shares_generation_with(snapshot) {
-            return Err(error(
-                "RunMat:parcluster:InvalidProperty",
-                "cluster properties changed before publication",
-            ));
+            return Err(error(&invalid, "properties changed before publication"));
         }
         runmat_gc::gc_record_handle_write(&handle.target, &replacement);
         Ok(std::mem::replace(target, replacement))
     })
-    .map_err(|cause| error("RunMat:parcluster:InvalidProperty", cause.to_string()))??;
+    .map_err(|cause| error(&invalid, cause.to_string()))??;
     // Old children can retire arbitrary owners; never drop them under the
     // GC's mutable target borrow.
     drop(old);

@@ -154,6 +154,7 @@ impl Instr {
             | Instr::CallWorkspaceFirstExpandMultiOutput { specs, .. }
             | Instr::ScheduleFeval { args: specs, .. }
             | Instr::SubmitBatch { args: specs }
+            | Instr::SubmitJob { args: specs }
             | Instr::FetchOutputs { args: specs, .. }
             | Instr::FetchNext { args: specs, .. }
             | Instr::WaitFutures { args: specs, .. }

@@ -871,6 +871,11 @@ pub enum Instr {
     SubmitBatch {
         args: Vec<ArgumentSpec>,
     },
+    /// `submit(job)`: capture each task of a job that `createJob` returned
+    /// and submit it as a durable job through the active execution service.
+    SubmitJob {
+        args: Vec<ArgumentSpec>,
+    },
     /// An unqualified source call whose optional scalar completion goes to
     /// the statement sequence register, never directly to an ordinary Value.
     CallAutomaticStatement {
@@ -1178,6 +1183,7 @@ impl Instr {
             Instr::CreateSemanticFuture(_, arg_count, _) => effect(*arg_count, 1),
             Instr::ScheduleFeval { args, .. }
             | Instr::SubmitBatch { args }
+            | Instr::SubmitJob { args }
             | Instr::EnsurePool(args)
             | Instr::CurrentPool(args) => {
                 effect(args.iter().map(ArgumentSpec::stack_operand_count).sum(), 1)

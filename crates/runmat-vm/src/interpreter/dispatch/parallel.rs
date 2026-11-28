@@ -65,6 +65,7 @@ pub(super) fn dispatch<'a>(
         | Instr::CreateExternalFuture(..)
         | Instr::ScheduleFeval { .. }
         | Instr::SubmitBatch { .. }
+        | Instr::SubmitJob { .. }
         | Instr::Spawn
         | Instr::SpawnOn => future_creation::suspend(state),
         Instr::Await

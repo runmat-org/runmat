@@ -119,6 +119,7 @@ fn captured_argument_specs(instruction: &Instr) -> Option<&[ArgumentSpec]> {
         | Instr::CallMethodOrMemberIndexExpandMultiOutput { specs, .. }
         | Instr::ScheduleFeval { args: specs, .. }
         | Instr::SubmitBatch { args: specs }
+        | Instr::SubmitJob { args: specs }
         | Instr::FetchOutputs { args: specs, .. }
         | Instr::FetchNext { args: specs, .. }
         | Instr::WaitFutures { args: specs, .. }

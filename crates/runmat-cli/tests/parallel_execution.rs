@@ -1719,3 +1719,97 @@ fprintf('PROFILES_SECOND_OK\n');
         "cluster profiles did not persist. stdout: {stdout} stderr: {stderr}"
     );
 }
+
+/// MATLAB R2026a createJob, createTask and submit: each task runs as a
+/// durable local job; State, wait and fetchOutputs read the task jobs.
+#[test]
+fn independent_jobs_create_submit_wait_and_fetch() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let script = workspace.path().join("independent_jobs.m");
+    fs::write(
+        &script,
+        r#"
+c = parcluster;
+job = createJob(c);
+assert(strcmp(job.State, 'pending') && strcmp(job.Type, 'independent'));
+assert(isempty(job.Tasks));
+caught = '';
+try
+  submit(job);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:submit:NoTasks'), caught);
+t = createTask(job, @plus, 1, {1, 2});
+assert(t.ID == 1 && t.NumOutputArguments == 1 && isequal(t.InputArguments, {1, 2}));
+createTask(job, @(a) deal(a, 2*a), 2, {5});
+createTask(job, 'max', 1, {[4 9 2]});
+assert(numel(job.Tasks) == 3);
+caught = '';
+try
+  wait(job);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:wait:JobNotSubmitted'), caught);
+submit(job);
+assert(any(strcmp(job.State, {'queued', 'running', 'finished'})));
+caught = '';
+try
+  createTask(job, @plus, 1, {1, 1});
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:createTask:JobNotPending'), caught);
+caught = '';
+try
+  submit(job);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:submit:JobNotPending'), caught);
+wait(job);
+assert(strcmp(job.State, 'finished'));
+assert(wait(job, 'finished', 0));
+out = fetchOutputs(job);
+assert(isequal(size(out), [3 2]));
+assert(out{1,1} == 3 && isempty(out{1,2}));
+assert(out{2,1} == 5 && out{2,2} == 10);
+assert(out{3,1} == 9 && isempty(out{3,2}));
+bad = createJob(c);
+createTask(bad, @error, 0, {'demo:fail', 'task failed'});
+submit(bad);
+wait(bad);
+assert(strcmp(bad.State, 'finished'));
+caught = '';
+try
+  fetchOutputs(bad);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'demo:fail'), caught);
+caught = '';
+try
+  createJob(42);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:createJob:InvalidCluster'), caught);
+disp('independent jobs ok');
+"#,
+    )
+    .expect("write script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("independent jobs ok"),
+        "stdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+}

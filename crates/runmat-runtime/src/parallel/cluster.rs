@@ -6,6 +6,8 @@ use runmat_value::{CellArray, UnboundedObjectBuilder, Value};
 
 #[path = "cluster/class.rs"]
 pub(crate) mod class;
+#[path = "cluster/job_group.rs"]
+pub mod job_group;
 #[path = "cluster/profiles.rs"]
 pub mod profiles;
 
