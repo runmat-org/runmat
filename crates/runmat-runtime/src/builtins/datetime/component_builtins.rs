@@ -445,10 +445,12 @@ pub(super) fn isnat_builtin(
     value: Value,
 ) -> crate::BuiltinResult<Value> {
     if !is_datetime_object(&value) {
-        return Err(crate::build_runtime_error("isnat: input must be a datetime array")
-            .with_builtin("isnat")
-            .with_identifier("RunMat:isnat:InvalidInput")
-            .build());
+        return Err(
+            crate::build_runtime_error("isnat: input must be a datetime array")
+                .with_builtin("isnat")
+                .with_identifier("RunMat:isnat:InvalidInput")
+                .build(),
+        );
     }
     crate::builtins::missing::datetime_nat_mask(runtime.as_ref(), &value)
 }
