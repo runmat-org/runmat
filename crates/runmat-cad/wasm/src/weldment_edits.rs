@@ -291,8 +291,13 @@ pub(crate) fn member_form(target: &Value) -> Option<Values> {
     if let Some(corner) = first["corner"].as_str() {
         values.insert("corner".into(), json!(corner));
     }
-    if first["rotation"].is_object() {
-        values.insert("rotation".into(), first["rotation"].clone());
+    // The Rotation box takes degrees as a number.
+    match &first["rotation"] {
+        Value::Null => {}
+        q if q["form"] == "quantity" && q["unit"] == "deg" => {
+            values.insert("rotation".into(), json!(q["value"].as_f64()?));
+        }
+        _ => return None,
     }
     values.insert("mirror_profile".into(), json!(false));
     Some(values)

@@ -330,6 +330,7 @@ part frame {
     assert_eq!(form.values["profile"], json!("rect_tube"), "{:?}", form.values);
     assert_eq!(form.values["size"], json!("20x30x2.5"), "{:?}", form.values);
     assert_eq!(form.values["material"], json!("s235"), "{:?}", form.values);
+    assert_eq!(form.values["rotation"], json!(0.0), "{:?}", form.values);
     assert_eq!(
         form.values["segments"],
         json!(["sketch.layout.left", "sketch.layout.bottom", "sketch.cross.mid"])
