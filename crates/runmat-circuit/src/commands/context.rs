@@ -368,8 +368,8 @@ pub(super) fn add(catalog: &mut Catalog) {
             K::Room,
             CIRCUIT,
             &[
-                "circuit.edit",
                 "board.copy-room-formats",
+                "circuit.edit",
                 "design.show-source",
                 "design.copy-reference",
                 "circuit.delete",
