@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use runmat_builtins::DeepLearningAxisLayout;
 use runmat_value::{CellArray, LogicalArray, ObjectInstance, Value};
 
-use super::{fail, unsupported};
+use super::fail;
 use crate::builtins::deep_learning::{
     layer_helpers::{character_row, options::is_callable},
     logical_scalar, numeric_values, positive_usize, scalar_text,
@@ -129,6 +129,7 @@ impl Options {
             environment: "auto".into(),
         });
         let mut seen = BTreeSet::new();
+        let mut dispatch = None;
         for (name, value) in pairs {
             let name = name.to_ascii_lowercase();
             if !seen.insert(name.clone()) {
@@ -154,29 +155,19 @@ impl Options {
                     choice(&value, "MiniBatchFcn", &["collate"])?;
                 }
                 "preprocessingenvironment" => {
-                    // 'background' prepares batches ahead of `next` in MATLAB;
-                    // the batches are identical, so the queue prepares them
-                    // when `next` runs. 'parallel' needs the process pool.
-                    let environment = choice(
+                    // 'background' and 'parallel' run MiniBatchFcn on the
+                    // worker pool (see `source::preprocess`).
+                    out.environment = choice(
                         &value,
                         "PreprocessingEnvironment",
                         &["serial", "background", "parallel"],
                     )?;
-                    if environment == "parallel" {
-                        return Err(unsupported(
-                            FUNCTION,
-                            "parallel preprocessing is not implemented",
-                        ));
-                    }
-                    out.environment = environment;
                 }
                 "dispatchinbackground" => {
-                    if logical_scalar(&value, FUNCTION, "DispatchInBackground")? {
-                        return Err(unsupported(
-                            FUNCTION,
-                            "parallel preprocessing is not implemented",
-                        ));
-                    }
+                    // R2024a: DispatchInBackground=true is the earlier
+                    // spelling of PreprocessingEnvironment="parallel". An
+                    // explicit PreprocessingEnvironment takes precedence.
+                    dispatch = Some(logical_scalar(&value, FUNCTION, "DispatchInBackground")?);
                 }
                 "outputasdlarray" => {
                     for (out, flag) in out.outputs.iter_mut().zip(bools(&value, count)?) {
@@ -210,6 +201,9 @@ impl Options {
                 }
                 _ => return Err(fail(FUNCTION, format!("unknown option '{name}'"))),
             }
+        }
+        if dispatch == Some(true) && !seen.contains("preprocessingenvironment") {
+            out.environment = "parallel".into();
         }
         if let Some(variables) = variables {
             if out.processor.is_none() && count != variables {

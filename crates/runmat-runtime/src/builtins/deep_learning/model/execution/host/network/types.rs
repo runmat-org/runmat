@@ -66,6 +66,8 @@ pub(in crate::builtins::deep_learning) enum HostStep<'a> {
         /// Normalize with the mini-batch statistics (`forward`) even when
         /// no reverse pass is recorded.
         training: bool,
+        /// MeanDecay and VarianceDecay of the returned running statistics.
+        decay: [f64; 2],
     },
     Prelu {
         alpha: &'a Tensor,

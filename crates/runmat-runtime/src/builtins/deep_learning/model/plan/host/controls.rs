@@ -46,6 +46,10 @@ pub(in crate::builtins::deep_learning) enum Controls {
     BatchNormalization {
         epsilon: f64,
         training: bool,
+        /// MeanDecay and VarianceDecay of the running statistics that a
+        /// training `forward` returns in its State rows.
+        mean_decay: f64,
+        variance_decay: f64,
     },
     /// PReLU with its learnable Alpha (scalar or per channel).
     Prelu,
@@ -224,9 +228,21 @@ pub(super) fn decode(
             if !(epsilon.is_finite() && epsilon > 0.0) {
                 return Err(invalid(function, O::Epsilon));
             }
+            let decay = |option| -> BuiltinResult<f64> {
+                let decay = value(layer, kind, option)
+                    .map(|v| numeric_scalar(v, function, option.canonical_name()))
+                    .transpose()?
+                    .unwrap_or(0.1);
+                if !(0.0..=1.0).contains(&decay) {
+                    return Err(invalid(function, option));
+                }
+                Ok(decay)
+            };
             Controls::BatchNormalization {
                 epsilon,
                 training: function == "forward",
+                mean_decay: decay(O::MeanDecay)?,
+                variance_decay: decay(O::VarianceDecay)?,
             }
         }
         K::MaxPooling2D | K::AveragePooling2D => {

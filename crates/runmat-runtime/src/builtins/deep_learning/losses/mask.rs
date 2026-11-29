@@ -6,6 +6,14 @@ pub(super) struct LossMask {
 
 impl LossMask {
     pub(super) fn parse(value: &Value, predictions: &LossPayload) -> BuiltinResult<Self> {
+        let function = predictions.function;
+        if let Value::Object(object) = value {
+            if object.class_name().is(runmat_types::standard::DL_ARRAY) {
+                if let Some(data) = object.properties().get("Data") {
+                    return Self::parse(data, predictions);
+                }
+            }
+        }
         let (data, shape) = match value {
             Value::Bool(flag) => (vec![if *flag { 1.0 } else { 0.0 }], &[1, 1][..]),
             Value::LogicalArray(array) => (
@@ -15,15 +23,17 @@ impl LossMask {
             Value::Tensor(tensor) => (tensor::tensor_values_f64(tensor), tensor.shape()),
             other => {
                 return Err(deep_learning_error(
-                    "crossentropy",
-                    format!("crossentropy: Mask must be a logical or binary numeric array, got {other:?}"),
+                    function,
+                    format!(
+                        "{function}: Mask must be a logical or binary numeric array, got {other:?}"
+                    ),
                 ));
             }
         };
         if shape != predictions.shape.as_slice() || data.len() != predictions.data.len() {
             return Err(deep_learning_error(
-                "crossentropy",
-                "crossentropy: Mask must have the same size as predictions",
+                function,
+                format!("{function}: Mask must have the same size as predictions"),
             ));
         }
         if data
@@ -31,8 +41,8 @@ impl LossMask {
             .any(|value| !value.is_finite() || (*value != 0.0 && *value != 1.0))
         {
             return Err(deep_learning_error(
-                "crossentropy",
-                "crossentropy: Mask must contain binary 0 or 1 values",
+                function,
+                format!("{function}: Mask must contain binary 0 or 1 values"),
             ));
         }
         Ok(Self { data })
@@ -43,6 +53,7 @@ pub(super) fn mask_values_for_layout(
     value: &Value,
     shape: &[usize],
     len: usize,
+    function: &'static str,
 ) -> BuiltinResult<Vec<f64>> {
     let (data, mask_shape) = match value {
         Value::Bool(flag) => (vec![if *flag { 1.0 } else { 0.0 }], &[1, 1][..]),
@@ -53,17 +64,17 @@ pub(super) fn mask_values_for_layout(
         Value::Tensor(tensor) => (tensor::tensor_values_f64(tensor), tensor.shape()),
         other => {
             return Err(deep_learning_error(
-                "crossentropy",
+                function,
                 format!(
-                    "crossentropy: Mask must be a logical or binary numeric array, got {other:?}"
+                    "{function}: Mask must be a logical or binary numeric array, got {other:?}"
                 ),
             ));
         }
     };
     if mask_shape != shape || data.len() != len {
         return Err(deep_learning_error(
-            "crossentropy",
-            "crossentropy: Mask must have the same size as predictions",
+            function,
+            format!("{function}: Mask must have the same size as predictions"),
         ));
     }
     if data
@@ -71,8 +82,8 @@ pub(super) fn mask_values_for_layout(
         .any(|value| !value.is_finite() || (*value != 0.0 && *value != 1.0))
     {
         return Err(deep_learning_error(
-            "crossentropy",
-            "crossentropy: Mask must contain binary 0 or 1 values",
+            function,
+            format!("{function}: Mask must contain binary 0 or 1 values"),
         ));
     }
     Ok(data)

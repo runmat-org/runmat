@@ -7,6 +7,12 @@ pub(super) struct AdamUpdateEval {
     pub(super) average_sq_grad: Value,
 }
 
+impl AdamUpdateEval {
+    pub(super) fn into_values(self) -> [Value; 3] {
+        [self.parameters, self.average_grad, self.average_sq_grad]
+    }
+}
+
 pub(super) fn evaluate_adamupdate(args: AdamUpdateArgs) -> BuiltinResult<AdamUpdateEval> {
     let count = args.parameters.data.len();
     let mut updated_parameters = Vec::with_capacity(count);

@@ -425,6 +425,36 @@ type Applied = (
     Vec<(StateRole, runmat_value::Tensor)>,
 );
 
+fn running_statistic(trained: &Tensor, batch: &[f64], decay: f64) -> Result<Tensor, HostError> {
+    let old: Vec<f64> = match trained.numeric_dtype() {
+        runmat_value::NumericDType::F32 => trained
+            .as_f32_slice()
+            .map(|values| values.iter().map(|&v| f64::from(v)).collect())
+            .unwrap_or_default(),
+        _ => trained
+            .as_f64_slice()
+            .map(<[f64]>::to_vec)
+            .unwrap_or_default(),
+    };
+    if old.len() != batch.len() {
+        return Err(HostError::Invalid(
+            "batch normalization statistics do not match the channel count",
+        ));
+    }
+    let next = old
+        .iter()
+        .zip(batch)
+        .map(|(old, new)| decay * new + (1.0 - decay) * old);
+    let shape = trained.shape().to_vec();
+    match trained.numeric_dtype() {
+        runmat_value::NumericDType::F32 => {
+            Tensor::from_f32(next.map(|v| v as f32).collect(), shape)
+        }
+        _ => Tensor::new(next.collect(), shape),
+    }
+    .map_err(|_| HostError::Invalid("batch normalization statistics are not allocatable"))
+}
+
 fn apply(
     step: &HostStep<'_>,
     connected_hidden: Option<&Tensor>,
@@ -500,6 +530,7 @@ fn apply(
                 channels,
                 epsilon,
                 training,
+                decay,
             },
             HostValue::Real(input),
         ) if capture || *training => {
@@ -513,11 +544,28 @@ fn apply(
                 axes,
                 *epsilon,
             )?;
+            // The State rows of a training pass: the running statistics
+            // updated with this mini-batch, `decay*batch + (1-decay)*trained`,
+            // in the trained statistics' shape and precision.
+            let state = if *training {
+                vec![
+                    (
+                        StateRole::TrainedMean,
+                        running_statistic(channels.mean, &stats.mean, decay[0])?,
+                    ),
+                    (
+                        StateRole::TrainedVariance,
+                        running_statistic(channels.variance, &stats.variance, decay[1])?,
+                    ),
+                ]
+            } else {
+                Vec::new()
+            };
             Ok((
                 HostValue::Real(tensor),
                 axes.clone(),
                 StepCache::BatchStatistics(stats),
-                Vec::new(),
+                state,
             ))
         }
         (

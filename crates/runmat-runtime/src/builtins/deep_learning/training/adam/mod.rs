@@ -11,12 +11,14 @@ use runmat_macros::runtime_builtin;
 use runmat_value::{NumericDType, Tensor, Value};
 
 mod admission;
+mod containers;
 mod execution;
 mod provider;
 #[cfg(test)]
 mod tests;
 
 use admission::*;
+pub(super) use containers::adam_leaf_values;
 use execution::*;
 use provider::*;
 
@@ -51,6 +53,12 @@ pub(in crate::builtins::deep_learning) async fn adamupdate_builtin(
                 format!("adamupdate: requested {requested} outputs, but at most 3 are supported"),
             ));
         }
+    }
+    if args
+        .first()
+        .is_some_and(|value| super::dlupdate::is_parameter_tree(value))
+    {
+        return containers::adamupdate_tree(runtime.as_ref(), args).await;
     }
     let has_gpu_input = args
         .iter()

@@ -338,10 +338,17 @@ impl Encoder {
                     DeepLearningNormalizationAxes::BatchExcluded => 3,
                 });
             }
-            Controls::BatchNormalization { epsilon, training } => {
+            Controls::BatchNormalization {
+                epsilon,
+                training,
+                mean_decay,
+                variance_decay,
+            } => {
                 self.tag(32);
                 self.count(epsilon.to_bits());
                 self.count(u64::from(training));
+                self.count(mean_decay.to_bits());
+                self.count(variance_decay.to_bits());
             }
             Controls::Prelu => self.tag(33),
             Controls::Pooling => self.tag(5),
@@ -437,6 +444,8 @@ impl NetworkWorkload<'_> {
             encoder.tag(match resource.key.role {
                 StateRole::HiddenState => 0,
                 StateRole::CellState => 1,
+                StateRole::TrainedMean => 2,
+                StateRole::TrainedVariance => 3,
             });
             encoder.number(resource.key.channels);
             encoder.payload(&resource.payload);

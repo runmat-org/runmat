@@ -276,6 +276,16 @@ fn reconcile_serialized_network(
             ));
         }
         topology
+    } else if !legacy
+        && object
+            .property("Initialized")
+            .map(|value| logical_scalar(value, FUNCTION, "Initialized"))
+            .transpose()?
+            == Some(false)
+    {
+        // An edited dlnetwork stays uninitialized, and possibly disconnected,
+        // until `initialize`; restore it under the same admission.
+        Topology::for_uninitialized_dlnetwork(layers, stored_connections, FUNCTION)?.0
     } else {
         Topology::admit(layers, stored_connections, FUNCTION)?
     };

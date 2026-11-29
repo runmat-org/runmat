@@ -634,7 +634,9 @@ pub(in crate::builtins) fn validate_sequential_topology(
     layers: &[Value],
     function: &'static str,
 ) -> BuiltinResult<()> {
-    if layers.is_empty() {
+    // `dlnetwork` with no layers is the empty, uninitialized network that
+    // addLayers builds on; every other consumer needs a layer.
+    if layers.is_empty() && function != "dlnetwork" {
         return Err(deep_learning_error(
             function,
             format!("{function}: network must contain at least one layer"),

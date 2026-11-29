@@ -165,14 +165,32 @@ async fn preprocess(
             );
         }
         let call = match runtime {
-            Some(runtime) => {
-                crate::call_feval_async_with_outputs_in_context(
-                    runtime,
-                    function.clone(),
-                    &args,
-                    options.outputs.len(),
-                )
-                .await
+            Some(runtime) => match worker_route(runtime, function, &options.environment)? {
+                Some(batch) => {
+                    let budget = crate::execution::CpuCooperationBudget::new(
+                        runtime.execution().clone(),
+                        runtime.cancellation(),
+                    );
+                    batch
+                        .start_call(args, options.outputs.len(), &budget)?
+                        .await
+                        .and_then(crate::call::arguments::project_rooted_legacy_builtin_value_abi)
+                }
+                None => {
+                    crate::call_feval_async_with_outputs_in_context(
+                        runtime,
+                        function.clone(),
+                        &args,
+                        options.outputs.len(),
+                    )
+                    .await
+                }
+            },
+            None if options.environment == "parallel" => {
+                return Err(super::unsupported(
+                    "next",
+                    "PreprocessingEnvironment 'parallel' needs a runtime with a worker pool",
+                ))
             }
             None => {
                 crate::call_feval_async_with_outputs(function.clone(), &args, options.outputs.len())
@@ -210,6 +228,24 @@ async fn preprocess(
         Value::output_list(collated)
     };
     RootedValue::in_optional_context(value, runtime)
+}
+
+/// The worker route for MiniBatchFcn. 'parallel' runs it on the current
+/// process (or browser worker) pool and opens one with the default profile
+/// when none is open; 'background' uses the current pool when one is open
+/// and otherwise runs on the client. Both use the callback batch owner that
+/// the optimization solvers' UseParallel option uses.
+fn worker_route(
+    runtime: &RuntimeContext,
+    function: &Value,
+    environment: &str,
+) -> BuiltinResult<Option<crate::execution::CallbackBatch>> {
+    let mode = match environment {
+        "parallel" => crate::execution::CallbackParallelMode::On,
+        "background" => crate::execution::CallbackParallelMode::Auto,
+        _ => return Ok(None),
+    };
+    crate::execution::CallbackBatch::select(Some(runtime), function, mode)
 }
 
 async fn reshape_to_format(

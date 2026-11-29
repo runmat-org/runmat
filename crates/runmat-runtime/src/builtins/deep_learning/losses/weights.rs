@@ -3,24 +3,32 @@ use super::*;
 pub(super) struct LossWeights {
     pub(super) data: Vec<f64>,
     pub(super) shape: Vec<usize>,
+    pub(super) function: &'static str,
 }
 
 impl LossWeights {
-    pub(super) fn parse(value: &Value, label: &'static str) -> BuiltinResult<Self> {
+    pub(super) fn parse(
+        value: &Value,
+        label: &'static str,
+        function: &'static str,
+    ) -> BuiltinResult<Self> {
         match value {
             Value::Bool(flag) => Ok(Self {
                 data: vec![if *flag { 1.0 } else { 0.0 }],
                 shape: vec![1, 1],
+                function,
             }),
             Value::LogicalArray(array) => Ok(Self {
                 data: array.data.iter().map(|value| f64::from(*value)).collect(),
                 shape: array.shape.to_vec(),
+                function,
             }),
             _ => {
-                let payload = LossPayload::parse(value, label)?;
+                let payload = LossPayload::parse(value, label, function)?;
                 Ok(Self {
                     data: payload.data,
                     shape: payload.shape,
+                    function,
                 })
             }
         }
@@ -54,8 +62,11 @@ impl LossWeights {
             .any(|value| !value.is_finite() || *value < 0.0)
         {
             return Err(deep_learning_error(
-                "crossentropy",
-                "crossentropy: weights and masks must contain finite nonnegative values",
+                self.function,
+                format!(
+                    "{}: weights and masks must contain finite nonnegative values",
+                    self.function
+                ),
             ));
         }
         if self.data.len() == 1 {
@@ -79,8 +90,11 @@ impl LossWeights {
             return self.materialize_along_dimension(prediction_shape, prediction_len, batch);
         }
         Err(deep_learning_error(
-            "crossentropy",
-            "crossentropy: weights or mask size is not compatible with predictions",
+            self.function,
+            format!(
+                "{}: weights or mask size is not compatible with predictions",
+                self.function
+            ),
         ))
     }
 
@@ -92,8 +106,11 @@ impl LossWeights {
     ) -> BuiltinResult<Vec<f64>> {
         if self.data.len() != prediction_shape[dimension] {
             return Err(deep_learning_error(
-                "crossentropy",
-                "crossentropy: weights size is not compatible with predictions",
+                self.function,
+                format!(
+                    "{}: weights size is not compatible with predictions",
+                    self.function
+                ),
             ));
         }
         let pred_strides = column_major_strides(prediction_shape);
@@ -114,8 +131,11 @@ impl LossWeights {
     ) -> BuiltinResult<Vec<f64>> {
         let data_format = data_format.ok_or_else(|| {
             deep_learning_error(
-                "crossentropy",
-                "crossentropy: DataFormat is required when WeightsFormat is supplied",
+                self.function,
+                format!(
+                    "{}: DataFormat is required when WeightsFormat is supplied",
+                    self.function
+                ),
             )
         })?;
         let pred_labels = data_format.axes();
@@ -137,9 +157,10 @@ impl LossWeights {
                 .map(|(index, _)| index)
                 .ok_or_else(|| {
                     deep_learning_error(
-                        "crossentropy",
+                        self.function,
                         format!(
-                            "crossentropy: WeightsFormat label '{}' is not present in DataFormat",
+                            "{}: WeightsFormat label '{}' is not present in DataFormat",
+                            self.function,
                             label.label()
                         ),
                     )
@@ -147,8 +168,11 @@ impl LossWeights {
             let weight_extent = self.shape[weight_dim];
             if weight_extent != 1 && weight_extent != prediction_shape[pred_dim] {
                 return Err(deep_learning_error(
-                    "crossentropy",
-                    "crossentropy: WeightsFormat dimensions are not compatible with DataFormat",
+                    self.function,
+                    format!(
+                        "{}: WeightsFormat dimensions are not compatible with DataFormat",
+                        self.function
+                    ),
                 ));
             }
             if weight_extent > 1 {

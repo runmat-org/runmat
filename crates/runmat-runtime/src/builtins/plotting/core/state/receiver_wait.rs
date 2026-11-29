@@ -813,14 +813,14 @@ mod tests {
             ));
         }
 
+        // clf keeps figure properties such as Name (only clf('reset') restores
+        // them), so a wait for an empty Name stays pending across the clear.
         let mut reset = wait(Condition::Name(Some(String::new())));
         assert!(reset.as_mut().poll(&mut cx).is_pending());
         clear_figure(Some(handle)).unwrap();
         assert!(graphics_receiver_valid(&receiver));
-        assert!(matches!(
-            reset.as_mut().poll(&mut cx),
-            Poll::Ready(Ok(Outcome::PropertySatisfied))
-        ));
+        assert!(reset.as_mut().poll(&mut cx).is_pending());
+        drop(reset);
         let mut on_close = wait(Condition::Tag(Some("missing".into())));
         assert!(on_close.as_mut().poll(&mut cx).is_pending());
         close_figure(Some(handle)).unwrap();
