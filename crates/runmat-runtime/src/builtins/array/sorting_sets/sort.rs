@@ -63,6 +63,8 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
 
 const BUILTIN_NAME: &str = "sort";
 
+mod text;
+
 fn sort_error(
     error: &'static BuiltinErrorDescriptor,
     message: impl Into<String>,
@@ -177,6 +179,7 @@ async fn sort_gpu(
 
 fn sort_host(value: Value, args: &SortArgs) -> crate::BuiltinResult<SortEvaluation> {
     match value {
+        Value::Cell(cell) => text::sort_cellstr(cell, args),
         Value::ComplexTensor(ct) => sort_complex_tensor(ct, args),
         Value::Complex(re, im) => {
             let tensor = ComplexTensor::new(vec![(re, im)], vec![1, 1])

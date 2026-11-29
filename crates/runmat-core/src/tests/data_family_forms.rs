@@ -258,3 +258,11 @@ fn round_eighteen_forms() {
     let mut session = RunMatSession::with_options(false, false).expect("session");
     run_clean(&mut session, ROUND_EIGHTEEN_FORMS);
 }
+
+/// Round 20 forms: character indexed and deleting assignment, and the
+/// empty char display.
+#[test]
+fn round_twenty_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, ROUND_TWENTY_FORMS);
+}

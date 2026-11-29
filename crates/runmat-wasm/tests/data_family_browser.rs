@@ -276,6 +276,7 @@ async fn data_family_documented_forms_execute_in_browser() {
         ("round_sixteen_forms.m", ROUND_SIXTEEN_FORMS),
         ("round_seventeen_forms.m", ROUND_SEVENTEEN_FORMS),
         ("round_eighteen_forms.m", ROUND_EIGHTEEN_FORMS),
+        ("round_twenty_forms.m", ROUND_TWENTY_FORMS),
     ];
     let mut failures = Vec::new();
     for (name, program) in programs {

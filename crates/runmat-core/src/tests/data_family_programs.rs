@@ -1388,3 +1388,79 @@ for i = 1:numel(f)
     msg = [msg sprintf('%s', f{i}) ' | '];
 end
 assert(isempty(f), msg);"#;
+
+/// Round 20: indexed and deleting assignment on character arrays
+/// (MATLAB pads grown regions with zeros) and the empty char display.
+pub(crate) const ROUND_TWENTY_FORMS: &str = r#"f = {};
+x = ''; x(end+1) = 'q';
+if ~ischar(x) || ~isequal(size(x), [1 1]) || x ~= 'q', f{end+1} = 'grow empty by end+1'; end
+x = 'abc'; x(3) = 'z';
+if ~isequal(x, 'abz'), f{end+1} = 'scalar assign'; end
+x = 'ab'; x(end+1:end+3) = 'cde';
+if ~isequal(x, 'abcde'), f{end+1} = 'range growth'; end
+x = 'abcd'; x(2) = [];
+if ~isequal(x, 'acd'), f{end+1} = 'scalar delete'; end
+x = 'abcdef'; x([1 3]) = [];
+if ~isequal(x, 'bdef'), f{end+1} = 'vector delete'; end
+x = ['ab'; 'cd']; x(:, 1) = ['X'; 'Y'];
+if ~isequal(x, ['Xb'; 'Yd']), f{end+1} = 'column assign'; end
+x = ['ab'; 'cd']; x(:, 1) = 'XY';
+if ~isequal(x, ['Xb'; 'Yd']), f{end+1} = 'column assign from row'; end
+x = ['ab'; 'cd']; x(2, :) = 'zz';
+if ~isequal(x, ['ab'; 'zz']), f{end+1} = 'row assign'; end
+x = ['ab'; 'cd']; x(:, 1) = [];
+if ~isequal(x, ['b'; 'd']), f{end+1} = 'column delete'; end
+x = ['ab'; 'cd']; x(3, 1) = 'e';
+if ~isequal(double(x), [97 98; 99 100; 101 0]), f{end+1} = ['2-D growth keeps subscripts: ' mat2str(double(x))]; end
+x = 'ab'; x(5) = 'e';
+if ~isequal(double(x), [97 98 0 0 101]), f{end+1} = ['growth pads with zeros: ' mat2str(double(x))]; end
+x = 'abc'; x(2) = "Z";
+if ~isequal(x, 'aZc'), f{end+1} = 'string scalar RHS'; end
+x = 'abc'; x(:) = 'w';
+if ~isequal(x, 'www'), f{end+1} = 'scalar expansion'; end
+s = "ab"; s(2) = "c";
+if ~isequal(s, ["ab" "c"]), f{end+1} = 'string scalar growth'; end
+try
+    x = 'abc'; x(1:2) = 'wxyz'; f{end+1} = 'size mismatch accepted';
+catch
+end
+S = struct(); S.x = 1; S.title = 'y = sin(x)';
+C = struct2cell(S);
+if ~iscell(C) || ~isequal(size(C), [2 1]) || C{1} ~= 1 || ~isequal(C{2}, 'y = sin(x)'), f{end+1} = 'struct2cell scalar'; end
+if ~isequal(cell2struct(C, fieldnames(S), 1), S), f{end+1} = 'struct2cell round trip'; end
+S2 = struct('a', {1, 2, 3}, 'b', {'x', 'y', 'z'});
+C2 = struct2cell(S2);
+if ~isequal(size(C2), [2 1 3]) || C2{1, 1, 2} ~= 2 || ~isequal(C2{2, 1, 3}, 'z'), f{end+1} = ['struct2cell row array ' mat2str(size(C2))]; end
+S3 = struct('a', {1 2; 3 4});
+C3 = struct2cell(S3);
+if ~isequal(size(C3), [1 2 2]) || C3{1, 2, 1} ~= 3 || C3{1, 1, 2} ~= 2, f{end+1} = ['struct2cell matrix ' mat2str(size(C3))]; end
+[B, I] = sort({'pear', 'Apple', 'fig', 'apple'});
+if ~isequal(B, {'Apple', 'apple', 'fig', 'pear'}) || ~isequal(I, [2 4 3 1]), f{end+1} = 'sort cellstr ascend'; end
+[B, I] = sort({'pear', 'Apple', 'fig', 'apple'}, 'descend');
+if ~isequal(B, {'pear', 'fig', 'apple', 'Apple'}) || ~isequal(I, [1 3 4 2]), f{end+1} = 'sort cellstr descend'; end
+if ~isequal(sort({'b'; 'a'; ''}), {''; 'a'; 'b'}), f{end+1} = 'sort cellstr column with empty'; end
+if ~isequal(sort({'b', 'a'; 'd', 'c'}, 2), {'a', 'b'; 'c', 'd'}), f{end+1} = 'sort cellstr dim 2'; end
+if ~isequal(sort({'b', 'a'; 'd', 'c'}), {'b', 'a'; 'd', 'c'}), f{end+1} = 'sort cellstr dim 1'; end
+[~, I] = sort({'a', 'b', 'a'});
+if ~isequal(I, [1 3 2]), f{end+1} = 'sort cellstr stable ties'; end
+c = categorical({'red', 'blue', 'red', 'green'});
+[u, ia, ic] = unique(c);
+if ~isa(u, 'categorical') || ~isequal(string(u), ["blue" "green" "red"]) || ~isequal(ia, [2; 4; 1]) || ~isequal(ic, [3; 1; 3; 2]), f{end+1} = 'unique categorical'; end
+if ~isequal(string(unique(c, 'stable')), ["red" "blue" "green"]), f{end+1} = 'unique categorical stable'; end
+u2 = unique(categorical({'a', 'b', 'a'}, {'z', 'a', 'b'}));
+if ~isequal(categories(u2), {'z'; 'a'; 'b'}) || ~isequal(string(u2), ["a" "b"]), f{end+1} = 'unique categorical keeps categories and their order'; end
+if ~isequal(strcat('', 'a'), 'a') || ~isequal(strcat({''}, 'a'), {'a'}), f{end+1} = 'strcat with empty'; end
+if ~strcmp('', '') || ~strcmp('', "") || ~isequal(strcmp({'', 'a'}, ''), [true false]), f{end+1} = 'strcmp with empty'; end
+if ~isequal(strjoin({'a', ''}, ','), 'a,'), f{end+1} = 'strjoin with empty'; end
+if '', f{end+1} = 'if on empty char is false'; end
+t = 0; if 'ab', t = 1; end
+if t ~= 1, f{end+1} = 'if on nonzero char is true'; end
+d = evalc('a = ''''');
+if isempty(strfind(d, '0×0 empty char array')), f{end+1} = ['empty char display: ' d]; end
+d = evalc('c = {'''', ''a''}');
+if isempty(strfind(d, '1×2 cell array')) || isempty(strfind(d, '''a''')), f{end+1} = ['cell display: ' d]; end
+msg = '';
+for i = 1:numel(f)
+    msg = [msg sprintf('%s', f{i}) ' | '];
+end
+assert(isempty(f), msg);"#;
