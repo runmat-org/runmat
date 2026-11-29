@@ -553,7 +553,7 @@ fn inline_numeric_row(
             break;
         }
     }
-    if items.len() == count && width + 1 <= INLINE_ROW_CHARACTERS {
+    if items.len() == count && width < INLINE_ROW_CHARACTERS {
         return Some(format!("[{}]", items.join(" ")));
     }
     let suffix = format!(" … ] (1×{count} {class})");
