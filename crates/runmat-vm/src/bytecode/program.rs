@@ -287,6 +287,10 @@ pub struct FunctionBytecode {
     #[serde(skip, default = "fresh_definition_owner")]
     pub definition_owner: std::sync::Arc<runmat_value::FunctionDefinitionOwner>,
     pub display_name: String,
+    /// Normalized source text of an anonymous function (`@(x)x+1`), shown by
+    /// func2str and handle display. None for named functions.
+    #[serde(default)]
+    pub source_text: Option<String>,
     pub class_method_owner: Option<runmat_types::ClassMethodOwner>,
     #[serde(default)]
     pub private_owner_scope: String,
@@ -401,6 +405,7 @@ impl Default for FunctionBytecode {
             function: FunctionId(0),
             definition_owner: fresh_definition_owner(),
             display_name: String::new(),
+            source_text: None,
             class_method_owner: None,
             private_owner_scope: String::new(),
             source_id: None,
@@ -2671,6 +2676,7 @@ mod function_registry_tests {
 
     fn test_function(id: usize, display_name: &str, private_owner_scope: &str) -> FunctionBytecode {
         FunctionBytecode {
+            source_text: None,
             spawn_contract: None,
             ordered_inputs: None,
             function: FunctionId(id),

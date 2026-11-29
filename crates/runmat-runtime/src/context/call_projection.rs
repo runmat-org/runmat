@@ -838,6 +838,7 @@ mod tests {
                 let _source =
                     user_functions::install_source_function_catalog(Some(Arc::new(vec![
                         user_functions::SourceFunctionInfo {
+                            source_text: None,
                             source_id: SourceId(ordinal),
                             name: format!("frame_{ordinal}"),
                             function: ordinal,
@@ -863,6 +864,7 @@ mod tests {
                     user_functions::install_semantic_name_candidates(Some(Arc::clone(&candidates)))
                         .unwrap();
                 let fact = user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id: SourceId(ordinal),
                     name: format!("fact_{ordinal}"),
                     function: ordinal,

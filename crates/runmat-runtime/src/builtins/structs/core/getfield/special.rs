@@ -9,6 +9,9 @@ use runmat_value::{Listener, MException, Value};
 pub(crate) fn listener_field(listener: &Listener, name: &str) -> BuiltinResult<Value> {
     match name {
         "Enabled" | "enabled" => Ok(Value::Bool(listener.enabled)),
+        // MATLAB's default. RunMat does not model the Recursive setting, so
+        // the property always reads false.
+        "Recursive" | "recursive" => Ok(Value::Bool(false)),
         "Valid" | "valid" => Ok(Value::Bool(listener.valid)),
         "EventName" | "event_name" => Ok(Value::string(listener.event_name.clone())),
         "Callback" | "callback" => read_listener_value(listener, true),

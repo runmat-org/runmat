@@ -288,6 +288,7 @@ fn which_all_keeps_distinct_definitions_at_the_same_display_path() {
                 .map(|owner| crate::user_functions::SemanticNameCandidate {
                     function: 17,
                     source: Some(crate::user_functions::SourceFunctionInfo {
+                        source_text: None,
                         source_id: runmat_types::SourceId(1),
                         name: name.into(),
                         function: 17,

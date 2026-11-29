@@ -145,6 +145,7 @@ fn dynamic_observation_places_only_scoped_private_semantic_before_native() {
                 crate::user_functions::SemanticNameCandidate {
                     function: 17,
                     source: Some(SourceFunctionInfo {
+                        source_text: None,
                         source_id: runmat_types::SourceId(1),
                         name: name.into(),
                         function: 17,

@@ -548,3 +548,56 @@ fn ode23_accepts_two_output_assignment() {
         }
     }));
 }
+
+#[test]
+fn nargin_and_nargout_report_declared_counts_of_handles_and_names() {
+    execute_source(
+        r#"
+        function y = add2(a, b)
+            y = a + b;
+        end
+        function [s, varargout] = spread(x, varargin)
+            s = x;
+            varargout = varargin;
+        end
+        function out = probe()
+            out = [nargin('add2'), nargin(@spread), nargout('spread')];
+        end
+        assert(nargin(@(x, y) x + y) == 2);
+        assert(nargin(@() 1) == 0);
+        assert(nargin(@(~, y) y) == 2);
+        assert(nargout(@(x) x) == -1);
+        assert(nargin('add2') == 2);
+        assert(nargin("add2") == 2);
+        assert(nargin(@add2) == 2);
+        assert(nargout(@add2) == 1);
+        assert(nargin(@spread) == -2);
+        assert(nargout('spread') == -2);
+        assert(isequal(probe(), [2, -2, -2]));
+        "#,
+    )
+    .expect("declared counts");
+}
+
+#[test]
+fn nargin_of_an_unknown_function_or_non_text_errors() {
+    let err =
+        execute_source("n = nargin('no_such_function_for_nargin');").expect_err("unknown function");
+    assert_eq!(err.identifier(), Some("RunMat:UndefinedFunction"));
+    let err = execute_source("n = nargout(42);").expect_err("non-text input");
+    assert_eq!(err.identifier(), Some("RunMat:InvalidInput"));
+}
+
+#[test]
+fn func2str_returns_normalized_anonymous_text() {
+    execute_source(
+        r#"
+        f = @(src, evt) disp(evt.EventName);
+        assert(strcmp(func2str(f), '@(src,evt)disp(evt.EventName)'));
+        k = 3;
+        g = @(x) [x k] + 1;
+        assert(strcmp(func2str(g), '@(x)[x,k]+1'));
+        "#,
+    )
+    .expect("anonymous text");
+}

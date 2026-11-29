@@ -13,7 +13,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Supported behavior",
             paragraphs: &[
                 "Exactly one function handle is required. Numeric values, text, cells, objects, and provider-resident numeric values are not converted to handles. Non-handle inputs reject before provider access.",
-                "Named, qualified, method, and bound handles return their stored name. A closure returns its stored internal function name; captured values are not included in the text.",
+                "Named, qualified, method, and bound handles return their stored name. An anonymous function returns its normalized source text, as MATLAB does: whitespace between tokens is dropped, and inside `[]` or `{}` a space that separates two elements becomes a comma, so `@(x) [x 1] + 2` gives `@(x)[x,1]+2`. Captured values are not included in the text.",
                 "The operation does not invoke a callback, load a function, or grant the returned text any execution authority. Converting the text back with str2func does not preserve a bound handle's original source authority or a closure's captured workspace.",
                 "Zero or one output is supported. Asking for more than one output rejects before inspecting handle metadata.",
             ],
@@ -22,7 +22,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "MATLAB compatibility limits",
             paragraphs: &[
                 "MATLAB returns a character vector. RunMat currently returns a string scalar, so callers that need a character vector must convert the result explicitly.",
-                "MATLAB represents anonymous functions as expression text. RunMat currently returns a closure's stored internal function name and does not reconstruct an anonymous expression. Text round-tripping is therefore not a way to serialize closures.",
+                "An anonymous function received from a worker or loaded from a file that did not carry its text returns its internal function name. Text round-tripping through str2func does not keep captured values, as in MATLAB.",
             ],
         },
         BuiltinDocumentationSection {
@@ -57,14 +57,14 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinExample {
             id: "closure-name",
-            title: "Inspect a closure without executing its body",
+            title: "Read an anonymous function's text without executing it",
             program: "f = @(x) error('func2str must not invoke this callback');\nname = func2str(f);",
             display_output: None,
             compatibility: BuiltinExampleCompatibility::RunMat,
             harness: BuiltinExampleHarness::Portable,
             fixture: BuiltinExampleFixture::None,
             requirements: BuiltinExampleRequirements::NONE,
-            verification: BuiltinExampleVerification::Assertions { source: "assert(isstring(name) && isscalar(name) && strlength(name)>0);" },
+            verification: BuiltinExampleVerification::Assertions { source: "assert(isstring(name) && strcmp(name, '@(x)error(''func2str must not invoke this callback'')'));" },
         },
     ],
     example_exemption: None,

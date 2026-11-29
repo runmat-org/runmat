@@ -503,6 +503,7 @@ impl Parser {
                 }
                 Token::At => {
                     let start = info.position;
+                    let first_token = self.pos - 1;
                     if self.consume(&Token::LParen) {
                         let mut params = Vec::new();
                         if !self.consume(&Token::RParen) {
@@ -519,9 +520,11 @@ impl Parser {
                         }
                         let body = self.parse_nested_expr()?;
                         let span = self.span_from(start, body.span().end);
+                        let text = self.anonymous_function_text(first_token, self.pos);
                         Ok(Expr::AnonFunc {
                             params,
                             body: Box::new(body),
+                            text,
                             span,
                         })
                     } else {

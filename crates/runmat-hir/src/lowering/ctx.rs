@@ -509,6 +509,7 @@ impl LoweringCtx {
             })?;
             let locals = ctx.binding_ids_for_owner(entry_function);
             ctx.assembly.functions.push(HirFunction {
+                source_text: None,
                 id: entry_function,
                 module: ctx.module,
                 parent: None,
@@ -1470,6 +1471,7 @@ impl LoweringCtx {
                         span,
                     });
                     Ok(HirFunction {
+                        source_text: None,
                         id,
                         module: ctx.module,
                         parent,
@@ -3115,7 +3117,12 @@ impl LoweringCtx {
                     });
                 HirExprKind::FunctionHandle(target)
             }
-            AstExpr::AnonFunc { params, body, span } => {
+            AstExpr::AnonFunc {
+                params,
+                body,
+                text,
+                span,
+            } => {
                 let function_id = self.take_function_id();
                 let function = self.with_scope(
                     function_id,
@@ -3188,6 +3195,7 @@ impl LoweringCtx {
                         })?;
                         let locals = ctx.binding_ids_for_owner(function_id);
                         Ok(HirFunction {
+                            source_text: Some(text.clone()),
                             id: function_id,
                             module: ctx.module,
                             parent: match ctx.scopes[ctx.scopes.len() - 2].owner {

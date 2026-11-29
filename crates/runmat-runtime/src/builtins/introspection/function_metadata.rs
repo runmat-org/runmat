@@ -182,6 +182,7 @@ mod tests {
     fn functions_reports_anonymous_closure_metadata() {
         let _catalog = crate::user_functions::install_source_function_catalog(Some(
             std::sync::Arc::new(vec![crate::user_functions::SourceFunctionInfo {
+                source_text: None,
                 source_id: runmat_types::SourceId(5),
                 name: "@anon0".into(),
                 function: 1,
@@ -226,6 +227,7 @@ mod tests {
         let _catalog = crate::user_functions::install_source_function_catalog(Some(
             std::sync::Arc::new(vec![
                 crate::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id,
                     name: "metadata_file".into(),
                     function: 1,
@@ -235,6 +237,7 @@ mod tests {
                     definition_owners: None,
                 },
                 crate::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id,
                     name: "child_local".into(),
                     function: 2,
@@ -244,6 +247,7 @@ mod tests {
                     definition_owners: None,
                 },
                 crate::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id,
                     name: "legacy_role_missing".into(),
                     function: 3,
@@ -352,6 +356,7 @@ mod tests {
             .expect("function metadata source catalog admission");
             let _catalog = crate::user_functions::install_source_function_catalog(Some(
                 std::sync::Arc::new(vec![crate::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id,
                     name: "origin".into(),
                     function: 9,
@@ -374,6 +379,7 @@ mod tests {
         .expect("function metadata source catalog admission");
         let _catalog = crate::user_functions::install_source_function_catalog(Some(
             std::sync::Arc::new(vec![crate::user_functions::SourceFunctionInfo {
+                source_text: None,
                 source_id,
                 name: "unrelated".into(),
                 function: 9,

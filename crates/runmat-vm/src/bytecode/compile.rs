@@ -1034,6 +1034,7 @@ fn compile_semantic_functions(
                     runmat_value::FunctionDefinitionOwner::default(),
                 ),
                 display_name: function_layout.display_name.clone(),
+                source_text: function.source_text.clone(),
                 class_method_owner: mir
                     .functions
                     .get(&function.id)

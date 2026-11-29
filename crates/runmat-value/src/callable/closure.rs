@@ -24,6 +24,9 @@ pub struct ClosureData {
 pub struct Closure {
     data: crate::immutable_metadata::ImmutableMetadata<ClosureData>,
     instance: CallableInstanceId,
+    /// Normalized source text of an anonymous function (`@(x)x+1`), shown by
+    /// func2str and handle display. Not part of the callable's identity.
+    source_text: Option<Utf8Text>,
 }
 
 #[derive(Debug)]
@@ -47,6 +50,7 @@ impl Closure {
         Ok(Self {
             data,
             instance: CallableInstanceId::mint(),
+            source_text: None,
         })
     }
 
@@ -82,7 +86,26 @@ impl Closure {
         Self {
             data: crate::immutable_metadata::ImmutableMetadata::new(data),
             instance: CallableInstanceId::mint(),
+            source_text: None,
         }
+    }
+
+    /// Attach the anonymous function's normalized source text.
+    pub fn with_source_text(mut self, text: Option<String>) -> Self {
+        self.source_text = text.map(Utf8Text::new);
+        self
+    }
+
+    /// Normalized source text of an anonymous function, when known.
+    pub fn source_text(&self) -> Option<&str> {
+        self.source_text.as_ref().map(Utf8Text::as_str)
+    }
+
+    /// What func2str and handle display show: the anonymous text when known,
+    /// otherwise the function name.
+    pub fn display_text(&self) -> &str {
+        self.source_text()
+            .unwrap_or_else(|| self.data.get().function_name.as_str())
     }
 
     pub fn into_data(self) -> ClosureData {
@@ -106,7 +129,10 @@ impl Closure {
             "only an unresolved closure may be refined"
         );
         let data = self.resolved_data(binding, source_role, source_file.map(Utf8Text::new));
-        Self::from_data(data)
+        let source_text = self.source_text.clone();
+        let mut closure = Self::from_data(data);
+        closure.source_text = source_text;
+        closure
     }
 
     fn resolved_data(
@@ -149,6 +175,7 @@ impl Closure {
         Ok(Self {
             data,
             instance: CallableInstanceId::mint(),
+            source_text: self.source_text.clone(),
         })
     }
 
@@ -161,6 +188,14 @@ impl Closure {
     ) -> Result<(usize, usize), crate::ExactHostNumericAllocationError> {
         let (mut bytes, mut claims) =
             super::metadata::quote(&self.function_name, self.source_file.as_ref())?;
+        if let Some(text) = &self.source_text {
+            if let Some(unclaimed) = text.unclaimed_bytes()? {
+                bytes = bytes
+                    .checked_add(unclaimed)
+                    .ok_or(crate::ExactHostNumericAllocationError::LayoutOverflow)?;
+                claims += 1;
+            }
+        }
         if let Some(header) = self.data.unclaimed_bytes(|_| Ok(0))? {
             bytes = bytes
                 .checked_add(header)
@@ -174,6 +209,11 @@ impl Closure {
         permit: &dyn crate::ExactHostAllocationPermit,
     ) -> Result<(), crate::ExactHostNumericAllocationError> {
         super::metadata::promote(&self.function_name, self.source_file.as_ref(), permit)?;
+        if let Some(text) = &self.source_text {
+            text.clone()
+                .try_admit_exact(permit)
+                .map_err(|error| error.source())?;
+        }
         self.data.promote(permit, |_| Ok(0))
     }
 }

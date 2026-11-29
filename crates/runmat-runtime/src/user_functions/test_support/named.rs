@@ -59,6 +59,7 @@ pub fn install_exact_named_forwarders(
         fixtures
             .iter()
             .map(|(name, function)| super::super::SourceFunctionInfo {
+                source_text: None,
                 source_id: runmat_types::SourceId(*function),
                 name: (*name).to_string(),
                 function: *function,

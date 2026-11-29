@@ -1896,6 +1896,7 @@ fn details_reports_service_and_reference_values_through_their_owners() {
                 "Changed",
                 "Callback",
                 "Enabled",
+                "Recursive",
             ],
         ),
         (

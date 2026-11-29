@@ -91,9 +91,12 @@ pub(crate) fn dispatch_func2str(value: Value) -> crate::BuiltinResult<Value> {
         Value::BoundFunctionHandle(handle) => Ok(Value::String(runmat_value::StringElement::Text(
             handle.name.clone(),
         ))),
-        Value::Closure(closure) => Ok(Value::String(runmat_value::StringElement::Text(
-            closure.function_name.clone(),
-        ))),
+        Value::Closure(closure) => match closure.source_text() {
+            Some(text) => Ok(Value::from(text)),
+            None => Ok(Value::String(runmat_value::StringElement::Text(
+                closure.function_name.clone(),
+            ))),
+        },
         Value::ScopedFunctionHandle(_) => Ok(Value::from("<invocation-scoped callable>")),
         other => Err(crate::runtime_descriptor_error_with_detail(
             "func2str",

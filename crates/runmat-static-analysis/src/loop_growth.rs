@@ -88,7 +88,8 @@ fn block(
                             }
                         }
                         MultiAssignTarget::LValue(target) if loops.inside() => {
-                            if let Some(growth) = indexed_growth(target, preallocated, loops.parfor) {
+                            if let Some(growth) = indexed_growth(target, preallocated, loops.parfor)
+                            {
                                 found.push(growth);
                             }
                         }
@@ -261,10 +262,15 @@ mod tests {
     #[test]
     fn parfor_concatenation_grows_and_sliced_outputs_do_not() {
         assert_eq!(names("r = [];\nparfor i = 1:4\n  r = [r i];\nend\n"), ["r"]);
-        assert_eq!(names("c = {};\nparfor i = 1:4\n  c = [c {i}];\nend\n"), ["c"]);
+        assert_eq!(
+            names("c = {};\nparfor i = 1:4\n  c = [c {i}];\nend\n"),
+            ["c"]
+        );
         assert_eq!(names("parfor i = 1:4\n  v(end+1) = i;\nend\n"), ["v"]);
         assert!(names("parfor i = 1:4\n  z(i) = i;\nend\n").is_empty());
-        assert!(names("parfor i = 1:4\n  for j = 1:3\n    m(i, j) = i * j;\n  end\nend\n").is_empty());
+        assert!(
+            names("parfor i = 1:4\n  for j = 1:3\n    m(i, j) = i * j;\n  end\nend\n").is_empty()
+        );
         assert_eq!(
             names("parfor i = 1:4\n  t = [];\n  for j = 1:3\n    t = [t j];\n  end\nend\n"),
             ["t"]
