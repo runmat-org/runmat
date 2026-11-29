@@ -175,3 +175,27 @@ pub(crate) async fn categories_builtin(
     }
     super::indexing::category_label_cell(runtime.as_ref(), object, true)
 }
+
+/// `TF = isundefined(A)`: true where an element of a categorical array is
+/// undefined (www.mathworks.com/help/matlab/ref/categorical.isundefined.html).
+#[runtime_builtin(
+    name = "categorical.isundefined",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn categorical_isundefined(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<RootedValue> {
+    let source = RootedValue::in_optional_context(value, runtime.as_ref())?;
+    let Value::Object(object) = source.value() else {
+        return Err(invalid_argument("isundefined requires a categorical array"));
+    };
+    if !object.is_class(CATEGORICAL_CLASS) {
+        return Err(invalid_argument("isundefined requires a categorical array"));
+    }
+    crate::builtins::table::containers::categorical_label_view(object)?
+        .observation_mask(runtime.as_ref(), None)
+        .await
+}

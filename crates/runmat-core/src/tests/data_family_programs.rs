@@ -1522,3 +1522,39 @@ for i = 1:numel(f)
     msg = [msg sprintf('%s', f{i}) ' | '];
 end
 assert(isempty(f), msg);"#;
+
+/// Round 22: dictionary keys/isKey/numEntries and categorical isundefined
+/// called as functions (MATLAB dictionary and categorical object functions).
+pub(crate) const ROUND_TWENTY_TWO_FORMS: &str = r#"f = {};
+d = dictionary(["Unicycle" "Bicycle" "Tricycle"], [1 2 3]);
+k = keys(d);
+if ~isstring(k) || ~isequal(k, ["Unicycle"; "Bicycle"; "Tricycle"]), f{end+1} = 'keys string column'; end
+c = keys(d, "cell");
+if ~iscell(c) || ~isequal(size(c), [3 1]) || ~isequal(c{2}, "Bicycle"), f{end+1} = 'keys cell'; end
+if ~isequal(keys(d, 'cell'), c), f{end+1} = 'keys char cell option'; end
+if ~isKey(d, "Bicycle") || isKey(d, "Car"), f{end+1} = 'isKey scalar'; end
+tf = isKey(d, ["Car" "Tricycle"; "Unicycle" "Boat"]);
+if ~islogical(tf) || ~isequal(tf, [false true; true false]), f{end+1} = 'isKey array shape'; end
+if numEntries(d) ~= 3 || ~isa(numEntries(d), 'double'), f{end+1} = 'numEntries'; end
+d("Car") = 4; d("Unicycle") = [];
+if numEntries(d) ~= 3 || ~isequal(keys(d), ["Bicycle"; "Tricycle"; "Car"]), f{end+1} = 'keys after add and remove'; end
+n = dictionary([10 20], ["a" "b"]);
+if ~isequal(keys(n), [10; 20]) || ~isequal(isKey(n, [20 30]), [true false]), f{end+1} = 'numeric keys'; end
+e = dictionary(string.empty, double.empty);
+if numEntries(e) ~= 0 || ~isempty(keys(e)), f{end+1} = 'empty dictionary'; end
+try
+    keys(d, "array"); f{end+1} = 'keys bad option accepted';
+catch
+end
+a = categorical({'red' 'blue' 'pink'}, {'red' 'blue'});
+tf = isundefined(a);
+if ~islogical(tf) || ~isequal(tf, [false false true]), f{end+1} = 'isundefined'; end
+b = categorical({'x'; ''; 'y'});
+if ~isequal(isundefined(b), [false; true; false]), f{end+1} = 'isundefined column with empty'; end
+a(5) = 'red';
+if ~isequal(isundefined(a), [false false true true false]), f{end+1} = 'isundefined after growth'; end
+msg = '';
+for i = 1:numel(f)
+    msg = [msg sprintf('%s', f{i}) ' | '];
+end
+assert(isempty(f), msg);"#;

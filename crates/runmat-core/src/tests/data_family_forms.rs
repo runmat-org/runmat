@@ -275,6 +275,14 @@ fn round_twenty_one_forms() {
     run_clean(&mut session, ROUND_TWENTY_ONE_FORMS);
 }
 
+/// Round 22 forms: dictionary keys/isKey/numEntries and categorical
+/// isundefined called as functions.
+#[test]
+fn round_twenty_two_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, ROUND_TWENTY_TWO_FORMS);
+}
+
 /// The getSecret family against a session-memory vault: getSecret resolves in
 /// expressions and functions, statement echoes are masked, and no command
 /// output carries a stored value.
