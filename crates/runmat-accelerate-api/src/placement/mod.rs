@@ -88,8 +88,9 @@ pub use preparation::{
 pub use query_metadata::ProviderQueryMetadataFootprint;
 
 pub use capability::{
-    ProviderCapabilityOperation, ProviderCapabilitySnapshot, ProviderConcurrencyCapabilities,
-    ProviderOperationFamily, RetainedProviderCapability, provider_capability_digest, PROVIDER_CAPABILITY_SCHEMA_VERSION,
+    provider_capability_digest, ProviderCapabilityOperation, ProviderCapabilitySnapshot,
+    ProviderConcurrencyCapabilities, ProviderOperationFamily, RetainedProviderCapability,
+    PROVIDER_CAPABILITY_SCHEMA_VERSION,
 };
 pub use cost::{ProviderCostContext, ProviderCostEstimate, ProviderCostQuery};
 pub use execution_inventory::{
