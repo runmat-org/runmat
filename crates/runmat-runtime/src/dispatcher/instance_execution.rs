@@ -187,7 +187,8 @@ async fn invoke(
             }
             selection::InstanceMethodRoute::BuiltinName(name) => {
                 let automatic = matches!(output_use, OutputUse::AutomaticStatement);
-                let suppress = automatic && is_exact_void_method(receiver, &selected.method, &name)?;
+                let suppress =
+                    automatic && is_exact_void_method(receiver, &selected.method, &name)?;
                 let result = if automatic && !suppress {
                     // A statement call (`start(t);`, `start(t)`) runs the
                     // selected builtin at nargout = 0, as the static builtin
@@ -213,8 +214,7 @@ async fn invoke(
                     result,
                 )
                 .map(|result| {
-                    let no_statement_result =
-                        suppress || (automatic && result.value().is_empty());
+                    let no_statement_result = suppress || (automatic && result.value().is_empty());
                     Some((!no_statement_result).then_some(result))
                 });
             }
