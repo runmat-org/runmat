@@ -916,6 +916,30 @@ async fn compose_frozen_source_view_async(
     Ok(out)
 }
 
+/// MATLAB function precedence within one folder puts a MEX file before a
+/// `.m` file of the same name
+/// (https://www.mathworks.com/help/matlab/matlab_prog/function-precedence-order.html).
+/// Such a `.m` file is not composed, so calls reach the MEX module through
+/// dynamic resolution.
+#[cfg(not(target_arch = "wasm32"))]
+async fn shadowed_by_sibling_mex(path: &Path) -> Result<bool, RuntimeError> {
+    if path.extension().and_then(|ext| ext.to_str()) != Some("m") {
+        return Ok(false);
+    }
+    let Some(suffix) = runmat_mex::mex_suffix() else {
+        return Ok(false);
+    };
+    let module = path.with_extension(suffix);
+    runmat_runtime::builtins::common::path_search::path_is_file(&module)
+        .await
+        .map_err(|error| error.into_runtime_error("source resolution"))
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn shadowed_by_sibling_mex(_path: &Path) -> Result<bool, RuntimeError> {
+    Ok(false)
+}
+
 async fn compose_loose_project_async(
     context: &ProjectCompilationContext,
     source_index: &runmat_config::project::ProjectSourceIndex,
@@ -938,6 +962,9 @@ async fn compose_loose_project_async(
             source_paths_equivalent(&path, &context.primary_source_path)
         };
         if is_primary {
+            continue;
+        }
+        if shadowed_by_sibling_mex(&path).await? {
             continue;
         }
         let contents = runmat_filesystem::read_to_string_async(&path).await;
