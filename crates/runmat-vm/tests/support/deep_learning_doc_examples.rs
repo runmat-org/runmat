@@ -418,3 +418,82 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
 ",
     ),
 ];
+
+/// minibatchqueue R2026a example 3 (see `minibatchqueue_custom_training_loop_example`).
+#[allow(dead_code)] // The browser suite includes this file and runs only DOC_EXAMPLES.
+pub const MINIBATCHQUEUE_EXAMPLE_3: &str =
+        "[XTrain,YTrain] = digitTrain4DArrayData;\n\
+         XTrain = XTrain(:,:,:,1:512); YTrain = YTrain(1:512);\n\
+         dsX = arrayDatastore(XTrain,IterationDimension=4);\n\
+         dsY = arrayDatastore(YTrain);\n\
+         dsTrain = combine(dsX,dsY);\n\
+         classes = categories(YTrain);\n\
+         numClasses = numel(classes);\n\
+         net = dlnetwork;\n\
+         layers = [\n\
+             imageInputLayer([28 28 1],Mean=mean(XTrain,4))\n\
+             convolution2dLayer(5,20)\n\
+             batchNormalizationLayer\n\
+             reluLayer\n\
+             convolution2dLayer(3,20,Padding=1)\n\
+             batchNormalizationLayer\n\
+             reluLayer\n\
+             fullyConnectedLayer(numClasses)\n\
+             softmaxLayer];\n\
+         net = addLayers(net,layers);\n\
+         net = initialize(net);\n\
+         numEpochs = 2;\n\
+         miniBatchSize = 128;\n\
+         plots = \"training-progress\";\n\
+         mbq = minibatchqueue(dsTrain,...\n\
+             MiniBatchSize=miniBatchSize,...\n\
+             PartialMiniBatch=\"discard\",...\n\
+             MiniBatchFcn=@preprocessMiniBatch,...\n\
+             MiniBatchFormat=[\"SSCB\",\"\"]);\n\
+         averageGrad = [];\n\
+         averageSqGrad = [];\n\
+         numObservationsTrain = numel(YTrain);\n\
+         numIterationsPerEpoch = floor(numObservationsTrain / miniBatchSize);\n\
+         numIterations = numEpochs * numIterationsPerEpoch;\n\
+         if plots == \"training-progress\"\n\
+             monitor = trainingProgressMonitor(...\n\
+                 Metrics=\"Loss\",...\n\
+                 Info=\"Epoch\",...\n\
+                 XLabel=\"Iteration\");\n\
+         end\n\
+         iteration = 0;\n\
+         epoch = 0;\n\
+         while epoch < numEpochs && ~monitor.Stop\n\
+             epoch = epoch + 1;\n\
+             shuffle(mbq);\n\
+             while hasdata(mbq) && ~monitor.Stop\n\
+                 iteration = iteration + 1;\n\
+                 [X,Y] = next(mbq);\n\
+                 [loss,gradients,state] = dlfeval(@modelLoss,net,X,Y);\n\
+                 net.State = state;\n\
+                 [net,averageGrad,averageSqGrad] = adamupdate(net,gradients,averageGrad,averageSqGrad,iteration);\n\
+                 if plots == \"training-progress\"\n\
+                     recordMetrics(monitor,iteration,Loss=loss);\n\
+                     updateInfo(monitor,Epoch=epoch + \" of \" + numEpochs);\n\
+                     monitor.Progress = 100 * iteration/numIterations;\n\
+                 end\n\
+             end\n\
+         end\n\
+         assert(iteration == numIterations && monitor.Progress == 100);\n\
+         losses = monitor.MetricData.Loss;\n\
+         assert(isequal(size(losses), [numIterations 2]) && losses(end,2) < losses(1,2), 'loss falls');\n\
+         assert(isequal(monitor.InfoData.Epoch(end), \"2 of 2\"));\n\
+         assert(isequal(net.State.Parameter, [\"TrainedMean\";\"TrainedVariance\";\"TrainedMean\";\"TrainedVariance\"]));\n\
+         assert(any(net.Layers(3).TrainedMean(:) ~= 0), 'running statistics follow the State');\n\
+         assert(~isempty(findobj('Type','figure','Name','Training Progress')));\n\
+         function [loss,gradients,state] = modelLoss(net,X,Y)\n\
+             [YPred,state] = forward(net,X);\n\
+             loss = crossentropy(YPred,Y);\n\
+             gradients = dlgradient(loss,net.Learnables);\n\
+         end\n\
+         function [X,Y] = preprocessMiniBatch(XCell,YCell)\n\
+             X = cat(4,XCell{1:end});\n\
+             Y = cat(2,YCell{1:end});\n\
+             Y = onehotencode(Y,1);\n\
+         end\n\
+";

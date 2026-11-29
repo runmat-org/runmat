@@ -412,6 +412,7 @@ fn prediction_and_states(net: &Value, x: Value) -> [Value; 3] {
             match key.role {
                 StateRole::HiddenState => hidden = Some(value.clone()),
                 StateRole::CellState => cell = Some(value.clone()),
+                StateRole::TrainedMean | StateRole::TrainedVariance => {}
             }
             Ok(value)
         },

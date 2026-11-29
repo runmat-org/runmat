@@ -1005,3 +1005,104 @@ assert(iscategorical(YPred) && numel(YPred) == 12);
     );
     execute_source(&program).unwrap_or_else(|error| panic!("trainNetwork(imds): {error:?}"));
 }
+
+/// R2026a dlnetwork State: a batch normalization layer contributes
+/// TrainedMean and TrainedVariance rows. `forward` returns them updated with
+/// the mini-batch statistics; `net.State = state` writes them to the layer,
+/// whose properties are their one copy.
+#[test]
+fn forward_returns_batch_norm_state_rows_and_state_assignment_updates_the_layer() {
+    execute_source(
+        r#"
+        net = dlnetwork([imageInputLayer([4 4 1],Normalization="none",Name="in"); ...
+            batchNormalizationLayer(Name="bn"); fullyConnectedLayer(2,Name="fc")]);
+        s0 = net.State;
+        assert(isequal(s0.Layer, ["bn";"bn"]) && isequal(s0.Parameter, ["TrainedMean";"TrainedVariance"]));
+        assert(extractdata(s0.Value{1}) == 0 && extractdata(s0.Value{2}) == 1);
+        data = reshape(1:128, 4, 4, 1, 8) / 128;
+        X = dlarray(data, "SSCB");
+        [Y,state] = forward(net,X);
+        mu = extractdata(state.Value{1});
+        v = extractdata(state.Value{2});
+        assert(abs(mu - 0.1*mean(data(:))) < 1e-6, "running mean");
+        assert(v > 0.9 && v < 1, "running variance");
+        assert(net.Layers(2).TrainedMean == 0, "forward leaves the input network unchanged");
+        net.State = state;
+        assert(abs(net.Layers(2).TrainedMean - mu) < 1e-12 && abs(net.Layers(2).TrainedVariance - v) < 1e-12);
+        s1 = net.State;
+        assert(abs(extractdata(s1.Value{1}) - mu) < 1e-12);
+        % predict normalizes with the trained statistics and returns them unchanged.
+        [~,s2] = predict(net,X);
+        assert(abs(extractdata(s2.Value{1}) - mu) < 1e-12);
+        "#,
+    )
+    .unwrap();
+}
+
+/// R2026a trainingProgressMonitor properties and methods
+/// (https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/deep.trainingprogressmonitor.html).
+#[test]
+fn training_progress_monitor_records_metrics_and_info() {
+    execute_source(
+        r#"
+        monitor = trainingProgressMonitor;
+        assert(monitor.Progress == 0 && ~monitor.Stop && monitor.Metrics == "" && monitor.XLabel == "");
+        monitor.Info = ["LearningRate","Epoch","Iteration"];
+        monitor.Metrics = ["TrainingLoss","ValidationLoss","TrainingAccuracy","ValidationAccuracy"];
+        monitor.XLabel = "Iteration";
+        groupSubPlot(monitor,"Loss",["TrainingLoss","ValidationLoss"]);
+        groupSubPlot(monitor,"Accuracy",["TrainingAccuracy","ValidationAccuracy"]);
+        yscale(monitor,"Loss","log")
+        monitor.Status = "Running";
+        for iteration = 1:3
+            updateInfo(monitor, LearningRate=0.01, Epoch=string(1) + " of " + string(2), Iteration=string(iteration) + " of 3");
+            recordMetrics(monitor,iteration, TrainingLoss=1/iteration, TrainingAccuracy=10*iteration, ...
+                ValidationLoss=2/iteration, ValidationAccuracy=5*iteration);
+            monitor.Progress = 100*iteration/3;
+        end
+        assert(isequal(monitor.MetricData.TrainingLoss, [1 1; 2 1/2; 3 1/3]));
+        assert(isequal(monitor.InfoData.LearningRate, [0.01;0.01;0.01]));
+        assert(isequal(monitor.InfoData.Iteration, ["1 of 3";"2 of 3";"3 of 3"]));
+        assert(monitor.Progress == 100 && monitor.Status == "Running");
+        alias = monitor; recordMetrics(alias, 4, TrainingLoss=0.2);
+        assert(size(monitor.MetricData.TrainingLoss,1) == 4, "handle semantics");
+        f = findobj('Type','figure','Name','Training Progress');
+        assert(~isempty(f));
+        threw = false;
+        try, recordMetrics(monitor,5,Unknown=1); catch, threw = true; end
+        assert(threw, "undeclared metric");
+        threw = false;
+        try, trainingProgressMonitor(Metrics="1bad"); catch, threw = true; end
+        assert(threw, "invalid metric name");
+        m2 = trainingProgressMonitor(Metrics=["TrainingLoss","ValidationLoss"], XLabel="Iteration", Visible="off");
+        groupSubPlot(m2,"Loss",["TrainingLoss","ValidationLoss"]);
+        yscale(m2,"Loss","log")
+        recordMetrics(m2,1,TrainingLoss=0.5,ValidationLoss=0.6);
+        assert(m2.Visible == "off");
+        [XTrain,YTrain,anglesTrain] = digitTrain4DArrayData;
+        assert(isequal(size(XTrain), [28 28 1 5000]) && isa(XTrain,'double'));
+        assert(iscategorical(YTrain), "YTrain class " + class(YTrain));
+        assert(isequal(size(YTrain), [5000 1]), "YTrain size " + mat2str(size(YTrain)));
+        assert(isequal(size(anglesTrain), [5000 1]) && all(abs(anglesTrain) <= 45));
+        "#,
+    )
+    .unwrap();
+}
+
+/// minibatchqueue R2026a example 3, "Use minibatchqueue in Custom Training
+/// Loop" (https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/minibatchqueue.html),
+/// on the first 512 images of the digitTrain4DArrayData fixture for 2 epochs
+/// (the doc uses 5000 images and 10 epochs). Ignored on this branch: it needs
+/// categorical paren indexing and `categories`, which the data lane's work on
+/// the integration branch provides. It moves into the doc-example list once
+/// the branches meet.
+#[test]
+#[ignore = "needs categorical indexing and categories from the integration branch"]
+fn minibatchqueue_custom_training_loop_example() {
+    execute_source(&format!(
+        "{}\n{}",
+        doc_examples::MINIBATCHQUEUE_EXAMPLE_3,
+        doc_examples::DISPLAY_CHECK
+    ))
+    .unwrap();
+}

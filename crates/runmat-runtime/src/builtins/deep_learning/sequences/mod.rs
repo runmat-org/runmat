@@ -1,6 +1,20 @@
 mod combvec;
 mod minibatch_queue;
 mod pad;
+mod progress_monitor;
+mod sample_data;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) use progress_monitor::{
+    __runmat_wasm_register_builtin_export_plot_as_image_builtin,
+    __runmat_wasm_register_builtin_group_sub_plot_builtin,
+    __runmat_wasm_register_builtin_monitor_yscale_builtin,
+    __runmat_wasm_register_builtin_record_metrics_builtin,
+    __runmat_wasm_register_builtin_training_progress_monitor_builtin,
+    __runmat_wasm_register_builtin_update_info_builtin,
+};
+#[cfg(target_arch = "wasm32")]
+pub(crate) use sample_data::__runmat_wasm_register_builtin_digit_train_4d_array_data_builtin;
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) use minibatch_queue::{
