@@ -186,7 +186,6 @@ impl SelectedReceiverView {
             .any(|owner| classes[owner].properties.contains_key(name))
     }
 
-    #[cfg(test)]
     /// Borrow the exact public stored field for a default display plan. The
     /// receiver and declaration must match; this route never invokes a getter
     /// or protocol and never substitutes a missing field's default.
@@ -228,7 +227,6 @@ impl SelectedReceiverView {
         })
     }
 
-    #[cfg(test)]
     /// Report visible ancestors from the issuing class product. The
     /// intrinsic handle base terminates the sealed chain without its own
     /// authored record. A nominal registry lookup cannot fill omitted facts.
@@ -282,7 +280,6 @@ pub(crate) struct SelectedReceiverDisplayLayout<'a> {
 }
 
 impl<'a> SelectedReceiverDisplayLayout<'a> {
-    #[cfg(test)]
     pub(crate) fn class(&self) -> &ClassIdentity {
         self.declarations.class()
     }
@@ -325,7 +322,6 @@ impl<'a> SelectedReceiverDisplayLayout<'a> {
             .any(|owner| classes[owner].properties.contains_key(name))
     }
 
-    #[cfg(test)]
     /// The exact constructor declaration in the receiver's class, with its
     /// original access and visibility. Absence does not describe MATLAB's
     /// implicit default constructor.
@@ -334,7 +330,6 @@ impl<'a> SelectedReceiverDisplayLayout<'a> {
         &self.class.constructor
     }
 
-    #[cfg(test)]
     /// Exact Ordinary declarations only, including static/access/visibility
     /// facts. This inventory does not include constructor bindings.
     #[cfg(test)]
@@ -344,7 +339,6 @@ impl<'a> SelectedReceiverDisplayLayout<'a> {
         self.declarations.owner_methods().values().map(Arc::as_ref)
     }
 
-    #[cfg(test)]
     /// Borrow the same effective declarations that drive selected method
     /// lookup. A public ancestor does not replace a private or hidden
     /// effective declaration. Constructors remain separate from dispatch.
@@ -355,7 +349,6 @@ impl<'a> SelectedReceiverDisplayLayout<'a> {
         }
     }
 
-    #[cfg(test)]
     /// Public listening is sufficient for a declared event to appear; its
     /// notify access does not control display. Resolve effective membership
     /// before filtering, just like the receiver's listener lookup.
@@ -384,7 +377,6 @@ impl<'a> SelectedReceiverDisplayLayout<'a> {
             })
     }
 
-    #[cfg(test)]
     /// Authored events do not describe the unrecorded intrinsic handle base.
     #[cfg(test)]
     pub(crate) fn event_inventory_needs_intrinsics(&self) -> bool {
@@ -392,7 +384,6 @@ impl<'a> SelectedReceiverDisplayLayout<'a> {
     }
 }
 
-#[cfg(test)]
 /// Exact declared method members, with an independent check for omitted
 /// evidence. This owns no methods, code leases, or presentation targets.
 pub(crate) struct SelectedPublicMethodInventory<'a> {
