@@ -15,8 +15,8 @@ pub struct BenchReference {
 }
 
 pub const BENCH_REFERENCES: &[BenchReference] = &[BenchReference {
-    label: "Linux cloud VM, 32 vCPU x86-64, 256 GB, no display",
-    measured_with:
-        "PLACEHOLDER: not yet measured; replace with the release CLI measurement before publishing",
-    times: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+    label: "Linux cloud VM, 32 vCPU AMD EPYC 7B13, 256 GB, no display",
+    measured_with: "RunMat 0.7.3 development release CLI (design/073-devtools8 e85a59e839), \
+        headless (drawnow completes without presenting), fastest of t = bench(5), 2026-11-29",
+    times: [0.1247, 0.0231, 9.9406, 0.0212, 0.7213, 0.0514],
 }];
