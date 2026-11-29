@@ -213,7 +213,9 @@ async fn invoke(
                     result,
                 )
                 .map(|result| {
-                    Some((!suppress && !(automatic && result.value().is_empty())).then_some(result))
+                    let no_statement_result =
+                        suppress || (automatic && result.value().is_empty());
+                    Some((!no_statement_result).then_some(result))
                 });
             }
         }
