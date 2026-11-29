@@ -89,6 +89,20 @@ d = gpuDevice;
 assert(ischar(d.Name) && d.Index == 1 && d.DeviceSelected && d.DeviceAvailable && d.DeviceSupported);
 assert(startsWith(d.UUID, 'GPU-') && numel(d.UUID) == 40, d.UUID);
 assert(strcmp(d.ComputeMode, 'Default') && strcmp(d.CachePolicy, 'balanced'));
+d.CachePolicy = 'minimum';
+assert(strcmp(d.CachePolicy, 'minimum'), d.CachePolicy);
+x = gpuArray(1:8) + 1;
+assert(isequal(gather(x), 2:9), 'arrays still compute with no buffer cache');
+d.CachePolicy = "Maximum";
+assert(strcmp(gpuDevice().CachePolicy, 'maximum'), 'the policy belongs to the device');
+caught = '';
+try
+  d.CachePolicy = 'fast';
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:gpuDevice:InvalidCachePolicy'), caught);
+d.CachePolicy = 'balanced';
 assert(strcmp(d.DriverModel, 'N/A') && ischar(d.GraphicsDriverVersion));
 assert(islogical(d.KernelExecutionTimeout) && islogical(d.SupportsDouble));
 assert(ischar(d.ComputeCapability) && isnan(d.ToolkitVersion) && isnan(d.ClockRateKHz));

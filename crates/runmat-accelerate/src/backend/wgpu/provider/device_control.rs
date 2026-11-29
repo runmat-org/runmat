@@ -109,6 +109,17 @@ impl WgpuProvider {
     }
 }
 impl ProviderDeviceControl for WgpuProvider {
+    fn set_cache_policy(
+        &self,
+        policy: runmat_accelerate_api::GpuCachePolicy,
+    ) -> Option<Result<(), String>> {
+        let limit = Self::buffer_residency_policy_limit(policy);
+        Some(
+            self.allocations
+                .set_cache_policy(policy, limit)
+                .map_err(|error| error.to_string()),
+        )
+    }
     fn control_completion_tail_bytes(&self) -> Option<u64> {
         // The bounded progress channel/job slot is provider-owned backing
         // present before the request; only these request allocations can
@@ -129,6 +140,7 @@ impl ProviderDeviceControl for WgpuProvider {
         ProviderGpuDeviceFacts {
             name: &self.adapter_info.name,
             available,
+            cache_policy: self.allocations.cache_policy(),
             total_memory_bytes: None,
             available_memory_bytes: None,
             supports_double: Some(self.enabled_features.contains(wgpu::Features::SHADER_F64)),

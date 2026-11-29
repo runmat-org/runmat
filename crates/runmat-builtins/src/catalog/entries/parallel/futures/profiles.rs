@@ -320,6 +320,17 @@ parallel_entry!(
     BuiltinPurity::Impure,
     &[EffectKind::EnvironmentWrite, EffectKind::MayThrow]
 );
+parallel_entry!(
+    CLUSTER_GET_JOBS_CATALOG_ENTRY,
+    "__runmat_cluster_get_jobs",
+    BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_dynamic)),
+    member_documentation("__runmat_cluster_get_jobs"),
+    GET_DESCRIPTOR,
+    BuiltinContractMaturity::Complete,
+    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinPurity::Impure,
+    &[EffectKind::EnvironmentRead, EffectKind::MayThrow]
+);
 // The save calls have no output, so a statement never sets ans.
 pub const SAVE_PROFILE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: true,

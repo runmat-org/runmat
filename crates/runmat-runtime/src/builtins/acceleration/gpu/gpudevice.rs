@@ -321,6 +321,22 @@ macro_rules! property_binding {
     };
 }
 property_binding!(device_name, "__runmat_gpudevice_name", Name);
+
+#[runtime_builtin(
+    name = "__runmat_gpudevice_set_cache_policy",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::acceleration::gpu::gpudevice"
+)]
+async fn device_set_cache_policy(
+    runtime: Option<RuntimeContext>,
+    device: Value,
+    value: Value,
+) -> BuiltinResult<Value> {
+    let runtime =
+        runtime.ok_or_else(|| lifecycle("GPUDevice property requires its session context"))?;
+    object::set_cache_policy(&runtime, device, &value)
+}
 property_binding!(device_index, "__runmat_gpudevice_index", Index);
 property_binding!(device_uuid, "__runmat_gpudevice_uuid", Uuid);
 property_binding!(

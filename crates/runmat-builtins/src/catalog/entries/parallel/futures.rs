@@ -358,6 +358,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &profiles::SAVE_AS_PROFILE_CATALOG_ENTRY,
     &profiles::CLUSTER_GET_NUM_WORKERS_CATALOG_ENTRY,
     &profiles::CLUSTER_SET_NUM_WORKERS_CATALOG_ENTRY,
+    &profiles::CLUSTER_GET_JOBS_CATALOG_ENTRY,
     &independent_jobs::CREATE_JOB_CATALOG_ENTRY,
     &independent_jobs::CREATE_TASK_CATALOG_ENTRY,
     &independent_jobs::SUBMIT_CATALOG_ENTRY,
