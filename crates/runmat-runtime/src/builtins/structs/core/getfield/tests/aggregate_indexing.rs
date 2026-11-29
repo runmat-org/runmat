@@ -84,13 +84,17 @@ fn getfield_matrix_shaped_cell_selection_rebuilds_row_major_storage() {
     let Value::Cell(cell) = result.value() else {
         panic!("expected cell result");
     };
+    // The payload is {'a','c';'b','d'} (row-major backing), so C{1..4} are
+    // a, b, c, d in MATLAB's column-major linear order. The selector tensor is
+    // column-major, so it is [4 3; 2 1], and C([4 3; 2 1]) is {'d','c';'b','a'}.
+    // Its row-major backing is d, c, b, a.
     assert_eq!(cell.shape, vec![2, 2]);
     assert_eq!(
         cell.data(),
         vec![
             Value::from("d"),
-            Value::from("b"),
             Value::from("c"),
+            Value::from("b"),
             Value::from("a")
         ]
     );
