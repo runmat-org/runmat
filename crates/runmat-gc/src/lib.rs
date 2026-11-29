@@ -1574,6 +1574,18 @@ fn collection_epoch_advances_only_after_completed_collection() {
 
 #[cfg(test)]
 mod tests {
+    /// The guard keeps live allocations; these tests count what a collection or reset frees,
+    /// so they start and end on an empty heap. Every GC user in this test binary holds the
+    /// guard, so the reset cannot reach another test's values.
+    fn fresh_heap_context<R>(test_fn: impl FnOnce() -> R) -> R {
+        gc_test_context(|| {
+            gc_reset_for_test().expect("empty heap before the test");
+            let result = test_fn();
+            gc_reset_for_test().expect("empty heap after the test");
+            result
+        })
+    }
+
     use super::*;
     use std::ptr::NonNull;
 
@@ -1589,7 +1601,7 @@ mod tests {
             }
         }
         for collect in [gc_collect_minor, gc_collect_major] {
-            gc_test_context(|| {
+            fresh_heap_context(|| {
                 let handle = gc_allocate(Value::Num(1.0)).unwrap();
                 gc_register_finalizer(handle, Arc::new(AssertUnlocked)).unwrap();
                 assert_eq!(collect().unwrap(), 1);
@@ -1625,7 +1637,7 @@ mod tests {
             }
         }
         for collect in [gc_collect_minor, gc_collect_major] {
-            gc_test_context(|| {
+            fresh_heap_context(|| {
                 let release = Arc::new(Release(AtomicUsize::new(0)));
                 let value = Value::Foreign(ForeignRef::managed(
                     ForeignResourceKey {
@@ -1659,7 +1671,7 @@ mod tests {
         };
         for collect in [gc_collect_minor, gc_collect_major] {
             for nested in [false, true] {
-                gc_test_context(|| {
+                fresh_heap_context(|| {
                     let owner = TestAllocationOwner::new();
                     let allocation = owner
                         .allocate_zeroed(vec![1], NumericElementType::F64, GpuTensorStorage::Real)
@@ -2002,7 +2014,7 @@ mod tests {
 
     #[test]
     fn reconfigure_can_change_generation_count_before_first_allocation() {
-        gc_test_context(|| {
+        fresh_heap_context(|| {
             let mut config = gc_get_config();
             config.num_generations = 2;
 
