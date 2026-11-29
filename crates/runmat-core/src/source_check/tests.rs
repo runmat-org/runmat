@@ -104,6 +104,10 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
             "squares = [];\nfor k = 1:4\n    squares(k) = k^2;\nend\nkept = zeros(1, 4);\nfor k = 1:4\n    kept(k) = k;\n    names{end+1} = 'a'; %#ok<AGROW>\nend\nlabel = string('done');\n",
         ),
         (
+            "/analyzer/support/pargrow.m",
+            "found = [];\nparfor k = 1:4\n    found = [found k];\n    sliced(k) = k;\nend\n",
+        ),
+        (
             "/analyzer/support/plain_live.m",
             "%[text] # Saved measurements\n%[text] Ignore this sample: example_only(3).\n%%\nmeasurement = 17\n\n%[appendix]{\"version\":\"1.0\"}\n%---\n",
         ),
@@ -244,6 +248,12 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(height(allResults) == height(grown.Issues));
         assert(sum(allResults.Success) == sum((grown.Issues.Fixability == 'auto')) && sum(allResults.Success) == 1);
         assert(~any((allFixed.Issues.CheckID == 'STRQUOT')) && any((allFixed.Issues.CheckID == 'AGROW')));
+        pargrown = codeIssues('support/pargrow.m', CodeAnalyzerConfiguration='factory');
+        paragrow = (pargrown.Issues.CheckID == 'AGROW');
+        assert(sum(paragrow) == 1 && pargrown.Issues.LineStart(paragrow) == 3 && pargrown.Issues.ColumnStart(paragrow) == 5);
+        assert(contains(pargrown.Issues.Description(paragrow), 'found'));
+        parText = checkcode('support/pargrow.m', '-string', '-id', '-config=factory');
+        assert(contains(parText, 'L 3 (C 5-9): AGROW'));
         growText = checkcode('support/grow.m', '-string', '-id', '-config=factory');
         assert(contains(growText, 'AGROW') && contains(growText, 'squares'));
         liveCheck = checkcode('support/plain_live.m', '-id', '-config=factory');

@@ -186,6 +186,12 @@ async fn checkcode_code_issues_live_scripts_and_v73_refusal_in_browser() {
     .await;
     write_browser_file(
         &provider,
+        "/check_pargrow.m",
+        b"found = [];\nparfor k = 1:3\n    found = [found k];\n    sliced(k) = k;\nend\n",
+    )
+    .await;
+    write_browser_file(
+        &provider,
         "/check_live.mlx",
         &live_script_package(&[("text", "Measured values"), ("code", "measurement = 17")]),
     )
@@ -232,6 +238,9 @@ async fn checkcode_code_issues_live_scripts_and_v73_refusal_in_browser() {
         assert(grown.Issues.Fixability == 'manual', 'step 16');
         [~, growResult] = fix(grown, grown.Issues);
         assert(~growResult.Success && growResult.ErrorID == "MATLAB:codeanalyzer:CheckIDHasNoFix", 'step 17');
+        % AGROW in parfor: concatenation grows; a sliced output does not.
+        pargrown = codeIssues('/check_pargrow.m', CodeAnalyzerConfiguration='factory');
+        assert(height(pargrown.Issues) == 1 && pargrown.Issues.CheckID == 'AGROW' && pargrown.Issues.LineStart == 3, 'step 18');
         x = 1;
         try
             save('/browser_v73.mat', 'x', '-v7.3');

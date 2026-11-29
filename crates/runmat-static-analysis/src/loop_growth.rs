@@ -5,8 +5,10 @@
 //! a variable that the enclosing body never assigned as a whole before the
 //! loop (`x(k) = v` with no `x = zeros(...)` first). An assignment of an
 //! empty `[]` or `{}` does not count as preallocation. Function inputs,
-//! global and persistent names count as preallocated. `parfor` bodies are
-//! not checked: their indexed outputs are sliced, not grown.
+//! global and persistent names count as preallocated. In a `parfor` body,
+//! and in loops nested in one, appending past the end and concatenation are
+//! growth, as in any loop. Indexed assignment of a variable that was not
+//! preallocated is not: `parfor` slices that output across iterations.
 use runmat_parser::{ClassMember, Expr, LValue, MultiAssignTarget, Program, Span, Stmt};
 use std::collections::HashSet;
 
@@ -25,19 +27,39 @@ pub(crate) fn growing_assignments(program: &Program) -> Vec<LoopGrowth> {
 }
 
 fn body(statements: &[Stmt], mut preallocated: HashSet<String>, found: &mut Vec<LoopGrowth>) {
-    block(statements, 0, &mut preallocated, found);
+    block(statements, Loops::default(), &mut preallocated, found);
+}
+
+/// The loops that enclose a statement.
+#[derive(Clone, Copy, Default)]
+struct Loops {
+    depth: usize,
+    /// Inside a `parfor` body, where indexed outputs are sliced.
+    parfor: bool,
+}
+
+impl Loops {
+    fn inside(self) -> bool {
+        self.depth > 0
+    }
+    fn enter(self, parfor: bool) -> Self {
+        Self {
+            depth: self.depth + 1,
+            parfor: self.parfor || parfor,
+        }
+    }
 }
 
 fn block(
     statements: &[Stmt],
-    loops: usize,
+    loops: Loops,
     preallocated: &mut HashSet<String>,
     found: &mut Vec<LoopGrowth>,
 ) {
     for statement in statements {
         match statement {
             Stmt::Assign(name, value, _, span) => {
-                if loops > 0 {
+                if loops.inside() {
                     if concatenates(value, name) {
                         found.push(LoopGrowth {
                             name: name.clone(),
@@ -51,8 +73,8 @@ fn block(
                 }
             }
             Stmt::AssignLValue(target, ..) => {
-                if loops > 0 {
-                    if let Some(growth) = indexed_growth(target, preallocated) {
+                if loops.inside() {
+                    if let Some(growth) = indexed_growth(target, preallocated, loops.parfor) {
                         found.push(growth);
                     }
                 }
@@ -61,12 +83,12 @@ fn block(
                 for target in targets {
                     match target {
                         MultiAssignTarget::LValue(LValue::Var(name)) => {
-                            if loops == 0 {
+                            if !loops.inside() {
                                 preallocated.insert(name.clone());
                             }
                         }
-                        MultiAssignTarget::LValue(target) if loops > 0 => {
-                            if let Some(growth) = indexed_growth(target, preallocated) {
+                        MultiAssignTarget::LValue(target) if loops.inside() => {
+                            if let Some(growth) = indexed_growth(target, preallocated, loops.parfor) {
                                 found.push(growth);
                             }
                         }
@@ -75,7 +97,10 @@ fn block(
                 }
             }
             Stmt::For { body, .. } | Stmt::While { body, .. } => {
-                block(body, loops + 1, preallocated, found);
+                block(body, loops.enter(false), preallocated, found);
+            }
+            Stmt::ParFor { body, .. } => {
+                block(body, loops.enter(true), preallocated, found);
             }
             Stmt::If {
                 then_body,
@@ -130,8 +155,7 @@ fn block(
                     }
                 }
             }
-            Stmt::ParFor { .. }
-            | Stmt::Spmd { .. }
+            Stmt::Spmd { .. }
             | Stmt::ExprStmt(..)
             | Stmt::Break(_)
             | Stmt::Continue(_)
@@ -141,14 +165,19 @@ fn block(
     }
 }
 
-fn indexed_growth(target: &LValue, preallocated: &HashSet<String>) -> Option<LoopGrowth> {
+fn indexed_growth(
+    target: &LValue,
+    preallocated: &HashSet<String>,
+    sliced: bool,
+) -> Option<LoopGrowth> {
     let (LValue::Index(base, args) | LValue::IndexCell(base, args)) = target else {
         return None;
     };
     let Expr::Ident(name, span) = base.as_ref() else {
         return None;
     };
-    (args.iter().any(mentions_end) || !preallocated.contains(name)).then(|| LoopGrowth {
+    let unallocated = !sliced && !preallocated.contains(name);
+    (args.iter().any(mentions_end) || unallocated).then(|| LoopGrowth {
         name: name.clone(),
         span: *span,
     })
@@ -227,6 +256,23 @@ mod tests {
             ["y"]
         );
         assert!(names("x = ones(3);\nfor i = 1:3\n  x(i, y(end)) = 0;\nend\n").is_empty());
+    }
+
+    #[test]
+    fn parfor_concatenation_grows_and_sliced_outputs_do_not() {
+        assert_eq!(names("r = [];\nparfor i = 1:4\n  r = [r i];\nend\n"), ["r"]);
+        assert_eq!(names("c = {};\nparfor i = 1:4\n  c = [c {i}];\nend\n"), ["c"]);
+        assert_eq!(names("parfor i = 1:4\n  v(end+1) = i;\nend\n"), ["v"]);
+        assert!(names("parfor i = 1:4\n  z(i) = i;\nend\n").is_empty());
+        assert!(names("parfor i = 1:4\n  for j = 1:3\n    m(i, j) = i * j;\n  end\nend\n").is_empty());
+        assert_eq!(
+            names("parfor i = 1:4\n  t = [];\n  for j = 1:3\n    t = [t j];\n  end\nend\n"),
+            ["t"]
+        );
+        assert_eq!(
+            names("function y = f(n)\nparfor i = 1:n\n  y = [y i];\nend\nend\n"),
+            ["y"]
+        );
     }
 
     #[test]
