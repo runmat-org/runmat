@@ -574,12 +574,10 @@ d = uilabel(lf, 'Text', '\forall\exists\nabla\in\ni \cap\cup\subset\subseteq\sup
 e1 = uieditfield(lf, 'Value', 'bold monospace edit', 'FontName', 'monospace', 'FontWeight', 'bold', 'FontSize', 16, 'Position', [30 140 280 30]);
 e2 = uieditfield(lf, 'Value', 'regular monospace edit', 'FontName', 'monospace', 'FontSize', 16, 'Position', [330 140 280 30]);
 assert(strcmp(a.Interpreter, 'tex') && strcmp(c.Interpreter, 'none'));
-try
-    c.Interpreter = 'latex';
-    error('latex accepted');
-catch e
-    assert(contains(e.message, 'not available'));
-end
+% R2026a uilabel Interpreter accepts 'latex' and 'html' too (06e09915ce).
+c.Interpreter = 'latex';
+assert(strcmp(c.Interpreter, 'latex'));
+c.Interpreter = 'none';
 set(lf, 'Visible', 'on');
 drawnow;
 "#;
