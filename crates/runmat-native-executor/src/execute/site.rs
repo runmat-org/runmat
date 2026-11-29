@@ -620,7 +620,7 @@ fn execute_terminator(
                     ));
                 }
                 None => {
-                    let condition = value_for(state, *condition)?;
+                    let condition = terminator_value(state, terminator, *condition)?;
                     let value = state.arena.get(condition)?.clone();
                     return super::call_suspension::begin_branch_truth(state, value);
                 }
@@ -684,7 +684,10 @@ fn execute_terminator(
                         ));
                     }
                     None => {
-                        let value = state.arena.get(value_for(state, *discriminant)?)?.clone();
+                        let value = state
+                            .arena
+                            .get(terminator_value(state, terminator, *discriminant)?)?
+                            .clone();
                         let rooted = runmat_runtime::execution::RootedValue::new(value).map_err(
                             |error| NativeExecutorError::from(error.into_runtime_error()),
                         )?;
@@ -694,7 +697,10 @@ fn execute_terminator(
             if let Some((case, _)) = cases.get(index) {
                 // Read this case only after the previous equality and truth
                 // completions reconciled workspace effects.
-                let case = state.arena.get(value_for(state, *case)?)?.clone();
+                let case = state
+                    .arena
+                    .get(terminator_value(state, terminator, *case)?)?
+                    .clone();
                 return super::call_suspension::begin_switch_equality(
                     state,
                     index,
@@ -732,7 +738,10 @@ fn execute_terminator(
                     ));
                 }
                 None if !state.has_for_loop(block) => {
-                    let source = state.arena.get(value_for(state, *iterable)?)?.clone();
+                    let source = state
+                        .arena
+                        .get(terminator_value(state, terminator, *iterable)?)?
+                        .clone();
                     return super::call_suspension::begin_for_capture(state, source);
                 }
                 None => {}
@@ -1063,6 +1072,32 @@ pub(super) fn redirect_exception(
     state.bind_catch_exception(target, exception)?;
     let _ = take_edge(state, &handler.catch_edge, 1, None, Some(reference))?;
     state.resume_request_for_block(target).map(Some)
+}
+
+/// Read a terminator operand. A condition, switch value or `for` iterable
+/// that names an unassigned workspace-first local (`if false`, `switch pi`
+/// after a statement that may load workspace bindings) has no SSA value yet.
+/// Resolve it exactly as an instruction operand read of that local does:
+/// the builtin constant of that name, or MATLAB's undefined-variable error.
+fn terminator_value(
+    state: &mut HostState,
+    terminator: &NativeTerminator,
+    value: runmat_native_codegen::NativeValueId,
+) -> NativeExecutorResult<NativeValueRef> {
+    let reference = value_for(state, value)?;
+    if !reference.is_null() {
+        return Ok(reference);
+    }
+    let Some(local) = terminator
+        .frame_state
+        .locals
+        .iter()
+        .find(|local| local.value == value)
+        .map(|local| local.local.0 as usize)
+    else {
+        return Ok(reference);
+    };
+    state.read_unassigned_workspace_operand(local)
 }
 
 fn value_for(
