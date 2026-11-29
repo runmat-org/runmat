@@ -436,6 +436,7 @@ fn assign_plugin_group(
         }))
         .unwrap();
     let request = TaskRequest {
+        controls: Default::default(),
         id: TaskId::derive(&[b"selected plugin test group", label]),
         scope_id: pool.scope_id,
         pool_id: pool.id,

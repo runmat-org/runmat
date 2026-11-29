@@ -9,6 +9,7 @@ fn request() -> TaskRequest {
     let environment =
         crate::EnvironmentSnapshot::new(vec![("TEST".into(), "original".into())]).unwrap();
     TaskRequest {
+        controls: Default::default(),
         schema_version: TASK_REQUEST_SCHEMA_VERSION,
         id: TaskId::derive(&[b"task"]),
         scope_id: ExecutionScopeId::derive(&[b"scope"]),

@@ -415,6 +415,7 @@ fn launch_attempt(
             ));
         };
         let program = runmat_execution_artifact::ProgramExecutionRequest {
+            controls: request.task.controls,
             schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
             recipe: stored.recipe,
             artifact: stored.artifact,

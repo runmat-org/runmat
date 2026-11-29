@@ -205,6 +205,7 @@ fn prepared_program(
                     .map(|requests| requests[index].clone())
                     .unwrap_or_else(|| {
                         WorkerProgramRequest::direct(ProgramExecutionRequest {
+                            controls: Default::default(),
                             console: descriptor.console,
                             environment: descriptor.environment.clone(),
                             schema_version:

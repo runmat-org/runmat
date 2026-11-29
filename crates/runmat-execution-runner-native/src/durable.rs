@@ -731,6 +731,7 @@ async fn submit_original_graph(
         )?);
     let task = runmat_execution_runner::TaskSubmission {
         request: TaskRequest {
+            controls: Default::default(),
             id: runmat_execution::TaskId::derive(&[
                 context.scope_id.bytes(),
                 program.artifact.id.0.bytes(),
@@ -798,6 +799,7 @@ async fn submit_original(
         .map_err(|error| crate::NativeExecutionError::Protocol(error.to_string()))?;
     let task = runmat_execution_runner::TaskSubmission {
         request: TaskRequest {
+            controls: program.controls,
             id: TaskId::derive(&[context.scope_id.bytes(), program.artifact.id.0.bytes()]),
             scope_id: context.scope_id,
             pool_id: context.pool_id,

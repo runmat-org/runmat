@@ -87,6 +87,7 @@ pub(super) fn admit(
     artifact_id: ArtifactId,
 ) -> runmat_execution_runner::AttemptRequest {
     let task = TaskRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         id: TaskId::derive(&[b"preflight"]),

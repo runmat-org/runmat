@@ -49,6 +49,7 @@ async fn mixed_recovery_uses_exact_encryption_purposes_and_reencrypts_alias_chan
     .unwrap();
     let effectful_recipe = recipe(revision.clone());
     let effectful_request = ProgramExecutionRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
@@ -74,6 +75,7 @@ async fn mixed_recovery_uses_exact_encryption_purposes_and_reencrypts_alias_chan
     recipe.entrypoint = "analysis_workload".into();
     recipe.execution_mode = "recovery-publication-test".into();
     let request = ProgramExecutionRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
@@ -197,6 +199,7 @@ async fn scheduler_and_physical_roots_survive_one_serialized_publication_sequenc
     recipe.entrypoint = "analysis_workload".into();
     recipe.execution_mode = "recovery-publication-test".into();
     let request = ProgramExecutionRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

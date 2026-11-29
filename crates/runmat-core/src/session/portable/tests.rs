@@ -37,6 +37,7 @@ fn request(text: &str, selected: Option<&str>, outputs: u16) -> ProgramExecution
         expected_artifact_id: None,
     };
     ProgramExecutionRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
@@ -197,6 +198,29 @@ fn complete_units_execute_through_owned_vm_and_session_hosts() {
     executed.validate_against(&original).unwrap();
     assert_eq!(values(executed), vec![Value::Num(42.0)]);
     assert_eq!(values(invoke(&original)), vec![Value::Num(42.0)]);
+}
+
+#[test]
+fn invocation_controls_start_the_worker_with_the_cluster_num_threads() {
+    let automatic = request("ans = maxNumCompThreads();", None, 1);
+    let mut controlled = automatic.clone();
+    controlled.controls.num_threads = Some(1);
+    // Controls are part of the request identity only when present.
+    assert_ne!(
+        automatic.canonical_digest().unwrap(),
+        controlled.canonical_digest().unwrap()
+    );
+    let wire = serde_json::to_string(&automatic).unwrap();
+    assert!(!wire.contains("controls"), "empty controls stay off the wire");
+    let decoded: ProgramExecutionRequest =
+        serde_json::from_str(&serde_json::to_string(&controlled).unwrap()).unwrap();
+    assert_eq!(decoded, controlled);
+    let executed = block_on(runmat_vm::execute_program_request(controlled.clone()));
+    executed.validate_against(&controlled).unwrap();
+    assert_eq!(values(executed), vec![Value::Num(1.0)]);
+    let mut zero = automatic;
+    zero.controls.num_threads = Some(0);
+    assert!(zero.validate().is_err(), "NumThreads 0 is not a valid control");
 }
 
 mod environment;

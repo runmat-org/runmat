@@ -45,6 +45,7 @@ fn reserved(form: ExecutableForm) -> ReservedProgramExecutionRequest {
         ProgramArtifact::materialize(&recipe, form, b"bootstrap-fixture".to_vec()).unwrap();
     ReservedProgramExecutionRequest::new(
         ProgramExecutionRequest {
+            controls: Default::default(),
             schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
             recipe,
             artifact,

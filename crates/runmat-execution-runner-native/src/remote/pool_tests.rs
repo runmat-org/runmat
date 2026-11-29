@@ -961,6 +961,7 @@ async fn remote_pool_installs_once_per_node_and_schedules_concurrently() {
                 program.clone(),
                 TaskSubmission {
                     request: TaskRequest {
+                        controls: Default::default(),
                         console: None,
                         environment: runmat_execution::EnvironmentSnapshot::default(),
                         id: task_id,
@@ -1107,6 +1108,7 @@ async fn remote_pool_executes_the_compiler_bound_parallel_region() {
         .submit(
             TaskSubmission {
                 request: TaskRequest {
+                    controls: Default::default(),
                     console: None,
                     environment: runmat_execution::EnvironmentSnapshot::default(),
                     id: task_id,
@@ -2015,6 +2017,7 @@ async fn pinned_quic_worker_executes_only_the_installed_exact_bundle() {
         driver_fence: 9,
         resource_assignment: Default::default(),
         task: TaskRequest {
+            controls: Default::default(),
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),
             id: task_id,
@@ -2538,6 +2541,7 @@ pub(in crate::remote) fn submission(
 ) -> TaskSubmission {
     TaskSubmission {
         request: TaskRequest {
+            controls: Default::default(),
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),
             id: task_id,
@@ -2727,6 +2731,7 @@ end
         .unwrap();
     let callable = ProgramCallable::parallel_region(region.contract.id);
     let program = ProgramExecutionRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

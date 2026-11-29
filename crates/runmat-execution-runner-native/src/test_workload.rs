@@ -772,7 +772,7 @@ async fn execute_host_selected_graph_request(
         use runmat_runtime::execution::RuntimeExecutionServices;
         let opened = {
             let _scope = runtime.enter();
-            service.ensure_pool_range(None, minimum, maximum)
+            service.ensure_pool_range(None, minimum, maximum, None)
         };
         if let Err(error) = opened {
             let _ = session.close_gracefully().await;
@@ -1621,6 +1621,7 @@ mod tests {
         )
         .unwrap();
         let response = execute_host_program_request(ProgramExecutionRequest {
+            controls: Default::default(),
             schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
             recipe,
             artifact,
@@ -1803,6 +1804,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
         let artifact = bundle.manifest.artifacts.first().cloned().unwrap();
         let response = execute_host_program_request_with_validated_bundle(
             ProgramExecutionRequest {
+                controls: Default::default(),
                 schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,
                 artifact,
@@ -2103,6 +2105,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[]) {
         let artifact = bundle.manifest.artifacts.first().cloned().unwrap();
         let response = execute_host_program_request_with_validated_bundle(
             ProgramExecutionRequest {
+                controls: Default::default(),
                 schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,
                 artifact,

@@ -55,6 +55,7 @@ pub async fn ensure(
             request.backend,
             minimum,
             request.workers.expect("parsed range has an upper bound"),
+            request.num_threads,
         ),
         None => context.execution().ensure_pool(request),
     }
@@ -155,6 +156,9 @@ fn cluster_pool_request(
             ))
         }
     };
+    // Each pool worker starts with the cluster's `NumThreads`.
+    let num_threads = crate::parallel::cluster::class::session_cluster(context, cluster)
+        .and_then(|(_, settings)| settings.num_threads);
     if minimum.unwrap_or(size) > workers {
         return Err(invalid(format!(
             "parpool cannot start {} workers on a cluster with NumWorkers {workers}",
@@ -163,6 +167,7 @@ fn cluster_pool_request(
     }
     Ok((
         PoolRequest {
+            num_threads,
             backend: None,
             workers: Some(size.min(workers)),
         },
@@ -179,6 +184,7 @@ fn parse_pool_request(
             if let Some((minimum, workers)) = worker_size(value) {
                 return Ok((
                     PoolRequest {
+                        num_threads: None,
                         backend: None,
                         workers: Some(workers),
                     },
@@ -193,6 +199,7 @@ fn parse_pool_request(
             })?;
             Ok((
                 PoolRequest {
+                    num_threads: None,
                     backend,
                     workers: None,
                 },
@@ -220,6 +227,7 @@ fn parse_pool_request(
             })?;
             Ok((
                 PoolRequest {
+                    num_threads: None,
                     backend,
                     workers: Some(workers),
                 },

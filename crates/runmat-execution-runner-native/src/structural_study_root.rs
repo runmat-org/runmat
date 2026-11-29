@@ -318,6 +318,7 @@ pub fn decode_structural_study_root(
         store,
     )?;
     let geometry_meshing = ProgramExecutionRequest {
+        controls: Default::default(),
         console: root.geometry_meshing.console,
         environment: root.geometry_meshing.environment,
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

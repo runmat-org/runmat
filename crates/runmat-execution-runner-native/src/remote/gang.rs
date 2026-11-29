@@ -103,6 +103,7 @@ impl RemotePoolDriver {
                 .map_err(protocol)?;
             submissions.push(TaskSubmission {
                 request: TaskRequest {
+                    controls: Default::default(),
                     id: task_id,
                     scope_id: program.gang.scope_id,
                     pool_id: program.gang.pool.id,

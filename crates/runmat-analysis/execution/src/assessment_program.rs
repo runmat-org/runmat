@@ -289,6 +289,7 @@ pub fn build_assessment_task_submission(
     }
     Ok(runmat_execution_runner::TaskSubmission {
         request: TaskRequest {
+            controls: Default::default(),
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),
             id: TaskId::derive(&[prepared.identity.bytes()]),

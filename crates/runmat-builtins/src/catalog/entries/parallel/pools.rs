@@ -23,7 +23,7 @@ const PARPOOL_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     arity: BuiltinParamArity::Variadic,
     default: None,
     description:
-        "Optional local cluster object (its PreferredPoolNumWorkers sets the default size), pool kind, positive count or inclusive range, and pinned local AttachedFiles.",
+        "Optional local cluster object (its PreferredPoolNumWorkers sets the default size and each worker starts with its NumThreads), pool kind, positive count or inclusive range, and pinned local AttachedFiles.",
 }];
 const GCP_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "option",

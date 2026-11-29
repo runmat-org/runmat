@@ -1791,6 +1791,12 @@ end
 assert(strcmp(bad, 'RunMat:parcluster:InvalidPreferredPoolNumWorkers'), bad);
 p = parpool(c);
 assert(p.NumWorkers == 1, 'parpool(c) starts PreferredPoolNumWorkers workers');
+f = parfeval(p, @() maxNumCompThreads(), 1);
+assert(fetchOutputs(f) == t, 'a parpool(c) worker starts with the cluster NumThreads');
+spmd
+    st = maxNumCompThreads();
+end
+assert(st{{1}} == t, 'an spmd worker on parpool(c) starts with the cluster NumThreads');
 delete(p);
 if n >= 2
     p = parpool(c, 2);

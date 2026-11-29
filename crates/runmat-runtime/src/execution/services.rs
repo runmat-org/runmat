@@ -319,9 +319,11 @@ pub trait RuntimeExecutionServices {
         backend: Option<PoolBackend>,
         minimum: u32,
         maximum: u32,
+        num_threads: Option<u32>,
     ) -> Result<PoolSnapshot, ExecutionServiceError> {
         if minimum > 0 && minimum == maximum {
             return self.ensure_pool(PoolRequest {
+                num_threads,
                 backend,
                 workers: Some(minimum),
             });
@@ -926,6 +928,7 @@ impl RuntimeExecutionServices for RuntimeExecutionService {
         backend: Option<PoolBackend>,
         minimum: u32,
         maximum: u32,
+        num_threads: Option<u32>,
     ) -> Result<PoolSnapshot, ExecutionServiceError> {
         if minimum != 1 || maximum < minimum {
             return Err(ExecutionServiceError::Failed(
@@ -933,6 +936,7 @@ impl RuntimeExecutionServices for RuntimeExecutionService {
             ));
         }
         self.ensure_pool(PoolRequest {
+            num_threads,
             backend,
             workers: Some(1),
         })
@@ -1300,15 +1304,15 @@ mod tests {
     fn serial_pool_ranges_reject_before_changing_pool_state() {
         let service = RuntimeExecutionService::new();
         for (minimum, maximum) in [(2, 4), (0, 1), (4, 1)] {
-            assert!(service.ensure_pool_range(None, minimum, maximum).is_err());
+            assert!(service.ensure_pool_range(None, minimum, maximum, None).is_err());
             assert!(service.current_pool().unwrap().is_none());
         }
-        let first = service.ensure_pool_range(None, 1, 4).unwrap();
+        let first = service.ensure_pool_range(None, 1, 4, None).unwrap();
         assert_eq!(first.workers, 1);
-        assert!(service.ensure_pool_range(None, 2, 4).is_err());
+        assert!(service.ensure_pool_range(None, 2, 4, None).is_err());
         assert_eq!(service.current_pool().unwrap().unwrap(), first);
         assert!(service
-            .ensure_pool_range(Some(PoolBackend::LocalProcesses), 1, 4)
+            .ensure_pool_range(Some(PoolBackend::LocalProcesses), 1, 4, None)
             .is_err());
         assert_eq!(service.current_pool().unwrap().unwrap(), first);
     }

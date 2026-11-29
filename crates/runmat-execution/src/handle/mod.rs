@@ -45,6 +45,11 @@ pub enum PoolBackend {
 pub struct PoolRequest {
     pub backend: Option<PoolBackend>,
     pub workers: Option<u32>,
+    /// Computational threads each pool worker starts with (MATLAB cluster
+    /// `NumThreads` of the cluster `parpool` opens the pool on). `None`
+    /// keeps the workers' automatic selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub num_threads: Option<u32>,
 }
 
 impl PoolRequest {
@@ -52,6 +57,7 @@ impl PoolRequest {
         Self {
             backend: None,
             workers: None,
+            num_threads: None,
         }
     }
 }

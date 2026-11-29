@@ -472,6 +472,7 @@ pub fn prepare_exact_meshing_root(
     )
     .map_err(protocol)?;
     let request = ProgramExecutionRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

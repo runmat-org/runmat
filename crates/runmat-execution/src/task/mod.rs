@@ -109,11 +109,42 @@ pub struct TaskRequest {
     pub resources: ResourceRequest,
     pub retry: RetryPolicy,
     pub deadline_unix_millis: Option<u64>,
+    /// Per-task worker session controls (MATLAB cluster `NumThreads`).
+    #[serde(default, skip_serializing_if = "ProgramInvocationControls::is_empty")]
+    pub controls: ProgramInvocationControls,
+}
+
+/// Session controls a worker applies before it runs one portable invocation.
+/// They travel with the task, never with the shared compiled artifact.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProgramInvocationControls {
+    /// Computational threads the worker session starts with (MATLAB cluster
+    /// `NumThreads`). `None` keeps the worker's automatic selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub num_threads: Option<u32>,
+}
+
+impl ProgramInvocationControls {
+    pub const fn is_empty(&self) -> bool {
+        self.num_threads.is_none()
+    }
+
+    pub fn validate(&self) -> Result<(), crate::ContractError> {
+        if self.num_threads == Some(0) {
+            return Err(crate::ContractError::invalid(
+                "invocation controls",
+                "NumThreads must be positive",
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl TaskRequest {
     /// Admit the original context component. Whole execution storage remains separate.
     pub fn validate_invocation_reservation(&self) -> Result<(), crate::ContractError> {
+        self.controls.validate()?;
         let minimum = crate::console::invocation_memory_bytes(&self.environment, self.console)?;
         let console = self
             .console

@@ -689,6 +689,9 @@ impl RuntimeExecutionServices for NativeExecutionService {
         self.driver
             .resize_pool(request.workers)
             .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
+        // Pool tasks submitted from now on start with the opening cluster's
+        // `NumThreads` (automatic for a pool opened without a cluster).
+        self.driver.set_pool_num_threads(request.num_threads);
         let mut state = self.state.lock().expect("native service poisoned");
         if let Some((generation, attachments)) = successor {
             state.pool_generation = generation;
@@ -764,6 +767,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
                 generation: state.pool_generation,
             }
         };
+        let num_threads = request.num_threads;
         let original = runtime.cancellation();
         runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
             let sink = crate::attachment_objects::NativeAttachmentSink {
@@ -798,6 +802,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             self.driver
                 .resize_pool(Some(workers))
                 .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
+            self.driver.set_pool_num_threads(num_threads);
             state.pool_attachments = Some(Arc::new(selected));
             state.pool_open = true;
             Ok(PoolSnapshot {
@@ -814,6 +819,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
         backend: Option<PoolBackend>,
         minimum: u32,
         maximum: u32,
+        num_threads: Option<u32>,
     ) -> Result<PoolSnapshot, ExecutionServiceError> {
         let workers = maximum.min(self.driver.max_workers());
         if minimum == 0 || minimum > maximum || workers < minimum {
@@ -822,6 +828,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             ));
         }
         self.ensure_pool(PoolRequest {
+            num_threads,
             backend,
             workers: Some(workers),
         })
@@ -985,7 +992,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             let record = self.durable_receipt(handle)?;
             return Ok(Some(job_output::wait(
                 record,
-                &self.job_bridge(handle.id)?,
+                self.job_bridge(handle.id)?,
                 handle.clone(),
                 runtime,
             )?));
@@ -1608,6 +1615,9 @@ impl RuntimeExecutionServices for NativeExecutionService {
         let store = options.job_storage_location.clone();
         let submitted = self.store_bridge(store.as_deref())?.submit(
             runmat_execution_artifact::ProgramExecutionRequest {
+                controls: runmat_execution::ProgramInvocationControls {
+                    num_threads: options.num_threads,
+                },
                 schema_version: runmat_execution_artifact::PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,
                 artifact,
