@@ -13,7 +13,7 @@ async fn timer_startat_with_args(
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn absolute_startat_matches_exact_date_shape_before_lifecycle_effects() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = timer_test_lock();
     reset_timer_state_for_tests_with_clock(Some(Arc::new(Mutex::new(Duration::ZERO))));
     let timers = (0..2)
         .map(|_| {
@@ -78,7 +78,7 @@ fn absolute_startat_matches_exact_date_shape_before_lifecycle_effects() {
 
 #[test]
 fn timer_method_status_and_relative_startat_are_gated_before_lifecycle_effects() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = timer_test_lock();
     reset_timer_state_for_tests();
     let timer = block_on(timer_builtin(Vec::new())).expect("timer");
     let runtime = test_runtime();
@@ -120,7 +120,7 @@ fn timer_method_status_and_relative_startat_are_gated_before_lifecycle_effects()
 
 #[test]
 fn absolute_startat_uses_injected_wall_clock_without_relative_extension() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = timer_test_lock();
     reset_timer_state_for_tests_with_clock(Some(Arc::new(Mutex::new(Duration::ZERO))));
     let timer = block_on(timer_builtin(vec![
         Value::String("TimerFcn".into()),
@@ -148,7 +148,7 @@ fn absolute_startat_uses_injected_wall_clock_without_relative_extension() {
 
 #[test]
 fn absolute_startat_rejects_past_window_and_mismatched_array_before_start() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = timer_test_lock();
     reset_timer_state_for_tests_with_clock(Some(Arc::new(Mutex::new(Duration::ZERO))));
     let timer = block_on(timer_builtin(vec![
         Value::String("TimerFcn".into()),
@@ -202,7 +202,7 @@ fn absolute_startat_rejects_past_window_and_mismatched_array_before_start() {
 
 #[test]
 fn startat_uses_column_major_timer_arrays_and_accepts_nd_object_arrays() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = timer_test_lock();
     reset_timer_state_for_tests_with_clock(Some(Arc::new(Mutex::new(Duration::ZERO))));
     let timers = (0..4)
         .map(|_| {
@@ -261,7 +261,7 @@ fn startat_uses_column_major_timer_arrays_and_accepts_nd_object_arrays() {
 
 #[test]
 fn startat_empty_object_array_preserves_shape_and_has_no_lifecycle_effect() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = timer_test_lock();
     reset_timer_state_for_tests_with_clock(Some(Arc::new(Mutex::new(Duration::ZERO))));
     let array =
         Value::ObjectArray(ObjectArray::empty(TIMER_CLASS.to_string(), vec![0, 2, 1]).unwrap());
