@@ -438,7 +438,9 @@ impl CharArray {
     /// A 1xN row or the 0x0 `''` literal: the character arrays MATLAB
     /// accepts as one piece of text.
     pub fn is_text_row(&self) -> bool {
-        self.shape.len() <= 2 && (self.rows == 1 || (self.rows == 0 && self.cols == 0))
+        // Trailing singleton dimensions do not change the size (1x3x1 is 1x3).
+        self.shape.iter().skip(2).all(|extent| *extent == 1)
+            && (self.rows == 1 || (self.rows == 0 && self.cols == 0))
     }
 
     /// Return the character contents when this value is a MATLAB character

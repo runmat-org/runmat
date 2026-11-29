@@ -98,7 +98,7 @@ fn statement_cell_output_names_its_size_above_the_elements() {
     let entries = take_thread_buffer();
     let text = entries[0].text.as_str();
     assert!(text.starts_with("c =\n  1×2 cell array\n"), "{text}");
-    assert!(text.ends_with("    ''  'a'\n"), "{text}");
+    assert!(text.contains("\n    {0×0 char}    {'a'}\n"), "{text}");
 }
 
 #[test]

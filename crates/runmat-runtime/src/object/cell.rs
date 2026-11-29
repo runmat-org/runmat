@@ -1155,6 +1155,25 @@ fn assign_cell_paren_from_cell(
         ));
     }
     let newv = rhs.data()[0].clone();
+    // Subscripts past the end grow the cell (c(3,3) = {x}); existing elements
+    // keep their subscripts and new ones are []. With fewer subscripts than
+    // dimensions the trailing dimensions fold, and growth is not defined.
+    let ca = if indices.len() >= 2
+        && ca.shape.len() <= indices.len()
+        && indices.iter().all(|index| *index > 0)
+    {
+        let current = |dimension: usize| ca.shape.get(dimension).copied().unwrap_or(1);
+        if (0..indices.len()).any(|dimension| indices[dimension] > current(dimension)) {
+            let grown: Vec<usize> = (0..indices.len())
+                .map(|dimension| current(dimension).max(indices[dimension]))
+                .collect();
+            grow_cell_to_shape(ca, &grown)?
+        } else {
+            ca
+        }
+    } else {
+        ca
+    };
     let lin = match indices.len() {
         1 => {
             let i = indices[0];

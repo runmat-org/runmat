@@ -1490,6 +1490,8 @@ c = {}; c(:,1) = {1;2};
 if ~iscell(c) || ~isequal(size(c), [2 1]) || c{2} ~= 2, f{end+1} = 'cell colon growth'; end
 c = {}; c(2,:) = {1, 2, 3};
 if ~isequal(size(c), [2 3]) || c{2,3} ~= 3 || ~isempty(c{1,1}), f{end+1} = 'cell row growth'; end
+d = cell(2,2); d{1,2} = 'k'; d(3,3) = {5};
+if ~isequal(size(d), [3 3]) || d{3,3} ~= 5 || ~isequal(d{1,2}, 'k') || ~isempty(d{3,1}), f{end+1} = 'cell subscript growth'; end
 try
     y = []; y(:,1:2) = [1 2 3]; f{end+1} = 'colon growth with mismatched RHS accepted';
 catch

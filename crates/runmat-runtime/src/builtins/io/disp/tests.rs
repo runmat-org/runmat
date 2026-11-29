@@ -559,7 +559,7 @@ fn cell_elements_display_in_braces() {
         format_for_disp(&cell),
         vec![
             "    {2×3 double}    {0×0 double}".to_string(),
-            "    {1×1 cell  }    {[1]       }".to_string(),
+            "    {1×1 cell}      {[1]}".to_string(),
         ]
     );
 }
