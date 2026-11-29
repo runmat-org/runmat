@@ -124,7 +124,12 @@ impl TextOperand {
     }
 
     fn from_char_array(array: &CharArray) -> BuiltinResult<Self> {
-        let rows = array.rows;
+        // The 0x0 `''` literal is one empty character vector, as 1x0 is.
+        let rows = if array.rows == 0 && array.cols == 0 {
+            1
+        } else {
+            array.rows
+        };
         let cols = array.cols;
         let mut elements = Vec::with_capacity(rows);
         for row in 0..rows {
@@ -348,6 +353,10 @@ fn build_char_output(data: Vec<runmat_value::StringElement>) -> BuiltinResult<Va
         })
         .max()
         .unwrap_or(0);
+    if rows == 1 && max_cols == 0 {
+        // One empty text concatenates like `['' '']`: the 0x0 literal shape.
+        return Ok(Value::CharArray(CharArray::literal("")));
+    }
     let mut units = Vec::with_capacity(rows * max_cols);
     for text in data {
         let mut row_units = text

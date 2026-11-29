@@ -140,7 +140,7 @@ impl TryFrom<&Value> for String {
             }
             Value::CharArray(ca) => {
                 // Convert full char array to one string if it is a single row; else error
-                if ca.shape.len() <= 2 && ca.rows == 1 {
+                if ca.is_text_row() {
                     ca.try_row_string()
                         .map_err(|error| error.to_string())?
                         .ok_or_else(|| {

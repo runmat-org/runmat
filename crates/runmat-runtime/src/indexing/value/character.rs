@@ -131,9 +131,16 @@ pub(super) fn assign(
         |physical, rows, cols| {
             let logical = CharArray::column_major_position(rows, cols, physical)
                 .ok_or_else(index_out_of_bounds)?;
-            Ok(value
-                .column_major_value_at(logical)
-                .unwrap_or(Utf16CodeUnit::from_raw(u16::from(b' '))))
+            // Existing characters keep their subscripts; MATLAB fills the
+            // grown region with zeros (char(0)).
+            let (row, col) = (logical % rows.max(1), logical / rows.max(1));
+            Ok(if row < value.rows && col < value.cols {
+                value
+                    .column_major_value_at(row + col * value.rows)
+                    .ok_or_else(index_out_of_bounds)?
+            } else {
+                Utf16CodeUnit::from_raw(0)
+            })
         },
         |bytes, rows, cols| scatter(&owner, bytes, rows, cols, plan, rhs, rhs_len),
     )

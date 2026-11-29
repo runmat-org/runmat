@@ -365,9 +365,10 @@ pub(super) async fn dispatch(
                     })?;
                 }
                 base @ (Value::StringArray(_) | Value::CharArray(_) | Value::String(_))
-                    if delete =>
+                    if delete || !matches!(base, Value::StringArray(_)) =>
                 {
-                    // Text deletion uses the runtime's one null-assignment owner.
+                    // Character assignment and text deletion use the runtime's
+                    // indexed-mutation owner.
                     let shape = runmat_runtime::indexing::value::shape_borrowed(&base)
                         .map(|shape| shape.as_slice().to_vec())
                         .unwrap_or_else(|| vec![1, 1]);
@@ -378,16 +379,21 @@ pub(super) async fn dispatch(
                         *end_mask,
                         numeric,
                         &shape,
-                        IndexedStorePlanMode::Bounded,
+                        plan_mode,
                     )
                     .await?;
+                    let mutation = if delete {
+                        runmat_types::PlaceMutationKind::Delete
+                    } else {
+                        runmat_types::PlaceMutationKind::IndexedAssign
+                    };
                     stack.try_push(
                         runmat_runtime::indexing::value::mutate_with_plan(
                             Some(runtime),
                             base,
                             &plan,
                             rhs,
-                            runmat_types::PlaceMutationKind::Delete,
+                            mutation,
                         )
                         .await?,
                     )?;

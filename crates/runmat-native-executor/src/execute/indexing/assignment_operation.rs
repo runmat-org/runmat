@@ -177,6 +177,16 @@ pub(super) async fn assign_paren_owned(
             }
         }
         Value::LogicalArray(value) => assign_logical(runtime, value, &plan, &rhs, delete).await,
+        value @ (Value::CharArray(_) | Value::String(_)) => {
+            let mutation = if delete {
+                runmat_types::PlaceMutationKind::Delete
+            } else {
+                runmat_types::PlaceMutationKind::IndexedAssign
+            };
+            index_value::mutate_with_plan(Some(runtime), value, &plan, rhs, mutation)
+                .await
+                .map_err(NativeExecutorError::from)
+        }
         _ => Err(NativeExecutorError::from(semantic_error(
             "SliceNonTensor",
             "Indexed assignment is unsupported for this value",
@@ -372,6 +382,8 @@ fn assignment_mode(base: &Value, allow_growth: bool) -> IndexedStorePlanMode {
                     | Value::LogicalArray(_)
                     | Value::GpuTensor(_)
                     | Value::ComplexTensor(_)
+                    | Value::CharArray(_)
+                    | Value::String(_)
             ))
     {
         IndexedStorePlanMode::Grow

@@ -433,6 +433,39 @@ pub fn install_forwarder(forwarder: Option<Arc<StreamForwarder>>) {
 pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), crate::RuntimeError> {
     let value_text = match value {
         Value::Struct(_) => crate::builtins::io::disp::format_for_display(value).join("\n"),
+        Value::Cell(cell) => {
+            // MATLAB names the cell's size and class above the elements
+            // (`c =`, `  1×2 cell array`, `    {0×0 char}    {'a'}`).
+            let lines = crate::builtins::io::disp::format_for_display(value);
+            let empty = cell.shape.contains(&0);
+            let text = if empty || cell.shape.len() > 2 {
+                let dims = cell
+                    .shape
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join("×");
+                if empty {
+                    format!("\n  {dims} empty cell array")
+                } else {
+                    format!("\n  {dims} cell array")
+                }
+            } else {
+                format!(
+                    "\n  {}×{} cell array\n{}",
+                    cell.rows,
+                    cell.cols,
+                    lines.join("\n")
+                )
+            };
+            return record_value_text(label, value, text);
+        }
+        Value::CharArray(array) if array.rows == 0 || array.cols == 0 => {
+            // MATLAB describes an empty character array below its name
+            // (`a =` then `  0×0 empty char array`).
+            let text = crate::builtins::io::disp::format_for_display(value).join("\n");
+            return record_value_text(label, value, format!("\n  {text}"));
+        }
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
             crate::builtins::datetime::datetime_display_text(value)
                 .ok()

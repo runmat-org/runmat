@@ -435,12 +435,18 @@ impl CharArray {
         &self.shape
     }
 
+    /// A 1xN row or the 0x0 `''` literal: the character arrays MATLAB
+    /// accepts as one piece of text.
+    pub fn is_text_row(&self) -> bool {
+        self.shape.len() <= 2 && (self.rows == 1 || (self.rows == 0 && self.cols == 0))
+    }
+
     /// Return the character contents when this value is a MATLAB character
-    /// row vector. `Display` intentionally renders arrays for the console and
+    /// row vector or `''`. `Display` intentionally renders arrays for the console and
     /// therefore includes layout whitespace; semantic string conversions must
     /// use this method instead.
     pub fn try_row_string(&self) -> Result<Option<String>, Utf16DecodeError> {
-        if self.rows != 1 {
+        if !self.is_text_row() {
             return Ok(None);
         }
         decode_utf16_code_units(self.data()).map(Some)
