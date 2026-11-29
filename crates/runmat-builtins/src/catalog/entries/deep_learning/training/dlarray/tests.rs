@@ -38,7 +38,11 @@ fn data_geometry_and_residency_are_carried_by_the_object_fact() {
         ResidencyFact::Device { provider: None },
     );
     let formatted = call(vec![data.clone(), ValueFact::scalar(ValueKindFact::String)]);
-    assert!(formatted.diagnostics.is_empty(), "{:?}", formatted.diagnostics);
+    assert!(
+        formatted.diagnostics.is_empty(),
+        "{:?}",
+        formatted.diagnostics
+    );
     // The format can permute the stored dimensions.
     assert_eq!(formatted.outputs[0].shape, ShapeFact::Unknown);
     let result = call(vec![data.clone()]);

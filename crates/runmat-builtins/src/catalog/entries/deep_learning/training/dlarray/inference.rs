@@ -3,8 +3,8 @@ use crate::{
     BuiltinCatalogEntry,
 };
 use runmat_types::{
-    CallInference, CallRequest, NumericClass, ObjectFact, ResidencyFact, ShapeFact, StorageFact, ValueFact,
-    ValueKindFact,
+    CallInference, CallRequest, NumericClass, ObjectFact, ResidencyFact, ShapeFact, StorageFact,
+    ValueFact, ValueKindFact,
 };
 use std::collections::BTreeMap;
 

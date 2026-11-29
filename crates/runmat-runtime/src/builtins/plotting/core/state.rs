@@ -5053,8 +5053,7 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
         blank.visible = state.figure.visible;
         blank.position = state.figure.position;
         blank.background_color = state.figure.background_color;
-        let mut successor =
-            FigureState::new_unowned(handle, state.take_figure_receiver(), blank);
+        let mut successor = FigureState::new_unowned(handle, state.take_figure_receiver(), blank);
         successor.tag = std::mem::take(&mut state.tag);
         #[cfg(any(test, feature = "app-ui"))]
         {

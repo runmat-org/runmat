@@ -148,14 +148,19 @@ async fn canonical_dlarray_storage(data: Value, format: &str) -> BuiltinResult<(
     let labels = format.chars().count();
     let layout =
         runmat_builtins::DeepLearningAxisLayout::parse(&format, labels).map_err(|error| {
-            deep_learning_error("dlarray", format!("dlarray: invalid format \"{format}\": {error}"))
+            deep_learning_error(
+                "dlarray",
+                format!("dlarray: invalid format \"{format}\": {error}"),
+            )
         })?;
     let canonical = layout.canonical();
     // Extra labels add singleton dimensions, so dlarray(rand(5,4),'SSC')
     // labels a 5-by-4-by-1 array. Store the data with one extent per label.
     let stored = dlarray_data_shape(&data);
-    if matches!(data, Value::Tensor(_) | Value::LogicalArray(_) | Value::ComplexTensor(_))
-        && stored.len() != labels
+    if matches!(
+        data,
+        Value::Tensor(_) | Value::LogicalArray(_) | Value::ComplexTensor(_)
+    ) && stored.len() != labels
     {
         let mut padded = stored;
         padded.truncate(rank.max(2).min(labels.max(2)));
@@ -204,9 +209,8 @@ fn reshape_dlarray_data(data: Value, shape: Vec<usize>) -> BuiltinResult<Value> 
 async fn permute_dlarray_data(data: Value, order: &[usize]) -> BuiltinResult<Value> {
     use crate::builtins::array::shape::permute as p;
     match data {
-        Value::Tensor(tensor) => {
-            p::permute_tensor("dlarray", tensor, order).map(crate::builtins::common::tensor::tensor_into_value)
-        }
+        Value::Tensor(tensor) => p::permute_tensor("dlarray", tensor, order)
+            .map(crate::builtins::common::tensor::tensor_into_value),
         Value::LogicalArray(array) => {
             p::permute_logical_array("dlarray", array, order).map(Value::LogicalArray)
         }

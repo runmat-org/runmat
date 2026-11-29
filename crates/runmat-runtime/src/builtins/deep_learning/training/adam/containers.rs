@@ -118,13 +118,17 @@ pub(in crate::builtins::deep_learning) async fn adam_leaf_values(
     });
     leaf.extend(controls.iter().cloned());
     let args = crate::call::BuiltinArguments::from_borrowed(&leaf, runtime)?;
-    if leaf.iter().any(|value| matches!(value, Value::GpuTensor(_))) {
+    if leaf
+        .iter()
+        .any(|value| matches!(value, Value::GpuTensor(_)))
+    {
         preflight_adam_host_operands(args.view())?;
         if let Some(eval) = try_adamupdate_gpu(args.view())? {
             return Ok(eval.into_values());
         }
         let gathered = gather_args(args, runtime).await?;
-        return evaluate_adamupdate(AdamUpdateArgs::parse(gathered)?).map(AdamUpdateEval::into_values);
+        return evaluate_adamupdate(AdamUpdateArgs::parse(gathered)?)
+            .map(AdamUpdateEval::into_values);
     }
     evaluate_adamupdate(AdamUpdateArgs::parse(args)?).map(AdamUpdateEval::into_values)
 }

@@ -22,6 +22,14 @@ mod options;
 mod regression;
 mod weights;
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) use ctc::__runmat_wasm_register_builtin_ctc_builtin;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use regression::{
+    __runmat_wasm_register_builtin_huber_builtin, __runmat_wasm_register_builtin_l1loss_builtin,
+    __runmat_wasm_register_builtin_l2loss_builtin, __runmat_wasm_register_builtin_mse_builtin,
+};
+
 use format::{
     batch_size, batch_size_for_shape, column_major_strides, mask_included_coefficients,
     parse_loss_format, reduce_mask_included,

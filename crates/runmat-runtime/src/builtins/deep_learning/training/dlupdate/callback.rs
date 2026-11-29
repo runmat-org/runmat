@@ -22,7 +22,10 @@ pub(super) async fn dlupdate_leaf(
                 *fresh_square,
             )
             .await?;
-            let outputs = outputs.into_iter().take(requested_outputs).collect::<Vec<_>>();
+            let outputs = outputs
+                .into_iter()
+                .take(requested_outputs)
+                .collect::<Vec<_>>();
             return RootedValues::from_output_storage(runmat_value::OutputListStorage::unbounded(
                 outputs,
             ))

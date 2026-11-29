@@ -10,6 +10,13 @@ pub(crate) use progress_monitor::{
     __runmat_wasm_register_builtin_group_sub_plot_builtin,
     __runmat_wasm_register_builtin_monitor_yscale_builtin,
     __runmat_wasm_register_builtin_record_metrics_builtin,
+    __runmat_wasm_register_builtin_set_info_builtin,
+    __runmat_wasm_register_builtin_set_metrics_builtin,
+    __runmat_wasm_register_builtin_set_progress_builtin,
+    __runmat_wasm_register_builtin_set_status_builtin,
+    __runmat_wasm_register_builtin_set_visible_builtin,
+    __runmat_wasm_register_builtin_set_xlabel_builtin,
+    __runmat_wasm_register_builtin_stop_callback_builtin,
     __runmat_wasm_register_builtin_training_progress_monitor_builtin,
     __runmat_wasm_register_builtin_update_info_builtin,
 };
