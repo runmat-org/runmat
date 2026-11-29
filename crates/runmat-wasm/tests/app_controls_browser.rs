@@ -1234,3 +1234,63 @@ assert(~isgraphics(plain), 'an untouched ordinary Figure closes');
     .await;
     assert!(after.error.is_none(), "{:?}", after.error);
 }
+
+/// A right-click on a component runs its ContextMenu's ContextMenuOpeningFcn
+/// with ContextMenuOpeningData (EventName, ContextObject) and opens the menu.
+// Open (round 24): the synthesized right-click reaches the surface but
+// neither opens the popup nor runs ContextMenuOpeningFcn.
+#[wasm_bindgen_test(async)]
+#[ignore]
+async fn context_menu_opening_fcn_runs_on_right_click_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "cmFig = uifigure('Name', 'Opening', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+target = uibutton(cmFig, 'Text', 'Right-click me', 'Position', [20 420 140 26]);
+cm = uicontextmenu(cmFig);
+uimenu(cm, 'Text', 'Reset');
+cm.ContextMenuOpeningFcn = @(src, event) set(src, 'UserData', {event.EventName, event.ContextObject == target});
+target.ContextMenu = cm;
+set(cmFig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uicontextmenu-before-right-click-browser").await;
+    let epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
+    let (x, y) = (90.0_f32, 480.0_f32 - 433.0);
+    // Hover first, as a real pointer does, then press and release.
+    for kind in ["mouseMove", "mouseDown", "mouseUp"] {
+        let event = serde::Serialize::serialize(
+            &serde_json::json!({
+                "kind": kind, "x": x, "y": y, "button": 2,
+                "buttons": if kind == "mouseDown" { 2 } else { 0 },
+            }),
+            &serde_wasm_bindgen::Serializer::json_compatible(),
+        )
+        .unwrap();
+        runtime
+            .handle_app_graphics_pointer(surface, epoch, event)
+            .await
+            .expect("right-click the button");
+    }
+    // The popup opens in the presented frame that samples the click.
+    shot(&canvas, surface, "uicontextmenu-after-right-click-browser").await;
+    let after = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+info = cm.UserData;
+assert(iscell(info), 'ContextMenuOpeningFcn ran on the right-click');
+assert(strcmp(info{1}, 'ContextMenuOpening') && info{2});
+"#,
+    )
+    .await;
+    assert!(after.error.is_none(), "{:?}", after.error);
+}
