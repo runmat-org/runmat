@@ -217,6 +217,7 @@ fn every_static_dependency_shape_uses_the_same_remap() {
             bare_identifier: true,
             arg_count: 0,
             out_count: 1,
+            statement_echo: false,
         },
         Instr::ReadSubscriptPath {
             steps: vec![dotted()],

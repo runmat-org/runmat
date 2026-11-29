@@ -114,6 +114,9 @@ pub fn stored_dimensions_borrowed(value: &Value) -> ValueDimensions<'_> {
             }),
         Value::ObjectArray(t) => ValueDimensions::Stored(t.shape()),
         Value::GpuTensor(t) => ValueDimensions::Stored(t.shape()),
+        // A Composite has one entry per worker of its pool, as a 1-by-N
+        // cell array does (MATLAB R2026a Composite).
+        Value::Composite(handle) => ValueDimensions::Inline([1, handle.gang.labs.0 as usize]),
         _ => ValueDimensions::Inline([1, 1]),
     }
 }
@@ -178,6 +181,7 @@ pub async fn value_numel(value: &Value) -> Result<usize, RuntimeError> {
             .iter()
             .copied()
             .fold(1usize, |acc, dim| acc.saturating_mul(dim)),
+        Value::Composite(handle) => handle.gang.labs.0 as usize,
         Value::Object(object) => match object.half_array() {
             Some(half) => half.len(),
             None => value_dimensions_borrowed(value)?

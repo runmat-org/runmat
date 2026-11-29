@@ -174,14 +174,12 @@ pub(super) fn quote_double(text: &str) -> String {
     quoted
 }
 
+/// MATLAB displays a string between double quotes without escaping the
+/// quotes it contains: "say "hi"" (formattedDisplayText.html shows a string
+/// holding "Rivera" this way).
 pub(super) fn write_double_quoted(out: &mut dyn Write, text: &str) -> fmt::Result {
     out.write_char('"')?;
-    for (index, part) in text.split('"').enumerate() {
-        if index != 0 {
-            out.write_str("\"\"")?;
-        }
-        out.write_str(part)?;
-    }
+    out.write_str(text)?;
     out.write_char('"')
 }
 

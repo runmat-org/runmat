@@ -5,16 +5,25 @@ use parse::parse;
 
 #[test]
 fn command_form_dynamic_member_with_ellipsis_errors() {
-    // Command-form should not accept dynamic member s.(expr); with ellipsis continuation
-    let res = parse("foo s.(1) ...\n 'arg'");
-    assert!(res.is_err());
+    // MATLAB command syntax passes every word as text, so `s.(1)` is the
+    // text 's.(1)' and `...` continues the statement
+    // (www.mathworks.com/help/matlab/matlab_prog/command-vs-function-syntax.html).
+    let res = parse("foo s.(1) ...\n 'arg'").unwrap();
+    let text = format!("{res:?}");
+    assert!(text.contains("CommandCall(\"foo\""), "{text}");
+    assert!(text.contains("'s.(1)'") && text.contains("'arg'"), "{text}");
 }
 
 #[test]
 fn mixed_dynamic_member_with_command_tokens_errors() {
     // Mixing command-form tokens around a dynamic member should not be accepted as command-form
-    let res = parse("bar before s.(x) after");
-    assert!(res.is_err());
+    let res = parse("bar before s.(x) after").unwrap();
+    let text = format!("{res:?}");
+    assert!(text.contains("CommandCall(\"bar\""), "{text}");
+    assert!(
+        text.contains("'s.(x)'") && text.contains("'after'"),
+        "{text}"
+    );
 }
 
 #[test]

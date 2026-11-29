@@ -117,6 +117,7 @@ pub fn lower_function(
     };
     let slots = SiteSlots::new(&mut builder, &abi);
     for block in &function.blocks {
+        runmat_gc_api::safepoint_poll();
         builder.switch_to_block(blocks[&block.id]);
         for instruction in &block.instructions {
             let result = slots.call(

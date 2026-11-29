@@ -8,7 +8,6 @@ use std::cell::Cell;
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::thread::ThreadId;
 use thiserror::Error;
 
 pub mod allocator;
@@ -36,6 +35,12 @@ mod retirement;
 pub use admitted_allocation::{
     gc_allocate_prepared_rooted, GcRootedAllocationError, PreparedGcAllocation,
 };
+mod safepoint;
+use safepoint::StopKind;
+pub use safepoint::{
+    gc_attach_current_thread, gc_note_external_roots_on_current_thread,
+    gc_other_threads_hold_roots, gc_safe_region, gc_safepoint, GcSafeRegion,
+};
 pub mod stats;
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
@@ -46,8 +51,7 @@ use std::collections::HashMap;
 
 #[derive(Clone, Copy)]
 struct ExternalRootProvider {
-    roots: fn() -> Vec<GcHandle>,
-    roots_on_other_threads: fn() -> bool,
+    roots: fn() -> Option<Vec<GcHandle>>,
 }
 
 static EXTERNAL_ROOT_PROVIDERS: once_cell::sync::Lazy<
@@ -61,42 +65,45 @@ static ROOT_ADMISSION: RwLock<()> = RwLock::new(());
 
 /// Register a runtime-owned root source without making the collector depend on
 /// that runtime domain. Re-registering the same stable name replaces it.
-pub fn register_external_root_provider(
-    name: &'static str,
-    roots: fn() -> Vec<GcHandle>,
-    roots_on_other_threads: fn() -> bool,
-) {
+///
+/// `roots` returns the calling thread's roots in that domain, or `None` when
+/// they cannot be read right now (the collection then defers). The collector
+/// calls it on each mutator thread at that thread's safepoint. A thread that
+/// keeps such roots calls [`gc_note_external_roots_on_current_thread`].
+pub fn register_external_root_provider(name: &'static str, roots: fn() -> Option<Vec<GcHandle>>) {
     let _admission = ROOT_ADMISSION.write();
-    EXTERNAL_ROOT_PROVIDERS.write().insert(
-        name,
-        ExternalRootProvider {
-            roots,
-            roots_on_other_threads,
-        },
-    );
+    EXTERNAL_ROOT_PROVIDERS
+        .write()
+        .insert(name, ExternalRootProvider { roots });
 }
 
-fn external_roots() -> Vec<GcHandle> {
+/// The current thread's roots in every external provider.
+fn external_roots() -> Option<Vec<GcHandle>> {
     let providers = EXTERNAL_ROOT_PROVIDERS
         .read()
         .values()
         .copied()
         .collect::<Vec<_>>();
-    providers
-        .into_iter()
-        .flat_map(|provider| (provider.roots)())
-        .collect()
+    let mut roots = Vec::new();
+    for provider in providers {
+        roots.extend((provider.roots)()?);
+    }
+    Some(roots)
 }
 
-fn external_roots_exist_on_other_threads() -> bool {
-    let providers = EXTERNAL_ROOT_PROVIDERS
-        .read()
-        .values()
-        .copied()
-        .collect::<Vec<_>>();
-    providers
-        .into_iter()
-        .any(|provider| (provider.roots_on_other_threads)())
+/// Every root the current thread owns: its thread-local root scanner and its
+/// external provider state. `None` when one of them cannot be read.
+fn current_thread_roots() -> Option<Vec<GcHandle>> {
+    let removed = ROOT_SCANNER
+        .try_with(|scanner| scanner.remove_inactive_roots())
+        .unwrap_or(0);
+    safepoint::note_registered_roots(0, removed);
+    let mut roots = ROOT_SCANNER
+        .try_with(|scanner| scanner.scan_roots())
+        .unwrap_or_else(|_| Ok(Vec::new()))
+        .ok()?;
+    roots.extend(external_roots()?);
+    Some(roots)
 }
 
 /// A finalizer that runs when a GC-managed Value is collected.
@@ -212,6 +219,9 @@ pub struct GarbageCollector {
     active_value_mut_borrow: AtomicBool,
 
     /// Runtime borrow gate for guarded `Value` references.
+    /// Roots each stopped mutator thread published at its safepoint, keyed by
+    /// thread. Written and read only under the safepoint world lock.
+    published_roots: Mutex<HashMap<std::thread::ThreadId, Vec<GcHandle>>>,
     value_access: RwLock<()>,
 
     /// Statistics
@@ -432,6 +442,7 @@ impl GarbageCollector {
             allocation_in_progress: AtomicUsize::new(0),
             active_value_borrows: AtomicUsize::new(0),
             active_value_mut_borrow: AtomicBool::new(false),
+            published_roots: Mutex::new(HashMap::new()),
             value_access: RwLock::new(()),
             stats: Arc::new(GcStats::new()),
         })
@@ -469,9 +480,13 @@ impl GarbageCollector {
 
     /// Allocate a new Value object
     pub fn allocate(&self, value: Value) -> Result<GcHandle> {
+        // Allocation entry is a safepoint; the incoming value's handles are
+        // published with this thread's roots.
+        gc_attach_current_thread();
+        safepoint::poll(|| value_handles(&value));
         // Check if collection is needed
         if self.should_collect() {
-            let _ = self.collect_minor();
+            let _ = self.collect_minor_automatic();
         }
 
         let gate = AllocationGate::enter(self);
@@ -479,7 +494,7 @@ impl GarbageCollector {
         if should_collect {
             self.add_root(ptr)?;
             drop(gate);
-            let collect_result = self.collect_minor();
+            let collect_result = self.collect_minor_automatic();
             let remove_result = self.remove_root(ptr);
             collect_result?;
             remove_result?;
@@ -521,7 +536,23 @@ impl GarbageCollector {
     }
 
     fn begin_value_borrow(&self, mutable: bool) -> Result<GcValueBorrowGuard<'_>> {
-        if self.collection_in_progress.load(Ordering::Acquire) {
+        // A thread that is not stopped (detached, or the borrow is not a
+        // safepoint) waits out a short collection instead of failing.
+        let deadline = Instant::now() + BORROW_COLLECTION_WAIT;
+        loop {
+            match self.try_begin_value_borrow(mutable) {
+                Err(GcError::CollectionFailed(_))
+                    if !COLLECTING_HERE.with(Cell::get) && Instant::now() < deadline =>
+                {
+                    std::thread::yield_now();
+                }
+                result => return result,
+            }
+        }
+    }
+
+    fn try_begin_value_borrow(&self, mutable: bool) -> Result<GcValueBorrowGuard<'_>> {
+        if self.collection_in_progress.load(Ordering::SeqCst) {
             return Err(GcError::CollectionFailed(
                 "cannot borrow GC value during collection".to_string(),
             ));
@@ -560,8 +591,8 @@ impl GarbageCollector {
             }
             state.set(current);
         });
-        self.active_value_borrows.fetch_add(1, Ordering::AcqRel);
-        if self.collection_in_progress.load(Ordering::Acquire) {
+        self.active_value_borrows.fetch_add(1, Ordering::SeqCst);
+        if self.collection_in_progress.load(Ordering::SeqCst) {
             THREAD_BORROW_STATE.with(|state| {
                 let mut current = state.get();
                 if mutable {
@@ -675,149 +706,110 @@ impl GarbageCollector {
 
     /// Perform minor collection (young generation)
     pub fn collect_minor(&self) -> Result<usize> {
-        if self
-            .collection_in_progress
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
-            .is_err()
-        {
-            return Ok(0);
-        }
-        let collection_guard = CollectionInProgressGuard::new(&self.collection_in_progress);
-        if self.collection_epoch.load(Ordering::Acquire) == u64::MAX {
-            return Err(GcError::CollectionFailed(
-                "GC collection generation exhausted".into(),
-            ));
-        }
-        let admission = ROOT_ADMISSION.write();
-        if self.allocation_in_progress.load(Ordering::Acquire) != 0 {
-            return Ok(0);
-        }
-        if self.active_value_borrows.load(Ordering::Acquire) != 0 {
-            return Ok(0);
-        }
-        // Registered VM stack/vars roots live in a thread-local scanner. Until
-        // RunMat has stop-the-world safepoints or synchronized root snapshots,
-        // cross-thread collection must defer rather than miss another thread's
-        // interpreter roots.
-        if registered_roots_exist_on_other_threads() || external_roots_exist_on_other_threads() {
-            return Ok(0);
-        }
-
-        let start_time = Instant::now();
-
-        // Build combined roots: explicit + external (root scanner + barriers)
-        let mut combined_roots: Vec<GcHandle> = Vec::new();
-        {
-            let roots = self.root_ptrs.lock();
-            combined_roots.extend(roots.keys().cloned());
-        }
-        // External roots
-        prune_inactive_thread_roots();
-        if let Ok(mut ext) = ROOT_SCANNER.with(|scanner| scanner.scan_roots()) {
-            combined_roots.append(&mut ext);
-        }
-        combined_roots.extend(external_roots());
-        combined_roots.extend(gc_barrier_minor_roots());
-
-        // Collect young generation via unified collector/allocator
-        let mut allocator = self.allocator.lock();
-        let mut collector = self.collector.lock();
-        let retired =
-            collector.collect_young_generation(&mut allocator, &combined_roots, &self.stats)?;
-        let collected_count = retired.len();
-        drop(collector);
-        drop(allocator);
-
-        // Clear dirty cards; keep remembered set for next minor cycle
-        WRITE_BARRIERS.clear_after_minor_gc();
-        self.collection_epoch.fetch_add(1, Ordering::AcqRel);
-        // Retiring an owning payload may invoke a provider callback that
-        // allocates. Heap bookkeeping is complete; do not hold its entry gate.
-        drop(collection_guard);
-        drop(admission);
-        drop(retired);
-
-        let duration = start_time.elapsed();
-        self.stats
-            .record_minor_collection(collected_count, duration);
-
-        log::info!("Minor GC: collected {collected_count} objects in {duration:?}");
-
-        Ok(collected_count)
+        self.collect(false, StopKind::Explicit)
     }
-
-    // /// Get object by handle
-    // Address-keyed design: object table lookup removed
-
-    // /// Mark objects transitively (follow references)
-    // Transitive marking handled by collector over allocator-backed objects
-
-    // /// Find the GcObject that contains a specific Value
-    // Value-equality scans removed in favor of address-keyed marking
 
     /// Perform major collection (all generations)
     pub fn collect_major(&self) -> Result<usize> {
+        self.collect(true, StopKind::Explicit)
+    }
+
+    /// An allocation-triggered minor collection: it waits only briefly for
+    /// other threads to reach a safepoint.
+    fn collect_minor_automatic(&self) -> Result<usize> {
+        self.collect(false, StopKind::Automatic)
+    }
+
+    /// Collect once every other attached mutator thread is stopped at a
+    /// safepoint and has published its roots. A collection that cannot see
+    /// every thread's roots defers and returns 0.
+    fn collect(&self, major: bool, stop: StopKind) -> Result<usize> {
+        if self.collection_in_progress.load(Ordering::Acquire) {
+            return Ok(0);
+        }
+        // A collection entry is a safepoint for this thread: stop first if
+        // another thread is collecting.
+        safepoint::poll(Vec::new);
+        let Some(world) = safepoint::stop_the_world(stop) else {
+            return Ok(0);
+        };
+        let Some(foreign_roots) = world.foreign_roots.clone() else {
+            return Ok(0);
+        };
         if self
             .collection_in_progress
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::Relaxed)
             .is_err()
         {
             return Ok(0);
         }
         let collection_guard = CollectionInProgressGuard::new(&self.collection_in_progress);
+        let _collecting_here = CollectingHere::enter();
         if self.collection_epoch.load(Ordering::Acquire) == u64::MAX {
             return Err(GcError::CollectionFailed(
                 "GC collection generation exhausted".into(),
             ));
         }
         let admission = ROOT_ADMISSION.write();
-        if self.allocation_in_progress.load(Ordering::Acquire) != 0 {
+        if self.allocation_in_progress.load(Ordering::SeqCst) != 0 {
             return Ok(0);
         }
-        if self.active_value_borrows.load(Ordering::Acquire) != 0 {
-            return Ok(0);
-        }
-        // Same thread-local root visibility rule as minor collection.
-        if registered_roots_exist_on_other_threads() || external_roots_exist_on_other_threads() {
+        if self.active_value_borrows.load(Ordering::SeqCst) != 0 {
             return Ok(0);
         }
 
         let start_time = Instant::now();
 
-        // Build combined roots: explicit + external
+        // Roots: explicit, this thread's, every stopped thread's published
+        // roots, and the write-barrier remembered set.
         let mut combined_roots: Vec<GcHandle> = Vec::new();
         {
             let roots = self.root_ptrs.lock();
             combined_roots.extend(roots.keys().cloned());
         }
-        prune_inactive_thread_roots();
-        if let Ok(mut ext) = ROOT_SCANNER.with(|scanner| scanner.scan_roots()) {
-            combined_roots.append(&mut ext);
-        }
-        combined_roots.extend(external_roots());
+        let Some(own_roots) = current_thread_roots() else {
+            return Ok(0);
+        };
+        combined_roots.extend(own_roots);
+        combined_roots.extend(foreign_roots);
         combined_roots.extend(gc_barrier_minor_roots());
 
         let mut allocator = self.allocator.lock();
         let mut collector = self.collector.lock();
-        let retired =
-            collector.collect_all_generations(&mut allocator, &combined_roots, &self.stats)?;
+        let retired = if major {
+            collector.collect_all_generations(&mut allocator, &combined_roots, &self.stats)?
+        } else {
+            collector.collect_young_generation(&mut allocator, &combined_roots, &self.stats)?
+        };
         let collected_count = retired.len();
-
-        // Clear all barriers after major GC
-        WRITE_BARRIERS.clear_after_major_gc();
-        allocator.clear_promotion_state();
+        if major {
+            WRITE_BARRIERS.clear_after_major_gc();
+            allocator.clear_promotion_state();
+        } else {
+            // Clear dirty cards; keep remembered set for next minor cycle
+            WRITE_BARRIERS.clear_after_minor_gc();
+        }
         drop(collector);
         drop(allocator);
         self.collection_epoch.fetch_add(1, Ordering::AcqRel);
+        COLLECTION_COMPLETED_HERE.with(|completed| completed.set(true));
+        // Retiring an owning payload may invoke a provider callback that
+        // allocates. Heap bookkeeping is complete; do not hold its entry gate.
         drop(collection_guard);
+        drop(world);
         drop(admission);
         drop(retired);
 
         let duration = start_time.elapsed();
-        self.stats
-            .record_major_collection(collected_count, duration);
-
-        log::info!("Major GC: collected {collected_count} objects in {duration:?}");
+        if major {
+            self.stats
+                .record_major_collection(collected_count, duration);
+            log::info!("Major GC: collected {collected_count} objects in {duration:?}");
+        } else {
+            self.stats
+                .record_minor_collection(collected_count, duration);
+            log::info!("Minor GC: collected {collected_count} objects in {duration:?}");
+        }
 
         Ok(collected_count)
     }
@@ -892,57 +884,17 @@ static GC: once_cell::sync::Lazy<Arc<GarbageCollector>> =
 
 thread_local! {
     static ROOT_SCANNER: RootScanner = RootScanner::new();
-    static ACTIVE_ROOT_THREAD_GUARD: ActiveRootThreadGuard = const { ActiveRootThreadGuard };
 }
-
-static ACTIVE_ROOT_THREADS: once_cell::sync::Lazy<Mutex<HashMap<ThreadId, usize>>> =
-    once_cell::sync::Lazy::new(|| Mutex::new(HashMap::new()));
 
 /// Global write barrier manager
 static WRITE_BARRIERS: once_cell::sync::Lazy<Arc<WriteBarrierManager>> =
     once_cell::sync::Lazy::new(|| Arc::new(WriteBarrierManager::new(true, false)));
 
-struct ActiveRootThreadGuard;
-
-impl Drop for ActiveRootThreadGuard {
-    fn drop(&mut self) {
-        ACTIVE_ROOT_THREADS
-            .lock()
-            .remove(&std::thread::current().id());
-    }
-}
-
-fn register_active_root_thread() {
-    ACTIVE_ROOT_THREAD_GUARD.with(|_| {});
-    let thread_id = std::thread::current().id();
-    let mut roots = ACTIVE_ROOT_THREADS.lock();
-    *roots.entry(thread_id).or_insert(0) += 1;
-}
-
-fn unregister_active_root_thread() {
-    let thread_id = std::thread::current().id();
-    let mut roots = ACTIVE_ROOT_THREADS.lock();
-    if let Some(count) = roots.get_mut(&thread_id) {
-        *count = count.saturating_sub(1);
-        if *count == 0 {
-            roots.remove(&thread_id);
-        }
-    }
-}
-
-fn registered_roots_exist_on_other_threads() -> bool {
-    let current = std::thread::current().id();
-    ACTIVE_ROOT_THREADS
-        .lock()
-        .iter()
-        .any(|(thread_id, count)| *thread_id != current && *count > 0)
-}
-
-fn prune_inactive_thread_roots() {
-    let removed = ROOT_SCANNER.with(|scanner| scanner.remove_inactive_roots());
-    for _ in 0..removed {
-        unregister_active_root_thread();
-    }
+/// Handles held directly by a value that is not yet in the heap.
+fn value_handles(value: &Value) -> Vec<GcHandle> {
+    let mut handles = Vec::new();
+    roots::collect_value_roots(value, &mut handles);
+    handles
 }
 
 /// Global GC functions for easy access
@@ -952,11 +904,102 @@ pub fn gc_allocate(value: Value) -> Result<GcHandle> {
 
 pub fn gc_collect_minor() -> Result<usize> {
     // Stage external roots inside GC and perform unified minor collection
-    GC.collect_minor()
+    collect_in_test_heap(|| GC.collect_minor())
 }
 
 pub fn gc_collect_major() -> Result<usize> {
-    GC.collect_major()
+    collect_in_test_heap(|| GC.collect_major())
+}
+
+/// How long a borrow waits for a running collection before it fails.
+const BORROW_COLLECTION_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+thread_local! {
+    /// Set while this thread runs a collection; its own borrows fail at once.
+    static COLLECTING_HERE: Cell<bool> = const { Cell::new(false) };
+}
+
+struct CollectingHere;
+
+impl CollectingHere {
+    fn enter() -> Self {
+        COLLECTING_HERE.with(|collecting| collecting.set(true));
+        Self
+    }
+}
+
+impl Drop for CollectingHere {
+    fn drop(&mut self) {
+        COLLECTING_HERE.with(|collecting| collecting.set(false));
+    }
+}
+
+thread_local! {
+    /// Set by a collection that completed on this thread.
+    static COLLECTION_COMPLETED_HERE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// How long a guarded test's collection waits for other threads to release
+/// their roots, borrows and allocations before it reports the deferral.
+#[cfg(not(target_arch = "wasm32"))]
+const TEST_COLLECTION_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A collection defers while another thread holds roots, borrows a value or
+/// allocates. Tests that hold the GC test lock assert what a collection
+/// frees, so on their thread a collection deferred only by other threads waits
+/// until it can run. Other threads' values stay intact, and a deferral the
+/// test causes itself (its own value borrow) returns at once.
+/// Whether another thread's roots, value borrows, allocation or collection
+/// would make a collection on this thread defer.
+#[cfg(not(target_arch = "wasm32"))]
+fn other_threads_block_collection() -> bool {
+    let own_borrows = THREAD_BORROW_STATE.with(|state| {
+        let state = state.get();
+        state.shared + usize::from(state.mutable)
+    });
+    GC.collection_in_progress.load(Ordering::Acquire)
+        || GC.allocation_in_progress.load(Ordering::Acquire) != 0
+        || GC.active_value_borrows.load(Ordering::Acquire) > own_borrows
+        || safepoint::foreign_stop_active()
+}
+
+fn collect_in_test_heap(collect: impl Fn() -> Result<usize>) -> Result<usize> {
+    if GC_TEST_LOCK_HELD.with(|held| held.borrow().0 == 0) {
+        return collect();
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        collect()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let deadline = std::time::Instant::now() + TEST_COLLECTION_WAIT;
+        loop {
+            // A collection entry is a safepoint. Stop here while another
+            // thread's stop is active: that stop waits for this thread, so
+            // sleeping until it ends would hold it to its timeout.
+            safepoint::poll(Vec::new);
+            // An attempt marks a collection in progress, which fails other threads'
+            // value borrows, so attempt only once the other threads are quiet.
+            if other_threads_block_collection() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                continue;
+            }
+            COLLECTION_COMPLETED_HERE.with(|completed| completed.set(false));
+            let collected = collect()?;
+            if COLLECTION_COMPLETED_HERE.with(Cell::get) {
+                return Ok(collected);
+            }
+            let own_borrow = THREAD_BORROW_STATE.with(|state| {
+                let state = state.get();
+                state.shared != 0 || state.mutable
+            });
+            if own_borrow || std::time::Instant::now() >= deadline {
+                return Ok(collected);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
 }
 
 pub fn gc_add_root(root: GcHandle) -> Result<()> {
@@ -1052,6 +1095,7 @@ impl Drop for AllocationGate<'_> {
 
 /// Allocate a GC value and register it as an explicit root before collection can run.
 pub fn gc_allocate_rooted(value: Value) -> Result<ExplicitRoot> {
+    gc_attach_current_thread();
     // Unlike prepared allocation, incoming children need not have independent
     // roots. Do not collect until their new parent has its actual root.
     let gate = AllocationGate::enter(&GC);
@@ -1061,8 +1105,10 @@ pub fn gc_allocate_rooted(value: Value) -> Result<ExplicitRoot> {
         handle: Some(handle),
     };
     drop(gate);
+    // The new allocation is rooted: this is a safepoint.
+    safepoint::gc_safepoint();
     if should_collect {
-        GC.collect_minor()?;
+        GC.collect_minor_automatic()?;
     }
     Ok(root)
 }
@@ -1072,6 +1118,7 @@ pub fn gc_allocate_rooted(value: Value) -> Result<ExplicitRoot> {
 pub fn gc_allocate_lexical_activation_rooted(
     activation: LexicalActivation,
 ) -> Result<ExplicitRoot> {
+    gc_attach_current_thread();
     let gate = AllocationGate::enter(&GC);
     let mut allocator = GC.allocator.lock();
     let handle = match allocator.allocate_lexical_activation(activation, &GC.stats) {
@@ -1089,8 +1136,10 @@ pub fn gc_allocate_lexical_activation_rooted(
         handle: Some(handle),
     };
     drop(gate);
+    // The new allocation is rooted: this is a safepoint.
+    safepoint::gc_safepoint();
     if should_collect {
-        GC.collect_minor()?;
+        GC.collect_minor_automatic()?;
     }
     Ok(root)
 }
@@ -1198,22 +1247,19 @@ pub fn gc_get_config() -> GcConfig {
 
 /// Register a root source in the current thread-local root scanner.
 pub fn gc_register_root(root: Box<dyn GcRoot>) -> Result<RootId> {
+    // Attach before taking admission: attaching waits out another thread's stop.
+    gc_attach_current_thread();
     let _admission = ROOT_ADMISSION.write();
-    register_active_root_thread();
-    match ROOT_SCANNER.with(|scanner| scanner.register_root(root)) {
-        Ok(root_id) => Ok(root_id),
-        Err(err) => {
-            unregister_active_root_thread();
-            Err(err)
-        }
-    }
+    let root_id = ROOT_SCANNER.with(|scanner| scanner.register_root(root))?;
+    safepoint::note_registered_roots(1, 0);
+    Ok(root_id)
 }
 
 pub fn gc_unregister_root(root_id: RootId) -> Result<()> {
     let removed = {
         let _admission = ROOT_ADMISSION.write();
         let removed = ROOT_SCANNER.with(|scanner| scanner.take_root(root_id))?;
-        unregister_active_root_thread();
+        safepoint::note_registered_roots(0, 1);
         removed
     };
     // Root-owned resources may reenter GC during destruction.
@@ -1225,15 +1271,11 @@ pub fn gc_unregister_root(root_id: RootId) -> Result<()> {
 /// Register a value-visible root under the same lifetime and removal authority
 /// as all other GC roots.
 pub fn gc_register_value_root(root: Box<dyn ValueRoot>) -> Result<RootId> {
+    gc_attach_current_thread();
     let _admission = ROOT_ADMISSION.write();
-    register_active_root_thread();
-    match ROOT_SCANNER.with(|scanner| scanner.register_value_root(root)) {
-        Ok(root_id) => Ok(root_id),
-        Err(error) => {
-            unregister_active_root_thread();
-            Err(error)
-        }
-    }
+    let root_id = ROOT_SCANNER.with(|scanner| scanner.register_value_root(root))?;
+    safepoint::note_registered_roots(1, 0);
+    Ok(root_id)
 }
 
 /// Own one value-visible root registration, rather than a handle identity.
@@ -1280,13 +1322,24 @@ impl Drop for ValueRootRegistration {
 /// Project retained Values except registrations owned by a retiring frame.
 /// Exclusion affects neither GC tracing nor explicit roots and never unregisters
 /// anything; callers must own the excluded registration lifetimes.
+///
+/// Returns `None` while another thread holds registered or external roots: their
+/// Values live on that thread and cannot be visited here.
 pub fn gc_visit_retained_values(
     excluded: &[RootId],
     visitor: &mut dyn FnMut(&Value) -> Option<()>,
 ) -> Option<()> {
-    if registered_roots_exist_on_other_threads() || external_roots_exist_on_other_threads() {
+    if safepoint::other_threads_hold_roots() {
         return None;
     }
+    visit_current_thread_retained_values(excluded, visitor)
+}
+
+/// This thread's registered value roots and the explicit-root targets.
+fn visit_current_thread_retained_values(
+    excluded: &[RootId],
+    visitor: &mut dyn FnMut(&Value) -> Option<()>,
+) -> Option<()> {
     ROOT_SCANNER.with(|scanner| scanner.visit_retained_values(excluded, visitor))?;
     // Snapshot identities before guarded reads; never hold the root table lock
     // across value traversal or invoke callbacks while holding it.
@@ -1329,19 +1382,32 @@ pub fn gc_with_reachability_excluding<R>(
     excluded: &[RootId],
     decide: impl FnOnce(Option<bool>) -> R,
 ) -> R {
+    // Other threads' roots are read at their safepoints, so stop them before
+    // taking admission (a running thread may need admission to get there).
+    safepoint::poll(Vec::new);
+    let world = safepoint::stop_the_world(StopKind::Explicit);
     let _admission = ROOT_ADMISSION.read();
-    decide(reachability_snapshot_excluding(target, excluded))
+    let foreign_roots = world.as_ref().and_then(|world| world.foreign_roots.clone());
+    decide(
+        foreign_roots
+            .and_then(|foreign| reachability_snapshot_excluding(target, excluded, foreign)),
+    )
 }
 
-fn reachability_snapshot_excluding(target: GcHandle, excluded: &[RootId]) -> Option<bool> {
+fn reachability_snapshot_excluding(
+    target: GcHandle,
+    excluded: &[RootId],
+    foreign_roots: Vec<GcHandle>,
+) -> Option<bool> {
     use std::collections::HashSet;
 
     if GC.collection_in_progress.load(Ordering::Acquire) {
         return None;
     }
-    let mut pending = external_roots();
+    let mut pending = external_roots()?;
+    pending.extend(foreign_roots);
     pending.extend(GC.root_ptrs.try_lock()?.keys().copied());
-    gc_visit_retained_values(excluded, &mut |value| {
+    visit_current_thread_retained_values(excluded, &mut |value| {
         pending.extend(gc_handles_in_value(value));
         Some(())
     })?;
@@ -1495,7 +1561,6 @@ pub fn gc_reset_for_test() -> Result<()> {
         roots.clear()
     };
     drop(retired_roots);
-    ACTIVE_ROOT_THREADS.lock().clear();
 
     // Ensure collection is not in progress
     GC.collection_in_progress.store(false, Ordering::Relaxed);
@@ -1510,38 +1575,105 @@ pub fn gc_reset_for_test() -> Result<()> {
     Ok(())
 }
 
-/// Serializes tests that use the process-wide GC heap. Collection skips while another thread
-/// allocates, borrows or holds roots, so a test that asserts what a collection frees must not
-/// share the heap with another test.
+/// Serializes the tests that assert what a collection frees. Other tests keep using the
+/// process-wide heap meanwhile: the guard never resets it, and a guarded collection waits for
+/// other threads' roots, borrows and allocations to clear (see `collect_in_test_heap`).
 static GC_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Exclusive use of a clean GC heap for one test, held until the guard drops. Tests that need
-/// both this guard and `runmat_filesystem::provider_override_lock` take the provider lock first.
-#[must_use = "the GC heap is exclusive only while the guard is held"]
+thread_local! {
+    /// The GC test lock is re-entrant on its holding thread, so a fixture can take it in
+    /// a fixed order ([`gc_test_lock`]) before an inner [`gc_test_guard`].
+    static GC_TEST_LOCK_HELD: std::cell::RefCell<(usize, Option<std::sync::MutexGuard<'static, ()>>)> =
+        const { std::cell::RefCell::new((0, None)) };
+}
+
+fn enter_gc_test_lock() {
+    GC_TEST_LOCK_HELD.with(|held| {
+        let mut held = held.borrow_mut();
+        if held.0 == 0 {
+            // A test that panicked while holding the lock left only its own garbage.
+            // Waiting for another test is a blocking wait: collections on
+            // other threads need not wait for this one.
+            held.1 = Some(gc_safe_region(|| {
+                GC_TEST_LOCK
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+            }));
+        }
+        held.0 += 1;
+    });
+}
+
+fn exit_gc_test_lock() {
+    GC_TEST_LOCK_HELD.with(|held| {
+        let mut held = held.borrow_mut();
+        held.0 = held.0.saturating_sub(1);
+        if held.0 == 0 {
+            held.1 = None;
+        }
+    });
+}
+
+/// Holds the GC test lock without resetting the heap. Process-wide test fixtures take it
+/// before their own lock, so a test that nests [`gc_test_guard`] and such a fixture in
+/// either order acquires the two locks in one order.
+#[must_use = "the GC test lock is held only while the guard is held"]
+pub struct GcTestLock {
+    _not_send: std::marker::PhantomData<*const ()>,
+}
+
+impl Drop for GcTestLock {
+    fn drop(&mut self) {
+        exit_gc_test_lock();
+    }
+}
+
+/// Whether this thread holds the GC test lock. Lock-order checks for test
+/// fixtures that must be taken before it (the filesystem provider lock) use it.
+pub fn gc_test_lock_held() -> bool {
+    GC_TEST_LOCK_HELD.with(|held| held.borrow().0 > 0)
+}
+
+/// Takes the GC test lock (re-entrant on this thread) without resetting the heap.
+pub fn gc_test_lock() -> GcTestLock {
+    enter_gc_test_lock();
+    GcTestLock {
+        _not_send: std::marker::PhantomData,
+    }
+}
+
+/// Collection authority for one test, held until the guard drops: collections on the guard's
+/// thread complete instead of deferring to other threads, and the default configuration is in
+/// force. Tests that need both this guard and `runmat_filesystem::provider_override_lock` take
+/// the provider lock first.
+///
+/// The heap is shared with tests running on other threads, so the guard never resets it:
+/// a reset would free the values those tests hold and clear their root registrations.
+#[must_use = "collections complete only while the guard is held"]
 pub struct GcTestGuard {
-    _lock: std::sync::MutexGuard<'static, ()>,
+    _lock: GcTestLock,
 }
 
 impl Drop for GcTestGuard {
     fn drop(&mut self) {
-        // Leave a clean heap for the next test; the lock is released after the reset.
-        let _ = gc_reset_for_test();
+        // Release this test's garbage and restore the default configuration; the lock is
+        // released afterwards.
+        let _ = gc_configure(GcConfig::default());
+        let _ = GC.collect_major();
     }
 }
 
-/// Takes the GC test lock and resets the heap. Async tests hold the guard across their awaits;
-/// synchronous tests can use [`gc_test_context`].
+/// Takes the GC test lock. Async tests hold the guard across their awaits on the same
+/// thread; synchronous tests can use [`gc_test_context`].
 pub fn gc_test_guard() -> GcTestGuard {
-    // A test that panicked while holding the lock leaves nothing to recover but the heap,
-    // which the reset below clears.
-    let lock = GC_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    gc_reset_for_test().expect("GC reset should succeed");
+    let lock = gc_test_lock();
+    // A test that changed the generation count and leaked live values keeps its
+    // topology; the default thresholds still apply.
+    let _ = gc_configure(GcConfig::default());
     GcTestGuard { _lock: lock }
 }
 
-/// Runs `test_fn` with exclusive use of a clean GC heap.
+/// Runs `test_fn` with the GC test guard held.
 pub fn gc_test_context<F, R>(test_fn: F) -> R
 where
     F: FnOnce() -> R,
@@ -1686,12 +1818,8 @@ mod tests {
         static TEST_EXTERNAL_ROOT: std::cell::Cell<Option<GcHandle>> = const { std::cell::Cell::new(None) };
     }
 
-    fn test_external_roots() -> Vec<GcHandle> {
-        TEST_EXTERNAL_ROOT.with(|root| root.get().into_iter().collect())
-    }
-
-    fn test_external_roots_on_other_threads() -> bool {
-        false
+    fn test_external_roots() -> Option<Vec<GcHandle>> {
+        Some(TEST_EXTERNAL_ROOT.with(|root| root.get().into_iter().collect()))
     }
 
     #[test]
@@ -1709,11 +1837,7 @@ mod tests {
     #[test]
     fn registered_external_root_provider_participates_in_collection() {
         gc_test_context(|| {
-            register_external_root_provider(
-                "runmat-gc-test-external-root",
-                test_external_roots,
-                test_external_roots_on_other_threads,
-            );
+            register_external_root_provider("runmat-gc-test-external-root", test_external_roots);
             let handle = gc_allocate(Value::String("external-root".into())).unwrap();
             TEST_EXTERNAL_ROOT.with(|root| root.set(Some(handle)));
             gc_collect_major().unwrap();
@@ -1783,51 +1907,6 @@ mod tests {
             }
 
             let _ = gc_collect_major();
-        });
-    }
-
-    #[test]
-    fn collection_skips_when_other_thread_has_registered_roots() {
-        use runmat_value::HandleRef;
-        use std::sync::mpsc;
-        use std::thread;
-
-        gc_test_context(|| {
-            let (ready_tx, ready_rx) = mpsc::channel();
-            let (collect_done_tx, collect_done_rx) = mpsc::channel();
-            let (result_tx, result_rx) = mpsc::channel();
-
-            let worker = thread::spawn(move || {
-                let handle = gc_allocate(Value::String("thread-root".to_string().into()))
-                    .expect("allocation");
-                let root_value = Value::HandleObject(HandleRef {
-                    class_name: "ThreadRoot".into(),
-                    target: handle,
-                    valid: true,
-                });
-                let root_id =
-                    gc_register_root(Box::new(GlobalRoot::new(vec![root_value], "worker".into())))
-                        .expect("register worker root");
-
-                ready_tx.send(()).expect("signal root ready");
-                collect_done_rx.recv().expect("wait for main collection");
-
-                let still_live = gc_clone_value(&handle).is_ok();
-                gc_unregister_root(root_id).expect("unregister worker root");
-                result_tx.send(still_live).expect("send liveness result");
-            });
-
-            ready_rx.recv().expect("worker root should be registered");
-            assert_eq!(
-                gc_collect_minor().expect("cross-thread collection should skip"),
-                0
-            );
-            collect_done_tx.send(()).expect("signal collection done");
-            assert!(
-                result_rx.recv().expect("worker should report liveness"),
-                "collection from another thread must not invalidate thread-local roots"
-            );
-            worker.join().expect("worker thread should complete");
         });
     }
 
@@ -1997,6 +2076,8 @@ mod tests {
     #[test]
     fn reconfigure_can_change_generation_count_before_first_allocation() {
         gc_test_context(|| {
+            // An empty heap is this test's subject; the guard does not reset it.
+            gc_reset_for_test().expect("empty heap");
             let mut config = gc_get_config();
             config.num_generations = 2;
 

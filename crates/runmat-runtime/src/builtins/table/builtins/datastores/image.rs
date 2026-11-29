@@ -311,14 +311,11 @@ pub(crate) async fn image_datastore_builtin(
     }
     // A FileSet supplies its selected files as explicit locations; the
     // datastore does not advance it (imageDatastore.html, `location`).
-    #[cfg(not(target_arch = "wasm32"))]
     let file_set = crate::builtins::table::builtins::tall::file_set_files(
         runtime.as_ref(),
         &location,
         FUNCTION,
     )?;
-    #[cfg(target_arch = "wasm32")]
-    let file_set: Option<Vec<String>> = None;
     let from_file_set = file_set.is_some();
     let locations = match file_set {
         Some(files) => files,

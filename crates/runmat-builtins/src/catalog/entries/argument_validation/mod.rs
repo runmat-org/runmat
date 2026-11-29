@@ -37,6 +37,8 @@ mod must_be_text_scalar;
 mod must_be_underlying_type;
 mod must_be_valid_variable_name;
 mod must_be_vector;
+mod validate_attributes;
+mod validate_string;
 mod namedargs2cell;
 mod validate_function_signatures_json;
 #[cfg(test)]
@@ -80,7 +82,9 @@ pub use must_be_valid_variable_name::*;
 pub use must_be_vector::*;
 pub use namedargs2cell::*;
 pub use support::{VALIDATION_ERROR_PROVIDER_OWNERSHIP, VALIDATION_ERROR_PROVIDER_PAYLOAD};
+pub use validate_attributes::*;
 pub use validate_function_signatures_json::*;
+pub use validate_string::*;
 
 pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntry>) {
     values.extend(isvarname::ENTRIES.iter().copied());
@@ -118,5 +122,7 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(must_be_valid_variable_name::ENTRIES.iter().copied());
     values.extend(must_be_vector::ENTRIES.iter().copied());
     values.extend(namedargs2cell::ENTRIES.iter().copied());
+    values.extend(validate_attributes::ENTRIES.iter().copied());
+    values.extend(validate_string::ENTRIES.iter().copied());
     values.extend(validate_function_signatures_json::ENTRIES.iter().copied());
 }

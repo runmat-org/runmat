@@ -62,7 +62,7 @@ pub const UIMENU_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         sections: &[
             BuiltinDocumentationSection {
                 heading: "Properties",
-                paragraphs: &["Supported properties: `Text`, `Accelerator`, `Separator`, `Checked`, `Enable`, `Visible`, `ForegroundColor`, `Tag`, `UserData`, `HandleVisibility`, `MenuSelectedFcn`, `CreateFcn` and `DeleteFcn`.", "Example:\n\n```matlab\nfig = uifigure;\nm = uimenu(fig, 'Text', 'File');\nitem = uimenu(m, 'Text', 'Export');\nitem.MenuSelectedFcn = @(src, event) disp('export');\n```"],
+                paragraphs: &["Supported properties: `Text`, `Accelerator`, `Separator`, `Checked`, `Enable`, `Visible`, `ForegroundColor`, `Tag`, `UserData`, `HandleVisibility`, `MenuSelectedFcn`, `Callback` (the older name for `MenuSelectedFcn`), `Label` (the older name for `Text`), `Position` (the menu's order among its siblings), `Interruptible`, `BusyAction`, `BeingDeleted`, `Type`, `Parent`, `Children`, `CreateFcn` and `DeleteFcn`.", "`MenuSelectedFcn` runs when the user chooses the item from the menu bar or a context menu, or presses its `Accelerator` key with Ctrl. It receives the menu and an event with `Source` and `EventName` `'MenuSelected'`. A menu with child menus opens a submenu instead.", "Example:\n\n```matlab\nfig = uifigure;\nm = uimenu(fig, 'Text', 'File');\nitem = uimenu(m, 'Text', 'Export');\nitem.MenuSelectedFcn = @(src, event) disp('export');\n```"],
             },
             HOST_SECTION,
         ],

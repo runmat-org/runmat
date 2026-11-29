@@ -121,13 +121,13 @@ impl RuntimeProgramService for SessionProgramService {
         runtime: RuntimeContext,
         source: runmat_runtime::source_context::RuntimeSourceRef,
         span: runmat_types::Span,
-        word_count: usize,
+        words: Vec<String>,
     ) -> Option<
         runmat_runtime::context::RuntimeServiceFuture<
             Result<runmat_runtime::execution::RootedValueSequence, runmat_runtime::RuntimeError>,
         >,
     > {
-        self.foreground_build_tool_command(runtime, source, span, word_count)
+        self.foreground_build_tool_command(runtime, source, span, words)
     }
 
     #[cfg(not(target_arch = "wasm32"))]

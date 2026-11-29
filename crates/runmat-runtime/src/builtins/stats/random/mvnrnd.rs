@@ -53,15 +53,29 @@ async fn mvnrnd_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Va
     ensure_extensions(args.view())?;
     let output = MvnrndOutputPlan::inspect(args.view())?;
     let parsed = parse_args(args).await?;
-    let output_len = parsed
-        .sample_count
-        .checked_mul(parsed.dimension)
+    let output_len = output_length(parsed.sample_count, parsed.dimension)?;
+    let mut turn = random::acquire_turn(None, NAME).await?;
+    let out = draw_host(&parsed, output_len, &mut turn, NAME)?;
+    output.finish(out, vec![parsed.sample_count, parsed.dimension])
+}
+
+fn output_length(rows: usize, columns: usize) -> BuiltinResult<usize> {
+    let length = rows
+        .checked_mul(columns)
         .ok_or_else(|| internal("mvnrnd: output size overflow"))?;
-    if output_len > MAX_OUTPUT_CELLS {
+    if length > MAX_OUTPUT_CELLS {
         return Err(invalid("mvnrnd: requested output is too large"));
     }
-    let mut turn = random::acquire_turn(None, NAME).await?;
-    let normals = random::generate_normal_scaled(&mut turn, 0.0, 1.0, output_len, NAME)?;
+    Ok(length)
+}
+
+fn draw_host(
+    parsed: &ParsedArgs,
+    output_len: usize,
+    turn: &mut random::RandomTurn,
+    label: &str,
+) -> BuiltinResult<Vec<f64>> {
+    let normals = random::generate_normal_scaled(turn, 0.0, 1.0, output_len, label)?;
     let mut out = vec![0.0; output_len];
     for sample in 0..parsed.sample_count {
         let mean = &parsed.means[parsed.mean_index(sample)];
@@ -74,7 +88,57 @@ async fn mvnrnd_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Va
             out[dim * parsed.sample_count + sample] = value;
         }
     }
-    output.finish(out, vec![parsed.sample_count, parsed.dimension])
+    Ok(out)
+}
+
+/// One prepared distribution. Factorization and output checks finish before
+/// the caller acquires an RNG turn. The selected caller admits host workspace.
+pub(crate) struct ContinuousHostNormal {
+    parsed: ParsedArgs,
+    output_len: usize,
+    single: bool,
+}
+
+impl ContinuousHostNormal {
+    pub(crate) fn prepare(
+        mean: Vec<f64>,
+        covariance: &Tensor,
+        sample_count: usize,
+        single: bool,
+    ) -> BuiltinResult<Self> {
+        let dimension = mean.len();
+        if sample_count == 0 || dimension == 0 || mean.iter().any(|value| !value.is_finite()) {
+            return Err(invalid(
+                "mvnrnd: expected a positive sample count and finite means",
+            ));
+        }
+        let output_len = output_length(sample_count, dimension)?;
+        validate_factor_work(dimension, 1)?;
+        let [covariance] = <[_; 1]>::try_from(parse_covariances(covariance, dimension)?)
+            .map_err(|_| invalid("mvnrnd: expected one covariance matrix"))?;
+        let factor = covariance_factor(covariance, dimension)?;
+        Ok(Self {
+            parsed: ParsedArgs {
+                means: vec![mean],
+                factors: vec![factor],
+                sample_count,
+                dimension,
+                use_single_mean: true,
+                use_single_factor: true,
+            },
+            output_len,
+            single,
+        })
+    }
+
+    pub(crate) fn draw(self, turn: &mut random::RandomTurn, label: &str) -> BuiltinResult<Value> {
+        let out = draw_host(&self.parsed, self.output_len, turn, label)?;
+        let output = MvnrndOutputPlan {
+            single: self.single,
+            source: None,
+        };
+        output.finish(out, vec![self.parsed.sample_count, self.parsed.dimension])
+    }
 }
 
 struct MvnrndOutputPlan {

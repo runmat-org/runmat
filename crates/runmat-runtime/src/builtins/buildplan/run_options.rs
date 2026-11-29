@@ -92,6 +92,7 @@ pub(super) fn parse(
             skip: skip.unwrap_or_default(),
             continue_on_failure: continue_on_failure.unwrap_or_default(),
             task_arguments,
+            verbosity: Default::default(),
         },
     ))
 }

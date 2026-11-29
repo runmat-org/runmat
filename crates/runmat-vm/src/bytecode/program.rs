@@ -1124,6 +1124,19 @@ impl FunctionRegistry {
         })
     }
 
+    /// The root binding of this view's retained static definition graph: the
+    /// selected body that a frame running under this view was entered
+    /// through. Every body reached by its numeric static edges belongs to the
+    /// same selected unit. `None` for a current (unbound) registry.
+    pub fn static_root_binding(&self) -> Option<runmat_value::BoundFunctionBinding> {
+        let authority = &self.static_overlay.as_ref()?.authority;
+        let function = authority.local_definition()?.function();
+        Some(runmat_value::BoundFunctionBinding {
+            function,
+            authority: authority.clone(),
+        })
+    }
+
     /// A bound value carries the exact definition lease. Numeric IDs only
     /// narrow the lookup; they never authorize a replacement body.
     pub fn get_owned(

@@ -203,7 +203,7 @@ pub(super) async fn xml_node_to_struct(
         cooperation.completed(name.len() + value.len()).await?;
         out.insert(
             xml_struct_field_name(&format!("{name}{}", options.attribute_suffix)),
-            char_value(value),
+            detected_value(value),
         );
     }
     let direct_text = node.direct_text(cooperation).await?;
@@ -211,7 +211,7 @@ pub(super) async fn xml_node_to_struct(
     if !text.is_empty() {
         out.insert(
             xml_struct_field_name(&options.text_node_name),
-            char_value(text),
+            detected_value(text),
         );
     }
 
@@ -272,6 +272,8 @@ pub(super) async fn xml_node_to_struct(
         cooperation.completed(1).await?;
         let value = if values.len() == 1 {
             values.into_iter().next().unwrap()
+        } else if values.iter().all(|value| matches!(value, Value::Struct(_))) {
+            repeated_structs(values)?
         } else {
             let value_count = values.len();
             Value::Cell(
@@ -290,11 +292,69 @@ async fn xml_node_to_struct_value(
     cooperation: &mut XmlCooperation,
 ) -> BuiltinResult<Value> {
     if node.attributes.is_empty() && !node.has_element(cooperation).await? {
-        return Ok(char_value(node.direct_text(cooperation).await?.trim()));
+        return Ok(detected_value(node.direct_text(cooperation).await?.trim()));
     }
     xml_node_to_struct(node, options, cooperation)
         .await
         .map(Value::Struct)
+}
+
+/// readstruct detects each value's type
+/// (www.mathworks.com/help/matlab/ref/readstruct.html): text that is a real
+/// number is a double, other text a string scalar.
+fn detected_value(text: &str) -> Value {
+    let trimmed = text.trim();
+    let numeric = !trimmed.is_empty()
+        && trimmed
+            .chars()
+            .all(|ch| ch.is_ascii_digit() || matches!(ch, '+' | '-' | '.' | 'e' | 'E'))
+        && trimmed.chars().any(|ch| ch.is_ascii_digit());
+    if numeric {
+        if let Ok(number) = trimmed.parse::<f64>() {
+            return Value::Num(number);
+        }
+    }
+    Value::string(text)
+}
+
+/// Repeated sibling elements become a 1-by-N structure array; a field one
+/// element lacks is missing there.
+fn repeated_structs(values: Vec<Value>) -> BuiltinResult<Value> {
+    let mut names: Vec<String> = Vec::new();
+    let structs: Vec<StructValue> = values
+        .into_iter()
+        .map(|value| match value {
+            Value::Struct(st) => st,
+            _ => unreachable!("checked by the caller"),
+        })
+        .collect();
+    for st in &structs {
+        for (name, _) in st.fields.iter() {
+            if !names.iter().any(|known| known == name) {
+                names.push(name.to_string());
+            }
+        }
+    }
+    let count = structs.len();
+    let elements: Vec<StructValue> = structs
+        .into_iter()
+        .map(|st| {
+            let mut out = runmat_value::UnboundedStructValueBuilder::new();
+            for name in &names {
+                let value = st
+                    .fields
+                    .iter()
+                    .find(|(field, _)| *field == name.as_str())
+                    .map(|(_, value)| value.clone())
+                    .unwrap_or(Value::String(runmat_value::StringElement::Missing));
+                out.insert(name.clone(), value);
+            }
+            out.finish()
+        })
+        .collect();
+    runmat_value::StructArray::new(elements, vec![1, count])
+        .map(Value::StructArray)
+        .map_err(|err| compat_error("readstruct", err))
 }
 
 fn xml_struct_field_name(name: &str) -> String {

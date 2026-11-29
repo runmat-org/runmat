@@ -38,7 +38,7 @@ fn path() -> ValueFact {
 
 #[test]
 fn methods_have_distinct_canonical_bindings_and_signatures() {
-    assert_eq!(ENTRIES.len(), 13);
+    assert_eq!(ENTRIES.len(), 19);
     for entry in ENTRIES {
         assert_eq!(entry.bindings, &REQUIRED_DEFAULT_BINDING);
         assert_eq!(
@@ -47,7 +47,9 @@ fn methods_have_distinct_canonical_bindings_and_signatures() {
         );
         assert_eq!(
             entry.descriptor.completion_policy,
-            if entry.identity == nominal::ISLEVEL_ENTRY.identity {
+            if entry.identity == nominal::ISLEVEL_ENTRY.identity
+                || entry.identity == categorical::CATEGORIES_ENTRY.identity
+            {
                 BuiltinCompletionPolicy::Public
             } else {
                 BuiltinCompletionPolicy::MethodOnly
@@ -125,6 +127,8 @@ fn unknown_and_invalid_inputs_do_not_produce_invented_output_facts() {
             standard::TABLE
         } else if entry.identity.name.starts_with("nominal.") {
             standard::NOMINAL
+        } else if entry.identity.name.starts_with("categorical.") {
+            standard::CATEGORICAL
         } else {
             standard::DICTIONARY
         };

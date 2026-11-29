@@ -32,8 +32,13 @@ pub enum GraphInvocationRoots {
         name: BuiltinId,
         arguments: Vec<GraphNodeRef>,
     },
+    /// `owner` is a bound callable node naming the selected unit and body
+    /// whose code contains the region (a parfor inside a function file).
+    /// `None` selects the primary unit. Region ordinals are unique only
+    /// within one unit, so a worker never searches other units.
     ParallelRegion {
         region: ParallelRegionId,
+        owner: Option<GraphNodeRef>,
         captures: Vec<GraphNodeRef>,
     },
     /// V15 primary Script product with a detached named input snapshot.

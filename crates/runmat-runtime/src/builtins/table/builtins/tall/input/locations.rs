@@ -19,7 +19,6 @@ pub(in crate::builtins::table::builtins::tall) struct Options {
     extensions: Extensions,
     match_explicit_files: bool,
     allow_patterns: bool,
-    #[cfg(not(target_arch = "wasm32"))]
     file_set: Option<std::sync::Arc<runmat_value::FileSetSource>>,
 }
 
@@ -30,7 +29,6 @@ enum Extensions {
 }
 
 impl Options {
-    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::builtins::table::builtins::tall) fn parquet(
         object: &ObjectInstance,
         caller: &'static str,
@@ -94,7 +92,6 @@ impl Options {
             extensions,
             match_explicit_files: true,
             allow_patterns: false,
-            #[cfg(not(target_arch = "wasm32"))]
             file_set: None,
         })
     }
@@ -149,7 +146,6 @@ pub(in crate::builtins::table::builtins::tall) struct Cursor<'a> {
     directories: Vec<Directory>,
     options: Options,
     matched: bool,
-    #[cfg(not(target_arch = "wasm32"))]
     file_set_position: usize,
 }
 
@@ -190,7 +186,7 @@ pub(super) fn select_file_location(
     path: &str,
     input: &SelectedPinnedInputView,
 ) -> BuiltinResult<DeferredFileDatastoreLocation> {
-    if path.trim().is_empty() || path.contains("://") {
+    if path.trim().is_empty() {
         return Err(unsupported("tall"));
     }
     let resolve = |path: &Path| {
@@ -267,7 +263,6 @@ impl<'a> Cursor<'a> {
             directories: Vec::new(),
             options,
             matched: false,
-            #[cfg(not(target_arch = "wasm32"))]
             file_set_position: 0,
         }
     }
@@ -275,7 +270,6 @@ impl<'a> Cursor<'a> {
     /// Project the next inventory member into the existing selected file
     /// owner. File metadata and data readers share this boundary; a filename
     /// projection alone cannot confer a new input version.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::builtins::table::builtins::tall) async fn next_file<'input>(
         &mut self,
         input: &'input SelectedPinnedInputView,

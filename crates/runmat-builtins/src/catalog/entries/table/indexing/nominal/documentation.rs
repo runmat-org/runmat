@@ -231,3 +231,50 @@ pub(super) const SUBSREF_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentat
     media: &[], evidence: EVIDENCE, introduced: None,
     status: Some(BuiltinDocumentationStatus::Partial),
 };
+pub(super) const MERGELEVELS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("nominal.mergelevels"), slug: Some("nominal.mergelevels"),
+    summary: "Merge levels of a nominal array into one level.",
+    description: "`mergelevels(A,oldlevels)` merges the listed levels into one level labelled with the first label in `oldlevels`. `mergelevels(A,oldlevels,newlevel)` labels the merged level `newlevel`.",
+    keywords: &["nominal", "mergelevels", "merge", "combine levels"],
+    related: &["nominal", "nominal.getlevels", "nominal.reorderlevels", "nominal.droplevels"],
+    sections: &[BuiltinDocumentationSection { heading: "Merge levels", paragraphs: &[
+        "Every observation at one of `oldlevels` moves to the merged level. The merged level takes the place of the earliest merged level in the level order, and the other levels keep their order. The result keeps the input shape and undefined observations.",
+        "`oldlevels` is a character vector, string array or cell array of character vectors naming declared levels. RunMat rejects an unknown label, and a `newlevel` that already names a level outside `oldlevels`.",
+    ]}],
+    examples: &[BuiltinExample {
+        id: "merge-nominal-levels", title: "Create a new level from merged levels",
+        program: "colors = nominal({'r','b','g';'g','r','b';'b','r','g'},{'blue','green','red'});\ncolors = mergelevels(colors,{'red','blue'},'purple');",
+        display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(getlabels(colors),{'purple','green'})); assert(isequal(colors == 'purple', logical([1 1 0; 0 1 1; 1 1 0])));" },
+    }],
+    example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MathWorks mergelevels reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/stats/nominal.mergelevels.html") }, IMPLEMENTATION],
+    media: &[], evidence: EVIDENCE, introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+pub(super) const REORDERLEVELS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("nominal.reorderlevels"), slug: Some("nominal.reorderlevels"),
+    summary: "Reorder the levels of a nominal array.",
+    description: "`reorderlevels(A,newlevels)` puts the levels of `A` in the order given by `newlevels`. The observations keep their labels.",
+    keywords: &["nominal", "reorderlevels", "level order"],
+    related: &["nominal", "nominal.getlevels", "nominal.mergelevels"],
+    sections: &[BuiltinDocumentationSection { heading: "Reorder levels", paragraphs: &[
+        "`newlevels` lists every level of `A` exactly once. RunMat rejects a missing, repeated or unknown label. The level order sets the order of `getlevels`, `getlabels`, `levelcounts` and the codes returned by `double` and `grp2idx`.",
+    ]}],
+    examples: &[BuiltinExample {
+        id: "reorder-nominal-levels", title: "Put a level first",
+        program: "A = nominal({'b','a','c','a'}); B = reorderlevels(A,{'c','a','b'});",
+        display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(getlabels(B),{'c','a','b'})); assert(isequal(double(B),[3 2 1 2]));" },
+    }],
+    example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MathWorks reorderlevels reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/stats/nominal.reorderlevels.html") }, IMPLEMENTATION],
+    media: &[], evidence: EVIDENCE, introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};

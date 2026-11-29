@@ -20,6 +20,7 @@ use super::op_common::surface_inputs::{
     axis_sources_to_host, extract_meshgrid_axes_from_xy_matrices,
     parse_surface_call_args_matlab_xy, surface_axis_sources_from_xy_values, AxisSource,
 };
+use super::op_common::{apply_axes_target, split_leading_axes_arguments};
 use super::perf::compute_surface_lod;
 use super::plotting_error;
 use super::state::{render_active_plot, PlotRenderOptions};
@@ -71,6 +72,8 @@ fn map_surf_internal(err: RuntimeError) -> RuntimeError {
     builtin_path = "crate::builtins::plotting::surf"
 )]
 pub async fn surf_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<f64> {
+    let (axes_target, args) =
+        split_leading_axes_arguments(args, BUILTIN_NAME).map_err(map_surf_invalid_argument)?;
     let color_input::ParsedSurfaceInput {
         x,
         y,
@@ -78,6 +81,7 @@ pub async fn surf_builtin(args: crate::call::BuiltinArguments) -> crate::Builtin
         color,
         rest,
     } = color_input::parse(args)?;
+    apply_axes_target(axes_target, BUILTIN_NAME).map_err(map_surf_invalid_argument)?;
     let source_x = numeric_plot_data_from_value(&x, BUILTIN_NAME)
         .await
         .map_err(map_surf_invalid_argument)?;

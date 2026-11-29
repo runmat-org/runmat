@@ -318,7 +318,20 @@ fn ismember_host(
 /// vector meets a string, both operands become string arrays so membership
 /// compares whole texts. A character vector counts as one text and gives a
 /// scalar result. Cell arrays support element membership only.
+///
+/// A categorical or nominal operand compares by label (nominal.html,
+/// categorical ismember): it becomes a string array of its labels with
+/// undefined elements missing, so they match nothing, and the other operand
+/// is read as text.
 fn text_set_operands(a: Value, b: Value, rows: bool) -> crate::BuiltinResult<(Value, Value)> {
+    let (a, a_category) = category_labels(a)?;
+    let (b, b_category) = category_labels(b)?;
+    if a_category || b_category {
+        return Ok((
+            Value::StringArray(text_set(a)?),
+            Value::StringArray(text_set(b)?),
+        ));
+    }
     let is_cell = |value: &Value| matches!(value, Value::Cell(_));
     let is_string = |value: &Value| matches!(value, Value::String(_) | Value::StringArray(_));
     let is_char = |value: &Value| matches!(value, Value::CharArray(_));
@@ -339,6 +352,26 @@ fn text_set_operands(a: Value, b: Value, rows: bool) -> crate::BuiltinResult<(Va
         Value::StringArray(text_set(a)?),
         Value::StringArray(text_set(b)?),
     ))
+}
+
+fn category_labels(value: Value) -> crate::BuiltinResult<(Value, bool)> {
+    let Value::Object(object) = &value else {
+        return Ok((value, false));
+    };
+    let Ok(view) = crate::builtins::table::categorical_label_view(object) else {
+        return Ok((value, false));
+    };
+    let labels = (0..view.len())
+        .map(|index| {
+            Ok(match view.observation_label_at(index)? {
+                Some(label) => StringElement::text(label),
+                None => StringElement::Missing,
+            })
+        })
+        .collect::<crate::BuiltinResult<Vec<_>>>()?;
+    let labels = StringArray::from_elements_unbounded(labels, view.shape().to_vec())
+        .map_err(|e| ismember_internal_error(format!("ismember: {e}")))?;
+    Ok((Value::StringArray(labels), true))
 }
 
 fn text_set(value: Value) -> crate::BuiltinResult<StringArray> {

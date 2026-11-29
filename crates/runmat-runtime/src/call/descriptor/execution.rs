@@ -122,6 +122,23 @@ pub(super) fn execute<A: DescriptorArguments>(
     runtime: Option<&RuntimeContext>,
     descriptor: CallableDescriptor<A>,
 ) -> impl Future<Output = Result<RootedValueSequence, RuntimeError>> + '_ {
+    execute_with_zero_output_result(runtime, descriptor, ZeroOutputResult::Discard)
+}
+
+/// What a call made with nargout = 0 hands back. An ordinary zero-output
+/// call discards everything; a statement call (`f()` / `f();`) keeps the
+/// callee's first output, when it returned one, for ans.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ZeroOutputResult {
+    Discard,
+    OptionalFirst,
+}
+
+pub(super) fn execute_with_zero_output_result<A: DescriptorArguments>(
+    runtime: Option<&RuntimeContext>,
+    descriptor: CallableDescriptor<A>,
+    zero_output: ZeroOutputResult,
+) -> impl Future<Output = Result<RootedValueSequence, RuntimeError>> + '_ {
     let CallableDescriptor {
         target,
         args,
@@ -182,7 +199,7 @@ pub(super) fn execute<A: DescriptorArguments>(
         },
     };
     selected.map_ok(move |value| {
-        if requested_outputs == 0 {
+        if requested_outputs == 0 && zero_output == ZeroOutputResult::Discard {
             RootedValueSequence::empty()
         } else {
             value

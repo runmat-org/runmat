@@ -87,7 +87,6 @@ async fn read_selected(
         ));
     }
     let source = RootedValue::in_captured_context(source, runtime, &allocation)?;
-    #[cfg(not(target_arch = "wasm32"))]
     let result = runtime
         .scope(parquet_datastore::read_all(
             runtime,
@@ -96,23 +95,6 @@ async fn read_selected(
             parallel,
         ))
         .await;
-    #[cfg(target_arch = "wasm32")]
-    let result = {
-        drop(source);
-        Err(if parallel {
-            error(
-                "readall",
-                "RunMat:readall:ParallelUnavailable",
-                "the selected host has no bounded native Parquet worker",
-            )
-        } else {
-            error(
-                "readall",
-                "RunMat:readall:NativeHostRequired",
-                "Parquet datastore decoding requires a native host",
-            )
-        })
-    };
     result.map_err(|mut cause| {
         cause.context = cause.context.with_builtin("readall");
         cause

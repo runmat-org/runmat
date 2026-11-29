@@ -191,6 +191,7 @@ fn csvwrite_honours_offsets() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn csvwrite_handles_gpu_tensors() {
+    let _filesystem = test_support::filesystem_state_test_guard();
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     test_support::with_test_provider(|provider| {
         let path = temp_path("csv");

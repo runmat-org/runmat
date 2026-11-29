@@ -7,6 +7,7 @@ mod business_day_builtins;
 mod calendar;
 mod calendar_duration;
 mod calendar_duration_builtins;
+mod calendar_duration_display;
 mod capabilities;
 mod char_conversion;
 mod component_builtins;
@@ -22,6 +23,7 @@ mod metadata;
 mod model;
 mod nweekdate;
 mod operators;
+pub(crate) use self::operators::zoned_datetime_arithmetic;
 mod prelude;
 mod second_builtin;
 mod text_parsing;
@@ -49,7 +51,8 @@ pub(crate) use self::calendar_duration::{
     serials_from_datetime_value, utc_instant_label, DatetimeTextView,
 };
 pub use self::calendar_duration::{
-    datetime_display_text, datetime_string_array, is_calendar_duration_object, is_datetime_object,
+    calendar_duration_string_array, datetime_display_text, datetime_string_array,
+    is_calendar_duration_object, is_datetime_object,
 };
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::calendar_duration_builtins::{
@@ -61,24 +64,36 @@ pub(crate) use self::calendar_duration_builtins::{
     __runmat_wasm_register_builtin_calyears_builtin,
     __runmat_wasm_register_builtin_iscalendarduration_builtin,
 };
+pub(crate) use self::calendar_duration_display::CalendarDurationTextView;
+pub use self::calendar_duration_display::{
+    calendar_duration_display_text, calendar_duration_summary,
+};
 pub use self::capabilities::{
     DATESHIFT_EXTENSIONS, DAY_EXTENSIONS, HOUR_EXTENSIONS, MINUTE_EXTENSIONS, MONTH_EXTENSIONS,
     YEAR_EXTENSIONS,
 };
-pub use self::char_conversion::datetime_char_array;
+pub use self::char_conversion::{
+    datetime_char_array, datetime_char_array_with_format, datetime_string_array_with_format,
+};
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::component_builtins::{
     __runmat_wasm_register_builtin_clock_builtin, __runmat_wasm_register_builtin_date_builtin,
     __runmat_wasm_register_builtin_day_builtin, __runmat_wasm_register_builtin_hour_builtin,
     __runmat_wasm_register_builtin_isdatetime_builtin,
-    __runmat_wasm_register_builtin_minute_builtin, __runmat_wasm_register_builtin_month_builtin,
-    __runmat_wasm_register_builtin_now_builtin, __runmat_wasm_register_builtin_today_builtin,
-    __runmat_wasm_register_builtin_year_builtin,
+    __runmat_wasm_register_builtin_isnat_builtin, __runmat_wasm_register_builtin_minute_builtin,
+    __runmat_wasm_register_builtin_month_builtin, __runmat_wasm_register_builtin_now_builtin,
+    __runmat_wasm_register_builtin_today_builtin, __runmat_wasm_register_builtin_year_builtin,
 };
 use self::construction::*;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::constructor_builtin::__runmat_wasm_register_builtin_datetime_builtin;
-pub(crate) use self::constructor_builtin::zoned::datetime_object_from_zoned_instants;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use self::constructor_builtin::__runmat_wasm_register_builtin_nat_builtin;
+pub(crate) use self::constructor_builtin::zoned::{
+    datetime_clock_in_zone, datetime_object_from_zoned_instants,
+    datetime_object_from_zoned_instants_shaped,
+};
+pub(crate) use self::conversion::current_naive_local;
 pub use self::conversion::datetime_summary;
 use self::conversion::*;
 #[cfg(target_arch = "wasm32")]
@@ -104,7 +119,8 @@ use self::metadata::*;
 use self::model::*;
 pub(crate) use self::model::{
     datenum_from_naive, datetime_from_observed_epoch_millis, datetime_object_from_captured_scalar,
-    datetime_object_from_serial_tensor, naive_from_datenum, serial_tensor_for_object,
+    datetime_object_from_serial_tensor, is_zoned_datetime, naive_from_datenum,
+    serial_tensor_for_object,
 };
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::nweekdate::__runmat_wasm_register_builtin_nweekdate_builtin;
@@ -114,6 +130,7 @@ pub(crate) use self::operators::{
     __runmat_wasm_register_builtin_calendar_duration_minus,
     __runmat_wasm_register_builtin_calendar_duration_ne,
     __runmat_wasm_register_builtin_calendar_duration_plus,
+    __runmat_wasm_register_builtin_calendar_duration_subsref,
     __runmat_wasm_register_builtin_datetick_builtin, __runmat_wasm_register_builtin_datetime_eq,
     __runmat_wasm_register_builtin_datetime_ge, __runmat_wasm_register_builtin_datetime_gt,
     __runmat_wasm_register_builtin_datetime_le, __runmat_wasm_register_builtin_datetime_lt,

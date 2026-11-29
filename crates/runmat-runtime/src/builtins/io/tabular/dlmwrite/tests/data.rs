@@ -3,8 +3,8 @@ use super::*;
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn known_invalid_resident_matrix_shape_rejects_before_download_or_file_creation() {
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     test_support::with_test_provider(|provider| {
-        let _fs_lock = runmat_filesystem::provider_override_lock();
         let filesystem = std::sync::Arc::new(
             runmat_filesystem::MemoryFsProvider::with_current_dir("/tabular"),
         );

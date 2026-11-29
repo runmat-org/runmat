@@ -10,6 +10,7 @@ pub(super) fn table(
     rows: &[Row<'_>],
     failures: &[Option<FixFailure>],
 ) -> BuiltinResult<RootedValue> {
+    let _scope = runtime.enter();
     let column_shape = || vec![rows.len(), 1];
     let text = |select: for<'a> fn(Row<'a>) -> &'a str| {
         StringArray::new(
@@ -58,7 +59,12 @@ pub(super) fn table(
         ("Success", Value::LogicalArray(success)),
         ("ErrorMessage", errors(|error| &error.message)?),
         ("FullFilename", text(|row| row.path)?),
-        ("CheckID", text(|row| row.check)?),
+        (
+            "CheckID",
+            crate::builtins::table::categorical_from_args(
+                crate::call::FunctionArgumentView::from_slice(&[text(|row| row.check)?]),
+            )?,
+        ),
         ("LineStart", extent(|region| region.start_line)?),
         ("LineEnd", extent(|region| region.end_line)?),
         ("ColumnStart", extent(|region| region.start_column)?),
@@ -69,6 +75,5 @@ pub(super) fn table(
         .into_iter()
         .map(|(name, value)| (name.to_owned(), value))
         .unzip();
-    let _scope = runtime.enter();
     RootedValue::in_context(table_from_columns(names, columns)?, runtime)
 }

@@ -22,10 +22,11 @@ impl NamedControls<'_> {
     }
 }
 
+/// MATLAB R2026a pwelch plots the estimate when no output is requested
+/// (https://www.mathworks.com/help/signal/ref/pwelch.html); a statement call
+/// runs at nargout 0.
 pub(super) fn statement_form_call() -> bool {
-    matches!(crate::output_count::current_output_count(), Some(0))
-        || (crate::output_context::requested_output_count() == Some(0)
-            && crate::output_count::current_output_count().is_none())
+    crate::output_count::no_outputs_requested()
 }
 
 pub(super) fn split_named_controls(

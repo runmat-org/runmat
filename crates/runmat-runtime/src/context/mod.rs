@@ -131,6 +131,11 @@ mod catch;
 pub(crate) mod document_test_support;
 mod environment;
 pub(crate) mod settings;
+pub use settings::factory::{apply_session_start, format_changed, FormatChange};
+/// The language error for a settings host failure.
+pub fn settings_service_error(error: PreferenceServiceError) -> crate::RuntimeError {
+    settings::language::service_error(error)
+}
 pub use settings::{SettingsReceiver, SettingsReceiverKind};
 #[cfg(not(target_arch = "wasm32"))]
 mod foreign_callback_lineage;
@@ -253,8 +258,9 @@ pub mod preparation;
 
 pub use source_analyzer::{
     AnalyzedSource, AnalyzerBody, AnalyzerComplexity, AnalyzerConfiguration, AnalyzerDiagnostic,
-    AnalyzerLocation, AnalyzerPathMode, AnalyzerReplacement, AnalyzerSeverity, AnalyzerSourceEdits,
-    AnalyzerSuppression, AnalyzerSuppressionScope, ParseTreeNode, RuntimeSourceAnalyzer,
+    AnalyzerLineExtent, AnalyzerLocation, AnalyzerPathMode, AnalyzerReplacement, AnalyzerSeverity,
+    AnalyzerSourceEdits, AnalyzerSuppression, AnalyzerSuppressionScope, ParseTreeNode,
+    RuntimeSourceAnalyzer,
 };
 
 #[cfg(feature = "plot-core")]

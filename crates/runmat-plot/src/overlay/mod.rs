@@ -8,6 +8,9 @@ pub mod plot_overlay;
 #[path = "../gui/app_control.rs"]
 pub mod app_control;
 pub(crate) mod ordered_axes;
+pub(crate) mod ui_font;
+#[path = "../gui/text_markup.rs"]
+pub(crate) mod text_markup;
 
 #[path = "../gui/legend_placement.rs"]
 pub(crate) mod legend_placement;
@@ -33,6 +36,13 @@ pub(crate) fn text_fill_offsets(bold: bool) -> &'static [egui::Vec2] {
     } else {
         &NORMAL
     }
+}
+
+/// Glyph fills for medium-weight control text, such as button and tab
+/// labels, which the Desktop sets in a medium font weight.
+pub(crate) fn medium_text_fill_offsets() -> &'static [egui::Vec2] {
+    const MEDIUM: [egui::Vec2; 2] = [egui::Vec2::ZERO, egui::vec2(0.4, 0.0)];
+    &MEDIUM
 }
 
 /// Resolve against the selected overlay's existing font registry. A name is

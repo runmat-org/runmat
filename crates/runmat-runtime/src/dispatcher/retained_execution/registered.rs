@@ -74,5 +74,10 @@ async fn execute_prepared(
         selected.authority,
     )
     .await?;
+    let result = if request.output_count == Some(0) {
+        nargout_zero_outputs(request.name, result)
+    } else {
+        result
+    };
     compatibility_checked_builtin_sequence(request.name, request.args.view(), result).map(Some)
 }

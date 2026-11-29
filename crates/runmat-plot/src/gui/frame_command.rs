@@ -137,7 +137,11 @@ pub(super) struct SelectedFrameScene {
 /// Live bindings only. FigureScene replay contains no edit authority.
 pub struct NativeAppEditorBinding {
     pub receiver: GraphicsReceiverRef,
+    /// The editing text of the committed value (a numeric field's number).
     pub committed: String,
+    /// What the field shows while it doesn't have focus (a numeric field's
+    /// ValueDisplayFormat face). Equal to `committed` for text fields.
+    pub face: String,
     pub placeholder: String,
     pub submit: NativeAppEditorSink,
 }
@@ -414,6 +418,20 @@ impl FramePort {
         }
         let visibility = self.app_geometry.read_grid_components_in_view(request)?;
         (!self.close_signal.load(Ordering::Acquire)).then_some(visibility)
+    }
+
+    /// The presented Figure viewport size (logical pixels), which follows
+    /// user resizes of the window.
+    pub fn presented_figure_size(
+        &self,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) -> Option<[f64; 2]> {
+        if self.close_signal.load(Ordering::Acquire) {
+            return None;
+        }
+        let size = self.app_geometry.read_figure_size(receiver, scene)?;
+        (!self.close_signal.load(Ordering::Acquire)).then_some(size)
     }
 
     pub fn presented_table_position(

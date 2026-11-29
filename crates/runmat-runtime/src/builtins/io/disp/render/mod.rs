@@ -5,11 +5,30 @@ const MISSING_STRING_TEXT: &str = "<missing>";
 pub(crate) enum DisplayAtom<'a> {
     Text(&'a str),
     Float(f64),
+    Single(f32),
     Integer(IntValue),
     Complex(f64, f64),
 }
 
 impl DisplayAtom<'_> {
+    /// `disp` of a double or single scalar uses the array field width
+    /// (`disp(pi)` is `    3.1416`); other atoms print as written.
+    pub(crate) fn write_top_level(
+        &self,
+        writer: &mut dyn std::fmt::Write,
+        mode: FormatMode,
+    ) -> std::fmt::Result {
+        let scalar = match self {
+            Self::Float(number) => runmat_value::NumericScalar::F64(*number),
+            Self::Single(number) => runmat_value::NumericScalar::F32(*number),
+            _ => return self.write(writer, mode),
+        };
+        match numeric_grid::FloatLayout::measure(std::iter::once(scalar), mode) {
+            Some(layout) => layout.write_padded(writer, scalar, mode),
+            None => self.write(writer, mode),
+        }
+    }
+
     pub(crate) fn write(
         &self,
         writer: &mut dyn std::fmt::Write,
@@ -18,6 +37,7 @@ impl DisplayAtom<'_> {
         match self {
             Self::Text(line) => writer.write_str(line),
             Self::Float(number) => runmat_value::write_number(writer, *number, mode),
+            Self::Single(number) => runmat_value::write_single_number(writer, *number, mode),
             Self::Integer(number) => write_int(writer, number, mode),
             Self::Complex(real, imaginary) => {
                 runmat_value::write_complex_number(writer, *real, *imaginary, mode)
@@ -43,7 +63,10 @@ pub(crate) fn display_atom(
             let number = tensor.numeric_value_at(0)?;
             match number.into_int_value() {
                 Some(integer) => DisplayAtom::Integer(integer),
-                None => DisplayAtom::Float(number.materialize_f64()),
+                None => match number {
+                    runmat_value::NumericScalar::F32(single) => DisplayAtom::Single(single),
+                    other => DisplayAtom::Float(other.materialize_f64()),
+                },
             }
         }
         _ => return None,
@@ -59,6 +82,7 @@ pub(crate) enum FinitePreview<'a> {
     Table(crate::builtins::table::ManagedTablePreview<'a>),
     Datetime(crate::builtins::datetime::DatetimeTextView<'a>),
     Duration(crate::builtins::duration::DurationTextView<'a>),
+    CalendarDuration(crate::builtins::datetime::CalendarDurationTextView),
     Struct(StructPreview<'a>),
     StructArray(&'a runmat_value::StructArray),
     ObjectArray(&'a runmat_value::ObjectArray),
@@ -101,13 +125,17 @@ impl<'a> FinitePreview<'a> {
         if let Some(duration) = crate::builtins::duration::DurationTextView::new(value)? {
             return Ok(Some(Self::Duration(duration)));
         }
+        if let Some(calendar) = crate::builtins::datetime::CalendarDurationTextView::new(value)? {
+            return Ok(Some(Self::CalendarDuration(calendar)));
+        }
         if let Value::Object(object) = value {
-            use runmat_types::standard::{DATETIME, DURATION};
+            use runmat_types::standard::{CALENDAR_DURATION, DATETIME, DURATION};
             // Specialized display must use its own renderer, even when the
             // finite renderer cannot admit that particular layout.
             if !crate::builtins::table::is_table_value(value)
                 && !object.is_class(DATETIME)
                 && !object.is_class(DURATION)
+                && !object.is_class(CALENDAR_DURATION)
             {
                 return Ok(Some(Self::ObjectSummary(value)));
             }
@@ -129,6 +157,7 @@ impl<'a> FinitePreview<'a> {
             Self::Table(table) => table.width(),
             Self::Datetime(dates) => dates.display_scratch_columns(),
             Self::Duration(duration) => duration.display_scratch_columns(),
+            Self::CalendarDuration(calendar) => calendar.display_scratch_columns(),
         }
     }
 
@@ -159,7 +188,7 @@ impl<'a> FinitePreview<'a> {
     ) -> std::fmt::Result {
         match self {
             Self::Atom(atom) => {
-                atom.write(out, presentation.numeric)?;
+                atom.write_top_level(out, presentation.numeric)?;
                 out.write_char('\n')
             }
             Self::Dense(grid) => grid.write_preview(out, widths, presentation, ending),
@@ -176,6 +205,11 @@ impl<'a> FinitePreview<'a> {
             }),
             Self::Duration(duration) => with_preview_text(out, ending, |out| {
                 duration
+                    .write_display(out, widths)
+                    .map_err(|_| std::fmt::Error)
+            }),
+            Self::CalendarDuration(calendar) => with_preview_text(out, ending, |out| {
+                calendar
                     .write_display(out, widths)
                     .map_err(|_| std::fmt::Error)
             }),
@@ -215,6 +249,17 @@ pub(super) fn borrowed_capture_line(
 
 pub(crate) fn format_for_disp(value: &Value) -> Vec<String> {
     render_value(value, RenderMode::TopLevel)
+}
+
+/// The `name =` body of a real, complex or logical array with more than one
+/// element, in the disp layout; `None` for scalars, empties and other values.
+pub(crate) fn dense_array_display_text(value: &Value) -> Option<String> {
+    dense_array_lines(value).map(|lines| lines.join("\n"))
+}
+
+fn dense_array_lines(value: &Value) -> Option<Vec<String>> {
+    DenseDisplayGrid::from_value(value)?
+        .array_display_lines(runmat_value::get_display_presentation())
 }
 
 pub(crate) fn format_for_display(value: &Value) -> Vec<String> {
@@ -268,7 +313,7 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
         let presentation = get_display_presentation();
         if let Some(atom) = display_atom(value, presentation) {
             let mut line = String::new();
-            atom.write(&mut line, presentation.numeric)
+            atom.write_top_level(&mut line, presentation.numeric)
                 .expect("writing to a String");
             return vec![line];
         }
@@ -285,6 +330,19 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
                 .collect(),
             RenderMode::Nested => vec![crate::builtins::table::table_summary_text(value)
                 .unwrap_or_else(|_| value.to_string())],
+        },
+        Value::Object(_) if crate::builtins::table::is_categorical_operand(value) => match mode {
+            RenderMode::TopLevel => crate::builtins::table::categorical_display_text(value)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| value.to_string())
+                .lines()
+                .map(|line| line.to_string())
+                .collect(),
+            RenderMode::Nested => vec![crate::builtins::table::categorical_summary(value)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| value.to_string())],
         },
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => match mode {
             RenderMode::TopLevel => crate::builtins::datetime::datetime_display_text(value)
@@ -310,6 +368,21 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
                 .flatten()
                 .unwrap_or_else(|| value.to_string())],
         },
+        Value::Object(obj) if obj.is_class(runmat_types::standard::CALENDAR_DURATION) => match mode
+        {
+            RenderMode::TopLevel => {
+                crate::builtins::datetime::calendar_duration_display_text(value)
+                    .map(|text| text.unwrap_or_else(|| value.to_string()))
+                    .unwrap_or_else(|_| value.to_string())
+                    .lines()
+                    .map(|line| line.to_string())
+                    .collect()
+            }
+            RenderMode::Nested => vec![crate::builtins::datetime::calendar_duration_summary(value)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| value.to_string())],
+        },
         Value::String(runmat_value::StringElement::Missing) => vec![MISSING_STRING_TEXT.to_owned()],
         Value::String(runmat_value::StringElement::Text(text)) => match mode {
             RenderMode::TopLevel => split_lines(text),
@@ -329,7 +402,9 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
         Value::Int(i) => vec![format_int(i)],
         Value::Bool(flag) => vec![get_display_presentation().logical(*flag).to_owned()],
         Value::Tensor(tensor) => match mode {
-            RenderMode::TopLevel => split_lines(&tensor.to_string()),
+            RenderMode::TopLevel => {
+                dense_array_lines(value).unwrap_or_else(|| split_lines(&tensor.to_string()))
+            }
             RenderMode::Nested => format_numeric_tensor_nested(tensor),
         },
         Value::SparseTensor(sparse) => match mode {
@@ -351,11 +426,15 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
         },
         Value::Complex(re, im) => vec![format!("{}", Value::Complex(*re, *im))],
         Value::ComplexTensor(tensor) => match mode {
-            RenderMode::TopLevel => split_lines(&tensor.to_string()),
+            RenderMode::TopLevel => {
+                dense_array_lines(value).unwrap_or_else(|| split_lines(&tensor.to_string()))
+            }
             RenderMode::Nested => format_complex_tensor_nested(tensor),
         },
         Value::LogicalArray(logical) => match mode {
-            RenderMode::TopLevel => split_lines(&logical.to_string()),
+            RenderMode::TopLevel => {
+                dense_array_lines(value).unwrap_or_else(|| split_lines(&logical.to_string()))
+            }
             RenderMode::Nested => format_logical_array_nested(logical),
         },
         Value::Struct(struct_value) => match mode {
@@ -365,11 +444,27 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
         Value::StructArray(array) => vec![array.to_string()],
         Value::Cell(cell) => match mode {
             RenderMode::TopLevel => format_cell(cell),
-            RenderMode::Nested => vec![format!(
-                "{} cell",
-                dims_to_string(&canonical_dims(&cell.shape))
-            )],
+            RenderMode::Nested => {
+                let mut line = String::new();
+                write_nested_cell_summary(&mut line, &cell.shape)
+                    .expect("writing a cell summary to a String");
+                vec![line]
+            }
         },
+        // A nested object member shows its size and full class name in
+        // brackets, as the documented display does: `Child: [1×1 pkg.Inner]`.
+        Value::Object(object) if matches!(mode, RenderMode::Nested) => {
+            vec![format!("[1×1 {}]", object.class_name().display_name())]
+        }
+        Value::ObjectArray(array) if matches!(mode, RenderMode::Nested) => {
+            let mut line = String::from("[");
+            write_dimensions_separated(&mut line, array.shape(), '×')
+                .expect("writing dimensions to a String");
+            line.push(' ');
+            line.push_str(array.class_name().display_name());
+            line.push(']');
+            vec![line]
+        }
         Value::ScopedFunctionHandle(_)
         | Value::FunctionHandle(_)
         | Value::ExternalFunctionHandle(_)
@@ -416,8 +511,8 @@ pub(crate) fn format_member_lines(name: &str, value: &Value) -> Vec<String> {
 mod left_grid;
 use left_grid::LeftGrid;
 
-#[cfg(test)]
 mod objects;
+pub(crate) use objects::default_object_display_lines;
 #[cfg(test)]
 pub(crate) use objects::DETAILS_STAGED_BINDING;
 

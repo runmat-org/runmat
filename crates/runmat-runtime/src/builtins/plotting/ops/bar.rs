@@ -207,6 +207,7 @@ async fn bar_impl(
     let render_result = render_active_plot(config.builtin_name, opts, move |figure, axes| {
         let style = style.clone();
         let arg = input.take().expect("bar input consumed once");
+        // GPU bars are packed at 1..n or at the explicit X positions.
         if !style.requires_cpu_path() {
             if let Some(handle) = arg.gpu_handle() {
                 match build_bar_gpu_series(arg.x_tensor().cloned(), handle, &style, config)? {
@@ -220,6 +221,7 @@ async fn bar_impl(
                             let plot_index = figure.add_bar_chart_on_axes(bar, axes);
                             plot_indices_slot.borrow_mut().push((axes, plot_index));
                         }
+                        place_category_ticks(figure, axes, hold_enabled);
                         return Ok(());
                     }
                     Some(_) | None => {}
@@ -237,6 +239,7 @@ async fn bar_impl(
             let plot_index = figure.add_bar_chart_on_axes(bar, axes);
             plot_indices_slot.borrow_mut().push((axes, plot_index));
         }
+        place_category_ticks(figure, axes, hold_enabled);
         Ok(())
     });
     if !hold_enabled {
@@ -318,6 +321,20 @@ fn is_numeric_scalar_value(value: &Value) -> bool {
     }
 }
 
+/// `bar(x, y)` places the bars at the X values (R2026a); `None` keeps 1..n.
+fn bar_positions_from_x(x_tensor: Option<&Tensor>, rows: usize) -> Option<Vec<f64>> {
+    let x = x_tensor?;
+    if numeric_tensor_len(x) != rows {
+        return None;
+    }
+    (0..rows)
+        .map(|index| {
+            x.numeric_value_at(index)
+                .map(|value| value.materialize_f64())
+        })
+        .collect()
+}
+
 fn build_bar_chart_with_x(
     x_tensor: Option<Tensor>,
     values: Vec<f64>,
@@ -326,10 +343,15 @@ fn build_bar_chart_with_x(
     if values.is_empty() {
         return Err(config.invalid("input cannot be empty"));
     }
+    let positions = bar_positions_from_x(x_tensor.as_ref(), values.len());
     let labels = category_labels_from_x(x_tensor, values.len(), config)?;
-    BarChart::new(labels, values)
+    let mut chart = BarChart::new(labels, values)
         .map(|chart| chart.with_orientation(config.orientation))
-        .map_err(|err| config.internal(&err))
+        .map_err(|err| config.internal(&err))?;
+    if let Some(positions) = positions {
+        chart.set_positions(positions);
+    }
+    Ok(chart)
 }
 
 fn build_bar_gpu_series(
@@ -355,6 +377,7 @@ fn build_bar_gpu_series(
     {
         return Err(config.invalid("gpuArray shape mismatch"));
     }
+    let placement = GpuBarPlacement::new(bar_positions_from_x(x_tensor.as_ref(), shape.rows));
     let labels = category_labels_from_x(x_tensor, shape.rows, config)?;
     let Some((context, mut gpu_exports)) =
         super::gpu_helpers::GpuBufferExports::prepare(&[values], config.builtin_name)?
@@ -373,11 +396,12 @@ fn build_bar_gpu_series(
             values_buffer: exported.clone().into(),
             row_count: shape.rows as u32,
             scalar,
+            positions: placement.shader_positions(),
         };
         if shape.cols == 1 {
             let params = BarGpuParams {
                 color: style.face_rgba(),
-                bar_width: style.bar_width,
+                bar_width: placement.shader_width(style.bar_width),
                 series_index: 0,
                 series_count: 1,
                 source_row_count: shape.source_rows as u32,
@@ -406,8 +430,9 @@ fn build_bar_gpu_series(
             gpu_exports.record_completed_effect();
             let bounds = build_bar_gpu_bounds(
                 values,
+                &placement,
                 shape.rows,
-                params.bar_width,
+                style.bar_width,
                 config,
                 &gpu_exports.protected_handles(),
             )?;
@@ -419,7 +444,7 @@ fn build_bar_gpu_series(
                 vertex_count,
                 bounds,
                 params.color,
-                params.bar_width,
+                style.bar_width,
             )
             .with_orientation(config.orientation)
             .with_gpu_source_layout(
@@ -429,12 +454,13 @@ fn build_bar_gpu_series(
                 shape.source_rows,
                 shape.transposed,
             );
-            return Ok(vec![chart]);
+            return Ok(vec![placement.place(chart)]);
         }
         build_bar_gpu_matrix_charts(
             &context,
             values,
             &inputs,
+            &placement,
             labels,
             shape,
             style,
@@ -449,6 +475,7 @@ fn build_bar_gpu_matrix_charts(
     context: &runmat_plot::SharedWgpuContext,
     values: &GpuTensorHandle,
     inputs: &BarGpuInputs,
+    placement: &GpuBarPlacement,
     labels: Vec<String>,
     shape: BarMatrixShape,
     style: &BarStyle,
@@ -460,10 +487,11 @@ fn build_bar_gpu_matrix_charts(
         BarLayout::Stacked => BarLayoutMode::Stacked,
     };
     let bounds = if style.layout == BarLayout::Stacked {
-        build_stacked_bar_gpu_bounds(values, shape, style.bar_width, config)?
+        build_stacked_bar_gpu_bounds(values, placement, shape, style.bar_width, config)?
     } else {
         build_bar_gpu_bounds(
             values,
+            placement,
             shape.rows,
             style.bar_width,
             config,
@@ -475,7 +503,7 @@ fn build_bar_gpu_matrix_charts(
     for col in 0..shape.cols {
         let params = BarGpuParams {
             color: style.face_rgba(),
-            bar_width: style.bar_width,
+            bar_width: placement.shader_width(style.bar_width),
             series_index: col as u32,
             series_count: shape.cols as u32,
             source_row_count: shape.source_rows as u32,
@@ -517,7 +545,7 @@ fn build_bar_gpu_matrix_charts(
             vertex_count,
             bounds,
             params.color,
-            params.bar_width,
+            style.bar_width,
         )
         .with_orientation(config.orientation)
         .with_gpu_source_layout(
@@ -532,7 +560,7 @@ fn build_bar_gpu_matrix_charts(
         } else {
             chart.with_group(col, shape.cols)
         };
-        charts.push(chart);
+        charts.push(placement.place(chart));
     }
     Ok(charts)
 }
@@ -621,6 +649,52 @@ impl BarMatrixShape {
     }
 }
 
+/// Put the category axis ticks at the bar positions, as R2026a `bar`/`barh` do when the
+/// axes is not held and there are fewer than 16 bar positions: `XTick` (or `YTick` for
+/// `barh`) becomes the positions 1..n in manual mode, so `yticks()` reads them and
+/// `yticklabels(names)` labels every bar. Auto tick labels still show the X values.
+fn place_category_ticks(figure: &mut runmat_plot::plots::Figure, axes: usize, hold_enabled: bool) {
+    const MAX_TICKED_POSITIONS: usize = 16;
+    if hold_enabled {
+        return;
+    }
+    let plot_axes = figure.plot_axes_indices().to_vec();
+    let positioned = figure
+        .plots()
+        .enumerate()
+        .filter(|(index, _)| plot_axes.get(*index).copied().unwrap_or(0) == axes)
+        .find_map(|(_, plot)| match plot {
+            runmat_plot::plots::PlotElement::Bar(bar) => bar.positions().map(|positions| {
+                let is_x = matches!(
+                    bar.orientation,
+                    runmat_plot::plots::bar::Orientation::Vertical
+                );
+                (is_x, positions.to_vec())
+            }),
+            _ => None,
+        });
+    let (is_x, positions) = match positioned {
+        // bar(x, y): ticks at the X values.
+        Some((is_x, mut positions)) => {
+            positions.retain(|p| p.is_finite());
+            positions.sort_by(|a, b| a.total_cmp(b));
+            positions.dedup();
+            (is_x, positions)
+        }
+        None => {
+            let Some((is_x, labels)) = figure.categorical_axis_labels_for_axes(axes) else {
+                return;
+            };
+            (is_x, (1..=labels.len()).map(|index| index as f64).collect())
+        }
+    };
+    let count = positions.len();
+    if count == 0 || count >= MAX_TICKED_POSITIONS {
+        return;
+    }
+    figure.set_axes_single_axis_ticks(axes, is_x, positions);
+}
+
 fn numeric_tensor_len(tensor: &Tensor) -> usize {
     tensor_utils::tensor_element_len(tensor)
 }
@@ -658,8 +732,62 @@ fn category_labels_from_x(
     Ok(labels)
 }
 
+/// Where GPU-packed bars sit along the category axis: 1..n, or the X
+/// values of `bar(x, y)` with the width scaled by their smallest gap.
+struct GpuBarPlacement {
+    positions: Option<Vec<f64>>,
+    spacing: f32,
+}
+
+impl GpuBarPlacement {
+    fn new(positions: Option<Vec<f64>>) -> Self {
+        let spacing = positions
+            .as_deref()
+            .map_or(1.0, runmat_plot::plots::bar::bar_position_spacing);
+        Self { positions, spacing }
+    }
+
+    fn shader_positions(&self) -> Option<Vec<f32>> {
+        self.positions
+            .as_ref()
+            .map(|positions| positions.iter().map(|value| *value as f32).collect())
+    }
+
+    /// The shader's bar width in data units.
+    fn shader_width(&self, bar_width: f32) -> f32 {
+        bar_width * self.spacing
+    }
+
+    /// The category-axis extent of every bar.
+    fn category_range(&self, rows: usize, bar_width: f32) -> (f32, f32) {
+        let half = self.shader_width(bar_width) * 0.5;
+        let Some(positions) = &self.positions else {
+            return (1.0 - half, rows as f32 + half);
+        };
+        let (low, high) = positions
+            .iter()
+            .filter(|value| value.is_finite())
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
+                (low.min(*value), high.max(*value))
+            });
+        if low.is_finite() && high.is_finite() {
+            (low as f32 - half, high as f32 + half)
+        } else {
+            (1.0 - half, rows as f32 + half)
+        }
+    }
+
+    fn place(&self, chart: BarChart) -> BarChart {
+        match &self.positions {
+            Some(positions) => chart.with_gpu_positions(positions.clone()),
+            None => chart,
+        }
+    }
+}
+
 fn build_bar_gpu_bounds(
     values: &GpuTensorHandle,
+    placement: &GpuBarPlacement,
     rows: usize,
     bar_width: f32,
     config: BarRenderConfig,
@@ -670,8 +798,7 @@ fn build_bar_gpu_bounds(
     )?;
     let min_value = min_value.min(0.0);
     let max_value = max_value.max(0.0);
-    let min_category = 1.0 - bar_width * 0.5;
-    let max_category = rows as f32 + bar_width * 0.5;
+    let (min_category, max_category) = placement.category_range(rows, bar_width);
     Ok(match config.orientation {
         Orientation::Vertical => BoundingBox::new(
             Vec3::new(min_category, min_value, 0.0),
@@ -686,6 +813,7 @@ fn build_bar_gpu_bounds(
 
 fn build_stacked_bar_gpu_bounds(
     values: &GpuTensorHandle,
+    placement: &GpuBarPlacement,
     shape: BarMatrixShape,
     bar_width: f32,
     config: BarRenderConfig,
@@ -731,8 +859,7 @@ fn build_stacked_bar_gpu_bounds(
     }
     let min_value = min_neg.min(0.0) as f32;
     let max_value = max_pos.max(0.0) as f32;
-    let min_category = 1.0 - bar_width * 0.5;
-    let max_category = shape.rows as f32 + bar_width * 0.5;
+    let (min_category, max_category) = placement.category_range(shape.rows, bar_width);
     Ok(match config.orientation {
         Orientation::Vertical => BoundingBox::new(
             Vec3::new(min_category, min_value, 0.0),
@@ -1020,6 +1147,7 @@ fn build_bar_series_from_matrix(
     if matrix.cols == 0 {
         return Err(config.invalid("input cannot be empty"));
     }
+    let positions = bar_positions_from_x(x_tensor.as_ref(), matrix.rows);
     let labels = category_labels_from_x(x_tensor, matrix.rows, config)?;
     let mut charts = Vec::with_capacity(matrix.cols);
     let mut pos_offsets = vec![0.0f64; matrix.rows];
@@ -1037,6 +1165,9 @@ fn build_bar_series_from_matrix(
             chart = chart.with_stack_offsets(offsets).with_group(0, 1);
         } else {
             chart = chart.with_group(col, matrix.cols);
+        }
+        if let Some(positions) = &positions {
+            chart.set_positions(positions.clone());
         }
         charts.push(chart);
     }
@@ -1301,6 +1432,57 @@ pub(crate) mod tests {
         assert_eq!(figure.title.as_deref().unwrap_or_default(), "");
         assert_eq!(figure.x_label.as_deref().unwrap_or_default(), "");
         assert_eq!(figure.y_label.as_deref().unwrap_or_default(), "");
+    }
+
+    #[test]
+    fn bar_and_barh_tick_the_bar_positions_unless_held_or_sixteen_or_more() {
+        let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+        setup_plot_tests();
+        let ticks = || {
+            let figure = crate::builtins::plotting::clone_figure(
+                crate::builtins::plotting::current_figure_handle(),
+            )
+            .expect("bar figure exists");
+            (
+                figure.x_axis_ticks_for_axes(0),
+                figure.y_axis_ticks_for_axes(0),
+            )
+        };
+        crate::builtins::plotting::state::reset_hold_state_for_run();
+        // No current figure yet when this test runs alone.
+        let _ = crate::builtins::plotting::state::clear_figure(None);
+        let _ = barh_builtin(vec![Value::Tensor(tensor_from(&[
+            3.0, -1.5, 2.25, 0.8, -0.4,
+        ]))]);
+        assert_eq!(ticks(), (None, Some(vec![1.0, 2.0, 3.0, 4.0, 5.0])));
+        // NextPlot 'replace' resets the axes properties: barh's manual YTick goes.
+        let _ = bar_builtin(vec![Value::Tensor(tensor_from(&[4.0, 2.0, 7.0]))]);
+        assert_eq!(ticks(), (Some(vec![1.0, 2.0, 3.0]), None));
+        // bar(x, y) places the bars at x and ticks them there.
+        let _ = bar_builtin(vec![
+            Value::Tensor(tensor_from(&[10.0, 20.0, 40.0])),
+            Value::Tensor(tensor_from(&[4.0, 2.0, 7.0])),
+        ]);
+        assert_eq!(ticks(), (Some(vec![10.0, 20.0, 40.0]), None));
+        {
+            let figure = crate::builtins::plotting::clone_figure(
+                crate::builtins::plotting::current_figure_handle(),
+            )
+            .expect("bar figure exists");
+            let runmat_plot::plots::PlotElement::Bar(bar) = figure.plots().next().unwrap() else {
+                panic!("expected bar");
+            };
+            assert_eq!(bar.positions(), Some(&[10.0, 20.0, 40.0][..]));
+        }
+        let sixteen: Vec<f64> = (1..=16).map(f64::from).collect();
+        crate::builtins::plotting::state::clear_figure(None).unwrap();
+        let _ = bar_builtin(vec![Value::Tensor(tensor_from(&sixteen))]);
+        assert_eq!(ticks(), (None, None));
+        let _ = bar_builtin(vec![Value::Tensor(tensor_from(&[1.0, 2.0]))]);
+        crate::builtins::plotting::state::set_hold(crate::builtins::plotting::state::HoldMode::On);
+        let _ = bar_builtin(vec![Value::Tensor(tensor_from(&[1.0, 2.0, 3.0, 4.0]))]);
+        assert_eq!(ticks(), (Some(vec![1.0, 2.0]), None));
+        crate::builtins::plotting::state::reset_hold_state_for_run();
     }
 
     #[test]
@@ -1646,6 +1828,26 @@ pub(crate) mod tests {
         assert_eq!(charts[0].values().unwrap(), &[2.0, 6.0, 9.0]);
         assert_eq!(charts[1].values().unwrap(), &[11.0, 22.0, 32.0]);
         assert_eq!(charts[0].labels, vec!["1980", "1990", "2000"]);
+    }
+
+    #[test]
+    fn gpu_bars_sit_at_x_with_the_width_scaled_by_the_smallest_gap() {
+        let implicit = GpuBarPlacement::new(None);
+        assert_eq!(implicit.shader_positions(), None);
+        assert_eq!(implicit.shader_width(0.8), 0.8);
+        assert_eq!(implicit.category_range(3, 0.8), (0.6, 3.4));
+
+        let placed = GpuBarPlacement::new(Some(vec![10.0, 20.0, 40.0]));
+        assert_eq!(placed.shader_positions(), Some(vec![10.0, 20.0, 40.0]));
+        assert_eq!(placed.shader_width(0.8), 8.0);
+        assert_eq!(placed.category_range(3, 0.8), (6.0, 44.0));
+        let chart = placed.place(BarChart::new(vec!["a".into(); 3], vec![1.0; 3]).unwrap());
+        assert_eq!(chart.positions(), Some(&[10.0, 20.0, 40.0][..]));
+
+        // Non-finite X values do not widen the axis range.
+        let gaps = GpuBarPlacement::new(Some(vec![1.0, f64::NAN, 1.5]));
+        assert_eq!(gaps.shader_width(1.0), 0.5);
+        assert_eq!(gaps.category_range(3, 1.0), (0.75, 1.75));
     }
 
     #[test]

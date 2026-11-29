@@ -26,6 +26,8 @@ pub(crate) mod plot_replay;
 #[cfg(not(feature = "graphics-replay"))]
 pub(crate) mod project;
 #[cfg(not(feature = "graphics-replay"))]
+pub(crate) mod remote_inputs;
+#[cfg(not(feature = "graphics-replay"))]
 pub(crate) mod session;
 #[cfg(not(feature = "graphics-replay"))]
 pub(crate) mod streams;

@@ -2,9 +2,7 @@
 use super::*;
 use crate::context::RuntimeContext;
 
-#[cfg(not(target_arch = "wasm32"))]
 mod controls;
-#[cfg(not(target_arch = "wasm32"))]
 mod encoding;
 
 const NAME: &str = "parquetwrite";
@@ -40,14 +38,6 @@ pub(crate) async fn parquetwrite_builtin(
     if !is_tabular_class(table) {
         return Err(invalid("expected a table or timetable"));
     }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = filename;
-        Err(invalid(
-            "Parquet encoding is available in native host runtimes",
-        ))
-    }
-    #[cfg(not(target_arch = "wasm32"))]
     {
         use crate::builtins::io::tabular::table_write::{self, WriterIdentity};
         use runmat_builtins::PARQUETWRITE_IO_ERROR;
@@ -59,14 +49,15 @@ pub(crate) async fn parquetwrite_builtin(
         if path.as_os_str().is_empty() {
             return Err(invalid("filename must be nonempty scalar text"));
         }
-        if scalar_text(&filename, "filename")?.contains("://") {
+        // Remote locations (s3://, gs://, wasbs://, hdfs://, runmat-server://,
+        // https:// object URLs) route through the filesystem layer; internet
+        // http(s):// locations refuse writes there. Other URL schemes are not
+        // locations.
+        if scalar_text(&filename, "filename")?.contains("://")
+            && !runmat_filesystem::remote_location::is_remote_location(&path)
+        {
             return Err(invalid(
-                "writing remote Parquet URLs is not supported by the selected table writer",
-            ));
-        }
-        if selected_row_names(table, &[])?.is_some() {
-            return Err(invalid(
-                "Parquet table row-name encoding is not available yet",
+                "writing to this URL is not supported; write to a file or a remote storage location",
             ));
         }
         let writer = WriterIdentity {
@@ -85,12 +76,14 @@ pub(crate) async fn parquetwrite_builtin(
         let original_names = table_variable_names_from_object(table)?;
         let rows = table_height(table)?;
         let axis = parquet_write_axis(table, rows).map_err(|cause| invalid(cause.message()))?;
+        let row_names = crate::builtins::table::import::parquet_write_row_names(table, rows)
+            .map_err(|cause| invalid(cause.message()))?;
         let options =
             controls::Options::parse(args.view().range(1..)?, original_names.clone(), rows)?;
         let values =
             table_variables_ref(table)?.ok_or_else(|| invalid("missing variable storage"))?;
         work.check()?;
-        let data = encoding::encode(rows, &original_names, values, options, axis)?;
+        let data = encoding::encode(rows, &original_names, values, options, axis, row_names)?;
         work.check()?;
         let publication = table_write::publish(runtime, writer, &selected, &data);
         match runtime {

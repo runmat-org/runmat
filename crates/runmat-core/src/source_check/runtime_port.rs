@@ -180,7 +180,7 @@ fn project(
     document: CheckedDocument,
     provider_identity: Option<Weak<dyn Send + Sync>>,
 ) -> Result<AnalyzedSource, RuntimeError> {
-    let facts = document.analyzer.ok_or_else(|| {
+    let mut facts = document.analyzer.ok_or_else(|| {
         failure(
             "RunMat:CodeAnalyzer:CheckFailed",
             "source analyzer facts are missing",
@@ -251,6 +251,7 @@ fn project(
             severity,
             source: point.path,
             location,
+            multiline: facts.multiline.remove(&index).unwrap_or_default(),
             replacement,
             suppression,
         });

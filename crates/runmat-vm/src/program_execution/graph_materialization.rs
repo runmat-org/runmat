@@ -177,6 +177,7 @@ pub(crate) fn materialize_graph_capture(
                 environment: call.environment.clone(),
                 console: call.console,
                 current_folder: None,
+                pool: None,
             }
         }
         GraphInvocationMaterialization::Script(controls) => controls,

@@ -131,11 +131,11 @@ use runmat_filesystem::{
 use runmat_value::{CellArray, IntegerStorage};
 use serde::Deserialize;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 
-fn serial_test_guard() -> MutexGuard<'static, ()> {
+fn serial_test_guard() -> runmat_filesystem::ProviderOverrideGuard {
     runmat_filesystem::provider_override_lock()
 }
 

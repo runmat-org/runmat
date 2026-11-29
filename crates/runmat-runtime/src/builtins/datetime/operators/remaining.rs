@@ -127,12 +127,8 @@ fn compare(lhs: &Value, rhs: &Value, invert: bool) -> BuiltinResult<Value> {
         .map(|((lm, rm), (ld, rd))| {
             let equal = super::calendar_component_equal(*lm, *rm)
                 && super::calendar_component_equal(*ld, *rd);
-            if equal != invert {
-                1.
-            } else {
-                0.
-            }
+            equal != invert
         })
         .collect();
-    tensor_or_scalar(values, shape)
+    logical_or_scalar(values, shape)
 }

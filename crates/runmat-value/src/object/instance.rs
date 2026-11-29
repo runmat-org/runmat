@@ -1,6 +1,6 @@
 use super::{
-    DynamicPropertyDef, NativeObjectPayload, ObjectPayload, SelectedObjectClassFacts,
-    SharedObjectPayload, UnboundedObjectBuilder,
+    DynamicPropertyDef, ObjectPayload, SelectedObjectClassFacts, SharedObjectPayload,
+    UnboundedObjectBuilder,
 };
 use crate::{ExactHostAllocationPermit, ExactHostNumericAllocationError, ExactOrderedMap, Value};
 use runmat_types::ClassIdentity;
@@ -317,27 +317,14 @@ impl ObjectInstance {
         let Some(payload) = self.generation_mut_unique() else {
             return Err(value);
         };
-        let result = payload.properties.try_replace_unique(name, value);
-        if result.is_ok() && name == super::native::PORTFOLIO_COVARIANCE {
-            payload.discard_stale_portfolio_covariance();
-        }
-        result
+        payload.properties.try_replace_unique(name, value)
     }
 
     /// Borrow an existing slot only when both original payload and map are
     /// already unique. This never copies backing, changes claims, or grows a map.
     pub fn try_property_mut_unique(&mut self, name: &str) -> Option<&mut Value> {
         let payload = self.generation_mut_unique()?;
-        let value = payload.properties.try_get_mut_unique(name)?;
-        // The caller can replace the matrix itself through this mutable slot.
-        // Drop the proof before allowing a change the payload cannot observe.
-        if name == super::native::PORTFOLIO_COVARIANCE {
-            if let Some(NativeObjectPayload::AuthoredPortfolio(state)) = &mut payload.native_payload
-            {
-                state.0 = None;
-            }
-        }
-        Some(value)
+        payload.properties.try_get_mut_unique(name)
     }
 
     /// Explicit ordinary-policy property edit. This may copy a shared

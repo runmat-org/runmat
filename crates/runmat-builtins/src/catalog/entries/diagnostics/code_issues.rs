@@ -88,6 +88,7 @@ pub const CODE_ISSUES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             BuiltinDocumentationSection { heading: "Choose analyzer rules", paragraphs: &[
                 "The default `CodeAnalyzerConfiguration='active'` looks for `resources/codeAnalyzerConfiguration.json` beside each source or in an enclosing folder. Use `'factory'` to skip folder settings, or pass a configuration filename to use the same rules for every selected file.",
                 "The factory rules report assignments that display their result because they end without a semicolon. `NOPTS` applies in scripts and `NOPRT` applies in functions. Set `enabled` to false for either rule if you want to keep that output.",
+                "`GVMIS` warns about `global` declarations by default. Set `enabled` to false to turn it off. Set `enabled` to true for `DAFPV` to report `persistent` declarations. Changing a rule's `severity` changes the report, not whether the code can run.",
                 "Use `LLMNC` to limit characters per line, `FCNIL` and `FCNOL` to limit declared function inputs and outputs, `FCNLL` to limit source lines in a function, and `MNCSN` to limit nested control statements. An outermost control statement has nesting level one. Set `enabled` to true and supply a `limit` for each check. Line length takes a positive limit; the other checks also accept zero. Set `severity` and `messageText` to customize the report. A nested configuration inherits unspecified settings from the closest parent unless `baseConfiguration` is `factory`. Unsupported rule definitions produce a configuration error.",
                 "To report specific names, add a check ID and set `enabled` to true. For a call such as `abs(x)`, set `rule` to `{\"template\":\"functionCall\",\"functionNames\":\"abs\"}`. For variable declarations, use `variableName` with `variableNames`. Either name list can be a string or an array of strings. The call check uses resolved source calls; strings, comments, array indexing, and dynamically selected functions do not trigger it.",
             ] },
@@ -98,7 +99,9 @@ pub const CODE_ISSUES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "`NOPTS` and `NOPRT` add missing semicolons. `STRQUOT` replaces a call such as `string('label')` with a double-quoted string literal when the call resolves to the builtin.",
             ] },
             BuiltinDocumentationSection { heading: "Supported inputs", paragraphs: &[
-                "The analyzer reads `.m` files. Live Scripts and MATLAB apps are not supported yet. Use `export(report, 'issues.sarif')` to write a report. Applying fixes through the report object is not available yet.",
+                "Analyze `.m` files, Live Scripts (`.mlx`) and apps (`.mlapp`). A folder selects every such file in it. In a Live Script, text lines are read as comments, so line numbers match the Live Editor's numbering. `fix` changes only `.m` files: it ignores `.mlx` and `.mlapp` files.",
+                "In `report.Issues`, `Location`, `Description` and `FullFilename` are string columns. `Severity` (`info`, `warning` or `error`), `Fixability` (`auto` or `manual`) and `CheckID` are categorical columns, so compare them with `==`, for example `report.Issues(report.Issues.CheckID == \"NOPTS\", :)`. `LineStart`, `LineEnd`, `ColumnStart` and `ColumnEnd` are double. `SuppressedIssues` adds a `Suppression` string column after `Description`.",
+                "Use `export(report, 'issues.sarif')` to write a report. The SARIF file lists all analyzed files, even ones with no issues.",
             ] },
         ],
         examples: &[BuiltinExample {

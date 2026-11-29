@@ -104,14 +104,44 @@ pub(super) fn execute_retained<'a>(
     authority: Option<direct_call_observation::RegistrationAuthority>,
 ) -> impl std::future::Future<Output = Result<crate::execution::RootedValueSequence, RuntimeError>> + 'a
 {
+    // A half operand of a builtin whose half form is its double owner plus
+    // one rounding runs that owner on widened operands (no placement route).
+    if let SelectedImplementation::Canonical(binding) = implementation {
+        let emulation = execution
+            .iter()
+            .any(|value| crate::execution::half::prototype(value).is_some())
+            .then(|| {
+                crate::execution::half::HalfEmulation::for_builtin(binding.identity.builtin.name)
+            })
+            .flatten();
+        if let Some(emulation) = emulation {
+            return Either::Left(Box::pin(emulation.execute(
+                binding.identity.builtin.name,
+                execution,
+                context,
+                move |widened, context| {
+                    implementation.invoke_retained(widened, context, requested_outputs, None)
+                },
+            ))
+                as std::pin::Pin<Box<dyn std::future::Future<Output = _> + 'a>>);
+        }
+    }
     // Selection/admission remains lazy. Retire ordinary invocation before
     // constructing a gather retry, so its cold preparation frame does not
     // surround every nested CPU call. Both phases retain the original roots.
     let first_execution = execution.fork();
     let first_context = context.clone();
     let first = futures::future::lazy(move |_| {
+        // Half values have no placement-selected or prepared host numeric
+        // route: a call with a half operand is never admitted to one, so its
+        // canonical body runs the ordinary half implementation.
+        let half_operand = first_execution
+            .iter()
+            .any(|value| crate::execution::half::prototype(value).is_some());
         let sink = match (observation, implementation, authority) {
-            (Some(observation), SelectedImplementation::Canonical(binding), Some(authority)) => {
+            (Some(observation), SelectedImplementation::Canonical(binding), Some(authority))
+                if !half_operand =>
+            {
                 observation.sink(binding, authority, requested_outputs)
             }
             _ => None,
@@ -119,20 +149,23 @@ pub(super) fn execute_retained<'a>(
         implementation.invoke_retained(first_execution, first_context, requested_outputs, sink)
     })
     .flatten();
-    crate::execution::after_result(first.map(Ok), move |result| match result {
-        Err(error) if should_retry_with_gpu_gather_values(&error, execution.iter()) => {
-            if let Some(observation) = observation {
-                observation.invalidate_retry();
+    Either::Right(crate::execution::after_result(
+        first.map(Ok),
+        move |result| match result {
+            Err(error) if should_retry_with_gpu_gather_values(&error, execution.iter()) => {
+                if let Some(observation) = observation {
+                    observation.invalidate_retry();
+                }
+                if let Some(recorder) =
+                    runmat_accelerate_api::observation::current_provider_observation()
+                {
+                    recorder.execution_disposition(runmat_accelerate_api::observation::ProviderExecutionDisposition::SharedRuntimeFallback);
+                }
+                Either::Right(retry(implementation, execution, context, requested_outputs))
             }
-            if let Some(recorder) =
-                runmat_accelerate_api::observation::current_provider_observation()
-            {
-                recorder.execution_disposition(runmat_accelerate_api::observation::ProviderExecutionDisposition::SharedRuntimeFallback);
-            }
-            Either::Right(retry(implementation, execution, context, requested_outputs))
-        }
-        result => Either::Left(std::future::ready(result)),
-    })
+            result => Either::Left(std::future::ready(result)),
+        },
+    ))
 }
 
 async fn retry(

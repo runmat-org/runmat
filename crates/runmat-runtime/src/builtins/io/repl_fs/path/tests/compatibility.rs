@@ -71,8 +71,8 @@ fn matlab_mode_rejects_resident_codes_before_provider_lookup() {
 
 #[test]
 fn resident_numeric_path_uses_its_exact_provider_and_retains_the_source() {
+    let _filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
     crate::builtins::common::test_support::with_test_provider(|provider| {
-        let _lock = runmat_filesystem::provider_override_lock();
         let _guard = PathGuard::new();
         let text = "resident-path";
         let tensor = Tensor::new(

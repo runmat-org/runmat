@@ -90,6 +90,19 @@ fn var_unchecked(key: &str) -> io::Result<String> {
     }
 }
 
+/// Remote locations (`s3://`, `wasbs://`, ...) read their credentials from
+/// this session's environment, so `setenv("AWS_ACCESS_KEY_ID", ...)` in a
+/// program applies to the file calls after it. Without an active session the
+/// reader sees the process environment (native) or the browser session map.
+pub(crate) fn install_remote_setting_source() {
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        runmat_filesystem::remote_location::credentials::set_setting_source(Some(
+            std::sync::Arc::new(|name: &str| var_unchecked(name).ok()),
+        ));
+    });
+}
+
 pub fn try_vars() -> io::Result<Vec<(String, String)>> {
     require_effect_io(runmat_types::EffectKind::EnvironmentRead)?;
     if let Some(context) = crate::context::legacy::active() {
@@ -220,6 +233,29 @@ mod tests {
     use super::*;
     use crate::{context::RuntimeContext, execution::RuntimeExecutionService};
     use std::rc::Rc;
+
+    #[test]
+    fn remote_location_credentials_follow_the_session_environment() {
+        use runmat_filesystem::remote_location::credentials::setting;
+        let context = RuntimeContext::with_frozen_environment(
+            Rc::new(RuntimeExecutionService::new()),
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            vec![("MW_WASB_SAS_TOKEN".into(), "sv=session".into())],
+        )
+        .unwrap();
+        let _scope = crate::context::RuntimeContextGuard::enter(context);
+        assert_eq!(setting("MW_WASB_SAS_TOKEN").as_deref(), Some("sv=session"));
+        // setenv in a program reaches the next remote file call.
+        try_set_var("AWS_ACCESS_KEY_ID", "set-in-program").unwrap();
+        assert_eq!(
+            setting("AWS_ACCESS_KEY_ID").as_deref(),
+            Some("set-in-program")
+        );
+        // A variable the session lacks is unset, whatever the process holds.
+        try_remove_var("AWS_ACCESS_KEY_ID").unwrap();
+        assert_eq!(setting("AWS_ACCESS_KEY_ID"), None);
+        assert_eq!(setting("PATH"), None);
+    }
 
     #[test]
     fn deterministic_temp_directory_uses_only_the_selected_snapshot() {

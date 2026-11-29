@@ -14,6 +14,8 @@ pub(super) enum FitclinearAction {
     Prior(Option<Vec<f64>>),
     ScoreTransform(ScoreTransform),
     IterationLimit(usize),
+    BetaTolerance(f64),
+    GradientTolerance(f64),
     Beta(Vec<f64>),
     Bias(f64),
     Ignored,
@@ -128,10 +130,14 @@ pub(super) fn decode_fit_option(
         }
         FitclinearOption::Beta => FitclinearAction::Beta(numeric_vector(value, "Beta")?),
         FitclinearOption::Bias => FitclinearAction::Bias(numeric_scalar(value, "Bias")?),
+        FitclinearOption::BetaTolerance => {
+            FitclinearAction::BetaTolerance(nonnegative_scalar(value, &named.spelling)?)
+        }
+        FitclinearOption::GradientTolerance => {
+            FitclinearAction::GradientTolerance(nonnegative_scalar(value, &named.spelling)?)
+        }
         FitclinearOption::BatchLimit
-        | FitclinearOption::BetaTolerance
         | FitclinearOption::DeltaGradientTolerance
-        | FitclinearOption::GradientTolerance
         | FitclinearOption::NumCheckConvergence
         | FitclinearOption::PostFitBias
         | FitclinearOption::Verbose => FitclinearAction::Ignored,
@@ -208,6 +214,8 @@ pub(super) fn parse_fit_options(
             FitclinearAction::Prior(value) => options.prior = value,
             FitclinearAction::ScoreTransform(value) => options.score_transform = Some(value),
             FitclinearAction::IterationLimit(value) => options.iteration_limit = value,
+            FitclinearAction::BetaTolerance(value) => options.beta_tolerance = value,
+            FitclinearAction::GradientTolerance(value) => options.gradient_tolerance = value,
             FitclinearAction::Beta(value) => options.beta0 = Some(value),
             FitclinearAction::Bias(value) => options.bias0 = Some(value),
             FitclinearAction::Ignored => {}

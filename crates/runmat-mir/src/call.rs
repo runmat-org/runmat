@@ -21,6 +21,13 @@ pub struct MirCall {
     pub workspace_first_name: Option<runmat_types::SymbolName>,
     #[serde(default)]
     pub bare_identifier: bool,
+    /// Set on the call of an unsuppressed expression statement that has no
+    /// statement output of its own (it requests no outputs, or names a
+    /// no-auto-output builtin). When the workspace-first name resolves to a variable at
+    /// run time, the statement displays that variable under its own name, as
+    /// `x` does for any variable `x`.
+    #[serde(default)]
+    pub statement_echo: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_script_secret: Option<LocalScriptSecretUse>,
     /// Only a resolved free call has this layout. Dotted subscript paths
@@ -103,6 +110,40 @@ impl MirCall {
         self.local_script_secret.is_some()
             || matches!(&self.callee, MirCallee::Static(CallableIdentity::Builtin(id))
                 if id.0 == SCRIPT_SECRET_BUILTIN)
+    }
+
+    /// A statement call `f()` or `f();` names its callee (a builtin, a user
+    /// function or an unresolved name) and calls it with nargout = 0, as
+    /// MATLAB does; the semicolon changes display only. The callee's first
+    /// output, when it returns one, becomes ans; expanded arguments
+    /// (`f(c{:})`) take the same route. Executor intrinsics, workspace-first
+    /// names and authored arguments keep their ordinary statement output. A
+    /// bare name (`f;`) is a call only when it resolved to a function at
+    /// compile time.
+    pub fn statement_nargout_zero(&self) -> bool {
+        let callee = match &self.callee {
+            MirCallee::Static(identity) => identity,
+            _ => return false,
+        };
+        let named = match callee {
+            CallableIdentity::Builtin(_)
+            | CallableIdentity::BoundFunction(_)
+            | CallableIdentity::ExternalFunction { .. }
+            | CallableIdentity::ExternalName(_) => true,
+            CallableIdentity::DynamicName(_) => !self.bare_identifier,
+            CallableIdentity::Imported(_)
+            | CallableIdentity::Method(_)
+            | CallableIdentity::AnonymousFunction(_) => false,
+        };
+        named
+            && self.syntax == CallSyntax::Plain
+            && self.workspace_first_name.is_none()
+            && self.authored_arguments.is_none()
+            && self.local_script_secret.is_none()
+            && self.workspace_effect.is_none()
+            && self.environment_effect.is_none()
+            && self.executor_intrinsic().is_none()
+            && !self.requires_local_script_secret()
     }
 
     /// Executor semantics come from the selected builtin contract, not a

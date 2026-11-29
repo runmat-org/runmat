@@ -226,6 +226,17 @@ pub fn table_from_columns(names: Vec<String>, columns: Vec<Value>) -> BuiltinRes
     table_from_columns_with_properties(names, columns, None)
 }
 
+/// A table with `height` rows and no variables.
+pub(crate) fn empty_table_with_rows(height: usize) -> BuiltinResult<Value> {
+    table_from_columns_with_class_and_height(
+        TABLE_CLASS,
+        Vec::new(),
+        Vec::new(),
+        None,
+        Some(height),
+    )
+}
+
 pub fn table_replace_variables_like(
     source: &ObjectInstance,
     variables: StructValue,
@@ -342,7 +353,8 @@ pub(crate) fn table_from_columns_like(
             } else {
                 timetable_row_times(source)?
             };
-            set_timetable_row_times(runtime, object, row_times)?;
+            let row_dimension = timetable_row_dimension_name(source)?;
+            set_timetable_row_times(runtime, object, row_times, Some(row_dimension))?;
         }
     }
     Ok(out)

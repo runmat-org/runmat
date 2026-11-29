@@ -348,7 +348,9 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn vpa_uses_current_digits_when_precision_is_omitted() {
-        let _guard = DIGITS_TEST_LOCK.lock().expect("digits lock");
+        let _guard = DIGITS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         struct DigitsReset;
         impl Drop for DigitsReset {
             fn drop(&mut self) {

@@ -32,6 +32,8 @@ struct Parser {
     superclass_constructor_output: Option<String>,
     sections: Vec<ScriptSection>,
     function_help: Option<FunctionHelpCollector>,
+    /// Names the source assigns; their statements are never command syntax.
+    assigned_names: std::collections::HashSet<String>,
 }
 
 pub fn parse(input: &str) -> Result<Program, SyntaxError> {
@@ -45,6 +47,23 @@ pub fn parse_with_options(input: &str, options: ParserOptions) -> Result<Program
 /// Parse source under the compiler's explicitly selected syntax profile.
 pub fn parse_with_profile(input: &str, profile: ParseProfile) -> Result<Program, SyntaxError> {
     parse_with_profile_observing_line_comments(input, profile, |_, _| {})
+}
+
+/// Parse one interactive submission. `workspace_variables` are the names the
+/// workspace already holds: like names the source assigns, a statement that
+/// starts with one of them is an expression, never command syntax, so after
+/// `x = 5` in an earlier submission `x -1` subtracts
+/// (www.mathworks.com/help/matlab/matlab_prog/command-vs-function-syntax.html).
+pub fn parse_with_profile_and_variables<'a>(
+    input: &str,
+    profile: ParseProfile,
+    workspace_variables: impl IntoIterator<Item = &'a str>,
+) -> Result<Program, SyntaxError> {
+    let mut parser = prepare_parser(input, profile, |_, _| {}, None)?;
+    parser
+        .assigned_names
+        .extend(workspace_variables.into_iter().map(str::to_owned));
+    parser.parse_program()
 }
 
 /// Pass genuine lexer line comments to a source tooling consumer during the
@@ -154,7 +173,9 @@ fn prepare_parser(
         });
     }
 
+    let assigned_names = command::assigned_names(&tokens);
     Ok(Parser {
+        assigned_names,
         tokens,
         pos: 0,
         input: input.to_string(),

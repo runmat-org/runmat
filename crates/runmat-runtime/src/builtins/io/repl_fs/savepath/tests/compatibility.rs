@@ -133,8 +133,8 @@ fn strict_mode_rejects_resident_filename_before_provider_lookup() {
 
 #[test]
 fn resident_numeric_filename_uses_its_exact_provider_and_retains_the_source() {
+    let _filesystem = crate::builtins::common::test_support::filesystem_state_test_guard();
     crate::builtins::common::test_support::with_test_provider(|provider| {
-        let _lock = super::support::lock();
         let directory = tempdir().expect("directory");
         let target = directory.path().join("resident-pathdef.m");
         let text = target.to_string_lossy();

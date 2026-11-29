@@ -39,7 +39,10 @@ pub(super) fn start(local: &Arc<LocalDriver>) -> NativeExecutionResult<()> {
     std::thread::Builder::new()
         .name("native-driver-clock".into())
         .spawn(move || loop {
-            std::thread::sleep(Duration::from_millis(10));
+            // Ticks dispatch driver actions that can run on this thread and
+            // allocate GC values; the sleep between ticks is a GC safe
+            // region so collections elsewhere do not wait for the clock.
+            runmat_gc::gc_safe_region(|| std::thread::sleep(Duration::from_millis(10)));
             let Some(local) = weak.upgrade() else {
                 break;
             };

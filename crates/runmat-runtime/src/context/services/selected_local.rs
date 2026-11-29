@@ -273,6 +273,18 @@ impl RuntimeSelectedLocalServices {
         job: runmat_execution::JobId,
         current_folder: PathBuf,
     ) -> Result<Self, crate::RuntimeError> {
+        Self::for_local_job_with_attachments(job, current_folder, None)
+    }
+
+    /// A local Script job with attached files: the native filesystem, except
+    /// that the staged attachment `root` is read-only through `attached` and
+    /// the root's parent staging folder is hidden.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn for_local_job_with_attachments(
+        job: runmat_execution::JobId,
+        current_folder: PathBuf,
+        attachments: Option<(Arc<dyn FsProvider>, &Path)>,
+    ) -> Result<Self, crate::RuntimeError> {
         let metadata = std::fs::metadata(&current_folder).map_err(|error| {
             invalid_folder(&format!(
                 "batch CurrentFolder {} is not available: {error}",
@@ -289,8 +301,16 @@ impl RuntimeSelectedLocalServices {
             b"runmat-local-batch-job-services-v1\0".as_slice(),
             job.to_string().as_bytes(),
         ]);
+        let native = Arc::new(runmat_filesystem::NativeFsProvider) as Arc<dyn FsProvider>;
+        let native = match attachments {
+            Some((attached, root)) => Arc::new(
+                runmat_filesystem::LocalJobAttachmentFilesystem::new(native, attached, root)
+                    .map_err(|error| mismatch(&error.to_string()))?,
+            ) as Arc<dyn FsProvider>,
+            None => native,
+        };
         let provider = Arc::new(
-            SelectedFsProvider::new(Arc::new(runmat_filesystem::NativeFsProvider), true, true)
+            SelectedFsProvider::new(native, true, true)
                 .map_err(|error| mismatch(&error.to_string()))?,
         ) as Arc<dyn FsProvider>;
         let filesystem = InvocationFilesystem::new(provider, current_folder.clone(), true, true)
@@ -352,6 +372,7 @@ impl RuntimeServicePorts {
         ports.http = None;
         ports.preferences = None;
         ports.user_path = None;
+        ports.installation_settings = None;
         #[cfg(not(target_arch = "wasm32"))]
         {
             ports.process = None;

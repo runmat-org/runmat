@@ -76,7 +76,7 @@ export {
   remoteDriverMemoryBytes,
   REMOTE_DRIVER_COMPLETION_CONTROL_BYTES,
 } from "./execution/remote-driver-resources.js";
-import type { RunInputSelection } from "./generated/collaboration-contracts.js";
+import type { PinnedEntry, RunInputSelection } from "./generated/collaboration-contracts.js";
 import type { WorkspacePublicationOutcome } from "./generated/fea-workspace-contracts.js";
 import type { AuthoredOutputDisplay, PublishedStudyAssessment } from "./fea-contracts.js";
 import type { WorkspaceSealedCommitKey } from "./fs/index.js";
@@ -516,6 +516,16 @@ export type WasmInitInput = RequestInfo | URL | Response | BufferSource | WebAss
 /** Explicit session-isolated settings; omission retains browser persistence. */
 export type ApplicationSettingsMode = "isolatedMemory";
 
+/** Remote storage settings of a browser session (see `RunMatInitOptions.remoteLocations`). */
+export interface RunMatRemoteLocations {
+  serverUrl?: string;
+  token?: string;
+  projectId?: string;
+  azureSasToken?: string;
+  webhdfsUrl?: string;
+  hadoopUserName?: string;
+}
+
 export interface RunMatInitOptions {
   runtimeSettings?: HostRuntimeSettings;
   /** Runtime-only collector credentials; never stored in runtimeSettings or user/project files. */
@@ -534,6 +544,21 @@ export interface RunMatInitOptions {
   wgpuForceFallbackAdapter?: boolean;
   wasmModule?: WasmInitInput;
   fsProvider?: RunMatFilesystemProvider;
+  /**
+   * Remote file locations in the browser. `serverUrl` and `token`: the signed-in
+   * RunMat server session, used by `runmat-server://org/project/...` locations
+   * (the server must allow this page's origin, CORS). `projectId`: the open
+   * project; the server signs `s3://` and `gs://` requests with its
+   * organization's storage connections. `azureSasToken`: a SAS token for
+   * `wasbs://` locations (scope it to one container, with an expiry).
+   * `webhdfsUrl`: the name node's WebHDFS address for `hdfs://` locations
+   * (without it, `hdfs://host/path` uses `http://host:9870`); `hadoopUserName`:
+   * the user on clusters with simple authentication. Each bucket, container or
+   * cluster must allow this page's origin (CORS). `https://` S3 and Azure Blob
+   * object URLs use the `s3://` and `wasbs://` settings; other `http(s)://`
+   * URLs are read anonymously and read only.
+   */
+  remoteLocations?: RunMatRemoteLocations;
   packageCache?: IndexedDbPackageCacheOptions & {
     provider?: RunMatPackageCacheProvider;
   };
@@ -1542,6 +1567,19 @@ export interface RunMatSessionHandle {
   fusionPlanForSource?(source: string): Promise<FusionPlanSnapshot | null>;
   setFsProvider?(provider: RunMatFilesystemProvider): Promise<void>;
   packageCacheSnapshot(): Promise<PackageCacheSnapshot | null>;
+  /**
+   * Replaces the session's remote storage settings (`remoteLocations` at init),
+   * for example after the open project or the access token changes. `null`
+   * clears them.
+   */
+  setRemoteLocations(remote: RunMatRemoteLocations | null): void;
+  /**
+   * The objects that remote input locations (`s3://`, `gs://`, `wasbs://`,
+   * `hdfs://`, `runmat-server://`; folders and `*`/`?` wildcards) name, each
+   * pinned to its current version, ready for an inline input manifest. At most
+   * 64 locations and 10,000 files; rejects with the failing location's text.
+   */
+  remoteInputEntries(locations: readonly string[]): Promise<PinnedEntry[]>;
   prepareCapturedProject: CapturedProjectResolver;
   installProjectHandoff(handoff: unknown): Promise<unknown>;
   clearProjectHandoff(): Promise<void>;
@@ -1588,6 +1626,7 @@ interface NativeInitOptions {
   callstackLimit?: number;
   errorNamespace?: string;
   languageCompat?: LanguageCompatMode;
+  remoteLocations?: RunMatRemoteLocations;
   fsProvider?: RunMatFilesystemProvider;
   packageCacheProvider?: RunMatPackageCacheProvider;
   executionHost?: RunMatExecutionHost;
@@ -1693,6 +1732,8 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
   fusionPlanForSource?: (source: string) => FusionPlanSnapshot | null;
   setFsProvider?: (provider: RunMatFilesystemProvider) => void;
   packageCacheSnapshot?: () => Promise<PackageCacheSnapshot | null>;
+  setRemoteLocations?: (remote: RunMatRemoteLocations | null) => void;
+  remoteInputEntries?: (locations: string[]) => Promise<PinnedEntry[]>;
   prepareCapturedProject?: CapturedProjectResolver;
   installProjectHandoff?: (handoff: unknown) => unknown;
   clearProjectHandoff?: () => void;
@@ -2146,6 +2187,7 @@ export async function initRunMat(options: RunMatInitOptions = {}): Promise<RunMa
     errorNamespace: options.errorNamespace,
     languageCompat: options.language?.compat,
     fsProvider,
+    remoteLocations: options.remoteLocations,
     packageCacheProvider: packageCache.provider,
     executionHost: options.executionHost
   });
@@ -3564,6 +3606,22 @@ class WebRunMatSession implements RunMatSessionHandle {
       return null;
     }
     return (await this.native.packageCacheSnapshot()) ?? null;
+  }
+
+  setRemoteLocations(remote: RunMatRemoteLocations | null): void {
+    this.ensureActive();
+    if (typeof this.native.setRemoteLocations !== "function") {
+      throw new Error("The loaded runmat-wasm module does not expose setRemoteLocations yet.");
+    }
+    this.native.setRemoteLocations(remote);
+  }
+
+  async remoteInputEntries(locations: readonly string[]): Promise<PinnedEntry[]> {
+    this.ensureActive();
+    if (typeof this.native.remoteInputEntries !== "function") {
+      throw new Error("The loaded runmat-wasm module does not expose remoteInputEntries yet.");
+    }
+    return this.native.remoteInputEntries([...locations]);
   }
 
   prepareCapturedProject: CapturedProjectResolver = async (request, provider, filesystem) => {

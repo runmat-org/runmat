@@ -80,7 +80,23 @@ pub(crate) async fn read_mat_file_on_with_resource_liveness(
         )
     })?;
     let mut reader = BufReader::new(file);
-    let arrays = decoder::read_mat_arrays_cooperative(&mut reader, &mut cooperation).await?;
+    let version_73 = {
+        use std::io::BufRead;
+        let head = reader.fill_buf().map_err(|err| {
+            load_error_with_source(
+                &LOAD_ERROR_IO,
+                format!("load: failed to read MAT-file header: {err}"),
+                err,
+            )
+        })?;
+        crate::builtins::io::hdf5::mat_v73::is_header(head)
+    };
+    let arrays = if version_73 {
+        drop(reader);
+        crate::builtins::io::hdf5::mat_v73::read("load", source.path().to_path_buf())?
+    } else {
+        decoder::read_mat_arrays_cooperative(&mut reader, &mut cooperation).await?
+    };
     check_source_current(source)?;
     let entries = restore_mat_arrays(arrays, cooperation.runtime(), &datetime_authority).await?;
     restore_loaded_entries(entries, Some(source), Some(&mut cooperation)).await

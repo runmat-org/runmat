@@ -6,7 +6,7 @@ pub(crate) struct IsolatedArtifactStore {
     previous_retention: Option<AnalysisArtifactRetentionConfig>,
     _lock: MutexGuard<'static, ()>,
     // Released after the store lock (field drop order).
-    _provider_lock: MutexGuard<'static, ()>,
+    _provider_lock: runmat_filesystem::ProviderOverrideGuard,
 }
 
 /// Hold the shared host locks, use a fresh store, and restore the previous host

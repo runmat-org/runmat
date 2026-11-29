@@ -34,12 +34,11 @@ impl Compiler {
         self.compile_subscript_chain_inner(chain, None, true, true)
     }
 
-    fn compile_subscript_chain_inner(
-        &mut self,
+    /// A malformed chain fails with its typed identifier before any route
+    /// (ordinary read or statement call) inspects its steps.
+    pub(super) fn validate_subscript_chain(
+        &self,
         chain: &MirSubscriptChain,
-        capture_slot: Option<usize>,
-        to_sequence_register: bool,
-        automatic_statement: bool,
     ) -> Result<(), CompileError> {
         chain.validate().map_err(|error| {
             let identifier = match error {
@@ -64,7 +63,17 @@ impl Compiler {
             };
             self.compile_error(format!("invalid MIR subscript chain: {error}"))
                 .with_identifier(identifier)
-        })?;
+        })
+    }
+
+    fn compile_subscript_chain_inner(
+        &mut self,
+        chain: &MirSubscriptChain,
+        capture_slot: Option<usize>,
+        to_sequence_register: bool,
+        automatic_statement: bool,
+    ) -> Result<(), CompileError> {
+        self.validate_subscript_chain(chain)?;
         self.compile_mir_operand(&chain.root)?;
         let mut steps = Vec::with_capacity(chain.steps.len());
         for (position, step) in chain.steps.iter().enumerate() {

@@ -1,5 +1,5 @@
 pub(in crate::builtins::math::optim) mod cubic_rbf;
-pub(in crate::builtins::math::optim) mod nelder_mead;
+pub(crate) mod nelder_mead;
 use runmat_builtins::BuiltinExtensionDescriptor;
 use runmat_builtins::{OptimOptionField, OptimSolver};
 use runmat_value::{StructValue, Tensor, Value};

@@ -622,9 +622,8 @@ pub(crate) fn open_staged_graph_in_store(
     };
     // A missing attachment manifest is evidence only inside this verified
     // durable local Graph launch. The normal pool and direct routes cannot
-    // supply a persisted job identity; Script grants do not authorize hooks.
-    let empty_attachment_inventory = if script_grant.is_none()
-        && stored.attached_task_hooks.is_none()
+    // supply a persisted job identity. Script grants use the same inventory.
+    let empty_attachment_inventory = if stored.attached_task_hooks.is_none()
         && reference.assignment.backend == runmat_execution::PoolBackend::LocalProcesses
     {
         stored

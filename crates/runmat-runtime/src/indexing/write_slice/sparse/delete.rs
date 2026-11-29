@@ -5,7 +5,6 @@ use super::*;
 pub(in crate::indexing) enum Axis {
     Rows,
     Columns,
-    All,
 }
 
 pub(in crate::indexing::write_slice) fn delete(
@@ -29,57 +28,121 @@ pub(in crate::indexing::write_slice) fn delete(
         owner.check()?;
         return Ok(Value::SparseTensor(source));
     }
-    let selected_rows = plan.selection_lengths.first().copied().unwrap_or(0);
-    let selected_cols = plan.selection_lengths.get(1).copied().unwrap_or(0);
-    let (axis, count) = if plan.dims == 1 {
-        if source.rows == 1 {
-            (Axis::Columns, plan.indices.len())
-        } else if source.cols == 1 {
-            (Axis::Rows, plan.indices.len())
-        } else {
-            return Err(mex(
-                "UnsupportedDeletion",
-                "Linear sparse deletion is only supported for vectors",
-            ));
-        }
-    } else if plan.dims != 2 {
-        return Err(mex(
-            "UnsupportedDeletion",
-            "Sparse deletion currently supports vectors and complete matrix rows or columns",
-        ));
-    } else if selected_rows == source.rows && selected_cols == source.cols {
-        (Axis::All, 0)
-    } else if selected_rows == source.rows {
-        (Axis::Columns, selected_cols)
-    } else if selected_cols == source.cols {
-        (Axis::Rows, selected_rows)
-    } else {
-        return Err(mex(
-            "UnsupportedDeletion",
-            "Sparse deletion requires selecting complete rows or columns",
-        ));
-    };
-    if matches!(axis, Axis::All) {
-        return output::build(context, &source, 0, 0, 0, |destination| {
-            destination.pointer(0, 0)
-        })
-        .map(Value::SparseTensor);
-    }
-    let mut removed = Scratch::<usize>::new(context, count)?;
-    for (ordinal, slot) in removed.as_mut_slice().iter_mut().enumerate() {
+    // One geometry owner for every array class: the shared null-assignment
+    // shape (vectors keep orientation, other arrays become a row, only one
+    // non-colon subscript) decides the result; this module only rebuilds CSC.
+    let source_shape = [source.rows, source.cols];
+    let total = source
+        .rows
+        .checked_mul(source.cols)
+        .ok_or_else(|| mex("ShapeMismatch", "SparseTensor deletion size overflow"))?;
+    let mut removed = Scratch::<usize>::new(context, plan.indices.len())?;
+    for (slot, &index) in removed.as_mut_slice().iter_mut().zip(plan.indices.iter()) {
         output::step(&owner, &mut work)?;
-        *slot = if plan.dims == 1 {
-            plan.indices[ordinal] as usize
-        } else if matches!(axis, Axis::Rows) {
-            plan.indices[ordinal] as usize % source.rows
-        } else {
-            plan.indices[ordinal * source.rows] as usize / source.rows
-        };
+        let index = index as usize;
+        if index >= total {
+            return Err(mex("IndexOutOfBounds", "Index out of bounds"));
+        }
+        *slot = index;
     }
     owner.check()?;
     removed.as_mut_slice().sort_unstable();
+    let distinct = {
+        let slice = removed.as_mut_slice();
+        let mut kept = 0usize;
+        for position in 0..slice.len() {
+            if kept == 0 || slice[kept - 1] != slice[position] {
+                slice[kept] = slice[position];
+                kept += 1;
+            }
+        }
+        kept
+    };
+    let linear = &removed.as_slice()[..distinct];
+    let shape = crate::indexing::write_slice::deleted_shape(plan, &source_shape, total - distinct)?;
+    if shape.len() != 2 {
+        return Err(mex(
+            "UnsupportedDeletion",
+            "Sparse deletion results must be two-dimensional",
+        ));
+    }
+    let (rows, cols) = (shape[0], shape[1]);
+    if plan.dims >= 2 && rows == source.rows && cols < source.cols && source.rows > 0 {
+        let mut columns = Vec::with_capacity(source.cols - cols);
+        for &index in linear {
+            let column = index / source.rows;
+            if columns.last() != Some(&column) {
+                columns.push(column);
+            }
+        }
+        return rebuild(context, source, Axis::Columns, &columns);
+    }
+    if plan.dims >= 2 && cols == source.cols && rows < source.rows && source.cols > 0 {
+        let mut deleted_rows: Vec<usize> =
+            linear.iter().map(|&index| index % source.rows).collect();
+        deleted_rows.sort_unstable();
+        deleted_rows.dedup();
+        return rebuild(context, source, Axis::Rows, &deleted_rows);
+    }
+    relinearize(context, source, linear, rows, cols)
+}
+
+/// Linear deletion (and any deletion whose result is reshaped): survivors keep
+/// column-major source order, so a stored entry at linear position `p` moves to
+/// `p - (deleted positions before p)` in the `rows x cols` result.
+pub(in crate::indexing) fn relinearize(
+    context: Option<&RuntimeContext>,
+    source: SparseTensor,
+    removed: &[usize],
+    rows: usize,
+    cols: usize,
+) -> Result<Value, RuntimeError> {
+    let owner = Owner::new(context)?;
+    let mut work = 0usize;
+    let survivor = |column: usize, entry: usize| -> Option<usize> {
+        let linear = column * source.rows + source.row_indices[entry];
+        match removed.binary_search(&linear) {
+            Ok(_) => None,
+            Err(before) => Some(linear - before),
+        }
+    };
+    let mut nnz = 0usize;
+    for column in 0..source.cols {
+        for entry in source.col_ptrs[column]..source.col_ptrs[column + 1] {
+            output::step(&owner, &mut work)?;
+            if survivor(column, entry).is_some() {
+                nnz += 1;
+            }
+        }
+    }
     owner.check()?;
-    rebuild(context, source, axis, removed.as_slice())
+    let result = output::build(context, &source, rows, cols, nnz, |destination| {
+        let mut written = 0usize;
+        let mut next_column = 0usize;
+        destination.pointer(0, 0)?;
+        for column in 0..source.cols {
+            for entry in source.col_ptrs[column]..source.col_ptrs[column + 1] {
+                output::step(&owner, &mut work)?;
+                let Some(position) = survivor(column, entry) else {
+                    continue;
+                };
+                let (row, target) = (position % rows, position / rows);
+                while next_column < target {
+                    next_column += 1;
+                    destination.pointer(next_column, written)?;
+                }
+                destination.set(written, row, output::element(&source, entry))?;
+                written += 1;
+            }
+        }
+        while next_column < cols {
+            next_column += 1;
+            destination.pointer(next_column, written)?;
+        }
+        owner.check()
+    })?;
+    owner.check()?;
+    Ok(Value::SparseTensor(result))
 }
 
 pub(in crate::indexing) fn rebuild(

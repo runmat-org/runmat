@@ -257,6 +257,25 @@ impl<'a> GraphBuilder<'a> {
             Instr::Pop => {
                 let _ = self.pop_value();
             }
+            // A statement call of a builtin with plain arguments (`rng(0);`)
+            // runs at nargout 0 like a zero-output builtin call: it changes
+            // no caller variable, so known values stay known.
+            Instr::CallAutomaticStatement {
+                identity: runmat_types::CallableIdentity::Builtin(id),
+                specs,
+                ..
+            } if specs.iter().all(|spec| {
+                matches!(spec, runmat_runtime::call::arguments::ArgumentSpec::Single)
+            }) =>
+            {
+                // The completion goes to the statement register, not the stack.
+                self.handle_call_builtin(pc, &id.0, specs.len(), 0);
+                let _ = self.pop_value();
+            }
+            // Publishing a statement result writes only ans.
+            Instr::PublishAutomaticStatement { ans_slot, .. } => {
+                self.var_values.remove(&VarKey::Global(*ans_slot));
+            }
             Instr::CreateMatrix(rows, cols) => {
                 let rows = *rows;
                 let cols = *cols;

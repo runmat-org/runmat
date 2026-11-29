@@ -204,14 +204,13 @@ fn fclose_repeat_returns_error_message() {
 #[test]
 fn fclose_keeps_file_registered_when_flush_fails() {
     let _guard = registry_guard();
-    let _provider_lock = runmat_filesystem::provider_override_lock();
     registry::reset_for_tests();
     let fail_flush = Arc::new(AtomicBool::new(true));
     let provider = Arc::new(FailingFlushProvider {
         fail_flush: fail_flush.clone(),
         cancel_on_ready: None,
     });
-    let _provider_guard = runmat_filesystem::replace_provider(provider);
+    let _provider_guard = runmat_filesystem::pin_thread_provider(provider);
 
     let eval = run_fopen(&[Value::from("flush_fail.txt"), Value::from("w")]).expect("fopen");
     let fid = eval.as_open().expect("open result").fid;
@@ -234,9 +233,8 @@ fn fclose_keeps_file_registered_when_flush_fails() {
 #[test]
 fn concurrent_fclose_only_one_call_closes_file() {
     let _guard = registry_guard();
-    let _provider_lock = runmat_filesystem::provider_override_lock();
     registry::reset_for_tests();
-    let _provider_guard = runmat_filesystem::replace_provider(Arc::new(FailingFlushProvider {
+    let _provider_guard = runmat_filesystem::pin_thread_provider(Arc::new(FailingFlushProvider {
         fail_flush: Arc::new(AtomicBool::new(false)),
         cancel_on_ready: None,
     }));
@@ -265,9 +263,8 @@ fn dropping_pending_close_restores_identifier_and_exact_handle() {
     use std::task::{Context, Poll};
 
     let _guard = registry_guard();
-    let _provider_lock = runmat_filesystem::provider_override_lock();
     registry::reset_for_tests();
-    let _provider_guard = runmat_filesystem::replace_provider(Arc::new(FailingFlushProvider {
+    let _provider_guard = runmat_filesystem::pin_thread_provider(Arc::new(FailingFlushProvider {
         fail_flush: Arc::new(AtomicBool::new(false)),
         cancel_on_ready: None,
     }));
@@ -304,9 +301,8 @@ fn cancelled_pending_flush_restores_session_identifier_and_exact_handle() {
     use std::task::{Context, Poll};
 
     let _guard = registry_guard();
-    let _provider_lock = runmat_filesystem::provider_override_lock();
     registry::reset_for_tests();
-    let _provider_guard = runmat_filesystem::replace_provider(Arc::new(FailingFlushProvider {
+    let _provider_guard = runmat_filesystem::pin_thread_provider(Arc::new(FailingFlushProvider {
         fail_flush: Arc::new(AtomicBool::new(false)),
         cancel_on_ready: None,
     }));
@@ -347,10 +343,9 @@ fn cancellation_during_ready_flush_cannot_commit_identifier_removal() {
     use std::rc::Rc;
 
     let _guard = registry_guard();
-    let _provider_lock = runmat_filesystem::provider_override_lock();
     registry::reset_for_tests();
     let cancellation = CancellationSource::new();
-    let _provider_guard = runmat_filesystem::replace_provider(Arc::new(FailingFlushProvider {
+    let _provider_guard = runmat_filesystem::pin_thread_provider(Arc::new(FailingFlushProvider {
         fail_flush: Arc::new(AtomicBool::new(false)),
         cancel_on_ready: Some(cancellation.clone()),
     }));

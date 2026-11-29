@@ -27,6 +27,9 @@ pub fn shading_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinRes
         )?;
     }
 
+    // An optional leading axes handle (numeric or `uiaxes`) selects the target axes.
+    let args =
+        crate::builtins::plotting::op_common::axes_target::select_leading_axes(args, "shading")?;
     if args.len() != 1 {
         return Err(cmd_error_with_message(
             "shading",

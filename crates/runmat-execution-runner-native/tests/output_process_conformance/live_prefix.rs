@@ -37,6 +37,7 @@ pub(super) async fn verify(
                     required_capabilities: BTreeSet::from([Capability::ProcessIsolation]),
                 },
                 current_folder: None,
+                pool: None,
             },
         )
         .unwrap();

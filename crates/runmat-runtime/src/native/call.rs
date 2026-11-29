@@ -60,7 +60,11 @@ impl NativeCall {
         self.validate()?;
         exit.validate()?;
         if exit.kind == super::NativeExitKind::COMPLETED {
-            if exit.produced_outputs > self.requested_outputs
+            // A call at nargout 0 (a call statement) may still return the
+            // callee's first output when it assigned one, so its window is
+            // one value wide (MATLAB R2026a nargout Tips).
+            let window = self.requested_outputs.max(1);
+            if exit.produced_outputs > window
                 || exit.produced_outputs as usize > self.result_capacity
             {
                 return Err(super::NativeAbiError::new(

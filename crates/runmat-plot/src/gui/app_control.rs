@@ -15,17 +15,67 @@ use egui::{
 };
 use runmat_value::GraphicsGridChild;
 
+#[path = "app_button_icon.rs"]
+mod app_button_icon;
+#[path = "app_choice.rs"]
+mod app_choice;
+#[path = "app_classic_input.rs"]
+mod app_classic_input;
+
+/// A panel or button group with SizeChangedFcn or ResizeFcn reports its size
+/// the first time it is presented and whenever the presented size changes
+/// (R2026a Panel SizeChangedFcn).
+///
+/// The host reports once per presented scene (`id` carries the scene),
+/// so a report refused for a superseded scene is sent again with the next
+/// one; the Runtime owner runs the callback only when the size differs from
+/// the last one it ran for.
+fn presented_size_change(
+    ui: &egui::Ui,
+    frame: &AppControlFrame,
+    bounds: Rect,
+    id: egui::Id,
+) -> Option<runmat_value::GraphicsAppControlChoice> {
+    if !frame.kind.has_panel_body() || !frame.classic_input.size_changed {
+        return None;
+    }
+    let size = [bounds.width().round(), bounds.height().round()];
+    let id = id.with(("presented-size", size[0].to_bits(), size[1].to_bits()));
+    // The first paint of a new scene can still carry the previous scene's
+    // input binding, which the Runtime refuses as retired. Report on the
+    // second paint of the same scene and size (and ask for that paint).
+    match ui.data(|data| data.get_temp::<bool>(id)) {
+        None => {
+            ui.data_mut(|data| data.insert_temp(id, false));
+            ui.ctx().request_repaint();
+            return None;
+        }
+        Some(true) => return None,
+        Some(false) => ui.data_mut(|data| data.insert_temp(id, true)),
+    }
+    Some(runmat_value::GraphicsAppControlChoice::SizeChanged {
+        width: f64::from(size[0]),
+        height: f64::from(size[1]),
+    })
+}
+
 /// Describes a click in the painted frame. The host must resolve this slot
 /// under its original surface/scene/child selection before invoking anything.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AppControlActivation {
     pub slot: u32,
+    /// What a slider, list box or pop-up menu gesture chose.
+    pub choice: Option<runmat_value::GraphicsAppControlChoice>,
 }
 
 /// Compose child coordinates against their owning panel's content rectangle,
 /// and clip drawing and hit testing to all ancestor content rectangles.
 /// Read-only scene playback supplies no activation binding. Tooltip text is
 /// passive presentation and does not require a callable receiver.
+/// Looks up the texture the host prepared for a button's icon pixels.
+pub(crate) type IconTexture<'a> =
+    &'a dyn Fn(&std::sync::Arc<crate::plots::figure::UiTableRasterIcon>) -> Option<egui::TextureId>;
+
 pub fn paint_tree(
     ui: &mut egui::Ui,
     viewport: Rect,
@@ -47,12 +97,116 @@ pub fn paint_tree(
         &[],
         &[],
         &palette,
+        &|_| None,
         None,
         interactive,
         activation,
-        |_, _, _, _, _, _| {},
+        |_, _, _, _, _, _| false,
         |_, _, _, _, _, _, _| {},
     )
+}
+
+/// Paint an edit field's box and committed text with no input. Every host
+/// paints a field this way unless its selected editor binding painted the
+/// live editor, so native and browser fields share one look.
+/// Lays out edit-field text with the control's font (FontName and
+/// FontWeight through [`control_font`]), its FontAngle and the field color.
+/// Live and passive edit fields both use it, so they measure alike.
+pub(crate) fn edit_field_layouter(
+    frame: &AppControlFrame,
+    color: Color32,
+    multiline: bool,
+) -> impl FnMut(&egui::Ui, &str, f32) -> std::sync::Arc<egui::Galley> + '_ {
+    move |ui: &egui::Ui, text: &str, wrap_width: f32| {
+        let font = control_font(ui.ctx(), frame, false);
+        let mut job = if multiline {
+            egui::text::LayoutJob::simple(text.to_owned(), font, color, wrap_width)
+        } else {
+            egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color)
+        };
+        if let Some(section) = job.sections.first_mut() {
+            section.format.italics = frame.label_text_style.italic;
+        }
+        ui.fonts(|fonts| fonts.layout_job(job))
+    }
+}
+
+pub(crate) fn paint_passive_edit_field(
+    ui: &mut egui::Ui,
+    frame: &AppControlFrame,
+    bounds: Rect,
+    clip: Rect,
+    layer: Id,
+) {
+    let align = match frame.alignment {
+        crate::plots::app_control::AppTextAlignment::Left => egui::Align::Min,
+        crate::plots::app_control::AppTextAlignment::Center => egui::Align::Center,
+        crate::plots::app_control::AppTextAlignment::Right => egui::Align::Max,
+    };
+    let colors = ControlColors::for_visuals(ui.visuals());
+    let (background, text_color) = colors.edit_field_colors(frame);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(bounds), |ui| {
+        ui.set_clip_rect(clip);
+        // A disabled field fades as the Desktop's disabled inputs do.
+        if !frame.enabled {
+            ui.multiply_opacity(0.5);
+        }
+        colors.apply_field_visuals(ui.visuals_mut());
+        let mut text = frame.text.as_str();
+        let multiline =
+            frame.editor_input == crate::plots::app_control::AppEditorInputMode::Multiline;
+        let mut layouter = edit_field_layouter(frame, text_color, multiline);
+        let edit = if multiline {
+            egui::TextEdit::multiline(&mut text).desired_rows(1)
+        } else {
+            egui::TextEdit::singleline(&mut text)
+        };
+        let edit = edit
+            .id(layer.with(("passive-edit-field", frame.slot)))
+            .hint_text(frame.placeholder.as_str())
+            .font(control_font(ui.ctx(), frame, false))
+            .layouter(&mut layouter)
+            // Center single-line text in the field box with the Desktop's inset.
+            .min_size(bounds.size())
+            .vertical_align(
+                if frame.editor_input == crate::plots::app_control::AppEditorInputMode::Multiline {
+                    egui::Align::Min
+                } else {
+                    egui::Align::Center
+                },
+            )
+            .margin(egui::Margin::symmetric(8, 2))
+            .desired_width(bounds.width())
+            .horizontal_align(align)
+            .background_color(background)
+            .text_color(text_color)
+            .interactive(false);
+        let output = edit.show(ui);
+        paint_edit_text_fills(ui, frame, &output, text_color);
+    });
+}
+
+/// Bold edit text in a font without a bold face (a FontName other than the
+/// UI font) gets the overlay's glyph fills over the laid-out text, as bold
+/// labels do. The UI font paints bold with its semibold face and needs none.
+pub(crate) fn paint_edit_text_fills(
+    ui: &egui::Ui,
+    frame: &AppControlFrame,
+    output: &egui::text_edit::TextEditOutput,
+    color: Color32,
+) {
+    if !is_bold(frame)
+        || output.galley.is_empty()
+        || galley_font(&output.galley).is_some_and(crate::overlay::ui_font::is_ui_face)
+    {
+        return;
+    }
+    let painter = ui
+        .painter()
+        .with_clip_rect(output.text_clip_rect.intersect(ui.clip_rect()));
+    for &offset in crate::overlay::text_fill_offsets(true).iter().skip(1) {
+        painter.galley(output.galley_pos + offset, output.galley.clone(), color);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -64,10 +218,18 @@ pub(crate) fn paint_tree_with_editors(
     tables: &[UiTablePresentation],
     axes: &[(usize, AppGridPlacement)],
     figure_palette: &PlotThemeConfig,
+    icon_texture: IconTexture<'_>,
     scroll: Option<&AppGeometryAttempt>,
     interactive: bool,
     mut activation: impl FnMut(AppControlActivation),
-    mut editor: impl FnMut(&mut egui::Ui, &AppControlFrame, Rect, Rect, Id, &mut AppFrameGeometry),
+    mut editor: impl FnMut(
+        &mut egui::Ui,
+        &AppControlFrame,
+        Rect,
+        Rect,
+        Id,
+        &mut AppFrameGeometry,
+    ) -> bool,
     mut table_projection: impl FnMut(
         &egui::Ui,
         &UiTablePresentation,
@@ -83,6 +245,7 @@ pub(crate) fn paint_tree_with_editors(
         tables: &'a [UiTablePresentation],
         axes: &'a [(usize, AppGridPlacement)],
         figure_palette: &'a PlotThemeConfig,
+        icon_texture: IconTexture<'a>,
         grid_theme_background: std::cell::OnceCell<[u8; 3]>,
         control_colors: std::cell::OnceCell<ControlColors>,
         scroll: Option<&'a AppGeometryAttempt>,
@@ -100,7 +263,7 @@ pub(crate) fn paint_tree_with_editors(
     impl<'a, F, E, T> Layout<'a, F, E, T>
     where
         F: FnMut(AppControlActivation),
-        E: FnMut(&mut egui::Ui, &AppControlFrame, Rect, Rect, Id, &mut AppFrameGeometry),
+        E: FnMut(&mut egui::Ui, &AppControlFrame, Rect, Rect, Id, &mut AppFrameGeometry) -> bool,
         T: FnMut(&egui::Ui, &UiTablePresentation, Rect, Rect, Rect, bool, &mut AppFrameGeometry),
     {
         fn secondary_enabled(&self, frame: &AppControlFrame) -> bool {
@@ -202,10 +365,20 @@ pub(crate) fn paint_tree_with_editors(
             if self.track_tooltip && ui.rect_contains_pointer(clipped) {
                 // Paint order selects the topmost control. Disabled controls
                 // can still offer tooltips without a click target.
-                self.tooltip = (frame.kind.has_styled_text() && !frame.tooltip.is_empty())
+                self.tooltip = (frame.kind.has_text_style() && !frame.tooltip.is_empty())
                     .then_some((clipped, frame.tooltip.as_str()));
             }
-            if frame.kind.is_pressable() && frame.enabled {
+            let reports_button_down =
+                frame.classic_input.button_down && !frame.classic_input.hit_test_off;
+            if (frame.kind.is_pressable()
+                && frame.takes_input()
+                && !frame.classic_input.hit_test_off
+                && frame
+                    .choice
+                    .as_ref()
+                    .is_none_or(|choice| choice.renderable(frame.kind)))
+                || (self.interactive && reports_button_down)
+            {
                 self.geometry.record_input(
                     frame.slot,
                     [clipped.min.x, clipped.min.y, clipped.max.x, clipped.max.y],
@@ -220,7 +393,9 @@ pub(crate) fn paint_tree_with_editors(
                         inner_position: Some(position),
                     },
                 );
-                (self.editor)(ui, frame, bounds, clipped, self.layer, &mut self.geometry);
+                if !(self.editor)(ui, frame, bounds, clipped, self.layer, &mut self.geometry) {
+                    paint_passive_edit_field(ui, frame, bounds, clipped, self.layer);
+                }
                 let region = [clipped.min.x, clipped.min.y, clipped.max.x, clipped.max.y];
                 if !self.secondary_enabled(frame)
                     || !self.geometry.record_secondary_editor(frame.slot, region)
@@ -388,6 +563,41 @@ pub(crate) fn paint_tree_with_editors(
                 }
                 return;
             }
+            // Scrollable panel: the same wheel and scroll-request route as a
+            // scrollable Grid. The panel's own region joins its scroll owner.
+            let panel_scroll = (frame.scrollable && frame.kind.has_panel_body()).then(|| {
+                let content = panel_content(bounds, frame);
+                let frames = self.frames;
+                let extent = panel_scroll_extent(
+                    content,
+                    frames
+                        .iter()
+                        .filter(|child| child.parent_slot == Some(frame.slot)),
+                );
+                let scroll = self
+                    .scroll
+                    .and_then(|attempt| attempt.grid_scroll(frame.slot, frame.parent_slot));
+                let (offset, request) = scroll.unwrap_or(([0.0; 2], None));
+                let reveal = match request {
+                    Some(GridScrollCommand::Reveal(GraphicsGridChild::AppControl(slot))) => frames
+                        .iter()
+                        .find(|child| child.slot == slot && child.parent_slot == Some(frame.slot))
+                        .map(|child| resolved_position(content, child)),
+                    _ => None,
+                };
+                let projection = panel_scroll_projection(content, extent, offset, request, reveal);
+                let viewport = panel_scroll_viewport(content, extent, &projection);
+                let owner = scroll.is_some().then(|| {
+                    let parent = self
+                        .geometry
+                        .secondary
+                        .replace_grid_scroll_owner(Some(frame.slot));
+                    self.geometry
+                        .record_grid_scroll(frame.slot, projection, parent);
+                    parent
+                });
+                (viewport, projection, owner)
+            });
             let eligible = self.record_secondary(frame, clipped, parent_viewport);
             if let AppControlKind::TabGroup {
                 location,
@@ -419,16 +629,82 @@ pub(crate) fn paint_tree_with_editors(
                         .or_else(|| frame.kind.has_matching_inner_position().then_some(position)),
                 },
             );
-            if let Some(input) = paint_clipped(
-                ui,
-                bounds,
-                clip,
-                self.layer,
-                frame,
-                self.interactive,
-                self.control_colors
-                    .get_or_init(|| ControlColors::from_palette(self.figure_palette)),
-            ) {
+            // The group transaction supports programmatic selection. It does
+            // not admit gestures before the group has its own callback route.
+            let interactive = self.interactive
+                && crate::plots::app_control::classic_radio_parent(
+                    self.frames,
+                    frame.kind,
+                    frame.parent_slot,
+                )
+                .is_none();
+            let colors = *self
+                .control_colors
+                .get_or_init(|| ControlColors::from_palette(self.figure_palette));
+            let input = if frame.choice.is_some() {
+                let painted =
+                    app_choice::paint(ui, bounds, clip, self.layer, frame, interactive, &colors);
+                if let Some(list) = painted.popup_list {
+                    self.geometry.record_input_extension(
+                        frame.slot,
+                        [list.min.x, list.min.y, list.max.x, list.max.y],
+                    );
+                }
+                if let Some(choice) = painted.activation.and_then(|input| input.choice) {
+                    self.geometry.record_choice(frame.slot, choice);
+                }
+                painted.activation
+            } else {
+                paint_clipped(
+                    ui,
+                    bounds,
+                    clip,
+                    self.layer,
+                    frame,
+                    interactive,
+                    &colors,
+                    self.icon_texture,
+                )
+            };
+            let input = if self.interactive && input.is_none() {
+                // ButtonDownFcn and key callbacks of a classic control.
+                app_classic_input::gesture(ui, frame, clipped, self.layer.with(frame.slot)).map(
+                    |choice| {
+                        self.geometry.record_choice(frame.slot, choice);
+                        AppControlActivation {
+                            slot: frame.slot,
+                            choice: Some(choice),
+                        }
+                    },
+                )
+            } else {
+                input
+            };
+            let input = if self.interactive && input.is_none() {
+                // SizeChangedFcn/ResizeFcn: the first presented size and each change.
+                // Keyed by the presented scene's frame list too: a scene that
+                // superseded a refused report reports again.
+                let scene = (self.frames.as_ptr() as usize, self.frames.len());
+                presented_size_change(ui, frame, bounds, self.layer.with((frame.slot, scene))).map(
+                    |choice| {
+                        self.geometry.record_choice(frame.slot, choice);
+                        AppControlActivation {
+                            slot: frame.slot,
+                            choice: Some(choice),
+                        }
+                    },
+                )
+            } else {
+                input
+            };
+            if frame.classic_input.highlighted {
+                app_classic_input::paint_highlight(
+                    &ui.painter().with_clip_rect(clip.expand(4.0)),
+                    bounds,
+                    colors.ring,
+                );
+            }
+            if let Some(input) = input {
                 if eligible {
                     // Raw egui click responses don't give a custom widget
                     // focus. Use the admitted primary activation to select
@@ -449,10 +725,38 @@ pub(crate) fn paint_tree_with_editors(
                 );
             }
             if let Some(content) = content {
-                let visible = clipped.intersect(content);
-                if visible.width() > 0.0 && visible.height() > 0.0 {
-                    self.paint(ui, Some(frame.slot), content, visible, depth + 1);
+                // Clipping 'off' lets children paint past the panel, within the
+                // clip the panel itself received.
+                let visible = if frame.children_unclipped {
+                    content.union(clip).intersect(clip)
+                } else {
+                    clipped.intersect(content)
+                };
+                let (children, visible) = match &panel_scroll {
+                    // A scrolled panel always clips to its content box.
+                    Some((viewport, _, _)) => (*viewport, clipped.intersect(content)),
+                    None => (content, visible),
+                };
+                if visible.width() > 0.0 && visible.height() > 0.0 && frame.enabled {
+                    self.paint(ui, Some(frame.slot), children, visible, depth + 1);
+                } else if visible.width() > 0.0 && visible.height() > 0.0 {
+                    // Panel Enable 'off': its children fade and take no input.
+                    let interactive = std::mem::replace(&mut self.interactive, false);
+                    ui.scope(|ui| {
+                        ui.multiply_opacity(0.5);
+                        self.paint(ui, Some(frame.slot), children, visible, depth + 1);
+                    });
+                    self.interactive = interactive;
                 }
+                if let Some((_, projection, _)) = &panel_scroll {
+                    let colors = *self
+                        .control_colors
+                        .get_or_init(|| ControlColors::from_palette(self.figure_palette));
+                    paint_panel_scroll_bars(ui, content, visible, projection, colors.stroke);
+                }
+            }
+            if let Some((_, _, Some(parent))) = panel_scroll {
+                self.geometry.secondary.replace_grid_scroll_owner(parent);
             }
         }
 
@@ -488,20 +792,24 @@ pub(crate) fn paint_tree_with_editors(
             let count = tabs().count();
             let header_clip = clip.intersect(header).intersect(ui.clip_rect());
             if count != 0 && header_clip.width() > 0.0 && header_clip.height() > 0.0 {
-                for (index, tab) in tabs().enumerate() {
-                    let f = index as f32 / count as f32;
-                    let next = (index + 1) as f32 / count as f32;
-                    let cell = if location.horizontal() {
-                        Rect::from_min_max(
-                            pos2(header.left() + header.width() * f, header.top()),
-                            pos2(header.left() + header.width() * next, header.bottom()),
-                        )
-                    } else {
-                        Rect::from_min_max(
-                            pos2(header.left(), header.top() + header.height() * f),
-                            pos2(header.right(), header.top() + header.height() * next),
-                        )
-                    };
+                let strip_colors = *self
+                    .control_colors
+                    .get_or_init(|| ControlColors::from_palette(self.figure_palette));
+                // The strip hugs its tabs and sits at the start of the header,
+                // as the Desktop's tabs list does: each tab is as wide as its
+                // label plus the trigger padding.
+                let cells = tab_cells(ui, header, location.horizontal(), tabs());
+                let strip = cells
+                    .iter()
+                    .fold(Rect::NOTHING, |strip, cell| strip.union(*cell))
+                    .expand(CONTROL_STYLE.tab_inset)
+                    .intersect(header);
+                ui.painter().with_clip_rect(header_clip).rect_filled(
+                    strip,
+                    CONTROL_STYLE.field_radius,
+                    strip_colors.strip,
+                );
+                for (tab, cell) in tabs().zip(cells.iter().copied()) {
                     let cell_clip = header_clip.intersect(cell);
                     if cell_clip.width() <= 0.0 || cell_clip.height() <= 0.0 {
                         continue;
@@ -531,41 +839,50 @@ pub(crate) fn paint_tree_with_editors(
                     let colors = *self
                         .control_colors
                         .get_or_init(|| ControlColors::from_palette(self.figure_palette));
-                    // The selected tab shares the body color and carries an
-                    // accent edge; the other tabs are raised buttons.
-                    let fill = if selected {
-                        colors.panel
-                    } else if response.as_ref().is_some_and(egui::Response::hovered) {
-                        colors.hovered
-                    } else {
-                        colors.fill
-                    };
+                    // Tabs are segments of a muted strip: the selected
+                    // tab is a raised field-colored segment, the others
+                    // show muted text that darkens on hover.
+                    let hovered = response.as_ref().is_some_and(egui::Response::hovered);
                     let painter = ui.painter().with_clip_rect(cell_clip);
-                    painter.rect_filled(cell, 4.0, fill);
-                    painter.rect_stroke(
-                        cell,
-                        4.0,
-                        egui::Stroke::new(1.0, colors.stroke),
-                        crate::overlay::OUTLINE_STROKE_KIND,
-                    );
+                    let segment = cell;
                     if selected {
-                        let edge = Rect::from_min_max(
-                            cell.left_top() + vec2(1.0, 0.0),
-                            pos2(cell.right() - 1.0, cell.top() + 2.0),
-                        );
-                        painter.rect_filled(edge, 1.0, colors.accent);
+                        painter.rect_filled(segment, CONTROL_STYLE.small_radius, colors.field);
                     }
-                    painter.text(
-                        cell.center(),
-                        Align2::CENTER_CENTER,
-                        &tab.text,
-                        FontId::proportional(tab.points as f32),
-                        tab.font_color.map_or(colors.text, rgb),
-                    );
+                    if response.as_ref().is_some_and(egui::Response::has_focus) {
+                        painter.rect_stroke(
+                            segment,
+                            CONTROL_STYLE.small_radius,
+                            egui::Stroke::new(CONTROL_STYLE.focus_width, colors.ring),
+                            crate::overlay::OUTLINE_STROKE_KIND,
+                        );
+                    }
+                    let default_text = if selected || hovered {
+                        colors.text
+                    } else {
+                        colors.strip_text
+                    };
+                    let font = control_font(ui.ctx(), tab, true);
+                    let fills = if crate::overlay::ui_font::is_ui_face(&font) {
+                        crate::overlay::text_fill_offsets(false)
+                    } else {
+                        crate::overlay::medium_text_fill_offsets()
+                    };
+                    for &offset in fills {
+                        painter.text(
+                            cell.center() + offset,
+                            Align2::CENTER_CENTER,
+                            &tab.text,
+                            font.clone(),
+                            tab.font_color.map_or(default_text, rgb),
+                        );
+                    }
                     if response
                         .is_some_and(|response| response.clicked_by(egui::PointerButton::Primary))
                     {
-                        (self.activation)(AppControlActivation { slot: tab.slot });
+                        (self.activation)(AppControlActivation {
+                            slot: tab.slot,
+                            choice: None,
+                        });
                     }
                 }
             }
@@ -607,6 +924,7 @@ pub(crate) fn paint_tree_with_editors(
         tables,
         axes,
         figure_palette,
+        icon_texture,
         grid_theme_background: Default::default(),
         control_colors: Default::default(),
         scroll,
@@ -637,6 +955,54 @@ pub(crate) fn paint_tree_with_editors(
     paint.geometry
 }
 
+/// Tab header cells, sized to their labels and packed from the start of
+/// the header. Horizontal strips give each tab its label width plus
+/// [`ControlStyle::tab_padding`] on each side; vertical strips give each tab
+/// one row of the label height plus the same padding.
+fn tab_cells<'f>(
+    ui: &egui::Ui,
+    header: Rect,
+    horizontal: bool,
+    tabs: impl Iterator<Item = &'f AppControlFrame>,
+) -> Vec<Rect> {
+    let inset = CONTROL_STYLE.tab_inset;
+    let pad = CONTROL_STYLE.tab_padding;
+    let mut cursor = if horizontal {
+        header.left() + inset
+    } else {
+        header.top() + inset
+    };
+    tabs.map(|tab| {
+        // Resolve the font before taking the font lock: control_font reads it.
+        let font = control_font(ui.ctx(), tab, true);
+        let size = ui.fonts(|fonts| {
+            fonts
+                .layout_no_wrap(tab.text.clone(), font, Color32::WHITE)
+                .size()
+        });
+        let cell = if horizontal {
+            let width = size.x + 2.0 * pad;
+            Rect::from_min_max(
+                pos2(cursor, header.top() + inset),
+                pos2(cursor + width, header.bottom() - inset),
+            )
+        } else {
+            let height = size.y + pad;
+            Rect::from_min_max(
+                pos2(header.left() + inset, cursor),
+                pos2(header.right() - inset, cursor + height),
+            )
+        };
+        cursor += if horizontal {
+            cell.width()
+        } else {
+            cell.height()
+        };
+        cell
+    })
+    .collect()
+}
+
 fn paint_tooltip(
     ui: &egui::Ui,
     viewport: Rect,
@@ -659,7 +1025,7 @@ fn paint_tooltip(
     let color = colors.text;
     let galley = painter.layout(
         text.to_owned(),
-        FontId::proportional(12.0),
+        crate::overlay::ui_font::control_font(ui.ctx(), 12.0, false),
         color,
         ui.spacing().tooltip_width.min(clip.width() - PAD * 2.0),
     );
@@ -677,10 +1043,10 @@ fn paint_tooltip(
         y.clamp(clip.top(), (clip.bottom() - size.y).max(clip.top())),
     );
     let rect = Rect::from_min_size(origin, size);
-    painter.rect_filled(rect, 4.0, colors.field);
+    painter.rect_filled(rect, CONTROL_STYLE.field_radius, colors.field);
     painter.rect_stroke(
         rect,
-        4.0,
+        CONTROL_STYLE.field_radius,
         egui::Stroke::new(1.0, colors.stroke),
         crate::overlay::OUTLINE_STROKE_KIND,
     );
@@ -811,7 +1177,172 @@ impl IntrinsicMeasurements<'_> {
     }
 }
 fn rect_in(viewport: Rect, frame: &AppControlFrame) -> Rect {
-    relative_rect(viewport, frame.position)
+    relative_rect(viewport, resolved_position(viewport, frame))
+}
+
+/// The frame's lower-left pixel rectangle in a parent content box of this
+/// size. A normalized Position resolves here, at paint time, so the control
+/// follows every resize of its parent.
+fn resolved_position(viewport: Rect, frame: &AppControlFrame) -> [f64; 4] {
+    match frame.normalized_position {
+        Some([x, y, width, height]) => {
+            let parent = [f64::from(viewport.width()), f64::from(viewport.height())];
+            [
+                x * parent[0],
+                y * parent[1],
+                width * parent[0],
+                height * parent[1],
+            ]
+        }
+        None => frame.position,
+    }
+}
+
+/// A scrollable panel's content extent around its content box of size
+/// `[width, height]`: `[x_min, y_min, x_max, y_max]` over the box and every
+/// visible child placed by Position (lower-left pixels).
+fn panel_scroll_extent<'f>(
+    content: Rect,
+    children: impl Iterator<Item = &'f AppControlFrame>,
+) -> [f64; 4] {
+    let size = [f64::from(content.width()), f64::from(content.height())];
+    children
+        .filter(|child| child.visible && child.grid.is_none() && child.grid_cell.is_none())
+        .map(|child| resolved_position(content, child))
+        .filter(|rect| rect.iter().all(|value| value.is_finite()))
+        .fold([0.0, 0.0, size[0], size[1]], |extent, rect| {
+            [
+                extent[0].min(rect[0]),
+                extent[1].min(rect[1]),
+                extent[2].max(rect[0] + rect[2]),
+                extent[3].max(rect[1] + rect[3]),
+            ]
+        })
+}
+
+/// Scroll a panel's content: the offset runs from the top-left of the
+/// extent (`[0, 0]` shows the top-left corner), within `limits`.
+fn panel_scroll_projection(
+    content: Rect,
+    extent: [f64; 4],
+    previous: [f64; 2],
+    request: Option<GridScrollCommand>,
+    reveal: Option<[f64; 4]>,
+) -> crate::plots::app_grid::GridScrollProjection {
+    use crate::plots::app_grid::GridScrollEdge;
+    let limits = [
+        (extent[2] - extent[0] - f64::from(content.width())).max(0.0),
+        (extent[3] - extent[1] - f64::from(content.height())).max(0.0),
+    ];
+    let clamp = |offset: [f64; 2]| -> [f64; 2] {
+        std::array::from_fn(|axis| {
+            if offset[axis].is_finite() {
+                offset[axis].clamp(0.0, limits[axis])
+            } else {
+                0.0
+            }
+        })
+    };
+    let edge = |current: f64, limit: f64, edge: Option<GridScrollEdge>| match edge {
+        Some(GridScrollEdge::Leading) => 0.0,
+        Some(GridScrollEdge::Trailing) => limit,
+        None => current,
+    };
+    let offset = clamp(previous);
+    let projected = match request {
+        Some(GridScrollCommand::Edges {
+            horizontal,
+            vertical,
+        }) => Some([
+            edge(offset[0], limits[0], horizontal),
+            edge(offset[1], limits[1], vertical),
+        ]),
+        // x at the left and y at the bottom of the view, in the panel's
+        // lower-left content coordinates.
+        Some(GridScrollCommand::Pixels { x, y }) => {
+            Some([x - extent[0], extent[3] - f64::from(content.height()) - y])
+        }
+        // Bring the child into view, its top-left first when it is larger
+        // than the view.
+        Some(GridScrollCommand::Reveal(_)) => reveal.map(|rect| {
+            let view = [f64::from(content.width()), f64::from(content.height())];
+            let reveal = |current: f64, start: f64, end: f64, view: f64| {
+                if end - start >= view || start < current {
+                    start
+                } else if end > current + view {
+                    end - view
+                } else {
+                    current
+                }
+            };
+            [
+                reveal(
+                    offset[0],
+                    rect[0] - extent[0],
+                    rect[0] + rect[2] - extent[0],
+                    view[0],
+                ),
+                reveal(
+                    offset[1],
+                    extent[3] - rect[1] - rect[3],
+                    extent[3] - rect[1],
+                    view[1],
+                ),
+            ]
+        }),
+        None => None,
+    };
+    crate::plots::app_grid::GridScrollProjection {
+        offset: projected.map_or(offset, clamp),
+        limits,
+        request_applied: projected.is_some(),
+    }
+}
+
+/// The box a scrolled panel's children are placed in: the content box moved
+/// so the projection's offset shows at its top-left.
+fn panel_scroll_viewport(
+    content: Rect,
+    extent: [f64; 4],
+    projection: &crate::plots::app_grid::GridScrollProjection,
+) -> Rect {
+    let dx = -(extent[0] + projection.offset[0]);
+    let dy = extent[3] - f64::from(content.height()) - projection.offset[1];
+    content.translate(vec2(dx as f32, dy as f32))
+}
+
+/// Thin bars along the right and bottom edges of a scrolled panel's content
+/// box, sized to the visible fraction and placed at the offset.
+fn paint_panel_scroll_bars(
+    ui: &egui::Ui,
+    content: Rect,
+    clip: Rect,
+    projection: &crate::plots::app_grid::GridScrollProjection,
+    color: Color32,
+) {
+    const BAR: f32 = 6.0;
+    let painter = ui.painter().with_clip_rect(clip);
+    let [width, height] = [content.width(), content.height()];
+    let [limit_x, limit_y] = projection.limits.map(|limit| limit as f32);
+    let [offset_x, offset_y] = projection.offset.map(|offset| offset as f32);
+    if limit_y > 0.0 && height > 0.0 {
+        let length = (height * height / (height + limit_y)).max(BAR * 2.0);
+        let top = content.top() + (height - length) * offset_y / limit_y;
+        painter.rect_filled(
+            Rect::from_min_size(pos2(content.right() - BAR - 1.0, top), vec2(BAR, length)),
+            BAR / 2.0,
+            color,
+        );
+    }
+    if limit_x > 0.0 && width > 0.0 {
+        let length = (width * width / (width + limit_x)).max(BAR * 2.0);
+        let left = content.left() + (width - length) * offset_x / limit_x;
+        painter.rect_filled(
+            Rect::from_min_size(pos2(left, content.bottom() - BAR - 1.0), vec2(length, BAR)),
+            BAR / 2.0,
+            color,
+        );
+    }
 }
 
 fn relative_rect(viewport: Rect, position: [f64; 4]) -> Rect {
@@ -823,18 +1354,14 @@ fn relative_rect(viewport: Rect, position: [f64; 4]) -> Rect {
 }
 
 fn panel_content(panel: Rect, frame: &AppControlFrame) -> Rect {
-    let inset = 4.0;
-    let title = if frame.text.is_empty() {
-        0.0
-    } else {
-        frame.points as f32 + 8.0
-    };
+    let [left, top, right, bottom] = frame.panel_content_insets().map(|inset| inset as f32);
     Rect::from_min_max(
-        pos2(panel.left() + inset, panel.top() + inset + title),
-        pos2(panel.right() - inset, panel.bottom() - inset),
+        pos2(panel.left() + left, panel.top() + top),
+        pos2(panel.right() - right, panel.bottom() - bottom),
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn paint_clipped(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -843,6 +1370,7 @@ fn paint_clipped(
     frame: &AppControlFrame,
     interactive: bool,
     colors: &ControlColors,
+    icon_texture: IconTexture<'_>,
 ) -> Option<AppControlActivation> {
     // Keep the component anchored to the figure even when only part is on
     // screen. The exact clipped rectangle also bounds its hit target.
@@ -851,12 +1379,22 @@ fn paint_clipped(
         return None;
     }
     let label = matches!(frame.kind, AppControlKind::Label);
-    let check_box = matches!(frame.kind, AppControlKind::CheckBox { .. });
+    let radio = matches!(frame.kind, AppControlKind::RadioButton { .. });
+    let marked_choice = radio || matches!(frame.kind, AppControlKind::CheckBox { .. });
     let panel = frame.kind.has_panel_body();
     let pressed = matches!(frame.kind, AppControlKind::StateButton { value: true });
-    let response = (frame.kind.is_pressable() && interactive && frame.enabled)
+    let response = (frame.kind.is_pressable() && interactive && frame.takes_input())
         .then(|| ui.interact(clip, layer.with(frame.slot), Sense::click()));
-    let button_fill = if pressed
+    // A released state button uses the outline face; a pressed state button
+    // and a push button use the filled face.
+    let outline_face = matches!(frame.kind, AppControlKind::StateButton { value: false });
+    let button_fill = if outline_face {
+        if frame.enabled && response.as_ref().is_some_and(|response| response.hovered()) {
+            colors.strip
+        } else {
+            colors.field
+        }
+    } else if pressed
         || (frame.enabled
             && response
                 .as_ref()
@@ -868,15 +1406,34 @@ fn paint_clipped(
     } else {
         colors.fill
     };
-    let outline = egui::Stroke::new(1.0, colors.stroke);
-    let mut painter = ui.painter().with_clip_rect(clip);
+    let style = &CONTROL_STYLE;
+    // Chrome strokes and the focus ring may reach past the control's own
+    // rectangle; they stay inside the ancestors' clip. Text keeps `clip`.
+    let chrome_clip = rect
+        .expand(style.focus_width + 1.0)
+        .intersect(ancestor_clip)
+        .intersect(ui.clip_rect());
+    let mut painter = ui.painter().with_clip_rect(chrome_clip);
     if frame.kind.has_styled_text() && !frame.enabled {
         painter.multiply_opacity(0.5);
     }
     if panel {
-        painter.rect_filled(rect, 4.0, frame.background_color.map_or(colors.panel, rgb));
-        painter.rect_stroke(rect, 4.0, outline, crate::overlay::OUTLINE_STROKE_KIND);
-    } else if check_box {
+        let radius = style.panel_radius;
+        painter.rect_filled(
+            rect,
+            radius,
+            frame.background_color.map_or(colors.panel, rgb),
+        );
+        // Keep the whole outline inside the panel's cell: a grid clips each
+        // cell to its rectangle, which hid the right and bottom edges.
+        paint_panel_border(
+            &painter,
+            rect.shrink(1.0),
+            radius,
+            &frame.panel_border,
+            colors.stroke,
+        );
+    } else if marked_choice {
         if let Some(color) = frame.background_color {
             painter.rect_filled(rect, 0.0, rgb(color));
         }
@@ -887,39 +1444,122 @@ fn paint_clipped(
             pos2(rect.left(), rect.center().y - size * 0.5),
             vec2(size, size),
         );
-        painter.rect_filled(mark, 2.0, colors.field);
-        painter.rect_stroke(mark, 2.0, outline, crate::overlay::OUTLINE_STROKE_KIND);
-        if frame.kind.value() == Some(true) {
+        let checked = frame.kind.value() == Some(true);
+        if radio {
+            // The Desktop's radio item: a primary-bordered circle with a
+            // primary dot when selected.
+            let radius = size * 0.5;
+            painter.circle_filled(mark.center(), radius, colors.field);
+            painter.circle_stroke(
+                mark.center(),
+                radius - 0.5,
+                egui::Stroke::new(1.0, colors.fill),
+            );
+            if checked {
+                painter.circle_filled(mark.center(), radius * 0.45, colors.fill);
+            }
+        } else {
+            let radius = style.small_radius;
+            painter.rect_filled(
+                mark,
+                radius,
+                if checked { colors.fill } else { colors.field },
+            );
+            painter.rect_stroke(
+                mark,
+                radius,
+                egui::Stroke::new(1.0, colors.fill),
+                crate::overlay::OUTLINE_STROKE_KIND,
+            );
+        }
+        if !radio && checked {
             let at = |x, y| mark.min + vec2(x * size, y * size);
-            let stroke = egui::Stroke::new((size * 0.12).max(1.0), colors.text);
+            let stroke = egui::Stroke::new((size * 0.12).max(1.0), colors.button_text);
             painter.line_segment([at(0.20, 0.49), at(0.42, 0.73)], stroke);
             painter.line_segment([at(0.42, 0.73), at(0.80, 0.26)], stroke);
         }
     } else if !label {
-        painter.rect_filled(rect, 4.0, frame.background_color.map_or(button_fill, rgb));
-        painter.rect_stroke(rect, 4.0, outline, crate::overlay::OUTLINE_STROKE_KIND);
+        let radius = style.button_radius;
+        painter.rect_filled(
+            rect,
+            radius,
+            frame.background_color.map_or(button_fill, rgb),
+        );
+        if outline_face {
+            painter.rect_stroke(
+                rect,
+                radius,
+                egui::Stroke::new(1.0, colors.input),
+                egui::StrokeKind::Inside,
+            );
+        }
+        if response.as_ref().is_some_and(egui::Response::has_focus) {
+            painter.rect_stroke(
+                rect.expand(style.focus_width),
+                radius + style.focus_width,
+                egui::Stroke::new(style.focus_width, colors.ring),
+                crate::overlay::OUTLINE_STROKE_KIND,
+            );
+        }
     } else if let Some(color) = frame.background_color {
         painter.rect_filled(rect, 0.0, rgb(color));
     }
+    // A button's default text pairs with its default face; a button the
+    // user recolored keeps the ordinary text color.
+    let pressable_face =
+        !label && !marked_choice && !panel && !outline_face && frame.background_color.is_none();
     let color = if label {
         rgb(frame.label_font_color(|| colors.text_srgb))
     } else {
-        frame.font_color.map_or(colors.text, rgb)
+        frame.font_color.map_or(
+            if pressable_face {
+                colors.button_text
+            } else {
+                colors.text
+            },
+            rgb,
+        )
     };
     let text_left = rect.left() + check_mark_gutter(frame);
     if text_left < rect.right() {
         let text_rect = Rect::from_min_max(pos2(text_left, rect.top()), rect.max);
-        let galley = control_galley(&painter, frame, color, Some(rect.width()));
-        let origin = control_text_origin(text_rect, frame, styled_text_bounds(frame, &galley));
-        for &offset in crate::overlay::text_fill_offsets(is_bold(frame)) {
-            painter.galley(origin + offset, galley.clone(), color);
+        let text_painter = painter.with_clip_rect(clip);
+        let galley = control_galley(&text_painter, frame, color, Some(rect.width()));
+        let bounds = styled_text_bounds(frame, &galley);
+        let mut origin = control_text_origin(text_rect, frame, bounds);
+        let button = matches!(
+            frame.kind,
+            AppControlKind::PushButton | AppControlKind::StateButton { .. }
+        );
+        let icon = frame.icon.as_ref().filter(|_| button).and_then(|icon| {
+            let padding = control_padding(frame);
+            let content = rect.shrink2(vec2(padding, 2.0));
+            let text = (!frame.text.is_empty())
+                .then(|| bounds.translate(origin.to_vec2()))
+                .filter(|text| text.width() > 0.0);
+            app_button_icon::place(frame, content, text).map(|placed| (icon, placed))
+        });
+        if let Some((icon, placed)) = &icon {
+            origin += placed.text_offset;
+            if placed.behind_text {
+                app_button_icon::paint(&text_painter, icon, placed.icon, icon_texture);
+            }
+        }
+        for &offset in control_text_fills(frame, galley_font(&galley)) {
+            text_painter.galley(origin + offset, galley.clone(), color);
+        }
+        if let Some((icon, placed)) = icon.filter(|(_, placed)| !placed.behind_text) {
+            app_button_icon::paint(&text_painter, icon, placed.icon, icon_texture);
         }
     }
     // State changes are performed by the Runtime owner. Painting a pressed
     // appearance never writes a value or fires a callback on its own.
     response
         .is_some_and(|response| response.clicked_by(egui::PointerButton::Primary))
-        .then_some(AppControlActivation { slot: frame.slot })
+        .then_some(AppControlActivation {
+            slot: frame.slot,
+            choice: None,
+        })
 }
 
 fn control_text_origin(rect: Rect, frame: &AppControlFrame, galley_rect: Rect) -> Pos2 {
@@ -930,7 +1570,10 @@ fn control_text_origin(rect: Rect, frame: &AppControlFrame, galley_rect: Rect) -
         AppTextAlignment::Right => rect.right() - padding,
     };
     let (y, vertical) = if frame.kind.has_panel_body() {
-        (rect.top() + 4.0 + frame.points as f32 * 0.5, Align::Center)
+        (
+            rect.top() + 4.0 + control_points(frame) * 0.5,
+            Align::Center,
+        )
     } else {
         match frame.label_text_style.vertical_alignment {
             AppVerticalAlignment::Top => (rect.top(), Align::Min),
@@ -964,8 +1607,11 @@ fn control_padding(frame: &AppControlFrame) -> f32 {
 }
 
 fn check_mark_extent(frame: &AppControlFrame) -> f32 {
-    if matches!(frame.kind, AppControlKind::CheckBox { .. }) {
-        (frame.points as f32 + 2.0).clamp(6.0, 18.0)
+    if matches!(
+        frame.kind,
+        AppControlKind::CheckBox { .. } | AppControlKind::RadioButton { .. }
+    ) {
+        (control_points(frame) + 2.0).clamp(6.0, 18.0)
     } else {
         0.0
     }
@@ -984,19 +1630,67 @@ fn is_bold(frame: &AppControlFrame) -> bool {
     frame.label_text_style.font_weight == AppFontWeight::Bold
 }
 
-fn text_fill_expansion(frame: &AppControlFrame) -> Vec2 {
-    crate::overlay::text_fill_offsets(is_bold(frame))
+/// The text size a host paints for a control: the user's FontSize, or the
+/// Desktop's default control text size when FontSize was never set.
+pub(crate) fn control_points(frame: &AppControlFrame) -> f32 {
+    if frame.font_size_set {
+        frame.points as f32
+    } else {
+        CONTROL_STYLE.text_size
+    }
+}
+
+/// Buttons and tabs use the Desktop's medium weight unless the text is bold.
+/// The UI font has a medium face; other fonts get a second fill.
+fn control_text_fills(frame: &AppControlFrame, font: Option<&FontId>) -> &'static [Vec2] {
+    // The UI font has medium and semibold faces; other fonts get extra fills.
+    if font.is_some_and(crate::overlay::ui_font::is_ui_face) {
+        crate::overlay::text_fill_offsets(false)
+    } else if !is_bold(frame) && frame.kind.is_button() {
+        crate::overlay::medium_text_fill_offsets()
+    } else {
+        crate::overlay::text_fill_offsets(is_bold(frame))
+    }
+}
+
+fn text_fill_expansion(frame: &AppControlFrame, font: Option<&FontId>) -> Vec2 {
+    control_text_fills(frame, font)
         .iter()
         .copied()
         .fold(Vec2::ZERO, |extent, offset| extent.max(offset))
 }
 
+/// The font a control galley was laid out with.
+fn galley_font(galley: &egui::Galley) -> Option<&FontId> {
+    galley
+        .job
+        .sections
+        .first()
+        .map(|section| &section.format.font_id)
+}
+
 fn styled_text_bounds(frame: &AppControlFrame, galley: &egui::Galley) -> Rect {
     let mut bounds = galley.rect;
     if !galley.is_empty() {
-        bounds.max += text_fill_expansion(frame);
+        bounds.max += text_fill_expansion(frame, galley_font(galley));
     }
     bounds
+}
+
+/// The font a control's text paints with: its FontName when set (resolved
+/// in the context's font registry), otherwise the UI font, in the medium face
+/// for `medium` text. Size is [`control_points`].
+pub(crate) fn control_font(ctx: &egui::Context, frame: &AppControlFrame, medium: bool) -> FontId {
+    match frame.label_text_style.font_name.as_deref() {
+        Some(name) => FontId::new(
+            control_points(frame),
+            crate::overlay::resolve_font_family(ctx, name),
+        ),
+        None if is_bold(frame) => {
+            crate::overlay::ui_font::control_bold_font(ctx, control_points(frame))
+        }
+        None => crate::overlay::ui_font::control_font(ctx, control_points(frame), medium),
+    }
 }
 
 /// Painting and fit sizing use the same selected font, padding and wrapped
@@ -1007,25 +1701,45 @@ fn control_galley(
     color: Color32,
     allocated_width: Option<f32>,
 ) -> std::sync::Arc<egui::Galley> {
-    let font = frame.label_text_style.font_name.as_deref().map_or_else(
-        || FontId::proportional(frame.points as f32),
-        |name| {
-            FontId::new(
-                frame.points as f32,
-                crate::overlay::resolve_font_family(painter.ctx(), name),
-            )
-        },
+    let font = control_font(
+        painter.ctx(),
+        frame,
+        !is_bold(frame) && frame.kind.is_button(),
     );
-    if frame.kind.has_styled_text() {
+    // Panel titles take FontAngle as styled control text does.
+    if frame.kind.has_styled_text() || frame.kind.has_panel_body() {
         let wrap_width = allocated_width
             .filter(|_| frame.wrap)
             .map_or(f32::INFINITY, |width| {
                 (width
                     - 2.0 * control_padding(frame)
                     - check_mark_gutter(frame)
-                    - text_fill_expansion(frame).x)
+                    - text_fill_expansion(frame, Some(&font)).x)
                     .max(1.0)
             });
+        let interpreter = frame
+            .label_text_style
+            .interpreter
+            .filter(|interpreter| *interpreter != crate::plots::text_markup::TextInterpreter::None);
+        if let Some(interpreter) = interpreter {
+            // uilabel Interpreter: the shared markup layout, with the
+            // label's font as the base and its bold face for bold runs.
+            let ctx = painter.ctx();
+            let mut base = crate::overlay::text_markup::MarkupBase::new(font.size, color, false);
+            base.italic = frame.label_text_style.italic;
+            base.family = font.family.clone();
+            base.bold_family =
+                Some(crate::overlay::ui_font::control_bold_font(ctx, font.size).family);
+            let markup = crate::overlay::text_markup::parsed(ctx, &frame.text, interpreter);
+            let (job, _) = crate::overlay::text_markup::jobs(
+                ctx,
+                &markup,
+                &base,
+                horizontal_alignment(frame.alignment),
+                wrap_width,
+            );
+            return painter.layout_job(job);
+        }
         let mut job = egui::text::LayoutJob::simple(frame.text.clone(), font, color, wrap_width);
         job.halign = horizontal_alignment(frame.alignment);
         job.sections[0].format.italics = frame.label_text_style.italic;
@@ -1052,13 +1766,20 @@ fn measure_control(
         AppControlKind::Label
         | AppControlKind::PushButton
         | AppControlKind::StateButton { .. }
-        | AppControlKind::CheckBox { .. } => {
+        | AppControlKind::CheckBox { .. }
+        | AppControlKind::RadioButton { .. } => {
             let width = match query {
                 GridMeasure::NaturalWidth => None,
                 GridMeasure::HeightAtWidth(width) => Some(width as f32),
             };
             let galley = control_galley(painter, frame, Color32::WHITE, width);
-            let size = styled_text_bounds(frame, &galley).size();
+            let mut size = styled_text_bounds(frame, &galley).size();
+            if matches!(
+                frame.kind,
+                AppControlKind::PushButton | AppControlKind::StateButton { .. }
+            ) {
+                size = app_button_icon::natural_extent(frame, size);
+            }
             Some(match query {
                 GridMeasure::NaturalWidth => {
                     f64::from(size.x + 2.0 * control_padding(frame) + check_mark_gutter(frame))
@@ -1076,65 +1797,234 @@ fn measure_control(
     }
 }
 
+/// Paint a panel border (R2026a Panel BorderType, BorderWidth, BorderColor,
+/// HighlightColor). 'line' strokes the rounded box in BorderColor; etched
+/// borders draw a shadow and a highlight line one width apart; beveled
+/// borders light two sides and shade the other two.
+fn paint_panel_border(
+    painter: &egui::Painter,
+    rect: Rect,
+    radius: f32,
+    border: &crate::plots::app_control::AppPanelBorder,
+    theme: Color32,
+) {
+    use crate::plots::app_control::AppBorderType;
+    let width = border.width as f32;
+    if border.border_type == AppBorderType::None || width <= 0.0 {
+        return;
+    }
+    let shadow = border.color.map_or(theme, rgb);
+    let highlight = border.highlight.map_or(Color32::WHITE, rgb);
+    let inside = egui::StrokeKind::Inside;
+    match border.border_type {
+        AppBorderType::None => {}
+        AppBorderType::Line => {
+            painter.rect_stroke(
+                rect,
+                radius,
+                egui::Stroke::new(width, shadow),
+                crate::overlay::OUTLINE_STROKE_KIND,
+            );
+        }
+        AppBorderType::EtchedIn | AppBorderType::EtchedOut => {
+            let (outer, inner) = if border.border_type == AppBorderType::EtchedIn {
+                (shadow, highlight)
+            } else {
+                (highlight, shadow)
+            };
+            painter.rect_stroke(rect, radius, egui::Stroke::new(width, outer), inside);
+            painter.rect_stroke(
+                rect.shrink(width),
+                radius,
+                egui::Stroke::new(width, inner),
+                inside,
+            );
+        }
+        AppBorderType::BeveledIn | AppBorderType::BeveledOut => {
+            let (top_left, bottom_right) = if border.border_type == AppBorderType::BeveledIn {
+                (shadow, highlight)
+            } else {
+                (highlight, shadow)
+            };
+            let half = width * 0.5;
+            let r = rect.shrink(half);
+            let lit = egui::Stroke::new(width, top_left);
+            let dark = egui::Stroke::new(width, bottom_right);
+            painter.line_segment([r.left_bottom(), r.left_top()], lit);
+            painter.line_segment([r.left_top(), r.right_top()], lit);
+            painter.line_segment([r.right_top(), r.right_bottom()], dark);
+            painter.line_segment([r.right_bottom(), r.left_bottom()], dark);
+        }
+    }
+}
+
 fn rgb([r, g, b]: [f64; 3]) -> Color32 {
     let byte = |channel: f64| (channel * 255.0).round() as u8;
     Color32::from_rgb(byte(r), byte(g), byte(b))
 }
 
-/// Opaque component colors from the effective Figure palette. The plot
-/// overlay clears egui's widget fills so the plot shows through, so app
-/// components draw their own chrome: a raised button face, an outline, an
-/// input field for check boxes, and the Figure color for panels.
+/// Desktop design tokens for one light/dark mode, as sRGB.
+struct ControlTokens {
+    background: [u8; 3],
+    primary: [u8; 3],
+    primary_foreground: [u8; 3],
+    muted: [u8; 3],
+    muted_foreground: [u8; 3],
+    border: [u8; 3],
+    input: [u8; 3],
+    ring: [u8; 3],
+}
+
+/// The default look of app controls on every host, in one table. The values
+/// follow the RunMat Desktop's own controls (its CSS design tokens and its
+/// button, input and tabs components). Properties a user sets, such as
+/// BackgroundColor, FontColor, FontName and FontSize, replace these
+/// defaults; a Figure's Color still fills the Figure and its panels.
+pub(crate) struct ControlStyle {
+    light: ControlTokens,
+    dark: ControlTokens,
+    /// Corner radius of push and state buttons (points).
+    pub(crate) button_radius: f32,
+    /// Corner radius of edit fields, tooltips and tab strips (points).
+    pub(crate) field_radius: f32,
+    /// Corner radius of check marks and tab buttons (points).
+    pub(crate) small_radius: f32,
+    /// Corner radius of panels and button groups (points).
+    pub(crate) panel_radius: f32,
+    /// Inset of tab buttons inside the tab strip (points).
+    pub(crate) tab_inset: f32,
+    /// Horizontal padding on each side of a tab label (points): the
+    /// Desktop's `px-3` tab triggers.
+    pub(crate) tab_padding: f32,
+    /// Width of the keyboard focus ring (points).
+    pub(crate) focus_width: f32,
+    /// Control text size when the user has not set FontSize (points): the
+    /// Desktop's `text-sm` controls.
+    pub(crate) text_size: f32,
+    /// How far hover and press move a button face toward the background.
+    hover_mix: f32,
+    pressed_mix: f32,
+    /// Dark edit fields fill with the input token at this opacity over the
+    /// Figure surface, the Desktop's `dark:bg-input/30` inputs. Light edit
+    /// fields fill with the background token.
+    dark_input_fill: f32,
+}
+
+pub(crate) const CONTROL_STYLE: ControlStyle = ControlStyle {
+    light: ControlTokens {
+        background: [255, 255, 255],
+        primary: [23, 23, 23],
+        primary_foreground: [250, 250, 250],
+        muted: [245, 245, 245],
+        muted_foreground: [115, 115, 115],
+        border: [229, 229, 229],
+        input: [229, 229, 229],
+        ring: [10, 10, 10],
+    },
+    dark: ControlTokens {
+        background: [9, 9, 11],
+        primary: [244, 244, 245],
+        primary_foreground: [24, 24, 27],
+        muted: [24, 24, 27],
+        muted_foreground: [161, 161, 170],
+        border: [39, 39, 42],
+        input: [63, 63, 70],
+        ring: [212, 212, 216],
+    },
+    button_radius: 4.0,
+    field_radius: 6.0,
+    small_radius: 4.0,
+    panel_radius: 8.0,
+    tab_inset: 4.0,
+    tab_padding: 12.0,
+    focus_width: 2.0,
+    text_size: crate::plots::app_control::DEFAULT_APP_CONTROL_TEXT_POINTS,
+    hover_mix: 0.10,
+    pressed_mix: 0.20,
+    dark_input_fill: 0.30,
+};
+
+/// Opaque component colors for the effective Figure palette, from
+/// [`CONTROL_STYLE`]. The plot overlay clears egui's widget fills so the plot
+/// shows through, so app components draw their own chrome.
 #[derive(Clone, Copy)]
 pub(crate) struct ControlColors {
     fill: Color32,
     hovered: Color32,
     pressed: Color32,
+    button_text: Color32,
     stroke: Color32,
+    input: Color32,
     field: Color32,
+    input_fill: Color32,
     panel: Color32,
-    accent: Color32,
+    strip: Color32,
+    strip_text: Color32,
+    ring: Color32,
     text: Color32,
     text_srgb: [u8; 3],
 }
-
 impl ControlColors {
     pub(crate) fn from_palette(palette: &PlotThemeConfig) -> Self {
-        let background = palette.container_background_srgb();
-        let text_srgb = palette.text_srgb();
-        let mix = |to: [u8; 3], amount: f32| {
-            let [r, g, b] = std::array::from_fn(|index| {
-                let from = f32::from(background[index]);
-                (from + (f32::from(to[index]) - from) * amount).round() as u8
-            });
-            Color32::from_rgb(r, g, b)
-        };
         let light = palette.base_figure_palette() == crate::styling::FigureThemeMode::Light;
-        let (white, black) = ([255; 3], [0; 3]);
+        let tokens = if light {
+            &CONTROL_STYLE.light
+        } else {
+            &CONTROL_STYLE.dark
+        };
+        let color = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
+        let mix = |from: [u8; 3], to: [u8; 3], amount: f32| {
+            color(std::array::from_fn(|index| {
+                let from = f32::from(from[index]);
+                (from + (f32::from(to[index]) - from) * amount).round() as u8
+            }))
+        };
         Self {
-            fill: mix(white, if light { 0.45 } else { 0.10 }),
-            hovered: mix(white, if light { 0.75 } else { 0.17 }),
-            pressed: mix(black, if light { 0.15 } else { 0.30 }),
-            stroke: mix(text_srgb, if light { 0.40 } else { 0.35 }),
-            field: if light {
-                Color32::WHITE
+            fill: color(tokens.primary),
+            hovered: mix(tokens.primary, tokens.background, CONTROL_STYLE.hover_mix),
+            pressed: mix(tokens.primary, tokens.background, CONTROL_STYLE.pressed_mix),
+            button_text: color(tokens.primary_foreground),
+            stroke: color(tokens.border),
+            input: color(tokens.input),
+            field: color(tokens.background),
+            input_fill: if light {
+                color(tokens.background)
             } else {
-                mix(black, 0.30)
+                mix(
+                    palette.container_background_srgb(),
+                    tokens.input,
+                    CONTROL_STYLE.dark_input_fill,
+                )
             },
-            panel: mix(white, 0.0),
-            // The default axes color order's first color marks selection.
-            accent: if light {
-                Color32::from_rgb(0, 114, 189)
-            } else {
-                Color32::from_rgb(77, 190, 238)
-            },
-            text: Color32::from_rgb(text_srgb[0], text_srgb[1], text_srgb[2]),
-            text_srgb,
+            // Panels take the Figure color, as a MATLAB panel does by default.
+            panel: color(palette.container_background_srgb()),
+            strip: color(tokens.muted),
+            strip_text: color(tokens.muted_foreground),
+            ring: color(tokens.ring),
+            // Text keeps the Figure theme's text color, which labels and
+            // fields share with axes text.
+            text: color(palette.text_srgb()),
+            text_srgb: palette.text_srgb(),
         }
     }
 
+    /// Edit-field chrome for egui's text editor: the field radius, the input
+    /// border and the focus ring.
+    pub(crate) fn apply_field_visuals(&self, visuals: &mut egui::Visuals) {
+        let radius = egui::CornerRadius::same(CONTROL_STYLE.field_radius as u8);
+        for widget in [
+            &mut visuals.widgets.inactive,
+            &mut visuals.widgets.hovered,
+            &mut visuals.widgets.active,
+            &mut visuals.widgets.noninteractive,
+        ] {
+            widget.corner_radius = radius;
+            widget.bg_stroke = egui::Stroke::new(1.0, self.input);
+        }
+        visuals.selection.stroke = egui::Stroke::new(CONTROL_STYLE.focus_width, self.ring);
+    }
+
     /// Colors for the Figure palette egui is currently painting with.
-    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     pub(crate) fn for_visuals(visuals: &egui::Visuals) -> Self {
         Self::from_palette(
             &PlotThemeConfig::default().for_figure(if visuals.dark_mode {
@@ -1145,11 +2035,56 @@ impl ControlColors {
         )
     }
 
-    /// Input field fill (edit fields, check marks, tooltips).
-    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-    pub(crate) fn field(&self) -> Color32 {
-        self.field
+    /// Menu chrome for egui's popups and menu rows: the popup radius,
+    /// border and fill, and the row hover fill and radius.
+    fn apply_menu_style(&self, ctx: &egui::Context, style: &mut egui::Style) {
+        // Menu rows use the Desktop's control text size and UI font.
+        let font = crate::overlay::ui_font::control_font(ctx, CONTROL_STYLE.text_size, false);
+        for text_style in [egui::TextStyle::Body, egui::TextStyle::Button] {
+            style.text_styles.insert(text_style, font.clone());
+        }
+        let visuals = &mut style.visuals;
+        visuals.menu_corner_radius = egui::CornerRadius::same(CONTROL_STYLE.field_radius as u8);
+        visuals.window_fill = self.field;
+        visuals.panel_fill = self.field;
+        visuals.window_stroke = egui::Stroke::new(1.0, self.stroke);
+        visuals.override_text_color = Some(self.text);
+        let row = egui::CornerRadius::same(CONTROL_STYLE.small_radius as u8);
+        for widget in [
+            &mut visuals.widgets.hovered,
+            &mut visuals.widgets.open,
+            &mut visuals.widgets.active,
+        ] {
+            widget.weak_bg_fill = self.strip;
+            widget.bg_fill = self.strip;
+            widget.bg_stroke = egui::Stroke::NONE;
+            widget.corner_radius = row;
+            widget.fg_stroke.color = self.text;
+        }
     }
+
+    /// An edit field's fill and text color: the user's BackgroundColor and
+    /// FontColor when set, otherwise the style defaults.
+    pub(crate) fn edit_field_colors(&self, frame: &AppControlFrame) -> (Color32, Color32) {
+        (
+            frame.background_color.map_or(self.input_fill, rgb),
+            frame.font_color.map_or(self.text, rgb),
+        )
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn control_text_uses_the_desktop_size_until_font_size_is_set() {
+    let mut button = AppControlFrame::defaults(1, AppControlKind::PushButton);
+    assert_eq!(
+        button.points, 12.0,
+        "FontSize still reads its MATLAB default"
+    );
+    assert_eq!(control_points(&button), CONTROL_STYLE.text_size);
+    button.points = 9.0;
+    button.font_size_set = true;
+    assert_eq!(control_points(&button), 9.0);
 }
 
 #[cfg(test)]
@@ -1161,6 +2096,7 @@ fn button_click_is_only_an_intent_on_an_interactive_control() {
         AppControlKind::PushButton,
         AppControlKind::StateButton { value: false },
         AppControlKind::CheckBox { value: false },
+        AppControlKind::RadioButton { value: false },
     ] {
         panel.kind = AppControlKind::Panel;
         let mut button = AppControlFrame::defaults(5, kind);
@@ -1208,7 +2144,10 @@ fn button_click_is_only_an_intent_on_an_interactive_control() {
                 click_with_geometry(&frames, interactive, location, vec2(400.0, 300.0));
             assert_eq!(
                 activation,
-                accepted.then_some(AppControlActivation { slot: 5 })
+                accepted.then_some(AppControlActivation {
+                    slot: 5,
+                    choice: None
+                })
             );
             assert_eq!(focused, accepted.then_some(Id::new("fixture").with(5_u32)));
             geometry.secondary.set_viewport([0.0, 0.0, 400.0, 300.0]);
@@ -1220,10 +2159,27 @@ fn button_click_is_only_an_intent_on_an_interactive_control() {
         panel.kind = AppControlKind::ButtonGroup;
         panel.visible = true;
         button.enabled = true;
-        assert_eq!(
-            click_at(&[panel.clone(), button.clone()], true, pos2(136.0, 222.0)),
-            Some(AppControlActivation { slot: 5 })
-        );
+        if matches!(kind, AppControlKind::RadioButton { .. }) {
+            // A grouped classic radio is selected through its group only.
+            let mut selected = button.clone();
+            selected.kind = AppControlKind::RadioButton { value: true };
+            assert_eq!(
+                click_at(&[panel.clone(), selected], true, pos2(136.0, 222.0)),
+                None
+            );
+            assert_eq!(
+                click_at(&[panel.clone(), button.clone()], true, pos2(136.0, 222.0)),
+                None
+            );
+        } else {
+            assert_eq!(
+                click_at(&[panel.clone(), button.clone()], true, pos2(136.0, 222.0)),
+                Some(AppControlActivation {
+                    slot: 5,
+                    choice: None
+                })
+            );
+        }
         if kind.is_button() {
             let geometry = click_with_geometry(
                 &[panel.clone(), button.clone()],
@@ -1278,8 +2234,10 @@ fn tab_headers_and_selected_body_share_hierarchy() {
     group.position = [10.0, 40.0, 200.0, 180.0];
     let mut first = AppControlFrame::defaults(1, AppControlKind::Tab);
     first.parent_slot = Some(0);
+    first.text = "Data".into();
     let mut second = AppControlFrame::defaults(2, AppControlKind::Tab);
     second.parent_slot = Some(0);
+    second.text = "Plot".into();
     let mut first_button = AppControlFrame::defaults(3, AppControlKind::PushButton);
     first_button.parent_slot = Some(1);
     first_button.position = [20.0, 20.0, 60.0, 20.0];
@@ -1288,12 +2246,21 @@ fn tab_headers_and_selected_body_share_hierarchy() {
     second_button.position = first_button.position;
     let mut frames = [group, first, second, first_button, second_button];
     assert_eq!(
-        click_at(&frames, true, pos2(150.0, 90.0)),
-        Some(AppControlActivation { slot: 2 })
+        // Tabs are as wide as their labels and packed from the left:
+        // "Plot" follows "Data", and the rest of the header is empty.
+        click_at(&frames, true, pos2(100.0, 90.0)),
+        Some(AppControlActivation {
+            slot: 2,
+            choice: None
+        })
     );
+    assert_eq!(click_at(&frames, true, pos2(190.0, 90.0)), None);
     assert_eq!(
         click_at(&frames, true, pos2(45.0, 225.0)),
-        Some(AppControlActivation { slot: 3 })
+        Some(AppControlActivation {
+            slot: 3,
+            choice: None
+        })
     );
     frames[0].kind = AppControlKind::TabGroup {
         location: TabLocation::Top,
@@ -1301,7 +2268,10 @@ fn tab_headers_and_selected_body_share_hierarchy() {
     };
     assert_eq!(
         click_at(&frames, true, pos2(45.0, 225.0)),
-        Some(AppControlActivation { slot: 4 })
+        Some(AppControlActivation {
+            slot: 4,
+            choice: None
+        })
     );
     assert!(click_at(&frames, false, pos2(45.0, 90.0)).is_none());
 }
@@ -1335,12 +2305,48 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     };
     let frames = [grid, child(1), child(2), child(3)];
     let hit = |width, x| click_in_viewport(&frames, true, pos2(x, 80.0), vec2(width, 160.0));
-    assert_eq!(hit(300.0, 50.0), Some(AppControlActivation { slot: 1 }));
-    assert_eq!(hit(500.0, 50.0), Some(AppControlActivation { slot: 1 }));
-    assert_eq!(hit(300.0, 110.0), Some(AppControlActivation { slot: 2 }));
-    assert_eq!(hit(500.0, 110.0), Some(AppControlActivation { slot: 2 }));
-    assert_eq!(hit(300.0, 250.0), Some(AppControlActivation { slot: 3 }));
-    assert_eq!(hit(500.0, 250.0), Some(AppControlActivation { slot: 2 }));
+    assert_eq!(
+        hit(300.0, 50.0),
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
+    );
+    assert_eq!(
+        hit(500.0, 50.0),
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
+    );
+    assert_eq!(
+        hit(300.0, 110.0),
+        Some(AppControlActivation {
+            slot: 2,
+            choice: None
+        })
+    );
+    assert_eq!(
+        hit(500.0, 110.0),
+        Some(AppControlActivation {
+            slot: 2,
+            choice: None
+        })
+    );
+    assert_eq!(
+        hit(300.0, 250.0),
+        Some(AppControlActivation {
+            slot: 3,
+            choice: None
+        })
+    );
+    assert_eq!(
+        hit(500.0, 250.0),
+        Some(AppControlActivation {
+            slot: 2,
+            choice: None
+        })
+    );
     let sample = |width| click_with_geometry(&frames, true, pos2(50.0, 80.0), vec2(width, 160.0)).1;
     let narrow = sample(300.0);
     let wide = sample(500.0);
@@ -1385,10 +2391,11 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                             &[],
                             &[],
                             palette,
+                            &|_| None,
                             None,
                             false,
                             |_| {},
-                            |_, _, _, _, _, _| {},
+                            |_, _, _, _, _, _| false,
                             |_, _, _, _, _, _, _| {},
                         );
                     });
@@ -1454,10 +2461,11 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                         &[],
                         &axes,
                         &palette,
+                        &|_| None,
                         None,
                         false,
                         |_| {},
-                        |_, _, _, _, _, _| {},
+                        |_, _, _, _, _, _| false,
                         |_, _, _, _, _, _, _| {},
                     )
                     .grid_axes_cells()
@@ -1516,10 +2524,11 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                         &[],
                         &axes,
                         &palette,
+                        &|_| None,
                         None,
                         true,
                         |_| {},
-                        |_, _, _, _, _, _| {},
+                        |_, _, _, _, _, _| false,
                         |_, _, _, _, _, _, _| {},
                     );
                     geometry.secondary.set_viewport([0.0, 0.0, 300.0, 180.0]);
@@ -1694,10 +2703,11 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                             &[],
                             axes,
                             &palette,
+                            &|_| None,
                             Some(attempt),
                             true,
                             |_| {},
-                            |_, _, _, _, _, _| {},
+                            |_, _, _, _, _, _| false,
                             |_, _, _, _, _, _, _| {},
                         ));
                     });
@@ -2109,6 +3119,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                         frame,
                         false,
                         &ControlColors::from_palette(palette),
+                        &|_| None,
                     )
                     .is_none());
                 });
@@ -2224,21 +3235,34 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     };
     assert_eq!(
         target(&fitted, 80.0, 9.0),
-        Some(AppControlActivation { slot: 2 })
+        Some(AppControlActivation {
+            slot: 2,
+            choice: None
+        })
     );
     assert_eq!(
         target(&fitted, 15.0, 25.0),
-        Some(AppControlActivation { slot: 3 })
+        Some(AppControlActivation {
+            slot: 3,
+            choice: None
+        })
     );
     fitted[1].points = 36.0;
+    fitted[1].font_size_set = true;
     fitted[1].text = "WWWWWW".into();
     assert_eq!(
         target(&fitted, 80.0, 9.0),
-        Some(AppControlActivation { slot: 1 })
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
     );
     assert_eq!(
         target(&fitted, 15.0, 25.0),
-        Some(AppControlActivation { slot: 1 })
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
     );
 
     fitted[0].grid.as_mut().unwrap().columns[0] = GridTrack::Fixed(50.0);
@@ -2246,12 +3270,18 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     fitted[1].text = "many words repeated ".repeat(20);
     assert_eq!(
         target(&fitted, 15.0, 70.0),
-        Some(AppControlActivation { slot: 3 })
+        Some(AppControlActivation {
+            slot: 3,
+            choice: None
+        })
     );
     fitted[1].wrap = true;
     assert_eq!(
         target(&fitted, 15.0, 70.0),
-        Some(AppControlActivation { slot: 1 })
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
     );
 
     let [mut outer, mut leaf, neighbor, below] = fitted;
@@ -2273,17 +3303,27 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     let mut nested_frames = [outer, nested, leaf, neighbor, below];
     assert_eq!(
         target(&nested_frames, 80.0, 9.0),
-        Some(AppControlActivation { slot: 2 })
+        Some(AppControlActivation {
+            slot: 2,
+            choice: None
+        })
     );
     nested_frames[2].points = 36.0;
+    nested_frames[2].font_size_set = true;
     nested_frames[2].text = "WWWWWW".into();
     assert_eq!(
         target(&nested_frames, 80.0, 9.0),
-        Some(AppControlActivation { slot: 1 })
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
     );
     assert_eq!(
         target(&nested_frames, 15.0, 25.0),
-        Some(AppControlActivation { slot: 1 })
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
     );
 
     nested_frames[0].grid.as_mut().unwrap().columns[0] = GridTrack::Fixed(60.0);
@@ -2291,12 +3331,18 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     nested_frames[2].text = "many words repeated ".repeat(20);
     assert_eq!(
         target(&nested_frames, 15.0, 70.0),
-        Some(AppControlActivation { slot: 3 })
+        Some(AppControlActivation {
+            slot: 3,
+            choice: None
+        })
     );
     nested_frames[2].wrap = true;
     assert_eq!(
         target(&nested_frames, 15.0, 70.0),
-        Some(AppControlActivation { slot: 1 })
+        Some(AppControlActivation {
+            slot: 1,
+            choice: None
+        })
     );
 }
 
@@ -2371,4 +3417,118 @@ fn click_with_geometry(
         geometry,
         context.memory(|memory| memory.focused()),
     )
+}
+
+/// Applies the menu chrome of [`CONTROL_STYLE`] to an egui context while a
+/// menu bar or context menu paints, and restores the previous style after.
+pub(crate) struct MenuStyleScope {
+    ctx: egui::Context,
+    previous: std::sync::Arc<egui::Style>,
+}
+
+impl MenuStyleScope {
+    pub(crate) fn push(ctx: &egui::Context, palette: &PlotThemeConfig) -> Self {
+        let previous = ctx.style();
+        let mut style = (*previous).clone();
+        ControlColors::from_palette(palette).apply_menu_style(ctx, &mut style);
+        ctx.set_style(style);
+        Self {
+            ctx: ctx.clone(),
+            previous,
+        }
+    }
+}
+
+impl Drop for MenuStyleScope {
+    fn drop(&mut self) {
+        self.ctx.set_style(self.previous.clone());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn normalized_panels_resolve_against_the_painted_parent() {
+    let mut panel = AppControlFrame::defaults(3, AppControlKind::Panel);
+    panel.text.clear();
+    panel.position = [1.0, 1.0, 1.0, 1.0];
+    panel.normalized_position = Some([0.1, 0.1, 0.5, 0.5]);
+    let mut outside = AppControlFrame::defaults(4, AppControlKind::Panel);
+    outside.text.clear();
+    outside.position = [1.0, 1.0, 1.0, 1.0];
+    outside.normalized_position = Some([-0.25, 0.75, 0.5, 0.5]);
+    let frames = [panel, outside];
+    let away = pos2(399.0, 299.0);
+    let small = click_with_geometry(&frames, true, away, vec2(400.0, 300.0)).1;
+    let large = click_with_geometry(&frames, true, away, vec2(800.0, 600.0)).1;
+    assert_eq!(small.get(3).unwrap().position, [40.0, 30.0, 200.0, 150.0]);
+    assert_eq!(large.get(3).unwrap().position, [80.0, 60.0, 400.0, 300.0]);
+    // Outside [0 1]: partly off the Figure, still placed by the fraction.
+    assert_eq!(
+        large.get(4).unwrap().position,
+        [-200.0, 450.0, 400.0, 300.0]
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn scrollable_panels_show_overflowing_children_from_the_top_left() {
+    let mut panel = AppControlFrame::defaults(3, AppControlKind::Panel);
+    panel.text.clear();
+    panel.position = [0.0, 0.0, 200.0, 100.0];
+    let mut button = AppControlFrame::defaults(5, AppControlKind::PushButton);
+    button.parent_slot = Some(3);
+    // Above the content box: hidden unless the panel scrolls.
+    button.position = [10.0, 150.0, 50.0, 20.0];
+    let [left, top, _, bottom] = panel.panel_content_insets().map(|inset| inset as f32);
+    let content_height = 100.0 - top - bottom;
+    // With the view at the top, the button's top edge meets the content top.
+    let at = pos2(left + 30.0, 300.0 - 100.0 + top + 10.0);
+    let hidden = click_with_geometry(
+        &[panel.clone(), button.clone()],
+        true,
+        at,
+        vec2(400.0, 300.0),
+    );
+    assert_eq!(
+        hidden.0, None,
+        "an unscrollable panel clips the button away"
+    );
+    panel.scrollable = true;
+    let shown = click_with_geometry(
+        &[panel.clone(), button.clone()],
+        true,
+        at,
+        vec2(400.0, 300.0),
+    );
+    assert_eq!(
+        shown.0,
+        Some(AppControlActivation {
+            slot: 5,
+            choice: None
+        })
+    );
+    // Position still reads in the panel's own coordinates.
+    assert_eq!(shown.1.get(5).unwrap().position, [10.0, 150.0, 50.0, 20.0]);
+    let content = Rect::from_min_size(pos2(0.0, 0.0), vec2(198.0, content_height));
+    let extent = panel_scroll_extent(content, [button.clone()].iter());
+    assert_eq!(extent[3], 170.0);
+    let bottom_edge = panel_scroll_projection(
+        content,
+        extent,
+        [0.0; 2],
+        Some(GridScrollCommand::Edges {
+            horizontal: None,
+            vertical: Some(crate::plots::app_grid::GridScrollEdge::Trailing),
+        }),
+        None,
+    );
+    assert_eq!(bottom_edge.offset, [0.0, 170.0 - f64::from(content_height)]);
+    let revealed = panel_scroll_projection(
+        content,
+        extent,
+        bottom_edge.offset,
+        Some(GridScrollCommand::Reveal(GraphicsGridChild::AppControl(5))),
+        Some([10.0, 150.0, 50.0, 20.0]),
+    );
+    assert_eq!(revealed.offset, [0.0, 0.0]);
 }

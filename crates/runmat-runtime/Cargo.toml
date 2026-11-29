@@ -99,6 +99,10 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 target-lexicon = { workspace = true }
 image = { version = "0.24", default-features = false, features = ["png", "jpeg", "gif", "bmp", "tiff", "webp", "ico"] }
+# SVG Icon files (uibutton, uistyle). Apache-2.0 OR MIT.
+resvg = { version = "0.45.1", default-features = false, features = ["text", "raster-images"] }
+# uicontrol Extent text measurement with the UI font. MIT OR Apache-2.0, already in the tree.
+ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
 calamine = { version = "0.37.0", features = ["chrono"] }
 zip = { version = "9.6.0", default-features = false, features = ["deflate"] }
 zeroize.workspace = true
@@ -113,6 +117,9 @@ accelerate-src = { version = "0.3", optional = true }
 # Silicon hosts. Build HDF5 for Cargo's target architecture and link it
 # statically instead of discovering a host-architecture Homebrew installation.
 hdf5 = { package = "hdf5-metno", version = "0.13.0", features = ["static", "zlib"] }
+# Raw bindings for the one call the high-level crate does not wrap
+# (H5Fget_vfd_handle, used to mark HDF5 descriptors close-on-exec).
+hdf5-sys = { package = "hdf5-metno-sys", version = "0.12.0" }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # Use system OpenBLAS via vcpkg on Windows and distro packages on Linux; also expose CBLAS symbols
@@ -120,6 +127,9 @@ openblas-src = { version = "0.10", features = ["system", "cblas"], optional = tr
 
 [target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "macos")))'.dependencies]
 hdf5 = { package = "hdf5-metno", version = "0.13.0" }
+# Raw bindings for the one call the high-level crate does not wrap
+# (H5Fget_vfd_handle, used to mark HDF5 descriptors close-on-exec).
+hdf5-sys = { package = "hdf5-metno-sys", version = "0.12.0" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 gethostname = "1.1"
@@ -129,6 +139,7 @@ runmat-native-ffi = { workspace = true }
 runmat-java = { workspace = true }
 runmat-python = { workspace = true }
 arrow-array = "59.0.0"
+arrow-buffer = "59.0.0"
 arrow-ipc = "59.0.0"
 arrow-schema = "59.0.0"
 arrow-select = "59.0.0"
@@ -148,10 +159,24 @@ jiff = { version = "=0.2.28", default-features = false, features = [
     "tzdb-concatenated",
 ] }
 
+[target.'cfg(unix)'.dependencies]
+# Safe fcntl wrapper for marking HDF5 descriptors close-on-exec.
+nix = { version = "0.28", default-features = false, features = ["fs"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_Networking_WinSock", "Win32_System_Performance"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# Parquet (parquetread, parquetwrite, parquetinfo, parquetDatastore) in the
+# browser. Codecs: Snappy, Brotli, Gzip (pure-Rust zlib), LZ4 (raw and
+# frame) and Zstandard (C library compiled to wasm32).
+arrow-array = "59.0.0"
+arrow-buffer = "59.0.0"
+arrow-ipc = "59.0.0"
+arrow-schema = "59.0.0"
+arrow-select = "59.0.0"
+bytes = "1.12.0"
+parquet = { version = "59.0.0", default-features = false, features = ["arrow", "snap", "brotli", "flate2-rust_backend", "lz4", "zstd", "simdutf8"] }
 js-sys = "0.3"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
@@ -200,9 +225,6 @@ app-ui = ["plot-core"]
 # Internal selected-graphics qualification hooks (Grid scroll probes and the
 # staged Browser editor opener); never enable in release assets.
 menu-qualification = ["app-ui"]
-# Compile the scoped Portfolio constructor and read-method qualification path.
-# No stock class, catalog entry, solver, or host service is installed.
-portfolio-qualification = []
 
 # Enable WGPU-backed tests (tests enable runmat-accelerate's feature through dev-dependencies)
 wgpu = []

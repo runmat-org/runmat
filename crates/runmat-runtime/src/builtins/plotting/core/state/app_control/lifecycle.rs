@@ -88,7 +88,8 @@ pub(super) fn source_labels(kind: AppControlKind) -> Option<(&'static str, &'sta
         AppControlKind::GridLayout => ("<grid CreateFcn>", "<grid DeleteFcn>"),
         AppControlKind::TabGroup { .. } => ("<tabgroup CreateFcn>", "<tabgroup DeleteFcn>"),
         AppControlKind::Tab => ("<tab CreateFcn>", "<tab DeleteFcn>"),
-        _ => return None,
+        // Buttons, check boxes, edit fields, panels and every uicontrol style.
+        _ => ("<control CreateFcn>", "<control DeleteFcn>"),
     })
 }
 

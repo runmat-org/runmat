@@ -20,7 +20,7 @@ fn dense_delete_dimensions(shape: &[usize]) -> (usize, usize) {
     }
 }
 
-fn is_empty_delete_rhs(value: &Value) -> bool {
+pub(crate) fn is_empty_delete_rhs(value: &Value) -> bool {
     matches!(
         value,
         Value::Tensor(t)
@@ -35,14 +35,141 @@ fn is_empty_delete_rhs(value: &Value) -> bool {
     )
 }
 
-fn deleted_vector_dimensions(rows: usize, len: usize) -> [usize; 2] {
-    if len == 0 {
-        [0, 0]
-    } else if rows == 1 {
-        [1, len]
+/// Linear deletion `A(k) = []`: a vector keeps its orientation (`1×0` or
+/// `0×1` once a vector of two or more elements is emptied); any other array
+/// becomes a row vector. `A(:) = []` and emptying a scalar give `0×0`.
+pub(crate) fn linear_deleted_shape(
+    source_shape: &[usize],
+    remaining: usize,
+    colon: bool,
+) -> Vec<usize> {
+    let (rows, cols) = dense_delete_dimensions(source_shape);
+    let total = crate::indexing::plan::total_len_from_shape(source_shape);
+    let vector = crate::builtins::common::shape::effective_rank(source_shape) <= 2
+        && (rows == 1 || cols == 1);
+    if remaining == 0 && (colon || total <= 1) {
+        vec![0, 0]
+    } else if vector && rows != 1 {
+        vec![remaining, 1]
     } else {
-        [len, 1]
+        vec![1, remaining]
     }
+}
+
+/// Output shape of a null assignment `A(subscripts) = []` over `source_shape`
+/// (MATLAB "Delete Elements" / "Removing Rows or Columns from a Matrix").
+///
+/// - One subscript: a vector keeps its orientation; any other array becomes a
+///   row vector of the `remaining` survivors (0×0 when none survive).
+/// - Several subscripts: every subscript but one must span its whole extent
+///   (a literal `:` or an index list covering it); that one dimension shrinks
+///   by its distinct selected positions. Trailing subscripts address the
+///   source reshaped to `dims` dimensions, like indexing does. When every
+///   subscript spans its extent, the first non-`:` subscript (else the first)
+///   is the deleted dimension, so `A(:,:) = []` is 0×n and `x(1,:) = []` on a
+///   row vector is 0×n.
+///
+/// Survivors keep column-major source order for every geometry, so callers
+/// fill their payloads by skipping the deleted linear positions.
+pub(crate) fn deleted_shape(
+    plan: &IndexPlan,
+    source_shape: &[usize],
+    remaining: usize,
+) -> Result<Vec<usize>, RuntimeError> {
+    if plan.dims <= 1 {
+        let colon = plan.properties.colon_dims & 1 != 0;
+        return Ok(linear_deleted_shape(source_shape, remaining, colon));
+    }
+    let dims = plan.dims;
+    let mut view = Vec::with_capacity(dims);
+    for dimension in 0..dims {
+        view.push(crate::indexing::plan::effective_index_extent(
+            source_shape,
+            dims,
+            dimension,
+        )?);
+    }
+    let mut deleted: Option<(usize, usize)> = None;
+    let mut spanning: Option<(usize, usize)> = None;
+    let mut selection_stride = 1usize;
+    let mut view_stride = 1usize;
+    for (dimension, &extent) in view.iter().enumerate() {
+        let selected = plan.selection_lengths.get(dimension).copied().unwrap_or(1);
+        let colon = dimension < 32 && plan.properties.colon_dims & (1 << dimension) != 0;
+        let distinct = if colon || extent == 0 {
+            extent
+        } else {
+            let mut seen = vec![false; extent];
+            let mut count = 0;
+            for ordinal in 0..selected {
+                let linear = plan
+                    .indices
+                    .get(ordinal * selection_stride)
+                    .map(|&index| index as usize)
+                    .ok_or_else(|| mex("IndexOutOfBounds", "Index out of bounds"))?;
+                let position = (linear / view_stride) % extent;
+                if !seen[position] {
+                    seen[position] = true;
+                    count += 1;
+                }
+            }
+            count
+        };
+        if distinct < extent {
+            if deleted.is_some() {
+                return Err(mex(
+                    "NullAssignmentNonColonIndex",
+                    "A null assignment can have only one non-colon index.",
+                ));
+            }
+            deleted = Some((dimension, distinct));
+        } else if !colon && spanning.is_none() {
+            spanning = Some((dimension, distinct));
+        }
+        selection_stride = selection_stride.saturating_mul(selected);
+        view_stride = view_stride.saturating_mul(extent);
+    }
+    let Some((dimension, count)) = deleted.or(spanning) else {
+        return Ok(vec![0, 0]);
+    };
+    let mut shape = view;
+    shape[dimension] -= count;
+    while shape.len() > 2 && shape.last() == Some(&1) {
+        shape.pop();
+    }
+    if shape.iter().product::<usize>() != remaining {
+        return Err(mex(
+            "IndexOutOfBounds",
+            "Deletion geometry does not match the deleted elements",
+        ));
+    }
+    Ok(shape)
+}
+
+/// Survivors (column-major source positions, ascending) and result shape of
+/// `A(plan) = []` for classes whose payload is rebuilt element by element.
+pub(crate) struct DeletionLayout {
+    pub survivors: Vec<usize>,
+    pub shape: Vec<usize>,
+}
+
+pub(crate) fn deletion_layout(
+    plan: &IndexPlan,
+    source_shape: &[usize],
+) -> Result<DeletionLayout, RuntimeError> {
+    let total = crate::indexing::plan::total_len_from_shape(source_shape);
+    let mut removed = vec![false; total];
+    let mut unique = 0;
+    for &index in plan.indices.iter() {
+        let position = validated_delete_position(index, total)?;
+        if !removed[position] {
+            removed[position] = true;
+            unique += 1;
+        }
+    }
+    let shape = deleted_shape(plan, source_shape, total - unique)?;
+    let survivors = (0..total).filter(|&position| !removed[position]).collect();
+    Ok(DeletionLayout { survivors, shape })
 }
 
 fn validated_delete_position(index: u32, total: usize) -> Result<usize, RuntimeError> {
@@ -687,13 +814,17 @@ mod tests {
     fn rank_zero_and_rank_one_plan_deletion_keep_dense_vector_geometry() {
         let rank_zero = Tensor::new(vec![7.0], vec![]).expect("rank-zero tensor");
         let rank_zero_plan = IndexPlan::new(vec![0], vec![1], vec![1], 1, vec![]);
-        let rejected = delete_tensor_with_plan(
+        // Rank-zero cached geometry is not a vector: linear deletion follows
+        // the matrix rule, and removing the only element leaves 0×0.
+        let Value::Tensor(emptied) = delete_tensor_with_plan(
             rank_zero.clone(),
             &rank_zero_plan,
-            &Value::Tensor(rank_zero.clone()),
+            &Value::Tensor(Tensor::zeros(vec![0, 0])),
         )
-        .expect_err("rank-zero cached geometry is not a vector");
-        assert_eq!(rejected.identifier(), Some("RunMat:UnsupportedDeletion"));
+        .expect("rank-zero deletion") else {
+            panic!("expected tensor");
+        };
+        assert_eq!(emptied.shape(), [0, 0]);
 
         let rank_one = Tensor::new(vec![1.0, 2.0, 3.0], vec![3]).expect("rank-one tensor");
         let rank_one_plan = IndexPlan::new(vec![1], vec![1], vec![1], 1, vec![3]);
@@ -709,9 +840,13 @@ mod tests {
         let complex_rank_zero =
             ComplexTensor::new(vec![(7.0, -7.0)], vec![]).expect("rank-zero complex tensor");
         let empty = Value::Tensor(Tensor::zeros(vec![0, 0]));
-        let rejected = delete_complex_with_plan(complex_rank_zero, &rank_zero_plan, &empty)
-            .expect_err("rank-zero complex geometry is not a vector");
-        assert_eq!(rejected.identifier(), Some("RunMat:UnsupportedDeletion"));
+        let Value::ComplexTensor(emptied) =
+            delete_complex_with_plan(complex_rank_zero, &rank_zero_plan, &empty)
+                .expect("rank-zero complex deletion")
+        else {
+            panic!("expected complex tensor");
+        };
+        assert_eq!(emptied.shape(), [0, 0]);
 
         let complex_rank_one =
             ComplexTensor::new(vec![(1.0, -1.0), (2.0, -2.0), (3.0, -3.0)], vec![3])
@@ -764,7 +899,9 @@ mod tests {
             else {
                 panic!("empty deletion result must remain a tensor")
             };
-            assert_eq!(output.shape(), [0, 0]);
+            // Emptying a vector of several elements keeps its orientation.
+            let emptied = if shape == [4, 1] { [0, 1] } else { [1, 0] };
+            assert_eq!(output.shape(), emptied);
             assert_eq!(output.numeric_dtype(), NumericDType::F32);
             let Value::LogicalArray(output) = block_on(super::delete_logical_with_plan(
                 None,
@@ -791,7 +928,7 @@ mod tests {
             panic!("logical deletion changed class")
         };
         assert!(output.data.is_empty());
-        assert_eq!(output.shape.as_slice(), &[0, 0]);
+        assert_eq!(output.shape.as_slice(), &[1, 0]);
         let invalid = IndexPlan::new(vec![2], vec![1, 1], vec![1], 1, vec![1, 2]);
         assert!(block_on(super::delete_logical_with_plan(
             None,
@@ -807,13 +944,17 @@ mod tests {
             &Value::Bool(false)
         ))
         .is_err());
-        assert!(block_on(super::delete_logical_with_plan(
+        // Linear deletion from a matrix reshapes the survivors to a row.
+        let Value::LogicalArray(row) = block_on(super::delete_logical_with_plan(
             None,
             LogicalArray::new(vec![1; 4], vec![2, 2]).unwrap(),
             &all,
-            &empty
+            &empty,
         ))
-        .is_err());
+        .unwrap() else {
+            panic!("logical deletion changed class")
+        };
+        assert_eq!(row.shape.as_slice(), &[1, 2]);
 
         // Fixture inputs are ordinary owners. The operation itself is finite:
         // retained logical payload/shape claims survive scratch retirement.

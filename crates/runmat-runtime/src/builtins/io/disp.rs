@@ -132,6 +132,10 @@ async fn disp_builtin(
             record_console_line(ConsoleStream::Stdout, lines?.join("\n"))?;
             return Ok(empty_return_value());
         }
+        if let Some(lines) = default_object_display_lines(&runtime, &value).await {
+            record_console_line(ConsoleStream::Stdout, lines?.join("\n"))?;
+            return Ok(empty_return_value());
+        }
     }
     let host_value = gather_if_needed_async(&value)
         .await
@@ -155,7 +159,8 @@ pub(crate) mod formatted_text;
 use render::render_value;
 use render::FinitePreview;
 pub(crate) use render::{
-    format_for_disp, format_for_display, format_member_lines, write_display_string_element,
+    default_object_display_lines, dense_array_display_text, display_atom, format_for_disp,
+    format_for_display, format_member_lines, write_display_string_element,
 };
 
 /// Publish a supported preview without allocating ordinary formatting storage

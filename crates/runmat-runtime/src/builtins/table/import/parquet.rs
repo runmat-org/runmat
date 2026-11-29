@@ -3,39 +3,25 @@ use runmat_value::{IntValue, IntegerStorage, NumericScalar, StringElement};
 
 mod controls;
 mod datastore;
-#[cfg(not(target_arch = "wasm32"))]
 mod filter;
-#[cfg(not(target_arch = "wasm32"))]
 pub(in crate::builtins::table) use datastore::partition_method;
 pub(in crate::builtins::table) use datastore::DatastoreProjectionOptions;
-#[cfg(not(target_arch = "wasm32"))]
 mod datastore_binding;
-#[cfg(not(target_arch = "wasm32"))]
 pub(in crate::builtins::table) use datastore_binding::ParquetDatastoreBinding;
-#[cfg(not(target_arch = "wasm32"))]
 mod naming;
-#[cfg(not(target_arch = "wasm32"))]
 mod nested;
-#[cfg(not(target_arch = "wasm32"))]
-pub(in crate::builtins::table) use nested::plain_nested_parquet_field;
-#[cfg(not(target_arch = "wasm32"))]
 mod projection;
-#[cfg(not(target_arch = "wasm32"))]
 mod selected;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(in crate::builtins::table) use selected::read_admitted_range;
-#[cfg(not(target_arch = "wasm32"))]
 pub(in crate::builtins::table) use selected::{
     ParquetParallelFile, PinnedParquetBatches, PreparedParquetInput, ReadSelection, ReadUnit,
 };
-#[cfg(not(target_arch = "wasm32"))]
 mod timetable;
-#[cfg(not(target_arch = "wasm32"))]
 use super::parquet_category::{self, CategoryColumn};
 pub(in crate::builtins::table) use controls::ParquetReadOptions;
-#[cfg(not(target_arch = "wasm32"))]
 pub(in crate::builtins::table) use timetable::{
-    parquet_write_axis, ParquetWriteAxis, PARQUET_AXIS_METADATA,
+    parquet_write_axis, parquet_write_row_names, ParquetWriteAxis, PARQUET_AXIS_METADATA,
 };
 
 pub(in crate::builtins::table) async fn read_parquet_table(
@@ -53,30 +39,6 @@ pub(in crate::builtins::table) async fn parquet_file_info(
     parquet_file_info_impl(runtime, path).await
 }
 
-#[cfg(target_arch = "wasm32")]
-async fn read_parquet_table_impl(
-    _runtime: Option<&crate::context::RuntimeContext>,
-    _path: &Path,
-    _options: &ParquetReadOptions,
-) -> BuiltinResult<Value> {
-    Err(table_error(
-        &TABLE_ERROR_UNSUPPORTED_FILE,
-        "parquetread: Parquet decoding is available in native host runtimes",
-    ))
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn parquet_file_info_impl(
-    _runtime: Option<&crate::context::RuntimeContext>,
-    _path: &Path,
-) -> BuiltinResult<Value> {
-    Err(table_error(
-        &TABLE_ERROR_UNSUPPORTED_FILE,
-        "parquetinfo: Parquet metadata inspection is available in native host runtimes",
-    ))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 struct ParquetWorkspace<'a> {
     selected: Option<(
         &'a crate::context::RuntimeContext,
@@ -85,7 +47,6 @@ struct ParquetWorkspace<'a> {
     caller: &'static str,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl<'a> ParquetWorkspace<'a> {
     fn capture(
         runtime: Option<&'a crate::context::RuntimeContext>,
@@ -144,7 +105,6 @@ impl<'a> ParquetWorkspace<'a> {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 async fn read_parquet_table_impl(
     runtime: Option<&crate::context::RuntimeContext>,
     path: &Path,
@@ -219,7 +179,6 @@ async fn read_parquet_table_impl(
     Ok(output)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 async fn parquet_file_info_impl(
     runtime: Option<&crate::context::RuntimeContext>,
     path: &Path,
@@ -353,7 +312,6 @@ enum ParquetColumnBuilder {
     Number {
         values: Vec<f64>,
     },
-    #[cfg(not(target_arch = "wasm32"))]
     Single(Vec<f32>),
     Integer {
         storage: IntegerStorage,
@@ -364,28 +322,22 @@ enum ParquetColumnBuilder {
     Text {
         values: Vec<StringElement>,
     },
-    #[cfg(not(target_arch = "wasm32"))]
-    StringLists(Vec<Value>),
-    #[cfg(not(target_arch = "wasm32"))]
+    Lists(nested::ListColumn),
     NestedTable(nested::StructColumn),
-    #[cfg(not(target_arch = "wasm32"))]
     Categorical(CategoryColumn),
     DateTime {
         values: Vec<f64>,
     },
-    #[cfg(not(target_arch = "wasm32"))]
     ZonedDateTime {
         zone: std::sync::Arc<str>,
         instants: Vec<Option<runmat_value::zoned_datetime::PosixInstant>>,
     },
-    #[cfg(not(target_arch = "wasm32"))]
     Duration {
         days: Vec<f64>,
     },
 }
 
 impl ParquetColumnBuilder {
-    #[cfg(not(target_arch = "wasm32"))]
     fn from_arrow(
         field: &arrow_schema::Field,
         adjusted_to_utc: Option<bool>,
@@ -413,10 +365,8 @@ impl ParquetColumnBuilder {
             DataType::Float64 => Self::Number { values: Vec::new() },
             DataType::Boolean => Self::Logical { values: Vec::new() },
             DataType::Utf8 | DataType::LargeUtf8 => Self::Text { values: Vec::new() },
-            DataType::List(item) | DataType::LargeList(item)
-                if matches!(item.data_type(), DataType::Utf8 | DataType::LargeUtf8) =>
-            {
-                Self::StringLists(Vec::new())
+            DataType::List(item) | DataType::LargeList(item) => {
+                Self::Lists(nested::ListColumn::new(item)?)
             }
             DataType::Struct(fields) => Self::NestedTable(nested::StructColumn::new(fields)?),
             data_type if parquet_category::supports(data_type) => {
@@ -480,7 +430,6 @@ impl ParquetColumnBuilder {
                 None => values.push(f64::NAN),
                 _ => unreachable!("parquetread column kind changed within one Arrow array"),
             },
-            #[cfg(not(target_arch = "wasm32"))]
             Self::Single(_) => unreachable!("parquetread single columns use typed Arrow values"),
             Self::Integer { .. } => {
                 unreachable!("parquetread integer columns use push_integer")
@@ -495,11 +444,9 @@ impl ParquetColumnBuilder {
                 None => values.push(StringElement::Missing),
                 _ => unreachable!("parquetread column kind changed within one Arrow array"),
             },
-            #[cfg(not(target_arch = "wasm32"))]
-            Self::StringLists(_) | Self::NestedTable(_) => {
+            Self::Lists(_) | Self::NestedTable(_) => {
                 unreachable!("parquetread nested columns do not accept scalar cells")
             }
-            #[cfg(not(target_arch = "wasm32"))]
             Self::Categorical(..) => {
                 unreachable!("parquetread categorical columns use typed dictionary keys")
             }
@@ -508,11 +455,9 @@ impl ParquetColumnBuilder {
                 None => values.push(f64::NAN),
                 _ => unreachable!("parquetread column kind changed within one Arrow array"),
             },
-            #[cfg(not(target_arch = "wasm32"))]
             Self::ZonedDateTime { .. } => {
                 unreachable!("parquetread zoned timestamps use push_timestamp")
             }
-            #[cfg(not(target_arch = "wasm32"))]
             Self::Duration { .. } => {
                 unreachable!("parquetread duration columns use push_duration")
             }
@@ -528,7 +473,6 @@ impl ParquetColumnBuilder {
             Self::Number { values } => Tensor::new(values.clone(), vec![values.len(), 1])
                 .map(Value::Tensor)
                 .map_err(|err| invalid_variable(format!("parquetread: {err}"))),
-            #[cfg(not(target_arch = "wasm32"))]
             Self::Single(values) => {
                 let rows = values.len();
                 Tensor::from_f32(values, vec![rows, 1])
@@ -550,16 +494,8 @@ impl ParquetColumnBuilder {
                     .map(Value::StringArray)
                     .map_err(|err| invalid_variable(format!("parquetread: {err}")))
             }
-            #[cfg(not(target_arch = "wasm32"))]
-            Self::StringLists(values) => {
-                let len = values.len();
-                CellArray::new(values, len, 1)
-                    .map(Value::Cell)
-                    .map_err(invalid_variable)
-            }
-            #[cfg(not(target_arch = "wasm32"))]
+            Self::Lists(lists) => lists.finish(runtime, _naming_rule).await,
             Self::NestedTable(table) => table.finish(runtime, _naming_rule).await,
-            #[cfg(not(target_arch = "wasm32"))]
             Self::Categorical(column) => column.finish(runtime),
             Self::DateTime { values } => {
                 let tensor = Tensor::new(values.clone(), vec![values.len(), 1])
@@ -570,14 +506,12 @@ impl ParquetColumnBuilder {
                     "yyyy-MM-dd HH:mm:ss",
                 )
             }
-            #[cfg(not(target_arch = "wasm32"))]
             Self::ZonedDateTime { zone, instants } => {
                 crate::builtins::datetime::datetime_object_from_zoned_instants(
                     runtime, &zone, &instants,
                 )
                 .await
             }
-            #[cfg(not(target_arch = "wasm32"))]
             Self::Duration { days } => {
                 let len = days.len();
                 let tensor = Tensor::new(days, vec![len, 1])
@@ -592,7 +526,6 @@ impl ParquetColumnBuilder {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn timestamp_zone(
     zone: Option<&std::sync::Arc<str>>,
     adjusted_to_utc: Option<bool>,

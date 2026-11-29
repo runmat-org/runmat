@@ -30,6 +30,10 @@ pub enum DeferredInvocation {
         context: runmat_execution::ProgramInvocationContext,
         arguments: Vec<Value>,
         requested_outputs: usize,
+        /// The selected body whose code contains a parallel region: the root
+        /// of the executing frame's static definition graph. `None` for a
+        /// region in the primary program and for every other callable.
+        region_owner: Option<Box<runmat_value::BoundFunctionBinding>>,
     },
 }
 
@@ -191,6 +195,9 @@ pub struct DurableJobOptions {
     /// Absolute folder a local job starts in (MATLAB `CurrentFolder`).
     /// `None` keeps the worker process folder.
     pub current_folder: Option<String>,
+    /// `[min max]` workers of the pool the job's worker opens (MATLAB
+    /// `Pool`). `None` runs the job on one worker.
+    pub pool: Option<[u32; 2]>,
 }
 
 /// Historical states require evidence from the issuing scheduler, not ordering
@@ -228,19 +235,16 @@ pub enum TaskRetention {
 }
 
 pub trait RuntimeExecutionServices {
-    #[cfg(not(target_arch = "wasm32"))]
     fn selected_parquet_pool(&self) -> Result<PoolSnapshot, ExecutionServiceError> {
         Err(ExecutionServiceError::Infrastructure(
             "the selected execution adapter has no bounded local Parquet workers".into(),
         ))
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn check_selected_parquet_pool(&self, pool: &PoolHandle) -> Result<(), ExecutionServiceError> {
         self.inspect_pool(pool).map(|_| ())
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn execute_selected_parquet_wave<'a>(
         &'a self,
         _pool: &PoolHandle,

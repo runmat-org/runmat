@@ -51,6 +51,9 @@ impl PathState {
 pub struct SearchPath {
     paths: RwLock<layers::SessionPaths>,
     generation: AtomicU64,
+    /// A job's own current folder. `None` means the process's current
+    /// folder, which is the client session's.
+    job_folder: Option<std::path::PathBuf>,
 }
 
 impl SearchPath {
@@ -58,7 +61,26 @@ impl SearchPath {
         Self {
             paths: RwLock::new(layers::SessionPaths::from_flat(&current)),
             generation: AtomicU64::new(0),
+            job_folder: None,
         }
+    }
+
+    /// The search path a job's worker sees: `folder` (the job's
+    /// `CurrentFolder`) is searched first, then `current`. Function lookup on
+    /// this path starts from files only: definitions the client session has
+    /// already loaded do not resolve names, because the worker has not
+    /// loaded them.
+    pub fn for_job(folder: std::path::PathBuf, current: String) -> Self {
+        Self {
+            job_folder: Some(folder),
+            ..Self::new(current)
+        }
+    }
+
+    /// The job folder searched before the path entries, if this is a job's
+    /// search path.
+    pub fn job_folder(&self) -> Option<&std::path::Path> {
+        self.job_folder.as_deref()
     }
 
     pub fn current_string(&self) -> String {
@@ -504,6 +526,12 @@ pub fn set_path_string(new_path: &str) -> crate::BuiltinResult<()> {
         .unwrap_or_else(|poison| poison.into_inner());
     guard.current = new_path.to_string();
     Ok(())
+}
+
+/// The active job folder when the current runtime resolves names on a job's
+/// search path (see [`SearchPath::for_job`]).
+pub fn active_job_folder() -> Option<std::path::PathBuf> {
+    active_search_path().and_then(|search| search.job_folder().map(std::path::Path::to_path_buf))
 }
 
 fn active_search_path() -> Option<Arc<SearchPath>> {

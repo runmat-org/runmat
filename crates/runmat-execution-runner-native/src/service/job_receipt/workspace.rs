@@ -62,7 +62,7 @@ impl super::super::NativeExecutionService {
                 None
             } else {
                 let files =
-                    runmat_runtime::execution::CapturedExplicitGraphAttachments::capture_data(
+                    runmat_runtime::execution::CapturedExplicitGraphAttachments::capture_script_job(
                         runtime, original, paths,
                     )
                     .await?;

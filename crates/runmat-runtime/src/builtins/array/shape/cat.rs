@@ -26,6 +26,7 @@ const MAX_CAT_DIMENSION: usize = 1024;
 const BUILTIN_NAME: &str = "cat";
 
 mod managed;
+mod temporal;
 pub(crate) use managed::mapped_column_codes;
 pub(crate) mod symbolic;
 
@@ -219,6 +220,13 @@ async fn cat_builtin(
             ));
         }
         return managed::testing_objects(context.as_ref(), dim_zero, inputs.view());
+    }
+
+    if inputs.iter().any(temporal::is_temporal_operand) {
+        if like.explicit {
+            return Err(cat_err("cat: 'like' does not support datetime arrays"));
+        }
+        return temporal::concatenate(dim_zero, inputs, &like, context.as_ref()).await;
     }
 
     if inputs

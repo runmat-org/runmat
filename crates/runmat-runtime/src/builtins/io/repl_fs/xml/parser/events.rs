@@ -301,14 +301,14 @@ mod tests {
         .expect("legacy grouped projection");
         assert_eq!(
             projected.fields.get("Text"),
-            Some(&char_value("beforeafter"))
+            Some(&Value::string("beforeafter"))
         );
         let Some(Value::Cell(elements)) = projected.fields.get("b") else {
             panic!("expected grouped repeated elements");
         };
         assert_eq!(
             elements.data(),
-            vec![char_value("inner"), char_value("last")]
+            vec![Value::string("inner"), Value::string("last")]
         );
         assert!(
             matches!(&root.content[..], [XmlContent::Text(before), XmlContent::Element(_), XmlContent::Text(after), XmlContent::Element(_)] if before == "before" && after == "after")
@@ -350,8 +350,8 @@ mod tests {
             assert_eq!(
                 values.data(),
                 vec![
-                    char_value(&format!("first{index}")),
-                    char_value(&format!("second{index}")),
+                    Value::string(format!("first{index}")),
+                    Value::string(format!("second{index}")),
                 ]
             );
         }

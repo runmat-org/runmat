@@ -140,6 +140,9 @@ fn edit_field_candidates_normalize_values_without_committing_user_drafts() {
     )
     .unwrap();
     assert_eq!(empty.value(), EditFieldValue::Numeric(None));
+    // The face stays empty; hosts paint the Placeholder from the frame.
+    assert_eq!(empty.display().unwrap(), "");
+    assert_eq!(empty.placeholder(), "Enter a number");
     assert_eq!(empty.propose_user_commit("").unwrap(), None);
     assert_eq!(
         empty.propose_user_commit("2").unwrap(),
@@ -725,10 +728,10 @@ fn selected_edit_fields_commit_only_focused_input_on_the_original_scene() {
         assert_eq!(get_classic("Style").unwrap(), chars("edit"));
         assert_eq!(get_classic("String").unwrap(), authored);
         assert_eq!(get_classic("Callback").unwrap(), chars("42"));
-        assert!(get_classic("Value").is_err());
+        // Every uicontrol style keeps Value; an edit control stores a number.
+        assert_eq!(get_classic("Value").unwrap(), Value::Num(0.0));
         assert!(assign_result(classic, "ValueChangingFcn", changing.clone()).is_err());
         assert!(assign_result(classic, "Callback", callback.clone()).is_err());
-        assert!(assign_result(classic, "Max", Value::Num(2.0)).is_err());
         assert_eq!(get_classic("Max").unwrap(), Value::Num(1.0));
         let assigned = Value::string("programmatic classic");
         assign(classic, "String", assigned.clone());
@@ -1700,6 +1703,17 @@ fn implicit_placement_selects_a_new_figure_only_after_host_completion() {
 
 #[test]
 fn selected_control_read_delete_and_slot_reuse_are_exact() {
+    // The unoptimized async frames of this long scenario exceed the default
+    // 2 MiB test thread stack.
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(selected_control_read_delete_and_slot_reuse_scenario)
+        .expect("test thread")
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+}
+
+fn selected_control_read_delete_and_slot_reuse_scenario() {
     let _registry = lock_plot_test_registry();
     runmat_gc::gc_test_context(|| {
         reset_plot_state();
@@ -1909,6 +1923,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             figure: original.figure_receiver().clone(),
             scene,
             control: original.receiver().clone(),
+            choice: None,
         };
         let receipt = ingress.request_bound(event, payload.clone()).unwrap();
         futures::executor::block_on(queue.process()).unwrap();
@@ -2338,8 +2353,1151 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 futures::executor::block_on(try_delete(Some(&runtime), control.value())).unwrap()
             );
         }
+        // Classic slider, list box and pop-up menu (R2026a uicontrol page).
+        // 'frame' is not a documented R2026a Style.
+        assert!(
+            make_classic(&[ordinary.clone(), Value::from("Style"), Value::from("frame")]).is_err()
+        );
+        let row = |values: &[f64]| {
+            Value::Tensor(Tensor::new(values.to_vec(), vec![1, values.len()]).unwrap())
+        };
+        let property = |control: &Value, name| {
+            read(Some(&runtime), &selected(control), Some(name), "test").unwrap()
+        };
+        let assign = |control: &Value, name, value: Value| {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(control),
+                FunctionArgumentView::from_slice(&[Value::from(name), value]),
+                "test",
+            ))
+        };
+        let choice_state = |control: &Value| {
+            let selection = selected(control);
+            let guard = registry();
+            let state = selection.validate(&guard).unwrap();
+            let slot = owned_slot(&runtime, &selection, state, "test").unwrap();
+            let frame = state
+                .figure
+                .app_control_frames()
+                .iter()
+                .find(|frame| frame.slot == slot)
+                .unwrap();
+            (frame.kind, frame.choice.clone().unwrap())
+        };
+        let gesture = |control: &Value, choice| {
+            let selection = selected(control);
+            let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind() else {
+                panic!("expected a live control");
+            };
+            let scene = {
+                let guard = registry();
+                selection.validate(&guard).unwrap().scene_lease.clone()
+            };
+            let ticket = activation::request_choice_activation(
+                selection.figure_receiver(),
+                &scene,
+                slot,
+                choice,
+            )?
+            .expect("a classic choice control accepts gestures");
+            futures::executor::block_on(queue.process()).unwrap();
+            futures::executor::block_on(ticket).map_err(|_| failure("test", "gesture failed"))
+        };
+        let renders = |control: &Value| {
+            let (kind, state) = choice_state(control);
+            state.renderable(kind)
+        };
+        use runmat_value::GraphicsAppControlChoice as Choice;
+
+        // Style after creation (R2026a UIControl properties: Style). String,
+        // Value and Callback stay with the control; the Callback runs under
+        // the new style's gesture, and the edit text owner follows 'edit'.
+        {
+            let click = |control: &Value| {
+                let selection = selected(control);
+                let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind()
+                else {
+                    panic!("expected a live control");
+                };
+                let scene = {
+                    let guard = registry();
+                    selection.validate(&guard).unwrap().scene_lease.clone()
+                };
+                let ticket =
+                    activation::request_activation(selection.figure_receiver(), &scene, slot)
+                        .unwrap()?;
+                futures::executor::block_on(queue.process()).unwrap();
+                Some(futures::executor::block_on(ticket).is_ok())
+            };
+            let edit_state = |control: &Value| {
+                let selection = selected(control);
+                let guard = registry();
+                let state = selection.validate(&guard).unwrap();
+                let slot = owned_slot(&runtime, &selection, state, "test").unwrap();
+                state.app_controls[&slot].properties.edit_field.is_some()
+            };
+            let restyle = |control: &Value, pairs: &[Value]| {
+                futures::executor::block_on(set(
+                    Some(&runtime),
+                    &selected(control),
+                    FunctionArgumentView::from_slice(pairs),
+                    "test",
+                ))
+            };
+            let control = make_classic(&[
+                ordinary.clone(),
+                Value::from("String"),
+                Value::from("Go"),
+                Value::from("Callback"),
+                Value::from("42"),
+            ])
+            .unwrap();
+            let c = control.value();
+            let before = executions.get();
+            assert_eq!(click(c), Some(true));
+            assert_eq!(executions.get(), before + 1, "push Callback ran");
+
+            restyle(c, &[Value::from("Style"), Value::from("checkbox")]).unwrap();
+            assert_eq!(property(c, "Style"), char_row("checkbox"));
+            assert_eq!(property(c, "String"), Value::from("Go"));
+            assert_eq!(property(c, "Callback"), Value::from("42"));
+            assert_eq!(property(c, "Value"), Value::Num(0.0));
+            assert_eq!(click(c), Some(true));
+            assert_eq!(property(c, "Value"), Value::Num(1.0), "a click checks it");
+            assert_eq!(executions.get(), before + 2, "checkbox Callback ran");
+
+            // The checked Value (Max) moves into the slider.
+            restyle(c, &[Value::from("Style"), Value::from("slider")]).unwrap();
+            assert_eq!(property(c, "Value"), Value::Num(1.0));
+            assert!(renders(c));
+            gesture(
+                c,
+                Choice::SliderStep {
+                    increase: false,
+                    major: true,
+                },
+            )
+            .unwrap();
+            assert_eq!(property(c, "Value"), Value::Num(0.9));
+            assert_eq!(executions.get(), before + 3, "slider Callback ran");
+            assign(c, "SliderStep", row(&[0.02, 0.2])).unwrap();
+
+            // A String in the same call fills the pop-up menu; Value 0.9 is
+            // no index, so the menu waits for one, as MATLAB does.
+            restyle(
+                c,
+                &[
+                    Value::from("Style"),
+                    Value::from("popupmenu"),
+                    Value::from("String"),
+                    char_row("Red|Green"),
+                ],
+            )
+            .unwrap();
+            assert_eq!(property(c, "String"), char_row("Red|Green"));
+            assert!(!renders(c));
+            assign(c, "Value", Value::Num(2.0)).unwrap();
+            assert!(renders(c));
+            gesture(
+                c,
+                Choice::Item {
+                    index: 0,
+                    toggle: false,
+                    extend: false,
+                },
+            )
+            .unwrap();
+            assert_eq!(property(c, "Value"), row(&[1.0]));
+            assert_eq!(executions.get(), before + 4, "pop-up Callback ran");
+            // SliderStep stayed with the control through the list style.
+            restyle(c, &[Value::from("Style"), Value::from("slider")]).unwrap();
+            assert_eq!(property(c, "SliderStep"), row(&[0.02, 0.2]));
+            assert_eq!(property(c, "Value"), Value::Num(1.0));
+
+            // 'edit' creates the edit text state; leaving it retires it.
+            assert!(!edit_state(c));
+            restyle(
+                c,
+                &[
+                    Value::from("Style"),
+                    Value::from("edit"),
+                    Value::from("String"),
+                    Value::from("typed"),
+                ],
+            )
+            .unwrap();
+            assert!(edit_state(c));
+            assert_eq!(property(c, "String"), Value::from("typed"));
+            assert_eq!(property(c, "Callback"), Value::from("42"));
+            assert_eq!(click(c), None, "an edit control takes no press");
+            restyle(c, &[Value::from("Style"), Value::from("pushbutton")]).unwrap();
+            assert!(!edit_state(c));
+            assert_eq!(click(c), Some(true));
+            assert_eq!(executions.get(), before + 5, "push Callback ran again");
+
+            // A text control keeps its Callback with no queue role (R2026a
+            // UIControl Callback); it never runs.
+            restyle(c, &[Value::from("Style"), Value::from("text")]).unwrap();
+            assert_eq!(property(c, "Callback"), Value::from("42"));
+            assert_eq!(click(c), None);
+            assign(c, "Callback", Value::from("")).unwrap();
+            assert_eq!(property(c, "Callback"), char_row(""));
+            assign(c, "Callback", Value::from("42")).unwrap();
+            assert_eq!(property(c, "Callback"), Value::from("42"));
+            assert_eq!(click(c), None);
+            assert_eq!(executions.get(), before + 5, "a text Callback never runs");
+            // Value 1 (Max) stayed with the control: the toggle starts down,
+            // and the held Callback is registered under the toggle's role.
+            restyle(c, &[Value::from("Style"), Value::from("togglebutton")]).unwrap();
+            assert_eq!(property(c, "Value"), Value::Num(1.0));
+            assert_eq!(property(c, "Callback"), Value::from("42"));
+            assert_eq!(click(c), Some(true));
+            assert_eq!(property(c, "Value"), Value::Num(0.0));
+            assert_eq!(executions.get(), before + 6, "toggle Callback ran");
+
+            // Enable 'inactive' (R2026a UIControl Enable): the frame paints
+            // enabled, takes no input, and the press runs nothing.
+            assign(c, "Enable", Value::from("inactive")).unwrap();
+            assert_eq!(property(c, "Enable"), char_row("inactive"));
+            {
+                let selection = selected(c);
+                let guard = registry();
+                let state = selection.validate(&guard).unwrap();
+                let slot = owned_slot(&runtime, &selection, state, "test").unwrap();
+                let frame = state
+                    .figure
+                    .app_control_frames()
+                    .iter()
+                    .find(|frame| frame.slot == slot)
+                    .unwrap();
+                assert!(frame.enabled && frame.classic_input.inactive && !frame.takes_input());
+            }
+            assert_ne!(click(c), Some(true));
+            assert_eq!(
+                executions.get(),
+                before + 6,
+                "an inactive control runs nothing"
+            );
+            assign(c, "Enable", Value::from("on")).unwrap();
+            assert_eq!(property(c, "Enable"), Value::Bool(true));
+            assert_eq!(click(c), Some(true));
+            assert_eq!(executions.get(), before + 7);
+
+            // A failed change leaves the control as it was.
+            assert!(restyle(c, &[Value::from("Style"), Value::from("frame")]).is_err());
+            assert!(restyle(
+                c,
+                &[
+                    Value::from("Style"),
+                    Value::from("edit"),
+                    Value::from("Callback"),
+                    Value::from("1"),
+                ],
+            )
+            .is_err());
+            assert_eq!(property(c, "Style"), char_row("togglebutton"));
+            assert!(futures::executor::block_on(try_delete(Some(&runtime), c)).unwrap());
+        }
+
+        // Classic properties without a Style of their own (R2026a UIControl
+        // properties page): Units, FontUnits, Extent, TooltipString, colors,
+        // Children, callback policy, HitTest, selection and the pointer and
+        // key callbacks.
+        {
+            let frame_of = |control: &Value| {
+                let selection = selected(control);
+                let guard = registry();
+                let state = selection.validate(&guard).unwrap();
+                let slot = owned_slot(&runtime, &selection, state, "test").unwrap();
+                state
+                    .figure
+                    .app_control_frames()
+                    .iter()
+                    .find(|frame| frame.slot == slot)
+                    .unwrap()
+                    .clone()
+            };
+            let button = make_classic(&[
+                ordinary.clone(),
+                Value::from("String"),
+                Value::from("Go"),
+                Value::from("ButtonDownFcn"),
+                Value::from("42"),
+                Value::from("Position"),
+                row(&[10.0, 20.0, 96.0, 48.0]),
+            ])
+            .unwrap();
+            let c = button.value();
+            assert!(frame_of(c).classic_input.button_down);
+            assert_eq!(property(c, "ButtonDownFcn"), Value::from("42"));
+            assert_eq!(property(c, "Units"), char_row("pixels"));
+            assign(c, "Units", Value::from("inches")).unwrap();
+            assert_eq!(
+                property(c, "Position"),
+                row(&[10.0 / 96.0, 20.0 / 96.0, 1.0, 0.5])
+            );
+            assign(c, "Position", row(&[1.0, 1.0, 2.0, 0.5])).unwrap();
+            assert_eq!(frame_of(c).position, [96.0, 96.0, 192.0, 48.0]);
+            assign(c, "Units", Value::from("normalized")).unwrap();
+            let Value::Tensor(normalized) = property(c, "Position") else {
+                panic!("normalized Position is numeric");
+            };
+            assert!(
+                normalized.as_f64_slice().unwrap()[2] > 0.0
+                    && normalized.as_f64_slice().unwrap()[2] < 1.0
+            );
+            // Normalized Units: the host resolves the fraction at paint time,
+            // and Position reads back exactly as set.
+            assert!(frame_of(c).normalized_position.is_some());
+            assign(c, "Position", row(&[0.25, 0.5, 0.5, 0.25])).unwrap();
+            assert_eq!(
+                frame_of(c).normalized_position,
+                Some([0.25, 0.5, 0.5, 0.25])
+            );
+            assert_eq!(property(c, "Position"), row(&[0.25, 0.5, 0.5, 0.25]));
+            assign(c, "Units", Value::from("pixels")).unwrap();
+            assert_eq!(frame_of(c).normalized_position, None);
+            // A classic Figure's panel starts normalized at [0 0 1 1] and
+            // keeps fractions outside [0 1]; Scrollable reaches the host.
+            let panel = futures::executor::block_on(create_panel(
+                &runtime,
+                FunctionArgumentView::from_slice(std::slice::from_ref(&ordinary)),
+            ))
+            .unwrap();
+            let p = panel.value();
+            assert_eq!(frame_of(p).normalized_position, Some([0.0, 0.0, 1.0, 1.0]));
+            assign(p, "Position", row(&[-0.5, 0.25, 2.0, 0.5])).unwrap();
+            assert_eq!(property(p, "Position"), row(&[-0.5, 0.25, 2.0, 0.5]));
+            assert_eq!(
+                frame_of(p).normalized_position,
+                Some([-0.5, 0.25, 2.0, 0.5])
+            );
+            assign(p, "Scrollable", Value::from("on")).unwrap();
+            assert!(frame_of(p).scrollable);
+            assert_eq!(property(p, "Scrollable"), Value::Bool(true));
+            // A child's normalized Position refers to the panel's content box.
+            assign(p, "Units", Value::from("pixels")).unwrap();
+            assert_eq!(frame_of(p).normalized_position, None);
+            let Value::Tensor(inner_pixels) = property(p, "InnerPosition") else {
+                panic!("InnerPosition is numeric");
+            };
+            let child = make_classic(&[
+                p.clone(),
+                Value::from("Units"),
+                Value::from("normalized"),
+                Value::from("Position"),
+                row(&[0.0, 0.0, 1.0, 1.0]),
+            ])
+            .unwrap();
+            let size = &inner_pixels.as_f64_slice().unwrap()[2..4];
+            assert_eq!(frame_of(child.value()).position[2..4], *size);
+            assign(c, "Units", Value::from("pixels")).unwrap();
+            assign(c, "OuterPosition", row(&[10.0, 20.0, 96.0, 48.0])).unwrap();
+            assert_eq!(property(c, "InnerPosition"), row(&[10.0, 20.0, 96.0, 48.0]));
+            assign(c, "FontSize", Value::Num(12.0)).unwrap();
+            assign(c, "FontUnits", Value::from("pixels")).unwrap();
+            assert_eq!(property(c, "FontSize"), Value::Num(16.0));
+            assign(c, "FontSize", Value::Num(20.0)).unwrap();
+            assert_eq!(frame_of(c).points, 15.0);
+            assign(c, "FontUnits", Value::from("points")).unwrap();
+            let Value::Tensor(short) = property(c, "Extent") else {
+                panic!("Extent is numeric");
+            };
+            assign(c, "String", Value::from("Go further")).unwrap();
+            let Value::Tensor(long) = property(c, "Extent") else {
+                panic!("Extent is numeric");
+            };
+            assert_eq!(
+                (
+                    short.as_f64_slice().unwrap()[0],
+                    short.as_f64_slice().unwrap()[1]
+                ),
+                (0.0, 0.0)
+            );
+            assert!(
+                long.as_f64_slice().unwrap()[2] > short.as_f64_slice().unwrap()[2]
+                    && short.as_f64_slice().unwrap()[2] > 10.0
+            );
+            assert_eq!(
+                long.as_f64_slice().unwrap()[3],
+                short.as_f64_slice().unwrap()[3]
+            );
+            assert!(assign(c, "Extent", row(&[0.0, 0.0, 1.0, 1.0])).is_err());
+            assign(c, "TooltipString", Value::from("Run it")).unwrap();
+            assert_eq!(property(c, "Tooltip"), Value::from("Run it"));
+            assert_eq!(property(c, "TooltipString"), Value::from("Run it"));
+            assert_eq!(frame_of(c).tooltip, "Run it");
+            let background = property(c, "BackgroundColor");
+            assign(c, "BackgroundColor", background.clone()).unwrap();
+            assert_eq!(property(c, "BackgroundColor"), background);
+            assign(c, "ForegroundColor", row(&[1.0, 0.0, 0.0])).unwrap();
+            assert_eq!(property(c, "ForegroundColor"), row(&[1.0, 0.0, 0.0]));
+            assert_eq!(frame_of(c).font_color, Some([1.0, 0.0, 0.0]));
+            assert_eq!(
+                property(c, "Children"),
+                Value::Tensor(Tensor::zeros(vec![0, 0]))
+            );
+            assign(c, "Children", Value::Tensor(Tensor::zeros(vec![0, 0]))).unwrap();
+            assert!(assign(c, "Children", Value::Num(1.0)).is_err());
+            assert_eq!(property(c, "CreateFcn"), char_row(""));
+            assert_eq!(property(c, "DeleteFcn"), char_row(""));
+            assert_eq!(property(c, "BeingDeleted"), Value::Bool(false));
+            assert_eq!(property(c, "Interruptible"), Value::Bool(true));
+            assert_eq!(property(c, "BusyAction"), char_row("queue"));
+            assign(c, "BusyAction", Value::from("cancel")).unwrap();
+            assign(c, "Interruptible", Value::from("off")).unwrap();
+            assert_eq!(property(c, "BusyAction"), char_row("cancel"));
+            assert_eq!(property(c, "Interruptible"), Value::Bool(false));
+            assert_eq!(property(c, "Selected"), Value::Bool(false));
+            assign(c, "Selected", Value::from("on")).unwrap();
+            assert!(frame_of(c).classic_input.highlighted);
+            assign(c, "SelectionHighlight", Value::from("off")).unwrap();
+            assert!(!frame_of(c).classic_input.highlighted);
+            let before = executions.get();
+            gesture(c, Choice::ButtonDown).unwrap();
+            assert_eq!(executions.get(), before + 1, "ButtonDownFcn ran");
+            assign(c, "HitTest", Value::from("off")).unwrap();
+            assert!(frame_of(c).classic_input.hit_test_off);
+            {
+                let selection = selected(c);
+                let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind()
+                else {
+                    panic!("expected a live control");
+                };
+                let scene = {
+                    let guard = registry();
+                    selection.validate(&guard).unwrap().scene_lease.clone()
+                };
+                assert!(
+                    activation::request_choice_activation(
+                        selection.figure_receiver(),
+                        &scene,
+                        slot,
+                        Choice::ButtonDown,
+                    )
+                    .unwrap()
+                    .is_none(),
+                    "HitTest off: a press never selects the control"
+                );
+            }
+            assign(c, "HitTest", Value::from("on")).unwrap();
+            let key = runmat_value::GraphicsAppControlKey {
+                key: "a",
+                character: Some('a'),
+                shift: false,
+                control: false,
+                alt: false,
+                command: false,
+            };
+            assign(c, "KeyPressFcn", Value::from("42")).unwrap();
+            assign(c, "KeyReleaseFcn", Value::from("42")).unwrap();
+            assert!(frame_of(c).classic_input.key_press);
+            let before = executions.get();
+            gesture(
+                c,
+                Choice::Key {
+                    released: false,
+                    key,
+                },
+            )
+            .unwrap();
+            gesture(
+                c,
+                Choice::Key {
+                    released: true,
+                    key,
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                executions.get(),
+                before + 2,
+                "KeyPressFcn and KeyReleaseFcn ran"
+            );
+            assign(c, "KeyPressFcn", Value::from("")).unwrap();
+            assert!(!frame_of(c).classic_input.key_press);
+            assert_eq!(property(c, "KeyPressFcn"), char_row(""));
+            // Parent is settable: into a uipanel of the same ordinary
+            // Figure (R2026a uipanel: a Figure created with figure is a
+            // valid parent), and back to the Figure.
+            let figure_object = property(c, "Parent");
+            assign(c, "Parent", figure_object.clone()).unwrap();
+            assert_eq!(frame_of(c).parent_slot, None);
+            let panel = futures::executor::block_on(create_panel(
+                &runtime,
+                FunctionArgumentView::from_slice(&[
+                    ordinary.clone(),
+                    Value::from("Title"),
+                    Value::from("Options"),
+                    Value::from("Units"),
+                    Value::from("pixels"),
+                    Value::from("Position"),
+                    row(&[10.0, 10.0, 200.0, 120.0]),
+                ]),
+            ))
+            .unwrap();
+            let panel_slot = match selected(panel.value()).receiver().kind() {
+                GraphicsReceiverKind::AppControl { slot, .. } => slot,
+                _ => panic!("expected a live panel"),
+            };
+            assert!(selected(panel.value())
+                .figure_receiver()
+                .shares_lease(selected(c).figure_receiver()));
+            assign(c, "Parent", panel.value().clone()).unwrap();
+            assert_eq!(frame_of(c).parent_slot, Some(panel_slot));
+            assert_eq!(property(c, "Parent"), *panel.value());
+            assert_eq!(executions.get(), before + 2, "moving runs no callback");
+            // Panel ButtonDownFcn, SizeChangedFcn and ResizeFcn are registered
+            // actions: a body press and a presented size change run them.
+            let p = panel.value();
+            assert!(!frame_of(p).classic_input.button_down);
+            assign(p, "ButtonDownFcn", Value::from("42")).unwrap();
+            assign(p, "ResizeFcn", Value::from("42")).unwrap();
+            assert!(frame_of(p).classic_input.button_down);
+            assert!(frame_of(p).classic_input.size_changed);
+            assert_eq!(property(p, "ButtonDownFcn"), Value::from("42"));
+            assert_eq!(property(p, "ResizeFcn"), Value::from("42"));
+            assert_eq!(property(p, "SizeChangedFcn"), char_row(""));
+            assert!(assign(p, "KeyPressFcn", Value::from("42")).is_err());
+            assert!(assign(c, "SizeChangedFcn", Value::from("42")).is_err());
+            gesture(p, Choice::ButtonDown).unwrap();
+            assert_eq!(executions.get(), before + 3, "panel ButtonDownFcn ran");
+            let size = |width: f64| Choice::SizeChanged {
+                width,
+                height: 120.0,
+            };
+            gesture(p, size(200.0)).unwrap();
+            assert_eq!(executions.get(), before + 4, "ResizeFcn ran alone");
+            assign(p, "SizeChangedFcn", Value::from("42")).unwrap();
+            {
+                // The callback's own successor scene reports the same size.
+                let selection = selected(p);
+                let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind()
+                else {
+                    panic!("expected a live panel");
+                };
+                let scene = {
+                    let guard = registry();
+                    selection.validate(&guard).unwrap().scene_lease.clone()
+                };
+                assert!(activation::request_choice_activation(
+                    selection.figure_receiver(),
+                    &scene,
+                    slot,
+                    size(200.0),
+                )
+                .unwrap()
+                .is_none());
+            }
+            gesture(p, size(240.0)).unwrap();
+            assert_eq!(
+                executions.get(),
+                before + 5,
+                "SizeChangedFcn ran in its place"
+            );
+            for callback in ["ButtonDownFcn", "ResizeFcn", "SizeChangedFcn"] {
+                assign(p, callback, Value::from("")).unwrap();
+            }
+            assert!(!frame_of(p).classic_input.button_down);
+            assert!(!frame_of(p).classic_input.size_changed);
+            // Normalized Units now measure against the panel's content box
+            // (inside the border and below the title), where hosts place it.
+            assign(c, "Units", Value::from("normalized")).unwrap();
+            assign(c, "Position", row(&[0.5, 0.5, 0.25, 0.25])).unwrap();
+            let Value::Tensor(inner) = property(p, "InnerPosition") else {
+                panic!("InnerPosition is numeric");
+            };
+            let [width, height] = [
+                inner.as_f64_slice().unwrap()[2],
+                inner.as_f64_slice().unwrap()[3],
+            ];
+            assert_eq!(
+                frame_of(c).position,
+                [0.5 * width, 0.5 * height, 0.25 * width, 0.25 * height]
+            );
+            assert_eq!(
+                frame_of(c).normalized_position,
+                Some([0.5, 0.5, 0.25, 0.25])
+            );
+            assign(c, "Units", Value::from("pixels")).unwrap();
+            // A classic control can also be created in the panel.
+            let inner = make_classic(&[
+                panel.value().clone(),
+                Value::from("Style"),
+                Value::from("checkbox"),
+            ])
+            .unwrap();
+            assert_eq!(frame_of(inner.value()).parent_slot, Some(panel_slot));
+            assign(c, "Parent", figure_object.clone()).unwrap();
+            assert_eq!(frame_of(c).parent_slot, None);
+            assert!(
+                futures::executor::block_on(try_delete(Some(&runtime), panel.value())).unwrap()
+            );
+            assert!(
+                futures::executor::block_on(try_delete(Some(&runtime), inner.value())).is_err(),
+                "deleting the panel deleted its child"
+            );
+            assert_eq!(
+                property(c, "CData"),
+                Value::Tensor(Tensor::zeros(vec![0, 0]))
+            );
+            let image = Value::Tensor(Tensor::new(vec![0.5; 4 * 6 * 3], vec![4, 6, 3]).unwrap());
+            assign(c, "CData", image.clone()).unwrap();
+            assert_eq!(property(c, "CData"), image);
+            assert!(
+                frame_of(c).icon.is_some(),
+                "CData is painted on the button face"
+            );
+            assert!(assign(c, "CData", row(&[1.0, 2.0])).is_err());
+            assert!(futures::executor::block_on(try_delete(Some(&runtime), c)).unwrap());
+        }
+
+        let slider = make_classic(&[
+            ordinary.clone(),
+            Value::from("Style"),
+            Value::from("slider"),
+            Value::from("Value"),
+            Value::Num(0.5),
+            Value::from("Min"),
+            Value::Num(-2.0),
+            Value::from("Max"),
+            Value::Num(2.0),
+            Value::from("SliderStep"),
+            row(&[0.05, 0.25]),
+        ])
+        .unwrap();
+        assert_eq!(property(slider.value(), "Style"), char_row("slider"));
+        assert_eq!(property(slider.value(), "Value"), Value::Num(0.5));
+        assert_eq!(property(slider.value(), "Min"), Value::Num(-2.0));
+        assert_eq!(property(slider.value(), "SliderStep"), row(&[0.05, 0.25]));
+        assert!(assign(slider.value(), "SliderStep", row(&[0.5, 0.1])).is_err());
+        assert!(assign(slider.value(), "SliderStep", row(&[0.0, 0.1])).is_err());
+        assert!(assign(slider.value(), "SliderStep", Value::Num(0.1)).is_err());
+        assert!(renders(slider.value()));
+        // A Value outside Min..Max is kept and the slider is not drawn.
+        assign(slider.value(), "Value", Value::Num(5.0)).unwrap();
+        assert_eq!(property(slider.value(), "Value"), Value::Num(5.0));
+        assert!(!renders(slider.value()));
+        // A gesture from a frame drawn before the change is stale: dropped,
+        // with no change and no Callback.
+        gesture(slider.value(), Choice::SliderFraction(0.5)).unwrap();
+        assert_eq!(property(slider.value(), "Value"), Value::Num(5.0));
+        assign(slider.value(), "Value", Value::Num(0.5)).unwrap();
+        // A trough click moves one major step: 0.25 * (Max - Min).
+        gesture(
+            slider.value(),
+            Choice::SliderStep {
+                increase: true,
+                major: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(property(slider.value(), "Value"), Value::Num(1.5));
+        gesture(
+            slider.value(),
+            Choice::SliderStep {
+                increase: true,
+                major: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(property(slider.value(), "Value"), Value::Num(2.0));
+        gesture(slider.value(), Choice::SliderFraction(0.25)).unwrap();
+        assert_eq!(property(slider.value(), "Value"), Value::Num(-1.0));
+        gesture(
+            slider.value(),
+            Choice::SliderStep {
+                increase: false,
+                major: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(property(slider.value(), "Value"), Value::Num(-1.2));
+        // Min >= Max is kept; the slider is not drawn until it is valid.
+        assign(slider.value(), "Min", Value::Num(3.0)).unwrap();
+        assert!(!renders(slider.value()));
+        assign(slider.value(), "Min", Value::Num(-2.0)).unwrap();
+        assert!(renders(slider.value()));
+        assert!(assign(slider.value(), "Value", Value::Num(f64::NAN)).is_err());
+        // Every style keeps SliderStep and ListboxTop, as MATLAB does.
+        assert_eq!(property(slider.value(), "ListboxTop"), Value::Num(1.0));
+        assign(slider.value(), "ListboxTop", Value::Num(3.0)).unwrap();
+        assert_eq!(property(slider.value(), "ListboxTop"), Value::Num(3.0));
+
+        let list = make_classic(&[
+            ordinary.clone(),
+            Value::from("Style"),
+            Value::from("listbox"),
+            Value::from("String"),
+            char_row("Red|Green|Blue|Cyan"),
+            Value::from("Max"),
+            Value::Num(2.0),
+            Value::from("Value"),
+            row(&[1.0, 3.0]),
+        ])
+        .unwrap();
+        assert_eq!(property(list.value(), "Style"), char_row("listbox"));
+        assert_eq!(
+            property(list.value(), "String"),
+            char_row("Red|Green|Blue|Cyan")
+        );
+        painted(list.value(), "Red\nGreen\nBlue\nCyan");
+        assert_eq!(property(list.value(), "Value"), row(&[1.0, 3.0]));
+        assert_eq!(property(list.value(), "ListboxTop"), Value::Num(1.0));
+        assign(list.value(), "ListboxTop", Value::Num(2.7)).unwrap();
+        assert_eq!(property(list.value(), "ListboxTop"), Value::Num(2.0));
+        assert!(assign(list.value(), "ListboxTop", Value::Num(0.5)).is_err());
+        assert!(assign(list.value(), "Value", Value::Num(0.0)).is_err());
+        assert!(assign(list.value(), "Value", Value::Num(1.5)).is_err());
+        let toggle = |index| Choice::Item {
+            index,
+            toggle: true,
+            extend: false,
+        };
+        gesture(list.value(), toggle(1)).unwrap();
+        assert_eq!(property(list.value(), "Value"), row(&[1.0, 2.0, 3.0]));
+        gesture(list.value(), toggle(0)).unwrap();
+        assert_eq!(property(list.value(), "Value"), row(&[2.0, 3.0]));
+        gesture(
+            list.value(),
+            Choice::Item {
+                index: 3,
+                toggle: false,
+                extend: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(property(list.value(), "Value"), row(&[2.0, 3.0, 4.0]));
+        gesture(
+            list.value(),
+            Choice::Item {
+                index: 0,
+                toggle: false,
+                extend: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(property(list.value(), "Value"), row(&[1.0]));
+        // A wheel scroll writes ListboxTop and does not run the Callback.
+        assign(
+            list.value(),
+            "Callback",
+            char_row("error('appui:wheel', 'ran')"),
+        )
+        .unwrap();
+        gesture(list.value(), Choice::ListTop(2)).unwrap();
+        assert_eq!(property(list.value(), "ListboxTop"), Value::Num(3.0));
+        assert_eq!(property(list.value(), "Value"), row(&[1.0]));
+        gesture(list.value(), Choice::ListTop(9)).unwrap();
+        assert_eq!(property(list.value(), "ListboxTop"), Value::Num(3.0));
+        assign(list.value(), "Callback", char_row("")).unwrap();
+        // Multiple selection needs Max - Min > 1; empty Value then is valid.
+        assign(
+            list.value(),
+            "Value",
+            Value::Tensor(Tensor::zeros(vec![0, 0])),
+        )
+        .unwrap();
+        assert!(renders(list.value()));
+        assign(list.value(), "Max", Value::Num(1.0)).unwrap();
+        assert!(!renders(list.value()));
+        assign(list.value(), "Value", Value::Num(2.0)).unwrap();
+        assert!(renders(list.value()));
+        gesture(list.value(), toggle(0)).unwrap();
+        assert_eq!(property(list.value(), "Value"), row(&[1.0]));
+        // An index past the items is kept and the list is not drawn.
+        assign(list.value(), "Value", Value::Num(9.0)).unwrap();
+        assert!(!renders(list.value()));
+
+        let popup = make_classic(&[
+            ordinary.clone(),
+            Value::from("Style"),
+            Value::from("popupmenu"),
+            Value::from("String"),
+            strings.clone(),
+        ])
+        .unwrap();
+        assert_eq!(property(popup.value(), "Style"), char_row("popupmenu"));
+        assert_eq!(property(popup.value(), "Value"), row(&[1.0]));
+        assert_eq!(property(popup.value(), "String"), strings);
+        painted(popup.value(), "One\nTwo");
+        gesture(
+            popup.value(),
+            Choice::Item {
+                index: 1,
+                toggle: true,
+                extend: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(property(popup.value(), "Value"), row(&[2.0]));
+        gesture(
+            popup.value(),
+            Choice::Item {
+                index: 5,
+                toggle: false,
+                extend: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(property(popup.value(), "Value"), row(&[2.0]));
+        assign(popup.value(), "ListboxTop", Value::Num(2.0)).unwrap();
+        assert_eq!(property(popup.value(), "ListboxTop"), Value::Num(2.0));
+        assert_eq!(property(popup.value(), "SliderStep"), row(&[0.01, 0.1]));
+        // A pop-up list takes no wheel scroll gesture.
+        gesture(popup.value(), Choice::ListTop(0)).unwrap();
+        assert_eq!(property(popup.value(), "ListboxTop"), Value::Num(2.0));
+        assign(popup.value(), "String", char_row("")).unwrap();
+        assert!(!renders(popup.value()));
+        // A character matrix gives one item per row, without its padding.
+        let matrix = make_classic(&[
+            ordinary.clone(),
+            Value::from("Style"),
+            Value::from("popupmenu"),
+            Value::from("String"),
+            Value::CharArray(
+                runmat_value::CharArray::from_unicode_scalars("AlphaBeta ".chars().collect(), 2, 5)
+                    .unwrap(),
+            ),
+        ])
+        .unwrap();
+        painted(matrix.value(), "Alpha\nBeta");
+        // Value, Min, Max, SliderStep and ListboxTop on the other styles.
+        for style in ["pushbutton", "text", "edit", "checkbox", "togglebutton"] {
+            let control = make_classic(&[
+                ordinary.clone(),
+                Value::from("Style"),
+                Value::from(style),
+                Value::from("SliderStep"),
+                row(&[0.02, 0.2]),
+                Value::from("ListboxTop"),
+                Value::Num(3.9),
+            ])
+            .unwrap();
+            assert_eq!(
+                property(control.value(), "SliderStep"),
+                row(&[0.02, 0.2]),
+                "{style}"
+            );
+            assert_eq!(
+                property(control.value(), "ListboxTop"),
+                Value::Num(3.0),
+                "{style}"
+            );
+            assert_eq!(property(control.value(), "Min"), Value::Num(0.0), "{style}");
+            assert_eq!(property(control.value(), "Max"), Value::Num(1.0), "{style}");
+            assert_eq!(
+                property(control.value(), "Value"),
+                Value::Num(0.0),
+                "{style}"
+            );
+            assert!(assign(control.value(), "SliderStep", row(&[0.3, 0.2])).is_err());
+            assert!(assign(control.value(), "ListboxTop", Value::Num(0.0)).is_err());
+            assign(control.value(), "SliderStep", row(&[0.1, 0.5])).unwrap();
+            assert_eq!(
+                property(control.value(), "SliderStep"),
+                row(&[0.1, 0.5]),
+                "{style}"
+            );
+            if !matches!(style, "checkbox" | "togglebutton") {
+                assign(control.value(), "Value", Value::Num(5.0)).unwrap();
+                assert_eq!(
+                    property(control.value(), "Value"),
+                    Value::Num(5.0),
+                    "{style}"
+                );
+                assign(control.value(), "Max", Value::Num(-1.0)).unwrap();
+                assert_eq!(
+                    property(control.value(), "Max"),
+                    Value::Num(-1.0),
+                    "{style}"
+                );
+            }
+            assert!(
+                futures::executor::block_on(try_delete(Some(&runtime), control.value())).unwrap()
+            );
+        }
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), matrix.value())).unwrap());
+        for control in [slider, list, popup] {
+            assert!(
+                futures::executor::block_on(try_delete(Some(&runtime), control.value())).unwrap()
+            );
+        }
+        let before_radio_construction = current_figure_revision(ordinary_handle);
+        assert!(make_classic(&[
+            ordinary.clone(),
+            Value::from("Style"),
+            Value::from("radiobutton"),
+            Value::from("ValueChangedFcn"),
+            Value::from("42"),
+        ])
+        .is_err());
+        assert_eq!(
+            current_figure_revision(ordinary_handle),
+            before_radio_construction
+        );
+        let radio = make_classic(&[
+            ordinary.clone(),
+            Value::from("Callback"),
+            Value::from("42"),
+            Value::from("String"),
+            cells.clone(),
+            Value::from("Max"),
+            Value::Num(7.0),
+            Value::from("Style"),
+            Value::from("radiobutton"),
+            Value::from("Min"),
+            Value::Num(-4.0),
+            Value::from("ForegroundColor"),
+            Value::from("red"),
+        ])
+        .unwrap();
+        let radio_property =
+            |name| read(Some(&runtime), &selected(radio.value()), Some(name), "test").unwrap();
+        let radio_selection = selected(radio.value());
+        assert!(radio_selection
+            .figure_receiver()
+            .shares_lease(&ordinary_receiver));
+        assert_eq!(
+            graphics_receiver::graphics_receiver_class(radio_selection.receiver()),
+            Some(runmat_types::standard::UI_CONTROL)
+        );
+        assert_eq!(radio_property("Style"), char_row("radiobutton"));
+        assert_eq!(radio_property("String"), cells);
+        assert_eq!(radio_property("Min"), Value::Num(-4.0));
+        assert_eq!(radio_property("Max"), Value::Num(7.0));
+        assert_eq!(radio_property("Value"), Value::Num(-4.0));
+        assert_eq!(radio_property("Callback"), Value::from("42"));
+        assert_eq!(
+            radio_property("ForegroundColor"),
+            color(Some([1.0, 0.0, 0.0]), "test").unwrap()
+        );
+        painted(radio.value(), "First\ncontinued");
+        assert!(read(
+            Some(&runtime),
+            &radio_selection,
+            Some("ValueChangedFcn"),
+            "test"
+        )
+        .is_err());
+        let set_radio_callback = |property, value: Value| {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(radio.value()),
+                FunctionArgumentView::from_slice(&[Value::from(property), value]),
+                "test",
+            ))
+        };
+        let radio_revision = current_figure_revision(ordinary_handle);
+        assert!(set_radio_callback("ValueChangedFcn", Value::from("42")).is_err());
+        assert_eq!(current_figure_revision(ordinary_handle), radio_revision);
+        assert_eq!(radio_property("Callback"), Value::from("42"));
+        for classic_callback in [char_row(""), Value::from("42")] {
+            set_radio_callback("Callback", classic_callback.clone()).unwrap();
+            assert_eq!(radio_property("Callback"), classic_callback);
+        }
+        let set_radio_value = |value| {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(radio.value()),
+                FunctionArgumentView::from_slice(&[Value::from("Value"), Value::Num(value)]),
+                "test",
+            ))
+        };
+        let radio_revision = current_figure_revision(ordinary_handle);
+        assert!(set_radio_value(0.0).is_err());
+        assert_eq!(current_figure_revision(ordinary_handle), radio_revision);
+        let before_radio_input = executions.get();
+        set_radio_value(7.0).unwrap();
+        assert_eq!(radio_property("Value"), Value::Num(7.0));
+        assert_eq!(executions.get(), before_radio_input);
+        for (click, endpoint) in [(1, -4.0), (2, 7.0)] {
+            let current = selected(radio.value());
+            let GraphicsReceiverKind::AppControl { slot, .. } = current.receiver().kind() else {
+                panic!("expected a live classic radio control");
+            };
+            let exact_scene = {
+                let guard = registry();
+                current.validate(&guard).unwrap().scene_lease.clone()
+            };
+            let ticket = request_activation(current.figure_receiver(), &exact_scene, slot)
+                .unwrap()
+                .unwrap();
+            futures::executor::block_on(queue.process()).unwrap();
+            assert_eq!(
+                futures::executor::block_on(ticket),
+                Ok(GraphicsCallbackResult::Completed)
+            );
+            assert_eq!(radio_property("Value"), Value::Num(endpoint));
+            assert_eq!(executions.get(), before_radio_input + click);
+            assert!(request_activation(current.figure_receiver(), &exact_scene, slot).is_err());
+        }
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), radio.value())).unwrap());
+
+        let make_radio_group = || {
+            futures::executor::block_on(create_button_group(
+                &runtime,
+                FunctionArgumentView::from_slice(std::slice::from_ref(&ordinary)),
+            ))
+            .unwrap()
+        };
+        let group = make_radio_group();
+        let read_selected = || {
+            read(
+                Some(&runtime),
+                &selected(group.value()),
+                Some("SelectedObject"),
+                "test",
+            )
+            .unwrap()
+        };
+        assert!(matches!(read_selected(), Value::ObjectArray(value)
+            if value.shape() == [0, 0]
+                && value.class_name().is(runmat_types::standard::GRAPHICS_PLACEHOLDER)));
+        let grouped_radio = |parent: &Value, min, max| {
+            make_classic(&[
+                parent.clone(),
+                Value::from("Style"),
+                Value::from("radiobutton"),
+                Value::from("Min"),
+                Value::Num(min),
+                Value::from("Max"),
+                Value::Num(max),
+            ])
+            .unwrap()
+        };
+        let first = grouped_radio(group.value(), -4.0, 7.0);
+        let second = grouped_radio(group.value(), 10.0, 20.0);
+        let endpoints = |first_value, second_value| {
+            for (radio, expected) in [(first.value(), first_value), (second.value(), second_value)]
+            {
+                let radio = selected(radio);
+                assert_eq!(
+                    read(Some(&runtime), &radio, Some("Parent"), "test").unwrap(),
+                    *group.value()
+                );
+                assert_eq!(
+                    read(Some(&runtime), &radio, Some("Value"), "test").unwrap(),
+                    Value::Num(expected)
+                );
+            }
+        };
+        assert_eq!(read_selected(), *first.value());
+        endpoints(7.0, 10.0);
+
+        let set_grouped = |receiver: &Value, key: &str, value: Value| {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(receiver),
+                FunctionArgumentView::from_slice(&[Value::from(key), value]),
+                "test",
+            ))
+        };
+        let mut first_wait = wait(&[first.value().clone(), Value::from("Value")]);
+        let mut second_wait = wait(&[second.value().clone(), Value::from("Value")]);
+        assert!(poll_wait(first_wait.as_mut()).is_pending());
+        assert!(poll_wait(second_wait.as_mut()).is_pending());
+        let before_switch = current_figure_revision(ordinary_handle);
+        let before_grouped_callbacks = executions.get();
+        host.refuse.set(true);
+        assert!(set_grouped(second.value(), "Value", Value::Num(20.0)).is_err());
+        host.refuse.set(false);
+        assert_eq!(current_figure_revision(ordinary_handle), before_switch);
+        assert_eq!(read_selected(), *first.value());
+        endpoints(7.0, 10.0);
+        assert!(poll_wait(first_wait.as_mut()).is_pending());
+        assert!(poll_wait(second_wait.as_mut()).is_pending());
+
+        set_grouped(second.value(), "Value", Value::Num(20.0)).unwrap();
+        assert_eq!(read_selected(), *second.value());
+        endpoints(-4.0, 20.0);
+        assert!(matches!(
+            poll_wait(first_wait.as_mut()),
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
+        ));
+        assert!(matches!(
+            poll_wait(second_wait.as_mut()),
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
+        ));
+        let switched = current_figure_revision(ordinary_handle);
+        set_grouped(group.value(), "SelectedObject", second.value().clone()).unwrap();
+        assert_eq!(current_figure_revision(ordinary_handle), switched);
+        set_grouped(group.value(), "SelectedObject", first.value().clone()).unwrap();
+        assert_eq!(read_selected(), *first.value());
+        endpoints(7.0, 10.0);
+        assert_eq!(executions.get(), before_grouped_callbacks);
+
+        let neighboring_group = make_radio_group();
+        let neighboring_radio = grouped_radio(neighboring_group.value(), -1.0, 1.0);
+        let refused = current_figure_revision(ordinary_handle);
+        assert!(set_grouped(first.value(), "Value", Value::Num(-4.0)).is_err());
+        assert!(set_grouped(second.value(), "Callback", Value::from("42")).is_err());
+        assert!(set_grouped(group.value(), "SelectionChangedFcn", Value::from("42")).is_err());
+        assert!(set_grouped(
+            group.value(),
+            "SelectedObject",
+            Value::Tensor(Tensor::zeros(vec![0, 0]))
+        )
+        .is_err());
+        assert!(set_grouped(group.value(), "SelectedObject", check_box.value().clone()).is_err());
+        assert!(set_grouped(
+            group.value(),
+            "SelectedObject",
+            neighboring_radio.value().clone()
+        )
+        .is_err());
+        assert!(make_classic(&[
+            group.value().clone(),
+            Value::from("Style"),
+            Value::from("radiobutton"),
+            Value::from("Value"),
+            Value::Num(1.0),
+        ])
+        .is_err());
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), first.value())).is_err());
+        let grouped_current = selected(second.value());
+        let GraphicsReceiverKind::AppControl { slot, .. } = grouped_current.receiver().kind()
+        else {
+            panic!("expected a real grouped radio");
+        };
+        assert!(request_activation(
+            grouped_current.figure_receiver(),
+            grouped_current.scene_lease(),
+            slot
+        )
+        .unwrap()
+        .is_none());
+        assert_eq!(current_figure_revision(ordinary_handle), refused);
+        assert_eq!(read_selected(), *first.value());
+        assert_eq!(
+            read(
+                Some(&runtime),
+                &selected(neighboring_group.value()),
+                Some("SelectedObject"),
+                "test"
+            )
+            .unwrap(),
+            *neighboring_radio.value(),
+        );
+        endpoints(7.0, 10.0);
+
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), second.value())).unwrap());
+        let replacement = grouped_radio(group.value(), -5.0, 9.0);
+        assert!(set_grouped(group.value(), "SelectedObject", second.value().clone()).is_err());
+        assert_eq!(read_selected(), *first.value());
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), group.value())).unwrap());
+        assert!(
+            futures::executor::block_on(try_delete(Some(&runtime), replacement.value())).is_err()
+        );
+        assert!(
+            futures::executor::block_on(try_delete(Some(&runtime), neighboring_group.value()))
+                .unwrap()
+        );
+
         let before = current_figure_revision(ordinary_handle).unwrap();
-        assert!(make_classic(&[Value::from("Style"), Value::from("slider")]).is_err());
+        // 'frame' is not an R2026a Style value.
+        assert!(make_classic(&[Value::from("Style"), Value::from("frame")]).is_err());
         assert!(make_classic(&[
             Value::from("Style"),
             Value::from("pushbutton"),
@@ -2597,6 +3755,96 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         ))
         .unwrap();
         let push_identity = selected(push.value());
+        // uibutton Icon and IconAlignment through the uistyle icon ingress.
+        // Each step selects the button afresh: a selection captures the scene
+        // it was taken from, and every Icon change publishes a new scene.
+        {
+            let icon_property =
+                |name| read(Some(&runtime), &selected(push.value()), Some(name), "test").unwrap();
+            let assign = |name, value: Value| {
+                futures::executor::block_on(set(
+                    Some(&runtime),
+                    &selected(push.value()),
+                    FunctionArgumentView::from_slice(&[Value::from(name), value]),
+                    "test",
+                ))
+            };
+            let painted_icon = || {
+                let selection = selected(push.value());
+                let guard = registry();
+                let state = selection.validate(&guard).unwrap();
+                let slot = owned_slot(&runtime, &selection, state, "test").unwrap();
+                let frame = state
+                    .figure
+                    .app_control_frames()
+                    .iter()
+                    .find(|frame| frame.slot == slot)
+                    .unwrap();
+                (frame.icon.clone(), frame.icon_alignment)
+            };
+            use runmat_plot::plots::{app_control::AppIconAlignment, figure::UiTableIcon};
+            assert_eq!(
+                icon_property("Icon"),
+                Value::CharArray(runmat_value::CharArray::new_row(""))
+            );
+            assert_eq!(
+                icon_property("IconAlignment"),
+                Value::CharArray(runmat_value::CharArray::new_row("left"))
+            );
+            assign("Icon", Value::from("success")).unwrap();
+            assert_eq!(icon_property("Icon"), Value::from("success"));
+            assert_eq!(painted_icon().0, Some(UiTableIcon::Success));
+            let pixels = Value::Tensor(
+                Tensor::new(
+                    (0..12).map(|i| f64::from(i) / 12.0).collect(),
+                    vec![2, 2, 3],
+                )
+                .unwrap(),
+            );
+            assign("Icon", pixels.clone()).unwrap();
+            assert_eq!(icon_property("Icon"), pixels);
+            assert!(
+                matches!(painted_icon().0, Some(UiTableIcon::Raster(image)) if image.size() == [2, 2])
+            );
+            // An image array of any size is accepted and scaled down to the
+            // renderer bound, keeping its aspect ratio; reading Icon returns
+            // the array as set.
+            let large = Value::Tensor(
+                Tensor::new(
+                    (0..300 * 400 * 3).map(|i| f64::from(i % 7) / 6.0).collect(),
+                    vec![300, 400, 3],
+                )
+                .unwrap(),
+            );
+            assign("Icon", large.clone()).unwrap();
+            assert_eq!(icon_property("Icon"), large);
+            assert!(
+                matches!(painted_icon().0, Some(UiTableIcon::Raster(image)) if image.size() == [128, 96])
+            );
+            for alignment in AppIconAlignment::ALL {
+                assign(
+                    "IconAlignment",
+                    Value::from(alignment.as_str().to_uppercase().as_str()),
+                )
+                .unwrap();
+                assert_eq!(painted_icon().1, alignment);
+                assert_eq!(
+                    icon_property("IconAlignment"),
+                    Value::CharArray(runmat_value::CharArray::new_row(alignment.as_str()))
+                );
+            }
+            assert!(assign("IconAlignment", Value::from("middle")).is_err());
+            assert!(assign("Icon", Value::from("none")).is_err());
+            assert!(assign("Icon", Value::from("https://example.invalid/a.png")).is_err());
+            assert!(assign("Icon", Value::from("icon.bmp")).is_err());
+            assert!(
+                painted_icon().0.is_some(),
+                "a refused Icon leaves the current one"
+            );
+            assign("Icon", Value::from("")).unwrap();
+            assert_eq!(painted_icon().0, None);
+            assign("IconAlignment", Value::from("left")).unwrap();
+        }
         let read_push = |property: &str| {
             read(
                 Some(&runtime),
@@ -5432,5 +6680,221 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
             Some("RunMat:graphics:ReceiverRetired")
         );
         assert!(registry().link_axes_groups.is_empty());
+    });
+}
+
+#[test]
+fn ordinary_figure_with_classic_controls_has_no_axes_until_plotted() {
+    let _registry = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let host = Rc::new(Host::default());
+        let runtime = runtime.with_service_ports(
+            RuntimeServicePorts::default().with_graphics_presentation(host.clone()),
+        );
+        let _scope = runtime.enter();
+        let figure_args = [
+            Value::string("Name"),
+            Value::string("Classic controls"),
+            Value::string("Position"),
+            Value::Tensor(
+                runmat_value::Tensor::new(vec![700.0, 30.0, 360.0, 240.0], vec![1, 4]).unwrap(),
+            ),
+        ];
+        let ordinary = Value::Num(
+            crate::builtins::plotting::figure::figure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&figure_args, Some(&runtime)).unwrap(),
+            )
+            .unwrap(),
+        );
+        let handle = current_figure_handle();
+        let describe = |figure: &runmat_plot::plots::Figure| {
+            format!(
+                "plots={} axes_count={} axes0={:?}",
+                figure.len(),
+                figure.axes_count(),
+                figure.axes_metadata(0)
+            )
+        };
+        let args = [
+            ordinary,
+            Value::string("Style"),
+            Value::string("pushbutton"),
+            Value::string("String"),
+            Value::string("Plot"),
+            Value::string("Position"),
+            Value::Tensor(
+                runmat_value::Tensor::new(vec![20.0, 180.0, 100.0, 26.0], vec![1, 4]).unwrap(),
+            ),
+        ];
+        futures::executor::block_on(create_classic_control(
+            &runtime,
+            FunctionArgumentView::from_slice(&args),
+        ))
+        .unwrap();
+        let figure = clone_figure(handle).unwrap();
+        assert_eq!(figure.kind(), FigureKind::Plot);
+        assert!(!figure.app_control_frames().is_empty());
+        assert!(!figure.draws_default_plot_area(), "{}", describe(&figure));
+        close_figure(Some(handle)).unwrap();
+    });
+}
+
+#[test]
+fn classic_control_frames_mark_only_an_authored_font_size() {
+    let _registry = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let host = Rc::new(Host::default());
+        let runtime = runtime.with_service_ports(
+            RuntimeServicePorts::default().with_graphics_presentation(host.clone()),
+        );
+        let _scope = runtime.enter();
+        let ordinary = Value::Num(
+            crate::builtins::plotting::figure::figure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            )
+            .unwrap(),
+        );
+        let handle = current_figure_handle();
+        for args in [
+            vec![
+                ordinary.clone(),
+                Value::string("Style"),
+                Value::string("pushbutton"),
+            ],
+            vec![
+                ordinary.clone(),
+                Value::string("Style"),
+                Value::string("text"),
+                Value::string("FontSize"),
+                Value::Num(9.0),
+            ],
+        ] {
+            futures::executor::block_on(create_classic_control(
+                &runtime,
+                FunctionArgumentView::from_slice(&args),
+            ))
+            .unwrap();
+        }
+        let figure = clone_figure(handle).unwrap();
+        let frames = figure.app_control_frames();
+        assert_eq!(frames.len(), 2);
+        // The default FontSize still reads back, but hosts paint their own
+        // default control text size until the user sets FontSize.
+        assert!(!frames[0].font_size_set);
+        assert!(frames[1].font_size_set);
+        assert_eq!(frames[1].points, 9.0);
+        assert!(frames.iter().all(|frame| frame.placeholder.is_empty()));
+        close_figure(Some(handle)).unwrap();
+    });
+}
+
+#[cfg(all(feature = "app-ui", feature = "gui", not(target_arch = "wasm32")))]
+#[test]
+fn grid_uicontrol_and_component_callback_policy() {
+    let _registry = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let limit = std::num::NonZeroUsize::new(8).unwrap();
+        let queue = RuntimeGraphicsCallbackQueue::new_for_selected(&runtime, limit, limit);
+        let executions = Rc::new(std::cell::Cell::new(0));
+        let close_on_callback = Rc::new(RefCell::new(None));
+        let lazy_surface = Rc::new(LazySurface::default());
+        let host = Rc::new(Host {
+            lazy_surface: Some(lazy_surface.clone()),
+            ..Host::default()
+        });
+        let runtime = runtime.with_service_ports(
+            RuntimeServicePorts::default()
+                .with_graphics_presentation(host.clone())
+                .with_graphics_callback_queue(queue.downgrade())
+                .with_source_evaluation(Rc::new(EvaluateCallback {
+                    calls: executions.clone(),
+                    close: close_on_callback.clone(),
+                })),
+        );
+        let _scope = runtime.enter();
+        let figure =
+            futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            ))
+            .unwrap();
+        let call = |name: &str, args: &[Value]| {
+            futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
+                &runtime, name, args, 1,
+            ))
+        };
+        host.menu_owner.set(Some(runtime.local_identity()));
+        let outer = call("uigridlayout", std::slice::from_ref(figure.value())).unwrap();
+        // A uicontrol takes a grid cell like any other grid child.
+        let control = call(
+            "uicontrol",
+            &[
+                Value::from("Parent"),
+                outer.value().clone(),
+                Value::from("Style"),
+                Value::from("pushbutton"),
+                Value::from("String"),
+                Value::from("Run"),
+            ],
+        )
+        .unwrap();
+        let control_parent = read(
+            Some(&runtime),
+            &selected(control.value()),
+            Some("Parent"),
+            "test",
+        )
+        .unwrap();
+        assert!(selected(&control_parent)
+            .receiver()
+            .shares_lease(selected(outer.value()).receiver()));
+        // A UI component keeps its own Interruptible and BusyAction, and
+        // the callback policy reads them.
+        let field = call(
+            "uieditfield",
+            &[
+                figure.value().clone(),
+                Value::from("numeric"),
+                Value::from("Interruptible"),
+                Value::from("off"),
+                Value::from("BusyAction"),
+                Value::from("cancel"),
+            ],
+        )
+        .unwrap();
+        let field_selection = selected(field.value());
+        assert_eq!(
+            read(
+                Some(&runtime),
+                &field_selection,
+                Some("Interruptible"),
+                "test"
+            )
+            .unwrap(),
+            Value::Bool(false)
+        );
+        assert_eq!(
+            read(Some(&runtime), &field_selection, Some("BusyAction"), "test").unwrap(),
+            Value::CharArray(runmat_value::CharArray::new_row("cancel"))
+        );
+        let policy =
+            super::callback_execution_policy(&runtime, field_selection.receiver()).unwrap();
+        assert!(!policy.interruptible && policy.cancel_when_busy);
+        let button = call("uibutton", std::slice::from_ref(figure.value())).unwrap();
+        let policy =
+            super::callback_execution_policy(&runtime, selected(button.value()).receiver())
+                .unwrap();
+        assert!(policy.interruptible && !policy.cancel_when_busy);
     });
 }

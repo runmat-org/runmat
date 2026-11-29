@@ -15,7 +15,7 @@ const PCM16: &[u8] = &[
 ];
 
 fn input() -> (
-    std::sync::MutexGuard<'static, ()>,
+    runmat_filesystem::ProviderOverrideGuard,
     fs::ProviderGuard,
     FsInputLease,
 ) {

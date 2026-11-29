@@ -60,13 +60,16 @@ pub(super) async fn datetime_read_step(
                 runmat_types::standard::DATETIME_TIME_ZONE_PROPERTY => {
                     let zoned = runmat_value::zoned_datetime::ZonedArray::from_object(&object)
                         .map_err(datetime_error)?;
-                    let value = if zoned.is_some() {
-                        object
-                            .property(runmat_types::standard::DATETIME_TIME_ZONE_PROPERTY)
-                            .expect("validated zone storage")
-                            .clone()
-                    } else {
-                        Value::String(crate::call::argument_text::copy_str("", runtime)?.into())
+                    // The TimeZone property is a character vector; an
+                    // unzoned value reads back as '' (0x0 char).
+                    let value = match zoned {
+                        Some(zoned) => {
+                            Value::CharArray(runmat_value::CharArray::new_row(zoned.zone()))
+                        }
+                        None => Value::CharArray(
+                            runmat_value::CharArray::from_unicode_scalars(Vec::new(), 0, 0)
+                                .map_err(datetime_error)?,
+                        ),
                     };
                     RootedValue::in_optional_context(value, runtime)
                 }
@@ -165,6 +168,9 @@ pub(super) async fn datetime_write_step(
 
 #[path = "operators/binary.rs"]
 mod binary;
+#[path = "operators/zoned_arithmetic.rs"]
+mod zoned_arithmetic;
+pub(crate) use zoned_arithmetic::try_values as zoned_datetime_arithmetic;
 
 // Shared stored-component comparison: exact infinities compare equal, NaN
 // never does, and finite components retain the existing calendar tolerance.
@@ -283,11 +289,14 @@ pub(super) async fn datetime_plus(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    binary::execute(
-        runtime.as_ref(),
-        args.view(),
-        runmat_builtins::DatetimeBinaryOperation::Plus,
-    )
+    let operation = runmat_builtins::DatetimeBinaryOperation::Plus;
+    if let Some(output) = zoned_arithmetic::try_execute(runtime.as_ref(), args.view(), operation)
+        .await
+        .map_err(|error| binary::terminal(error, operation))?
+    {
+        return Ok(output);
+    }
+    binary::execute(runtime.as_ref(), args.view(), operation)
 }
 
 #[runmat_macros::runtime_builtin(
@@ -300,11 +309,14 @@ pub(super) async fn datetime_minus(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    binary::execute(
-        runtime.as_ref(),
-        args.view(),
-        runmat_builtins::DatetimeBinaryOperation::Minus,
-    )
+    let operation = runmat_builtins::DatetimeBinaryOperation::Minus;
+    if let Some(output) = zoned_arithmetic::try_execute(runtime.as_ref(), args.view(), operation)
+        .await
+        .map_err(|error| binary::terminal(error, operation))?
+    {
+        return Ok(output);
+    }
+    binary::execute(runtime.as_ref(), args.view(), operation)
 }
 
 pub(super) fn combine_calendar_durations(
@@ -359,6 +371,20 @@ pub(super) async fn calendar_duration_plus(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    // calendarDuration + zoned datetime moves the clock in the datetime's zone.
+    let view = args.view();
+    if view.len() == 2 {
+        if let Some(output) = zoned_arithmetic::try_values(
+            runtime.as_ref(),
+            &view[0],
+            &view[1],
+            runmat_builtins::DatetimeBinaryOperation::Plus,
+        )
+        .await?
+        {
+            return crate::execution::RootedValue::in_optional_context(output, runtime.as_ref());
+        }
+    }
     remaining::calendar(
         runtime.as_ref(),
         args.view(),
@@ -415,4 +441,44 @@ pub(super) async fn calendar_duration_ne(
         args.view(),
         runmat_builtins::CalendarResidualOperation::Ne,
     )
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "calendarDuration.subsref",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::datetime"
+)]
+pub(super) async fn calendar_duration_subsref(
+    runtime: Option<crate::context::RuntimeContext>,
+    obj: Value,
+    subscript: Value,
+) -> crate::BuiltinResult<RootedValue> {
+    let path = crate::object::indexing::parse_standard_substruct(&subscript)?;
+    crate::object::protocol::execute_owned_subsref_with_context(
+        runtime.as_ref(),
+        obj,
+        path,
+        |obj, step| calendar_duration_read_step(runtime.as_ref(), obj, step),
+        None,
+    )
+    .await
+}
+
+async fn calendar_duration_read_step(
+    runtime: Option<&crate::context::RuntimeContext>,
+    obj: Value,
+    step: crate::object::indexing::ObjectSubscript,
+) -> crate::BuiltinResult<RootedValue> {
+    match step.kind() {
+        crate::object::indexing::ObjectIndexKind::Paren => {
+            calendar_duration_indexing(runtime, obj, step).await
+        }
+        crate::object::indexing::ObjectIndexKind::Member => Err(datetime_error(
+            "calendarDuration.subsref: calendarDuration arrays have no public properties",
+        )),
+        crate::object::indexing::ObjectIndexKind::Brace => Err(datetime_error(
+            "calendarDuration.subsref: brace indexing is not supported",
+        )),
+    }
 }

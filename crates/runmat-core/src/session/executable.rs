@@ -369,7 +369,7 @@ impl RunMatSession {
         };
         let _build_tool_frame = if self.foreground_script_host
             && unit.bytecode().artifact_revision
-                == runmat_vm::InstructionWireRevision::AuthoredArguments
+                >= runmat_vm::InstructionWireRevision::AuthoredArguments
         {
             let Some(frame) = self.program_service.enter_native_foreground_build_tool(
                 unit,

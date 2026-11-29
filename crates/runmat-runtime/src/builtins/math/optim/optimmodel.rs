@@ -13,7 +13,7 @@ mod constraints;
 mod construct;
 mod equation;
 mod evaluation;
-mod exitflag;
+pub(crate) mod exitflag;
 mod functions;
 mod indexing;
 mod lowering;

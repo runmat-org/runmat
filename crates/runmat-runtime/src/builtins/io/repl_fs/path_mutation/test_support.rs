@@ -2,7 +2,7 @@ use std::path::Path;
 
 pub(in crate::builtins::io::repl_fs) struct PathGuard {
     previous: String,
-    _lock: std::sync::MutexGuard<'static, ()>,
+    _lock: runmat_filesystem::ProviderOverrideGuard,
 }
 
 impl PathGuard {

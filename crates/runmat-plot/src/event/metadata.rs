@@ -317,6 +317,8 @@ pub struct SerializedAxesMetadata {
     pub x_tick_label_rotation: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub y_tick_label_rotation: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick_label_interpreter: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub x_limits: Option<[f64; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]

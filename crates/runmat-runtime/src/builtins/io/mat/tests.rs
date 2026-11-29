@@ -11,19 +11,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// process state. Keep this order identical across every MAT test so a
 /// provider callback cannot invert it while another fixture is active.
 pub(super) struct MatTestStateGuard {
-    _workspace: std::sync::MutexGuard<'static, ()>,
-    _filesystem: std::sync::MutexGuard<'static, ()>,
-    _global: crate::builtins::common::test_support::AccelTestGuard,
+    // Field order is drop order: the reverse of acquisition.
+    _workspace: crate::workspace::WorkspaceTestGuard,
+    _accelerator: crate::builtins::common::test_support::AccelTestGuard,
+    _filesystem_state: crate::builtins::common::test_support::FilesystemStateTestGuard,
 }
 
 pub(super) fn state_guard() -> MatTestStateGuard {
-    let global = crate::builtins::common::test_support::accel_test_lock();
-    let filesystem = runmat_filesystem::provider_override_lock();
+    let filesystem_state = crate::builtins::common::test_support::filesystem_state_test_guard();
+    let accelerator = crate::builtins::common::test_support::accel_test_lock();
     let workspace = crate::workspace::test_guard();
     MatTestStateGuard {
         _workspace: workspace,
-        _filesystem: filesystem,
-        _global: global,
+        _accelerator: accelerator,
+        _filesystem_state: filesystem_state,
     }
 }
 

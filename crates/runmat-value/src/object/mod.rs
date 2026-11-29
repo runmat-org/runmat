@@ -43,10 +43,11 @@ pub use containers_map::{
 };
 pub use dynamic_property::{DynamicPropertyAdmissionError, DynamicPropertyDef};
 pub use graphics_callback::{
-    ContextInteractionCoordinates, ContextTableInteraction, GraphicsAppEditorChange,
-    GraphicsAppEditorCommit, GraphicsAppEditorOutcome, GraphicsCallbackDisposition,
-    GraphicsCallbackHostFailure, GraphicsCallbackIngressFailure, GraphicsCallbackKind,
-    GraphicsCallbackResult, GraphicsCallbackRolePayload,
+    ContextInteractionCoordinates, ContextTableInteraction, GraphicsAppControlChoice,
+    GraphicsAppControlKey, GraphicsAppEditorChange, GraphicsAppEditorCommit,
+    GraphicsAppEditorOutcome, GraphicsCallbackDisposition, GraphicsCallbackHostFailure,
+    GraphicsCallbackIngressFailure, GraphicsCallbackKind, GraphicsCallbackResult,
+    GraphicsCallbackRolePayload,
 };
 pub use graphics_receiver::{
     GraphicsGridChild, GraphicsMenuReceiverOwner, GraphicsReceiverIssuer, GraphicsReceiverKind,
@@ -62,7 +63,7 @@ pub use memmap::{
     MemmapReceiverState,
 };
 use native::NativeObjectPayload;
-pub use native::{ObjectPersistencePayloadKind, PortfolioCovarianceCertificate};
+pub use native::ObjectPersistencePayloadKind;
 pub use numeric_factor::{
     DenseOrthogonalFactorData, FactorPermutation, NativeDenseFactorMatrix,
     NumericFactorBufferAdoption, NumericFactorCandidate, NumericFactorData, NumericFactorKind,

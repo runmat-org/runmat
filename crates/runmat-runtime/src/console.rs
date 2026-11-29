@@ -430,9 +430,21 @@ pub fn install_forwarder(forwarder: Option<Arc<StreamForwarder>>) {
 }
 
 /// Convenience helper to record formatted value output (matching MATLAB's `name = value` layout).
+/// A scalar struct's statement display opens with the documented header line
+/// (`struct with fields:` and a blank line, or `struct with no fields.`) before
+/// the field rows that `disp` prints alone.
+fn struct_statement_display(no_fields: bool, value: &Value) -> String {
+    if no_fields {
+        return "  struct with no fields.".to_string();
+    }
+    let mut lines = vec!["  struct with fields:".to_string(), String::new()];
+    lines.extend(crate::builtins::io::disp::format_for_display(value));
+    lines.join("\n")
+}
+
 pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), crate::RuntimeError> {
     let value_text = match value {
-        Value::Struct(_) => crate::builtins::io::disp::format_for_display(value).join("\n"),
+        Value::Struct(fields) => struct_statement_display(fields.fields.is_empty(), value),
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
             crate::builtins::datetime::datetime_display_text(value)
                 .ok()
@@ -444,6 +456,26 @@ pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), cra
                 .ok()
                 .flatten()
                 .unwrap_or_else(|| value.to_string())
+        }
+        Value::Object(obj) if obj.is_class(runmat_types::standard::CALENDAR_DURATION) => {
+            crate::builtins::datetime::calendar_duration_display_text(value)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| value.to_string())
+        }
+        Value::Object(_) if crate::builtins::table::is_categorical_operand(value) => {
+            crate::builtins::table::categorical_display_text(value)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| value.to_string())
+        }
+        Value::Tensor(_) | Value::ComplexTensor(_) | Value::LogicalArray(_) => {
+            // An array with more than one element shows below its name, as
+            // disp lays it out (`y =` then `     1     2     3`).
+            match crate::builtins::io::disp::dense_array_display_text(value) {
+                Some(text) => return record_value_text(label, value, format!("\n{text}")),
+                None => value.to_string(),
+            }
         }
         _ => value.to_string(),
     };
@@ -463,13 +495,18 @@ fn record_value_text(
     let text = if let Some(name) = label {
         if is_unlabeled_nd_page_display(&value_text) {
             inject_label_into_nd_page_headers(name, &value_text)
-        } else if value_text.contains('\n') {
+        } else if let Some(below) = value_text.strip_prefix('\n') {
+            format!("{name} =\n{below}")
+        } else if value_text.contains('\n') || matches!(value, Value::Struct(_)) {
             format!("{name} =\n{value_text}")
         } else {
             format!("{name} = {value_text}")
         }
     } else {
-        value_text
+        match value_text.strip_prefix('\n') {
+            Some(below) => below.to_owned(),
+            None => value_text,
+        }
     };
     record_console_line(ConsoleStream::Stdout, text)
 }
@@ -504,6 +541,11 @@ pub async fn emit_statement_value(
     }
     if let Some(lines) = crate::builtins::deep_learning::display::display_lines(&host_value) {
         return record_value_text(label, &host_value, lines.join("\n"));
+    }
+    if let Some(lines) =
+        crate::builtins::io::disp::default_object_display_lines(runtime, &host_value).await
+    {
+        return record_value_text(label, &host_value, lines?.join("\n"));
     }
     record_value_output(label, &host_value)?;
     Ok(())

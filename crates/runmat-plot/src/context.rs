@@ -30,6 +30,37 @@ fn global_context() -> &'static RwLock<Option<SharedWgpuContext>> {
     GLOBAL_CONTEXT.get_or_init(|| RwLock::new(None))
 }
 
+/// The shared context when its device can run the plot render pipelines.
+///
+/// The plot shaders read depth textures with `textureLoad`, which the GL
+/// backend cannot translate, so a provider that settled on a GL adapter (for
+/// example a headless Linux host whose only Vulkan driver is a software
+/// rasterizer) would build no plot pipelines and draw empty axes. Windows and
+/// exporters then open their own device on a primary backend instead, and
+/// GPU-resident plot data still draws through the foreign-device path.
+pub fn shared_plot_render_context() -> Option<SharedWgpuContext> {
+    shared_wgpu_context().filter(|ctx| plot_pipelines_supported(ctx.adapter_info.backend))
+}
+
+/// Whether the plot render pipelines build on adapters of this backend.
+pub fn plot_pipelines_supported(backend: wgpu::Backend) -> bool {
+    backend != wgpu::Backend::Gl
+}
+
+/// Backends a dedicated plot device may open: the `WGPU_BACKEND` choice when set,
+/// otherwise the primary backends (every one except GL). The browser opens
+/// WebGPU.
+pub fn plot_render_backends() -> wgpu::Backends {
+    #[cfg(target_arch = "wasm32")]
+    {
+        wgpu::Backends::BROWSER_WEBGPU
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        wgpu::Backends::from_env().unwrap_or(wgpu::Backends::PRIMARY)
+    }
+}
+
 /// Install a shared context that other subsystems (GUI, exporters, web) can reuse.
 pub fn install_shared_wgpu_context(context: SharedWgpuContext) {
     #[cfg(not(target_arch = "wasm32"))]

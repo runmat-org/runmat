@@ -6,8 +6,6 @@ use crate::context::output_projection::{InvocationOutputProjection, RequestedOut
 use crate::context::poll_projection::PollProjection;
 
 mod validation;
-#[cfg(any(test, feature = "portfolio-qualification"))]
-pub(crate) use validation::validate_bounded_count;
 pub(crate) use validation::{
     validate_bounded_outputs, validate_bounded_outputs_in, validate_fixed_form_outputs,
     validate_fixed_outputs,
@@ -72,6 +70,17 @@ pub fn push_output_count(count: Option<usize>) -> Result<OutputCountGuard, crate
             .with(|projection| projection.borrow_mut().push_requested_unbounded(count))
             .map_err(|error| output_projection_error(None, error))?;
         Ok(OutputCountGuard { token, owner: None })
+    }
+}
+
+/// Whether the active builtin call requested no outputs: an explicit
+/// zero-output request, or a statement call (`f()` / `f();`), which runs with
+/// nargout = 0 and no explicit output request. Builtins whose documented
+/// no-output form differs (a plot, no `ans`) read this.
+pub fn no_outputs_requested() -> bool {
+    match current_output_count() {
+        Some(count) => count == 0,
+        None => crate::output_context::requested_output_count() == Some(0),
     }
 }
 

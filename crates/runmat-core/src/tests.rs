@@ -23,11 +23,18 @@ mod native_audio;
 #[path = "tests/native_data_session.rs"]
 mod native_data_session;
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/native_mat_v73.rs"]
+mod native_mat_v73;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_deal.rs"]
 mod native_deal;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_debug_frames.rs"]
 mod native_debug_frames;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/dbstop_forms.rs"]
+mod dbstop_forms;
+mod product_settings;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_deep_learning.rs"]
 mod native_deep_learning;
@@ -84,6 +91,9 @@ mod runtime_contract_transfers;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/authored_class_values.rs"]
 mod authored_class_values;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/data_family_programs.rs"]
+mod data_family_programs;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/data_family_forms.rs"]
 mod data_family_forms;
@@ -314,7 +324,7 @@ struct PathStateGuard {
     previous: String,
 }
 
-fn cwd_lock() -> std::sync::MutexGuard<'static, ()> {
+fn cwd_lock() -> runmat_filesystem::ProviderOverrideGuard {
     runmat_filesystem::provider_override_lock()
 }
 
@@ -5238,10 +5248,12 @@ end
         "a",
         &runmat_value::Value::Num(9.0)
     ));
+    // B has the language default constructor, so b carries its class
+    // receipt and a protected method reports its own access level.
     assert!(outcome_has_named_upsert(
         &outcome,
         "id",
-        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("RunMat:MethodPrivate"))
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("RunMat:MethodProtected"))
     ));
 }
 
@@ -9076,6 +9088,9 @@ roots = ["."]
 
 #[test]
 fn execute_outcome_reports_invalid_graph_declared_source() {
+    let _files = runmat_filesystem::pin_thread_provider(std::sync::Arc::new(
+        runmat_filesystem::NativeFsProvider,
+    ));
     let tmp = tempfile::TempDir::new().expect("tempdir");
     std::fs::create_dir_all(tmp.path().join("helpers")).expect("create helper dir");
     std::fs::write(
@@ -9133,6 +9148,9 @@ fn inline_source_display_names_do_not_require_host_path_syntax() {
 
 #[test]
 fn execute_outcome_load_statement_assigns_workspace_bindings_with_semicolon() {
+    let _files = runmat_filesystem::pin_thread_provider(std::sync::Arc::new(
+        runmat_filesystem::NativeFsProvider,
+    ));
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let mat_path = tmp.path().join("data.mat");
     let source_path = tmp.path().join("main.m");
@@ -9156,6 +9174,9 @@ fn execute_outcome_load_statement_assigns_workspace_bindings_with_semicolon() {
 
 #[test]
 fn execute_outcome_load_statement_assigns_workspace_bindings_without_semicolon() {
+    let _files = runmat_filesystem::pin_thread_provider(std::sync::Arc::new(
+        runmat_filesystem::NativeFsProvider,
+    ));
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let mat_path = tmp.path().join("data.mat");
     let source_path = tmp.path().join("main.m");
@@ -9179,6 +9200,9 @@ fn execute_outcome_load_statement_assigns_workspace_bindings_without_semicolon()
 
 #[test]
 fn execute_load_statement_assigns_workspace_bindings_with_semicolon() {
+    let _files = runmat_filesystem::pin_thread_provider(std::sync::Arc::new(
+        runmat_filesystem::NativeFsProvider,
+    ));
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let mat_path = tmp.path().join("data.mat");
     let mat_path_literal = mat_path.to_string_lossy().replace('\\', "\\\\");
@@ -14519,6 +14543,10 @@ fn expression_statement_zero_output_persisted_function_requests_zero_outputs() {
     assert_eq!(stdout_text(&outcome), "11\n");
 }
 
+// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+// suppressed, and ans takes the first output the callee assigned.
+// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+// https://www.mathworks.com/help/matlab/ref/ans.html
 #[test]
 fn expression_statement_persisted_function_arity_survives_local_function_id_collision() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
@@ -14530,12 +14558,15 @@ fn expression_statement_persisted_function_arity_survives_local_function_id_coll
         .compile_input(source)
         .expect("compile mixed persisted and local function statement");
     assert!(
-        prepared
-            .bytecode
-            .instructions
-            .iter()
-            .any(|instr| is_external_function_call_multi(instr, 1, 1)),
-        "persisted one-output function should keep one requested output despite local id reuse"
+        prepared.bytecode.instructions.iter().any(|instr| matches!(
+            instr,
+            runmat_vm::Instr::CallAutomaticStatement {
+                identity: runmat_hir::CallableIdentity::ExternalFunction { display_name, .. },
+                requested_outputs: 0,
+                ..
+            } if display_name == "inc"
+        )),
+        "persisted function statement should call `inc` at nargout 0 despite local id reuse"
     );
 
     let outcome = execute_text_request(&mut session, source).expect("exec succeeds");
@@ -14685,6 +14716,10 @@ fn expression_statement_shadowed_zero_output_function_name_indexes_variable() {
     assert_eq!(stdout_text(&outcome), "ans = 20\n");
 }
 
+// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+// suppressed, and ans takes the first output the callee assigned.
+// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+// https://www.mathworks.com/help/matlab/ref/ans.html
 #[test]
 fn expression_statement_one_output_function_keeps_ans_display() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
@@ -14695,12 +14730,15 @@ fn expression_statement_one_output_function_keeps_ans_display() {
         .compile_input(source)
         .expect("compile one-output local function statement");
     assert!(
-        prepared
-            .bytecode
-            .instructions
-            .iter()
-            .any(|instr| matches!(instr, runmat_vm::Instr::CallSemanticFunctionMulti(_, 1, 1))),
-        "one-output statement call should still request one semantic output"
+        prepared.bytecode.instructions.iter().any(|instr| matches!(
+            instr,
+            runmat_vm::Instr::CallAutomaticStatement {
+                identity: runmat_hir::CallableIdentity::BoundFunction(_),
+                requested_outputs: 0,
+                ..
+            }
+        )),
+        "one-output statement call should run at nargout 0 and keep its first output for ans"
     );
 
     let outcome = execute_text_request(&mut session, source).expect("exec succeeds");
@@ -14720,6 +14758,10 @@ fn expression_statement_one_output_function_keeps_ans_display() {
     ));
 }
 
+// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+// suppressed, and ans takes the first output the callee assigned.
+// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+// https://www.mathworks.com/help/matlab/ref/ans.html
 #[test]
 fn expression_statement_varargout_function_keeps_ans_display() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
@@ -14730,12 +14772,15 @@ fn expression_statement_varargout_function_keeps_ans_display() {
         .compile_input(source)
         .expect("compile varargout local function statement");
     assert!(
-        prepared
-            .bytecode
-            .instructions
-            .iter()
-            .any(|instr| matches!(instr, runmat_vm::Instr::CallSemanticFunctionMulti(_, 1, 1))),
-        "varargout statement call should still request one semantic output"
+        prepared.bytecode.instructions.iter().any(|instr| matches!(
+            instr,
+            runmat_vm::Instr::CallAutomaticStatement {
+                identity: runmat_hir::CallableIdentity::BoundFunction(_),
+                requested_outputs: 0,
+                ..
+            }
+        )),
+        "varargout statement call should run at nargout 0 and keep its first output for ans"
     );
 
     let outcome = execute_text_request(&mut session, source).expect("exec succeeds");
@@ -18037,11 +18082,10 @@ fn forced_generic_native_executable_lane_matches_values_outputs_and_nested_calls
         ))
         .expect("native reduced-output execution");
         assert_eq!(native, established);
-        if requested_outputs == 0 {
-            assert_output_values(&native, &[]);
-        } else {
-            assert_single_output(&native, runmat_value::Value::Num(35.0));
-        }
+        // At nargout 0 a function still returns the first output it
+        // assigned (MATLAB R2026a,
+        // https://www.mathworks.com/help/matlab/ref/nargout.html Tips).
+        assert_single_output(&native, runmat_value::Value::Num(35.0));
     }
 }
 

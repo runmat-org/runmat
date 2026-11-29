@@ -948,7 +948,7 @@ fn diagnose_stmt(
                     diagnostics,
                 );
             }
-            crate::MirStatementOutputSource::AutomaticCall { ans } => {
+            crate::MirStatementOutputSource::AutomaticCall { ans, .. } => {
                 if state[ans.0] == InitFact::Unassigned {
                     state[ans.0] = InitFact::MaybeAssigned;
                 }

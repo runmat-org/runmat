@@ -132,10 +132,10 @@ fn script_output_contract_values_are_rendered_once() {
             "syms Y(X)\ncondition = eq(Y(0), 0)",
             "condition = Y(0) == 0\n",
         ),
-        ("disp(5); disp(5); 5", "5\n5\nans = 5\n"),
+        ("disp(5); disp(5); 5", "     5\n     5\nans = 5\n"),
         ("x = 42;", ""),
         ("2 + 3;", ""),
-        ("disp(5); x = 42;", "5\n"),
+        ("disp(5); x = 42;", "     5\n"),
         ("fprintf('a'); fprintf('a');", "aa"),
     ] {
         let output = run_output_contract_script(source, false);
@@ -150,6 +150,154 @@ fn script_output_contract_values_are_rendered_once() {
             "{source}"
         );
     }
+}
+
+/// An authored classdef instance displays its documented property section:
+/// the unqualified class header, a blank line and right-aligned public,
+/// visible `Name: value` rows. A bare class name constructs, as `Name()`
+/// does. Both hold on the interpreter and with native tiering.
+#[test]
+fn authored_classdef_displays_properties_and_bare_name_constructs() {
+    let directory = TempDir::new().unwrap();
+    fs::write(
+        directory.path().join("ShowPoint.m"),
+        "classdef ShowPoint\n  properties\n    X = 1\n    LongerName = \"text\"\n  end\n  properties (Hidden)\n    Secret = 3\n  end\nend\n",
+    )
+    .unwrap();
+    fs::write(
+        directory.path().join("HPoint.m"),
+        "classdef HPoint < handle\n  properties\n    Value = 4\n  end\nend\n",
+    )
+    .unwrap();
+    fs::write(
+        directory.path().join("seven.m"),
+        "function y = seven()\n  y = 7;\nend\n",
+    )
+    .unwrap();
+    let script = directory.path().join("show_point.m");
+    fs::write(
+        &script,
+        "p = ShowPoint()\nq = ShowPoint\nh = HPoint\ndisp(p)\nclass(q)\ns = seven\n",
+    )
+    .unwrap();
+    let point = "  ShowPoint with properties:\n\n             X: 1\n    LongerName: \"text\"";
+    let expected = format!(
+        "p =\n{point}\nq =\n{point}\nh =\n  HPoint with properties:\n\n    Value: 4\n{point}\nans = 'ShowPoint'\ns = 7\n"
+    );
+    for jit in [false, true] {
+        let mut args = Vec::new();
+        if !jit {
+            args.push("--no-jit");
+        }
+        args.extend(["run", script.to_str().unwrap()]);
+        let output = run_runmat(&args);
+        assert!(
+            output.status.success(),
+            "jit={jit}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "jit={jit}"
+        );
+    }
+}
+
+/// Constant bracket, brace and range property defaults keep their array
+/// values; every class answers the static `empty` method; a struct statement
+/// prints its header; a nested object member shows `[1×1 Class]`. Checked on
+/// the interpreter and with native tiering.
+#[test]
+fn classdef_array_defaults_empty_and_struct_display() {
+    let directory = TempDir::new().unwrap();
+    fs::write(
+        directory.path().join("Defaults8.m"),
+        "classdef Defaults8\n  properties\n    B = [1 2 3]\n    M = [1 2; 3 4]\n    C = \"s\"\n    D = {}\n    E = [true false]\n    G = 1:3\n    N = [\"a\" 'bc']\n  end\nend\n",
+    )
+    .unwrap();
+    fs::write(
+        directory.path().join("Holder8.m"),
+        "classdef Holder8\n  properties\n    Child\n  end\n  methods\n    function obj = Holder8()\n      obj.Child = Defaults8();\n    end\n  end\nend\n",
+    )
+    .unwrap();
+    let script = directory.path().join("defaults8.m");
+    fs::write(
+        &script,
+        "d = Defaults8;\n\
+         assert(isequal(d.B, [1 2 3]) && isa(d.B, 'double'));\n\
+         assert(isequal(d.M, [1 2; 3 4]));\n\
+         assert(isa(d.C, 'string') && d.C == \"s\");\n\
+         assert(iscell(d.D) && isempty(d.D));\n\
+         assert(islogical(d.E) && isequal(d.E, [true false]));\n\
+         assert(isequal(d.G, [1 2 3]));\n\
+         assert(isequal(d.N, [\"a\" \"bc\"]));\n\
+         e = Defaults8.empty;\n\
+         assert(isa(e, 'Defaults8') && isequal(size(e), [0 0]));\n\
+         f = Defaults8.empty(0, 3);\n\
+         assert(isa(f, 'Defaults8') && isequal(size(f), [0 3]));\n\
+         s.a = 1;\n\
+         s\n\
+         u.id = 1;\n\
+         u.label = {};\n\
+         u\n\
+         t = struct()\n\
+         h = Holder8\n",
+    )
+    .unwrap();
+    let expected = "s =\n  struct with fields:\n\n    a: 1\nu =\n  struct with fields:\n\n       id: 1\n    label: {0×0 cell}\nt =\n  struct with no fields.\nh =\n  Holder8 with properties:\n\n    Child: [1×1 Defaults8]\n";
+    for jit in [false, true] {
+        let mut args = Vec::new();
+        if !jit {
+            args.push("--no-jit");
+        }
+        args.extend(["run", script.to_str().unwrap()]);
+        let output = run_runmat(&args);
+        assert!(
+            output.status.success(),
+            "jit={jit}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "jit={jit}"
+        );
+    }
+}
+
+/// Build plans and tasks display their registered public properties in
+/// declaration order under the unqualified class header.
+#[test]
+fn build_plan_and_task_display_their_properties() {
+    let directory = TempDir::new().unwrap();
+    let script = directory.path().join("plan_display.m");
+    fs::write(
+        &script,
+        "plan = buildplan;\nt = matlab.buildtool.Task(Description=\"Say hi\")\nplan(\"hi\") = t;\nplan\n",
+    )
+    .unwrap();
+    let output = run_runmat(&["--no-jit", "run", script.to_str().unwrap()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.starts_with(
+            "t =\n  Task with properties:\n\n            Name: \"\"\n     Description: \"Say hi\"\n"
+        ),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("plan =\n  Plan with properties:\n\n      RootFolder: "),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("           Tasks: [1×1 matlab.buildtool.Task]"),
+        "{stdout}"
+    );
 }
 
 #[test]
@@ -846,6 +994,11 @@ fn public_app_controls_render_on_the_native_window_host() {
         [
             "app-controls-native-created",
             "app-controls-native-classic",
+            "app-controls-native-choices",
+            "app-controls-native-classic-properties",
+            "app-controls-native-classic-panel",
+            "app-controls-native-icons",
+            "app-controls-native-style",
             "app-controls-native-form",
             "app-controls-native-updated",
             "app-controls-native-ok",
@@ -944,7 +1097,7 @@ fn dash_aliases_compile_multiline_stdin_as_one_script() -> Result<(), Box<dyn st
             "args={args:?}, stderr={}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert_eq!(String::from_utf8_lossy(&output.stdout), "4\n");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "     4\n");
     }
     Ok(())
 }
@@ -1188,4 +1341,59 @@ z = x * 5
 
     let output = run_runmat(&["run", script_path.to_str().unwrap()]);
     assert!(output.status.success());
+}
+
+/// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+/// suppressed; ans takes the callee's first output when it assigned one and
+/// is shown only without a semicolon. Indexing that is not a call sets ans.
+/// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+/// https://www.mathworks.com/help/matlab/ref/ans.html
+#[test]
+fn script_statement_calls_run_at_nargout_zero() {
+    const FUNCTIONS: &str = "function noout()\nend\n\
+        function r = twice(x)\nr = 2 * x;\nend\n\
+        function r = maybe(x)\nif x\nr = 1;\nend\nend\n\
+        function r = seen()\nr = nargout;\nend\n";
+    for (statements, expected) in [
+        ("twice(4)", "ans = 8\n"),
+        ("twice(4);\ndisp(ans)", "     8\n"),
+        ("seen()", "ans = 0\n"),
+        ("noout()\nnoout;\nnoout", ""),
+        ("h = @noout;\nh()\nh();", ""),
+        ("5;\nmaybe(0)\nmaybe(0);\ndisp(ans)", "     5\n"),
+        ("maybe(1)", "ans = 1\n"),
+        ("k = @() 9;\nk()", "ans = 9\n"),
+        ("s.f = @() 7;\ns.f();\ndisp(ans)", "     7\n"),
+        (
+            "x = [10 20 30];\nx(2);\ndisp(ans)\nx(3)",
+            "    20\nans = 30\n",
+        ),
+        ("c = {6, 7};\nc{1};\ndisp(ans)", "     6\n"),
+        ("s.f = 4;\ns.f;\ndisp(ans)", "     4\n"),
+        ("5;\ntic\ntic;\ndisp(ans)", "     5\n"),
+        // Expanded arguments take the same nargout-0 route.
+        (
+            "a = {4};\ntwice(a{:});\ndisp(ans)\ntwice(a{:})",
+            "     8\nans = 8\n",
+        ),
+        ("a = {0};\nsin(a{:});\ndisp(ans)", "     0\n"),
+        ("5;\na = {0};\nmaybe(a{:});\ndisp(ans)", "     5\n"),
+        (
+            "5;\na = {'x'};\nfprintf('%s\\n', a{:});\ndisp(ans)",
+            "x\n     5\n",
+        ),
+    ] {
+        let source = format!("{statements}\n{FUNCTIONS}");
+        let output = run_output_contract_script(&source, false);
+        assert!(
+            output.status.success(),
+            "{statements}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "{statements}"
+        );
+    }
 }

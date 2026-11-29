@@ -252,7 +252,12 @@ pub(super) fn prepare_callback(
                     GraphicsCallbackRolePayload::MenuBarSelection { .. }
                 ) || ordinary_context_source(&payload)
                 {
-                    invoke_callable(&runtime, &work, menu, &callable, name).await?;
+                    let event_name = if event.kind == GraphicsCallbackKind::ContextMenuOpening {
+                        "ContextMenuOpening"
+                    } else {
+                        "MenuSelected"
+                    };
+                    invoke_callable(&runtime, &work, menu, &callable, event_name, name).await?;
                 } else {
                     return Err(error(name, "context callback event data is unavailable"));
                 }
@@ -378,14 +383,33 @@ fn ordinary_context_source(payload: &GraphicsCallbackRolePayload) -> bool {
 }
 
 #[cfg(any(test, feature = "app-ui"))]
+/// Run a menu callback with its R2026a event data: `ActionData` with
+/// `Source` and `EventName` (`'MenuSelected'`, or `'ContextMenuOpening'`
+/// for an opening without an interaction target).
 async fn invoke_callable(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     menu: &GraphicsReceiverRef,
     callable: &callbacks::PlotCallableToken,
+    event_name: &'static str,
     name: &'static str,
 ) -> BuiltinResult<()> {
-    callbacks::lifecycle::invoke_callable(runtime, work, menu, callable, name).await
+    let source = graphics_receiver::graphics_receiver_object(menu.clone())
+        .map_err(|cause| plotting_error_with_source(name, cause.to_string(), cause))?
+        .ok_or_else(|| error(name, "menu retired before callback"))?;
+    let source = RootedValue::in_context(source, runtime)?;
+    let mut event = runmat_value::UnboundedObjectBuilder::with_property_capacity(
+        "matlab.ui.eventdata.ActionData",
+        2,
+    );
+    event.insert("Source".into(), source.value().clone());
+    event.insert(
+        "EventName".into(),
+        Value::CharArray(runmat_value::CharArray::new_row(event_name)),
+    );
+    let event = RootedValue::in_context(Value::Object(event.finish()), runtime)?;
+    callbacks::lifecycle::invoke_bound(runtime, work, source.value(), event.value(), callable, name)
+        .await
 }
 
 #[cfg(any(test, feature = "app-ui"))]

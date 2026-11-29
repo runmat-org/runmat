@@ -384,6 +384,46 @@ fn scatter(
     }
     view.check(context)
 }
+/// `s(subscripts) = []` with the shared null-assignment geometry.
+pub(super) fn delete(
+    context: Option<&RuntimeContext>,
+    source: StringArray,
+    plan: &IndexPlan,
+    rhs: &Value,
+) -> Result<Value, RuntimeError> {
+    if !crate::indexing::write_slice::is_empty_delete_rhs(rhs) {
+        return Err(semantic_error(
+            "DeletionRequiresEmptyRhs",
+            "Indexed deletion requires empty RHS",
+        ));
+    }
+    if plan.indices.is_empty() {
+        return Ok(Value::StringArray(source));
+    }
+    let layout = crate::indexing::write_slice::deletion_layout(plan, &source.shape)?;
+    let count = layout.survivors.len();
+    let shape = primitive_output::shape(context, &SharedShape::new_unmanaged(layout.shape))?;
+    construct(
+        context,
+        shape,
+        count,
+        |ordinal| retain(&source.data()[layout.survivors[ordinal]], context),
+        |_| Ok(()),
+    )
+    .map(Value::StringArray)
+}
+
+pub(super) fn delete_scalar(
+    context: Option<&RuntimeContext>,
+    value: StringElement,
+    plan: &IndexPlan,
+    rhs: &Value,
+) -> Result<Value, RuntimeError> {
+    let shape = crate::indexing::plan::admission::shape(context, 2, |_| Ok(1))?;
+    let array = construct(context, shape, 1, |_| retain(&value, context), |_| Ok(()))?;
+    delete(context, array, plan, rhs)
+}
+
 fn construct(
     context: Option<&RuntimeContext>,
     shape: SharedShape,

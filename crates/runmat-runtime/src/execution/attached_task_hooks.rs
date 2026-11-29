@@ -122,13 +122,14 @@ impl CapturedExplicitGraphAttachments {
         (self.original, self.files.into_iter())
     }
 
-    /// Capture pinned data without issuing executable task-hook authority.
-    pub async fn capture_data(
+    /// Capture the pinned attachments of a retained Script job. Its listed
+    /// taskStartup/taskFinish files become task hooks, as for a function job.
+    pub async fn capture_script_job(
         runtime: &RuntimeContext,
         original: CancellationToken,
         paths: Vec<PathBuf>,
     ) -> Result<Self, ExecutionServiceError> {
-        Self::capture(runtime, original, paths, false, None).await
+        Self::capture(runtime, original, paths, true, None).await
     }
 
     /// Capture ordinary data by immutable ranges. Hosts without that exact

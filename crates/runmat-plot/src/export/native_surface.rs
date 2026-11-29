@@ -6,8 +6,6 @@ use crate::core::{Camera, PlotRenderConfig, PlotRenderer, RenderResult};
 use crate::geometry_scene::{GeometryScene, GeometryScenePresentation};
 use crate::gpu::util::readback_bytes;
 use crate::plots::Figure;
-#[cfg(feature = "egui-overlay")]
-use crate::styling::ModernDarkTheme;
 use crate::styling::PlotThemeConfig;
 #[cfg(feature = "egui-overlay")]
 use runmat_time::Instant;
@@ -118,8 +116,7 @@ impl NativeSurfaceRenderContext {
         };
         #[cfg(feature = "egui-overlay")]
         let overlay = {
-            let egui_ctx = egui::Context::default();
-            ModernDarkTheme::default().apply_to_egui(&egui_ctx);
+            let egui_ctx = crate::overlay::ui_font::overlay_context();
             let egui_renderer = access
                 .with_shared(|emission| {
                     crate::wgpu_compat::egui_renderer_new(emission.device(), format, None, 1)
@@ -1089,7 +1086,7 @@ pub async fn create_headless_context(
     // surface rendering on most backends. Using an sRGB attachment here applies an extra
     // linear->sRGB conversion and visibly washes out captures.
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    if let Some(ctx) = crate::context::shared_wgpu_context() {
+    if let Some(ctx) = crate::context::shared_plot_render_context() {
         log::debug!(
             "runmat-plot: native_surface.headless_context.branch_shared_context width={} height={}",
             width,
@@ -1105,7 +1102,10 @@ pub async fn create_headless_context(
     );
 
     let instance = panic::catch_unwind(|| {
-        crate::wgpu_compat::instance_new(wgpu::InstanceDescriptor::default())
+        crate::wgpu_compat::instance_new(wgpu::InstanceDescriptor {
+            backends: crate::context::plot_render_backends(),
+            ..Default::default()
+        })
     })
     .map_err(|payload| {
         format!(

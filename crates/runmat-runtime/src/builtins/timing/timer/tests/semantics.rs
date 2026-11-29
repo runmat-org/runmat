@@ -4,7 +4,9 @@ use crate::workspace::{BaseWorkspaceOwner, BaseWorkspaceService};
 
 #[test]
 fn text_callback_uses_executor_source_port_and_missing_port_rejects_before_running() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = TIMER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     reset_timer_state_for_tests();
     let missing_runtime = test_runtime();
     let missing_ports = missing_runtime
@@ -60,7 +62,9 @@ fn text_callback_uses_executor_source_port_and_missing_port_rejects_before_runni
 
 #[test]
 fn timer_delete_invalidates_and_removes_from_find_results() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = TIMER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     reset_timer_state_for_tests();
     let timer = block_on(timer_builtin(vec![
         Value::String("TimerFcn".into()),
@@ -81,7 +85,9 @@ fn timer_delete_invalidates_and_removes_from_find_results() {
 
 #[test]
 fn timer_handle_cannot_start_in_another_session_before_task_admission() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = TIMER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     reset_timer_state_for_tests();
     let timer = block_on(timer_builtin(vec![
         Value::String("TimerFcn".into()),
@@ -104,7 +110,9 @@ fn timer_handle_cannot_start_in_another_session_before_task_admission() {
 
 #[test]
 fn timer_rejects_invalid_property_values() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = TIMER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     reset_timer_state_for_tests();
     let err = block_on(timer_builtin(vec![
         Value::CharArray(CharArray::new_row("Period")),
@@ -134,7 +142,9 @@ fn timer_numeric_scalar_reads_typed_integer_storage_exactly() {
 
 #[test]
 fn timer_tasks_to_execute_preserves_typed_integer_storage_exactly() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = TIMER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     reset_timer_state_for_tests();
     let calls = Arc::new(Mutex::new(0usize));
     let invoker_calls = calls.clone();
@@ -201,7 +211,9 @@ fn timer_tasks_to_execute_rejects_invalid_integer_bounds() {
 
 #[test]
 fn timerfind_compares_signed_and_wide_integer_user_data_exactly() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = TIMER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     reset_timer_state_for_tests();
     let negative = block_on(timer_builtin(vec![
         Value::String("UserData".into()),
@@ -240,7 +252,9 @@ fn timerfind_compares_signed_and_wide_integer_user_data_exactly() {
 
 #[test]
 fn timer_dependent_setters_validate_post_construction_values() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = TIMER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     reset_timer_state_for_tests();
     let timer = block_on(timer_builtin(vec![])).expect("timer");
     let Value::HandleObject(handle) = timer else {

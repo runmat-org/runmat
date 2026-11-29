@@ -58,6 +58,21 @@ pub(crate) async fn directory_in_guarded(
     path: &Path,
     authority: &dyn EnumerationAuthority,
 ) -> io::Result<Vec<ListedEntry>> {
+    // A remote location is listed by its own backend; every entry below it
+    // stays on that backend.
+    if let Some(routed) = vfs::remote_location::route(path) {
+        let (remote, _) = routed?;
+        return directory_on(remote.as_ref(), cwd, path, authority).await;
+    }
+    directory_on(provider, cwd, path, authority).await
+}
+
+async fn directory_on(
+    provider: &dyn FsProvider,
+    cwd: &Path,
+    path: &Path,
+    authority: &dyn EnumerationAuthority,
+) -> io::Result<Vec<ListedEntry>> {
     let mut listed = Vec::new();
     for entry in guarded(authority, provider.read_dir(&resolve(provider, cwd, path))).await? {
         let entry_path = entry.path().to_path_buf();
@@ -98,9 +113,7 @@ async fn matching_directory(
     authority: &dyn EnumerationAuthority,
 ) -> io::Result<Vec<ListedEntry>> {
     match guarded(authority, provider.metadata(&resolve(provider, cwd, path))).await {
-        Ok(metadata) if metadata.is_dir() => {
-            directory_in_guarded(provider, cwd, path, authority).await
-        }
+        Ok(metadata) if metadata.is_dir() => directory_on(provider, cwd, path, authority).await,
         Ok(_) => Ok(Vec::new()),
         Err(error) if authority.check().is_err() => Err(error),
         Err(error)
@@ -135,6 +148,20 @@ pub(crate) async fn matching_in_guarded(
     authority: &dyn EnumerationAuthority,
 ) -> io::Result<Vec<ListedEntry>> {
     let (base, components) = split_pattern(pattern)?;
+    if let Some(routed) = vfs::remote_location::route(&base) {
+        let (remote, _) = routed?;
+        return matching_on(remote.as_ref(), cwd, base, components, authority).await;
+    }
+    matching_on(provider, cwd, base, components, authority).await
+}
+
+async fn matching_on(
+    provider: &dyn FsProvider,
+    cwd: &Path,
+    base: PathBuf,
+    components: Vec<String>,
+    authority: &dyn EnumerationAuthority,
+) -> io::Result<Vec<ListedEntry>> {
     let mut pending = vec![(base, 0usize)];
     let mut paths = HashSet::new();
 
@@ -217,7 +244,68 @@ fn child_path(folder: &Path, provider_path: &Path) -> PathBuf {
     folder.join(filename(provider_path))
 }
 
+/// A remote pattern such as `s3://bucket/data/*.csv`: the root URL of its
+/// storage location and the key text below it. Path components would fold
+/// the `//` after the scheme.
+fn split_remote_root(pattern: &Path) -> Option<(String, String)> {
+    if !vfs::remote_location::is_remote_location(pattern) {
+        return None;
+    }
+    let text = pattern.to_str()?;
+    let (scheme, rest) = text.split_once(':')?;
+    let (root, key) = match rest.strip_prefix("//") {
+        Some(after) => {
+            // runmat-server://org/project/...: the project is part of the root.
+            let segments = if scheme.eq_ignore_ascii_case("runmat-server") {
+                2
+            } else {
+                1
+            };
+            let mut end = 0usize;
+            let mut found = 0usize;
+            for (index, byte) in after.bytes().enumerate() {
+                if byte == b'/' {
+                    found += 1;
+                    if found == segments {
+                        end = index;
+                        break;
+                    }
+                }
+            }
+            if found < segments {
+                (format!("{scheme}://{after}"), String::new())
+            } else {
+                (
+                    format!("{scheme}://{}", &after[..end]),
+                    after[end..].to_string(),
+                )
+            }
+        }
+        None => (format!("{scheme}:"), rest.to_string()),
+    };
+    Some((root, key))
+}
+
 fn split_pattern(pattern: &Path) -> io::Result<(PathBuf, Vec<String>)> {
+    if let Some((root, key)) = split_remote_root(pattern) {
+        let mut base = root;
+        let mut patterns = Vec::new();
+        for part in key
+            .split('/')
+            .filter(|part| !part.is_empty() && *part != ".")
+        {
+            if !patterns.is_empty() || contains_wildcards(part) {
+                patterns.push(part.to_string());
+            } else {
+                base.push('/');
+                base.push_str(part);
+            }
+        }
+        if patterns.is_empty() {
+            return Err(invalid_pattern("pattern contains no wildcard"));
+        }
+        return Ok((PathBuf::from(base), patterns));
+    }
     let mut base = PathBuf::new();
     let mut patterns = Vec::new();
     let mut found_pattern = false;

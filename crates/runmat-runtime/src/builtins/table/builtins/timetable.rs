@@ -148,7 +148,13 @@ pub(crate) async fn timetable_builtin(
         Some(height),
     )?;
     if let Value::Object(object) = &mut value {
-        set_timetable_row_times(runtime.as_ref(), object, row_times.cloned())?;
+        // timetable(rowTimes, var1, ...): the row-times input's name names the
+        // first dimension; RowTimes, SampleRate and TimeStep give `Time`
+        // (www.mathworks.com/help/matlab/ref/timetable.html).
+        let row_dimension = (explicit_row_times.is_some() && options.first_variable_argument == 1)
+            .then(|| input_argument_name(0, args.len()))
+            .flatten();
+        set_timetable_row_times(runtime.as_ref(), object, row_times.cloned(), row_dimension)?;
     }
     Ok(value)
 }
@@ -195,7 +201,7 @@ pub(crate) async fn array2timetable_builtin(
         Some(height),
     )?;
     if let Value::Object(object) = &mut out {
-        set_timetable_row_times(runtime.as_ref(), object, Some(row_times))?;
+        set_timetable_row_times(runtime.as_ref(), object, Some(row_times), None)?;
         if let Some(dimension_names) = options.dimension_names {
             set_table_dimension_names(
                 runtime.as_ref(),
@@ -238,6 +244,8 @@ pub(crate) async fn table2timetable_builtin(
     let variables = table_variables(&object)?;
     let row_names = selected_row_names(&object, &(0..table_height(&object)?).collect::<Vec<_>>())?;
     let height = table_height(&object)?;
+    // A row-times variable of T names the first dimension (table2timetable.html).
+    let mut time_variable = None;
     let (times, out_names) = if let Some(row_times) = options.row_times.as_ref() {
         if is_time_like_value(row_times) {
             validate_explicit_row_times(row_times, height)?;
@@ -267,6 +275,7 @@ pub(crate) async fn table2timetable_builtin(
                 ));
             }
             let out_names = names.into_iter().filter(|name| name != &selected).collect();
+            time_variable = Some(selected);
             (Some(selected_value), out_names)
         }
     } else if let Some(generated) = table2timetable_generated_row_times(&options, height)? {
@@ -281,6 +290,7 @@ pub(crate) async fn table2timetable_builtin(
             .into_iter()
             .filter(|name| name != &first_time_name)
             .collect();
+        time_variable = Some(first_time_name);
         (first_time_value, out_names)
     } else {
         (None, names)
@@ -313,7 +323,7 @@ pub(crate) async fn table2timetable_builtin(
         Some(height),
     )?;
     if let Value::Object(object) = &mut out {
-        set_timetable_row_times(runtime.as_ref(), object, times)?;
+        set_timetable_row_times(runtime.as_ref(), object, times, time_variable)?;
     }
     Ok(out)
 }
@@ -381,8 +391,10 @@ pub(crate) async fn timetable2table_builtin(
     } else {
         None
     };
+    // The row times become a variable named by the first dimension
+    // (timetable2table.html).
     if row_times.is_some() {
-        names.insert(0, "Time".to_string());
+        names.insert(0, timetable_row_dimension_name(&object)?);
     }
     for name in &source_names {
         if !variables.fields.contains_key(name) {

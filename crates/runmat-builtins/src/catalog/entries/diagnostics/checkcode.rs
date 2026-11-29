@@ -78,16 +78,16 @@ pub const CHECKCODE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         summary: "Find diagnostics in a MATLAB source file without running it.",
         description: "Call `checkcode('analysis.m')` to print messages. Assign the result to inspect or filter messages in code.",
         keywords: &["source analysis", "diagnostics", "cyclomatic complexity"],
-        related: &["run", "runtests"],
+        related: &["codeIssues", "run", "runtests"],
         sections: &[
             BuiltinDocumentationSection { heading: "Check one or more files", paragraphs: &[
                 "Pass one filename, several filenames, a string array, or a cell array of character vectors. A bare filename is looked up in the current folder and then on the active search path. With `'-fullpath'`, supply an absolute `.m` path for each input.",
-                "The assigned result contains one row per message and the fields `message`, `fix`, `line`, and `column`. Add `'-id'` for the RunMat diagnostic ID. For multiple files or a cell input, the first output is a cell array in input order. The optional second output contains the resolved absolute paths in the same order.",
+                "The assigned result contains one row per message and the fields `message`, `fix`, `line`, and `column`. For a multiline diagnostic, `line` lists the affected source lines and `column` gives their inclusive column extents in the same order. Add `'-id'` for the RunMat diagnostic ID. For multiple files or a cell input, the first output is a cell array in input order. The optional second output contains the resolved absolute paths in the same order.",
             ] },
             BuiltinDocumentationSection { heading: "Choose which messages to display", paragraphs: &[
                 "Use `'-string'` for a character vector and `'-struct'` for structures. Use `'-notok'` to include messages suppressed by `%#ok`. `'-cyc'` and `'-modcyc'` include McCabe or modified cyclomatic complexity.",
                 "The rules come from RunMat's shared source checker. Its message IDs and wording can differ from MATLAB's. By default, `checkcode` uses the active project analyzer configuration. Use `'-config=factory'` for the built-in rules or `'-config=analysis.json'` to select a RunMat analyzer configuration file. If the specified configuration cannot be read, RunMat warns and uses the factory rules.",
-                "RunMat does not yet read legacy MATLAB saved settings or check Live Scripts.",
+                "`checkcode` checks `.m` files, Live Scripts (`.mlx`) and apps (`.mlapp`). In a Live Script, text lines are read as comments, so reported line numbers match the Live Editor's numbering.",
             ] },
         ],
         examples: &[BuiltinExample {

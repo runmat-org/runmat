@@ -833,32 +833,17 @@ pub fn delete_cell_linear_in_context(
     if idx == 0 || idx > total {
         return Err(mex("CellIndexOutOfBounds", "Cell index out of bounds"));
     }
-    if !(ca.rows == 1 || ca.cols == 1) {
-        return Err(mex(
-            "UnsupportedCellDeletion",
-            "Linear cell deletion is only supported for vectors",
-        ));
-    }
-    let owner = crate::indexing::plan::admission::Owner::new(context)?;
-    let _source_roots = cell_deletion_roots(context, &ca)?;
-    let len = ca.data().len() - 1;
-    let shape = if len == 0 {
-        [0, 0]
-    } else if ca.rows == 1 {
-        [1, len]
-    } else {
-        [len, 1]
-    };
-    let position = idx - 1;
-    let values = ca
-        .data()
-        .iter()
-        .enumerate()
-        .filter(move |(index, _)| *index != position)
-        .map(|(_, value)| value);
-    let (cell, _roots) = borrowed_cell(context, &shape, values)?;
-    owner.check()?;
-    Ok(Value::Cell(cell))
+    delete_cell_positions(
+        context,
+        &ca,
+        1,
+        |_| Ok(idx - 1),
+        |remaining| {
+            Ok(crate::indexing::write_slice::linear_deleted_shape(
+                &ca.shape, remaining, false,
+            ))
+        },
+    )
 }
 
 pub fn assign_cell_paren_with_policy(
@@ -892,33 +877,56 @@ pub fn delete_cell_with_plan_in_context(
         }
         one_based(index)?;
     }
-    validate_cell_delete(&ca, rhs)?;
-    delete_cell_positions(context, &ca, plan.indices.len(), |ordinal| {
-        row_major_pos_from_linear(&ca, one_based(plan.indices[ordinal])?)
-    })
+    validate_cell_delete(rhs)?;
+    let total = ca.data().len();
+    delete_cell_positions(
+        context,
+        &ca,
+        plan.indices.len(),
+        |ordinal| {
+            let position = one_based(plan.indices[ordinal])? - 1;
+            if position >= total {
+                return Err(mex("CellIndexOutOfBounds", "Cell index out of bounds"));
+            }
+            Ok(position)
+        },
+        |remaining| crate::indexing::write_slice::deleted_shape(plan, &ca.shape, remaining),
+    )
 }
 
-fn validate_cell_delete(ca: &CellArray, rhs: &Value) -> Result<(), RuntimeError> {
+fn validate_cell_delete(rhs: &Value) -> Result<(), RuntimeError> {
     if !is_empty_tensor(rhs) {
         return Err(mex(
             "DeletionRequiresEmptyRhs",
             "Cell deletion requires empty RHS",
         ));
     }
-    if !(ca.rows == 1 || ca.cols == 1) {
-        return Err(mex(
-            "UnsupportedCellDeletion",
-            "Linear cell deletion is only supported for vectors",
-        ));
-    }
     Ok(())
 }
 
+/// Column-major linear index of storage slot `slot` in a cell of `shape`
+/// (cells keep row-major order within each 2-D page).
+fn cell_storage_slot_to_column_major(shape: &[usize], slot: usize) -> usize {
+    let rows = shape.first().copied().unwrap_or(1);
+    let cols = shape.get(1).copied().unwrap_or(1);
+    let page_len = rows * cols;
+    if page_len == 0 {
+        return slot;
+    }
+    let page = slot / page_len;
+    let within = slot % page_len;
+    page * page_len + (within % cols) * rows + within / cols
+}
+
+/// Deletes the column-major `position`s (zero-based) from `ca`. Survivors
+/// keep column-major source order; `shape` gives the result shape for the
+/// survivor count (the shared deletion geometry).
 fn delete_cell_positions(
     context: Option<&crate::context::RuntimeContext>,
     ca: &CellArray,
     count: usize,
     mut position: impl FnMut(usize) -> Result<usize, RuntimeError>,
+    shape: impl FnOnce(usize) -> Result<Vec<usize>, RuntimeError>,
 ) -> Result<Value, RuntimeError> {
     let owner = crate::indexing::plan::admission::Owner::new(context)?;
     let _source_roots = cell_deletion_roots(context, ca)?;
@@ -946,20 +954,21 @@ fn delete_cell_positions(
     }
     owner.check()?;
     let removed = &positions.as_slice()[..unique];
-    let len = ca.data().len() - unique;
-    let shape = if len == 0 {
-        [0, 0]
-    } else if ca.rows == 1 {
-        [1, len]
-    } else {
-        [len, 1]
-    };
-    let values = ca
-        .data()
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| removed.binary_search(index).is_err())
-        .map(|(_, value)| value);
+    let total = ca.data().len();
+    let len = total - unique;
+    let shape = shape(len)?;
+    let survivors: Vec<usize> = (0..total)
+        .filter(|index| removed.binary_search(index).is_err())
+        .collect();
+    let mut order = Vec::with_capacity(len);
+    for slot in 0..len {
+        if slot % 4096 == 0 {
+            owner.check()?;
+        }
+        let source = survivors[cell_storage_slot_to_column_major(&shape, slot)];
+        order.push(row_major_pos_from_linear(ca, source + 1)?);
+    }
+    let values = order.iter().map(|&slot| &ca.data()[slot]);
     let (cell, _roots) = borrowed_cell(context, &shape, values)?;
     owner.check()?;
     Ok(Value::Cell(cell))
@@ -1027,10 +1036,24 @@ pub fn assign_cell_paren_linear_indices_with_policy_in_context(
     delete: bool,
 ) -> Result<Value, RuntimeError> {
     if delete {
-        validate_cell_delete(&ca, rhs)?;
-        return delete_cell_positions(context, &ca, indices.len(), |ordinal| {
-            row_major_pos_from_linear(&ca, indices[ordinal])
-        });
+        validate_cell_delete(rhs)?;
+        let total = ca.data().len();
+        return delete_cell_positions(
+            context,
+            &ca,
+            indices.len(),
+            |ordinal| match indices[ordinal] {
+                index if index == 0 || index > total => {
+                    Err(mex("CellIndexOutOfBounds", "Cell index out of bounds"))
+                }
+                index => Ok(index - 1),
+            },
+            |remaining| {
+                Ok(crate::indexing::write_slice::linear_deleted_shape(
+                    &ca.shape, remaining, false,
+                ))
+            },
+        );
     }
     let Value::Cell(rhs_cell) = rhs else {
         return Err(mex(

@@ -28,7 +28,7 @@ where
         inputs,
     } = selected;
     match branch {
-        Branch::HalfAdditive(operation) => admit_selected(context, inputs, || async move {
+        Branch::HalfArithmetic(operation) => admit_selected(context, inputs, || async move {
             operation.execute(context, &left, &right).await
         }),
         Branch::Ordinary => admit_selected(context, inputs, || body(left, right)),

@@ -111,6 +111,32 @@ fn figure_scene_roundtrip_preserves_histogram_bin_edges() {
 }
 
 #[test]
+fn figure_scene_roundtrip_preserves_bar_positions_and_places_bars_there() {
+    let mut figure = Figure::new();
+    let mut bar = BarChart::new(
+        vec!["10".into(), "20".into(), "40".into()],
+        vec![1.0, 2.0, 3.0],
+    )
+    .unwrap();
+    bar.set_positions(vec![10.0, 20.0, 40.0]);
+    figure.add_bar_chart(bar);
+
+    let rebuilt = FigureScene::capture(&figure)
+        .into_figure()
+        .expect("scene restore should succeed");
+    let PlotElement::Bar(bar) = rebuilt.plots().next().unwrap() else {
+        panic!("expected bar")
+    };
+    assert_eq!(bar.positions().unwrap_or(&[]), &[10.0, 20.0, 40.0]);
+    let mut bar = bar.clone();
+    let bounds = bar.bounds();
+    // Width 0.8 of the smallest gap (10) around the first and last positions.
+    assert!((bounds.min.x - 6.0).abs() < 1e-4, "{bounds:?}");
+    assert!((bounds.max.x - 44.0).abs() < 1e-4, "{bounds:?}");
+    assert!(rebuilt.categorical_axis_labels_for_axes(0).is_none());
+}
+
+#[test]
 fn figure_scene_roundtrip_preserves_polar_histogram_state() {
     let mut figure = Figure::new();
     let mut bar = BarChart::new(vec!["bin1".into(), "bin2".into()], vec![4.0, 5.0]).unwrap();

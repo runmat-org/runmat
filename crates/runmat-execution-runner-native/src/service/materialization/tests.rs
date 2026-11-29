@@ -84,6 +84,7 @@ fn admitted_program_call() -> DeferredCall {
             context: runmat_execution::ProgramInvocationContext::Direct,
             arguments: Vec::new(),
             requested_outputs: 1,
+            region_owner: None,
         },
         retry: RetryPolicy::Never,
         program_revision: Some(

@@ -146,9 +146,16 @@ async fn delete_single_path_async(
     resolve_symbolic_links: bool,
 ) -> BuiltinResult<()> {
     let path = fs.resolved(path);
+    let provider = vfs::provider_for_captured_path(&fs.provider, &path).map_err(|err| {
+        delete_io_error(
+            &DELETE_ERROR_OS_ERROR,
+            format!("delete: unable to delete '{}' ({err})", display),
+            err,
+        )
+    })?;
     fs.checkpoint()?;
     let link_metadata = cooperation
-        .await_io(fs.provider.symlink_metadata(&path))
+        .await_io(provider.symlink_metadata(&path))
         .await?;
     fs.checkpoint()?;
     if resolve_symbolic_links
@@ -157,7 +164,7 @@ async fn delete_single_path_async(
             .is_ok_and(runmat_filesystem::FsMetadata::is_symlink)
     {
         let target = cooperation
-            .await_io(fs.provider.canonicalize(&path))
+            .await_io(provider.canonicalize(&path))
             .await?
             .map_err(|err| {
                 delete_io_error(
@@ -171,7 +178,7 @@ async fn delete_single_path_async(
             })?;
         fs.checkpoint()?;
         let metadata = cooperation
-            .await_io(fs.provider.metadata(&target))
+            .await_io(provider.metadata(&target))
             .await?
             .map_err(|err| {
                 delete_io_error(
@@ -185,13 +192,9 @@ async fn delete_single_path_async(
             })?;
         fs.checkpoint()?;
         let removal = if metadata.is_dir() {
-            cooperation
-                .await_io(fs.provider.remove_dir(&target))
-                .await?
+            cooperation.await_io(provider.remove_dir(&target)).await?
         } else {
-            cooperation
-                .await_io(fs.provider.remove_file(&target))
-                .await?
+            cooperation.await_io(provider.remove_file(&target)).await?
         };
         removal.map_err(|err| {
             delete_io_error(
@@ -218,7 +221,7 @@ async fn delete_single_path_async(
             }
             fs.checkpoint()?;
             cooperation
-                .await_io(fs.provider.remove_file(&path))
+                .await_io(provider.remove_file(&path))
                 .await?
                 .map_err(|err| {
                     delete_io_error(

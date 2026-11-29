@@ -16,9 +16,23 @@ pub enum RuntimeObservationClockMode {
 }
 
 struct Domain {
-    #[cfg(not(target_arch = "wasm32"))]
     origin: runmat_time::Instant,
+    epoch_origin: Duration,
     nominal_resolution: Option<Duration>,
+    source: Source,
+    mode: RuntimeObservationClockMode,
+}
+
+/// What a domain reads. The profile reference's timers:
+/// performance and processor read the monotonic counter (the processor's
+/// time-stamp counter on current hardware, without wall-clock adjustment),
+/// real reads the adjustable system time, cpu reads process CPU time summed
+/// across threads.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Source {
+    Monotonic,
+    SystemTime,
+    ProcessCpu,
 }
 
 /// Opaque, process-local identity retained by both the clock and its samples.
@@ -71,6 +85,11 @@ impl RuntimePhysicalObservationClock {
         &self.domain
     }
 
+    /// The timer mode this clock was selected for.
+    pub fn mode(&self) -> RuntimeObservationClockMode {
+        self.domain.0.mode
+    }
+
     /// Optional host CPU frequency estimate, separate from the timer itself.
     pub(in crate::context) fn estimated_processor_frequency_hz(
         &self,
@@ -85,27 +104,28 @@ impl RuntimePhysicalObservationClock {
         }
     }
 
-    /// Samples monotonic time, then the adjustable Unix epoch clock. They are
-    /// sequential observations, not an atomic correlation or a precision claim.
-    /// Clock failure is unavailable, never a synthetic zero timestamp.
+    /// Samples the domain's timer, then the adjustable Unix epoch clock. They
+    /// are sequential observations, not an atomic correlation. Clock failure
+    /// is unavailable, never a synthetic zero timestamp.
     pub fn observe(&self) -> Option<RuntimePhysicalClockObservation> {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let monotonic =
-                runmat_time::Instant::now().checked_duration_since(self.domain.0.origin)?;
-            let epoch = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .ok()?;
-            Some(RuntimePhysicalClockObservation {
-                domain: self.domain.clone(),
-                monotonic,
-                epoch,
-            })
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            None
-        }
+        let epoch = runmat_time::duration_since_epoch();
+        let domain = &self.domain.0;
+        let monotonic = match domain.source {
+            Source::Monotonic => {
+                runmat_time::Instant::now().checked_duration_since(domain.origin)?
+            }
+            // An OS clock change can move this backwards; the elapsed
+            // comparison then reports NonMonotonic, as the reference warns.
+            Source::SystemTime => epoch.checked_sub(domain.epoch_origin)?,
+            Source::ProcessCpu => {
+                Duration::try_from_secs_f64(super::platform::process_cpu_seconds()?).ok()?
+            }
+        };
+        Some(RuntimePhysicalClockObservation {
+            domain: self.domain.clone(),
+            monotonic,
+            epoch,
+        })
     }
 }
 
@@ -133,20 +153,50 @@ impl RuntimePhysicalClockObservation {
 }
 
 pub(super) fn platform(origin: runmat_time::Instant) -> Option<RuntimePhysicalObservationClock> {
+    for_mode(origin, RuntimeObservationClockMode::Performance)
+}
+
+/// A new domain for one timer mode, or None when this host cannot read it.
+pub(super) fn for_mode(
+    origin: runmat_time::Instant,
+    mode: RuntimeObservationClockMode,
+) -> Option<RuntimePhysicalObservationClock> {
+    let source = match mode {
+        RuntimeObservationClockMode::Performance | RuntimeObservationClockMode::Processor => {
+            Source::Monotonic
+        }
+        RuntimeObservationClockMode::Real => Source::SystemTime,
+        RuntimeObservationClockMode::Cpu => {
+            super::platform::process_cpu_seconds()?;
+            Source::ProcessCpu
+        }
+    };
     #[cfg(not(target_arch = "wasm32"))]
-    {
-        Some(RuntimePhysicalObservationClock {
-            domain: RuntimeObservationClockDomain(Rc::new(Domain {
-                origin,
-                nominal_resolution: resolution::platform(),
-            })),
-        })
-    }
+    let nominal_resolution = resolution::platform(mode);
+    // Browsers coarsen performance.now(); report the smallest step observed.
     #[cfg(target_arch = "wasm32")]
-    {
-        let _ = origin;
-        None
+    let nominal_resolution = measured_step(origin);
+    Some(RuntimePhysicalObservationClock {
+        domain: RuntimeObservationClockDomain(Rc::new(Domain {
+            origin,
+            epoch_origin: runmat_time::duration_since_epoch(),
+            nominal_resolution,
+            source,
+            mode,
+        })),
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn measured_step(origin: runmat_time::Instant) -> Option<Duration> {
+    let first = runmat_time::Instant::now().checked_duration_since(origin)?;
+    for _ in 0..100_000 {
+        let next = runmat_time::Instant::now().checked_duration_since(origin)?;
+        if next > first {
+            return Some(next - first);
+        }
     }
+    None
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

@@ -136,7 +136,7 @@ fn imread_windows_drive_letter_path_is_not_treated_as_url_scheme() {
 
 #[test]
 fn parsed_opaque_and_nonlocal_file_urls_reject_before_filesystem_access() {
-    for source in ["mailto:alice@example.com", "ftp://example.test/pixels.png"] {
+    for source in ["mailto:alice@example.com", "urn:isbn:0451450523"] {
         let err = futures::executor::block_on(imread_builtin(
             None,
             Value::from(source),

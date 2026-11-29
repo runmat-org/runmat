@@ -53,3 +53,29 @@ pub(super) fn check(path: &Hdf5PathLease, builtin: &'static str) -> BuiltinResul
         match *path {}
     }
 }
+
+/// Complete a write: a remote location publishes its local copy here.
+pub(super) fn finish(path: Hdf5PathLease, builtin: &'static str) -> BuiltinResult<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let location = path
+            .remote_location()
+            .map(|location| location.display().to_string());
+        path.finish().map_err(|source| {
+            let message = match location {
+                Some(location) => format!("{builtin}: unable to write '{location}' ({source})"),
+                None => format!("{builtin}: captured native HDF5 path was revoked"),
+            };
+            build_runtime_error(message)
+                .with_builtin(builtin)
+                .with_identifier(ERR_IO.identifier.expect("declared HDF5 I/O identifier"))
+                .with_source(source)
+                .build()
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = builtin;
+        match path {}
+    }
+}

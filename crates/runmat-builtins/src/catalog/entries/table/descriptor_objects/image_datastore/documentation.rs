@@ -136,7 +136,7 @@ pub(super) const SPLIT_EACH_LABEL: BuiltinDocumentation = BuiltinDocumentation {
     summary: "Split the files of each label between new image datastores.",
     description: "`[imds1,imds2] = splitEachLabel(imds,p)` assigns, for each label, the first `p` files (an integer) or the fraction `p` of them, rounded down, to `imds1` and the rest to `imds2`. `splitEachLabel(imds,p1,...,pN)` returns `N+1` datastores. `'randomized'` draws the files of each label at random. `Include` or `Exclude` limits the split to some labels. Files of the outputs are ordered by label, then by their order in `imds`.",
     keywords: &["datastore", "labels", "split", "training", "validation"],
-    related: &["imageDatastore", "countEachLabel"],
+    related: &["imageDatastore"],
     sections: &[],
     examples: &[example(
         "split",

@@ -666,15 +666,20 @@ mod tests {
             run_tail(objects, 1.0);
             drop(request);
             let entries = crate::console::take_thread_buffer();
+            // MATLAB disp layout: centered names over underlines as wide as
+            // each column; the preview trims trailing alignment spaces.
             let mixed = format!(
-                "1x2 table\n{:<20}  Text    \n18446744073709551615  \"界\nx\"  \n",
+                "{:>16}{:>17}\n    {}    {}\n    18446744073709551615    \"界\nx\"\n",
                 "Exact",
+                "Text",
+                "_".repeat(20),
+                "_".repeat(6),
             );
             let date = "1969-12-31 19:00:01.500 -05:00";
             let zoned = format!(
-                "1x1 table\n{:<width$}\n{date}\n",
+                "{:>21}\n    {}\n    {date}\n",
                 "Time",
-                width = date.len()
+                "_".repeat(date.len())
             );
             assert_eq!(
                 entries.iter().map(|entry| entry.text.as_str()).collect::<Vec<_>>(),
@@ -684,14 +689,14 @@ mod tests {
                     "     +\n",
                     "🙂\\uD800\n",
                     "hello\n\nthere\n",
-                    "\"a\"  <missing>\n\"🙂\"  \"q\"\"r\"\n",
+                    "\"a\"  <missing>\n\"🙂\"  \"q\"r\"\n",
                     "2x1 uint64 sparse matrix with 1 nonzero entries\n  (2,1)  18446744073709551615\n",
                     "    [7]  'O''Brien'\n",
                     &mixed,
                     &zoned,
                     "1970-01-02  NaT       \nNaT         1970-01-03\n",
                     "-00:00:01.25\nInf         \n",
-                    "calendarDuration(props=2)\n",
+                    "2mo 5d\n",
                     "2x1 struct array with fields:\n    Payload\n    Details\n",
                     "    Payload: 18446744073709551615\n    Details: '''x'\n        'yz'\n",
                     "2x1 pkg.PreviewItem array\n",
@@ -761,7 +766,6 @@ mod tests {
             ));
         }
         assert_eq!(ledger.snapshot().free_bytes(), free);
-        #[cfg(not(target_arch = "wasm32"))]
         {
             use crate::builtins::table::builtins::{parquetinfo_builtin, parquetread_builtin};
             use crate::call::BuiltinArguments;

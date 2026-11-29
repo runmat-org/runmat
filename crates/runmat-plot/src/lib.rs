@@ -8,6 +8,9 @@
 // Core rendering engine (always available)
 pub mod collaboration;
 pub mod context;
+
+// Device-loss bookkeeping shared by hosted renderers.
+pub mod device_loss;
 pub mod core;
 pub mod data;
 pub mod event;
@@ -26,12 +29,16 @@ pub(crate) mod wgpu_compat;
 pub mod plots;
 pub mod presentation;
 pub mod scalar_legend;
+pub mod ui_font_data;
 pub use presentation::{PlotPresentationError, PresentationFailureKind};
 
 // Export capabilities
 pub mod export;
 
-pub use context::{install_shared_wgpu_context, shared_wgpu_context, SharedWgpuContext};
+pub use context::{
+    install_shared_wgpu_context, plot_pipelines_supported, plot_render_backends,
+    shared_plot_render_context, shared_wgpu_context, SharedWgpuContext,
+};
 
 // Native GUI system (when enabled on desktop targets)
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]

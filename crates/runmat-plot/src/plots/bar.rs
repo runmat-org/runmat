@@ -53,6 +53,8 @@ pub struct BarChart {
     pub label: Option<String>,
     pub visible: bool,
     histogram_bin_edges: Option<Vec<f64>>,
+    /// Bar positions from `bar(x, y)`; `None` places bar i at i + 1.
+    positions: Option<Vec<f64>>,
     polar_histogram: bool,
     polar_histogram_display_style: PolarHistogramDisplayStyle,
 
@@ -122,6 +124,52 @@ impl BarChart {
         Ok(Vec::new())
     }
 
+    /// Place the bars at these positions (one per bar), as `bar(x, y)` does.
+    pub fn set_positions(&mut self, positions: Vec<f64>) {
+        self.positions = Some(positions);
+        self.dirty = true;
+        self.bounds = None;
+        self.invalidate_gpu_render_cache();
+    }
+
+    pub fn positions(&self) -> Option<&[f64]> {
+        self.positions.as_deref()
+    }
+
+    /// Bar positions for a chart whose GPU vertices were already packed at
+    /// them (`bar(x, y)` with gpuArray Y). Keeps the packed vertices and the
+    /// supplied bounds.
+    pub fn with_gpu_positions(mut self, positions: Vec<f64>) -> Self {
+        self.positions = Some(positions);
+        self
+    }
+
+    fn position_spacing(&self) -> f32 {
+        self.positions.as_deref().map_or(1.0, bar_position_spacing)
+    }
+
+    /// Extent of bar `index` along the category axis.
+    fn slot_geometry(&self, index: usize) -> (f32, f32) {
+        if self.histogram_bin_edges.is_some() {
+            return self
+                .histogram_slot_geometry(index)
+                .unwrap_or(((index as f32) + 0.6, (index as f32) + 1.4));
+        }
+        let spacing = self.position_spacing();
+        let center = self
+            .positions
+            .as_ref()
+            .and_then(|positions| positions.get(index))
+            .map_or((index as f32) + 1.0, |p| *p as f32);
+        let group_count = self.group_count.max(1) as f32;
+        let per_group_width = (self.bar_width / group_count).max(0.01) * spacing;
+        let local_offset = -self.bar_width * spacing * 0.5
+            + per_group_width * (self.group_index as f32)
+            + per_group_width * 0.5;
+        let half = per_group_width * 0.5;
+        (center + local_offset - half, center + local_offset + half)
+    }
+
     fn histogram_slot_geometry(&self, index: usize) -> Option<(f32, f32)> {
         let edges = self.histogram_bin_edges.as_ref()?;
         let left = *edges.get(index)? as f32;
@@ -173,6 +221,7 @@ impl BarChart {
             label: None,
             visible: true,
             histogram_bin_edges: None,
+            positions: None,
             polar_histogram: false,
             polar_histogram_display_style: PolarHistogramDisplayStyle::Bar,
             vertices: None,
@@ -212,6 +261,7 @@ impl BarChart {
             label: None,
             visible: true,
             histogram_bin_edges: None,
+            positions: None,
             polar_histogram: false,
             polar_histogram_display_style: PolarHistogramDisplayStyle::Bar,
             vertices: None,
@@ -544,13 +594,6 @@ impl BarChart {
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
 
-        let group_count = self.group_count.max(1) as f32;
-        let per_group_width = (self.bar_width / group_count).max(0.01);
-        let group_offset_start = -self.bar_width * 0.5;
-        let local_offset = group_offset_start
-            + per_group_width * (self.group_index as f32)
-            + per_group_width * 0.5;
-
         match self.orientation {
             Orientation::Vertical => {
                 for (i, &value) in values.iter().enumerate() {
@@ -558,15 +601,7 @@ impl BarChart {
                         continue;
                     }
                     let color = self.color_for_bar(i);
-                    let (left, right) = if self.histogram_bin_edges.is_some() {
-                        self.histogram_slot_geometry(i)
-                            .unwrap_or(((i as f32) + 0.6, (i as f32) + 1.4))
-                    } else {
-                        let x_center = (i as f32) + 1.0;
-                        let center = x_center + local_offset;
-                        let half = per_group_width * 0.5;
-                        (center - half, center + half)
-                    };
+                    let (left, right) = self.slot_geometry(i);
                     let base = self
                         .stack_offsets
                         .as_ref()
@@ -594,15 +629,7 @@ impl BarChart {
                         continue;
                     }
                     let color = self.color_for_bar(i);
-                    let (bottom, top) = if self.histogram_bin_edges.is_some() {
-                        self.histogram_slot_geometry(i)
-                            .unwrap_or(((i as f32) + 0.6, (i as f32) + 1.4))
-                    } else {
-                        let y_center = (i as f32) + 1.0;
-                        let center = y_center + local_offset;
-                        let half = per_group_width * 0.5;
-                        (center - half, center + half)
-                    };
+                    let (bottom, top) = self.slot_geometry(i);
                     let base = self
                         .stack_offsets
                         .as_ref()
@@ -772,29 +799,31 @@ impl BarChart {
 
             match self.orientation {
                 Orientation::Vertical => {
-                    let (min_x, max_x) = if self.histogram_bin_edges.is_some() {
-                        let mut min_x = f32::INFINITY;
-                        let mut max_x = f32::NEG_INFINITY;
-                        for i in 0..num_bars {
-                            if let Some((left, right)) = self.histogram_slot_geometry(i) {
-                                min_x = min_x.min(left);
-                                max_x = max_x.max(right);
+                    let (min_x, max_x) =
+                        if self.histogram_bin_edges.is_some() || self.positions.is_some() {
+                            let mut min_x = f32::INFINITY;
+                            let mut max_x = f32::NEG_INFINITY;
+                            for i in 0..num_bars {
+                                let (left, right) = self.slot_geometry(i);
+                                if left.is_finite() && right.is_finite() {
+                                    min_x = min_x.min(left);
+                                    max_x = max_x.max(right);
+                                }
                             }
-                        }
-                        if !min_x.is_finite() || !max_x.is_finite() {
+                            if !min_x.is_finite() || !max_x.is_finite() {
+                                (
+                                    1.0 - self.bar_width * 0.5,
+                                    num_bars as f32 + self.bar_width * 0.5,
+                                )
+                            } else {
+                                (min_x, max_x)
+                            }
+                        } else {
                             (
                                 1.0 - self.bar_width * 0.5,
                                 num_bars as f32 + self.bar_width * 0.5,
                             )
-                        } else {
-                            (min_x, max_x)
-                        }
-                    } else {
-                        (
-                            1.0 - self.bar_width * 0.5,
-                            num_bars as f32 + self.bar_width * 0.5,
-                        )
-                    };
+                        };
                     // Y spans min/max of values and optional stack offsets
                     let (mut min_y, mut max_y) = (0.0f32, 0.0f32);
                     if let Some(offsets) = &self.stack_offsets {
@@ -823,29 +852,31 @@ impl BarChart {
                     ));
                 }
                 Orientation::Horizontal => {
-                    let (min_y, max_y) = if self.histogram_bin_edges.is_some() {
-                        let mut min_y = f32::INFINITY;
-                        let mut max_y = f32::NEG_INFINITY;
-                        for i in 0..num_bars {
-                            if let Some((bottom, top)) = self.histogram_slot_geometry(i) {
-                                min_y = min_y.min(bottom);
-                                max_y = max_y.max(top);
+                    let (min_y, max_y) =
+                        if self.histogram_bin_edges.is_some() || self.positions.is_some() {
+                            let mut min_y = f32::INFINITY;
+                            let mut max_y = f32::NEG_INFINITY;
+                            for i in 0..num_bars {
+                                let (bottom, top) = self.slot_geometry(i);
+                                if bottom.is_finite() && top.is_finite() {
+                                    min_y = min_y.min(bottom);
+                                    max_y = max_y.max(top);
+                                }
                             }
-                        }
-                        if !min_y.is_finite() || !max_y.is_finite() {
+                            if !min_y.is_finite() || !max_y.is_finite() {
+                                (
+                                    1.0 - self.bar_width * 0.5,
+                                    num_bars as f32 + self.bar_width * 0.5,
+                                )
+                            } else {
+                                (min_y, max_y)
+                            }
+                        } else {
                             (
                                 1.0 - self.bar_width * 0.5,
                                 num_bars as f32 + self.bar_width * 0.5,
                             )
-                        } else {
-                            (min_y, max_y)
-                        }
-                    } else {
-                        (
-                            1.0 - self.bar_width * 0.5,
-                            num_bars as f32 + self.bar_width * 0.5,
-                        )
-                    };
+                        };
                     // X spans min/max of values and optional stack offsets
                     let (mut min_x, mut max_x) = (0.0f32, 0.0f32);
                     if let Some(offsets) = &self.stack_offsets {
@@ -1040,6 +1071,25 @@ pub mod matlab_compat {
             _ => Err(format!("Unknown color: {color}")),
         }
     }
+}
+
+/// Smallest gap between distinct finite bar positions (1 when there is none);
+/// bar widths scale by it, as R2026a `bar(x, y)` does.
+pub fn bar_position_spacing(positions: &[f64]) -> f32 {
+    let mut sorted: Vec<f64> = positions
+        .iter()
+        .copied()
+        .filter(|p| p.is_finite())
+        .collect();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    sorted
+        .windows(2)
+        .map(|pair| pair[1] - pair[0])
+        .filter(|gap| *gap > 0.0)
+        .fold(None, |min: Option<f64>, gap| {
+            Some(min.map_or(gap, |m| m.min(gap)))
+        })
+        .map_or(1.0, |gap| gap as f32)
 }
 
 #[cfg(test)]

@@ -345,6 +345,18 @@ pub trait RuntimeGraphicsPresentationService {
         Ok(None)
     }
 
+    /// The presented Figure viewport size after the host's window resizes.
+    /// Providers without a completed frame or window return none.
+    #[cfg(feature = "plot-core")]
+    fn presented_figure_size(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _figure: &runmat_value::GraphicsReceiverRef,
+        _scene: &runmat_value::GraphicsSceneLease,
+    ) -> Result<Option<[f64; 2]>, RuntimeError> {
+        Ok(None)
+    }
+
     /// A grid table has its own presentation identity, distinct from an
     /// app-control slot. Providers without a completed frame return none.
     #[cfg(feature = "plot-core")]

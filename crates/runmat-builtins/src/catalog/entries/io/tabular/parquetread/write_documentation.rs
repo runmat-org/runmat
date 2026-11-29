@@ -23,7 +23,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "RowGroupHeights accepts a positive group height or a vector of group heights that add up to the number of rows. The last group may be shorter when you specify a scalar. This writer cannot create an explicitly empty group in a file with data.",
         ] },
         BuiltinDocumentationSection { heading: "Current support", paragraphs: &[
-            "Use a native Runtime and a workspace with unbounded host memory. Use single-column variables, character rows, or the supported nested table and string-list columns. Timetable row axes support datetime and duration; duration axes must fit the Parquet TIME range. The writer does not yet support table row names, calendarDuration, nested timetables, deeper nested tables, other list element classes, or remote URLs.",
+            "Use a workspace with unbounded host memory, in a native or browser runtime. The file can be local or at a writable remote location (s3://, gs://, wasbs://, wasb://, hdfs://, runmat-server://, or an https:// S3 or Azure Blob object URL); other http(s):// URLs are read only. Use single-column variables, character rows, or the supported nested table and string-list columns. Timetable row axes support datetime and duration; duration axes must fit the Parquet TIME range. The writer does not yet support table row names, calendarDuration, nested timetables, deeper nested tables, or other list element classes.",
         ] },
     ],
     examples: &[BuiltinExample {

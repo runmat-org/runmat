@@ -172,6 +172,15 @@ async fn evaluate_view(
             crate::compatibility::ensure_builtin_extension_enabled(extension, BUILTIN_NAME)?;
         }
     }
+    // MATLAB R2026a spectrogram: with no output arguments it plots the
+    // power spectral density in the current figure
+    // (https://www.mathworks.com/help/signal/ref/spectrogram.html). A
+    // statement call runs at nargout 0.
+    let plot_requested = crate::output_count::no_outputs_requested();
+    #[cfg(not(feature = "plot-core"))]
+    if plot_requested {
+        return Err(crate::plotting_hooks::unavailable_presentation());
+    }
     let output_precision = super::common::output_precision::SignalPrecision::of(&x);
     let source = if let Value::GpuTensor(handle) = &x {
         Some(handle.clone())
@@ -211,7 +220,8 @@ async fn evaluate_view(
         )
         .await?;
     }
-    let parsed = if let Value::GpuTensor(handle) = &x {
+    // The plot reads host values; only numerical outputs stay resident.
+    let parsed = if let (Value::GpuTensor(handle), false) = (&x, plot_requested) {
         let signal_len = gpu_vector_len(BUILTIN_NAME, "x", handle).map_err(|err| {
             spectrogram_error_with_detail(&SPECTROGRAM_ERROR_INVALID_SIGNAL, err.message())
         })?;
@@ -249,6 +259,11 @@ async fn evaluate_view(
         None => parse_options(rest, signal.data.len(), signal.is_complex).await?,
     };
     let eval = compute_spectrogram(&signal.data, &options)?;
+    #[cfg(feature = "plot-core")]
+    if plot_requested {
+        presentation::plot_spectrogram(&eval, &options)?;
+        return Ok(Value::output_list(Vec::new()));
+    }
     let output = output_eval(eval, options.reassigned, output_precision)?;
     match source {
         Some(source) => super::resident_output::restore_named(
@@ -979,6 +994,9 @@ fn keyword(value: &Value) -> BuiltinResult<Option<String>> {
     })
 }
 
+#[cfg(feature = "plot-core")]
+mod presentation;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1073,6 +1091,43 @@ mod tests {
 
     fn empty() -> Value {
         Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).unwrap())
+    }
+
+    /// MATLAB R2026a spectrogram with no output arguments plots in the current
+    /// figure (https://www.mathworks.com/help/signal/ref/spectrogram.html); a
+    /// statement call runs at nargout 0 and returns nothing.
+    #[cfg(feature = "plot-core")]
+    #[test]
+    fn zero_output_plots_the_estimate_and_returns_nothing() {
+        use crate::builtins::plotting::state::{
+            clone_figure, current_figure_handle, lock_plot_test_registry, reset_plot_state,
+        };
+        let _plot_guard = lock_plot_test_registry();
+        reset_plot_state();
+        let x = (0..64)
+            .map(|idx| (2.0 * std::f64::consts::PI * 4.0 * idx as f64 / 32.0).sin())
+            .collect::<Vec<_>>();
+        let output = call(
+            Value::Tensor(Tensor::new(x, vec![1, 64]).unwrap()),
+            &[
+                Value::Num(8.0),
+                Value::Num(4.0),
+                Value::Num(8.0),
+                Value::Num(32.0),
+            ],
+            Some(0),
+        )
+        .unwrap();
+        assert_eq!(output, Value::output_list(Vec::new()));
+        let plotted = clone_figure(current_figure_handle()).expect("figure");
+        assert_eq!(plotted.len(), 1);
+        assert_eq!(
+            plotted
+                .axes_metadata(0)
+                .and_then(|axes| axes.y_label.as_deref()),
+            Some("Time (s)")
+        );
+        reset_plot_state();
     }
 
     fn call(x: Value, rest: &[Value], outputs: Option<usize>) -> BuiltinResult<Value> {

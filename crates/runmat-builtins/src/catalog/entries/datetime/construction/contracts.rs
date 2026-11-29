@@ -252,3 +252,55 @@ pub const DATETIME_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 3]
         notes: "The result is always a host datetime object, never a resident datetime array.",
     },
 ];
+
+const NAT_SIZE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "sz",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Variadic,
+    default: None,
+    description:
+        "n for an n-by-n array, a size vector, or one extent per dimension; negative extents are 0.",
+}];
+pub const NAT_ERROR_INVALID_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.NAT.INVALID_INPUT",
+    identifier: Some("MATLAB:NaT:InvalidInput"),
+    when: "A size input is not an integer scalar or vector, or a name-value argument is not Format or TimeZone with a text value.",
+    message: "NaT: size inputs must be integer values",
+};
+pub const NAT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "t = NaT",
+            inputs: &[],
+            outputs: &OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "t = NaT(n)",
+            inputs: &NAT_SIZE,
+            outputs: &OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "t = NaT(sz1,...,szN)",
+            inputs: &NAT_SIZE,
+            outputs: &OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "t = NaT(sz)",
+            inputs: &NAT_SIZE,
+            outputs: &OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "t = NaT(___,'Format',fmt)",
+            inputs: &NAT_SIZE,
+            outputs: &OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "t = NaT(___,'TimeZone',tz)",
+            inputs: &NAT_SIZE,
+            outputs: &OUTPUT,
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[NAT_ERROR_INVALID_INPUT],
+};

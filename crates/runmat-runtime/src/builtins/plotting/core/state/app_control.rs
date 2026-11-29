@@ -25,6 +25,14 @@ use runmat_value::Value;
 mod language;
 #[path = "app_control/classic.rs"]
 mod classic;
+#[path = "app_control/panel.rs"]
+mod panel;
+#[path = "app_control/choice.rs"]
+mod choice;
+#[path = "app_control/restyle.rs"]
+mod restyle;
+#[path = "app_control/button.rs"]
+mod button;
 #[path = "app_control/focus.rs"]
 mod focus;
 pub use focus::{AppControlFocusReceipt, AppControlFocusRequest};
@@ -115,6 +123,8 @@ pub(crate) use activation::request_presented_activation;
 pub(crate) use activation::submit_presented_activation;
 #[path = "app_control/tabs.rs"]
 mod tabs;
+#[path = "app_control/radio_group.rs"]
+mod radio_group;
 #[path = "app_control/grid.rs"]
 pub(super) mod grid;
 
@@ -132,7 +142,11 @@ pub(crate) fn project_grid_viewports(
         .figure()
         .app_control_frames()
         .iter()
-        .filter_map(|frame| Some((frame, frame.grid.as_ref()?.scrollable)));
+        .filter_map(|frame| match &frame.grid {
+            Some(grid) => Some((frame, grid.scrollable)),
+            // A scrollable panel shares the Grid's scroll route.
+            None => frame.scrollable.then_some((frame, true)),
+        });
     grids.clone().next()?;
     let guard = registry();
     let state = guard
@@ -215,6 +229,18 @@ pub(super) struct Entry {
     layout: Option<LayoutEntry>,
     action: Option<activation::RegisteredAction>,
     editor_draft: Option<activation::RegisteredAction>,
+    /// Classic ButtonDownFcn, KeyPressFcn and KeyReleaseFcn, indexed by
+    /// [`activation::input_index`].
+    input_actions: [Option<activation::RegisteredAction>; activation::INPUT_ROLES],
+    /// The last panel size a host reported and SizeChangedFcn/ResizeFcn
+    /// ran for. A host reports once per presented scene; the same size again
+    /// (a callback's own successor scene) runs nothing.
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    presented_size: Option<[f64; 2]>,
     // Language properties belong to the control. Scene frames contain only
     // the projections needed to paint it.
     properties: ControlProperties,
@@ -247,8 +273,20 @@ struct ControlProperties {
     text: Option<callbacks::GraphicsValueToken>,
     tooltip: Option<callbacks::GraphicsValueToken>,
     user_data: Option<callbacks::GraphicsValueToken>,
+    /// The authored button Icon value; the frame holds the prepared icon.
+    icon: Option<callbacks::GraphicsValueToken>,
     classic_range: Option<classic::ControlRange>,
+    /// A UI component's Interruptible and BusyAction 'cancel' (uibutton,
+    /// uieditfield and the other components; unset means 'on' and 'queue').
+    /// Classic controls and panels keep theirs in `classic_range`.
+    interruptible: Option<bool>,
+    busy_cancel: Option<bool>,
+    /// The Callback of a classic style with no callback role ('text'),
+    /// held with no queue registration; see [`activation::park`].
+    parked_callback: Option<callbacks::PlotCallableToken>,
     edit_field: Option<edit_field::EditFieldState>,
+    /// A classic Style change away from 'edit' retires the edit-field state.
+    drop_edit_field: bool,
     #[cfg(any(test, feature = "app-ui"))]
     lifecycle: lifecycle::Properties,
 }
@@ -264,8 +302,12 @@ impl ControlProperties {
             || self.text.is_some()
             || self.tooltip.is_some()
             || self.user_data.is_some()
+            || self.icon.is_some()
             || self.classic_range.is_some()
+            || self.interruptible.is_some()
+            || self.busy_cancel.is_some()
             || self.edit_field.is_some()
+            || self.drop_edit_field
     }
 
     fn replace_present(self, current: &mut Self) -> Self {
@@ -281,12 +323,25 @@ impl ControlProperties {
             user_data: self
                 .user_data
                 .and_then(|user_data| current.user_data.replace(user_data)),
+            icon: self.icon.and_then(|icon| current.icon.replace(icon)),
             classic_range: self
                 .classic_range
                 .and_then(|range| current.classic_range.replace(range)),
-            edit_field: self
-                .edit_field
-                .and_then(|state| current.edit_field.replace(state)),
+            interruptible: self
+                .interruptible
+                .and_then(|on| current.interruptible.replace(on)),
+            busy_cancel: self
+                .busy_cancel
+                .and_then(|cancel| current.busy_cancel.replace(cancel)),
+            // `activation::park` owns the held Callback.
+            parked_callback: None,
+            edit_field: if self.drop_edit_field {
+                current.edit_field.take()
+            } else {
+                self.edit_field
+                    .and_then(|state| current.edit_field.replace(state))
+            },
+            drop_edit_field: false,
             #[cfg(any(test, feature = "app-ui"))]
             lifecycle: self.lifecycle.replace_present(&mut current.lifecycle),
         }
@@ -374,6 +429,10 @@ fn modern_class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
         AppControlKind::PushButton => UI_PUSH_BUTTON,
         AppControlKind::StateButton { .. } => UI_STATE_BUTTON,
         AppControlKind::CheckBox { .. } => UI_CHECK_BOX,
+        AppControlKind::RadioButton { .. }
+        | AppControlKind::Slider
+        | AppControlKind::ListBox
+        | AppControlKind::PopupMenu => UI_CONTROL,
         AppControlKind::TextEditField => UI_EDIT_FIELD,
         AppControlKind::NumericEditField => UI_NUMERIC_EDIT_FIELD,
     }
@@ -396,9 +455,12 @@ fn action_role(kind: AppControlKind) -> Option<GraphicsCallbackKind> {
         AppControlKind::TextEditField | AppControlKind::NumericEditField => {
             Some(GraphicsCallbackKind::AppEditorInput)
         }
-        AppControlKind::StateButton { .. } | AppControlKind::CheckBox { .. } => {
-            Some(GraphicsCallbackKind::AppButtonValueChanged)
-        }
+        AppControlKind::StateButton { .. }
+        | AppControlKind::CheckBox { .. }
+        | AppControlKind::RadioButton { .. }
+        | AppControlKind::Slider
+        | AppControlKind::ListBox
+        | AppControlKind::PopupMenu => Some(GraphicsCallbackKind::AppButtonValueChanged),
     }
 }
 
@@ -416,14 +478,45 @@ pub(super) fn action_matches(
         && state.app_controls.get(&slot).is_some_and(|entry| {
             entry.receiver.shares_lease(control)
                 && (!role.is_app_editor() || entry.properties.edit_field.is_some())
+                // HitTest 'off': presses never select the control.
+                && (role != GraphicsCallbackKind::AppControlButtonDown
+                    || entry
+                        .properties
+                        .classic_range
+                        .is_none_or(|range| range.hit_test))
         })
         && state.figure.app_control_frames().iter().any(|frame| {
             frame.slot == slot
+                && (role.is_app_control_input()
+                    || radio_group::group_slot(
+                        state.figure.app_control_frames(),
+                        frame.kind,
+                        frame.parent_slot,
+                    )
+                    .is_none())
                 && (action_role(frame.kind) == Some(role)
+                    || (role.is_app_control_input()
+                        && state.app_controls.get(&slot).is_some_and(|entry| {
+                            entry.class == runmat_types::standard::UI_CONTROL
+                        }))
+                    // A panel or button group runs ButtonDownFcn on a press
+                    // on its body (R2026a Panel ButtonDownFcn).
+                    || (matches!(
+                        role,
+                        GraphicsCallbackKind::AppControlButtonDown
+                            | GraphicsCallbackKind::AppPanelSizeChanged
+                            | GraphicsCallbackKind::AppPanelResize
+                    ) && frame.kind.has_panel_body())
                     || (role == GraphicsCallbackKind::AppEditorDraft
                         && frame.kind == AppControlKind::TextEditField))
                 && (!activating
-                    || (frame.enabled
+                    || ((frame.takes_input()
+                        || matches!(
+                            role,
+                            GraphicsCallbackKind::AppControlButtonDown
+                                | GraphicsCallbackKind::AppPanelSizeChanged
+                                | GraphicsCallbackKind::AppPanelResize
+                        ))
                         && visible_in_hierarchy(state.figure.app_control_frames(), slot)))
         })
 }
@@ -441,6 +534,54 @@ pub(super) fn tab_selection_matches(
                 && visible_in_hierarchy(state.figure.app_control_frames(), group.slot)
                 && group.kind.selected_tab() != Some(tab.slot))
     })
+}
+
+/// Interruptible and BusyAction of a classic uicontrol, read by the callback
+/// dispatcher from the exact live control in its original session. Other
+/// controls have no policy (None): the dispatcher uses the defaults.
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) fn callback_execution_policy(
+    runtime: &RuntimeContext,
+    control: &GraphicsReceiverRef,
+) -> Option<super::app_menu::CallbackExecutionPolicy> {
+    let GraphicsReceiverKind::AppControl { figure, slot } = control.kind() else {
+        return None;
+    };
+    let _scope = runtime.enter();
+    let guard = registry();
+    let entry = guard
+        .figures
+        .get(&FigureHandle::from(figure))?
+        .app_controls
+        .get(&slot)
+        .filter(|entry| {
+            entry.receiver.shares_lease(control) && entry.owner == runtime.local_identity()
+        })?;
+    if entry.class != runmat_types::standard::UI_CONTROL {
+        if !component_policy_applies(entry.class) {
+            return None;
+        }
+        return Some(super::app_menu::CallbackExecutionPolicy {
+            interruptible: entry.properties.interruptible.unwrap_or(true),
+            cancel_when_busy: entry.properties.busy_cancel.unwrap_or(false),
+        });
+    }
+    let range = entry.properties.classic_range.unwrap_or_default();
+    Some(super::app_menu::CallbackExecutionPolicy {
+        interruptible: range.interruptible,
+        cancel_when_busy: range.busy_cancel,
+    })
+}
+
+/// UI components that keep Interruptible and BusyAction in the component
+/// fields. Classic controls, panels, button groups and grid layouts keep
+/// their own.
+fn component_policy_applies(class: runmat_types::StaticClassIdentity) -> bool {
+    use runmat_types::standard::{UI_BUTTON_GROUP, UI_CONTROL, UI_GRID_LAYOUT, UI_PANEL};
+    ![UI_CONTROL, UI_PANEL, UI_BUTTON_GROUP, UI_GRID_LAYOUT].contains(&class)
 }
 
 pub(crate) fn owns_action(
@@ -519,7 +660,7 @@ async fn create(
 ) -> BuiltinResult<RootedValue> {
     const NAME: &str = "app control";
     let work = CoordinateWork::admit(Some(runtime), NAME)?;
-    let parent = select_control_parent(runtime, parent, frame.kind, NAME)?;
+    let parent = select_control_parent_for_class(runtime, parent, frame.kind, None, NAME)?;
     create_with_action(
         runtime,
         &work,
@@ -530,21 +671,13 @@ async fn create(
             properties: ControlProperties::default(),
             action: None,
             draft_action: None,
+            input_actions: Vec::new(),
             position_supplied: false,
             context_menu: None,
         },
         NAME,
     )
     .await
-}
-
-fn select_control_parent(
-    runtime: &RuntimeContext,
-    parent: &Value,
-    kind: AppControlKind,
-    name: &'static str,
-) -> BuiltinResult<SelectedAppFigure> {
-    select_control_parent_for_class(runtime, parent, kind, None, name)
 }
 
 fn select_control_parent_for_class(
@@ -600,6 +733,8 @@ struct PreparedControl {
     properties: ControlProperties,
     action: Option<activation::PreparedAction>,
     draft_action: Option<activation::PreparedAction>,
+    /// Classic ButtonDownFcn, KeyPressFcn and KeyReleaseFcn.
+    input_actions: Vec<activation::PreparedAction>,
     position_supplied: bool,
     #[cfg(any(
         test,
@@ -664,6 +799,13 @@ fn prepare_control_entry(
             layout,
             action: None,
             editor_draft: None,
+            input_actions: Default::default(),
+            #[cfg(any(
+                test,
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            presented_size: None,
             properties,
             #[cfg(any(test, feature = "app-ui"))]
             deletion: lifecycle::Deletion::default(),
@@ -690,6 +832,7 @@ async fn create_with_action(
         mut frame,
         action,
         draft_action,
+        input_actions,
         properties,
         position_supplied,
         #[cfg(any(
@@ -726,6 +869,7 @@ async fn create_with_action(
         .ok_or_else(|| failure(name, "control limit reached"))?;
     frame.slot = slot;
     frame.parent_slot = parent.parent_slot();
+    let grouped_radio = radio_group::select_default(&frames, &mut frame);
     grid::attach(source, &mut frames, &mut frame, position_supplied, name)?;
     if !frame.is_valid() {
         return Err(failure(
@@ -753,6 +897,9 @@ async fn create_with_action(
     let defer_paint = runtime.graphics_callback_mutation().is_some();
     if defer_paint {
         stage_successor_for_flush(runtime, work, service.as_ref(), parent.selection(), name)?;
+    }
+    if grouped_radio.is_some() {
+        work.check_invocation()?;
     }
     let scene = {
         let mut guard = registry();
@@ -785,6 +932,9 @@ async fn create_with_action(
                 "app control slot selected before publication",
             ));
         }
+        if let Some(group) = grouped_radio {
+            radio_group::validate_members(state, runtime, group, name)?;
+        }
         let mutation = admitted_mutation(runtime, &selected, state, name)?;
         let predecessor = state.scene_lease.clone();
         let state = get_state_mut(&mut guard, figure);
@@ -803,7 +953,11 @@ async fn create_with_action(
         receiver: Some(receiver.clone()),
         parent: scene.receiver.clone(),
     };
-    for action in [action, draft_action].into_iter().flatten() {
+    for action in [action, draft_action]
+        .into_iter()
+        .flatten()
+        .chain(input_actions)
+    {
         activation::install(runtime, receiver.clone(), action, name)?;
         work.check()?;
     }
@@ -918,6 +1072,9 @@ pub(crate) fn read(
     if name.is_some_and(|name| name.eq_ignore_ascii_case("children")) {
         return discovery::read_children(runtime, &work, selection, builtin);
     }
+    if name.is_some_and(|name| name.eq_ignore_ascii_case("SelectedObject")) {
+        return radio_group::read(runtime, &work, selection, builtin);
+    }
     #[cfg(any(test, feature = "app-ui"))]
     if let Some(name) = name {
         if let Some(value) = lifecycle::read(runtime, selection, name, builtin)? {
@@ -925,7 +1082,17 @@ pub(crate) fn read(
             return Ok(value);
         }
     }
-    let (class, frame, action, label_value, parent, measured_geometry, classic_range, figure_theme) = {
+    let (
+        class,
+        frame,
+        action,
+        label_value,
+        parent,
+        measured_geometry,
+        classic_range,
+        figure_theme,
+        parent_size,
+    ) = {
         let guard = registry();
         let state = selection
             .validate(&guard)
@@ -975,9 +1142,29 @@ pub(crate) fn read(
                 && state.figure.app_control_frames().iter().any(|group| {
                     Some(group.slot) == frame.parent_slot && group.grid_cell.is_some()
                 }));
+        let classic_parent_size = classic::parent_size(state, frame.parent_slot);
         let entry = &state.app_controls[&slot];
+        if component_policy_applies(entry.class) && !frame.kind.has_panel_body() {
+            match name.map(str::to_ascii_lowercase).as_deref() {
+                Some("interruptible") => {
+                    return Ok(Value::Bool(entry.properties.interruptible.unwrap_or(true)))
+                }
+                Some("busyaction") => {
+                    let cancel = entry.properties.busy_cancel.unwrap_or(false);
+                    return Ok(Value::CharArray(runmat_value::CharArray::new_row(
+                        if cancel { "cancel" } else { "queue" },
+                    )));
+                }
+                _ => {}
+            }
+        }
         let action = if name.is_some_and(|name| name.eq_ignore_ascii_case("ValueChangingFcn")) {
             &entry.editor_draft
+        } else if let Some(index) = name
+            .and_then(activation::input_role)
+            .and_then(activation::input_index)
+        {
+            &entry.input_actions[index]
         } else {
             &entry.action
         };
@@ -989,21 +1176,41 @@ pub(crate) fn read(
             {
                 entry.properties.text.clone()
             }
-            Some(name) if name.eq_ignore_ascii_case("tooltip") => entry.properties.tooltip.clone(),
+            Some(name)
+                if name.eq_ignore_ascii_case("tooltip")
+                    || (entry.class == runmat_types::standard::UI_CONTROL
+                        && name.eq_ignore_ascii_case("tooltipstring")) =>
+            {
+                entry.properties.tooltip.clone()
+            }
             Some(name) if name.eq_ignore_ascii_case("userdata") => {
                 entry.properties.user_data.clone()
+            }
+            Some(name)
+                if name.eq_ignore_ascii_case("icon")
+                    || (entry.class == runmat_types::standard::UI_CONTROL
+                        && name.eq_ignore_ascii_case("cdata")) =>
+            {
+                entry.properties.icon.clone()
             }
             _ => None,
         };
         (
             entry.class,
             frame,
-            action.as_ref().and_then(|action| action.token.clone()),
+            action
+                .as_ref()
+                .and_then(|action| action.token.clone())
+                .or_else(|| {
+                    name.filter(|name| name.eq_ignore_ascii_case("Callback"))
+                        .and(entry.properties.parked_callback.clone())
+                }),
             label_value,
             parent,
             measured_geometry,
             entry.properties.classic_range.unwrap_or_default(),
             state.figure.theme_mode,
+            classic_parent_size,
         )
     };
     let name = name.ok_or_else(|| failure(builtin, "select one control property"))?;
@@ -1045,6 +1252,32 @@ pub(crate) fn read(
             .map(Value::Tensor)
             .map_err(|_| failure(builtin, "control position cannot be materialized"));
     }
+    if frame.kind.has_panel_body() {
+        if let Some(value) = panel::read(&frame, &classic_range, parent_size, name, builtin)? {
+            work.check()?;
+            selection
+                .ensure_current()
+                .map_err(|error| map_figure_error(builtin, error))?;
+            return Ok(value);
+        }
+    }
+    if class == runmat_types::standard::UI_CONTROL {
+        if let Some(value) = classic::read(
+            &frame,
+            &classic_range,
+            parent_size,
+            label_value.as_ref(),
+            runtime,
+            name,
+            builtin,
+        )? {
+            work.check()?;
+            selection
+                .ensure_current()
+                .map_err(|error| map_figure_error(builtin, error))?;
+            return Ok(value);
+        }
+    }
     let value = match name.to_ascii_lowercase().as_str() {
         "style" if class == runmat_types::standard::UI_CONTROL => {
             Value::CharArray(runmat_value::CharArray::new_row(
@@ -1067,6 +1300,18 @@ pub(crate) fn read(
                 None => Value::CharArray(runmat_value::CharArray::new_row("")),
             }
         }
+        // A classic text control reads the Callback it holds unregistered.
+        "callback" if class == runmat_types::standard::UI_CONTROL => {
+            activation::read_action(runtime, action)?
+        }
+        "buttondownfcn" | "keypressfcn" | "keyreleasefcn"
+            if class == runmat_types::standard::UI_CONTROL =>
+        {
+            activation::read_action(runtime, action)?
+        }
+        "buttondownfcn" | "sizechangedfcn" | "resizefcn" if frame.kind.has_panel_body() => {
+            activation::read_action(runtime, action)?
+        }
         "min" if class == runmat_types::standard::UI_CONTROL && classic::has_range(frame.kind) => {
             Value::Num(classic_range.min)
         }
@@ -1078,6 +1323,7 @@ pub(crate) fn read(
         }
         property @ ("text" | "tooltip" | "userdata")
             if frame.kind.has_styled_text()
+                || (property != "text" && frame.kind.has_text_style())
                 || (property == "userdata" && frame.kind == AppControlKind::GridLayout) =>
         {
             match label_value {
@@ -1092,6 +1338,15 @@ pub(crate) fn read(
                 })),
             }
         }
+        "icon" if button::has_icon(class, frame.kind) => match label_value {
+            Some(value) => value
+                .resolve_in_context(Some(runtime))
+                .ok_or_else(|| failure(builtin, "control value belongs to a retired runtime"))?,
+            None => Value::CharArray(runmat_value::CharArray::new_row("")),
+        },
+        "iconalignment" if button::has_icon(class, frame.kind) => Value::CharArray(
+            runmat_value::CharArray::new_row(frame.icon_alignment.as_str()),
+        ),
         "text" if !frame.kind.accepts_children() => Value::string(frame.text),
         "title" if frame.kind.has_panel_title() => Value::string(frame.text),
         "parent" => match parent {
@@ -1138,7 +1393,13 @@ pub(crate) fn read(
             return color(Some(rgb), builtin);
         }
         "fontcolor" if !frame.kind.accepts_children() => color(frame.font_color, builtin)?,
-        "foregroundcolor" if frame.kind.has_panel_title() => color(frame.font_color, builtin)?,
+        "foregroundcolor"
+            if frame.kind.has_panel_title()
+                || matches!(frame.kind, AppControlKind::RadioButton { .. })
+                || frame.kind.has_choice() =>
+        {
+            color(frame.font_color, builtin)?
+        }
         "backgroundcolor" if frame.grid_background_from_theme => {
             let rgb = frame.grid_background(|| {
                 current_plot_theme_config()
@@ -1167,6 +1428,9 @@ pub(crate) fn read(
         {
             Value::Bool(frame.enabled)
         }
+        "editable" if class != runmat_types::standard::UI_CONTROL && frame.kind.is_edit_field() => {
+            Value::Bool(!frame.read_only)
+        }
         "wordwrap" if !frame.kind.accepts_children() => Value::Bool(frame.wrap),
         "horizontalalignment"
             if !frame.kind.accepts_children()
@@ -1183,17 +1447,29 @@ pub(crate) fn read(
                 frame.label_text_style.vertical_alignment.as_str(),
             ))
         }
-        "fontangle" if frame.kind.has_styled_text() => Value::CharArray(
+        "interpreter"
+            if class != runmat_types::standard::UI_CONTROL
+                && frame.kind == AppControlKind::Label =>
+        {
+            Value::CharArray(runmat_value::CharArray::new_row(
+                frame
+                    .label_text_style
+                    .interpreter
+                    .unwrap_or(runmat_plot::plots::text_markup::TextInterpreter::None)
+                    .as_str(),
+            ))
+        }
+        "fontangle" if frame.kind.has_text_style() => Value::CharArray(
             runmat_value::CharArray::new_row(if frame.label_text_style.italic {
                 "italic"
             } else {
                 "normal"
             }),
         ),
-        "fontweight" if frame.kind.has_styled_text() => Value::CharArray(
+        "fontweight" if frame.kind.has_text_style() => Value::CharArray(
             runmat_value::CharArray::new_row(frame.label_text_style.font_weight.as_str()),
         ),
-        "fontname" if frame.kind.has_styled_text() => {
+        "fontname" if frame.kind.has_text_style() => {
             Value::CharArray(runmat_value::CharArray::new_row(
                 frame
                     .label_text_style
@@ -1207,19 +1483,34 @@ pub(crate) fn read(
             AppTextAlignment::Center => "centertop",
             AppTextAlignment::Right => "righttop",
         }),
+        "value" if frame.kind.has_choice() => {
+            choice::value(&frame).ok_or_else(|| failure(builtin, "control has no choice state"))?
+        }
+        "sliderstep" if class == runmat_types::standard::UI_CONTROL => choice::slider_step(&frame)
+            .unwrap_or_else(|| {
+                Value::Tensor(
+                    Tensor::new(classic_range.slider_step.to_vec(), vec![1, 2])
+                        .expect("two-element row"),
+                )
+            }),
+        "listboxtop" if class == runmat_types::standard::UI_CONTROL => choice::listbox_top(&frame)
+            .unwrap_or(Value::Num(f64::from(classic_range.listbox_top) + 1.0)),
         "value" => match frame.kind.value() {
             Some(value) if class == runmat_types::standard::UI_CONTROL => {
                 Value::Num(classic_range.value(value))
             }
             Some(value) => Value::Bool(value),
+            None if class == runmat_types::standard::UI_CONTROL => {
+                Value::Num(classic_range.stored_value)
+            }
             _ => return Err(failure(builtin, "this control has no Value property")),
         },
         "buttonpushedfcn" if frame.kind == AppControlKind::PushButton => {
             activation::read_action(runtime, action)?
         }
         "valuechangedfcn"
-            if frame.kind.value().is_some()
-                || (frame.kind.is_edit_field() && class != runmat_types::standard::UI_CONTROL) =>
+            if language::callback_matches("ValueChangedFcn", frame.kind)
+                && (!frame.kind.is_edit_field() || class != runmat_types::standard::UI_CONTROL) =>
         {
             if matches!(frame.kind, AppControlKind::CheckBox { .. }) && action.is_none() {
                 Value::Tensor(Tensor::zeros(vec![0, 0]))
@@ -1324,6 +1615,7 @@ fn update_frame_with_properties<T>(
             "control properties are outside the admitted bounds",
         ));
     }
+    let grouped_selection = radio_group::changed_selection(frames, original, &frame, name)?;
     if &frame == original {
         work.check()?;
         if properties.has_replacement() {
@@ -1357,11 +1649,17 @@ fn update_frame_with_properties<T>(
     }
     let mut frames = frames.to_vec();
     frames[index] = frame;
+    if let Some(group) = grouped_selection {
+        radio_group::clear_siblings(&mut frames, group, slot);
+    }
     let (service, candidate) = admit(runtime, work, selection, &source, frames, name)?;
     if defer_paint {
         stage_successor_for_flush(runtime, work, service.as_ref(), selection, name)?;
     }
     work.check()?;
+    if grouped_selection.is_some() {
+        work.check_invocation()?;
+    }
     let (scene, displaced) = commit_control_update(
         runtime,
         work,
@@ -1417,6 +1715,14 @@ fn commit_control_update<T>(
         return Err(failure(name, "app figure changed during control update"));
     }
     validate(&guard, state, slot)?;
+    let frames = source.app_control_frames();
+    if let Some(group) = frames
+        .iter()
+        .find(|frame| frame.slot == slot)
+        .and_then(|frame| radio_group::group_slot(frames, frame.kind, frame.parent_slot))
+    {
+        radio_group::validate_members(state, runtime, group, name)?;
+    }
     let figure = selection.figure_handle();
     let parent = selection.figure_receiver();
     let predecessor = state.scene_lease.clone();
@@ -1437,33 +1743,46 @@ fn commit_control_update<T>(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
-    let wakeups = state.app_controls.get_mut(&slot).and_then(|entry| {
-        if !entry.waiters.has_waiters() {
-            return None;
-        }
-        let before = source
-            .app_control_frames()
-            .iter()
-            .find(|frame| frame.slot == slot);
-        let after = scene
-            .figure()
-            .app_control_frames()
-            .iter()
-            .find(|frame| frame.slot == slot);
-        before
-            .zip(after)
-            .map(|(before, after)| entry.waiters.latch_commit(before, after))
-    });
+    let wakeups = latch_control_waiters(state, source, scene.figure());
     drop(guard);
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
-    if let Some(wakeups) = wakeups {
+    for wakeups in wakeups {
         wakeups.wake();
     }
     Ok((scene, old))
+}
+
+#[cfg(any(
+    test,
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+fn latch_control_waiters(
+    state: &mut FigureState,
+    before: &Figure,
+    after: &Figure,
+) -> Vec<wait::ControlWakeups> {
+    let mut ready = Vec::new();
+    let mut original = [None; runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE];
+    for frame in before.app_control_frames() {
+        original[frame.slot as usize] = Some(frame);
+    }
+    for frame in after.app_control_frames() {
+        if let Some(entry) = state
+            .app_controls
+            .get_mut(&frame.slot)
+            .filter(|entry| entry.waiters.has_waiters())
+        {
+            if let Some(before) = original[frame.slot as usize].filter(|before| *before != frame) {
+                ready.push(entry.waiters.latch_commit(before, frame));
+            }
+        }
+    }
+    ready
 }
 
 pub(crate) async fn try_delete(
@@ -1507,7 +1826,21 @@ pub(crate) async fn try_delete(
         }
         (state.figure.snapshot(), slot)
     };
-    let (frames, slots) = remove_subtree(source.app_control_frames(), slot);
+    let before = source.app_control_frames();
+    let grouped_member = before
+        .iter()
+        .find(|frame| frame.slot == slot)
+        .and_then(|frame| {
+            radio_group::group_slot(before, frame.kind, frame.parent_slot)
+                .map(|group| (group, frame.kind.value() == Some(true)))
+        });
+    if grouped_member.is_some_and(|(_, selected)| selected) {
+        return Err(failure(
+            NAME,
+            "select another direct radio before deleting the selected member",
+        ));
+    }
+    let (frames, slots) = remove_subtree(before, slot);
     let (service, candidate) = admit(runtime, &work, &selection, &source, frames, NAME)?;
     #[cfg(any(test, feature = "app-ui"))]
     let (selection, source, slots, service, candidate, mut cleanup, callback_error) = {
@@ -1545,6 +1878,9 @@ pub(crate) async fn try_delete(
     if defer_paint {
         stage_successor_for_flush(runtime, &work, service.as_ref(), &selection, NAME)?;
     }
+    if grouped_member.is_some() {
+        work.check_invocation()?;
+    }
     let ((retired, retired_tables), scene) = {
         let mut guard = registry();
         let state = selection
@@ -1554,6 +1890,9 @@ pub(crate) async fn try_delete(
             return Err(failure(NAME, "app figure changed during removal"));
         }
         owned_slot(runtime, &selection, state, NAME)?;
+        if let Some((group, _)) = grouped_member {
+            radio_group::validate_members(state, runtime, group, NAME)?;
+        }
         let figure = selection.figure_handle();
         let mutation = admitted_mutation(runtime, &selection, state, NAME)?;
         let predecessor = state.scene_lease.clone();
@@ -1894,7 +2233,7 @@ impl Drop for UnreturnedControl<'_> {
             return;
         };
         let figure = FigureHandle::from(figure);
-        let (entries, tables) = {
+        let (entries, tables, wakeups) = {
             let mut guard = registry();
             let Some(state) = guard.figures.get(&figure) else {
                 return;
@@ -1906,7 +2245,16 @@ impl Drop for UnreturnedControl<'_> {
             {
                 return;
             }
-            let (mut frames, slots) = remove_subtree(state.figure.app_control_frames(), slot);
+            let original = state.figure.snapshot();
+            let before = original.app_control_frames();
+            let (mut frames, slots) = remove_subtree(before, slot);
+            if let Some(group) = before
+                .iter()
+                .find(|frame| frame.slot == slot)
+                .and_then(|frame| radio_group::group_slot(before, frame.kind, frame.parent_slot))
+            {
+                radio_group::restore_failed_insert(&mut frames, group);
+            }
             let axes = super::app_axes::grid_children_to_retire(&state.figure, &slots);
             if !axes.is_empty() {
                 super::clear_axes::retire_registered_axes(&mut guard, figure, &axes);
@@ -1923,10 +2271,41 @@ impl Drop for UnreturnedControl<'_> {
                 state.active_axes = state.figure.active_axes_index;
             }
             state.revision = state.revision.wrapping_add(1);
-            entries
+            let restored = state.figure.snapshot();
+            #[cfg(any(
+                test,
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            let wakeups = latch_control_waiters(state, &original, &restored);
+            #[cfg(not(any(
+                test,
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            )))]
+            let wakeups: Vec<std::convert::Infallible> = {
+                let _ = (&original, &restored);
+                Vec::new()
+            };
+            let (entries, tables) = entries;
+            (entries, tables, wakeups)
         };
         release_entries(self.runtime, entries);
         drop(tables);
+        #[cfg(any(
+            test,
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
+        for wakeups in wakeups {
+            wakeups.wake();
+        }
+        #[cfg(not(any(
+            test,
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        )))]
+        drop(wakeups);
         let mut table_retirement = callbacks::retire_revoked_values_on_exit(Some(self.runtime));
         table_retirement.arm();
         drop(RepaintOnDrop {

@@ -154,14 +154,6 @@ impl ParquetReadOptions {
     }
 
     fn require_supported_route(&self) -> BuiltinResult<()> {
-        #[cfg(target_arch = "wasm32")]
-        {
-            Err(table_error(
-                &TABLE_ERROR_UNSUPPORTED_FILE,
-                "parquetread: Parquet decoding is available in native host runtimes",
-            ))
-        }
-        #[cfg(not(target_arch = "wasm32"))]
         {
             if self.output_type == ParquetOutputType::Table && self.has_axis_controls() {
                 return Err(invalid_argument(

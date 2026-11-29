@@ -96,7 +96,9 @@ impl CapturedXmlPath {
             Self::Exact(path) => Ok(path),
             Self::AwaitingFilename(owner) => {
                 let path = value_to_path(filename, operation.name(), "filename")?;
-                Ok(owner.resolve(path))
+                owner
+                    .resolve(path)
+                    .map_err(|error| xml_io_error(operation, error))
             }
         }
     }
@@ -450,6 +452,9 @@ use parser::{
     decode_document_bytes, normalize_utf8_output, parse_xml_document_with_context,
     xml_node_to_struct, ReadStructOptions,
 };
+
+#[path = "xml/output.rs"]
+mod output;
 
 #[path = "xml/serialize.rs"]
 mod serialize;

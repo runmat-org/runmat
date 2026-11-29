@@ -46,11 +46,25 @@ fn catalog(mut descriptor: wgpu::InstanceDescriptor) -> Result<&'static Catalog>
         let mut adapters = detected(&instance, primary);
         if adapters.is_empty() {
             if let Some(secondary) = secondary {
-                // Retire the empty primary before loading the secondary driver.
-                drop(instance);
-                descriptor.backends = secondary;
-                instance = Arc::new(crate::backend::wgpu::compat::instance_new(descriptor));
-                adapters = detected(&instance, secondary);
+                // A primary driver with only a software adapter (a Vulkan CPU
+                // rasterizer) stays the instance for the no-hardware fallback
+                // request: plots render there completely, while the secondary
+                // GL driver cannot build their depth-reading pipelines and
+                // drops every GPU-drawn layer ("FBO incomplete").
+                let primary_has_software = !instance.enumerate_adapters(primary).is_empty();
+                let secondary_instance = Arc::new(crate::backend::wgpu::compat::instance_new(
+                    wgpu::InstanceDescriptor {
+                        backends: secondary,
+                        ..descriptor.clone()
+                    },
+                ));
+                let secondary_adapters = detected(&secondary_instance, secondary);
+                if !secondary_adapters.is_empty() || !primary_has_software {
+                    // Retire the primary before keeping the secondary driver.
+                    drop(instance);
+                    instance = secondary_instance;
+                    adapters = secondary_adapters;
+                }
             }
         }
         anyhow::ensure!(

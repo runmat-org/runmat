@@ -61,18 +61,20 @@ pub(super) fn paint_one(
         return;
     }
     let columns = table.columns();
-    let layout = ContextTableLayout::direct_preview(full_points, table.rows().len(), columns.len());
+    let layout = scrolled_layout(ui, table, full_points, bounds);
     record_hit_region(table.id(), bounds, clip, layout);
     let painter = ui.painter().with_clip_rect(bounds);
     painter.rect_filled(full, 3.0, visuals.extreme_bg_color);
     let header = paint_rect(layout.header_rect());
     painter.rect_filled(header, 3.0, visuals.faint_bg_color);
     let shown = layout.shown_rows();
+    let first = layout.first_row();
     for (col, label) in columns.iter().enumerate() {
         let rect = paint_rect(layout.cell_rect(0, col));
         cell(&painter, rect, label, visuals.text_color());
-        for (row, values) in table.rows().iter().take(shown).enumerate() {
-            let rect = paint_rect(layout.cell_rect(row + 1, col));
+        for (band, values) in table.rows().iter().skip(first).take(shown).enumerate() {
+            let row = first + band;
+            let rect = paint_rect(layout.cell_rect(band + 1, col));
             let style = table.cell_style(row, col);
             let raster = match &style.icon {
                 Some(UiTableIcon::Raster(image)) => textures.texture(ui.ctx(), image),
@@ -97,13 +99,78 @@ pub(super) fn paint_one(
         ],
         Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color),
     );
+    if layout.scrolls() {
+        paint_scroll_bar(&painter, &layout, visuals);
+    }
     let footer = Rect::from_min_max(pos2(full.left(), separator_y), full.max);
     cell(
         &painter,
         footer,
-        &footer_text(table, shown),
+        &footer_text(table, first, shown),
         visuals.text_color(),
     );
+}
+
+/// The painted window of data rows. The wheel over the table moves the first
+/// row; the position lives in egui memory for this table, like a list box's
+/// scroll, and is clamped to the current data and height on every frame.
+fn scrolled_layout(
+    ui: &egui::Ui,
+    table: &UiTablePresentation,
+    full: [f32; 4],
+    bounds: Rect,
+) -> ContextTableLayout {
+    let rows = table.rows().len();
+    let columns = table.columns().len();
+    let id = ui.id().with(("ui-table-first-row", table.id()));
+    let stored = ui
+        .memory(|memory| memory.data.get_temp::<usize>(id))
+        .unwrap_or(0);
+    let layout = ContextTableLayout::scrolled_preview(full, rows, columns, stored);
+    let mut first = layout.first_row();
+    if layout.scrolls() && ui.rect_contains_pointer(bounds) {
+        let delta = ui.input(|input| input.raw_scroll_delta.y);
+        if delta.abs() >= 1.0 {
+            let step = (delta.abs() / ROW_SCROLL_POINTS).ceil().max(1.0) as usize;
+            first = if delta > 0.0 {
+                first.saturating_sub(step)
+            } else {
+                (first + step).min(layout.last_first_row())
+            };
+        }
+    }
+    if first != stored {
+        ui.memory_mut(|memory| memory.data.insert_temp(id, first));
+    }
+    if first == layout.first_row() {
+        layout
+    } else {
+        ContextTableLayout::scrolled_preview(full, rows, columns, first)
+    }
+}
+
+/// Points of wheel travel per scrolled row (one table row height).
+const ROW_SCROLL_POINTS: f32 = 21.0;
+
+fn paint_scroll_bar(painter: &Painter, layout: &ContextTableLayout, visuals: &egui::Visuals) {
+    let body_top = layout.header_rect()[3];
+    let body_bottom = layout.footer_top();
+    let right = layout.header_rect()[2];
+    let track = body_bottom - body_top;
+    if track <= 8.0 || layout.data_rows() == 0 {
+        return;
+    }
+    let rows = layout.data_rows() as f32;
+    let thumb = (track * layout.shown_rows() as f32 / rows)
+        .max(12.0)
+        .min(track);
+    let span = layout.last_first_row().max(1) as f32;
+    let top = body_top + (track - thumb) * (layout.first_row() as f32 / span).min(1.0);
+    let rect = Rect::from_min_max(
+        pos2(right - 6.0, top + 1.0),
+        pos2(right - 2.0, top + thumb - 1.0),
+    );
+    painter.rect_filled(rect, 2.0, visuals.widgets.inactive.bg_fill);
 }
 
 /// Measure the same bounded cell presentation and table bands used in paint.
@@ -114,7 +181,7 @@ pub(in crate::overlay) fn measure(
 ) -> Option<f64> {
     match query {
         GridMeasure::HeightAtWidth(_) => Some(f64::from(ContextTableLayout::preview_height(
-            table.rows().len(),
+            table.rows().len().min(UiTablePresentation::MAX_ROWS),
         ))),
         GridMeasure::NaturalWidth => {
             let color = egui::Color32::WHITE;
@@ -149,7 +216,7 @@ pub(in crate::overlay) fn measure(
                     widest_cell = widest_cell.max(width(&values[col], table.cell_style(row, col)));
                 }
             }
-            let footer = footer_text(table, table.rows().len());
+            let footer = footer_text(table, 0, table.rows().len());
             Some(f64::from(
                 (widest_cell * table.columns().len() as f32)
                     .max(width(&footer, UiTableCellStyle::default())),
@@ -158,11 +225,19 @@ pub(in crate::overlay) fn measure(
     }
 }
 
-fn footer_text(table: &UiTablePresentation, shown: usize) -> String {
+fn footer_text(table: &UiTablePresentation, first: usize, shown: usize) -> String {
+    let rows = if shown == 0 {
+        format!("0 of {} rows", table.total_rows())
+    } else {
+        format!(
+            "Rows {}–{} of {}",
+            first + 1,
+            first + shown,
+            table.total_rows()
+        )
+    };
     format!(
-        "Preview: up to {} of {} rows · {} of {} columns",
-        shown,
-        table.total_rows(),
+        "{rows} · {} of {} columns",
         table.columns().len(),
         table.total_columns()
     )
@@ -818,10 +893,11 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
                         std::slice::from_ref(&table),
                         &[],
                         &crate::styling::PlotThemeConfig::default(),
+                        &|_| None,
                         None,
                         true,
                         |_| {},
-                        |_, _, _, _, _, _| {},
+                        |_, _, _, _, _, _| false,
                         |ui, table, bounds, clip, _, enabled, _| {
                             assert!(enabled);
                             paint_one(
@@ -861,4 +937,91 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
     let (narrow, narrow_hit) = render_grid(135.0, [order[1], order[0]]);
     assert_eq!(narrow.0, normal.0);
     assert!(narrow_hit.width() < normal_hit.width());
+}
+
+#[cfg(test)]
+#[test]
+fn table_wheel_scrolls_through_every_row_and_maps_hits_to_data_rows() {
+    const ROWS: usize = 40;
+    let table = UiTablePresentation::new(
+        0,
+        [0.0, 0.0, 300.0, 200.0],
+        ROWS,
+        1,
+        vec!["Cycle".into()],
+        (1..=ROWS).map(|row| vec![format!("row {row}")]).collect(),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let full = Rect::from_min_size(pos2(10.0, 10.0), vec2(300.0, 200.0));
+    let frame = |events: Vec<egui::Event>| {
+        let mut layout = None;
+        let output = context.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0))),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    paint_one(
+                        ui,
+                        &table,
+                        full,
+                        full,
+                        &TableIconTextures::default(),
+                        |_, _, _, painted| layout = Some(painted),
+                    );
+                });
+            },
+        );
+        let texts: Vec<String> = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some(text.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        (layout.unwrap(), texts)
+    };
+    let inside = pos2(100.0, 100.0);
+    let (first, texts) = frame(vec![egui::Event::PointerMoved(inside)]);
+    assert_eq!(first.first_row(), 0);
+    let shown = first.shown_rows();
+    assert!(first.scrolls() && shown > 0 && shown < ROWS);
+    assert!(texts.iter().any(|text| text == "row 1"));
+    assert!(!texts
+        .iter()
+        .any(|text| text == &format!("row {}", shown + 1)));
+    assert!(texts
+        .iter()
+        .any(|text| text.starts_with(&format!("Rows 1–{shown} of {ROWS}"))));
+    let wheel = |dy| egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, dy),
+        modifiers: egui::Modifiers::NONE,
+    };
+    // Scrolling down three rows shows rows 4.. and maps the first painted
+    // band to data row 4 (0-based 3) for hits and cell events.
+    let (down, texts) = frame(vec![wheel(-63.0)]);
+    assert_eq!(down.first_row(), 3);
+    assert!(texts.iter().any(|text| text == "row 4"));
+    assert!(!texts.iter().any(|text| text == "row 3"));
+    let [left, top, _, _] = down.cell_rect(1, 0);
+    let hit = down.interaction_at([left + 5.0, top + 5.0]);
+    assert_eq!((hit.display_row, hit.row), (Some(1), Some(4)));
+    // Scrolling far down stops with the last row painted in the last band.
+    let (bottom, texts) = frame(vec![wheel(-10_000.0)]);
+    assert_eq!(bottom.first_row(), ROWS - shown);
+    assert!(texts.iter().any(|text| text == &format!("row {ROWS}")));
+    // Back to the top.
+    let (top_again, _) = frame(vec![wheel(10_000.0)]);
+    assert_eq!(top_again.first_row(), 0);
+    // The pointer outside the table leaves the position alone.
+    let (outside, _) = frame(vec![
+        egui::Event::PointerMoved(pos2(390.0, 290.0)),
+        wheel(-63.0),
+    ]);
+    assert_eq!(outside.first_row(), 0);
 }

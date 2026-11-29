@@ -558,8 +558,8 @@ fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility
         entries[1].text.as_str(),
         concat!(
             "example.DetailedObject (handle) with properties:\n",
-            "    alpha: \"stored\"\n",
-            "    zeta: \"inherited\"\n",
+            "       alpha: \"stored\"\n",
+            "        zeta: \"inherited\"\n",
             "    zDynamic: \"zDynamic\"\n",
             "    aDynamic: \"aDynamic\"\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
@@ -680,7 +680,7 @@ fn selected_object_report_uses_exact_superclass_visibility_and_constants() {
         entries[1].text.as_str(),
         concat!(
             "example.DetailedObject with properties:\n",
-            "    alpha: \"stored\"\n    sharedConstant: 42.5000\n    zeta: \"inherited\"\n",
+            "             alpha: \"stored\"\n    sharedConstant: 42.5000\n              zeta: \"inherited\"\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
             "  Superclasses: example.DisplayBase\n"
         )
@@ -689,7 +689,7 @@ fn selected_object_report_uses_exact_superclass_visibility_and_constants() {
         entries[2].text.as_str(),
         concat!(
             "example.DetailedObject with properties:\n",
-            "    alpha: \"stored\"\n    sharedConstant: 42.5\n    zeta: \"inherited\"\n",
+            "             alpha: \"stored\"\n    sharedConstant: 42.5\n              zeta: \"inherited\"\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
             "  Superclasses: example.DisplayBase\n"
         )
@@ -831,7 +831,7 @@ fn selected_scalar_property_section(is_handle: bool) {
     let foreign = exact_fixture_runtime();
     let _foreign = foreign.enter();
     let lines = futures::executor::block_on(work).expect("read in the issuing scope");
-    assert_eq!(lines, ["    zeta: \"computed\"", "    alpha: \"stored\""]);
+    assert_eq!(lines, ["     zeta: \"computed\"", "    alpha: \"stored\""]);
     assert_eq!(calls.get(), 1);
 
     let foreign_work = section(&foreign).unwrap();
@@ -1224,7 +1224,7 @@ fn managed_object_report_renders_only_exact_stored_members_and_table_properties(
     assert_eq!(entries.len(), 3);
     assert_eq!(entries[0].text.as_str(), concat!(
         "example.DetailedObject with properties:\n",
-        "    alpha: \"stored\"\n    sharedConstant: \"kept \"\"é\"\"\"\n    zeta: \"not the getter result\"\n",
+        "    alpha: \"stored\"\n    sharedConstant: \"kept \"é\"\"\n    zeta: \"not the getter result\"\n",
         "  Verified public method declarations: DetailedObject, assemble, display\n",
         "  Superclasses: example.DisplayBase\n",
     ));
@@ -1279,7 +1279,7 @@ fn managed_handle_report_rejects_generation_change_and_retirement_before_console
                         &mut successor,
                         "dynamicPublic",
                         Value::Num(91.0),
-                        |_, source| super::report::allocation_error(&runtime, source),
+                        |_, source| super::allocation_error(&runtime, source),
                         |message| crate::build_runtime_error(message).build(),
                     )
                     .unwrap();

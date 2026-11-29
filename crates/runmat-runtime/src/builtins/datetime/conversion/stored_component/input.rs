@@ -4,9 +4,10 @@ use runmat_value::{Tensor, Value};
 
 /// Borrow the existing object generation; never manufacture scalar storage or
 /// materialize a native numeric payload merely to enter the calendar domain.
+/// A zoned array owns the wall-clock serials of its instants in its TimeZone.
 pub(in crate::builtins::datetime) enum SerialView<'a> {
     Scalar(f64),
-    Tensor(&'a Tensor),
+    Tensor(std::borrow::Cow<'a, Tensor>),
 }
 
 impl<'a> SerialView<'a> {
@@ -17,9 +18,20 @@ impl<'a> SerialView<'a> {
         if !object.is_class(DATETIME_CLASS) {
             return Err(datetime_error("datetime: expected a datetime value"));
         }
+        if runmat_value::zoned_datetime::ZonedArray::from_object(object)
+            .map_err(datetime_error)?
+            .is_some()
+        {
+            let local = super::super::super::local_serial_tensor_for_object(object)?;
+            return Ok(if local.len() == 1 {
+                Self::Scalar(crate::builtins::common::tensor::tensor_value_f64(&local, 0))
+            } else {
+                Self::Tensor(std::borrow::Cow::Owned(local))
+            });
+        }
         match runmat_value::zoned_datetime::civil_serial(object).map_err(datetime_error)? {
             Some(Value::Num(value)) => Ok(Self::Scalar(*value)),
-            Some(Value::Tensor(tensor)) => Ok(Self::Tensor(tensor)),
+            Some(Value::Tensor(tensor)) => Ok(Self::Tensor(std::borrow::Cow::Borrowed(tensor))),
             Some(other) => Err(datetime_error(format!(
                 "datetime: invalid internal serial storage {other:?}"
             ))),
@@ -34,7 +46,7 @@ impl<'a> SerialView<'a> {
         }
     }
 
-    pub(in crate::builtins::datetime) fn shape(&self) -> &'a [usize] {
+    pub(in crate::builtins::datetime) fn shape(&self) -> &[usize] {
         const SCALAR: &[usize] = &[1, 1];
         match self {
             Self::Scalar(_) => SCALAR,

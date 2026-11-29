@@ -58,11 +58,13 @@ fn extracted_declarations_keep_all_public_identity_and_extension_exports() {
             "calyears",
             "iscalendarduration",
             "isdatetime",
+            "isnat",
             "datetick",
             "calendarDuration.plus",
             "calendarDuration.minus",
             "calendarDuration.eq",
             "calendarDuration.ne",
+            "calendarDuration.subsref",
         ]
     );
     assert_eq!(CALENDAR_DURATION_EXTENSIONS.len(), 3);

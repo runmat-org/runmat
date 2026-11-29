@@ -77,39 +77,53 @@ pub(super) fn check(method: Value) {
         }
     }
 
+    // Second, minute and hour bins in a named zone are elapsed-time bins
+    // (grouptransform.html "groupbins"). Rows in different bins keep their own
+    // values under "sum"; rows in one bin share the group total.
     let ny = "America/New_York";
-    for (instants, unit) in [
-        // A spring gap between two observations changes the observed offset.
+    for (instants, unit, sums) in [
+        // The skipped spring hour forms no bin: 01:30 EST and 03:30 EDT are
+        // one elapsed hour apart and fall in adjacent bins.
         (
             [instant(2024, 3, 10, 6, 30), instant(2024, 3, 10, 7, 30)],
             "hour",
+            [1., 2.],
         ),
-        // A sample in the later fold cannot imply which earlier boundary is intended.
+        // The repeated fall hour forms two bins: 01:30 EDT and 01:30 EST.
         (
-            [instant(2024, 11, 3, 6, 15), instant(2024, 11, 3, 6, 17)],
-            "minute",
+            [instant(2024, 11, 3, 5, 30), instant(2024, 11, 3, 6, 30)],
+            "hour",
+            [1., 2.],
         ),
-        // An exact opening transition is also unsupported.
+        // Two samples in the second 01:15 minute share one minute bin.
+        (
+            [
+                instant(2024, 11, 3, 6, 15),
+                shift(instant(2024, 11, 3, 6, 15), 30_000_000_000),
+            ],
+            "minute",
+            [3., 3.],
+        ),
+        // The hour that opens at the transition (03:00 EDT) holds both rows.
         (
             [instant(2024, 3, 10, 7, 0), instant(2024, 3, 10, 7, 10)],
             "hour",
+            [3., 3.],
         ),
-        // Two transitions can lie in the span even when both observations
-        // have the same offset and lie at unambiguous civil times.
+        // Two transitions between the rows: the bins stay one hour long.
         (
             [instant(2024, 1, 2, 5, 0), instant(2024, 12, 2, 5, 0)],
             "hour",
+            [1., 2.],
         ),
     ] {
-        let result = transform(
+        let grouped = transform(
             tensor(&[1., 2.], 2, 1),
             zoned_instants(&instants, ny),
             vec![Value::string(unit), method.clone()],
-        );
-        let Err(error) = result else {
-            panic!("{ny} {unit}: expected named-zone transition refusal");
-        };
-        assert!(error.to_string().contains("use explicit datetime edges"));
+        )
+        .unwrap();
+        assert_eq!(numeric(grouped.value()), sums, "{ny} {unit} {instants:?}");
     }
 }
 

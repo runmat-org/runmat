@@ -52,3 +52,16 @@ pub fn unique_path(prefix: &str) -> std::path::PathBuf {
         .expect("fixture working directory")
         .join(format!("{prefix}_{sequence}.tmp"))
 }
+
+/// Pin the native filesystem to the calling test thread. Tests that write real
+/// files and read them back through the Runtime use it so that another test
+/// installing a mock process-wide provider at the same time cannot redirect
+/// their reads.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn native_files() -> runmat_filesystem::ThreadProviderGuard {
+    runmat_filesystem::pin_thread_provider(std::sync::Arc::new(runmat_filesystem::NativeFsProvider))
+}
+
+/// The browser has one virtual filesystem per test fixture; nothing to pin.
+#[cfg(target_arch = "wasm32")]
+pub fn native_files() {}

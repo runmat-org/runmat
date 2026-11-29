@@ -25,7 +25,8 @@ async fn profile_builtin(
     let result = runtime
         .dispatch_selected_profile_arguments(args, outputs)
         .await?
-        .into_language_value()?;
+        .into_language_value(&runtime)
+        .await?;
     let Some(value) = result else {
         return Ok(RootedValueSequence::empty());
     };

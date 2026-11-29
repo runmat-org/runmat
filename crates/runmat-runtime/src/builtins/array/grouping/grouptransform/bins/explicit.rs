@@ -143,3 +143,62 @@ fn unique(labels: &[String]) -> bool {
     let mut seen = HashSet::with_capacity(labels.len());
     labels.iter().all(|label| seen.insert(label))
 }
+
+/// Duration grouping values binned by a vector of duration edges
+/// (www.mathworks.com/help/matlab/ref/grouptransform.html "groupbins").
+pub(super) async fn project_duration(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+    specification: &Value,
+    include_right: bool,
+) -> BuiltinResult<RootedValue> {
+    use crate::builtins::duration::duration_tensor_from_duration_value;
+    let edge_tensor = duration_tensor_from_duration_value(specification)?;
+    let edges = edge_tensor
+        .as_f64_slice()
+        .ok_or_else(|| invalid("grouptransform: invalid duration edge storage"))?;
+    validate_shape(edge_tensor.shape(), edges.len())?;
+    if edges
+        .windows(2)
+        .any(|pair| pair[0].partial_cmp(&pair[1]) != Some(std::cmp::Ordering::Less))
+    {
+        return Err(invalid(
+            "grouptransform: duration edges must be strictly increasing and cannot contain NaN",
+        ));
+    }
+    let (source, assignments) = regular::observe(
+        runtime,
+        || duration_tensor_from_duration_value(value),
+        |value| {
+            Ok(
+                interval::assign(value, edges, include_right, |a, b| a.partial_cmp(&b))
+                    .map(|bin| bin - 1),
+            )
+        },
+    )
+    .await?;
+    let rendered = super::super::builtin(runtime, "string", vec![specification.clone()]).await?;
+    let names = match rendered.value() {
+        Value::StringArray(array) => array
+            .data()
+            .iter()
+            .map(|label| {
+                label
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| invalid("grouptransform: missing duration edge label"))
+            })
+            .collect::<BuiltinResult<Vec<_>>>()?,
+        Value::String(label) => vec![label
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| invalid("grouptransform: missing duration edge label"))?],
+        _ => return Err(invalid("grouptransform: invalid duration edge labels")),
+    };
+    if !unique(&names) {
+        return Err(invalid(
+            "grouptransform: duration edges exceed the precision of their display format",
+        ));
+    }
+    regular::publish(runtime, source, assignments, labels(&names, include_right))
+}

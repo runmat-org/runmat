@@ -22,6 +22,18 @@ pub enum GraphicsCallbackKind {
     NativeFigureClose,
     AppEditorInput,
     AppEditorDraft,
+    /// A classic uicontrol ButtonDownFcn: a right-button press, or a
+    /// left-button press while the control is disabled or inactive.
+    AppControlButtonDown,
+    /// A classic uicontrol KeyPressFcn on the control with keyboard focus.
+    AppControlKeyPress,
+    /// A classic uicontrol KeyReleaseFcn on the control with keyboard focus.
+    AppControlKeyRelease,
+    /// A panel or button group's presented size changed (SizeChangedFcn).
+    AppPanelSizeChanged,
+    /// The legacy ResizeFcn of a panel or button group, run on the same
+    /// size change when SizeChangedFcn is empty.
+    AppPanelResize,
 }
 
 impl GraphicsCallbackKind {
@@ -30,7 +42,23 @@ impl GraphicsCallbackKind {
     }
 
     pub fn is_app_control(self) -> bool {
-        self.is_app_button() || self.is_app_editor() || self == Self::AppTabSelectionChanged
+        self.is_app_button()
+            || self.is_app_editor()
+            || self.is_app_control_input()
+            || self == Self::AppTabSelectionChanged
+    }
+
+    /// Pointer and key callbacks of a classic uicontrol. They run beside the
+    /// control's Callback and never change its Value.
+    pub fn is_app_control_input(self) -> bool {
+        matches!(
+            self,
+            Self::AppControlButtonDown
+                | Self::AppControlKeyPress
+                | Self::AppControlKeyRelease
+                | Self::AppPanelSizeChanged
+                | Self::AppPanelResize
+        )
     }
 
     pub fn is_app_editor(self) -> bool {
@@ -140,6 +168,69 @@ pub struct ContextTableInteraction {
     pub column_header: bool,
 }
 
+/// A key event on a classic uicontrol with keyboard focus, in the terms of
+/// the MATLAB KeyData event data: `key` is the key name (`'a'`, `'return'`,
+/// `'uparrow'`, `'f5'`), `character` the typed character, if any.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GraphicsAppControlKey {
+    pub key: &'static str,
+    pub character: Option<char>,
+    pub shift: bool,
+    pub control: bool,
+    pub alt: bool,
+    pub command: bool,
+}
+
+/// What a pointer or key gesture did on a classic uicontrol. The painter
+/// derives it from its own painted layout; the Runtime owner applies a
+/// slider, list box or pop-up choice to the control's current Value, and
+/// routes `ButtonDown` and `Key` to the control's ButtonDownFcn,
+/// KeyPressFcn or KeyReleaseFcn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GraphicsAppControlChoice {
+    /// The slider thumb was released at this fraction of the track (0 to 1).
+    SliderFraction(f64),
+    /// A click on the slider trough or an arrow: one step toward the pointer.
+    SliderStep { increase: bool, major: bool },
+    /// A zero-based list item. `toggle` (Ctrl/Cmd) and `extend` (Shift)
+    /// apply only to a list box that admits several selected items.
+    Item {
+        index: u32,
+        toggle: bool,
+        extend: bool,
+    },
+    /// The wheel scrolled a list box so this zero-based item is the first
+    /// visible row. It updates ListboxTop and does not run the Callback.
+    ListTop(u32),
+    /// A press that runs ButtonDownFcn (see
+    /// [`GraphicsCallbackKind::AppControlButtonDown`]).
+    ButtonDown,
+    /// The host presented a panel or button group at this size (pixels) in a
+    /// new scene. The Runtime owner runs SizeChangedFcn, else ResizeFcn, when
+    /// the size differs from the last one it ran them for.
+    SizeChanged { width: f64, height: f64 },
+    /// A key press (`released: false`) or release on the focused control.
+    Key {
+        released: bool,
+        key: GraphicsAppControlKey,
+    },
+}
+
+impl GraphicsAppControlChoice {
+    /// The control callback this gesture runs instead of the Callback, if any.
+    pub fn input_role(&self) -> Option<GraphicsCallbackKind> {
+        match self {
+            Self::ButtonDown => Some(GraphicsCallbackKind::AppControlButtonDown),
+            Self::Key {
+                released: false, ..
+            } => Some(GraphicsCallbackKind::AppControlKeyPress),
+            Self::Key { released: true, .. } => Some(GraphicsCallbackKind::AppControlKeyRelease),
+            Self::SizeChanged { .. } => Some(GraphicsCallbackKind::AppPanelSizeChanged),
+            _ => None,
+        }
+    }
+}
+
 /// Descriptive host selection, not authority minted by numeric coordinates.
 /// The Runtime owner must validate every exact lease before and after a call.
 #[derive(Clone, Debug)]
@@ -159,6 +250,8 @@ pub enum GraphicsCallbackRolePayload {
         figure: super::GraphicsReceiverRef,
         scene: super::GraphicsSceneLease,
         control: super::GraphicsReceiverRef,
+        /// Present for a classic slider, list box or pop-up menu gesture.
+        choice: Option<GraphicsAppControlChoice>,
     },
     AppTabSelection {
         figure: super::GraphicsReceiverRef,
@@ -235,7 +328,13 @@ impl GraphicsCallbackRolePayload {
                     | GraphicsCallbackKind::ZoomButtonDownFilter
             ) | (
                 Self::AppButton { .. },
-                GraphicsCallbackKind::AppButtonPushed | GraphicsCallbackKind::AppButtonValueChanged
+                GraphicsCallbackKind::AppButtonPushed
+                    | GraphicsCallbackKind::AppButtonValueChanged
+                    | GraphicsCallbackKind::AppControlButtonDown
+                    | GraphicsCallbackKind::AppControlKeyPress
+                    | GraphicsCallbackKind::AppControlKeyRelease
+                    | GraphicsCallbackKind::AppPanelSizeChanged
+                    | GraphicsCallbackKind::AppPanelResize
             ) | (
                 Self::AppTabSelection { .. },
                 GraphicsCallbackKind::AppTabSelectionChanged

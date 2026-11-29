@@ -1,6 +1,7 @@
 //! Ordinary script/function/project checks, using the same project frontend as
 //! `runmat check`. No execution, JIT, collector or foreign runtime is started.
 mod host;
+mod live_source;
 mod parse_tree;
 mod policy;
 mod replacements;
@@ -8,9 +9,27 @@ mod runtime_port;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
 
+/// Native hosts admit the run's memory per run (the native runner installs the
+/// publication memory authority; without one, this machine's admissible memory
+/// applies). Tests cap it at a fixed figure so fixes get the same workspace
+/// budget on every machine.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn admit_test_run_memory() {
+    use runmat_runtime::analysis::{replace_fea_runtime, FeaRuntimeConfig};
+    let current = replace_fea_runtime(FeaRuntimeConfig::default()).expect("analysis config");
+    let cap = current
+        .publication_staging_cap_bytes
+        .or(Some(256 * 1024 * 1024));
+    replace_fea_runtime(FeaRuntimeConfig {
+        publication_staging_cap_bytes: cap,
+        ..current
+    })
+    .expect("admit test run memory");
+}
+
 pub use host::{check_source, check_source_for_analyzer, check_source_with_runtime_settings};
 use runmat_config::runtime::{ConfigurationPolicy, LanguageCompatMode};
-use runmat_runtime::context::AnalyzerComplexity;
+use runmat_runtime::context::{AnalyzerComplexity, AnalyzerLineExtent};
 use runmat_static_analysis::{
     frontend::{AnalysisDomains, ResolutionEvidence},
     project::check_report::CheckDiagnostic,
@@ -110,6 +129,7 @@ pub struct AnalyzerFacts {
     pub source_revision: runmat_execution::Digest,
     pub complexity: Vec<AnalyzerComplexity>,
     pub suppressed: Vec<SuppressedDiagnostic>,
+    multiline: std::collections::BTreeMap<usize, Vec<AnalyzerLineExtent>>,
 }
 
 #[derive(Debug)]

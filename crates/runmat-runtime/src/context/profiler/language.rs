@@ -92,22 +92,45 @@ pub enum ProfilerLanguageProjection {
     Changed,
     Status(RootedValue),
     Info(ProfilerInfoProjection),
+    /// `profile('info')` with no collected statistics.
+    EmptyInfo(ProfilerOptions),
+    /// `profile viewer`: collection stopped; the caller presents this report.
+    Viewer(Box<ProfilerLanguageProjection>),
 }
+
 impl ProfilerLanguageProjection {
-    /// A language adapter can publish status or a completed transition. Info
-    /// refuses unavailable fields instead of substituting zero/empty metadata.
-    pub fn into_language_value(self) -> Result<Option<RootedValue>, crate::RuntimeError> {
+    /// A completed transition publishes nothing; status and info publish
+    /// their structures. Info builds the full R2026a report from the stopped
+    /// snapshot.
+    pub async fn into_language_value(
+        self,
+        runtime: &RuntimeContext,
+    ) -> Result<Option<RootedValue>, crate::RuntimeError> {
         match self {
             Self::Changed => Ok(None),
             Self::Status(value) => Ok(Some(value)),
+            Self::EmptyInfo(options) => {
+                let captured = CapturedHostAllocation::capture(runtime)
+                    .map_err(|cause| allocation(runtime, cause))?;
+                super::full_report::empty_info_report(
+                    runtime,
+                    &captured,
+                    options.history,
+                    options.timer,
+                )
+                .map(Some)
+            }
+            Self::Viewer(report) => {
+                runtime.present_profiler_viewer(*report).await?;
+                Ok(None)
+            }
             Self::Info(info) => {
-                let prerequisites = info.prerequisites();
-                Err(crate::build_runtime_error(prerequisites.to_string())
-                    .with_builtin("profile")
-                    .with_identifier("RunMat:Profiler:IncompleteReport")
-                    .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
-                    .with_source(prerequisites)
-                    .build())
+                let captured = CapturedHostAllocation::capture(runtime)
+                    .map_err(|cause| allocation(runtime, cause))?;
+                info.snapshot
+                    .project_full_info_captured(runtime, &captured)
+                    .await
+                    .map(Some)
             }
         }
     }
@@ -362,16 +385,28 @@ impl RuntimeContext {
                 .map_err(|_| invalid("argument backing exceeded its admitted size"))?;
         }
         if tokens.len() == 1 && tokens[0].as_str() == "viewer" {
-            return Err(invalid("this host has no qualified profiler viewer"));
+            if requested_outputs != 0 {
+                return Err(invalid("profile viewer returns no outputs"));
+            }
+            return Ok(ProfilerLanguageProjection::Viewer(Box::new(
+                self.apply_profile_request_captured(
+                    ProfilerControlRequest::current_report(),
+                    budget,
+                    &captured,
+                )
+                .await?,
+            )));
         }
         let request = ProfilerControlRequest::parse_tokens(tokens.iter().map(|text| text.as_str()))
             .map_err(|cause| invalid(format_args!("{cause:?}")))?;
-        let expected = usize::from(matches!(
+        let returns_value = matches!(
             request.action,
             Some(ProfilerAction::Info | ProfilerAction::Status)
-        ));
-        if requested_outputs != expected {
-            return Err(invalid("controls require zero outputs and status/info require one; implicit display is unqualified"));
+        );
+        if requested_outputs > usize::from(returns_value) {
+            return Err(invalid(
+                "only profile('info') and profile('status') return an output",
+            ));
         }
         self.apply_profile_request_captured(request, budget, &captured)
             .await
@@ -379,7 +414,6 @@ impl RuntimeContext {
 
     /// Bare profsave uses the same selected Info transaction without creating
     /// a second language invocation or reselecting allocation authority.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) async fn dispatch_current_profiler_report_captured(
         &self,
         captured: &CapturedHostAllocation,
@@ -404,6 +438,13 @@ impl RuntimeContext {
                 .map_err(|cause| allocation(self, cause))
         };
         check()?;
+        if request.action == Some(ProfilerAction::Info)
+            && self.profiler_collector_status().is_none()
+        {
+            return Ok(ProfilerLanguageProjection::EmptyInfo(
+                self.profiler_control_status().options,
+            ));
+        }
         if request.action == Some(ProfilerAction::Status) {
             return self
                 .profiler_control_status()

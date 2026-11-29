@@ -26,7 +26,9 @@ impl MatlabSelection {
 
 mod entrypoints;
 pub(super) use entrypoints::{disp, info, read_dataset, write_attribute, write_dataset};
+pub(in crate::builtins) mod descriptors;
 
+pub(in crate::builtins) mod mat73;
 mod read;
 mod write;
 use read::read_dataset_value;
@@ -37,7 +39,7 @@ use write::{
 };
 
 fn open_file_read(builtin: &'static str, path: &Path) -> BuiltinResult<File> {
-    File::open(path).map_err(|err| {
+    descriptors::with_close_on_exec(path, File::open).map_err(|err| {
         io_error(
             builtin,
             format!("{builtin}: unable to open {}", path.display()),

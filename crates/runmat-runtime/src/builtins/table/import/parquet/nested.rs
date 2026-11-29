@@ -1,30 +1,12 @@
-//! Parquet nested columns that have an exact table or cell representation.
+//! Parquet LIST and STRUCT columns, read as cell columns and nested tables.
 use super::{invalid_variable, naming, projection, ParquetColumnBuilder, TABLE_CLASS};
 use crate::builtins::table::object::table_from_retained_columns_with_class_and_height;
 use crate::context::RuntimeContext;
 use crate::BuiltinResult;
-use arrow_array::{Array, GenericListArray, GenericStringArray, OffsetSizeTrait, StructArray};
-use arrow_schema::{DataType, Fields};
+use arrow_array::{Array, ArrayRef, GenericListArray, OffsetSizeTrait, StructArray};
+use arrow_schema::{DataType, FieldRef, Fields};
 use runmat_builtins::ParquetVariableNamingRule;
-use runmat_value::{StringArray, StringElement, Value};
-
-pub(in crate::builtins::table) fn plain_nested_parquet_field(kind: &DataType) -> bool {
-    matches!(
-        kind,
-        DataType::Boolean
-            | DataType::Int8
-            | DataType::Int16
-            | DataType::Int32
-            | DataType::Int64
-            | DataType::UInt8
-            | DataType::UInt16
-            | DataType::UInt32
-            | DataType::UInt64
-            | DataType::Float64
-            | DataType::Utf8
-            | DataType::LargeUtf8
-    )
-}
+use runmat_value::{CellArray, Value};
 
 pub(super) struct StructColumn {
     fields: Fields,
@@ -33,13 +15,14 @@ pub(super) struct StructColumn {
 }
 
 impl StructColumn {
+    /// Every field type that reads as a top-level column reads as a nested
+    /// table variable, including lists, categoricals, timestamps and deeper
+    /// structs, so parquetwrite's nested tables and timetables read back.
     pub(super) fn new(fields: &Fields) -> BuiltinResult<Self> {
-        if fields.is_empty()
-            || fields
-                .iter()
-                .any(|field| !plain_nested_parquet_field(field.data_type()))
-        {
-            return Err(invalid_variable("parquetread: a nested table requires supported flat string, double, integer, or logical columns"));
+        if fields.is_empty() {
+            return Err(invalid_variable(
+                "parquetread: a nested table requires at least one field",
+            ));
         }
         Ok(Self {
             fields: fields.clone(),
@@ -62,16 +45,6 @@ impl StructColumn {
             ));
         }
         for (input, column) in structure.columns().iter().zip(&mut self.columns) {
-            if input.null_count() != 0
-                && !matches!(
-                    input.data_type(),
-                    DataType::Utf8 | DataType::LargeUtf8 | DataType::Float64
-                )
-            {
-                return Err(invalid_variable(
-                    "parquetread: null logical or integer nested table values are unavailable",
-                ));
-            }
             projection::append_array(input.as_ref(), column)?;
         }
         self.rows = self.rows.checked_add(structure.len()).ok_or_else(|| {
@@ -93,8 +66,7 @@ impl StructColumn {
         let names = naming::project(physical.iter().map(String::as_str), &physical, rule)?;
         let mut columns = Vec::with_capacity(self.columns.len());
         for column in self.columns {
-            // These admitted primitive columns cannot suspend for host time
-            // services. Use the same conversion as a top-level column.
+            // Use the same conversion as a top-level column.
             columns.push(Box::pin(column.into_value(runtime, rule)).await?);
         }
         table_from_retained_columns_with_class_and_height(
@@ -108,48 +80,64 @@ impl StructColumn {
     }
 }
 
-pub(super) fn append_lists<O: OffsetSizeTrait>(
-    input: &dyn Array,
-    output: &mut Vec<Value>,
-) -> BuiltinResult<()> {
-    let lists = input
-        .as_any()
-        .downcast_ref::<GenericListArray<O>>()
-        .ok_or_else(|| invalid_variable("parquetread: invalid LIST column"))?;
-    for row in 0..lists.len() {
-        if lists.is_null(row) {
-            return Err(invalid_variable(
-                "parquetread: a null LIST cannot be read as an empty string vector",
-            ));
-        }
-        let values = lists.value(row);
-        let strings = match values.data_type() {
-            DataType::Utf8 => string_vector::<i32>(values.as_ref())?,
-            DataType::LargeUtf8 => string_vector::<i64>(values.as_ref())?,
-            _ => {
-                return Err(invalid_variable(
-                    "parquetread: expected string-valued LIST items",
-                ))
-            }
-        };
-        output.push(strings);
-    }
-    Ok(())
+/// A LIST column reads as a cell column vector. Each row's items read with
+/// the same conversion as a top-level column of the item type, so a row is a
+/// column vector of numbers, logicals or strings, a cell of nested lists, or
+/// a table of struct items. Null numeric items read as NaN and null strings
+/// as missing.
+pub(super) struct ListColumn {
+    item: FieldRef,
+    rows: Vec<ArrayRef>,
 }
 
-fn string_vector<O: OffsetSizeTrait>(values: &dyn Array) -> BuiltinResult<Value> {
-    let values = values
-        .as_any()
-        .downcast_ref::<GenericStringArray<O>>()
-        .ok_or_else(|| invalid_variable("parquetread: invalid LIST string storage"))?;
-    let entries = values
-        .iter()
-        .map(|item| match item {
-            Some(text) => StringElement::text(text),
-            None => StringElement::Missing,
+impl ListColumn {
+    pub(super) fn new(item: &FieldRef) -> BuiltinResult<Self> {
+        // Validate the item type once, before any rows are read.
+        ParquetColumnBuilder::from_arrow(item, None)?;
+        Ok(Self {
+            item: item.clone(),
+            rows: Vec::new(),
         })
-        .collect();
-    StringArray::from_elements_unbounded(entries, vec![values.len(), 1])
-        .map(Value::StringArray)
-        .map_err(invalid_variable)
+    }
+
+    pub(super) fn append(&mut self, input: &dyn Array) -> BuiltinResult<()> {
+        match input.data_type() {
+            DataType::List(_) => self.append_rows::<i32>(input),
+            DataType::LargeList(_) => self.append_rows::<i64>(input),
+            _ => Err(invalid_variable("parquetread: invalid LIST column")),
+        }
+    }
+
+    fn append_rows<O: OffsetSizeTrait>(&mut self, input: &dyn Array) -> BuiltinResult<()> {
+        let lists = input
+            .as_any()
+            .downcast_ref::<GenericListArray<O>>()
+            .ok_or_else(|| invalid_variable("parquetread: invalid LIST column"))?;
+        for row in 0..lists.len() {
+            if lists.is_null(row) {
+                return Err(invalid_variable(
+                    "parquetread: a null LIST row has no cell representation",
+                ));
+            }
+            self.rows.push(lists.value(row));
+        }
+        Ok(())
+    }
+
+    pub(super) async fn finish(
+        self,
+        runtime: Option<&RuntimeContext>,
+        rule: ParquetVariableNamingRule,
+    ) -> BuiltinResult<Value> {
+        let mut values = Vec::with_capacity(self.rows.len());
+        for row in &self.rows {
+            let mut column = ParquetColumnBuilder::from_arrow(&self.item, None)?;
+            projection::append_array(row.as_ref(), &mut column)?;
+            values.push(Box::pin(column.into_value(runtime, rule)).await?);
+        }
+        let len = values.len();
+        CellArray::new(values, len, 1)
+            .map(Value::Cell)
+            .map_err(invalid_variable)
+    }
 }

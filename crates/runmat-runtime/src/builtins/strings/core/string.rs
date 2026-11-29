@@ -73,6 +73,18 @@ async fn string_builtin(
             "string",
         )?;
     }
+    // string(t, fmt) and string(t, fmt, locale) for datetime arrays.
+    if (1..=2).contains(&rest.len()) && crate::builtins::datetime::is_datetime_object(&value) {
+        if let Some(array) = crate::builtins::datetime::datetime_string_array_with_format(
+            &value,
+            &rest[0],
+            rest.get(1),
+        )
+        .map_err(|err| string_flow(err.message().to_string()))?
+        {
+            return Ok(Value::StringArray(array));
+        }
+    }
     if !rest.is_empty() {
         let extension = if rest.len() == 1 && is_encoding_call_shape(&value, &rest[0]) {
             &STRING_ENCODING_EXTENSION
@@ -714,6 +726,11 @@ async fn convert_to_string_array(
     {
         return Ok(array);
     }
+    if let Some(array) = crate::builtins::datetime::calendar_duration_string_array(&value)
+        .map_err(|err| string_flow(err.message().to_string()))?
+    {
+        return Ok(array);
+    }
     match value {
         Value::String(s) => StringArray::from_elements_unbounded(vec![s], vec![1, 1])
             .map_err(|e| string_flow(format!("string: {e}"))),
@@ -747,6 +764,29 @@ async fn convert_to_string_array(
                 .await
                 .map_err(|flow| remap_string_flow(flow))?;
             convert_to_string_array(gathered, encoding).await
+        }
+        // string(C) of a categorical (or nominal) array gives the category
+        // name of each element and <missing> for undefined elements
+        // (www.mathworks.com/help/matlab/ref/string.html, "categorical").
+        Value::Object(object)
+            if object.is_class(runmat_types::standard::CATEGORICAL)
+                || object.is_class(runmat_types::standard::NOMINAL) =>
+        {
+            let labels = crate::builtins::table::categorical_observation_labels(&object)
+                .map_err(|err| string_flow(err.message().to_string()))?;
+            let shape = match object.property("Codes") {
+                Some(Value::Tensor(codes)) => codes.shape().to_vec(),
+                _ => vec![labels.len(), usize::from(!labels.is_empty())],
+            };
+            let elements = labels
+                .into_iter()
+                .map(|label| match label {
+                    Some(text) => runmat_value::StringElement::text(text),
+                    None => runmat_value::StringElement::Missing,
+                })
+                .collect();
+            StringArray::from_elements_unbounded(elements, shape)
+                .map_err(|e| string_flow(format!("string: {e}")))
         }
         Value::ObjectArray(_) | Value::Object(_) | Value::HandleObject(_) | Value::Listener(_) => Err(string_flow(
             "string: unsupported conversion from handle-based objects. Use class-specific formatters.",

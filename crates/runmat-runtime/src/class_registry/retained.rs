@@ -6,13 +6,7 @@ use super::*;
 pub fn visit_static_property_retained_values(
     visitor: &mut dyn FnMut(&Value) -> Option<()>,
 ) -> Option<()> {
-    let current = std::thread::current().id();
-    if STATIC_VALUE_THREADS
-        .lock()
-        .ok()?
-        .iter()
-        .any(|thread| *thread != current)
-    {
+    if runmat_gc::gc_other_threads_hold_roots() {
         return None;
     }
     let mut result = Some(());

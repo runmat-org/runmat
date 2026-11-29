@@ -154,6 +154,7 @@ fn register_descriptor_class(
             properties,
             methods: if name == PARQUET_DATASTORE_CLASS
                 || name == runmat_builtins::ROWFILTER_STANDARD_CLASS
+                || name == CATEGORICAL_CLASS
             {
                 crate::class_registry::standard_runtime_methods(name)
             } else {

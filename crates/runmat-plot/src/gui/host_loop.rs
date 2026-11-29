@@ -21,7 +21,6 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Weak};
 use std::task::{Context, Poll};
 use winit::application::ApplicationHandler;
-use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, Event, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
@@ -549,7 +548,8 @@ fn open_window(
     let result = (|| {
         let attributes = Window::default_attributes()
             .with_title(&request.config.title)
-            .with_inner_size(PhysicalSize::new(
+            // Logical pixels: apps keep their size on high-DPI displays.
+            .with_inner_size(winit::dpi::LogicalSize::new(
                 request.config.width,
                 request.config.height,
             ))

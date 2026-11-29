@@ -80,6 +80,9 @@ impl FitctreeOption {
                 | Self::SplitCriterion
                 | Self::Weights
                 | Self::ScoreTransform
+                | Self::CategoricalPredictors
+                | Self::AlgorithmForCategorical
+                | Self::MaxNumCategories
         )
     }
 }

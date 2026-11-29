@@ -2,8 +2,9 @@
 
 The application preference host owns a typed custom-settings tree alongside
 flat `getpref` groups. The language `settings` root, group operations and setting
-value properties now use live session-issued handles over that tree. Product
-factory inventory and installation writes remain open.
+value properties now use live session-issued handles over that tree. Installation values live in a
+separate installation-scoped settings document. RunMat publishes no product
+factory settings.
 
 ## Follow the reference value lifetimes
 
@@ -306,10 +307,32 @@ All of these additions remain unrun in this source-only lane.
 
 The API remains open for these owners and qualifications:
 
-- Supply factory definitions and installation-write authority from the product
-  host. No MATLAB Editor or other product inventory has been invented. Merge
-  the custom namespace with that host inventory without name collisions and
-  compute ActiveValue rather than keep a stale copy.
+- Supply product factory definitions once the client names the `matlab.*`
+  settings RunMat should publish (the R2026a pages name only
+  `matlab.editor.language.matlab.comments.MaxWidth`, an Editor setting RunMat
+  has no behaviour for). Merge that inventory with the custom namespace without
+  name collisions and compute ActiveValue rather than keep a stale copy.
+
+## Store installation values in the installation document
+
+`RuntimeServicePorts::installation_settings` selects an installation-scoped
+settings document. Native Core opens `runmat-installation-settings-v1.json`
+beside the running executable; a host can install another document with
+`RunMatSession::install_installation_settings` before first execution. Child
+sessions inherit the caller's document.
+
+A setting's InstallationValue is the stored value of the setting at the same
+group/setting path in that document. Assigning it first validates the candidate
+with the setting's effective ValidationFcn, as personal and temporary
+assignments do, then creates missing mirror groups and the mirror setting and
+writes the value. ReadOnly does not block it, because the reference restricts
+only personal and temporary values. `clearInstallationValue` errors when no
+installation value is set. Removing a custom setting leaves its installation
+value in place, because other users share the document. A host without an
+installation document, such as the browser, reports no installation value and
+rejects assignment with `installation settings are not writable in this host`.
+ActiveValue takes the first set layer in the order temporary, personal,
+installation, factory.
 - Route receiver mutations through the identity-checked host method, never the
   path-oriented administration primitive. Qualify the public error behavior of
   stale objects after deletion/recreation against the pinned MATLAB runtime.

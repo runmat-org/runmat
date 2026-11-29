@@ -169,7 +169,6 @@ pub(super) struct HostState {
     pub liveness: Option<
         runmat_execution::resource::ExactShared<runmat_native_codegen::NativeProgramLiveness>,
     >,
-    pub(super) transient_ordered_product: bool,
     pub function: NativeFunction,
     pub functions: Arc<Vec<NativeFunction>>,
     pub runtime: RuntimeContext,

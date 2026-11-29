@@ -320,9 +320,6 @@ caught = '';
 try; jj = batch('x = 1;','Pool',-1); catch err; caught = err.identifier; end
 assert(strcmp(caught,'RunMat:batch:InvalidPool'), caught);
 caught = '';
-try; jj = batch('x = 1;','Pool',2); catch err; caught = err.identifier; end
-assert(strcmp(caught,'RunMat:batch:UnsupportedPool'), caught);
-caught = '';
 try; jj = batch('x = 1;','CaptureDiary',2); catch err; caught = err.identifier; end
 assert(strcmp(caught,'RunMat:batch:InvalidOption'), caught);
 caught = '';
@@ -509,6 +506,82 @@ fprintf('BATCH_NESTED_OK\n');
     );
 }
 
+/// A batch Script resolves its user functions on the job's path: the job's
+/// CurrentFolder first, then AdditionalPaths, then the client path. A
+/// function the client session has already loaded does not take precedence.
+#[test]
+fn batch_script_jobs_resolve_functions_on_the_job_path() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    for (folder, value) in [("", 1), ("jobdir", 2)] {
+        let dir = root.join(folder);
+        fs::create_dir_all(&dir).expect("create folder");
+        fs::write(
+            dir.join("shadow_fn.m"),
+            format!("function y = shadow_fn()\ny = {value};\nend\n"),
+        )
+        .expect("write shadow_fn");
+    }
+    for (folder, value) in [("clientlib", 10), ("joblib", 20)] {
+        let dir = root.join(folder);
+        fs::create_dir_all(&dir).expect("create folder");
+        fs::write(
+            dir.join("path_fn.m"),
+            format!("function y = path_fn()\ny = {value};\nend\n"),
+        )
+        .expect("write path_fn");
+    }
+    let script = root.join("batch_job_path.m");
+    fs::write(
+        &script,
+        format!(
+            r#"
+cd('{root}');
+jobdir = fullfile('{root}', 'jobdir');
+% CurrentFolder is searched before the client's folder.
+j = batch('s = shadow_fn();', 'CurrentFolder', jobdir);
+wait(j); r = load(j);
+assert(r.s == 2, num2str(r.s));
+% Without CurrentFolder the job starts in the client's folder.
+j = batch('s = shadow_fn();');
+wait(j); r = load(j);
+assert(r.s == 1, num2str(r.s));
+% A function the client has loaded does not replace the job's copy.
+assert(shadow_fn() == 1);
+j = batch('s = shadow_fn();', 'CurrentFolder', jobdir);
+wait(j); r = load(j);
+assert(r.s == 2, num2str(r.s));
+% AdditionalPaths precede the client path.
+addpath(fullfile('{root}', 'clientlib'));
+assert(path_fn() == 10);
+j = batch('p = path_fn();', 'AdditionalPaths', fullfile('{root}', 'joblib'));
+wait(j); r = load(j);
+assert(r.p == 20, num2str(r.p));
+% With the client path only, the client's copy resolves.
+j = batch('p = path_fn();');
+wait(j); r = load(j);
+assert(r.p == 10, num2str(r.p));
+fprintf('BATCH_JOB_PATH_OK\n');
+"#,
+            root = root.display()
+        ),
+    )
+    .expect("write job path script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("BATCH_JOB_PATH_OK"),
+        "batch job path lookup failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
 /// The documented call forms of maxNumCompThreads, canUseGPU,
 /// gpuDeviceCount and getCurrentCluster on the client.
 #[test]
@@ -659,6 +732,251 @@ fprintf('BATCH_FUNCTION_OPTIONS_OK\n');
     );
 }
 
+/// `Pool`: the job's worker opens a pool of the requested size, as large as
+/// possible in a `[min max]` range. A Script job's parfor (calling a helper
+/// file), spmd and parfeval run on it; a Function job's parfeval does. A
+/// parfor inside a function file fails on the client too (its region is not
+/// in the caller's selected program), so Function jobs do not test it here.
+/// parfor in a function file's primary function and in one of its local
+/// functions: `pool_fn(k)` returns `[3*k*(k+1)/2, NumWorkers]`.
+const POOL_FN_WITH_PARFOR: &str = "function [t, n] = pool_fn(k)\nt = 0;\nparfor i = 1:k\n    u = pool_helper(i);\n    t = t + u;\nend\nt = t + local_par(k);\np = gcp('nocreate');\nn = p.NumWorkers;\nend\n\nfunction s = local_par(k)\ns = 0;\nparfor i = 1:k\n    s = s + i;\nend\nend\n";
+
+#[test]
+fn parfor_inside_function_files_runs_in_the_callee_unit() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    fs::write(
+        root.join("pool_helper.m"),
+        "function y = pool_helper(x)\ny = x * 2;\nend\n",
+    )
+    .expect("write helper");
+    fs::write(root.join("pool_fn.m"), POOL_FN_WITH_PARFOR).expect("write pool_fn");
+    // A second file function whose parfor calls into pool_fn: two units deep.
+    fs::write(
+        root.join("outer_fn.m"),
+        "function r = outer_fn(k)\nr = zeros(1,k);\nparfor i = 1:k\n    r(i) = i;\nend\n[a, ~] = pool_fn(k);\nr = sum(r) + a;\nend\n",
+    )
+    .expect("write outer_fn");
+    let script = root.join("client_parfor_in_functions.m");
+    fs::write(
+        &script,
+        format!(
+            r#"
+cd('{root}');
+pool = parpool(2);
+% Client: parfor inside a function file and inside its local function.
+[a, b] = pool_fn(3);
+assert(a == 18 && b == 2, sprintf('client pool_fn: %d %d', a, b));
+% A file function whose parfor sits next to a call into another file.
+r = outer_fn(4);
+assert(r == 40, sprintf('client outer_fn: %d', r));
+% A local function of this script holding a parfor.
+assert(script_local_par(5) == 15);
+% Client session handles: a future, a Composite and a cluster object.
+f = parfeval(@plus, 1, 1, 2);
+assert(fetchOutputs(f) == 3);
+spmd
+    v = spmdIndex;
+end
+% A Composite has one entry per pool worker.
+assert(numel(v) == 2 && isequal(size(v), [1 2]) && v{{end}} == 2, 'Composite numel/end');
+cl = parcluster();
+kept = 3;
+delete(pool);
+% Script job: the same calls inside the job's code. The job copies the
+% client workspace except session handles (pool, future, Composite, cluster),
+% as MATLAB copies it except job and task objects.
+j = batch(['[a, b] = pool_fn(3); r = outer_fn(4); k = 7 + kept;' ...
+    'seen = [exist(''pool'',''var'') exist(''f'',''var'') exist(''v'',''var'') exist(''cl'',''var'')];'],'Pool',2);
+wait(j); s = load(j);
+assert(s.a == 18 && s.b == 2 && s.r == 40, 'script job');
+assert(s.k == 10 && isequal(s.seen, [0 0 0 0]), 'script job workspace copy');
+% An explicit Workspace struct drops the same handles and copies the rest.
+j = batch('w = exist(''f'',''var'') + exist(''n'',''var'');','Workspace',struct('f',f,'n',3,'p',pool));
+wait(j); s = load(j);
+assert(s.w == 1 && ~isfield(s,'f') && ~isfield(s,'p') && s.n == 3, 'explicit workspace');
+fprintf('PARFOR_IN_FUNCTIONS_OK\n');
+
+function s = script_local_par(k)
+s = 0;
+parfor i = 1:k
+    s = s + i;
+end
+end
+"#,
+            root = root.display()
+        ),
+    )
+    .expect("write client script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("PARFOR_IN_FUNCTIONS_OK"),
+        "parfor in function files failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
+#[test]
+fn batch_jobs_open_their_pool_for_parfor_spmd_and_parfeval() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let files = [
+        (
+            "pool_helper.m",
+            "function y = pool_helper(x)\ny = x * 2;\nend\n",
+        ),
+        (
+            "pool_body.m",
+            "p = gcp('nocreate');\nn = p.NumWorkers;\ns = 0;\nparfor i = 1:8\n    s = s + pool_helper(i);\nend\ny = zeros(1,4);\nparfor i = 1:4\n    y(i) = pool_helper(i);\nend\nys = sum(y);\nf = parfeval(@pool_helper, 1, 21);\nq = fetchOutputs(f);\nspmd\n    v = spmdIndex;\nend\nm = v{n};\nhasC = exist('c','var');\n",
+        ),
+        (
+            "pool_fn.m",
+            POOL_FN_WITH_PARFOR,
+        ),
+    ];
+    for (name, text) in files {
+        fs::write(root.join(name), text).expect("write pool file");
+    }
+    let script = root.join("batch_pool_forms.m");
+    fs::write(
+        &script,
+        format!(
+            r#"
+cd('{root}');
+c = parcluster();
+assert(c.NumWorkers >= 4, 'the pool test needs four local workers');
+% Script jobs: each documented Pool form gives the job a pool of that size.
+pools = {{2, [1 3], int8(2), uint16([1 2]), [0 2], single(3)}};
+sizes = [2 3 2 2 2 3];
+for k = 1:numel(pools)
+    pk = pools{{k}};
+    j = batch('pool_body','Pool',pk);
+    wait(j); r = load(j);
+    assert(r.n == sizes(k), sprintf('form %d: %d workers', k, r.n));
+    assert(r.s == 72 && r.ys == 20 && r.q == 42 && r.m == sizes(k), sprintf('form %d', k));
+    % The job's own pool, future and Composite stay on the worker, and the
+    % client's cluster object stays on the client.
+    assert(r.hasC == 0 && ~isfield(r,'p') && ~isfield(r,'f') && ~isfield(r,'v'), sprintf('form %d handles', k));
+end
+% Pool 0 runs the job on one worker, with no pool; parfor runs serially.
+j = batch(sprintf('e = isempty(gcp(''nocreate''));\ns = 0;\nparfor i = 1:4\n    s = s + i;\nend'),'Pool',0);
+wait(j); r = load(j);
+assert(r.e && r.s == 10);
+% Expression job with a pool.
+j = batch('x = pool_helper(5); p = gcp(''nocreate''); n = p.NumWorkers;','Pool',2);
+wait(j); r = load(j);
+assert(r.x == 10 && r.n == 2);
+% Function jobs: handle and name, scalar and range.
+% pool_fn runs parfor in its own body and in a local function of its file.
+j = batch(@pool_fn,2,{{4}},'Pool',2);
+wait(j); o = fetchOutputs(j); t = o{{1}}; n = o{{2}};
+assert(t == 30 && n == 2, num2str(t));
+j = batch('pool_fn',2,{{3}},'Pool',[1 3]);
+wait(j); o = fetchOutputs(j); t = o{{1}}; n = o{{2}};
+assert(t == 18 && n == 3, num2str(t));
+fprintf('BATCH_POOL_OK\n');
+"#,
+            root = root.display()
+        ),
+    )
+    .expect("write batch pool script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("BATCH_POOL_OK"),
+        "batch pool forms failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
+#[test]
+fn parallel_executor_calls_take_member_and_list_arguments() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let script = root.join("member_arguments.m");
+    fs::write(
+        &script,
+        format!(
+            r#"
+cd('{root}');
+c = parcluster();
+s.n = 1; s.two = 2; s.mode = 'nocreate';
+% batch: output count, inputs and Pool from member accesses.
+j = batch(@plus, s.n, {{c.NumWorkers, 2}});
+wait(j); o = fetchOutputs(j);
+assert(o{{1}} == c.NumWorkers + 2, 'batch member output count');
+j = batch(@plus, 1, {{1, 2}}, 'Pool', s.n);
+wait(j); o = fetchOutputs(j);
+assert(o{{1}} == 3, 'batch member Pool');
+try
+    batch(@plus, 1, {{2, 3}}, 'Pool', c.NumWorkers);
+    error('expected the N+1 rule to refuse the pool');
+catch err
+    assert(strcmp(err.identifier, 'RunMat:batch:InsufficientWorkers'), err.identifier);
+end
+% batch options from a comma-separated list.
+opts = {{'Pool', 1}};
+j = batch(@plus, 1, {{4, 5}}, opts{{:}});
+wait(j); o = fetchOutputs(j);
+assert(o{{1}} == 9, 'batch list options');
+% parpool and gcp with member arguments.
+pool = parpool(s.two);
+assert(pool.NumWorkers == 2);
+p = gcp(s.mode);
+assert(p.NumWorkers == 2);
+% parfeval: member inputs and output count; fetchOutputs/fetchNext from members.
+f = parfeval(@plus, s.n, c.NumWorkers, 2);
+assert(fetchOutputs(f) == c.NumWorkers + 2);
+h.f = parfeval(pool, @plus, 1, 3, s.two);
+assert(fetchOutputs(h.f) == 5);
+h.g = parfeval(@plus, 1, 6, 1);
+[k, v] = fetchNext(h.g);
+assert(k == 1 && v == 7);
+args = {{parfeval(@plus, 1, 1, 1), s.two * 30}};
+[k, v] = fetchNext(args{{:}});
+assert(k == 1 && v == 2);
+delete(pool);
+% pools{{k}} passed straight to batch inside a for loop.
+pools = {{1, [1 2]}};
+for k = 1:numel(pools)
+    j = batch(@plus, 1, {{k, 1}}, 'Pool', pools{{k}});
+    wait(j); o = fetchOutputs(j);
+    assert(o{{1}} == k + 1, sprintf('loop form %d', k));
+end
+fprintf('MEMBER_ARGUMENTS_OK\n');
+"#,
+            root = root.display()
+        ),
+    )
+    .expect("write member argument script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("MEMBER_ARGUMENTS_OK"),
+        "member arguments failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
 #[test]
 fn batch_rejects_unsupported_forms_before_submitting_work() {
     let workspace = TempDir::new().expect("temporary workspace");
@@ -673,11 +991,6 @@ fn batch_rejects_unsupported_forms_before_submitting_work() {
         ("batch('x = 1;','Pool',[3 2]);", "RunMat:batch:InvalidPool"),
         ("batch('x = 1;','Pool',1.5);", "RunMat:batch:InvalidPool"),
         ("batch('x = 1;','Pool',2001);", "RunMat:batch:InvalidPool"),
-        ("batch('x = 1;','Pool',2);", "RunMat:batch:UnsupportedPool"),
-        (
-            "batch(@plus,1,{2,3},'Pool',[1 2]);",
-            "RunMat:batch:UnsupportedPool",
-        ),
         (
             "c = parcluster(); n = c.NumWorkers; batch(@plus,1,{2,3},'Pool',n);",
             "RunMat:batch:InsufficientWorkers",
@@ -1115,5 +1428,191 @@ local = getLocalPart(values);
         stderr.contains("RunMat:parallel:StaleDistributedLease")
             && stderr.contains("pool generation has been retired"),
         "retired distributed lease lost its typed diagnostic. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
+#[test]
+fn cast_converts_distributed_arrays_by_class_name_and_distributed_prototype() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(
+        &config,
+        r#"
+[runtime.accelerate]
+enabled = false
+provider = "inprocess"
+"#,
+    )
+    .expect("write test configuration");
+    let script = workspace.path().join("cast_distributed.m");
+    fs::write(
+        &script,
+        r#"
+pool = parpool(2);
+D = distributed([1.25 -2.5 300 4 5.5 6]);
+S = cast(D, 'single');
+assert(strcmp(class(S), 'distributed') && isa(gather(S), 'single'));
+assert(isequal(gather(S), single([1.25 -2.5 300 4 5.5 6])));
+I = cast(D, 'int8');
+assert(strcmp(class(I), 'distributed') && isa(gather(I), 'int8'));
+assert(isequal(gather(I), int8([1 -3 127 4 6 6])));
+P = distributed(int16([7 8 9 10 11 12]));
+L = cast(D, 'like', P);
+assert(strcmp(class(L), 'distributed') && isa(gather(L), 'int16'));
+assert(isequal(gather(L), int16([1 -3 300 4 6 6])));
+H = cast(D, 'like', 1);
+assert(isa(H, 'double') && isequal(H, [1.25 -2.5 300 4 5.5 6]));
+threw = false;
+try
+    cast([1 2], 'like', P);
+catch err
+    threw = strcmp(err.identifier, 'RunMat:cast:DistributedPrototype');
+end
+assert(threw);
+disp('cast-distributed-ok');
+delete(pool);
+"#,
+    )
+    .expect("write cast distributed script");
+
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("cast-distributed-ok"),
+        "distributed cast failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
+#[test]
+fn unassigned_parallel_calls_set_ans() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let script = root.join("parallel_ans.m");
+    fs::write(
+        &script,
+        r#"
+pool = parpool(2);
+gcp
+assert(strcmp(class(ans), class(pool)) && ans.NumWorkers == 2, 'gcp ans');
+parfeval(@plus, 1, 1, 2)
+assert(fetchOutputs(ans) == 3, 'parfeval ans');
+try
+    gcp('nocreate')
+catch
+end
+assert(ans.NumWorkers == 2, 'gcp ans inside try');
+% A semicolon hides display only; the suppressed forms set ans as well.
+clear ans
+gcp;
+assert(strcmp(class(ans), class(pool)) && ans.NumWorkers == 2, 'suppressed gcp ans');
+parfeval(@plus, 1, 2, 3);
+assert(fetchOutputs(ans) == 5, 'suppressed parfeval ans');
+% A reduction whose other operand is a function call.
+r = 0;
+parfor i = 1:6
+    r = r + twice(i);
+end
+assert(r == 42, 'reduction with a call operand');
+% wait on futures: wait(F), wait(F,state), tf = wait(F,state,timeout).
+f = parfeval(@pause, 0, 0.2);
+5;
+wait(f);
+assert(ans == 5, 'wait(f) leaves ans unchanged');
+assert(strcmp(f.State, 'finished'), 'wait(f) returns after the future finishes');
+fs = [parfeval(@plus, 1, 1, 1), parfeval(@plus, 1, 2, 2)];
+wait(fs, 'finished');
+assert(isequal(fetchOutputs(fs), [2; 4]), 'wait on a future array');
+slow = parfeval(@pause, 0, 3);
+wait(slow, 'running');
+assert(~strcmp(slow.State, 'queued'), 'wait(f,''running'')');
+assert(~wait(slow, 'finished', 0.1), 'timed wait reports false before the timeout');
+assert(wait(slow, 'finished', 60), 'timed wait reports true when finished');
+bad = parfeval(@error, 0, 'Wait:Expected', 'future failure');
+wait(bad);
+caught = false;
+try
+    fetchOutputs(bad);
+catch err
+    caught = contains(err.message, 'future failure');
+end
+assert(caught, 'wait does not raise a future error; fetchOutputs does');
+stateError = '';
+try
+    wait(f, 'queued');
+catch err
+    stateError = err.identifier;
+end
+assert(strcmp(stateError, 'RunMat:wait:InvalidState'), stateError);
+delete(pool);
+batch(@plus, 1, {1, 2})
+wait(ans);
+o = fetchOutputs(ans);
+assert(o{1} == 3, 'batch ans');
+batch(@plus, 1, {2, 2});
+wait(ans);
+o = fetchOutputs(ans);
+assert(o{1} == 4, 'suppressed batch ans');
+fprintf('PARALLEL_ANS_OK\n');
+
+function y = twice(x)
+y = 2 * x;
+end
+"#,
+    )
+    .expect("write ans script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("PARALLEL_ANS_OK"),
+        "unassigned parallel calls did not set ans. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
+/// `wait` is an executor intrinsic for futures; a timer receiver still
+/// reaches its own class method. (The GPU device method is covered by the
+/// runtime test `wait_by_name_reaches_the_device_method`, since this host
+/// may have no GPU provider.)
+#[test]
+fn wait_reaches_timer_and_gpu_device_methods() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let script = root.join("wait_receivers.m");
+    fs::write(
+        &script,
+        r#"
+t = timer('TimerFcn', @(src, evt) disp('TIMER_TICK'), 'StartDelay', 0.2);
+start(t);
+wait(t);
+assert(strcmp(t.Running, 'off'), 'wait(timer) returns after the timer stops');
+delete(t);
+f = parfeval(@() 3, 1);
+wait(f);
+assert(strcmp(f.State, 'finished'), 'wait(future)');
+fprintf('WAIT_RECEIVERS_OK\n');
+"#,
+    )
+    .expect("write wait script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success()
+            && stdout.contains("TIMER_TICK")
+            && stdout.contains("WAIT_RECEIVERS_OK"),
+        "wait did not reach the receiver's method. stdout: {stdout} stderr: {stderr}"
     );
 }

@@ -121,7 +121,7 @@ pub const PARQUETWRITE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry 
     },
     placement: BuiltinPlacementContract {
         preparation: BuiltinOperandPreparation::RuntimeOwned,
-        portability: BuiltinPortability::NativeOnly,
+        portability: BuiltinPortability::NativeAndWasm,
         accelerator: BuiltinAcceleratorPolicy::Forbidden,
         residency: BuiltinResidencyPolicy::Host,
         fusion: BuiltinFusionPolicy::Boundary,

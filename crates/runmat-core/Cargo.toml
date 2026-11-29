@@ -51,6 +51,7 @@ futures = "0.3"
 hashbrown = "=0.16.1"
 allocator-api2 = "=0.2.21"
 quick-xml = "0.39.4"
+zip = { version = "9.6.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.uuid]
 version = "1"

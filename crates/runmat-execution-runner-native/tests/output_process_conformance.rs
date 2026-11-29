@@ -402,6 +402,7 @@ async fn witness() {
                         required_capabilities: BTreeSet::from([Capability::ProcessIsolation]),
                     },
                     current_folder: None,
+                    pool: None,
                 },
             )
             .unwrap();
@@ -1010,6 +1011,7 @@ async fn submit_explicit_hooks(
             retention_millis: MIN_RETENTION_MILLIS,
             resources: template.request.resources.clone(),
             current_folder: None,
+            pool: None,
         };
         selected
             .run(runtime.scope(async {

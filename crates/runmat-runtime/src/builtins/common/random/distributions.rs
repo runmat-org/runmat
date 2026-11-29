@@ -76,7 +76,7 @@ pub(crate) fn generate_normal_scaled(
     with_rng_state_mut(turn, label, len != 0, |state| {
         let mut out = Vec::with_capacity(len);
         while out.len() < len {
-            if matches!(&state.state, RandomState::Mt(_)) {
+            if matches!(&state.state, RandomState::Mt(_) | RandomState::Engine(_)) {
                 out.push(mu + sigma * next_normal(&mut state.state));
                 continue;
             }
@@ -101,7 +101,7 @@ pub(crate) fn generate_student_t(
         let mut spare_normal = None;
         for idx in 0..len {
             let df = if nu.len() == 1 { nu[0] } else { nu[idx] };
-            let z = if matches!(&state.state, RandomState::Mt(_)) {
+            let z = if matches!(&state.state, RandomState::Mt(_) | RandomState::Engine(_)) {
                 next_normal(&mut state.state)
             } else if let Some(value) = spare_normal.take() {
                 value

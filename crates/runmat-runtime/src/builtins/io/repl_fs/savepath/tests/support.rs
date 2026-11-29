@@ -3,7 +3,7 @@ use std::path::Path;
 
 use runmat_value::Value;
 
-pub(super) fn lock() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn lock() -> runmat_filesystem::ProviderOverrideGuard {
     runmat_filesystem::provider_override_lock()
 }
 

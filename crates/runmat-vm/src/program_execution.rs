@@ -50,8 +50,8 @@ pub use graph_request::{
     prepare_graph_request_with_selected_foreign_ports_recording,
     prepare_graph_request_with_worker_admission_recording, GraphFailureSourceRecorder,
     PreparedSelectedGraph, RestoredSelectedGraph, SelectedGraphCleanupContexts,
-    SelectedGraphForeignPorts, SelectedGraphTaskHooks, SelectedScriptWorkerAdmission,
-    SelectedWorkerPluginGraph,
+    SelectedGraphForeignPorts, SelectedGraphPrimaryStaticTarget, SelectedGraphPrimaryUnit,
+    SelectedGraphTaskHooks, SelectedScriptWorkerAdmission, SelectedWorkerPluginGraph,
 };
 pub use region_sources::encode_portable_region_sources_v1;
 pub use unit_admission::{

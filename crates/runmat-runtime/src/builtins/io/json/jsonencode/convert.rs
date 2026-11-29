@@ -161,7 +161,7 @@ fn tensor_to_json(tensor: &Tensor, options: &JsonEncodeOptions) -> BuiltinResult
     })
 }
 
-fn tensor_value_to_json(
+pub(super) fn tensor_value_to_json(
     tensor: &Tensor,
     offset: usize,
     options: &JsonEncodeOptions,
@@ -414,7 +414,7 @@ fn compute_keep_dims(shape: &[usize], drop_singletons: bool) -> Vec<usize> {
     keep
 }
 
-fn compute_strides(shape: &[usize]) -> BuiltinResult<Vec<usize>> {
+pub(super) fn compute_strides(shape: &[usize]) -> BuiltinResult<Vec<usize>> {
     let mut strides = Vec::with_capacity(shape.len());
     let mut acc = 1usize;
     for &size in shape {

@@ -82,6 +82,9 @@ impl Parser {
                     if self.can_start_command_form() {
                         return self.parse_command_stmt();
                     }
+                    if let Some(command) = self.try_parse_generic_command() {
+                        return command;
+                    }
                     if let Some(lv) = self.try_parse_lvalue_assign()? {
                         return Ok(lv);
                     }
@@ -748,6 +751,17 @@ impl Parser {
         let start = self.tokens[self.pos].position;
         self.consume(&Token::Try);
         let try_body = self.parse_block(|t| matches!(t, Token::Catch | Token::End))?;
+        // `try ... end` without a catch block is valid: an error in the try
+        // block is discarded and execution continues after `end`.
+        if self.consume(&Token::End) {
+            let end = self.last_token_end();
+            return Ok(Stmt::TryCatch {
+                try_body,
+                catch_var: None,
+                catch_body: Vec::new(),
+                span: self.span_from(start, end),
+            });
+        }
         if !self.consume(&Token::Catch) {
             return Err(self.error("expected 'catch' after try"));
         }

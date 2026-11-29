@@ -29,12 +29,62 @@ pub(super) fn tab_title(value: &Value, name: &'static str) -> BuiltinResult<Stri
     super::language::text(value, MAX_APP_CONTROL_TEXT_BYTES, name)
 }
 
+/// Items of a classic list box or pop-up menu String: the elements of a
+/// cell array, string array or categorical, the rows of a character matrix,
+/// or the `|`-separated parts of a character vector (R2026a uicontrol).
+pub(super) fn items(value: &Value, name: &'static str) -> BuiltinResult<Vec<String>> {
+    if let Value::CharArray(chars) = value {
+        if let [rows, columns] = *chars.shape() {
+            if rows > 1 {
+                if chars.data().len() > MAX_APP_CONTROL_TEXT_BYTES {
+                    return Err(failure(name, "label text exceeds the admitted UTF-8 size"));
+                }
+                chars
+                    .validate_layout()
+                    .map_err(|_| failure(name, "invalid label character-matrix layout"))?;
+                let mut items = Vec::with_capacity(rows);
+                for row in 0..rows {
+                    // Character storage is row-major within a page.
+                    let units = &chars.data()[row * columns..(row + 1) * columns];
+                    let line = runmat_value::decode_utf16_code_units(units)
+                        .map_err(|_| failure(name, "label text contains invalid UTF-16"))?;
+                    items.push(line.trim_end_matches(' ').to_owned());
+                }
+                return Ok(items);
+            }
+        }
+        let line = character_row(chars, name)?;
+        if line.is_empty() {
+            return Ok(Vec::new());
+        }
+        return Ok(line.split('|').map(str::to_owned).collect());
+    }
+    let mut projection = Projection {
+        painted: String::new(),
+        validated_bytes: 0,
+        first_only: false,
+        items: Some(Vec::new()),
+    };
+    project_into(&mut projection, value, name)?;
+    Ok(projection.items.unwrap_or_default())
+}
+
 fn project(value: &Value, first_only: bool, name: &'static str) -> BuiltinResult<String> {
     let mut projection = Projection {
         painted: String::new(),
         validated_bytes: 0,
         first_only,
+        items: None,
     };
+    project_into(&mut projection, value, name)?;
+    Ok(projection.painted)
+}
+
+fn project_into(
+    projection: &mut Projection,
+    value: &Value,
+    name: &'static str,
+) -> BuiltinResult<()> {
     match value {
         Value::CharArray(chars) => projection.push(&character_row(chars, name)?, 0, name)?,
         Value::String(string) => {
@@ -108,7 +158,7 @@ fn project(value: &Value, first_only: bool, name: &'static str) -> BuiltinResult
             ))
         }
     }
-    Ok(projection.painted)
+    Ok(())
 }
 
 fn check_inventory(count: usize, shape: &[usize], name: &'static str) -> BuiltinResult<()> {
@@ -139,6 +189,8 @@ struct Projection {
     painted: String,
     validated_bytes: usize,
     first_only: bool,
+    /// Collect each element as a separate list item.
+    items: Option<Vec<String>>,
 }
 
 impl Projection {
@@ -149,6 +201,10 @@ impl Projection {
             item.len(),
             name,
         )?;
+        if let Some(items) = &mut self.items {
+            items.push(item.to_owned());
+            return Ok(());
+        }
         if self.first_only && separator {
             return Ok(());
         }

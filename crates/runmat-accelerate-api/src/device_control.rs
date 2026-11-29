@@ -93,6 +93,30 @@ pub struct ProviderGpuDeviceFacts<'a> {
     pub total_memory_bytes: Option<u64>,
     pub available_memory_bytes: Option<u64>,
     pub supports_double: Option<bool>,
+    /// Adapter-reported identity and compute limits; None when the backend
+    /// reports no adapter (test fixtures, unsupported providers).
+    pub adapter: Option<ProviderGpuAdapterFacts<'a>>,
+}
+
+/// Facts the graphics adapter itself reports. Every field is a driver or
+/// adapter-limit query, never an estimate.
+#[derive(Debug, Clone, Copy)]
+pub struct ProviderGpuAdapterFacts<'a> {
+    /// Graphics API the adapter runs on, e.g. "Vulkan", "Metal", "Dx12".
+    pub backend: &'a str,
+    pub vendor_id: u32,
+    pub device_id: u32,
+    /// Driver name and version strings as the driver reports them.
+    pub driver: &'a str,
+    pub driver_info: &'a str,
+    /// The adapter is a CPU rasterizer rather than a GPU.
+    pub cpu: bool,
+    pub max_invocations_per_workgroup: u32,
+    pub max_workgroup_storage_bytes: u32,
+    pub max_workgroup_size: [u32; 3],
+    pub max_workgroups_per_dimension: u32,
+    /// Largest subgroup (SIMD) size the adapter reports; 0 when unreported.
+    pub max_subgroup_size: u32,
 }
 pub trait ProviderDeviceControl: AcceleratorThreadBound {
     fn gpu_device_facts(&self) -> ProviderGpuDeviceFacts<'_>;

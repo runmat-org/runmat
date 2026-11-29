@@ -705,6 +705,20 @@ pub(super) fn snapshot() -> Option<(Arc<dyn FsProvider>, Option<PathBuf>)> {
         })
     })
 }
+/// The read-only view of the active pinned run, when its input inventory
+/// lists this remote location (a file or a folder). `None` refuses it.
+pub(crate) fn pinned_remote_input(path: &Path) -> Option<Arc<dyn FsProvider>> {
+    READ_SCOPE.with(|slot| {
+        let selected = slot.borrow();
+        let selected = selected.as_ref()?;
+        check_owner(selected).ok()?;
+        selected
+            .pinned_inputs
+            .as_ref()?
+            .lists_input(path)
+            .then(|| selected.provider.clone())
+    })
+}
 pub(super) fn selected_view(provider: &Arc<dyn FsProvider>) -> io::Result<Arc<dyn FsProvider>> {
     check_selected(provider)?;
     Ok(READ_SCOPE
