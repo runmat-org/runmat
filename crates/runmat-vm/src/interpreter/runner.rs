@@ -1890,6 +1890,51 @@ async fn run_interpreter_inner(state: InterpreterState) -> VmResult<InterpreterO
                     }
                 }
             }
+            // A local function is visible by name inside its own file (MATLAB
+            // function precedence: local functions before private and path
+            // functions). It publishes no global name, so select it through
+            // the caller's source module.
+            let caller_source = user_functions::current_active_semantic_function()
+                .and_then(|caller| {
+                    let caller = runmat_hir::FunctionId(caller);
+                    retained_name_facts
+                        .get(&caller)
+                        .or_else(|| current_name_facts.get(&caller))
+                        .and_then(|candidate| candidate.source.as_ref())
+                        .map(|source| source.source_id)
+                })
+                .or_else(|| {
+                    runmat_runtime::source_context::current_source_info()
+                        .and_then(|info| info.source_id)
+                });
+            if let Some(source_id) = caller_source {
+                let module_local = |facts: &std::collections::HashMap<
+                    runmat_hir::FunctionId,
+                    user_functions::SemanticNameCandidate,
+                >| {
+                    facts
+                        .values()
+                        .filter(|candidate| {
+                            candidate.source.as_ref().is_some_and(|source| {
+                                source.source_id == source_id
+                                    && source.role == runmat_types::FunctionSourceRole::Local
+                                    && source.name == name
+                            })
+                        })
+                        .min_by_key(|candidate| candidate.function)
+                        .cloned()
+                };
+                if let Some(candidate) =
+                    module_local(&retained_name_facts).or_else(|| module_local(&current_name_facts))
+                {
+                    if !candidates
+                        .iter()
+                        .any(|existing| existing.same_definition(&candidate))
+                    {
+                        candidates.push(candidate);
+                    }
+                }
+            }
             if let Some(function) = published_name_resolution.resolve_name(name) {
                 if let Some(candidate) = current_name_facts.get(&function) {
                     if !candidates
@@ -1950,6 +1995,7 @@ async fn run_interpreter_inner(state: InterpreterState) -> VmResult<InterpreterO
                 .and_then(|source| source.resolve_in(&context.runtime))
                 .map(
                     |source_id| runmat_runtime::user_functions::SourceFunctionInfo {
+                        source_text: function.source_text.clone(),
                         source_id,
                         name: function.display_name.clone(),
                         function: function.function.0,
