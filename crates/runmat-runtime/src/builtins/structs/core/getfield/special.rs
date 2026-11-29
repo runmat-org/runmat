@@ -13,6 +13,18 @@ pub(crate) fn listener_field(listener: &Listener, name: &str) -> BuiltinResult<V
         "EventName" | "event_name" => Ok(Value::string(listener.event_name.clone())),
         "Callback" | "callback" => read_listener_value(listener, true),
         "Target" | "target" => read_listener_value(listener, false),
+        // MATLAB's event.listener keeps its sources in a cell array.
+        "Source" | "source" => {
+            let target = read_listener_value(listener, false)?;
+            runmat_value::CellArray::new(vec![target], 1, 1)
+                .map(Value::Cell)
+                .map_err(|error| {
+                    errors::with_message(
+                        format!("getfield: invalid listener source: {error}"),
+                        &GETFIELD_ERROR_INVALID_HANDLE,
+                    )
+                })
+        }
         "Id" | "id" => Ok(Value::Int(runmat_value::IntValue::U64(listener.id))),
         other => Err(errors::with_message(
             format!("getfield: unknown field '{}' on listener object", other),

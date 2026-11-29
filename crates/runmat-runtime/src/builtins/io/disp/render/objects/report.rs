@@ -28,6 +28,7 @@ pub(super) fn prepare_report(
     runtime: &RuntimeContext,
     value: Value,
 ) -> Result<impl std::future::Future<Output = Result<(), RuntimeError>>, RuntimeError> {
+    let value = report_subject(&value)?.clone();
     let allocation = admit_report(runtime, &value)?;
     let scope = runtime.prepare_poll_scope()?;
     let receiver = RootedValue::in_captured_context(value, runtime, &allocation)?;
@@ -45,11 +46,35 @@ pub(super) fn prepare_retained_report<'a>(
     let value = arguments
         .first()
         .ok_or_else(|| unavailable("selected input is missing"))?;
+    let value = report_subject(value)?;
     let allocation = admit_report(runtime, value)?;
     let scope = runtime.prepare_poll_scope()?;
     Ok(scope.construct_result_unboxed(move |runtime| async move {
         publish_value(&runtime, &allocation, value).await
     }))
+}
+
+/// An output list (a comma-separated list such as `c{:}` that reaches
+/// `details` as one argument) reports its only value, as a call with that
+/// value would. An empty list is a call with no input and a longer list is a
+/// call with several inputs; `details` accepts exactly one.
+fn report_subject(mut value: &Value) -> Result<&Value, RuntimeError> {
+    while let Value::OutputList(values) = value {
+        value = match values.as_slice() {
+            [only] => only,
+            [] => return Err(input_count_error("NotEnoughInputs", "Not enough input arguments.")),
+            _ => return Err(input_count_error("TooManyInputs", "Too many input arguments.")),
+        };
+    }
+    Ok(value)
+}
+
+fn input_count_error(suffix: &str, message: &str) -> RuntimeError {
+    crate::build_runtime_error(message)
+        .with_builtin("details")
+        .with_identifier(format!("RunMat:details:{suffix}"))
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
 }
 
 fn admit_report(
@@ -248,7 +273,7 @@ fn publish_listener(
     }
     let mut lines = vec![format!("{class} with properties:")];
     for (shown, field) in [
-        ("Source", "Target"),
+        ("Source", "Source"),
         ("EventName", "EventName"),
         ("Callback", "Callback"),
         ("Enabled", "Enabled"),
