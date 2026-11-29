@@ -113,7 +113,8 @@ pub fn is_session_handle(value: &Value) -> bool {
         | Value::Pool(_)
         | Value::Future(_)
         | Value::Composite(_) => true,
-        // A `createJob` job is a job object; MATLAB copies no job objects.
+        // A `createJob` job is a job object; MATLAB copies no job objects
+        // (its `createTask` tasks are handled with the other task objects).
         Value::HandleObject(_) => {
             super::cluster::is_cluster(value) || super::cluster::job_group::is_job(value)
         }
@@ -124,6 +125,7 @@ pub fn is_session_handle(value: &Value) -> bool {
                 || class.is(super::future::FEVAL_FUTURE_CLASS)
                 || class.is(super::future::FEVAL_ON_ALL_FUTURE_CLASS)
                 || super::cluster::is_cluster(value)
+                || super::cluster::job_group::is_task(value)
         }
         Value::ObjectArray(array) => {
             let class = array.class_name();
@@ -131,6 +133,7 @@ pub fn is_session_handle(value: &Value) -> bool {
                 || class.is(super::future::FEVAL_ON_ALL_FUTURE_CLASS)
                 || class.is(JOB_CLASS)
                 || class.is(TASK_CLASS)
+                || super::cluster::job_group::is_task(value)
         }
         _ => false,
     }

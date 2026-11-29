@@ -161,6 +161,16 @@ pub fn is_job(value: &Value) -> bool {
     live_object(value).is_some()
 }
 
+/// A `createTask` task object (scalar or array). MATLAB copies no task
+/// objects to workers, so Script and expression workspaces leave it out.
+pub fn is_task(value: &Value) -> bool {
+    match value {
+        Value::Object(task) => task.is_class(TASK_CLASS),
+        Value::ObjectArray(tasks) => tasks.class_name().is(TASK_CLASS),
+        _ => false,
+    }
+}
+
 fn session_job(
     runtime: &RuntimeContext,
     builtin: &str,
