@@ -428,11 +428,111 @@ pub(super) fn format_cell(cell: &CellArray) -> Vec<String> {
             dims_to_string(&canonical_dims(&cell.shape))
         )];
     }
-    // MATLAB R2026 shows every element in braces, four spaces apart:
-    // `{0×0 char}    {'a'}    {[1]}    {2×3 double}`.
-    cell_grid(cell, 4).lines(&|out, row, column| {
-        write_cell_element(out, cell_at(cell, row, column)?, get_display_presentation())
-    })
+    // MATLAB R2026 shows every element in braces, four spaces apart, and
+    // pads inside the braces to the column width: numbers right-aligned
+    // within their brackets, everything else left-aligned:
+    //     {[   1]}    {'abc'     }
+    //     {[1 2 3]}    {3×3 double}
+    let presentation = get_display_presentation();
+    let mut contents = Vec::with_capacity(rows.saturating_mul(cols));
+    for row in 0..rows {
+        for column in 0..cols {
+            let mut text = String::new();
+            let written = cell_at(cell, row, column)
+                .and_then(|value| write_cell_element(&mut text, value, presentation));
+            if written.is_err() {
+                return Vec::new();
+            }
+            // Keep only the text inside the outer braces.
+            text.pop();
+            text.remove(0);
+            contents.push(text);
+        }
+    }
+    let width = |text: &String| text.chars().count();
+    let widths: Vec<usize> = (0..cols)
+        .map(|column| {
+            (0..rows)
+                .map(|row| width(&contents[row * cols + column]))
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    (0..rows)
+        .map(|row| {
+            let mut line = " ".repeat(CELL_ROW_INDENT);
+            for (column, column_width) in widths.iter().copied().enumerate() {
+                if column > 0 {
+                    line.push_str("    ");
+                }
+                let text = &contents[row * cols + column];
+                let pad = " ".repeat(column_width - width(text));
+                line.push('{');
+                if is_bracketed_number(text) {
+                    line.push('[');
+                    line.push_str(&pad);
+                    line.push_str(&text[1..]);
+                } else {
+                    line.push_str(text);
+                    line.push_str(&pad);
+                }
+                line.push('}');
+            }
+            line
+        })
+        .collect()
+}
+
+/// `[1]`, `[-2.5000]`, `[1 2 3]`: numeric content, right-aligned in a column.
+/// String elements (`["s"]`) and empty brackets stay left-aligned.
+fn is_bracketed_number(text: &str) -> bool {
+    text.len() > 2 && text.starts_with('[') && text.ends_with(']') && !text[1..].starts_with('"')
+}
+
+/// Longest numeric row a cell shows inline as `[1 2 3]`; longer rows show
+/// their size and class. MATLAB's cellfun page shows `{[1 2 3 4 5 6 7 8 9 10]}`.
+const INLINE_ROW_ELEMENTS: usize = 10;
+const INLINE_ROW_CHARACTERS: usize = 60;
+
+/// A short real numeric or logical row vector written inline, or None.
+fn inline_numeric_row(value: &Value, presentation: runmat_value::DisplayPresentation) -> Option<String> {
+    let mode = presentation.numeric;
+    let mut text = String::from("[");
+    match value {
+        Value::Tensor(tensor) => {
+            let shape = tensor.shape();
+            let count = tensor::tensor_element_len(tensor);
+            if shape.len() != 2 || shape[0] != 1 || !(2..=INLINE_ROW_ELEMENTS).contains(&count) {
+                return None;
+            }
+            for index in 0..count {
+                if index > 0 {
+                    text.push(' ');
+                }
+                let number = tensor.numeric_value_at(index)?;
+                if let Some(integer) = number.into_int_value() {
+                    write_int(&mut text, &integer, mode).ok()?;
+                } else {
+                    runmat_value::write_number(&mut text, number.materialize_f64(), mode).ok()?;
+                }
+            }
+        }
+        Value::LogicalArray(logical) => {
+            let count = logical.data.len();
+            if logical.shape.len() != 2 || logical.shape[0] != 1 || !(2..=INLINE_ROW_ELEMENTS).contains(&count) {
+                return None;
+            }
+            for (index, flag) in logical.data.iter().enumerate() {
+                if index > 0 {
+                    text.push(' ');
+                }
+                text.push_str(presentation.logical(*flag != 0));
+            }
+        }
+        _ => return None,
+    }
+    text.push(']');
+    (text.chars().count() <= INLINE_ROW_CHARACTERS).then_some(text)
 }
 
 fn cell_grid(cell: &CellArray, gap: usize) -> LeftGrid {
@@ -450,15 +550,20 @@ fn write_class_summary(out: &mut dyn Write, shape: &[usize], label: &str) -> fmt
     write!(out, " {label}")
 }
 
-/// One element of a displayed cell array, as MATLAB R2026 shows it: scalars
-/// and character rows in full (`{[1]}`, `{'abc'}`, `{["s"]}`), everything else
-/// as its size and class (`{0×0 char}`, `{2×3 double}`, `{1×1 struct}`).
+/// One element of a displayed cell array, as MATLAB R2026 shows it: scalars,
+/// character rows and short numeric rows in full (`{[1]}`, `{'abc'}`,
+/// `{["s"]}`, `{[1 2 3]}`), everything else as its size and class
+/// (`{0×0 char}`, `{2×3 double}`, `{1×1 struct}`).
 fn write_cell_element(
     out: &mut dyn Write,
     value: &Value,
     presentation: runmat_value::DisplayPresentation,
 ) -> fmt::Result {
     out.write_char('{')?;
+    if let Some(row) = inline_numeric_row(value, presentation) {
+        out.write_str(&row)?;
+        return out.write_char('}');
+    }
     match value {
         Value::Tensor(tensor) if tensor::tensor_element_len(tensor) != 1 => {
             let class_name = tensor

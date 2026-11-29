@@ -559,9 +559,29 @@ fn cell_elements_display_in_braces() {
         format_for_disp(&cell),
         vec![
             "    {2×3 double}    {0×0 double}".to_string(),
-            "    {1×1 cell}      {[1]}".to_string(),
+            "    {1×1 cell  }    {[       1]}".to_string(),
         ]
     );
+    // Short numeric rows show inline; numbers right-align inside the brackets.
+    let row = Value::Tensor(Tensor::new(vec![1.0, 2.0, 3.0], vec![1, 3]).expect("tensor"));
+    let long = Value::Tensor(Tensor::new((1..=11).map(f64::from).collect(), vec![1, 11]).expect("tensor"));
+    let text = Value::CharArray(runmat_value::CharArray::new_row("abc"));
+    let cell = make_cell(
+        vec![Value::Num(1.0), text, row, long],
+        2,
+        2,
+    )
+    .expect("cell");
+    assert_eq!(
+        format_for_disp(&cell),
+        vec![
+            "    {[    1]}    {'abc'      }".to_string(),
+            "    {[1 2 3]}    {1×11 double}".to_string(),
+        ]
+    );
+    let flags = Value::LogicalArray(runmat_value::LogicalArray::new(vec![1, 0], vec![1, 2]).expect("logical"));
+    let cell = make_cell(vec![flags], 1, 1).expect("cell");
+    assert_eq!(format_for_disp(&cell), vec!["    {[1 0]}".to_string()]);
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
