@@ -1593,9 +1593,11 @@ impl RunMatWasm {
             serde_wasm_bindgen::from_value(id).map_err(|error| js_error(&error.to_string()))?;
         let mut session = self.take_session()?;
         let _authority = self.prepare_browser_draft_selection(&mut session).await?;
-        let result = session.discard_fea_changes(id).await;
-        let result = result.map_err(|error| js_error(&error))?;
-        crate::wire::json_contract_to_js(&result).map_err(|error| js_error(&error.to_string()))
+        session
+            .discard_fea_changes(id)
+            .await
+            .map_err(|error| js_error(&error))?;
+        crate::wire::json_contract_to_js(&()).map_err(|error| js_error(&error.to_string()))
     }
 
     #[wasm_bindgen(js_name = browseFeaSource)]
@@ -2532,6 +2534,8 @@ impl RunMatWasm {
         }
     }
 
+    // One positional argument per JS parameter of the exported createFeaFieldScene.
+    #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = createFeaFieldScene)]
     pub async fn create_fea_field_scene(
         &self,

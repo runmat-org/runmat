@@ -239,6 +239,9 @@ impl HostRequestKind {
         self.failed(message)
     }
 
+    // RuntimeError is the provider's error type at every call site; boxing it here alone
+    // would only add a conversion at the one caller.
+    #[allow(clippy::result_large_err)]
     fn validate_response(self, response: &JsValue) -> Result<(), RuntimeError> {
         if !matches!(self, Self::Clipboard) {
             return Ok(());
