@@ -28,33 +28,32 @@ impl ProductKind {
         }
     }
 
-    fn address(self, name: Option<&str>) -> Result<&'static str, RuntimeError> {
-        const MATLAB: &str = "https://www.mathworks.com/help/releases/R2026a/matlab/examples.html";
-        const SIMULINK: &str =
-            "https://www.mathworks.com/help/releases/R2026a/simulink/examples.html";
-        const STATS: &str = "https://www.mathworks.com/help/releases/R2026a/stats/examples.html";
-        const VISION: &str = "https://www.mathworks.com/help/releases/R2026a/vision/examples.html";
-        const SLCONTROL: &str =
-            "https://www.mathworks.com/help/releases/R2026a/slcontrol/examples.html";
-        const MCB: &str = "https://www.mathworks.com/help/releases/R2026a/mcb/examples.html";
-        Ok(match (self, name) {
-            (Self::Matlab, None) => MATLAB,
-            (Self::Simulink, None) => SIMULINK,
-            (Self::Toolbox, Some("stats")) => STATS,
-            (Self::Toolbox, Some("vision")) => VISION,
-            (Self::Simulink, Some("slcontrol")) => SLCONTROL,
-            (Self::Blockset, Some("mcb")) => MCB,
-            (Self::Matlab, Some(_)) => return Err(invalid("matlab does not take a short name")),
+    /// The R2026a examples page of the selected product. `demo type name`
+    /// names a product by its documentation short name (`stats`, `vision`,
+    /// `slcontrol`, `mcb`, ...); the examples live at
+    /// `/help/releases/R2026a/<name>/examples.html`.
+    fn address(self, name: Option<&str>) -> Result<String, RuntimeError> {
+        const BASE: &str = "https://www.mathworks.com/help/releases/R2026a";
+        match (self, name) {
+            (Self::Matlab, None) => Ok(format!("{BASE}/matlab/examples.html")),
+            (Self::Simulink, None) => Ok(format!("{BASE}/simulink/examples.html")),
+            (Self::Matlab, Some(_)) => Err(invalid("matlab does not take a short name")),
             (Self::Toolbox | Self::Blockset, None) => {
-                return Err(invalid("toolbox and blockset require a product short name"));
+                Err(invalid("toolbox and blockset require a product short name"))
             }
-            (_, Some(_)) => {
-                return Err(error(
-                    "RunMat:demo:ExamplesUnavailable",
-                    "there is no verified examples destination for this product selection",
-                ));
+            (_, Some(name)) => {
+                let mut chars = name.chars();
+                let valid = chars.next().is_some_and(|c| c.is_ascii_lowercase())
+                    && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+                if !valid {
+                    return Err(error(
+                        "RunMat:demo:ExamplesUnavailable",
+                        "a product short name is lowercase letters, digits and underscores, such as stats",
+                    ));
+                }
+                Ok(format!("{BASE}/{name}/examples.html"))
             }
-        })
+        }
     }
 }
 
@@ -75,7 +74,7 @@ impl RuntimeContext {
         )?;
         let admission = ExternalWebAdmission::capture(self, "demo")?;
         let address = selected_address(args)?;
-        let target = ExternalWebTarget::parse(address).map_err(|_| {
+        let target = ExternalWebTarget::parse(&address).map_err(|_| {
             error(
                 "RunMat:demo:ExamplesUnavailable",
                 "the configured examples destination is invalid",
@@ -99,12 +98,10 @@ impl RuntimeContext {
     }
 }
 
-fn selected_address<'a>(
-    args: impl IntoIterator<Item = &'a Value>,
-) -> Result<&'static str, RuntimeError> {
+fn selected_address<'a>(args: impl IntoIterator<Item = &'a Value>) -> Result<String, RuntimeError> {
     let mut args = args.into_iter();
     let Some(kind) = args.next() else {
-        return Ok(FEATURED_EXAMPLES);
+        return Ok(FEATURED_EXAMPLES.to_owned());
     };
     let name = args.next();
     if args.next().is_some() {

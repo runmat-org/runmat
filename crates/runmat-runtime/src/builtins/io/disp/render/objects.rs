@@ -19,6 +19,7 @@ use std::future::Future;
 /// Capture the original context before any getter can suspend. The input stays
 /// rooted through every getter and through scoped future cancellation/drop.
 /// No console publication occurs until a future complete-report owner exists.
+#[cfg(test)]
 fn selected_object_property_section(
     runtime: &RuntimeContext,
     value: Value,
@@ -686,12 +687,10 @@ fn with_scalar_instance<T>(
     }
 }
 
-#[cfg(test)]
 mod report;
-#[cfg(test)]
-mod invocation;
-#[cfg(test)]
-pub(crate) use invocation::DETAILS_STAGED_BINDING;
+pub(crate) mod invocation;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) use invocation::details_binding;
 #[cfg(test)]
 mod tests;
 

@@ -1,9 +1,7 @@
 use super::*;
 #[test]
 fn timer_constructor_sets_defaults_and_name_values() {
-    let _lock = TIMER_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _lock = timer_test_lock();
     reset_timer_state_for_tests();
     let value = block_on(timer_builtin(vec![
         Value::String("Name".into()),
@@ -43,9 +41,7 @@ fn timer_family_declares_exact_integer_property_metadata() {
 
 #[test]
 fn timerfind_filters_visible_timers() {
-    let _lock = TIMER_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _lock = timer_test_lock();
     reset_timer_state_for_tests();
     let _hidden = block_on(timer_builtin(vec![
         Value::String("Name".into()),

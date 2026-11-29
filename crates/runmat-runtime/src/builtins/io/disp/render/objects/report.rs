@@ -13,6 +13,7 @@ use crate::console::{
 use crate::context::host_allocation::{
     require_unbounded_workspace, CapturedHostAllocation, HostAllocationError, HostControlVec,
 };
+#[cfg(test)]
 use crate::execution::RootedValue;
 use crate::object::handle_mutation::{HandleMutationError, SelectedHandleMutation};
 use crate::object::resolve::exception_property_value_captured;
@@ -21,6 +22,7 @@ use runmat_types::ExceptionProperty;
 use runmat_value::{DisplayPresentation, SelectedReceiverConstant};
 use std::fmt;
 
+#[cfg(test)]
 pub(super) fn prepare_report(
     runtime: &RuntimeContext,
     value: Value,
@@ -156,20 +158,104 @@ async fn publish_value(
                 super::super::format_for_display(value),
             )
         }
-        // These representations are not renderer-owned intrinsic values.
-        // In particular, rendering a Listener through Value::Display
-        // would expose its raw target address rather than its properties.
-        Value::Listener(_)
-        | Value::ClassRef(_)
-        | Value::Future(_)
-        | Value::Task(_)
-        | Value::Distributed(_)
-        | Value::Composite(_)
-        | Value::Foreign(_)
-        | Value::OutputList(_) => Err(unavailable(
-            "other value representations require their display owner",
+        // These representations are not renderer-owned intrinsic values:
+        // Value::Display would expose raw addresses and service IDs, so each
+        // reads its properties from the owner that serves `obj.Property`.
+        Value::Listener(listener) => publish_listener(runtime, allocation, value, listener),
+        Value::ClassRef(name) => publish_supported_properties(
+            runtime,
+            allocation,
+            value,
+            [("Name", Value::string(name.display_name().to_owned()))],
+        ),
+        Value::Future(_) | Value::Task(_) => {
+            let members = crate::parallel::introspection::selected_execution_display_properties(
+                runtime, value,
+            )?;
+            publish_supported_properties(runtime, allocation, value, members)
+        }
+        Value::Distributed(handle) => {
+            // Like a gpuArray, report the global size without gathering
+            // any partition.
+            handle.validate().map_err(|error| {
+                crate::build_runtime_error(format!("distributed array: {error}"))
+                    .with_builtin("details")
+                    .with_identifier("RunMat:details:DisplayUnavailable")
+                    .build()
+            })?;
+            let mut header = String::new();
+            let shape = handle
+                .global_shape
+                .iter()
+                .map(|extent| usize::try_from(*extent).unwrap_or(usize::MAX))
+                .collect::<Vec<_>>();
+            super::super::write_dimensions(&mut header, &shape)
+                .expect("writing distributed dimensions to a String");
+            header.push_str(" distributed array with supported properties:");
+            let mut lines = vec![header];
+            super::append_member_lines(
+                &mut lines,
+                "NumPartitions",
+                &Value::Num(f64::from(handle.partition_count.0)),
+            );
+            publish(runtime, allocation, None, lines)
+        }
+        Value::Composite(handle) => publish_supported_properties(
+            runtime,
+            allocation,
+            value,
+            [("Length", Value::Num(f64::from(handle.gang.labs.0)))],
+        ),
+        Value::Foreign(reference) => publish_supported_properties(
+            runtime,
+            allocation,
+            value,
+            [
+                (
+                    "Family",
+                    Value::string(reference.type_identity.family.to_string()),
+                ),
+                (
+                    "Type",
+                    Value::string(reference.type_identity.name.to_string()),
+                ),
+            ],
+        ),
+        Value::OutputList(_) => Err(unavailable(
+            "an output list is a call result, not a value to report",
         )),
     }
+}
+
+/// `event.listener` with the properties `getfield` serves; a deleted
+/// listener reports only that it is deleted.
+fn publish_listener(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    value: &Value,
+    listener: &runmat_value::Listener,
+) -> Result<(), RuntimeError> {
+    check_allocation(runtime, allocation)?;
+    let class = crate::builtins::introspection::class_identity::class_name_view(value);
+    if !crate::listener_is_valid(listener) {
+        return publish(
+            runtime,
+            allocation,
+            None,
+            vec![format!("handle to deleted {class}")],
+        );
+    }
+    let mut lines = vec![format!("{class} with properties:")];
+    for (shown, field) in [
+        ("Source", "Target"),
+        ("EventName", "EventName"),
+        ("Callback", "Callback"),
+        ("Enabled", "Enabled"),
+    ] {
+        let member = crate::builtins::structs::core::getfield::listener_field(listener, field)?;
+        super::append_member_lines(&mut lines, shown, &member);
+    }
+    publish(runtime, allocation, None, lines)
 }
 
 fn publish_job_state(

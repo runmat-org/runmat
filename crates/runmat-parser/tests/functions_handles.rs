@@ -30,3 +30,15 @@ fn anonymous_function_and_handle_parse() {
         _ => panic!("expected qualified function handle expr stmt"),
     }
 }
+
+#[test]
+fn anonymous_function_accepts_ignored_inputs() {
+    let program = parse("f = @(~, y, ~) y + 1;").unwrap();
+    match &program.body[0] {
+        Stmt::Assign(_, Expr::AnonFunc { params, .. }, _, _) => {
+            let expected: Vec<String> = vec!["~".into(), "y".into(), "~".into()];
+            assert_eq!(params, &expected);
+        }
+        other => panic!("expected anonymous function assignment, got {other:?}"),
+    }
+}

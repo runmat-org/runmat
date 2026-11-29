@@ -100,8 +100,8 @@ pub(super) const ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         sections: &[BuiltinDocumentationSection {
             heading: "Choose a product",
             paragraphs: &[
-                "`demo matlab` and `demo simulink` open the R2026a examples for those products. RunMat supports four named product routes: `demo toolbox stats`, `demo toolbox vision`, `demo simulink slcontrol`, and `demo blockset mcb`.",
-                "Use the listed family and short name. In function syntax, pass string scalars or character vectors, for example `demo(\"toolbox\", \"stats\")`. `demo` takes no third category argument and returns no value.",
+                "`demo matlab` and `demo simulink` open the R2026a examples for those products. For any other product, pass its family and its documentation short name: `demo toolbox stats` opens the Statistics and Machine Learning Toolbox examples, `demo toolbox vision` the Computer Vision Toolbox examples, `demo simulink slcontrol` the Simulink Control Design examples and `demo blockset mcb` the Motor Control Blockset examples.",
+                "The short name selects the page at `https://www.mathworks.com/help/releases/R2026a/<name>/examples.html`. A short name is lowercase letters, digits and underscores; full product names such as `Statistics and Machine Learning Toolbox` are rejected with `RunMat:demo:ExamplesUnavailable`, as in R2024b and later. In function syntax, pass string scalars or character vectors, for example `demo(\"toolbox\", \"stats\")`. `demo` takes no third argument and returns no value.",
                 "Run `demo` in a session with an external browser launcher. RunMat reports an error if the selected destination is unsupported or the browser cannot open it.",
             ],
         }],

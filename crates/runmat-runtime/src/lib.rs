@@ -873,7 +873,7 @@ pub(crate) async fn new_handle_object_builtin(class_name: String) -> crate::Buil
 pub(crate) async fn isvalid_builtin(v: Value) -> crate::BuiltinResult<Value> {
     match v {
         Value::HandleObject(h) => Ok(Value::Bool(crate::is_handle_valid(&h))),
-        Value::Listener(l) => Ok(Value::Bool(l.valid && l.enabled)),
+        Value::Listener(l) => Ok(Value::Bool(listener_is_valid(&l))),
         _ => Ok(Value::Bool(false)),
     }
 }
@@ -882,7 +882,8 @@ mod event_runtime;
 #[cfg(test)]
 use event_runtime::reset_event_registry_for_test;
 pub(crate) use event_runtime::{
-    addlistener_builtin, invalidate_listener_registration, notify_builtin, EventRegistry,
+    addlistener_builtin, invalidate_listener_registration, listener_is_valid, notify_builtin,
+    EventRegistry,
 };
 
 pub(crate) fn canonicalize_callback_handle_for_semantic_resolution(
@@ -4256,6 +4257,35 @@ mod tests {
             assert!(listener.valid);
             assert!(runmat_gc::gc_clone_value(&listener.callback).is_ok());
             assert!(runmat_gc::gc_clone_value(&listener.target).is_ok());
+        });
+    }
+
+    #[test]
+    fn deleting_a_listener_invalidates_every_copy_of_its_value() {
+        listener_gc_test(|| {
+            let target = block_on(new_handle_object_builtin("EventTarget".to_string()))
+                .expect("handle target");
+            let listener = block_on(addlistener_builtin(
+                target,
+                "Changed".to_string(),
+                Value::CharArray(runmat_value::CharArray::new_row("disp")),
+            ))
+            .expect("listener registered");
+            let Value::Listener(copy) = listener.clone() else {
+                panic!("registered listener")
+            };
+            assert_eq!(
+                block_on(isvalid_builtin(listener.clone())).unwrap(),
+                Value::Bool(true)
+            );
+            // `delete(l)` invalidates the registration; the workspace copy keeps its flag.
+            invalidate_listener_registration(copy.id);
+            assert!(copy.valid);
+            assert!(!listener_is_valid(&copy));
+            assert_eq!(
+                block_on(isvalid_builtin(listener)).unwrap(),
+                Value::Bool(false)
+            );
         });
     }
 

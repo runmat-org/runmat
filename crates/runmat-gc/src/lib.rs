@@ -1644,8 +1644,11 @@ pub fn gc_test_lock() -> GcTestLock {
 
 /// Collection authority for one test, held until the guard drops: collections on the guard's
 /// thread complete instead of deferring to other threads, and the default configuration is in
-/// force. Tests that need both this guard and `runmat_filesystem::provider_override_lock` take
-/// the provider lock first.
+/// force. The guard never frees an allocation: taking it restores the default configuration and
+/// resets the statistics, and dropping it releases the lock, so tests that hold GC values without
+/// roots stay valid beside guarded tests. A test that needs an empty heap calls
+/// [`gc_reset_for_test`] while holding the guard. Tests that need both this guard and
+/// `runmat_filesystem::provider_override_lock` take the provider lock first.
 ///
 /// The heap is shared with tests running on other threads, so the guard never resets it:
 /// a reset would free the values those tests hold and clear their root registrations.
@@ -1654,22 +1657,19 @@ pub struct GcTestGuard {
     _lock: GcTestLock,
 }
 
-impl Drop for GcTestGuard {
-    fn drop(&mut self) {
-        // Release this test's garbage and restore the default configuration; the lock is
-        // released afterwards.
-        let _ = gc_configure(GcConfig::default());
-        let _ = GC.collect_major();
-    }
+/// Default configuration and fresh statistics; every allocation stays valid.
+fn prepare_heap_for_test() {
+    // A test that changed the generation count and leaked live values keeps its
+    // topology (restoring needs an empty heap); the default thresholds still apply.
+    let _ = gc_configure(GcConfig::default());
+    GC.stats.reset();
 }
 
 /// Takes the GC test lock. Async tests hold the guard across their awaits on the same
 /// thread; synchronous tests can use [`gc_test_context`].
 pub fn gc_test_guard() -> GcTestGuard {
     let lock = gc_test_lock();
-    // A test that changed the generation count and leaked live values keeps its
-    // topology; the default thresholds still apply.
-    let _ = gc_configure(GcConfig::default());
+    prepare_heap_for_test();
     GcTestGuard { _lock: lock }
 }
 
@@ -1700,6 +1700,18 @@ fn collection_epoch_advances_only_after_completed_collection() {
 
 #[cfg(test)]
 mod tests {
+    /// The guard keeps live allocations; these tests count what a collection or reset frees,
+    /// so they start and end on an empty heap. Every GC user in this test binary holds the
+    /// guard, so the reset cannot reach another test's values.
+    fn fresh_heap_context<R>(test_fn: impl FnOnce() -> R) -> R {
+        gc_test_context(|| {
+            gc_reset_for_test().expect("empty heap before the test");
+            let result = test_fn();
+            gc_reset_for_test().expect("empty heap after the test");
+            result
+        })
+    }
+
     use super::*;
     use std::ptr::NonNull;
 
@@ -1715,7 +1727,7 @@ mod tests {
             }
         }
         for collect in [gc_collect_minor, gc_collect_major] {
-            gc_test_context(|| {
+            fresh_heap_context(|| {
                 let handle = gc_allocate(Value::Num(1.0)).unwrap();
                 gc_register_finalizer(handle, Arc::new(AssertUnlocked)).unwrap();
                 assert_eq!(collect().unwrap(), 1);
@@ -1751,7 +1763,7 @@ mod tests {
             }
         }
         for collect in [gc_collect_minor, gc_collect_major] {
-            gc_test_context(|| {
+            fresh_heap_context(|| {
                 let release = Arc::new(Release(AtomicUsize::new(0)));
                 let value = Value::Foreign(ForeignRef::managed(
                     ForeignResourceKey {
@@ -1785,7 +1797,7 @@ mod tests {
         };
         for collect in [gc_collect_minor, gc_collect_major] {
             for nested in [false, true] {
-                gc_test_context(|| {
+                fresh_heap_context(|| {
                     let owner = TestAllocationOwner::new();
                     let allocation = owner
                         .allocate_zeroed(vec![1], NumericElementType::F64, GpuTensorStorage::Real)
@@ -2075,9 +2087,7 @@ mod tests {
 
     #[test]
     fn reconfigure_can_change_generation_count_before_first_allocation() {
-        gc_test_context(|| {
-            // An empty heap is this test's subject; the guard does not reset it.
-            gc_reset_for_test().expect("empty heap");
+        fresh_heap_context(|| {
             let mut config = gc_get_config();
             config.num_generations = 2;
 

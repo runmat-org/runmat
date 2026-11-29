@@ -41,15 +41,13 @@ pub const DISP_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     ],
 };
 
-/// Staged input validation for the unregistered `details` command.
-#[doc(hidden)]
+/// Input validation for `details`.
 pub const DETAILS_ERROR_ARGUMENTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DETAILS.ARGUMENTS",
     identifier: Some("RunMat:details:ArgumentCount"),
     when: "The call does not supply exactly one value.",
     message: "details requires exactly one input argument",
 };
-#[doc(hidden)]
 pub const DETAILS_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DETAILS.TOO_MANY_OUTPUTS",
     identifier: Some("RunMat:details:TooManyOutputs"),
@@ -57,10 +55,7 @@ pub const DETAILS_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorD
     message: "details does not return output arguments",
 };
 
-/// The staged descriptor is compiled for the private Runtime binding witness.
-/// It is not in the catalog entry table, name resolver, or completion data.
-#[doc(hidden)]
-pub const DETAILS_STAGED_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+pub const DETAILS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "details(A)",
         inputs: &[BuiltinParamDescriptor {
@@ -73,11 +68,11 @@ pub const DETAILS_STAGED_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         outputs: &[],
     }],
     output_mode: BuiltinOutputMode::Fixed,
-    completion_policy: BuiltinCompletionPolicy::HiddenInternal,
+    completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[DETAILS_ERROR_ARGUMENTS, DETAILS_ERROR_TOO_MANY_OUTPUTS],
 };
 
-const INTEGER_INPUTS: [BuiltinIntegerInputCapability; 1] = [BuiltinIntegerInputCapability {
+pub(super) const INTEGER_INPUTS: [BuiltinIntegerInputCapability; 1] = [BuiltinIntegerInputCapability {
     name: "X", classes: &ALL_INTEGER_CLASSES,
     availability: BuiltinIntegerInputAvailability::Documented,
     scalar_double: BuiltinIntegerScalarDoubleRule::NotApplicable,

@@ -333,13 +333,39 @@ fn typed<T: hdf5::H5Type>(
     dims: &[usize],
     data: &[T],
 ) -> Result<Dataset> {
-    let dataset = parent
-        .new_dataset::<T>()
-        .shape(hdf5_shape(dims))
-        .create(name)
-        .map_err(h5(name))?;
+    let shape = hdf5_shape(dims);
+    let mut builder = parent.new_dataset::<T>().shape(shape.clone());
+    // MATLAB compresses version 7.3 variables by default: chunked datasets
+    // with the deflate filter at level 3. Empty data has no chunk to write.
+    if !data.is_empty() && hdf5::filters::deflate_available() {
+        builder = builder
+            .chunk(compression_chunk(&shape, std::mem::size_of::<T>()))
+            .deflate(3);
+    }
+    let dataset = builder.create(name).map_err(h5(name))?;
     dataset.write_raw(data).map_err(h5(name))?;
     Ok(dataset)
+}
+
+/// A chunk of at most 1 MiB: whole fastest-varying rows, trimming the
+/// slowest-varying HDF5 dimensions first.
+fn compression_chunk(shape: &[usize], element_bytes: usize) -> Vec<usize> {
+    const LIMIT: usize = 1 << 20;
+    let mut chunk = shape
+        .iter()
+        .map(|&extent| extent.max(1))
+        .collect::<Vec<_>>();
+    let element_bytes = element_bytes.max(1);
+    for axis in 0..chunk.len() {
+        let rest = chunk[axis + 1..]
+            .iter()
+            .fold(element_bytes, |bytes, &extent| bytes.saturating_mul(extent));
+        if rest.saturating_mul(chunk[axis]) <= LIMIT {
+            break;
+        }
+        chunk[axis] = (LIMIT / rest).max(1);
+    }
+    chunk
 }
 
 fn numeric_dataset(

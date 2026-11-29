@@ -31,12 +31,13 @@ fn save_v73_writes_hdf5_mat_layout_and_load_reads_every_supported_class() {
             s.gamma = {{2, 3}};
             sa = struct('x', {{1, 'b', [5 6]}});
             sp = sparse([1 3], [2 2], [4 5], 3, 2);
+            big = repmat((1:512)', 1, 600);
             fname = '{path_text}';
             save(fname, '-v7.3');
-            originals = {{a, z, f, n, u, t, c, e, ec, k, s, sa, sp}};
-            clear a z f n u t c e ec k s sa sp
+            originals = {{a, z, f, n, u, t, c, e, ec, k, s, sa, sp, big}};
+            clear a z f n u t c e ec k s sa sp big
             load(fname);
-            restored = {{a, z, f, n, u, t, c, e, ec, k, s, sa, sp}};
+            restored = {{a, z, f, n, u, t, c, e, ec, k, s, sa, sp, big}};
             for i = 1:numel(originals)
                 assert(isequal(class(originals{{i}}), class(restored{{i}})), sprintf('class %d', i));
                 assert(isequal(size(originals{{i}}), size(restored{{i}})), sprintf('size %d', i));
@@ -59,6 +60,8 @@ fn save_v73_writes_hdf5_mat_layout_and_load_reads_every_supported_class() {
     assert!(String::from_utf8_lossy(&bytes[..116]).contains("HDF5 schema 1.00 ."));
     assert_eq!(&bytes[124..128], &[0x00, 0x02, b'I', b'M']);
     assert_eq!(&bytes[512..520], b"\x89HDF\r\n\x1a\n");
+    // `big` is 512x600 doubles (2.4 MB); deflate keeps the file far smaller.
+    assert!(bytes.len() < 400_000, "file is {} bytes", bytes.len());
     let text = String::from_utf8_lossy(&bytes);
     for marker in [
         "MATLAB_class",

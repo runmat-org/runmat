@@ -165,18 +165,25 @@ fn live_script_package(paragraphs: &[(&str, &str)]) -> Vec<u8> {
 }
 
 /// R2026a checkcode and codeIssues in the browser: `.m` files and Live
-/// Scripts, typed issue columns, fixes on `.m` only. `save -v7.3` reports
+/// Scripts, typed issue columns, fixes on `.m` only (published through the
+/// provider's workspace contract). `save -v7.3` reports
 /// that the browser build has no HDF5 library.
 #[wasm_bindgen_test(async)]
 async fn checkcode_code_issues_live_scripts_and_v73_refusal_in_browser() {
     let runtime = runmat_wasm::init_runmat(init_options())
         .await
         .expect("initialize browser runtime without GPU");
-    let provider = shared::test_fs_provider();
+    let provider = shared::test_workspace_fs_provider();
     runtime
         .set_fs_provider(provider.clone())
         .expect("select the browser filesystem");
     write_browser_file(&provider, "/check_sample.m", b"answer = 3\nother = 4;\n").await;
+    write_browser_file(
+        &provider,
+        "/check_grow.m",
+        b"total = [];\nfor k = 1:3\n    total = [total k];\nend\n",
+    )
+    .await;
     write_browser_file(
         &provider,
         "/check_live.mlx",
@@ -200,13 +207,31 @@ async fn checkcode_code_issues_live_scripts_and_v73_refusal_in_browser() {
         assert(isstring(issues.Location) && isstring(issues.Description) && isa(issues.LineStart, 'double'), 'step 6');
         assert(all(issues.CheckID == 'NOPTS') && all(issues.Fixability == 'auto'), 'step 7');
         assert(issues.LineStart(issues.Location == "check_live.mlx") == 2, 'step 8');
-        % The test filesystem provider has no coherent workspace access, so
-        % the .m fix reports that; the Live Script row is refused first.
+        % The provider publishes the .m edit through its workspace
+        % capture/publish contract; the Live Script row is refused.
         [~, results] = fix(report, 'NOPTS');
         assert(height(results) == 2, 'step 9');
         live = results.FullFilename == "/check_live.mlx";
         assert(sum(live) == 1 && ~results.Success(live), 'step 10');
         assert(results.ErrorID(live) == "RunMat:CodeAnalyzer:PackagedSourceFix", 'step 11');
+        if ~results.Success(~live)
+            disp(results);
+            error('step 12: the .m fix did not publish');
+        end
+        fixed = fileread('/check_sample.m');
+        assert(strcmp(fixed, sprintf('answer = 3;\nother = 4;\n')), fixed);
+        again = checkcode('/check_sample.m', '-id', '-config=factory');
+        assert(isempty(again), 'step 13');
+        % A second fix on the stale report finds the source changed.
+        [~, stale] = fix(report, 'NOPTS');
+        source = stale.FullFilename == "/check_sample.m";
+        assert(~stale.Success(source) && stale.ErrorID(source) == "RunMat:CodeAnalyzer:StaleSource", 'step 14');
+        % AGROW: reported as a manual issue that fix leaves unchanged.
+        grown = codeIssues('/check_grow.m', CodeAnalyzerConfiguration='factory');
+        assert(height(grown.Issues) == 1 && grown.Issues.CheckID == 'AGROW' && grown.Issues.LineStart == 3, 'step 15');
+        assert(grown.Issues.Fixability == 'manual', 'step 16');
+        [~, growResult] = fix(grown, grown.Issues);
+        assert(~growResult.Success && growResult.ErrorID == "MATLAB:codeanalyzer:CheckIDHasNoFix", 'step 17');
         x = 1;
         try
             save('/browser_v73.mat', 'x', '-v7.3');

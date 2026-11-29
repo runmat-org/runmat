@@ -265,8 +265,28 @@ fn append_matrix<'a, 'b>(
                     append_zeroes(bytes, width as usize - name.len(), owner, cooperation).await?;
                 }
                 end_tag(bytes, names, owner)?;
-                for (value, child_plan) in field_values.iter().zip(&plan.children) {
-                    append_matrix(bytes, value, None, child_plan, owner, cooperation).await?;
+                // The codec node is field-major (field f, element e at
+                // f * count + e); Level-5 files are element-major, so write
+                // every field of element 1, then of element 2, and so on.
+                let field_count = field_names.len();
+                let element_count = if field_count == 0 {
+                    0
+                } else {
+                    field_values.len() / field_count
+                };
+                for element in 0..element_count {
+                    for field in 0..field_count {
+                        let index = field * element_count + element;
+                        append_matrix(
+                            bytes,
+                            &field_values[index],
+                            None,
+                            &plan.children[index],
+                            owner,
+                            cooperation,
+                        )
+                        .await?;
+                    }
                 }
             }
             MatData::Sparse {

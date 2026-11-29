@@ -1,4 +1,5 @@
 pub mod frontend;
+pub mod loop_growth;
 pub mod project;
 pub mod semantic;
 pub mod source_annotations;

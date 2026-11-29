@@ -1,9 +1,7 @@
 use super::*;
 #[test]
 fn reentrant_stop_and_restart_cannot_let_stale_generation_turn_running_off() {
-    let _lock = TIMER_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _lock = timer_test_lock();
     reset_timer_state_for_tests();
     let runtime = test_runtime();
     let calls = Rc::new(std::cell::Cell::new(0usize));
@@ -47,9 +45,7 @@ fn reentrant_stop_and_restart_cannot_let_stale_generation_turn_running_off() {
 
 #[test]
 fn stale_failure_after_restart_does_not_enter_new_generations_error_handler() {
-    let _lock = TIMER_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _lock = timer_test_lock();
     reset_timer_state_for_tests();
     let runtime = test_runtime();
     let ticks = Rc::new(std::cell::Cell::new(0usize));
@@ -138,9 +134,7 @@ fn stale_failure_after_restart_does_not_enter_new_generations_error_handler() {
 
 #[test]
 fn deleting_a_pending_timer_cancels_its_child_without_late_callback() {
-    let _lock = TIMER_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _lock = timer_test_lock();
     reset_timer_state_for_tests();
     let calls = Arc::new(Mutex::new(0usize));
     let recorded = calls.clone();
@@ -182,9 +176,7 @@ fn deleting_a_pending_timer_cancels_its_child_without_late_callback() {
 
 #[test]
 fn failed_timer_callback_delivers_original_exception_then_stop_once() {
-    let _lock = TIMER_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _lock = timer_test_lock();
     reset_timer_state_for_tests();
     let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
     let recorded = order.clone();

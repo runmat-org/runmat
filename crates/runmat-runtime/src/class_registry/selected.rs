@@ -329,6 +329,7 @@ impl<'a> SelectedReceiverDisplayLayout<'a> {
     /// The exact constructor declaration in the receiver's class, with its
     /// original access and visibility. Absence does not describe MATLAB's
     /// implicit default constructor.
+    #[cfg(test)]
     pub(crate) fn constructor(&self) -> &runmat_value::SelectedReceiverConstructorDisplay {
         &self.class.constructor
     }
@@ -336,6 +337,7 @@ impl<'a> SelectedReceiverDisplayLayout<'a> {
     #[cfg(test)]
     /// Exact Ordinary declarations only, including static/access/visibility
     /// facts. This inventory does not include constructor bindings.
+    #[cfg(test)]
     pub(crate) fn ordinary_methods(
         &self,
     ) -> impl Iterator<Item = &runmat_value::SelectedReceiverMethodDeclaration> {
@@ -384,6 +386,7 @@ impl<'a> SelectedReceiverDisplayLayout<'a> {
 
     #[cfg(test)]
     /// Authored events do not describe the unrecorded intrinsic handle base.
+    #[cfg(test)]
     pub(crate) fn event_inventory_needs_intrinsics(&self) -> bool {
         self.declarations.is_handle_class()
     }
@@ -397,7 +400,6 @@ pub(crate) struct SelectedPublicMethodInventory<'a> {
     constructor: &'a runmat_value::SelectedReceiverConstructorDisplay,
 }
 
-#[cfg(test)]
 impl SelectedPublicMethodInventory<'_> {
     fn candidates(&self) -> impl Iterator<Item = &runmat_value::SelectedReceiverMethodDeclaration> {
         self.constructor
@@ -415,6 +417,7 @@ impl SelectedPublicMethodInventory<'_> {
             .filter(|method| method_display_admission(method) == MethodDisplayAdmission::Include)
     }
 
+    #[cfg(test)]
     pub(crate) fn needs_more_evidence(&self) -> bool {
         self.declarations.is_handle_class()
             || self.constructor.declaration().is_none()
@@ -433,7 +436,6 @@ impl SelectedPublicMethodInventory<'_> {
     }
 }
 
-#[cfg(test)]
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum MethodDisplayAdmission {
     Include,
@@ -441,7 +443,6 @@ enum MethodDisplayAdmission {
     Unqualified,
 }
 
-#[cfg(test)]
 fn method_display_admission(
     method: &runmat_value::SelectedReceiverMethodDeclaration,
 ) -> MethodDisplayAdmission {

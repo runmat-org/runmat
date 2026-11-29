@@ -3164,11 +3164,21 @@ impl LoweringCtx {
                     FunctionModifiers::default(),
                     false,
                     |ctx| {
+                        // `@(~, x)` ignores an input: each `~` gets its own
+                        // compiler-owned slot (`$` cannot appear in source
+                        // names), so the body can never read it and two
+                        // ignored inputs do not share a binding.
                         let param_ids = params
                             .iter()
-                            .map(|param| {
+                            .enumerate()
+                            .map(|(index, param)| {
+                                let name = if param == "~" {
+                                    format!("__runmat$anon_ignored_{}_{index}", function_id.0)
+                                } else {
+                                    param.clone()
+                                };
                                 ctx.define_binding(
-                                    param,
+                                    &name,
                                     BindingRole::Parameter,
                                     BindingStorage::Lexical,
                                     *span,

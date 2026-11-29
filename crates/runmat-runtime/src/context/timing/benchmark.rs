@@ -16,11 +16,13 @@ use std::{
     ops::AsyncFnMut,
 };
 
-/// Columns of a complete bench sample, in MATLAB's documented task order.
+/// Columns of a complete bench sample, in MATLAB's documented task order:
+/// LU, FFT, ODE, Sparse, 2-D and 3-D.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BenchmarkTask {
     Numerical(NumericalBenchmarkTask),
-    Graphics,
+    Graphics2d,
+    Graphics3d,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,17 +35,109 @@ pub enum NumericalBenchmarkTask {
 
 impl NumericalBenchmarkTask {
     pub const ORDER: [Self; 4] = [Self::Lu, Self::Fft, Self::Ode, Self::Sparse];
+
+    /// The RunMat-owned script for this task (recipe
+    /// `runmat-bench-numerical-v1`). Every program gathers its outputs, so a
+    /// returned call has completed on any provider.
+    pub fn recipe(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Lu => ("runmat_bench_v1_lu.m", BENCH_LU),
+            Self::Fft => ("runmat_bench_v1_fft.m", BENCH_FFT),
+            Self::Ode => ("runmat_bench_v1_ode.m", BENCH_ODE),
+            Self::Sparse => ("runmat_bench_v1_sparse.m", BENCH_SPARSE),
+        }
+    }
 }
 
 impl BenchmarkTask {
-    pub const ORDER: [Self; 5] = [
+    pub const ORDER: [Self; 6] = [
         Self::Numerical(NumericalBenchmarkTask::Lu),
         Self::Numerical(NumericalBenchmarkTask::Fft),
         Self::Numerical(NumericalBenchmarkTask::Ode),
         Self::Numerical(NumericalBenchmarkTask::Sparse),
-        Self::Graphics,
+        Self::Graphics2d,
+        Self::Graphics3d,
     ];
+
+    /// Column heading used by the comparison table.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Numerical(NumericalBenchmarkTask::Lu) => "LU",
+            Self::Numerical(NumericalBenchmarkTask::Fft) => "FFT",
+            Self::Numerical(NumericalBenchmarkTask::Ode) => "ODE",
+            Self::Numerical(NumericalBenchmarkTask::Sparse) => "Sparse",
+            Self::Graphics2d => "2-D",
+            Self::Graphics3d => "3-D",
+        }
+    }
+
+    /// The RunMat-owned script for this task: label and source.
+    pub fn recipe(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Numerical(task) => task.recipe(),
+            Self::Graphics2d => ("runmat_bench_v1_2d.m", BENCH_2D),
+            Self::Graphics3d => ("runmat_bench_v1_3d.m", BENCH_3D),
+        }
+    }
 }
+
+const BENCH_LU: &str = r#"
+n = 512;
+i = (1:n)';
+j = 1:n;
+A = mod(i*17 + j*31 + i*j, 257)/257 + n*eye(n);
+[L,U,P] = lu(A);
+L = gather(L);
+U = gather(U);
+P = gather(P);
+"#;
+
+const BENCH_FFT: &str = r#"
+k = (0:65535)';
+signal = cos(k*(2*pi/4096)) + sin(k*(2*pi/1024));
+spectrum = gather(fft(signal));
+"#;
+
+// Based on the MathWorks R2023a van der Pol example, which describes itself
+// as inspired by bench rather than its source.
+const BENCH_ODE: &str = r#"
+vdp = @(time, y) [y(2); (1-y(1)^2)*y(2)-y(1)];
+[t,y] = ode45(vdp, [0 400], [2;0]);
+t = gather(t);
+y = gather(y);
+"#;
+
+const BENCH_SPARSE: &str = r#"
+n = 4096;
+e = ones(n,1);
+A = spdiags([-e,4*e,-e], [-1,0,1], n, n);
+x = gather(A\e);
+"#;
+
+// Line plots: 20 frames of 8 lines with 2,000 points each, each frame
+// flushed with drawnow.
+const BENCH_2D: &str = r#"
+f = figure('Name', 'bench 2-D');
+x = linspace(0, 4*pi, 2000)';
+for frame = 1:20
+    plot(x, sin(x*(1:8) + frame/10));
+    title(sprintf('2-D frame %d', frame));
+    drawnow;
+end
+close(f);
+"#;
+
+// A 160-by-160 lit surface turned through 24 views, each flushed with drawnow.
+const BENCH_3D: &str = r#"
+f = figure('Name', 'bench 3-D');
+[X, Y, Z] = peaks(160);
+surf(X, Y, Z);
+for azimuth = 0:15:345
+    view(azimuth, 30);
+    drawnow;
+end
+close(f);
+"#;
 
 /// Measure completed calls from an owning host's immutable workload route.
 /// Produce an N-by-1 double array in seconds only after every call succeeds.
@@ -58,7 +152,7 @@ pub async fn measure_selected_workload_column<E: From<RuntimeError>>(
 }
 
 /// Run each complete task in order for every sample. The owner must await each
-/// task's actual completion. A failure discards the entire N-by-5 result.
+/// task's actual completion. A failure discards the entire N-by-6 result.
 pub async fn measure_selected_benchmark<E: From<RuntimeError>>(
     runtime: &RuntimeContext,
     repetitions: NonZeroUsize,

@@ -506,9 +506,9 @@ impl Parser {
                     if self.consume(&Token::LParen) {
                         let mut params = Vec::new();
                         if !self.consume(&Token::RParen) {
-                            params.push(self.expect_ident_syntax()?);
+                            params.push(self.expect_ident_or_tilde()?);
                             while self.consume(&Token::Comma) {
-                                params.push(self.expect_ident_syntax()?);
+                                params.push(self.expect_ident_or_tilde()?);
                             }
                             if !self.consume(&Token::RParen) {
                                 return Err(self.error_with_expected(
