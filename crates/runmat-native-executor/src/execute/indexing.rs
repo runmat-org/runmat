@@ -391,7 +391,7 @@ fn assign_inner_with_completion(
     .map_err(|error| NativeExecutorError::from(error.into_runtime_error()))?;
     if direct_host {
         if let Some(plan) =
-            assignment_operation::plan_for_assignment_host(&base, &selectors, !delete)?
+            assignment_operation::plan_for_assignment_host(&base, &selectors, &rhs, !delete)?
         {
             let updated = assignment_operation::assign_host_with_plan(
                 Some(&state.runtime),
@@ -926,11 +926,22 @@ mod tests {
             Value::Num(9.0),
             Value::Int(runmat_value::IntValue::U64(9_007_199_254_740_993)),
         ] {
-            let plan = futures::executor::block_on(plan_for_assignment(&base, &selectors, true))
-                .expect("scalar assignment must admit growth");
+            let plan = futures::executor::block_on(plan_for_assignment(
+                &base,
+                &selectors,
+                &Value::Num(1.0),
+                true,
+            ))
+            .expect("scalar assignment must admit growth");
             assert_eq!(plan.base_shape, vec![1, 3]);
             assert!(
-                futures::executor::block_on(plan_for_assignment(&base, &selectors, false)).is_err(),
+                futures::executor::block_on(plan_for_assignment(
+                    &base,
+                    &selectors,
+                    &Value::Num(1.0),
+                    false
+                ))
+                .is_err(),
                 "scalar deletion must remain bounded"
             );
         }

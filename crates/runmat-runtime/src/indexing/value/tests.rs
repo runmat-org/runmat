@@ -51,7 +51,7 @@ fn scalar_numeric_indexed_store_bridge_preserves_class_for_bounded_growth_and_de
             0,
             &[Value::Num(1.0)],
             &[1, 1],
-            IndexedStorePlanMode::Grow,
+            IndexedStorePlanMode::Grow { rhs_shape: &[1, 1] },
         ))
         .unwrap();
         let Value::Tensor(updated) =
@@ -65,7 +65,7 @@ fn scalar_numeric_indexed_store_bridge_preserves_class_for_bounded_growth_and_de
             0,
             &[Value::Num(3.0)],
             &[1, 1],
-            IndexedStorePlanMode::Grow,
+            IndexedStorePlanMode::Grow { rhs_shape: &[1, 1] },
         ))
         .unwrap();
         let Value::Tensor(grown) =

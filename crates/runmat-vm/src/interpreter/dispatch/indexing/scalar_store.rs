@@ -218,10 +218,15 @@ pub(super) async fn dispatch(
                                 })
                         },
                     )?;
+                    let rhs_dims = index_value::shape_borrowed(&rhs);
                     let mode = if delete {
                         IndexedStorePlanMode::Bounded
                     } else {
-                        IndexedStorePlanMode::Grow
+                        IndexedStorePlanMode::Grow {
+                            rhs_shape: rhs_dims
+                                .as_ref()
+                                .map_or(&[1, 1], |dimensions| dimensions.as_slice()),
+                        }
                     };
                     let plan = build_indexed_store_plan_in_context(
                         runtime,

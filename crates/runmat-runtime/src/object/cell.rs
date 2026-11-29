@@ -1019,6 +1019,65 @@ fn cell_deletion_roots(
     }
 }
 
+/// Paren assignment through an indexed-assignment plan. When the plan grows
+/// the cell (`c = {}; c(:,1) = {1;2}` or `c(3,4) = {x}`), existing elements
+/// keep their subscripts and the new elements are `[]` (0×0 double), as in
+/// MATLAB; the plan's indices then address the grown cell.
+pub fn assign_cell_with_plan_in_context(
+    context: Option<&crate::context::RuntimeContext>,
+    ca: CellArray,
+    plan: &crate::indexing::plan::IndexPlan,
+    rhs: &Value,
+) -> Result<Value, RuntimeError> {
+    let ca = if plan.dims > 1 && plan.base_shape.as_slice() != ca.shape.as_slice() {
+        grow_cell_to_shape(ca, &plan.base_shape)?
+    } else {
+        ca
+    };
+    let indices = crate::context::host_allocation::initialize_host_array(
+        context,
+        plan.indices.len(),
+        |ordinal| Ok(plan.indices[ordinal] as usize + 1),
+    )?;
+    assign_cell_paren_linear_indices_with_policy_in_context(context, ca, &indices, rhs, false)
+}
+
+fn grow_cell_to_shape(ca: CellArray, shape: &[usize]) -> Result<CellArray, RuntimeError> {
+    let old_shape = ca.shape.to_vec();
+    let old = ca.to_column_major();
+    let total = shape
+        .iter()
+        .try_fold(1usize, |total, extent| total.checked_mul(*extent))
+        .ok_or_else(|| mex("ShapeOverflow", "cell growth exceeds platform limits"))?;
+    let empty =
+        Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).map_err(|e| mex("ShapeMismatch", e))?);
+    let mut data = Vec::with_capacity(total);
+    for position in 0..total {
+        let mut rest = position;
+        let mut source = 0usize;
+        let mut stride = 1usize;
+        let mut inside = true;
+        for (dimension, extent) in shape.iter().enumerate() {
+            let subscript = rest % extent.max(&1);
+            rest /= extent.max(&1);
+            let old_extent = old_shape.get(dimension).copied().unwrap_or(1);
+            if subscript >= old_extent {
+                inside = false;
+                break;
+            }
+            source += subscript * stride;
+            stride *= old_extent;
+        }
+        data.push(if inside && source < old.len() {
+            old[source].clone()
+        } else {
+            empty.clone()
+        });
+    }
+    CellArray::from_column_major(data, shape.to_vec())
+        .map_err(|e| map_cell_shape_error("cell growth", e))
+}
+
 pub fn assign_cell_paren_linear_indices_with_policy(
     ca: CellArray,
     indices: &[usize],

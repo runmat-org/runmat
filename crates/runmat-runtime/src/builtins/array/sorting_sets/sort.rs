@@ -121,8 +121,40 @@ pub(super) async fn evaluate_view(
     let args = SortArgs::parse(rest)?;
     match value {
         Value::GpuTensor(handle) => sort_gpu(handle, &args).await,
+        Value::Object(object)
+            if crate::builtins::table::categorical_label_view(&object).is_ok() =>
+        {
+            sort_categorical(&object, &args).await
+        }
         other => sort_host(other, &args),
     }
+}
+
+/// A categorical sorts by category order (sort.html), which is the order of
+/// its codes; undefined elements are NaN codes and follow MissingPlacement.
+/// The result keeps every category, and its ordinal flag.
+async fn sort_categorical(
+    object: &runmat_value::ObjectInstance,
+    args: &SortArgs,
+) -> crate::BuiltinResult<SortEvaluation> {
+    let view = crate::builtins::table::categorical_label_view(object)?;
+    let codes = view.checked_code_component(None).await?.clone();
+    let evaluation = sort_real_tensor(codes, args)?;
+    let codes = match evaluation.sorted {
+        Value::Tensor(tensor) => tensor,
+        Value::Num(code) => {
+            Tensor::new(vec![code], vec![1, 1]).map_err(|e| sort_internal(format!("sort: {e}")))?
+        }
+        other => {
+            return Err(sort_internal(format!(
+                "sort: categorical codes produced {other:?}"
+            )))
+        }
+    };
+    Ok(SortEvaluation {
+        sorted: view.with_reduced_codes(None, codes).await?.value().clone(),
+        indices: evaluation.indices,
+    })
 }
 
 async fn sort_gpu(
@@ -180,6 +212,24 @@ async fn sort_gpu(
 fn sort_host(value: Value, args: &SortArgs) -> crate::BuiltinResult<SortEvaluation> {
     match value {
         Value::Cell(cell) => text::sort_cellstr(cell, args),
+        Value::StringArray(strings) => text::sort_string_array(strings, args),
+        Value::String(element) => {
+            let strings =
+                runmat_value::StringArray::from_elements_unbounded(vec![element], vec![1, 1])
+                    .map_err(|e| sort_internal(format!("sort: {e}")))?;
+            let evaluation = text::sort_string_array(strings, args)?;
+            let sorted = match evaluation.sorted {
+                Value::StringArray(strings) => match strings.data() {
+                    [element] => Value::String(element.clone()),
+                    _ => Value::StringArray(strings),
+                },
+                other => other,
+            };
+            Ok(SortEvaluation {
+                sorted,
+                indices: evaluation.indices,
+            })
+        }
         Value::ComplexTensor(ct) => sort_complex_tensor(ct, args),
         Value::Complex(re, im) => {
             let tensor = ComplexTensor::new(vec![(re, im)], vec![1, 1])

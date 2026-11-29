@@ -7,6 +7,8 @@ pub(super) struct LeftGrid {
     pub rows: usize,
     pub columns: usize,
     pub indent: usize,
+    /// Spaces between columns.
+    pub gap: usize,
 }
 
 pub(super) type CellWriter<'a> = dyn Fn(&mut dyn Write, usize, usize) -> fmt::Result + 'a;
@@ -50,7 +52,7 @@ impl LeftGrid {
             let characters = measure(render, row, column)?.characters;
             render(out, row, column)?;
             write_spaces(out, width.checked_sub(characters).ok_or(fmt::Error)?)?;
-            out.write_str("  ")?;
+            write_spaces(out, self.gap)?;
         }
         render(
             &mut Prefix {

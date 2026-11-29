@@ -99,6 +99,7 @@ impl<'a> StringRows<'a> {
             rows: self.rows,
             columns: self.columns,
             indent: 0,
+            gap: 2,
         }
     }
 
@@ -427,17 +428,82 @@ pub(super) fn format_cell(cell: &CellArray) -> Vec<String> {
             dims_to_string(&canonical_dims(&cell.shape))
         )];
     }
-    cell_grid(cell).lines(&|out, row, column| {
-        write_cell_summary(out, cell_at(cell, row, column)?, get_display_presentation())
+    // MATLAB R2026 shows every element in braces, four spaces apart:
+    // `{0×0 char}    {'a'}    {[1]}    {2×3 double}`.
+    cell_grid(cell, 4).lines(&|out, row, column| {
+        write_cell_element(out, cell_at(cell, row, column)?, get_display_presentation())
     })
 }
 
-fn cell_grid(cell: &CellArray) -> LeftGrid {
+fn cell_grid(cell: &CellArray, gap: usize) -> LeftGrid {
     LeftGrid {
         rows: cell.rows,
         columns: cell.cols,
         indent: CELL_ROW_INDENT,
+        gap,
     }
+}
+
+/// `R×C class` inside a braced cell element.
+fn write_class_summary(out: &mut dyn Write, shape: &[usize], label: &str) -> fmt::Result {
+    write_dimensions_separated(out, shape, '×')?;
+    write!(out, " {label}")
+}
+
+/// One element of a displayed cell array, as MATLAB R2026 shows it: scalars
+/// and character rows in full (`{[1]}`, `{'abc'}`, `{["s"]}`), everything else
+/// as its size and class (`{0×0 char}`, `{2×3 double}`, `{1×1 struct}`).
+fn write_cell_element(
+    out: &mut dyn Write,
+    value: &Value,
+    presentation: runmat_value::DisplayPresentation,
+) -> fmt::Result {
+    out.write_char('{')?;
+    match value {
+        Value::Tensor(tensor) if tensor::tensor_element_len(tensor) != 1 => {
+            let class_name = tensor
+                .integer_storage()
+                .map(IntegerStorage::class_name)
+                .unwrap_or("double");
+            write_class_summary(out, tensor.shape(), class_name)?
+        }
+        Value::ComplexTensor(tensor) if tensor::complex_tensor_element_len(tensor) != 1 => {
+            let class_name = tensor
+                .integer_storage()
+                .as_ref()
+                .map(|storage| storage.class_name())
+                .unwrap_or("double");
+            write_class_summary(out, tensor.shape(), class_name)?
+        }
+        Value::SparseTensor(sparse) => {
+            write_class_summary(out, &[sparse.rows, sparse.cols], sparse.class_name())?
+        }
+        Value::LogicalArray(logical) if logical.data.len() != 1 => {
+            write_class_summary(out, &logical.shape, "logical")?
+        }
+        Value::CharArray(array) if array.rows != 1 || array.cols == 0 => {
+            write_class_summary(out, &[array.rows, array.cols], "char")?
+        }
+        Value::String(text) => {
+            out.write_char('[')?;
+            write_string_element(out, text)?;
+            out.write_char(']')?
+        }
+        Value::StringArray(array) if array.data().len() == 1 => {
+            out.write_char('[')?;
+            write_string_element(out, &array.data()[0])?;
+            out.write_char(']')?
+        }
+        Value::StringArray(array) => write_class_summary(out, &array.shape, "string")?,
+        Value::SymbolicArray(array) if array.data().len() != 1 => {
+            write_class_summary(out, &array.shape, "sym")?
+        }
+        Value::Struct(_) => write_class_summary(out, &[1, 1], "struct")?,
+        Value::StructArray(array) => write_class_summary(out, array.shape(), "struct")?,
+        Value::Cell(inner) => write_class_summary(out, &inner.shape, "cell")?,
+        other => write_cell_summary(out, other, presentation)?,
+    }
+    out.write_char('}')
 }
 
 fn cell_at(cell: &CellArray, row: usize, column: usize) -> Result<&Value, fmt::Error> {
@@ -490,7 +556,7 @@ impl<'a> CellPreview<'a> {
                 write_dimensions(out, &cell.shape)?;
                 return out.write_str(" cell\n");
             }
-            let grid = cell_grid(cell);
+            let grid = cell_grid(cell, 2);
             let render = |out: &mut dyn Write, row, column| {
                 write_cell_summary(out, cell_at(cell, row, column)?, presentation)
             };

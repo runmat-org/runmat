@@ -536,7 +536,32 @@ fn string_array_left_aligned() {
 fn cell_array_summaries() {
     let cell = make_cell(vec![Value::Num(1.0), Value::String("alpha".into())], 1, 2).expect("cell");
     let lines = format_for_disp(&cell);
-    assert_eq!(lines, vec!["    [1]  \"alpha\"".to_string()]);
+    assert_eq!(lines, vec!["    {[1]}    {[\"alpha\"]}".to_string()]);
+}
+
+/// MATLAB R2026 cell display: every element in braces, four spaces apart;
+/// scalars and character rows in full, everything else as size and class.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
+fn cell_elements_display_in_braces() {
+    let empty_char = Value::CharArray(runmat_value::CharArray::literal(""));
+    let row = Value::CharArray(runmat_value::CharArray::new_row("a"));
+    let cell = make_cell(vec![empty_char, row], 1, 2).expect("cell");
+    assert_eq!(
+        format_for_disp(&cell),
+        vec!["    {0×0 char}    {'a'}".to_string()]
+    );
+    let matrix = Value::Tensor(Tensor::new(vec![1.0; 6], vec![2, 3]).expect("tensor"));
+    let empty = Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).expect("tensor"));
+    let inner = make_cell(vec![Value::Num(1.0)], 1, 1).expect("cell");
+    let cell = make_cell(vec![matrix, empty, inner, Value::Bool(true)], 2, 2).expect("cell");
+    assert_eq!(
+        format_for_disp(&cell),
+        vec![
+            "    {2×3 double}    {0×0 double}".to_string(),
+            "    {1×1 cell  }    {[1]       }".to_string(),
+        ]
+    );
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -717,10 +742,7 @@ fn integer_sparse_cell_summary_preserves_class() {
     .expect("integer sparse");
     let cell = make_cell(vec![Value::SparseTensor(sparse.clone())], 1, 1).expect("cell");
 
-    assert_eq!(
-        format_for_disp(&cell),
-        vec!["    [2x2 sparse uint64]".to_string()]
-    );
+    assert_eq!(format_for_disp(&cell), vec!["    {2×2 uint64}".to_string()]);
 
     let mut fields = runmat_value::UnboundedStructValueBuilder::new();
     fields.insert("values", Value::SparseTensor(sparse));
@@ -752,10 +774,7 @@ fn typed_complex_integer_display_uses_exact_components_and_class() {
     );
 
     let cell = make_cell(vec![Value::ComplexTensor(tensor)], 1, 1).expect("cell");
-    assert_eq!(
-        format_for_disp(&cell),
-        vec!["    [1x2 complex uint64]".to_string()]
-    );
+    assert_eq!(format_for_disp(&cell), vec!["    {1×2 uint64}".to_string()]);
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
