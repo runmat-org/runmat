@@ -229,9 +229,12 @@ pub fn shape_transform_input_supported(source: &ValueFact, operation: ArrayShape
             ArrayShapeTransform::Permute | ArrayShapeTransform::InversePermute
         ),
         // Object facts do not distinguish a scalar ObjectArray carrier from an
-        // individual object. Successful reshape calls retain the array's class;
-        // the runtime adapter rejects unsupported individual-object carriers.
-        ValueKindFact::Object(_) => operation == ArrayShapeTransform::Reshape,
+        // individual object. Successful reshape and tile calls retain the
+        // array's class; the runtime adapter rejects unsupported carriers.
+        ValueKindFact::Object(_) => matches!(
+            operation,
+            ArrayShapeTransform::Reshape | ArrayShapeTransform::Tile
+        ),
         _ => false,
     }
 }

@@ -7275,3 +7275,58 @@ fn diag_integer_class_strings_preserve_integer_storage_on_script_surface() {
         );
     }
 }
+
+#[test]
+fn repmat_tiles_value_and_handle_objects_into_object_arrays() {
+    // R2026a repmat: an object or object array tiles into an object array of
+    // its class. Value objects are copies; handle objects repeat one handle.
+    let input = r#"
+        classdef RepmatValueFixture
+            properties
+                X = 0
+            end
+        end
+        classdef RepmatHandleFixture < handle
+            properties
+                X = 0
+            end
+        end
+        a = setfield(new_object('RepmatValueFixture'), 'X', 2);
+        r = repmat(a, 2, 3);
+        ok1 = isequal(size(r), [2 3]) && strcmp(class(r), 'RepmatValueFixture') && all([r.X] == 2);
+        b = setfield(a, 'X', 5);
+        t = repmat([a b], 2, 1);
+        ok2 = isequal(size(t), [2 2]) && isequal([t.X], [2 2 5 5]);
+        s = repmat(a, 1, 1);
+        ok3 = strcmp(class(s), 'RepmatValueFixture') && isequal(size(s), [1 1]);
+        e = repmat(a, 0, 3);
+        ok4 = isequal(size(e), [0 3]) && strcmp(class(e), 'RepmatValueFixture');
+        h = setfield(new_object('RepmatHandleFixture'), 'X', 1);
+        hr = repmat(h, 1, 3);
+        h = setfield(h, 'X', 9);
+        ok5 = isequal(size(hr), [1 3]) && isequal([hr.X], [9 9 9]);
+        try
+            repmat(@sin, 2);
+            msg = '';
+        catch err
+            msg = err.message;
+        end
+        ok6 = ~isempty(strfind(msg, 'function_handle')) && isempty(strfind(msg, '{'));
+        marker = 4243 * double(ok1 && ok2 && ok3 && ok4 && ok5 && ok6);
+        detail = 100000 + 1 * ok1 + 10 * ok2 + 100 * ok3 + 1000 * ok4 + 10000 * ok5 + 100000 * ok6;
+    "#;
+    let vars = execute_source_with_extensions(input);
+    let detail = vars
+        .iter()
+        .filter_map(|v| match v {
+            runmat_value::Value::Num(n) if *n >= 100000.0 => Some(*n),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        vars.iter().any(
+            |v| matches!(v, runmat_value::Value::Num(n) if (*n - 4243.0).abs() < f64::EPSILON)
+        ),
+        "repmat object checks failed (digits ok6..ok1 after the leading 1): {detail:?}"
+    );
+}
