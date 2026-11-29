@@ -805,8 +805,9 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         // The installed region supplies only request-local, instruction-scoped
         // host evidence. The ordinary dispatcher still owns execution and
         // restores the outer runtime before any result or catch is handled.
-        #[cfg(feature = "native-accel")]
-        let outer_runtime = context.runtime.clone();
+        // The outer runtime is copied only when this instruction installs a
+        // projected runtime, and restored after dispatch.
+        let mut outer_runtime: Option<runmat_runtime::context::RuntimeContext> = None;
         #[cfg(feature = "native-accel")]
         let host_kind = host_instruction_kind(
             &bytecode.instructions[*pc],
@@ -831,7 +832,9 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                     | VmFusionHostInstruction::Intrinsic(_)
                     | VmFusionHostInstruction::Reduction
             ) {
-                context.runtime = outer_runtime.clone().with_vm_fusion_host_route(Some(route));
+                let outer = context.runtime.clone();
+                context.runtime = outer.clone().with_vm_fusion_host_route(Some(route));
+                outer_runtime = Some(outer);
             }
         }
         let warning_capture = context.runtime.fresh_debugger_warning_capture()?;
@@ -846,9 +849,10 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             }
             projected
         });
-        #[cfg(not(feature = "native-accel"))]
-        let previous_dispatch_runtime = dispatch_runtime.as_ref().map(|_| context.runtime.clone());
         if let Some(runtime) = &dispatch_runtime {
+            if outer_runtime.is_none() {
+                outer_runtime = Some(context.runtime.clone());
+            }
             context.runtime = runtime.clone();
         }
         #[cfg(all(
@@ -998,13 +1002,8 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                 observed_dispatch.await
             }
         };
-        #[cfg(feature = "native-accel")]
-        {
-            context.runtime = outer_runtime;
-        }
-        #[cfg(not(feature = "native-accel"))]
-        if let Some(previous) = previous_dispatch_runtime {
-            context.runtime = previous;
+        if let Some(outer) = outer_runtime {
+            context.runtime = outer;
         }
         if let Some(capture) = warning_capture {
             for _ in 0..capture.count() {

@@ -66,6 +66,7 @@ pub mod plotting_hooks;
 pub mod replay;
 pub mod runtime_error;
 pub mod sequence;
+pub mod scalar_double;
 pub mod unary_arithmetic;
 pub mod user_functions;
 pub mod warning_store;

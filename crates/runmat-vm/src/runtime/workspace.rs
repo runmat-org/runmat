@@ -1387,21 +1387,19 @@ fn compiler_workspace_slot_matches(index: usize, name: &str) -> bool {
     .unwrap_or(false)
 }
 
-pub(crate) fn admit_workspace_slot_lease(
+fn admit_workspace_slot_lease_in(
+    context: &runmat_runtime::context::RuntimeContext,
     index: usize,
     name: &str,
     value: runmat_runtime::workspace::WorkspaceSlotReadLease,
 ) -> Result<(), runmat_runtime::RuntimeError> {
-    let context = runmat_runtime::context::legacy::active().ok_or_else(|| {
-        workspace_unavailable("retained workspace write has no active runtime context")
-    })?;
     if let Some(service) = context.service_ports().workspace() {
-        return service.assign_executor_slot_lease_with_context(&context, index, name, value);
+        return service.assign_executor_slot_lease_with_context(context, index, name, value);
     }
     let frame = target_frame_id(current_owner(), WorkspaceTarget::Current)
         .ok_or_else(|| workspace_unavailable("workspace frame unavailable"))?;
     let prepared = prepare_workspace_frame_assignment_lease_at_slot(
-        frame, &context, index, name, value, false,
+        frame, context, index, name, value, false,
     )?;
     prepared.checkpoint_before_publication()?;
     prepared.commit();
@@ -1428,7 +1426,7 @@ pub(crate) fn commit_workspace_slot_value(
         })?;
         let retained =
             runmat_runtime::workspace::WorkspaceSlotReadLease::prepare_owned(value, &context)?;
-        admit_workspace_slot_lease(index, name, retained)?;
+        admit_workspace_slot_lease_in(&context, index, name, retained)?;
         return Ok(());
     }
     match compiler_name {

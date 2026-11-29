@@ -156,10 +156,19 @@ pub(super) fn dispatch_instruction<'a>(
         InstructionDispatchFamily::Call => controlled_instruction(dispatch_call(meta, state)),
         InstructionDispatchFamily::Indexing => admitted_instruction(suspend_indexing(meta, state)),
         InstructionDispatchFamily::Object => admitted_instruction(suspend_object(meta, state)),
-        InstructionDispatchFamily::Arithmetic => match suspend_arithmetic(meta, state) {
-            Ok(future) => InstructionDispatchFuture::stack_mutation(future),
-            Err(error) => InstructionDispatchFuture::ready(Err(error)),
-        },
+        InstructionDispatchFamily::Arithmetic => {
+            if let Some(result) =
+                arithmetic::try_scalar_double(meta.instr, state.stack, &state.context.runtime)
+            {
+                return InstructionDispatchFuture::ready(result.map(|()| {
+                    Some(DispatchHandled::Generic(DispatchDecision::FallThrough))
+                }));
+            }
+            match suspend_arithmetic(meta, state) {
+                Ok(future) => InstructionDispatchFuture::stack_mutation(future),
+                Err(error) => InstructionDispatchFuture::ready(Err(error)),
+            }
+        }
         InstructionDispatchFamily::Output => {
             if let Instr::PublishAutomaticStatement { ans_slot } = meta.instr {
                 admitted_instruction(suspend_automatic_output(meta, state, hooks, *ans_slot))

@@ -1720,6 +1720,11 @@ impl RuntimeContext {
         self.cancellation.borrow().is_cancelled()
     }
 
+    /// Why this invocation must stop, read without copying its token.
+    pub fn stop_reason(&self) -> Option<runmat_execution::CancellationReason> {
+        self.cancellation.borrow().stop_reason()
+    }
+
     /// Retain this exact invocation generation for ongoing work. Unlike a
     /// fresh invocation, all selected host/VM/native projections stay intact.
     /// The independent slot cannot observe a caller's later lifecycle rebind.
