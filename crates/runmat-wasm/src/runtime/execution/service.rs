@@ -126,6 +126,11 @@ impl Drop for MaterializationGuard<'_> {
     }
 }
 
+/// A shared completion event that wakes everything waiting on one scheduled future, task or job.
+type PendingWake = futures::future::Shared<
+    futures::future::LocalBoxFuture<'static, Result<(), ExecutionServiceError>>,
+>;
+
 impl BrowserExecutionService {
     pub(crate) fn new(
         host: Option<BrowserExecutionHost>,
@@ -311,14 +316,7 @@ impl BrowserExecutionService {
     pub(super) fn pending_wake(
         &self,
         value: &Value,
-    ) -> Result<
-        Option<
-            futures::future::Shared<
-                futures::future::LocalBoxFuture<'static, Result<(), ExecutionServiceError>>,
-            >,
-        >,
-        ExecutionServiceError,
-    > {
+    ) -> Result<Option<PendingWake>, ExecutionServiceError> {
         let future = self
             .future_for_value(value.clone())?
             .map_err(|_| ExecutionServiceError::UnknownHandle)?;
