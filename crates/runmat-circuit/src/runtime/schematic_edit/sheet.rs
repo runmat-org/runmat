@@ -142,7 +142,17 @@ pub(super) fn sheet_entry(e: &mut Editor) -> Result<String, EditError> {
         .ok_or_else(|| EditError::new("name the entry's port"))?;
     let (parent, instance, path) = picked_instance(e)?;
     let child = e.own_sheet(&instance.sheet)?;
-    let added = declare_port(e, child, &port, PortDir::Passive)?;
+    // Edit on an entry (its Outline row) renames its port in place and binds it anew.
+    let replaced = e
+        .request
+        .replace
+        .clone()
+        .and_then(|id| super::items::port_row(e, &id))
+        .transpose()?;
+    let added = match &replaced {
+        Some(_) => false,
+        None => declare_port(e, child, &port, PortDir::Passive)?,
+    };
     let binding = match (e.pick("to", 0), e.value_str("bus")) {
         (Some(_), Some(_)) => {
             return Err(EditError::new(
@@ -174,6 +184,22 @@ pub(super) fn sheet_entry(e: &mut Editor) -> Result<String, EditError> {
         }
         (None, None) => None,
     };
+    if let Some((sheet, old)) = replaced {
+        if sheet != child.name {
+            return Err(EditError::new(format!(
+                "entry {old} is a port of sheet {sheet}; pick a symbol of that sheet"
+            )));
+        }
+        super::items::rename_port(
+            e,
+            &sheet,
+            &old,
+            &port,
+            None,
+            binding.map(|b| (instance.name.as_str(), b)),
+        )?;
+        return Ok(format!("Entry {old} of {} is now {port}", instance.name));
+    }
     let Some(binding) = binding else {
         return Ok(if added {
             format!("Added entry {port} (a port of sheet {})", child.name)
@@ -250,6 +276,30 @@ pub(super) fn no_erc(e: &mut Editor) -> Result<String, EditError> {
     let at = place(e, &[&end])?;
     let ep = e.pin_endpoint(comp, pin);
     let designator = e.project.netlist.components[comp].designator.clone();
+    // Edit on a mark (its Outline row) moves it to the picked pin.
+    if let Some(old) = e
+        .request
+        .replace
+        .as_deref()
+        .and_then(super::items::no_erc_row)
+    {
+        let (sheet, old_ep, _) = super::items::marked_pin(e, &old)?;
+        if sheet.name != at.sheet.name {
+            return Err(EditError::new(format!(
+                "pick a pin on sheet {}, where the mark is",
+                sheet.name
+            )));
+        }
+        let mut ends: Vec<_> = sheet
+            .no_erc
+            .iter()
+            .filter(|x| **x != old_ep && **x != ep)
+            .cloned()
+            .collect();
+        ends.push(ep);
+        super::items::write_no_erc(e, sheet, &ends)?;
+        return Ok(format!("Moved the No-ERC mark to {designator}"));
+    }
     if at.sheet.no_erc.contains(&ep) || e.project.netlist.no_erc.contains(&(comp, pin)) {
         return Ok(format!("{designator} pin is already marked"));
     }

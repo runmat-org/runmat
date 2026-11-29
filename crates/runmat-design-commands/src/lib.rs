@@ -211,6 +211,8 @@ pub enum SelectKind {
     Probe,
     /// A dimension drawn on a circuit board's mechanical layer.
     Dimension,
+    /// A schematic pin's No-ERC mark (`no_erc = [R4.1]`).
+    NoErc,
 }
 
 impl SelectKind {
@@ -276,6 +278,7 @@ impl SelectKind {
             Analysis => "analysis",
             Probe => "probe",
             Dimension => "dimension",
+            NoErc => "No-ERC mark",
         }
     }
 }

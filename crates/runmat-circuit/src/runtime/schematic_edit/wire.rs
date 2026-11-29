@@ -489,6 +489,17 @@ pub(super) fn port(e: &mut Editor) -> Result<String, EditError> {
         .value_str("name")
         .ok_or_else(|| EditError::new("type the port's name"))?;
     let dir = direction(e.value_str("direction").as_deref().unwrap_or("passive"));
+    // Edit on a port or an entry (its Outline row) renames it and sets its direction in place.
+    if let Some(row) = e
+        .request
+        .replace
+        .clone()
+        .and_then(|id| super::items::port_row(e, &id))
+    {
+        let (sheet, old) = row?;
+        super::items::rename_port(e, &sheet, &old, &name, Some(dir), None)?;
+        return Ok(format!("Port {name} of sheet {sheet}"));
+    }
     match e.pick("on", 0) {
         Some(on) => {
             let end = e.resolve(&on)?;

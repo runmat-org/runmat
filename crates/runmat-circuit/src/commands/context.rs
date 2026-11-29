@@ -29,6 +29,8 @@ const EDITABLE: &[SelectKind] = &[
     K::Dimension,
     K::Annotation,
     K::Pad,
+    K::Port,
+    K::NoErc,
     K::Analysis,
     K::Probe,
 ];
@@ -429,6 +431,38 @@ pub(super) fn add(catalog: &mut Catalog) {
             vec![
                 vec![edit_entry("edit-test-point", "Edit test point")],
                 vec![c("board.highlight-net"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        // A sheet's port: a sheet symbol's entry, or a port of the root sheet.
+        context_menu(
+            K::Port,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "design.show-source",
+                "design.copy-reference",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-port", "Edit port")],
+                vec![c("design.show-source"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        // A pin's No-ERC mark.
+        context_menu(
+            K::NoErc,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "design.show-source",
+                "design.copy-reference",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-no-erc", "Edit mark")],
+                vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("circuit.delete")],
             ],
         ),

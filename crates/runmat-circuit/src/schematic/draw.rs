@@ -529,7 +529,11 @@ fn sheet_symbol(
             .map(|(k, lp)| {
                 let tip = pl.apply(cell.lay.tip(lp.side, lp.at));
                 SheetPin {
-                    net: nl.nets[cell.nets[k].unwrap()].name.clone(),
+                    // An unbound port's entry names the net its port would make (`/ch[1]/EN`).
+                    net: cell.nets[k].map_or_else(
+                        || crate::elab::port_net_name(&sheets[child].0, &lp.name),
+                        |n| nl.nets[n].name.clone(),
+                    ),
                     x_mm: mm(tip.x),
                     y_mm: mm(tip.y),
                     side: pl.side(lp.side).name().to_owned(),

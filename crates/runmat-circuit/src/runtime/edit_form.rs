@@ -41,7 +41,10 @@ pub fn edit_form(
     let (kind, key) = id
         .split_once(':')
         .ok_or_else(|| EditError::new(format!("`{id}` isn't an item Edit can reopen")))?;
-    if matches!(kind, "component" | "analysis" | "probe" | "text" | "pad") {
+    if matches!(
+        kind,
+        "component" | "analysis" | "probe" | "text" | "pad" | "entry" | "port" | "no-erc"
+    ) {
         let project = load(path, text, files, options).map_err(|diagnostics| EditError {
             message: format!(
                 "the circuit has {} error(s), so Edit can't read the {kind}",
@@ -57,6 +60,11 @@ pub fn edit_form(
                 "schematic.text",
                 json!({ "text": super::schematic_edit::part::note_text(&project, id)? }),
             )),
+            // A port, a sheet symbol's entry or a No-ERC mark reopens its command.
+            "entry" | "port" | "no-erc" => {
+                let (command, values) = super::schematic_edit::item_form(&project, id)?;
+                Ok(form(command, values))
+            }
             _ => simulation_form(&project, kind, key),
         };
     }
