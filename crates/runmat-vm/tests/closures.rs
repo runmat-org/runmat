@@ -3,6 +3,17 @@ mod test_helpers;
 
 use test_helpers::execute_source;
 
+/// Run a program the way a session does: as the text of one source file.
+/// Local functions are visible by name only inside their own file, and an
+/// anonymous function's text comes from the source catalog, so these checks
+/// need the program's source.
+fn execute_source_file(
+    source: &str,
+) -> Result<runmat_runtime::execution::RootedValues, runmat_runtime::RuntimeError> {
+    let bytecode = test_helpers::compile_source(source)?;
+    test_helpers::interpret_with_program_source(&bytecode, "/tmp/closures_source_file.m", source)
+}
+
 fn execute_source_with_extensions(
     source: &str,
 ) -> Result<runmat_runtime::execution::RootedValues, Box<runmat_runtime::RuntimeError>> {
@@ -551,7 +562,7 @@ fn ode23_accepts_two_output_assignment() {
 
 #[test]
 fn nargin_and_nargout_report_declared_counts_of_handles_and_names() {
-    execute_source(
+    execute_source_file(
         r#"
         function y = add2(a, b)
             y = a + b;
@@ -590,7 +601,7 @@ fn nargin_of_an_unknown_function_or_non_text_errors() {
 
 #[test]
 fn func2str_returns_normalized_anonymous_text() {
-    execute_source(
+    execute_source_file(
         r#"
         f = @(src, evt) disp(evt.EventName);
         assert(strcmp(func2str(f), '@(src,evt)disp(evt.EventName)'));
