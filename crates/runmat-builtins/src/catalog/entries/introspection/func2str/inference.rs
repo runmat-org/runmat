@@ -37,7 +37,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     finish_fixed_outputs(
         entry,
         request,
-        vec![ValueFact::scalar(ValueKindFact::String)],
+        vec![ValueFact::proven(
+            ValueKindFact::Character,
+            ShapeFact::from(vec![Some(1), None]),
+            StorageFact::Dense,
+        )],
         diagnostics,
     )
 }

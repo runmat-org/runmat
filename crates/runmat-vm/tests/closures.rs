@@ -173,7 +173,7 @@ fn str2func_and_func2str_round_trip_for_builtin_handle() {
     let vars = execute_source("f = str2func('sin'); name = func2str(f); y = feval(f, 0);").unwrap();
     assert!(vars
         .iter()
-        .any(|v| matches!(v, runmat_value::Value::String(s) if s == "sin")));
+        .any(|v| matches!(v, runmat_value::Value::CharArray(c) if c.row_string().as_deref() == Some("sin"))));
     assert!(vars
         .iter()
         .any(|v| matches!(v, runmat_value::Value::Num(n) if n.abs() < 1e-9)));
@@ -594,6 +594,7 @@ fn func2str_returns_normalized_anonymous_text() {
         r#"
         f = @(src, evt) disp(evt.EventName);
         assert(strcmp(func2str(f), '@(src,evt)disp(evt.EventName)'));
+        assert(ischar(func2str(f)) && isrow(func2str(f)));
         k = 3;
         g = @(x) [x k] + 1;
         assert(strcmp(func2str(g), '@(x)[x,k]+1'));

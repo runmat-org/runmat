@@ -5,7 +5,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("func2str"),
     slug: Some("func2str"),
     summary: "Return the stored function-name text of a function handle.",
-    description: "`name = func2str(fh)` returns a RunMat string scalar containing the name stored by a named, external, method, bound, or closure function handle. It reads handle metadata without calling the function or resolving an executable target.",
+    description: "`name = func2str(fh)` returns a character vector (1-by-N `char`) containing the name stored by a named, external, method, bound, or closure function handle. It reads handle metadata without calling the function or resolving an executable target.",
     keywords: &["func2str", "function handle", "function name", "introspection"],
     related: &["str2func", "functions"],
     sections: &[
@@ -21,14 +21,13 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "MATLAB compatibility limits",
             paragraphs: &[
-                "MATLAB returns a character vector. RunMat currently returns a string scalar, so callers that need a character vector must convert the result explicitly.",
                 "An anonymous function received from a worker or loaded from a file that did not carry its text returns its internal function name. Text round-tripping through str2func does not keep captured values, as in MATLAB.",
             ],
         },
         BuiltinDocumentationSection {
             heading: "Execution and placement",
             paragraphs: &[
-                "Handle text is host metadata. func2str has no numeric kernel, gather, device output, or numeric precision conversion. Existing text ownership is retained without copying captured workspace values.",
+                "Handle text is host metadata. func2str has no numeric kernel, gather, device output, or numeric precision conversion. The returned character vector is a new value; captured workspace values are not copied.",
             ],
         },
     ],
@@ -42,7 +41,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             harness: BuiltinExampleHarness::Portable,
             fixture: BuiltinExampleFixture::None,
             requirements: BuiltinExampleRequirements::NONE,
-            verification: BuiltinExampleVerification::Assertions { source: "assert(isstring(name) && isscalar(name) && strcmp(name, 'sin'));\nassert(abs(f(pi/2)-1)<1e-12);" },
+            verification: BuiltinExampleVerification::Assertions { source: "assert(ischar(name) && isrow(name) && strcmp(name, 'sin'));\nassert(abs(f(pi/2)-1)<1e-12);" },
         },
         BuiltinExample {
             id: "unresolved-name",
@@ -53,7 +52,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             harness: BuiltinExampleHarness::Portable,
             fixture: BuiltinExampleFixture::None,
             requirements: BuiltinExampleRequirements::NONE,
-            verification: BuiltinExampleVerification::Assertions { source: "assert(isstring(name) && strcmp(name, 'func2str_unregistered_example_target'));" },
+            verification: BuiltinExampleVerification::Assertions { source: "assert(ischar(name) && strcmp(name, 'func2str_unregistered_example_target'));" },
         },
         BuiltinExample {
             id: "closure-name",
@@ -64,7 +63,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             harness: BuiltinExampleHarness::Portable,
             fixture: BuiltinExampleFixture::None,
             requirements: BuiltinExampleRequirements::NONE,
-            verification: BuiltinExampleVerification::Assertions { source: "assert(isstring(name) && strcmp(name, '@(x)error(''func2str must not invoke this callback'')'));" },
+            verification: BuiltinExampleVerification::Assertions { source: "assert(ischar(name) && strcmp(name, '@(x)error(''func2str must not invoke this callback'')'));" },
         },
     ],
     example_exemption: None,
