@@ -214,7 +214,10 @@ pub(crate) fn create(
         fields.push((NUM_THREADS_SET, Value::Bool(settings.num_threads.is_some())));
         fields.push((
             "JobStorageLocation",
-            Value::from(storage.map(String::as_str).unwrap_or_default()),
+            // A character vector, as MATLAB reports it; empty in the browser.
+            Value::CharArray(runmat_value::CharArray::new_row(
+                storage.map(String::as_str).unwrap_or_default(),
+            )),
         ));
         fields.push((
             JOB_STORAGE_SET,
@@ -557,7 +560,7 @@ pub(crate) fn set_job_storage_location(
         &handle,
         &object,
         &[
-            ("JobStorageLocation", Value::from(folder.as_str())),
+            ("JobStorageLocation", Value::CharArray(runmat_value::CharArray::new_row(&folder))),
             (JOB_STORAGE_SET, Value::Bool(true)),
             ("Modified", Value::Bool(true)),
         ],
