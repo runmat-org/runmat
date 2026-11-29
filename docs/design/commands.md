@@ -251,7 +251,7 @@ This file is generated from the command catalog.
   - Required: `part` (text)
   - Runs on the `selection`: `component`
 - `circuit.delete`: Delete the selected items.
-  - Runs on the `selection`: `component`, `sheet_symbol`, `wire`, `track`, `via`, `zone`, `keepout`, `room`, `rule`, `board_outline`, `analysis`, `probe`, `dimension`, `annotation`, `pad`, `port`, `no_erc`, `power_port`, `directive`, `bus`, `harness`
+  - Runs on the `selection`: `component`, `sheet_symbol`, `wire`, `track`, `via`, `zone`, `keepout`, `room`, `rule`, `board_outline`, `analysis`, `probe`, `dimension`, `annotation`, `pad`, `port`, `no_erc`, `power_port`, `directive`, `bus`, `harness`, `net_label`
 - `circuit.edit-net`: Rename the net or put it in another net class.
   - Required: `name` (text)
   - Optional: `class` (text)
@@ -679,7 +679,8 @@ This file is generated from the command catalog.
   - Required: `name` (text)
   - Optional: `from` (pick: pin or wire or net or port); `to` (pick: pin or wire or net or port)
 - `schematic.place-harness`: Draw a harness that carries an interface (USB, SPI).
-  - Required: `name` (text); `interface` (text); `from` (pick: pin or wire or net or port); `to` (pick: pin or wire or net or port)
+  - Required: `name` (text); `interface` (text)
+  - Optional: `from` (pick: pin or wire or net or port); `to` (pick: pin or wire or net or port)
 - `schematic.place-part`: Place a part from the pool.
   - Required: `part` (text); `designator` (text); `rotation` (number in deg, default 0)
   - Optional: `value` (text); `at` (pick: point); `mirror` (true or false, default false)
