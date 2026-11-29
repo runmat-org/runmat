@@ -29,7 +29,9 @@ use super::physical_exit::{physical_exit_certified, retain_until_physical_exit};
 type ScheduledOwnedBuiltin = (
     TaskId,
     ExecutionScopeId,
-    oneshot::Receiver<Result<runmat_runtime::execution::RootedValueSequence, ExecutionServiceError>>,
+    oneshot::Receiver<
+        Result<runmat_runtime::execution::RootedValueSequence, ExecutionServiceError>,
+    >,
 );
 
 pub(super) struct OwnedTask {

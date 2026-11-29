@@ -64,7 +64,8 @@ pub(super) fn mask_values_for_layout(
             return Err(deep_learning_error(
                 function,
                 format!(
-                    "{function}: Mask must be a logical or binary numeric array, got {__vt_other}", __vt_other = crate::value_text!(other)
+                    "{function}: Mask must be a logical or binary numeric array, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
                 ),
             ));
         }

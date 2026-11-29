@@ -208,7 +208,10 @@ pub(crate) fn create(
                 settings.preferred_pool_num_workers.unwrap_or(workers),
             )),
         ));
-        fields.push((PREFERRED_SET, Value::Bool(settings.preferred_pool_num_workers.is_some())));
+        fields.push((
+            PREFERRED_SET,
+            Value::Bool(settings.preferred_pool_num_workers.is_some()),
+        ));
         fields.push((THREAD_CAPACITY, Value::Num(f64::from(capacity.num_threads))));
         fields.push(("NumThreads", Value::Num(f64::from(threads))));
         fields.push((NUM_THREADS_SET, Value::Bool(settings.num_threads.is_some())));
@@ -479,7 +482,9 @@ pub(crate) fn set_num_threads(
     if requested > capacity {
         return Err(error(
             "RunMat:parcluster:InvalidNumThreads",
-            format!("NumThreads cannot exceed the {capacity} threads one worker of this host can use"),
+            format!(
+                "NumThreads cannot exceed the {capacity} threads one worker of this host can use"
+            ),
         ));
     }
     publish(
@@ -560,7 +565,10 @@ pub(crate) fn set_job_storage_location(
         &handle,
         &object,
         &[
-            ("JobStorageLocation", Value::CharArray(runmat_value::CharArray::new_row(&folder))),
+            (
+                "JobStorageLocation",
+                Value::CharArray(runmat_value::CharArray::new_row(&folder)),
+            ),
             (JOB_STORAGE_SET, Value::Bool(true)),
             ("Modified", Value::Bool(true)),
         ],

@@ -44,7 +44,8 @@ fn positive_integer(value: Option<&Value>) -> Result<Option<u32>, ()> {
 
 impl ProfileSettings {
     fn to_value(&self) -> Value {
-        let count = |name: &str, n: Option<u32>| n.map(|n| (name.to_string(), Value::Num(f64::from(n))));
+        let count =
+            |name: &str, n: Option<u32>| n.map(|n| (name.to_string(), Value::Num(f64::from(n))));
         Value::Struct(StructValue::from_fields_unbounded(
             [
                 count("NumWorkers", self.num_workers),
