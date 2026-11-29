@@ -91,8 +91,9 @@ assert(startsWith(d.UUID, 'GPU-') && numel(d.UUID) == 40, d.UUID);
 assert(strcmp(d.ComputeMode, 'Default') && strcmp(d.CachePolicy, 'balanced'));
 d.CachePolicy = 'minimum';
 assert(strcmp(d.CachePolicy, 'minimum'), d.CachePolicy);
-x = gpuArray(1:8) + 1;
-assert(isequal(gather(x), 2:9), 'arrays still compute with no buffer cache');
+% WebGPU devices compute in single precision.
+x = gpuArray(single(1:8)) + single(1);
+assert(isequal(gather(x), single(2:9)), 'arrays still compute with no buffer cache');
 d.CachePolicy = "Maximum";
 assert(strcmp(gpuDevice().CachePolicy, 'maximum'), 'the policy belongs to the device');
 caught = '';
