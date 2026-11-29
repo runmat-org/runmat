@@ -2948,6 +2948,9 @@ mod tests {
         let empty_bindings = HashMap::new();
         remap_dynamic_workspace_slots(&mut literal, &empty_bindings, 8)
             .expect("reserve unnamed target extent");
+        // `1;` binds ans like a displayed statement, so its remapped locals
+        // can sit past the target extent; the result slot follows both.
+        let result_slot = literal.var_count.max(8);
         let literal_result = retain_dynamic_result_slot(
             &mut literal,
             1,
@@ -2961,7 +2964,7 @@ mod tests {
         assert_eq!(
             literal_result,
             Some(DynamicEvalResult {
-                slot: 8,
+                slot: result_slot,
                 source_display: false,
             })
         );

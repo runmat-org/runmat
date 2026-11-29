@@ -27,9 +27,10 @@ fn selected_figure() -> f64 {
 
 #[test]
 fn public_savefig_retains_one_scene_snapshot_across_pending_write() {
+    // Provider lock first, then the plot fixture's global test state.
+    let _fs = fs::provider_override_lock();
     let _plot = setup();
     let figure = selected_figure();
-    let _fs = fs::provider_override_lock();
     let fixture = StageFixture::new(PausePoint::Write);
     let _selected = fs::replace_provider(fixture.provider.clone());
     let _outputs = crate::output_count::push_output_count(Some(0)).expect("output-count scope");
@@ -56,9 +57,10 @@ fn public_savefig_retains_one_scene_snapshot_across_pending_write() {
 
 #[test]
 fn revoked_authority_during_flush_prevents_publication() {
+    // Provider lock first, then the plot fixture's global test state.
+    let _fs = fs::provider_override_lock();
     let _plot = setup();
     let figure = selected_figure();
-    let _fs = fs::provider_override_lock();
     let fixture = StageFixture::new(PausePoint::Flush);
     let _selected = fs::replace_provider(fixture.provider.clone());
     let mut call = Box::pin(savefig_builtin(vec![
@@ -76,9 +78,10 @@ fn revoked_authority_during_flush_prevents_publication() {
 
 #[test]
 fn cancellation_drops_a_pending_private_stage_without_publication() {
+    // Provider lock first, then the plot fixture's global test state.
+    let _fs = fs::provider_override_lock();
     let _plot = setup();
     let figure = selected_figure();
-    let _fs = fs::provider_override_lock();
     let fixture = StageFixture::new(PausePoint::Write);
     let _selected = fs::replace_provider(fixture.provider.clone());
     let source = runmat_execution::cancellation::CancellationSource::new();
@@ -107,9 +110,10 @@ fn cancellation_drops_a_pending_private_stage_without_publication() {
 
 #[test]
 fn cancellation_after_remote_commit_reports_indeterminate_lost_ack() {
+    // Provider lock first, then the plot fixture's global test state.
+    let _fs = fs::provider_override_lock();
     let _plot = setup();
     let figure = selected_figure();
-    let _fs = fs::provider_override_lock();
     let fixture = StageFixture::new(PausePoint::Published);
     let _selected = fs::replace_provider(fixture.provider.clone());
     let source = runmat_execution::cancellation::CancellationSource::new();

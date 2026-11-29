@@ -10504,7 +10504,7 @@ fn dynamic_workspace_evalc_captures_console_without_stream_leak() {
     let outcome = execute_text_request(&mut session, source).expect("exec succeeds");
     let captured =
         outcome_named_upsert_value(&outcome, "captured").expect("captured should be assigned");
-    assert_eq!(captured, &runmat_value::Value::String("5\n".into()));
+    assert_eq!(captured, &runmat_value::Value::String("     5\n".into()));
     assert_eq!(stdout_text(&outcome), "");
     assert!(outcome_has_named_upsert(
         &outcome,
@@ -10581,7 +10581,7 @@ fn dynamic_workspace_evalc_captures_implicit_expression_display() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     for (source, expected) in [
         ("2 + 3", "5\n"),
-        ("disp(4); 2 + 3", "4\n5\n"),
+        ("disp(4); 2 + 3", "     4\n5\n"),
         ("2 + 3;", ""),
     ] {
         let outcome = execute_text_request(&mut session, &format!("captured = evalc('{source}');"))
@@ -14486,7 +14486,7 @@ fn expression_statement_zero_output_local_function_requests_zero_outputs() {
     assert!(outcome.flow.is_no_value());
     assert!(outcome.display_events.is_empty());
     assert!(!outcome_has_upsert_name(&outcome, "ans"));
-    assert_eq!(stdout_text(&outcome), "7\n");
+    assert_eq!(stdout_text(&outcome), "     7\n");
 }
 
 #[test]
@@ -14515,7 +14515,7 @@ fn expression_statement_zero_output_nested_function_requests_zero_outputs() {
     assert!(outcome.flow.is_no_value());
     assert!(outcome.display_events.is_empty());
     assert!(!outcome_has_upsert_name(&outcome, "ans"));
-    assert_eq!(stdout_text(&outcome), "9\n");
+    assert_eq!(stdout_text(&outcome), "     9\n");
 }
 
 #[test]
@@ -14540,7 +14540,7 @@ fn expression_statement_zero_output_persisted_function_requests_zero_outputs() {
     assert!(outcome.flow.is_no_value());
     assert!(outcome.display_events.is_empty());
     assert!(!outcome_has_upsert_name(&outcome, "ans"));
-    assert_eq!(stdout_text(&outcome), "11\n");
+    assert_eq!(stdout_text(&outcome), "    11\n");
 }
 
 // MATLAB R2026a: a call statement runs with nargout = 0, displayed or
@@ -14605,7 +14605,7 @@ fn dynamic_eval_zero_output_persisted_function_requests_zero_outputs() {
     assert!(outcome.flow.is_no_value());
     assert!(outcome.display_events.is_empty());
     assert!(!outcome_has_upsert_name(&outcome, "ans"));
-    assert_eq!(stdout_text(&outcome), "12\n");
+    assert_eq!(stdout_text(&outcome), "    12\n");
 }
 
 #[test]
@@ -14625,7 +14625,7 @@ fn dynamic_eval_persisted_function_call_survives_eval_local_function_id_collisio
         outcome.diagnostics
     );
     assert!(outcome.flow.is_no_value());
-    assert_eq!(stdout_text(&outcome), "12\n");
+    assert_eq!(stdout_text(&outcome), "    12\n");
 }
 
 #[test]
@@ -14670,7 +14670,7 @@ fn identifier_statement_zero_output_local_function_requests_zero_outputs() {
     assert!(outcome.flow.is_no_value());
     assert!(outcome.display_events.is_empty());
     assert!(!outcome_has_upsert_name(&outcome, "ans"));
-    assert_eq!(stdout_text(&outcome), "5\n");
+    assert_eq!(stdout_text(&outcome), "     5\n");
 }
 
 #[test]
@@ -14695,7 +14695,7 @@ fn identifier_statement_zero_output_persisted_function_requests_zero_outputs() {
     assert!(outcome.flow.is_no_value());
     assert!(outcome.display_events.is_empty());
     assert!(!outcome_has_upsert_name(&outcome, "ans"));
-    assert_eq!(stdout_text(&outcome), "6\n");
+    assert_eq!(stdout_text(&outcome), "     6\n");
 }
 
 #[test]
