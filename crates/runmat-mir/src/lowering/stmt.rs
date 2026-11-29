@@ -169,6 +169,19 @@ pub(crate) fn lower_stmt_with_replacements(
             let secret = bind_local_script_secret_use(stmt, &mut value)?;
             if *suppressed {
                 bind_suppressed_script_secret_arguments(expr, &mut stmts, &value);
+                // A suppressed call that the named statement route below does
+                // not take (`save(...);`, `start(t);`, `mark@A(obj, x);`) still
+                // runs at nargout = 0 and assigns no ans.
+                if !secret {
+                    if let MirRvalue::Call(call) = &mut value {
+                        if call.requested_outputs.known_count() == Some(1)
+                            && !call.statement_nargout_zero()
+                            && call.suppressed_statement_nargout_zero()
+                        {
+                            call.requested_outputs = RequestedOutputCount::Zero;
+                        }
+                    }
+                }
             } else if !secret {
                 // A statement call with no statement output of its own (zero
                 // outputs, or a no-auto-output builtin) whose name a workspace
