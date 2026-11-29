@@ -684,10 +684,8 @@ fn execute_terminator(
                         ));
                     }
                     None => {
-                        let value = state
-                            .arena
-                            .get(terminator_value(state, terminator, *discriminant)?)?
-                            .clone();
+                        let reference = terminator_value(state, terminator, *discriminant)?;
+                        let value = state.arena.get(reference)?.clone();
                         let rooted = runmat_runtime::execution::RootedValue::new(value).map_err(
                             |error| NativeExecutorError::from(error.into_runtime_error()),
                         )?;
@@ -697,10 +695,8 @@ fn execute_terminator(
             if let Some((case, _)) = cases.get(index) {
                 // Read this case only after the previous equality and truth
                 // completions reconciled workspace effects.
-                let case = state
-                    .arena
-                    .get(terminator_value(state, terminator, *case)?)?
-                    .clone();
+                let reference = terminator_value(state, terminator, *case)?;
+                let case = state.arena.get(reference)?.clone();
                 return super::call_suspension::begin_switch_equality(
                     state,
                     index,
@@ -738,10 +734,8 @@ fn execute_terminator(
                     ));
                 }
                 None if !state.has_for_loop(block) => {
-                    let source = state
-                        .arena
-                        .get(terminator_value(state, terminator, *iterable)?)?
-                        .clone();
+                    let reference = terminator_value(state, terminator, *iterable)?;
+                    let source = state.arena.get(reference)?.clone();
                     return super::call_suspension::begin_for_capture(state, source);
                 }
                 None => {}
