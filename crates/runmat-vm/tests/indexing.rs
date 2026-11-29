@@ -369,3 +369,39 @@ fn positive_range_index_rejects_lower_out_of_bounds_element() {
         .expect_err("range containing lower out-of-bounds index should fail");
     assert_eq!(err.identifier(), Some("RunMat:IndexOutOfBounds"));
 }
+
+#[test]
+fn colon_assignment_grows_an_empty_matrix_from_the_rhs() {
+    let cases: [(&str, Vec<usize>, Vec<f64>); 5] = [
+        (
+            "z = []; for k = 1:3, z(end+1,:) = [k k]; end; T = z;",
+            vec![3, 2],
+            vec![1.0, 2.0, 3.0, 1.0, 2.0, 3.0],
+        ),
+        ("z = []; z(:,1) = [4; 5]; T = z;", vec![2, 1], vec![4.0, 5.0]),
+        ("z = []; z(2,:) = [6 7]; T = z;", vec![2, 2], vec![0.0, 6.0, 0.0, 7.0]),
+        ("z = []; z(end+1,:) = 5; T = z;", vec![1, 1], vec![5.0]),
+        (
+            "z = zeros(0, 3); z(:,2) = [1; 2]; T = z;",
+            vec![2, 3],
+            vec![0.0, 0.0, 1.0, 2.0, 0.0, 0.0],
+        ),
+    ];
+    for (source, shape, data) in cases {
+        let bytecode = compile_source(source).expect("compile growth");
+        let t_slot = bytecode
+            .var_names
+            .iter()
+            .find_map(|(&slot, name)| (name == "T").then_some(slot))
+            .expect("named T output slot");
+        let vars = interpret(&bytecode).unwrap_or_else(|error| panic!("{source}: {error}"));
+        match vars.get(t_slot) {
+            Some(Value::Tensor(tensor)) => {
+                assert_eq!(tensor.shape(), shape.as_slice(), "{source}");
+                assert_eq!(tensor.materialize_f64(), data, "{source}");
+            }
+            Some(Value::Num(value)) if shape == [1, 1] => assert_eq!(*value, data[0], "{source}"),
+            other => panic!("{source}: {other:?}"),
+        }
+    }
+}

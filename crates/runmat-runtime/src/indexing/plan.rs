@@ -13,9 +13,19 @@ pub type VmResult<T> = Result<T, RuntimeError>;
 /// Whether an indexed store may extend numeric selector bounds. Deletion and
 /// other bounded stores retain the ordinary read-selector policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IndexedStorePlanMode {
+pub enum IndexedStorePlanMode<'a> {
     Bounded,
     Grow,
+    /// A growing store that knows its right-hand side's shape. A `:`
+    /// selector over a dimension of extent 0 then takes its length from the
+    /// right-hand side, so `z = []; z(end+1,:) = [1 2]` makes `z` 1-by-2.
+    GrowFrom { rhs_shape: &'a [usize] },
+}
+
+impl IndexedStorePlanMode<'_> {
+    fn grows(self) -> bool {
+        !matches!(self, Self::Bounded)
+    }
 }
 
 /// Executor-neutral selector and plan admission for indexed stores.
@@ -25,7 +35,7 @@ pub async fn build_indexed_store_plan(
     end_mask: u32,
     numeric: &[Value],
     base_shape: &[usize],
-    mode: IndexedStorePlanMode,
+    mode: IndexedStorePlanMode<'_>,
 ) -> VmResult<IndexPlan> {
     let context = crate::context::legacy::active();
     build_indexed_store_plan_with_context(
@@ -46,7 +56,7 @@ pub async fn build_indexed_store_plan_in_context(
     end_mask: u32,
     numeric: &[Value],
     base_shape: &[usize],
-    mode: IndexedStorePlanMode,
+    mode: IndexedStorePlanMode<'_>,
 ) -> VmResult<IndexPlan> {
     build_indexed_store_plan_with_context(
         Some(context),
@@ -66,7 +76,7 @@ async fn build_indexed_store_plan_with_context(
     end_mask: u32,
     numeric: &[Value],
     base_shape: &[usize],
-    mode: IndexedStorePlanMode,
+    mode: IndexedStorePlanMode<'_>,
 ) -> VmResult<IndexPlan> {
     let owner = admission::Owner::new(context)?;
     let selectors = owner
@@ -77,7 +87,7 @@ async fn build_indexed_store_plan_with_context(
             end_mask,
             numeric,
             base_shape,
-            matches!(mode, IndexedStorePlanMode::Grow),
+            mode.grows(),
         ))
         .await??;
     let plan = match mode {
@@ -89,8 +99,15 @@ async fn build_indexed_store_plan_with_context(
             LinearShapePolicy::Read,
         )?,
         IndexedStorePlanMode::Grow => {
-            build_assignment_plan_with_context(context, &selectors, dims, base_shape)?
+            build_assignment_plan_with_context(context, &selectors, dims, base_shape, None)?
         }
+        IndexedStorePlanMode::GrowFrom { rhs_shape } => build_assignment_plan_with_context(
+            context,
+            &selectors,
+            dims,
+            base_shape,
+            Some(rhs_shape),
+        )?,
     };
     owner.check()?;
     Ok(plan)
@@ -103,7 +120,7 @@ pub fn build_indexed_store_plan_host(
     end_mask: u32,
     numeric: &[Value],
     base_shape: &[usize],
-    mode: IndexedStorePlanMode,
+    mode: IndexedStorePlanMode<'_>,
 ) -> VmResult<Option<IndexPlan>> {
     let context = crate::context::legacy::active();
     build_indexed_store_plan_host_with_context(
@@ -123,7 +140,7 @@ pub fn build_indexed_store_plan_host_in_context(
     end_mask: u32,
     numeric: &[Value],
     base_shape: &[usize],
-    mode: IndexedStorePlanMode,
+    mode: IndexedStorePlanMode<'_>,
 ) -> VmResult<Option<IndexPlan>> {
     build_indexed_store_plan_host_with_context(
         Some(context),
@@ -142,7 +159,7 @@ fn build_indexed_store_plan_host_with_context(
     end_mask: u32,
     numeric: &[Value],
     base_shape: &[usize],
-    mode: IndexedStorePlanMode,
+    mode: IndexedStorePlanMode<'_>,
 ) -> VmResult<Option<IndexPlan>> {
     let owner = admission::Owner::new(context)?;
     let Some(selectors) = crate::indexing::selectors::build_selectors_host(
@@ -152,7 +169,7 @@ fn build_indexed_store_plan_host_with_context(
         end_mask,
         numeric,
         base_shape,
-        matches!(mode, IndexedStorePlanMode::Grow),
+        mode.grows(),
     )?
     else {
         return Ok(None);
@@ -166,8 +183,15 @@ fn build_indexed_store_plan_host_with_context(
             LinearShapePolicy::Read,
         )?,
         IndexedStorePlanMode::Grow => {
-            build_assignment_plan_with_context(context, &selectors, dims, base_shape)?
+            build_assignment_plan_with_context(context, &selectors, dims, base_shape, None)?
         }
+        IndexedStorePlanMode::GrowFrom { rhs_shape } => build_assignment_plan_with_context(
+            context,
+            &selectors,
+            dims,
+            base_shape,
+            Some(rhs_shape),
+        )?,
     };
     owner.check()?;
     Ok(Some(plan))
@@ -790,7 +814,7 @@ pub fn build_assignment_plan(
     base_shape: &[usize],
 ) -> VmResult<IndexPlan> {
     let context = crate::context::legacy::active();
-    build_assignment_plan_with_context(context.as_ref(), selectors, dims, base_shape)
+    build_assignment_plan_with_context(context.as_ref(), selectors, dims, base_shape, None)
 }
 pub fn build_assignment_plan_in_context(
     context: &crate::context::RuntimeContext,
@@ -798,7 +822,7 @@ pub fn build_assignment_plan_in_context(
     dims: usize,
     base_shape: &[usize],
 ) -> VmResult<IndexPlan> {
-    build_assignment_plan_with_context(Some(context), selectors, dims, base_shape)
+    build_assignment_plan_with_context(Some(context), selectors, dims, base_shape, None)
 }
 fn selector_max(selector: Option<&SliceSelector>, extent: usize) -> VmResult<usize> {
     match selector {
@@ -814,11 +838,46 @@ fn selector_max(selector: Option<&SliceSelector>, extent: usize) -> VmResult<usi
         None => Ok(0),
     }
 }
+/// Lengths for `:` selectors over a dimension of extent 0. MATLAB fills such
+/// a colon from the right-hand side: its non-singleton dimensions are taken
+/// in order by every selected dimension whose length is not 1, and a colon
+/// left without one (including every colon for a scalar right-hand side)
+/// selects one element.
+fn empty_colon_lengths(
+    selectors: &[SliceSelector],
+    effective: &[usize],
+    dims: usize,
+    rhs_shape: &[usize],
+) -> Vec<Option<usize>> {
+    let open = |dimension: usize| {
+        matches!(selectors.get(dimension), Some(SliceSelector::Colon)) && effective[dimension] == 0
+    };
+    let mut lengths = vec![None; dims];
+    if !(0..dims).any(open) {
+        return lengths;
+    }
+    let mut rhs = rhs_shape.iter().copied().filter(|&extent| extent != 1);
+    for (dimension, length) in lengths.iter_mut().enumerate() {
+        if open(dimension) {
+            *length = Some(rhs.next().unwrap_or(1));
+            continue;
+        }
+        let selected = selectors
+            .get(dimension)
+            .map_or(0, |selector| selector.selection_len(effective[dimension]));
+        if selected != 1 {
+            rhs.next();
+        }
+    }
+    lengths
+}
+
 fn build_assignment_plan_with_context(
     context: Option<&crate::context::RuntimeContext>,
     selectors: &[SliceSelector],
     dims: usize,
     base_shape: &[usize],
+    rhs_shape: Option<&[usize]>,
 ) -> VmResult<IndexPlan> {
     let owner = admission::Owner::new(context)?;
     let effective = effective_index_shape_in_context(context, base_shape, dims)?;
@@ -835,7 +894,14 @@ fn build_assignment_plan_with_context(
         owner.check()?;
         return Ok(plan);
     }
+    let colon_lengths = rhs_shape.map_or_else(
+        || vec![None; dims],
+        |rhs| empty_colon_lengths(selectors, &effective, dims, rhs),
+    );
     let target_shape = admission::shape(context, dims, |dimension| {
+        if let Some(length) = colon_lengths[dimension] {
+            return Ok(length);
+        }
         Ok(selector_max(selectors.get(dimension), effective[dimension])?.max(effective[dimension]))
     })?;
     // Missing internal selectors historically denote an empty dimension.

@@ -18,17 +18,26 @@ pub(super) async fn dispatch(
         crate::bytecode::Instr::StoreSlice(dims, numeric_count, colon_mask, end_mask)
         | crate::bytecode::Instr::StoreSliceDelete(dims, numeric_count, colon_mask, end_mask) => {
             let delete = matches!(instr, crate::bytecode::Instr::StoreSliceDelete(_, _, _, _));
-            let plan_mode = if delete {
-                IndexedStorePlanMode::Bounded
-            } else {
-                IndexedStorePlanMode::Grow
-            };
             let (numeric_owner, _operand_roots) =
                 super::extract_selector_operands(stack, runtime, *numeric_count, true)?;
             let numeric = numeric_owner.as_slice();
             let rhs = stack
                 .pop()
                 .expect("validated assignment window contains RHS");
+            let rhs_dimensions = runmat_runtime::indexing::value::shape_borrowed(&rhs);
+            let plan_mode = if delete {
+                IndexedStorePlanMode::Bounded
+            } else {
+                match (&rhs_dimensions, &rhs) {
+                    (Some(dimensions), _) => IndexedStorePlanMode::GrowFrom {
+                        rhs_shape: dimensions.as_slice(),
+                    },
+                    (None, Value::Complex(..)) => IndexedStorePlanMode::GrowFrom {
+                        rhs_shape: &[1, 1],
+                    },
+                    (None, _) => IndexedStorePlanMode::Grow,
+                }
+            };
             let base = stack.pop().ok_or(crate::interpreter::errors::mex(
                 "StackUnderflow",
                 "stack underflow",

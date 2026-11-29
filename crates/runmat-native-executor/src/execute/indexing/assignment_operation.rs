@@ -358,7 +358,7 @@ pub(super) async fn plan_for_assignment(
     .map_err(NativeExecutorError::from)
 }
 
-fn assignment_mode(base: &Value, allow_growth: bool) -> IndexedStorePlanMode {
+fn assignment_mode(base: &Value, allow_growth: bool) -> IndexedStorePlanMode<'static> {
     if allow_growth
         && (matches!(base, Value::Object(object) if object.half_array().is_some())
             || matches!(
