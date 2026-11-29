@@ -125,7 +125,9 @@ pub(super) async fn plot_handles_with_runtime(
         .first()
         .filter(|value| crate::builtins::stats::ml::lime::is_lime_object(value))
     {
-        return crate::builtins::stats::ml::lime::plot_lime(runtime, None, results).await;
+        return crate::builtins::stats::ml::lime::plot_lime(runtime, None, results)
+            .await
+            .map(|handle| vec![handle]);
     }
     if args.len() == 2
         && args
@@ -133,7 +135,9 @@ pub(super) async fn plot_handles_with_runtime(
             .is_some_and(crate::builtins::stats::ml::lime::is_lime_object)
     {
         let axes = args.first().cloned();
-        return crate::builtins::stats::ml::lime::plot_lime(runtime, axes, &args[1]).await;
+        return crate::builtins::stats::ml::lime::plot_lime(runtime, axes, &args[1])
+            .await
+            .map(|handle| vec![handle]);
     }
     // R2026a plot(lgraph) and plot(net) draw the network architecture.
     if args.len() == 1
@@ -146,7 +150,8 @@ pub(super) async fn plot_handles_with_runtime(
         return Box::pin(crate::builtins::deep_learning::graph::plot_layer_graph(
             &graph,
         ))
-        .await;
+        .await
+        .map(|handle| vec![handle]);
     }
     let cancellation = runtime.map(crate::context::RuntimeContext::cancellation);
     let check_geometry = || {
