@@ -66,6 +66,7 @@ fn ends_value(token: &Token) -> bool {
             | Token::RBracket
             | Token::RBrace
             | Token::Apostrophe
+            | Token::Transpose
     ) || token.can_be_identifier()
 }
 
