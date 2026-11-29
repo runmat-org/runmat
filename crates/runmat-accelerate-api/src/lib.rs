@@ -2576,6 +2576,13 @@ pub trait AccelProvider: AcceleratorThreadBound {
         None
     }
 
+    /// Digest of the snapshot that `capability_snapshot_ref` borrows, kept
+    /// with it by `RetainedProviderCapability`. Providers without a retained
+    /// snapshot return `None`, and callers hash the owned snapshot.
+    fn capability_snapshot_digest(&self) -> Option<runmat_execution::Digest> {
+        None
+    }
+
     /// Returns a validated cluster-facing device description when this
     /// provider can execute remotely scheduled accelerator work. Providers
     /// opt in explicitly, so host-only compatibility providers are never

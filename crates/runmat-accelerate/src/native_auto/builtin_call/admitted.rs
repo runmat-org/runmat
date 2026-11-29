@@ -99,6 +99,10 @@ impl RuntimeAccelerationService for AdmittedAcceleration {
                     }
                 };
             }
+            if host_scalar_call(&request) {
+                return host::prepare_unobserved_operands(&context, request)
+                    .map_err(|error| *error);
+            }
             let prepared = if !auto_enabled() {
                 return host::prepare_unobserved_operands(&context, request)
                     .map_err(|error| *error);
@@ -113,6 +117,27 @@ impl RuntimeAccelerationService for AdmittedAcceleration {
             PreparedBuiltinOperands::new(operands, Some(Box::new(guard)))
         }))
     }
+}
+
+/// An ordinary unary or binary call whose data operands are all host
+/// scalars has one route: the host body. A provider candidate would have to
+/// upload every operand and read the one-element result back, and no
+/// compound body, prepared completion right or resident input can change
+/// that. Planning such a call only serializes and records facts, so it takes
+/// the same unobserved host preparation as a session without auto-offload.
+fn host_scalar_call(request: &AdmittedBuiltinPreparation) -> bool {
+    matches!(
+        request.form().operation,
+        Operation::ElementwiseBinary | Operation::Unary
+    ) && request.real_unary().is_none()
+        && !request.has_prepared_completion_right()
+        && !request.operands().is_empty()
+        && request.operands().iter().all(|value| {
+            matches!(
+                value,
+                Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::Complex(_, _)
+            )
+        })
 }
 
 #[cfg(test)]
