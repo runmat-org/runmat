@@ -92,7 +92,7 @@ pub enum RuntimeNameCandidate {
     RegisteredConstructor(runmat_types::ClassIdentity),
     RegisteredStaticMethod {
         resolution: crate::dispatcher::RegisteredStaticMethodResolution,
-        source: Option<SourceFunctionInfo>,
+        source: Option<Box<SourceFunctionInfo>>,
     },
     Native(NativeNameFact),
     Semantic {
@@ -324,7 +324,7 @@ pub async fn observe_runtime_name(
             if query.filter == RuntimeNameFilter::Any || has_file {
                 candidates.push(RuntimeNameCandidate::RegisteredStaticMethod {
                     resolution: method,
-                    source,
+                    source: source.map(Box::new),
                 });
                 if !query.all {
                     return finish(candidates);
