@@ -213,13 +213,13 @@ async fn profile_info_viewer_and_profsave_in_browser() {
         prof_main(1);
         p = profile('info');
         assert(size(p.FunctionHistory, 1) == 2);
-        % This harness installs no filesystem provider; profsave reports it.
-        try
-            profsave(p, 'browser_profile');
-            error('expected an error');
-        catch err
-            assert(strcmp(err.identifier, 'RunMat:profsave:Filesystem'), err.message);
-        end
+        % The browser session's default filesystem holds the report:
+        % file0.html is the summary, fileK.html is FunctionTable row K.
+        profsave(p, 'browser_profile');
+        html = fileread(fullfile('browser_profile', 'file0.html'));
+        assert(contains(html, 'Profile Summary') && contains(html, 'prof_main'), html);
+        row = fileread(fullfile('browser_profile', 'file1.html'));
+        assert(~isempty(row));
         function y = prof_main(n)
             y = 0;
             for k = 1:n
