@@ -34,8 +34,12 @@ const fn param(name: &'static str, description: &'static str) -> BuiltinParamDes
 }
 const D: BuiltinParamDescriptor = param("d", "A dictionary.");
 const CELL_OPTION: BuiltinParamDescriptor = param("\"cell\"", "Return the keys in a cell array.");
-const QUERY: BuiltinParamDescriptor = param("keys", "Keys to look for, as an array of the key type.");
-const KEYS_OUT: BuiltinParamDescriptor = param("k", "Column vector (or column cell array) of keys in entry order.");
+const QUERY: BuiltinParamDescriptor =
+    param("keys", "Keys to look for, as an array of the key type.");
+const KEYS_OUT: BuiltinParamDescriptor = param(
+    "k",
+    "Column vector (or column cell array) of keys in entry order.",
+);
 const TF: BuiltinParamDescriptor = param("tf", "Logical array the same size as the query.");
 const N: BuiltinParamDescriptor = param("n", "Number of entries, as a double.");
 const A: BuiltinParamDescriptor = param("A", "A categorical array.");
@@ -53,8 +57,16 @@ const fn descriptor(signatures: &'static [BuiltinSignatureDescriptor]) -> Builti
     }
 }
 const KEYS_DESCRIPTOR: BuiltinDescriptor = descriptor(&[
-    BuiltinSignatureDescriptor { label: "k = keys(d)", inputs: &[D], outputs: &[KEYS_OUT] },
-    BuiltinSignatureDescriptor { label: "k = keys(d, \"cell\")", inputs: &[D, CELL_OPTION], outputs: &[KEYS_OUT] },
+    BuiltinSignatureDescriptor {
+        label: "k = keys(d)",
+        inputs: &[D],
+        outputs: &[KEYS_OUT],
+    },
+    BuiltinSignatureDescriptor {
+        label: "k = keys(d, \"cell\")",
+        inputs: &[D, CELL_OPTION],
+        outputs: &[KEYS_OUT],
+    },
 ]);
 const ISKEY_DESCRIPTOR: BuiltinDescriptor = descriptor(&[BuiltinSignatureDescriptor {
     label: "tf = isKey(d, keys)",

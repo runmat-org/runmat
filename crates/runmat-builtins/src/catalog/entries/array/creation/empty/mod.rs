@@ -1,3 +1,4 @@
+mod classes;
 mod contract;
 mod documentation;
 mod half;
@@ -11,6 +12,7 @@ mod uint16;
 mod uint32;
 mod uint64;
 use crate::*;
+pub use classes::*;
 pub use contract::*;
 pub use half::*;
 pub use int16::*;
@@ -68,6 +70,9 @@ pub const EMPTY_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &EMPTY_CATALOG_ENTRY,
     &HALF_EMPTY_CATALOG_ENTRY,
+    &DOUBLE_EMPTY_CATALOG_ENTRY,
+    &SINGLE_EMPTY_CATALOG_ENTRY,
+    &LOGICAL_EMPTY_CATALOG_ENTRY,
     &INT8_EMPTY_CATALOG_ENTRY,
     &INT16_EMPTY_CATALOG_ENTRY,
     &INT32_EMPTY_CATALOG_ENTRY,

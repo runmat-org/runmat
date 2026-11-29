@@ -118,7 +118,13 @@ pub(super) fn key_column(
     } else if count == 1 {
         keys.data()[0].clone()
     } else {
-        output(runtime, count, &[count, 1], |index| &keys.data()[index], || Ok(()))?
+        output(
+            runtime,
+            count,
+            &[count, 1],
+            |index| &keys.data()[index],
+            || Ok(()),
+        )?
     };
     rooted(runtime, value)
 }

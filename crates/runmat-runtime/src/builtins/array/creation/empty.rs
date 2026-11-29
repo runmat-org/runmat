@@ -167,6 +167,37 @@ async fn uint64_empty_builtin(args: crate::call::BuiltinArguments) -> BuiltinRes
 }
 
 #[runtime_builtin(
+    name = "double.empty",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::array::creation::empty"
+)]
+async fn double_empty_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    validate_outputs()?;
+    let shape = parse_shape(&args).await?;
+    build_empty(EmptyClass::Double, shape).await
+}
+#[runtime_builtin(
+    name = "single.empty",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::array::creation::empty"
+)]
+async fn single_empty_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    validate_outputs()?;
+    let shape = parse_shape(&args).await?;
+    build_empty(EmptyClass::Single, shape).await
+}
+#[runtime_builtin(
+    name = "logical.empty",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::array::creation::empty"
+)]
+async fn logical_empty_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    validate_outputs()?;
+    let shape = parse_shape(&args).await?;
+    build_empty(EmptyClass::Logical, shape).await
+}
+
+#[runtime_builtin(
     name = "half.empty",
     binding_variant = "default",
     builtin_path = "crate::builtins::array::creation::empty",

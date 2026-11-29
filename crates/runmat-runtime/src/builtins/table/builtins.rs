@@ -16,6 +16,6 @@ mod timetable;
 pub(crate) use tall::{count_tall, extract_tall, gather_tall, unary_tall};
 #[allow(unused_imports)]
 pub(crate) use {
-    analytics::*, categorical_indexing::*, constructors::*, dictionary_methods::*, conversions::*, indexing::*, io::*,
-    predicates::*, selectors::*, timetable::*,
+    analytics::*, categorical_indexing::*, constructors::*, conversions::*, dictionary_methods::*,
+    indexing::*, io::*, predicates::*, selectors::*, timetable::*,
 };

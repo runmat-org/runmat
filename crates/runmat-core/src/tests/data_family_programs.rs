@@ -1540,8 +1540,15 @@ d("Car") = 4; d("Unicycle") = [];
 if numEntries(d) ~= 3 || ~isequal(keys(d), ["Bicycle"; "Tricycle"; "Car"]), f{end+1} = 'keys after add and remove'; end
 n = dictionary([10 20], ["a" "b"]);
 if ~isequal(keys(n), [10; 20]) || ~isequal(isKey(n, [20 30]), [true false]), f{end+1} = 'numeric keys'; end
-e = dictionary();
+e = dictionary(string.empty, double.empty);
 if numEntries(e) ~= 0 || ~isempty(keys(e)), f{end+1} = 'empty dictionary'; end
+s0 = string.empty; s1 = string.empty(0, 1); z0 = double.empty; z1 = double.empty(0, 3);
+if ~isa(s0, 'string') || ~isequal(size(s0), [0 0]), f{end+1} = 'string.empty'; end
+if ~isa(s1, 'string') || ~isequal(size(s1), [0 1]), f{end+1} = 'string.empty(0,1)'; end
+if ~isa(z0, 'double') || ~isequal(size(z0), [0 0]), f{end+1} = 'double.empty'; end
+if ~isa(z1, 'double') || ~isequal(size(z1), [0 3]), f{end+1} = 'double.empty(0,3)'; end
+b0 = logical.empty(1, 0); g0 = single.empty;
+if ~islogical(b0) || ~isequal(size(b0), [1 0]) || ~isa(g0, 'single') || ~isempty(g0), f{end+1} = 'logical/single.empty'; end
 try
     keys(d, "array"); f{end+1} = 'keys bad option accepted';
 catch
