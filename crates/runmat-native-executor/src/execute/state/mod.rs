@@ -170,7 +170,9 @@ pub(super) struct HostState {
         runmat_execution::resource::ExactShared<runmat_native_codegen::NativeProgramLiveness>,
     >,
     pub(super) transient_ordered_product: bool,
-    pub function: NativeFunction,
+    /// Shared so a site can borrow its block and instruction while the
+    /// executor mutates the rest of the state.
+    pub function: std::rc::Rc<NativeFunction>,
     pub functions: Arc<Vec<NativeFunction>>,
     pub runtime: RuntimeContext,
     inherited_catch: Option<std::rc::Rc<runmat_value::MException>>,

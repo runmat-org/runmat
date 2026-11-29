@@ -47,17 +47,8 @@ pub(super) fn evaluate_rvalue(
             right,
         } => super::short_circuit::evaluate(state, left, *op, right_temps, right),
         MirRvalue::Range { start, step, end } => {
-            let mut arguments = vec![materialize_operand(state, start)?];
-            if let Some(step) = step {
-                arguments.push(materialize_operand(state, step)?);
-            }
-            arguments.push(materialize_operand(state, end)?);
-            super::call::builtin(state, "colon", arguments, 1).and_then(|values| {
-                super::call_suspension::own_output_storage(values)?
-                    .into_iter()
-                    .map(|value| state.arena.insert(value, Some(&state.runtime)))
-                    .collect::<NativeExecutorResult<_>>()
-            })
+            let (start, step, end) = range_operands(state, start, step.as_ref(), end)?;
+            colon(state, start, step, end)
         }
         MirRvalue::Call(call) => {
             super::call::evaluate(state, call, requested_outputs).and_then(|values| {
@@ -491,6 +482,69 @@ fn execution_service_error(
     error: runmat_runtime::execution::ExecutionServiceError,
 ) -> NativeExecutorError {
     error.into_runtime_error().into()
+}
+
+fn range_operands(
+    state: &mut HostState,
+    start: &MirOperand,
+    step: Option<&MirOperand>,
+    end: &MirOperand,
+) -> NativeExecutorResult<(Value, Option<Value>, Value)> {
+    let start = materialize_operand(state, start)?;
+    let step = step
+        .map(|step| materialize_operand(state, step))
+        .transpose()?;
+    let end = materialize_operand(state, end)?;
+    Ok((start, step, end))
+}
+
+fn colon(
+    state: &mut HostState,
+    start: Value,
+    step: Option<Value>,
+    end: Value,
+) -> NativeExecutorResult<Vec<NativeValueRef>> {
+    let mut arguments = vec![start];
+    arguments.extend(step);
+    arguments.push(end);
+    super::call::builtin(state, "colon", arguments, 1).and_then(|values| {
+        super::call_suspension::own_output_storage(values)?
+            .into_iter()
+            .map(|value| state.arena.insert(value, Some(&state.runtime)))
+            .collect::<NativeExecutorResult<_>>()
+    })
+}
+
+/// The iterable of `for k = start:step:end`.
+pub(super) enum ForRangeIterable {
+    /// Real double scalar operands: the loop binds the colon elements one at
+    /// a time, as the interpreter's range loop does. No row vector is built,
+    /// so none is placed.
+    Progression(runmat_runtime::iteration::ForColumnIterator),
+    /// Any other operands: the value the `colon` builtin returns.
+    Value(NativeValueRef),
+}
+
+pub(super) fn evaluate_for_range(
+    state: &mut HostState,
+    start: &MirOperand,
+    step: Option<&MirOperand>,
+    end: &MirOperand,
+) -> NativeExecutorResult<ForRangeIterable> {
+    let (start, step, end) = range_operands(state, start, step, end)?;
+    if let Some(iterator) =
+        runmat_runtime::iteration::ForColumnIterator::real_double_range(&start, step.as_ref(), &end)
+            .map_err(NativeExecutorError::from)?
+    {
+        return Ok(ForRangeIterable::Progression(iterator));
+    }
+    let mut values = colon(state, start, step, end)?.into_iter();
+    match (values.next(), values.next()) {
+        (Some(value), None) => Ok(ForRangeIterable::Value(value)),
+        _ => Err(NativeExecutorError::Host(
+            "native for range produced other than one iterable".into(),
+        )),
+    }
 }
 
 pub(super) fn materialize_operand(

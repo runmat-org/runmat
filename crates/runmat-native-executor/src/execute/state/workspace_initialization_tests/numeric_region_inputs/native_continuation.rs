@@ -173,8 +173,8 @@ fn native_region_suspends_before_poll_and_publishes_once_after_completion() {
             let mut source_site = terminator.site.clone();
             source_site.phase = runmat_native_codegen::NativeSitePhase::Rvalue;
             source_site.construct = runmat_mir::MirConstructKind::Unary;
-            state.function.expected_sites.push(source_site.clone());
-            state.function.blocks[0]
+            std::rc::Rc::make_mut(&mut state.function).expected_sites.push(source_site.clone());
+            std::rc::Rc::make_mut(&mut state.function).blocks[0]
                 .instructions
                 .push(NativeInstruction {
                     id: NativeInstructionId(0),

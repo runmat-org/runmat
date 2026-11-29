@@ -7,6 +7,7 @@
 
 use runmat_value::{CellArray, CharArray, LogicalArray, ObjectArray, SymbolicArray, Value};
 
+use crate::builtins::array::creation::colon::DoubleProgression;
 use crate::execution::RootedValue;
 use crate::indexing::plan::{build_index_plan, IndexPlan};
 use crate::indexing::read_slice::{
@@ -22,9 +23,18 @@ use crate::{call_builtin_async, RuntimeError};
 /// mutation therefore cannot change the loop's remaining values.
 #[derive(Debug, Clone)]
 pub struct ForColumnIterator {
-    source: RootedValue,
+    source: IterationSource,
     next_column: usize,
     column_count: usize,
+}
+
+#[derive(Debug, Clone)]
+enum IterationSource {
+    Columns(RootedValue),
+    /// `for k = start:step:stop` over real double scalars. The loop binds the
+    /// same doubles the `colon` row vector holds, one at a time, without
+    /// building or placing that vector.
+    Progression(DoubleProgression),
 }
 
 impl ForColumnIterator {
@@ -34,10 +44,34 @@ impl ForColumnIterator {
         let size = call_builtin_async("size", &[source.value().clone(), Value::Num(2.0)]).await?;
         let column_count = dimension_extent(&size)?;
         Ok(Self {
-            source,
+            source: IterationSource::Columns(source),
             next_column: 0,
             column_count,
         })
+    }
+
+    /// Capture `start:step:stop` when all three operands are real double
+    /// scalars (`Value::Num`). Returns `None` for any other operand, which
+    /// iterates the value the `colon` builtin returns instead.
+    pub fn real_double_range(
+        start: &Value,
+        step: Option<&Value>,
+        stop: &Value,
+    ) -> Result<Option<Self>, RuntimeError> {
+        let (Value::Num(start), Value::Num(stop)) = (start, stop) else {
+            return Ok(None);
+        };
+        let step = match step {
+            None => 1.0,
+            Some(Value::Num(step)) => *step,
+            Some(_) => return Ok(None),
+        };
+        let progression = DoubleProgression::new(*start, step, *stop)?;
+        Ok(Some(Self {
+            column_count: progression.len(),
+            source: IterationSource::Progression(progression),
+            next_column: 0,
+        }))
     }
 
     /// Return the next column, or `None` once the captured iterable is exhausted.
@@ -47,8 +81,36 @@ impl ForColumnIterator {
         }
         let column = self.next_column;
         self.next_column += 1;
-        read_column(&self.source, column).await.map(Some)
+        match &self.source {
+            IterationSource::Columns(source) => read_column(source, column).await.map(Some),
+            IterationSource::Progression(progression) => {
+                progression_column(progression, column).map(Some)
+            }
+        }
     }
+
+    /// The next column when it needs no asynchronous work: the end of the
+    /// loop, or the next element of a double range. `None` means the caller
+    /// must await [`ForColumnIterator::next`].
+    pub fn next_ready(&mut self) -> Option<Result<Option<RootedValue>, RuntimeError>> {
+        if self.next_column >= self.column_count {
+            return Some(Ok(None));
+        }
+        let IterationSource::Progression(progression) = &self.source else {
+            return None;
+        };
+        let column = progression_column(progression, self.next_column);
+        self.next_column += 1;
+        Some(column.map(Some))
+    }
+}
+
+fn progression_column(
+    progression: &DoubleProgression,
+    column: usize,
+) -> Result<RootedValue, RuntimeError> {
+    RootedValue::new(Value::Num(progression.element(column)))
+        .map_err(|error| error.into_runtime_error())
 }
 
 fn dimension_extent(value: &Value) -> Result<usize, RuntimeError> {
@@ -224,6 +286,66 @@ mod tests {
             }
             values
         }))
+    }
+
+    #[test]
+    fn double_range_binds_the_colon_elements_without_materializing() {
+        let cases: &[(f64, Option<f64>, f64)] = &[
+            (1.0, None, 5.0),
+            (0.0, Some(0.1), 1.0),
+            (1.0, Some(-0.25), -1.0),
+            (5.0, None, 1.0),
+            (1.0, Some(0.0), 3.0),
+            (1.0, None, 1.0 + f64::EPSILON),
+            (-3.5, Some(1.5), 4.0),
+        ];
+        for &(start, step, stop) in cases {
+            let mut arguments = vec![Value::Num(start)];
+            arguments.extend(step.map(Value::Num));
+            arguments.push(Value::Num(stop));
+            let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+            let materialized = block_on(
+                runtime.scope(async move { crate::call_builtin_async("colon", &arguments).await }),
+            )
+            .unwrap();
+            let expected = collect(materialized.value().clone())
+                .into_iter()
+                .map(|value| match value.value() {
+                    Value::Num(value) => value.to_bits(),
+                    other => panic!("colon column is not a double scalar: {other:?}"),
+                })
+                .collect::<Vec<_>>();
+            let step_value = step.map(Value::Num);
+            let mut range = ForColumnIterator::real_double_range(
+                &Value::Num(start),
+                step_value.as_ref(),
+                &Value::Num(stop),
+            )
+            .unwrap()
+            .expect("double operands form a progression");
+            let mut actual = Vec::new();
+            while let Some(Ok(Some(value))) = range.next_ready() {
+                match value.value() {
+                    Value::Num(value) => actual.push(value.to_bits()),
+                    other => panic!("range column is not a double scalar: {other:?}"),
+                }
+            }
+            assert_eq!(actual, expected, "{start}:{step:?}:{stop}");
+            assert!(matches!(range.next_ready(), Some(Ok(None))));
+        }
+        assert!(ForColumnIterator::real_double_range(
+            &Value::Int(IntValue::I8(1)),
+            None,
+            &Value::Num(3.0)
+        )
+        .unwrap()
+        .is_none());
+        assert!(ForColumnIterator::real_double_range(
+            &Value::Num(1.0),
+            None,
+            &Value::Num(f64::INFINITY)
+        )
+        .is_err());
     }
 
     #[cfg(not(target_arch = "wasm32"))]
