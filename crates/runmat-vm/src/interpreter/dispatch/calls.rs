@@ -265,7 +265,13 @@ pub async fn handle_builtin_call_multi(
     } = ctx;
     debug::trace_call_builtin(runtime, pc, name, arg_count, stack);
     if call_builtins::is_vm_intrinsic_builtin(name) {
-        let result = call_builtins::vm_intrinsic_builtin(stack, name, arg_count, invocation_arity);
+        let result = call_builtins::vm_intrinsic_builtin(
+            stack,
+            name,
+            arg_count,
+            invocation_arity,
+            function_registry,
+        );
         return result
             .and_then(runmat_runtime::call::arguments::adapt_legacy_builtin_result)
             .and_then(root_sequence);
