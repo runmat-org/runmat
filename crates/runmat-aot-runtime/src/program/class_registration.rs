@@ -50,7 +50,7 @@ fn native_default_value(literal: &runmat_native_codegen::NativeClassDefaultLiter
         Literal::Int(value) => Value::Int(IntValue::from(value)),
         Literal::Bool(value) => Value::Bool(*value),
         Literal::String(value) => Value::String(value.clone().into()),
-        Literal::CharRow(value) => Value::CharArray(runmat_value::CharArray::new_row(value)),
+        Literal::CharRow(value) => Value::CharArray(runmat_value::CharArray::literal(value)),
         Literal::Matrix {
             rows,
             cols,

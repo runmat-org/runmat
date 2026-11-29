@@ -335,7 +335,7 @@ fn parse_row_name_selector(
     let Some(row_names_value) = props.fields.get(ROW_NAMES) else {
         return Ok(None);
     };
-    let row_names = string_list(row_names_value)?;
+    let row_names = text_list_names(row_names_value, ROW_NAMES)?;
     if row_names.is_empty() {
         return Ok(None);
     }

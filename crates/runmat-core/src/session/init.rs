@@ -217,9 +217,15 @@ impl RunMatSession {
                 directory.settings_file(),
                 driver.handle().clone(),
             )?);
+            // Values in the OS credential store, names and metadata next to
+            // the settings document: one vault for CLI and Desktop sessions.
+            let secrets = std::rc::Rc::new(runmat_runtime::context::NativeSecretVault::new(
+                directory.secrets_index_file(),
+            ));
             let runtime_services = runtime_services
                 .with_preferences(settings.clone())
-                .with_user_path(settings);
+                .with_user_path(settings)
+                .with_secret_vault(secrets);
             match runmat_config::runtime::InstallationSettingsLocation::discover() {
                 Some(location) => runtime_services.with_installation_settings(std::rc::Rc::new(
                     runmat_runtime::context::NativePreferenceService::new(

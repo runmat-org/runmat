@@ -56,19 +56,29 @@ macro_rules! settings_validator {
             $name,
             $summary,
             &[
-                BuiltinDocumentationSection { heading: "Validate setting values", paragraphs: USAGE },
-                BuiltinDocumentationSection { heading: "Failure rule", paragraphs: &[$rule] },
+                BuiltinDocumentationSection {
+                    heading: "Validate setting values",
+                    paragraphs: USAGE,
+                },
+                BuiltinDocumentationSection {
+                    heading: "Failure rule",
+                    paragraphs: &[$rule],
+                },
             ],
             &[BuiltinExample {
                 id: "setting-validator",
                 title: "Validate a value directly",
                 program: $example,
-                display_output: Some("No output when validation passes; an error is thrown when validation fails."),
+                display_output: Some(
+                    "No output when validation passes; an error is thrown when validation fails.",
+                ),
                 compatibility: BuiltinExampleCompatibility::Matlab,
                 harness: BuiltinExampleHarness::Portable,
                 fixture: BuiltinExampleFixture::None,
                 requirements: BuiltinExampleRequirements::NONE,
-                verification: BuiltinExampleVerification::Assertions { source: "assert(passed);" },
+                verification: BuiltinExampleVerification::Assertions {
+                    source: "assert(passed);",
+                },
             }],
         );
         pub const $entry: BuiltinCatalogEntry = entry($name, &$descriptor, $docs);
@@ -127,7 +137,6 @@ settings_validator!(
     "A is not a 1-by-1 real numeric value with an integer value. An integer class passes; a double or single passes when it is finite and has no fractional part. Logical, char, NaN, Inf and complex values fail.",
     "matlab.settings.mustBeIntegerScalar(75);\npassed = true;"
 );
-
 
 const fn documentation(
     name: &'static str,

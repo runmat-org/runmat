@@ -66,9 +66,9 @@ assert(all(B2.log(4:6)) && all(B2.str(4:6) == ""));
 T = table([1; 2], {'x'; 'y'}, 'RowNames', {'r1', 'r2'});
 P = paddata(T, 4);
 assert(height(P) == 4 && isequal(P.Var1, [1; 2; 0; 0]) && isequal(P.Var2, {'x'; 'y'; []; []}));
-assert(isequal(cellstr(P.Properties.RowNames), {'r1'; 'r2'; 'Row3'; 'Row4'}));
+assert(isequal(P.Properties.RowNames, {'r1'; 'r2'; 'Row3'; 'Row4'}));
 Q = paddata(T, 4, Side="both");
-assert(isequal(cellstr(Q.Properties.RowNames), {'Row1'; 'r1'; 'r2'; 'Row4'}));
+assert(isequal(Q.Properties.RowNames, {'Row1'; 'r1'; 'r2'; 'Row4'}));
 E = paddata(table([1; 2]), 4, Pattern="edge");
 assert(isequal(E.Var1, [1; 2; 2; 2]));
 L = paddata(table([1; 2]), 4, Side="leading");
@@ -1288,6 +1288,235 @@ s = evalc('disp(int8([-5.5 5.5]))');
 if ~strcmp(s, sprintf('   -6    6\n')), f{end+1} = ['int8 layout: ' s]; end
 s = evalc('disp([true false true])');
 if ~strcmp(s, sprintf('   1   0   1\n')), f{end+1} = ['logical layout: ' s]; end
+msg = '';
+for i = 1:numel(f)
+    msg = [msg sprintf('%s', f{i}) ' | '];
+end
+assert(isempty(f), msg);"#;
+
+/// Round 17 forms: N-D page headers as MATLAB writes them
+/// (multidimensional-arrays.html: `A(:,:,1,2) =`), the scalar
+/// calendarDuration class header (calendarduration.html: `L = calendarDuration`
+/// then `   1y 3mo 15d`), and application data on figures, app controls and
+/// menus (getappdata.html, setappdata.html).
+pub(crate) const ROUND_SEVENTEEN_FORMS: &str = r#"f = {};
+s = evalc('A = repmat(5, [2 3 1 2])');
+if isempty(strfind(s, 'A(:,:,1,1) =')) || isempty(strfind(s, 'A(:,:,1,2) =')) || ~isempty(strfind(s, '[')) || ~isempty(strfind(s, 'A =')), f{end+1} = ['4-D name display: ' s]; end
+s = evalc('disp(reshape(1:4, 1, 1, 2, 2))');
+if isempty(strfind(s, '(:,:,2,1) =')) || isempty(strfind(s, '(:,:,1,2) =')) || ~isempty(strfind(s, '[')), f{end+1} = ['4-D disp: ' s]; end
+s = evalc('B = reshape(1:8, 2, 2, 2)');
+if isempty(strfind(s, 'B(:,:,1) =')) || isempty(strfind(s, 'B(:,:,2) =')) || ~isempty(strfind(s, 'B =')) || ~isempty(strfind(s, '(:, :')), f{end+1} = ['3-D name display: ' s]; end
+s = evalc('L = calendarDuration(1, 3, 15)');
+if isempty(strfind(s, sprintf('L = calendarDuration\n   1y 3mo 15d'))), f{end+1} = ['calendarDuration scalar header: ' s]; end
+s = evalc('C = calmonths(0:3)');
+if isempty(strfind(s, '3mo')) || ~isempty(strfind(s, 'C = calendarDuration')), f{end+1} = ['calendarDuration array display: ' s]; end
+if ~strcmp(mat2str([true false; false true]), '[true false;false true]') || ~strcmp(mat2str(true), 'true') || ~strcmp(mat2str(true, 'class'), 'true'), f{end+1} = ['mat2str logical: ' mat2str([true false])]; end
+t = datetime(2026, 1, 1) + caldays(0:2);
+e = t(1:0);
+if ~isdatetime(e) || ~isequal(size(e), [1 0]), f{end+1} = 'datetime empty index'; end
+r = t([3 1]);
+if ~isequal(size(r), [1 2]) || day(r(1)) ~= 3, f{end+1} = 'datetime vector index'; end
+if ~isequal(size(t(:)), [3 1]), f{end+1} = 'datetime colon index'; end
+e = hours(1:3); e = e(1:0);
+if ~isduration(e) || ~isequal(size(e), [1 0]), f{end+1} = 'duration empty index'; end
+e = calmonths(1:3); e = e(1:0);
+if ~iscalendarduration(e) || ~isequal(size(e), [1 0]), f{end+1} = 'calendarDuration empty index'; end
+setappdata(0, 'Name', 'Smith');
+if ~strcmp(getappdata(0, 'Name'), 'Smith'), f{end+1} = 'root app data'; end
+fig = figure('Visible', 'off');
+setappdata(fig, 'Info', struct('a', 1));
+v = getappdata(fig, 'Info');
+if ~isstruct(v) || v.a ~= 1, f{end+1} = 'figure app data'; end
+if ~isempty(getappdata(fig, 'Missing')), f{end+1} = 'missing app data is empty'; end
+close(fig);
+msg = '';
+for i = 1:numel(f)
+    msg = [msg sprintf('%s', f{i}) ' | '];
+end
+assert(isempty(f), msg);"#;
+
+/// Table and timetable Properties text lists are cell arrays of character
+/// vectors (table.html and timetable.html "Properties"); assignment accepts
+/// cellstr or string arrays.
+pub(crate) const ROUND_EIGHTEEN_FORMS: &str = r#"f = {};
+T = table([1;2], [3;4], 'VariableNames', ["A" "B"]);
+P = T.Properties;
+if ~iscellstr(P.VariableNames) || ~isequal(P.VariableNames, {'A', 'B'}), f{end+1} = 'VariableNames cellstr'; end
+if ~iscellstr(P.DimensionNames) || ~isequal(P.DimensionNames, {'Row', 'Variables'}), f{end+1} = 'DimensionNames cellstr'; end
+if ~iscell(P.RowNames) || ~isempty(P.RowNames), f{end+1} = 'RowNames default {}'; end
+if ~iscell(P.VariableUnits) || ~isempty(P.VariableUnits), f{end+1} = 'VariableUnits default {}'; end
+if ~iscell(P.VariableDescriptions) || ~isempty(P.VariableDescriptions), f{end+1} = 'VariableDescriptions default {}'; end
+if ~ischar(P.Description) || ~isempty(P.Description), f{end+1} = 'Description default char'; end
+T.Properties.VariableUnits = ["m" "s"];
+if ~iscellstr(T.Properties.VariableUnits) || ~isequal(T.Properties.VariableUnits, {'m', 's'}), f{end+1} = 'VariableUnits from string'; end
+T.Properties.VariableDescriptions = {'first', ''};
+d = T.Properties.VariableDescriptions;
+if ~isequal(d, {'first', ''}), f{end+1} = ['VariableDescriptions cellstr: ' class(d) mat2str(size(d)) evalc('disp(d)')]; end
+T.Properties.RowNames = ["r1"; "r2"];
+if ~iscellstr(T.Properties.RowNames) || ~isequal(T.Properties.RowNames, {'r1'; 'r2'}), f{end+1} = 'RowNames from string'; end
+T.Properties.DimensionNames = ["Obs" "Vars"];
+if ~isequal(T.Properties.DimensionNames, {'Obs', 'Vars'}), f{end+1} = 'DimensionNames from string'; end
+T.Properties.VariableNames = ["X" "Y"];
+if ~isequal(T.Properties.VariableNames, {'X', 'Y'}) || ~isequal(T.X, [1; 2]), f{end+1} = 'VariableNames from string'; end
+if ~isequal(T.Properties.VariableUnits, {'m', 's'}), f{end+1} = 'units survive rename'; end
+R = T('r2', :);
+if ~isequal(R.Properties.RowNames, {'r2'}) || R.X ~= 2, f{end+1} = 'row-name selection'; end
+R = T(2, :);
+if ~isequal(R.Properties.RowNames, {'r2'}), f{end+1} = 'row selection keeps names'; end
+T.Z = [5; 6];
+d = T.Properties.VariableUnits;
+if ~isequal(T.Properties.VariableNames, {'X', 'Y', 'Z'}) || ~isequal(d, {'m', 's', ''}), f{end+1} = ['added variable metadata: ' strjoin(T.Properties.VariableNames, ',') ' ' class(d) mat2str(size(d)) evalc('disp(d)')]; end
+try
+    T.Properties.VariableUnits = {'m'};
+    f{end+1} = 'unit count is checked';
+catch
+end
+T.Properties.Description = "survey";
+if ~strcmp(T.Properties.Description, 'survey'), f{end+1} = 'Description'; end
+s = evalc('disp(T.Properties.VariableNames)');
+if isempty(strfind(s, '{''X''}')) && isempty(strfind(s, '''X''')), f{end+1} = ['VariableNames display: ' s]; end
+U = table([1;2], 'RowNames', {'a', 'b'});
+if ~isequal(U.Properties.RowNames, {'a'; 'b'}), f{end+1} = 'RowNames option'; end
+TT = timetable(hours(1:2)', [1; 2]);
+if ~isequal(TT.Properties.DimensionNames, {'Time', 'Variables'}) || ~isequal(TT.Properties.VariableNames, {'Var1'}), f{end+1} = 'timetable text lists'; end
+TT.Properties.VariableUnits = {'degC'};
+if ~isequal(TT.Properties.VariableUnits, {'degC'}), f{end+1} = 'timetable units'; end
+TT.Properties.DimensionNames{1} = 'When';
+if ~isequal(TT.Properties.DimensionNames, {'When', 'Variables'}) || ~isequal(TT.When, hours(1:2)'), f{end+1} = 'timetable dimension rename'; end
+msg = '';
+for i = 1:numel(f)
+    msg = [msg sprintf('%s', f{i}) ' | '];
+end
+assert(isempty(f), msg);"#;
+
+/// Round 20: indexed and deleting assignment on character arrays
+/// (MATLAB pads grown regions with zeros) and the empty char display.
+pub(crate) const ROUND_TWENTY_FORMS: &str = r#"f = {};
+x = ''; x(end+1) = 'q';
+if ~ischar(x) || ~isequal(size(x), [1 1]) || x ~= 'q', f{end+1} = 'grow empty by end+1'; end
+x = 'abc'; x(3) = 'z';
+if ~isequal(x, 'abz'), f{end+1} = 'scalar assign'; end
+x = 'ab'; x(end+1:end+3) = 'cde';
+if ~isequal(x, 'abcde'), f{end+1} = 'range growth'; end
+x = 'abcd'; x(2) = [];
+if ~isequal(x, 'acd'), f{end+1} = 'scalar delete'; end
+x = 'abcdef'; x([1 3]) = [];
+if ~isequal(x, 'bdef'), f{end+1} = 'vector delete'; end
+x = ['ab'; 'cd']; x(:, 1) = ['X'; 'Y'];
+if ~isequal(x, ['Xb'; 'Yd']), f{end+1} = 'column assign'; end
+x = ['ab'; 'cd']; x(:, 1) = 'XY';
+if ~isequal(x, ['Xb'; 'Yd']), f{end+1} = 'column assign from row'; end
+x = ['ab'; 'cd']; x(2, :) = 'zz';
+if ~isequal(x, ['ab'; 'zz']), f{end+1} = 'row assign'; end
+x = ['ab'; 'cd']; x(:, 1) = [];
+if ~isequal(x, ['b'; 'd']), f{end+1} = 'column delete'; end
+x = ['ab'; 'cd']; x(3, 1) = 'e';
+if ~isequal(double(x), [97 98; 99 100; 101 0]), f{end+1} = ['2-D growth keeps subscripts: ' mat2str(double(x))]; end
+x = 'ab'; x(5) = 'e';
+if ~isequal(double(x), [97 98 0 0 101]), f{end+1} = ['growth pads with zeros: ' mat2str(double(x))]; end
+x = 'abc'; x(2) = "Z";
+if ~isequal(x, 'aZc'), f{end+1} = 'string scalar RHS'; end
+x = 'abc'; x(:) = 'w';
+if ~isequal(x, 'www'), f{end+1} = 'scalar expansion'; end
+s = "ab"; s(2) = "c";
+if ~isequal(s, ["ab" "c"]), f{end+1} = 'string scalar growth'; end
+try
+    x = 'abc'; x(1:2) = 'wxyz'; f{end+1} = 'size mismatch accepted';
+catch
+end
+S = struct(); S.x = 1; S.title = 'y = sin(x)';
+C = struct2cell(S);
+if ~iscell(C) || ~isequal(size(C), [2 1]) || C{1} ~= 1 || ~isequal(C{2}, 'y = sin(x)'), f{end+1} = 'struct2cell scalar'; end
+if ~isequal(cell2struct(C, fieldnames(S), 1), S), f{end+1} = 'struct2cell round trip'; end
+S2 = struct('a', {1, 2, 3}, 'b', {'x', 'y', 'z'});
+C2 = struct2cell(S2);
+if ~isequal(size(C2), [2 1 3]) || C2{1, 1, 2} ~= 2 || ~isequal(C2{2, 1, 3}, 'z'), f{end+1} = ['struct2cell row array ' mat2str(size(C2))]; end
+S3 = struct('a', {1 2; 3 4});
+C3 = struct2cell(S3);
+if ~isequal(size(C3), [1 2 2]) || C3{1, 2, 1} ~= 3 || C3{1, 1, 2} ~= 2, f{end+1} = ['struct2cell matrix ' mat2str(size(C3))]; end
+[B, I] = sort({'pear', 'Apple', 'fig', 'apple'});
+if ~isequal(B, {'Apple', 'apple', 'fig', 'pear'}) || ~isequal(I, [2 4 3 1]), f{end+1} = 'sort cellstr ascend'; end
+[B, I] = sort({'pear', 'Apple', 'fig', 'apple'}, 'descend');
+if ~isequal(B, {'pear', 'fig', 'apple', 'Apple'}) || ~isequal(I, [1 3 4 2]), f{end+1} = 'sort cellstr descend'; end
+if ~isequal(sort({'b'; 'a'; ''}), {''; 'a'; 'b'}), f{end+1} = 'sort cellstr column with empty'; end
+if ~isequal(sort({'b', 'a'; 'd', 'c'}, 2), {'a', 'b'; 'c', 'd'}), f{end+1} = 'sort cellstr dim 2'; end
+if ~isequal(sort({'b', 'a'; 'd', 'c'}), {'b', 'a'; 'd', 'c'}), f{end+1} = 'sort cellstr dim 1'; end
+[~, I] = sort({'a', 'b', 'a'});
+if ~isequal(I, [1 3 2]), f{end+1} = 'sort cellstr stable ties'; end
+c = categorical({'red', 'blue', 'red', 'green'});
+[u, ia, ic] = unique(c);
+if ~isa(u, 'categorical') || ~isequal(string(u), ["blue" "green" "red"]) || ~isequal(ia, [2; 4; 1]) || ~isequal(ic, [3; 1; 3; 2]), f{end+1} = 'unique categorical'; end
+if ~isequal(string(unique(c, 'stable')), ["red" "blue" "green"]), f{end+1} = 'unique categorical stable'; end
+u2 = unique(categorical({'a', 'b', 'a'}, {'z', 'a', 'b'}));
+if ~isequal(categories(u2), {'z'; 'a'; 'b'}) || ~isequal(string(u2), ["a" "b"]), f{end+1} = 'unique categorical keeps categories and their order'; end
+if ~isequal(strcat('', 'a'), 'a') || ~isequal(strcat({''}, 'a'), {'a'}), f{end+1} = 'strcat with empty'; end
+if ~strcmp('', '') || ~strcmp('', "") || ~isequal(strcmp({'', 'a'}, ''), [true false]), f{end+1} = 'strcmp with empty'; end
+if ~isequal(strjoin({'a', ''}, ','), 'a,'), f{end+1} = 'strjoin with empty'; end
+if '', f{end+1} = 'if on empty char is false'; end
+t = 0; if 'ab', t = 1; end
+if t ~= 1, f{end+1} = 'if on nonzero char is true'; end
+d = evalc('a = ''''');
+if isempty(strfind(d, '0×0 empty char array')), f{end+1} = ['empty char display: ' d]; end
+d = evalc('c = {'''', ''a''}');
+if isempty(strfind(d, '1×2 cell array')) || isempty(strfind(d, '''a''')), f{end+1} = ['cell display: ' d]; end
+msg = '';
+for i = 1:numel(f)
+    msg = [msg sprintf('%s', f{i}) ' | '];
+end
+assert(isempty(f), msg);"#;
+
+/// Round 21: colon growth from an empty array (numeric, char, cell), sort of
+/// string arrays and categoricals.
+pub(crate) const ROUND_TWENTY_ONE_FORMS: &str = r#"f = {};
+y = []; y(:,1) = [1;2;3];
+if ~isequal(size(y), [3 1]) || ~isequal(y, [1;2;3]), f{end+1} = ['numeric colon growth ' mat2str(size(y))]; end
+y = []; y(1,:) = [4 5];
+if ~isequal(y, [4 5]), f{end+1} = 'numeric row colon growth'; end
+y = []; y(:,2) = [1;2];
+if ~isequal(y, [0 1; 0 2]), f{end+1} = ['numeric colon growth pads columns ' mat2str(y)]; end
+y = []; y(:,1) = 7;
+if ~isequal(y, 7), f{end+1} = 'numeric colon growth scalar RHS'; end
+y = []; y(:,1) = [1 2 3];
+if ~isequal(y, [1;2;3]), f{end+1} = 'numeric colon growth from row RHS'; end
+y = zeros(0, 3); y(:,2) = [5;6];
+if ~isequal(y, [0 5 0; 0 6 0]), f{end+1} = ['0x3 colon growth ' mat2str(y)]; end
+y = true(0, 0); y(:,1) = [true; false];
+if ~islogical(y) || ~isequal(y, [true; false]), f{end+1} = 'logical colon growth'; end
+x = ''; x(:,1) = ['a';'b'];
+if ~ischar(x) || ~isequal(x, ['a';'b']), f{end+1} = 'char colon growth'; end
+x = ''; x(1,:) = 'abc';
+if ~isequal(x, 'abc'), f{end+1} = 'char row colon growth'; end
+c = {}; c(:,1) = {1;2};
+if ~iscell(c) || ~isequal(size(c), [2 1]) || c{2} ~= 2, f{end+1} = 'cell colon growth'; end
+c = {}; c(2,:) = {1, 2, 3};
+if ~isequal(size(c), [2 3]) || c{2,3} ~= 3 || ~isempty(c{1,1}), f{end+1} = 'cell row growth'; end
+d = cell(2,2); d{1,2} = 'k'; d(3,3) = {5};
+if ~isequal(size(d), [3 3]) || d{3,3} ~= 5 || ~isequal(d{1,2}, 'k') || ~isempty(d{3,1}), f{end+1} = 'cell subscript growth'; end
+try
+    y = []; y(:,1:2) = [1 2 3]; f{end+1} = 'colon growth with mismatched RHS accepted';
+catch
+end
+[B, I] = sort(["pear" "Apple" "fig" "apple"]);
+if ~isstring(B) || ~isequal(B, ["Apple" "apple" "fig" "pear"]) || ~isequal(I, [2 4 3 1]), f{end+1} = 'sort string ascend'; end
+[B, I] = sort(["b"; missing; "a"]);
+if ~isequal(I, [3; 1; 2]) || ~ismissing(B(3)), f{end+1} = 'sort string missing last'; end
+[~, I] = sort(["b"; missing; "a"], 'descend');
+if ~isequal(I, [2; 1; 3]), f{end+1} = 'sort string descend missing first'; end
+[~, I] = sort(["b"; missing; "a"], 'MissingPlacement', 'first');
+if ~isequal(I, [2; 3; 1]), f{end+1} = 'sort string missing first'; end
+if ~isequal(sort(["b" "a"; "d" "c"], 2), ["a" "b"; "c" "d"]), f{end+1} = 'sort string dim 2'; end
+if ~isequal(sort("z"), "z"), f{end+1} = 'sort string scalar'; end
+c = categorical({'red', 'blue', 'red', 'green'});
+[B, I] = sort(c);
+if ~isa(B, 'categorical') || ~isequal(string(B), ["blue" "green" "red" "red"]) || ~isequal(I, [2 4 1 3]), f{end+1} = 'sort categorical'; end
+B = sort(c, 'descend');
+if ~isequal(string(B), ["red" "red" "green" "blue"]), f{end+1} = 'sort categorical descend'; end
+o = categorical({'low', 'high', 'mid'}, {'low', 'mid', 'high'}, 'Ordinal', true);
+B = sort(o);
+if ~isordinal(B) || ~isequal(string(B), ["low" "mid" "high"]) || ~isequal(categories(B), {'low'; 'mid'; 'high'}), f{end+1} = 'sort ordinal keeps order and categories'; end
+u = categorical({'b', '', 'a'});
+[B, I] = sort(u);
+if ~isequal(I, [3 1 2]) || ~ismissing(string(B(3))), f{end+1} = 'sort categorical undefined last'; end
 msg = '';
 for i = 1:numel(f)
     msg = [msg sprintf('%s', f{i}) ' | '];

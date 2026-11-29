@@ -13,9 +13,14 @@ pub type VmResult<T> = Result<T, RuntimeError>;
 /// Whether an indexed store may extend numeric selector bounds. Deletion and
 /// other bounded stores retain the ordinary read-selector policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IndexedStorePlanMode {
+pub enum IndexedStorePlanMode<'a> {
     Bounded,
-    Grow,
+    /// Assignment that may grow the base. `rhs_shape` is the right-hand side's
+    /// shape: it sizes a `:` subscript on a dimension of extent 0, as in
+    /// `x = []; x(:,1) = [1;2;3]`.
+    Grow {
+        rhs_shape: &'a [usize],
+    },
 }
 
 /// Executor-neutral selector and plan admission for indexed stores.
@@ -25,7 +30,7 @@ pub async fn build_indexed_store_plan(
     end_mask: u32,
     numeric: &[Value],
     base_shape: &[usize],
-    mode: IndexedStorePlanMode,
+    mode: IndexedStorePlanMode<'_>,
 ) -> VmResult<IndexPlan> {
     let context = crate::context::legacy::active();
     build_indexed_store_plan_with_context(
@@ -46,7 +51,7 @@ pub async fn build_indexed_store_plan_in_context(
     end_mask: u32,
     numeric: &[Value],
     base_shape: &[usize],
-    mode: IndexedStorePlanMode,
+    mode: IndexedStorePlanMode<'_>,
 ) -> VmResult<IndexPlan> {
     build_indexed_store_plan_with_context(
         Some(context),
@@ -66,7 +71,7 @@ async fn build_indexed_store_plan_with_context(
     end_mask: u32,
     numeric: &[Value],
     base_shape: &[usize],
-    mode: IndexedStorePlanMode,
+    mode: IndexedStorePlanMode<'_>,
 ) -> VmResult<IndexPlan> {
     let owner = admission::Owner::new(context)?;
     let selectors = owner
@@ -77,7 +82,7 @@ async fn build_indexed_store_plan_with_context(
             end_mask,
             numeric,
             base_shape,
-            matches!(mode, IndexedStorePlanMode::Grow),
+            matches!(mode, IndexedStorePlanMode::Grow { .. }),
         ))
         .await??;
     let plan = match mode {
@@ -88,9 +93,13 @@ async fn build_indexed_store_plan_with_context(
             base_shape,
             LinearShapePolicy::Read,
         )?,
-        IndexedStorePlanMode::Grow => {
-            build_assignment_plan_with_context(context, &selectors, dims, base_shape)?
-        }
+        IndexedStorePlanMode::Grow { rhs_shape } => build_assignment_plan_with_context(
+            context,
+            &selectors,
+            dims,
+            base_shape,
+            Some(rhs_shape),
+        )?,
     };
     owner.check()?;
     Ok(plan)
@@ -103,7 +112,7 @@ pub fn build_indexed_store_plan_host(
     end_mask: u32,
     numeric: &[Value],
     base_shape: &[usize],
-    mode: IndexedStorePlanMode,
+    mode: IndexedStorePlanMode<'_>,
 ) -> VmResult<Option<IndexPlan>> {
     let context = crate::context::legacy::active();
     build_indexed_store_plan_host_with_context(
@@ -123,7 +132,7 @@ pub fn build_indexed_store_plan_host_in_context(
     end_mask: u32,
     numeric: &[Value],
     base_shape: &[usize],
-    mode: IndexedStorePlanMode,
+    mode: IndexedStorePlanMode<'_>,
 ) -> VmResult<Option<IndexPlan>> {
     build_indexed_store_plan_host_with_context(
         Some(context),
@@ -142,7 +151,7 @@ fn build_indexed_store_plan_host_with_context(
     end_mask: u32,
     numeric: &[Value],
     base_shape: &[usize],
-    mode: IndexedStorePlanMode,
+    mode: IndexedStorePlanMode<'_>,
 ) -> VmResult<Option<IndexPlan>> {
     let owner = admission::Owner::new(context)?;
     let Some(selectors) = crate::indexing::selectors::build_selectors_host(
@@ -152,7 +161,7 @@ fn build_indexed_store_plan_host_with_context(
         end_mask,
         numeric,
         base_shape,
-        matches!(mode, IndexedStorePlanMode::Grow),
+        matches!(mode, IndexedStorePlanMode::Grow { .. }),
     )?
     else {
         return Ok(None);
@@ -165,9 +174,13 @@ fn build_indexed_store_plan_host_with_context(
             base_shape,
             LinearShapePolicy::Read,
         )?,
-        IndexedStorePlanMode::Grow => {
-            build_assignment_plan_with_context(context, &selectors, dims, base_shape)?
-        }
+        IndexedStorePlanMode::Grow { rhs_shape } => build_assignment_plan_with_context(
+            context,
+            &selectors,
+            dims,
+            base_shape,
+            Some(rhs_shape),
+        )?,
     };
     owner.check()?;
     Ok(Some(plan))
@@ -800,7 +813,7 @@ pub fn build_assignment_plan(
     base_shape: &[usize],
 ) -> VmResult<IndexPlan> {
     let context = crate::context::legacy::active();
-    build_assignment_plan_with_context(context.as_ref(), selectors, dims, base_shape)
+    build_assignment_plan_with_context(context.as_ref(), selectors, dims, base_shape, None)
 }
 pub fn build_assignment_plan_in_context(
     context: &crate::context::RuntimeContext,
@@ -808,7 +821,7 @@ pub fn build_assignment_plan_in_context(
     dims: usize,
     base_shape: &[usize],
 ) -> VmResult<IndexPlan> {
-    build_assignment_plan_with_context(Some(context), selectors, dims, base_shape)
+    build_assignment_plan_with_context(Some(context), selectors, dims, base_shape, None)
 }
 fn selector_max(selector: Option<&SliceSelector>, extent: usize) -> VmResult<usize> {
     match selector {
@@ -824,11 +837,50 @@ fn selector_max(selector: Option<&SliceSelector>, extent: usize) -> VmResult<usi
         None => Ok(0),
     }
 }
+/// Extent of a `:` subscript on a dimension of extent 0 during growth
+/// assignment. MATLAB sizes it from the right-hand side: with one such colon,
+/// the RHS element count divided by the other selections' counts; with a
+/// scalar RHS, 1; with several, the RHS extent in that dimension.
+fn empty_colon_extent(
+    selectors: &[SliceSelector],
+    dims: usize,
+    effective: &[usize],
+    rhs_shape: &[usize],
+    dimension: usize,
+) -> usize {
+    let is_empty_colon =
+        |d: usize| matches!(selectors.get(d), Some(SliceSelector::Colon)) && effective[d] == 0;
+    let rhs_len = rhs_shape.iter().product::<usize>();
+    if rhs_len == 1 {
+        return 1;
+    }
+    let unknown = (0..dims).filter(|d| is_empty_colon(*d)).count();
+    if unknown == 1 {
+        let known = (0..dims)
+            .filter(|d| *d != dimension)
+            .map(|d| match selectors.get(d) {
+                Some(SliceSelector::Colon) => effective[d],
+                Some(SliceSelector::Scalar(_)) => 1,
+                Some(
+                    SliceSelector::Indices(values) | SliceSelector::LinearIndices { values, .. },
+                ) => values.len(),
+                None => 0,
+            })
+            .try_fold(1usize, |total, count| total.checked_mul(count));
+        if let Some(known) = known.filter(|known| *known > 0 && rhs_len % known == 0) {
+            return rhs_len / known;
+        }
+        return 0;
+    }
+    rhs_shape.get(dimension).copied().unwrap_or(1)
+}
+
 fn build_assignment_plan_with_context(
     context: Option<&crate::context::RuntimeContext>,
     selectors: &[SliceSelector],
     dims: usize,
     base_shape: &[usize],
+    rhs_shape: Option<&[usize]>,
 ) -> VmResult<IndexPlan> {
     let owner = admission::Owner::new(context)?;
     let effective = effective_index_shape_in_context(context, base_shape, dims)?;
@@ -846,7 +898,13 @@ fn build_assignment_plan_with_context(
         return Ok(plan);
     }
     let target_shape = admission::shape(context, dims, |dimension| {
-        Ok(selector_max(selectors.get(dimension), effective[dimension])?.max(effective[dimension]))
+        let extent = match (selectors.get(dimension), rhs_shape) {
+            (Some(SliceSelector::Colon), Some(rhs_shape)) if effective[dimension] == 0 => {
+                empty_colon_extent(selectors, dims, &effective, rhs_shape, dimension)
+            }
+            _ => effective[dimension],
+        };
+        Ok(selector_max(selectors.get(dimension), extent)?.max(extent))
     })?;
     // Missing internal selectors historically denote an empty dimension.
     // Only that case needs a metadata owner; normal source selectors borrow
@@ -1506,6 +1564,55 @@ mod tests {
         assert_eq!(plan.base_shape, vec![4, 2]);
         assert_eq!(plan.selection_lengths, vec![2, 2]);
         assert_eq!(plan.indices, vec![2, 3, 6, 7]);
+    }
+
+    #[test]
+    fn growth_colon_on_an_empty_dimension_takes_the_rhs_extent() {
+        use super::{build_indexed_store_plan, IndexedStorePlanMode};
+        let plan = |colon_mask: u32, numeric: Vec<Value>, base: &[usize], rhs: &[usize]| {
+            futures::executor::block_on(build_indexed_store_plan(
+                2,
+                colon_mask,
+                0,
+                &numeric,
+                base,
+                IndexedStorePlanMode::Grow { rhs_shape: rhs },
+            ))
+        };
+        // y = []; y(:,1) = [1;2;3]
+        let grown = plan(0b01, vec![Value::Num(1.0)], &[0, 0], &[3, 1]).unwrap();
+        assert_eq!(grown.base_shape, vec![3, 1]);
+        assert_eq!(grown.indices, vec![0, 1, 2]);
+        // y = []; y(1,:) = [4 5]
+        let row = plan(0b10, vec![Value::Num(1.0)], &[0, 0], &[1, 2]).unwrap();
+        assert_eq!(row.base_shape, vec![1, 2]);
+        // y = []; y(:,2) = [1;2] pads the first column.
+        let padded = plan(0b01, vec![Value::Num(2.0)], &[0, 0], &[2, 1]).unwrap();
+        assert_eq!(padded.base_shape, vec![2, 2]);
+        assert_eq!(padded.indices, vec![2, 3]);
+        // y = []; y(:,1) = [1 2 3]: the element count sizes the colon.
+        let from_row = plan(0b01, vec![Value::Num(1.0)], &[0, 0], &[1, 3]).unwrap();
+        assert_eq!(from_row.base_shape, vec![3, 1]);
+        // Scalar RHS: the colon selects one element.
+        let scalar = plan(0b01, vec![Value::Num(1.0)], &[0, 0], &[1, 1]).unwrap();
+        assert_eq!(scalar.base_shape, vec![1, 1]);
+        // zeros(0,3): only the empty dimension grows.
+        let wide = plan(0b01, vec![Value::Num(2.0)], &[0, 3], &[2, 1]).unwrap();
+        assert_eq!(wide.base_shape, vec![2, 3]);
+        assert_eq!(wide.indices, vec![2, 3]);
+        // A nonempty colon keeps its extent.
+        let kept = plan(0b01, vec![Value::Num(3.0)], &[2, 2], &[2, 1]).unwrap();
+        assert_eq!(kept.base_shape, vec![2, 3]);
+        // Bounded plans never take the RHS extent.
+        let bounded = futures::executor::block_on(build_indexed_store_plan(
+            2,
+            0b01,
+            0,
+            &[Value::Num(1.0)],
+            &[0, 0],
+            IndexedStorePlanMode::Bounded,
+        ));
+        assert!(bounded.map_or(true, |plan| plan.indices.is_empty()));
     }
 
     #[test]

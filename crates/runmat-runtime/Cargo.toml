@@ -133,6 +133,7 @@ hdf5-sys = { package = "hdf5-metno-sys", version = "0.12.0" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 gethostname = "1.1"
+keyring = "2.3"
 async-io = "2"
 runmat-process-host = { workspace = true }
 runmat-native-ffi = { workspace = true }

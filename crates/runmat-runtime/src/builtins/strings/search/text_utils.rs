@@ -90,6 +90,14 @@ impl TextCollection {
     }
 
     fn from_char_array(fn_name: &str, array: CharArray) -> BuiltinResult<Self> {
+        if array.rows == 0 && array.cols == 0 {
+            // The `''` literal is one empty character vector.
+            return Ok(Self {
+                elements: vec![TextElement::Text("".into())],
+                shape: vec![1, 1],
+                is_cell: false,
+            });
+        }
         if array.rows == 0 {
             return Ok(Self {
                 elements: Vec::new(),
@@ -284,7 +292,7 @@ fn parse_logical_value(fn_name: &str, value: &Value) -> BuiltinResult<bool> {
 
 pub(crate) fn value_to_owned_string(value: &Value, fn_name: &str) -> BuiltinResult<Option<String>> {
     match value {
-        Value::CharArray(array) if array.shape.len() <= 2 && array.rows == 1 => array
+        Value::CharArray(array) if array.is_text_row() => array
             .try_row_string()
             .map_err(|source| text_decode_error(fn_name, source)),
         // Other scalar carriers cannot contain malformed UTF-16. This is a

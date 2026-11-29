@@ -1,6 +1,7 @@
 mod contract;
 mod getpref;
 mod inference;
+mod secrets;
 mod ispref;
 mod setpref;
 mod settings;
@@ -16,6 +17,7 @@ pub use contract::{
 };
 pub use getpref::GETPREF_CATALOG_ENTRY;
 pub use ispref::ISPREF_CATALOG_ENTRY;
+pub use secrets::*;
 pub use setpref::SETPREF_CATALOG_ENTRY;
 pub use settings::{
     ADD_GROUP_CATALOG_ENTRY, ADD_SETTING_CATALOG_ENTRY, CLEAR_INSTALLATION_VALUE_CATALOG_ENTRY,
@@ -57,6 +59,16 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &settings::MUST_BE_LOGICAL_SCALAR_SETTING_CATALOG_ENTRY,
     &settings::MUST_BE_NUMERIC_SCALAR_SETTING_CATALOG_ENTRY,
     &settings::MUST_BE_INTEGER_SCALAR_SETTING_CATALOG_ENTRY,
+    &GETSECRET_CATALOG_ENTRY,
+    &SETSECRET_CATALOG_ENTRY,
+    &ISSECRET_CATALOG_ENTRY,
+    &LISTSECRETS_CATALOG_ENTRY,
+    &REMOVESECRET_CATALOG_ENTRY,
+    &RENAMESECRET_CATALOG_ENTRY,
+    &GETSECRETMETADATA_CATALOG_ENTRY,
+    &SETSECRETMETADATA_CATALOG_ENTRY,
+    &REMOVESECRETMETADATA_CATALOG_ENTRY,
+    &IMPORTSECRETS_CATALOG_ENTRY,
 ];
 
 pub(super) fn infer(

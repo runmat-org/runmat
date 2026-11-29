@@ -1411,12 +1411,9 @@ mod tests {
                 .unwrap()
                 .fields
                 .get("DimensionNames"),
-            Some(&Value::StringArray(
-                runmat_value::StringArray::new(
-                    vec!["Capture_Time".into(), "Variables".into()],
-                    vec![1, 2],
-                )
-                .unwrap()
+            Some(&crate::builtins::table::cellstr_value(
+                &["Capture_Time", "Variables"],
+                [1, 2]
             )),
         );
         let named = read(
@@ -1433,10 +1430,9 @@ mod tests {
             ["elapsed"]
         );
         let properties = table_public_properties(&named).unwrap();
-        let Value::StringArray(dims) = &properties.fields["DimensionNames"] else {
-            panic!("dimension names");
-        };
-        assert_eq!(dims.data()[0].as_str(), Some("civil"));
+        let (dims, _) =
+            crate::builtins::table::text_list_strings(&properties.fields["DimensionNames"]);
+        assert_eq!(dims[0], "civil");
         let explicit = duration_object_from_days_tensor(
             None,
             Tensor::new(vec![0.25, 0.125, 0.25], vec![1, 3]).unwrap(),

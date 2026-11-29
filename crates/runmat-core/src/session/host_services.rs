@@ -705,6 +705,20 @@ impl RunMatSession {
         self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
     }
 
+    /// Select this session's secret store (getSecret family). Child sessions
+    /// created afterwards inherit it.
+    pub fn install_secret_vault(
+        &mut self,
+        vault: Rc<dyn runmat_runtime::context::RuntimeSecretVault>,
+    ) {
+        let ports = self
+            .runtime_context
+            .service_ports()
+            .clone()
+            .with_secret_vault(vault);
+        self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
+    }
+
     /// Select a browser launcher without replacing console, interaction or
     /// graphics. Local file launch still requires a separate filesystem grant.
     pub fn install_external_web_service(

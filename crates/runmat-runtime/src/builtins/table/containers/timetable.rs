@@ -632,16 +632,15 @@ pub(in crate::builtins::table) fn set_timetable_row_times(
         )));
     }
     let props = table_public_properties(object)?;
-    let dimension_names = Value::StringArray(
-        StringArray::new(
-            vec![
-                row_dimension.unwrap_or_else(|| "Time".to_string()),
-                DEFAULT_VARIABLE_DIM_NAME.to_string(),
-            ],
-            vec![1, 2],
-        )
-        .map_err(invalid_variable)?,
-    );
+    let (dimension_names, _dimension_root) = text_list_from_names(
+        runtime,
+        [1, 2],
+        &[
+            row_dimension.unwrap_or_else(|| "Time".to_string()),
+            DEFAULT_VARIABLE_DIM_NAME.to_string(),
+        ],
+    )?
+    .into_value_and_lease();
     let (props, _roots) = replace_struct_fields(
         runtime,
         &props,

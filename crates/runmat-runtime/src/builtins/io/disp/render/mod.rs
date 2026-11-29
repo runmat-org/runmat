@@ -294,7 +294,10 @@ fn write_empty_display(
             }
         }
         Value::ComplexTensor(_) | Value::LogicalArray(_) => out.write_str("[]")?,
-        Value::CharArray(array) => write!(out, "{}x{} empty char array", array.rows, array.cols)?,
+        Value::CharArray(array) => {
+            write_dimensions_separated(out, array.shape(), '×')?;
+            out.write_str(" empty char array")?;
+        }
         Value::StringArray(array) => {
             write_dimensions(out, &array.shape)?;
             out.write_str(" empty string array")?;

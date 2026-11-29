@@ -51,7 +51,7 @@ fn scalar_numeric_indexed_store_bridge_preserves_class_for_bounded_growth_and_de
             0,
             &[Value::Num(1.0)],
             &[1, 1],
-            IndexedStorePlanMode::Grow,
+            IndexedStorePlanMode::Grow { rhs_shape: &[1, 1] },
         ))
         .unwrap();
         let Value::Tensor(updated) =
@@ -65,7 +65,7 @@ fn scalar_numeric_indexed_store_bridge_preserves_class_for_bounded_growth_and_de
             0,
             &[Value::Num(3.0)],
             &[1, 1],
-            IndexedStorePlanMode::Grow,
+            IndexedStorePlanMode::Grow { rhs_shape: &[1, 1] },
         ))
         .unwrap();
         let Value::Tensor(grown) =
@@ -155,7 +155,7 @@ fn character_and_logical_scalar_assignment_grow_through_shared_plan() {
         matches!(block_on(assign_with_plan(Value::Bool(true), &plan, Value::Bool(false))).unwrap(), Value::LogicalArray(v) if *v.data == [1, 0, 0])
     );
     assert!(
-        matches!(block_on(assign_with_plan(Value::CharArray(CharArray::new_row("a")), &plan, Value::CharArray(CharArray::new_row("z")))).unwrap(), Value::CharArray(v) if v.row_string().as_deref() == Some("a z"))
+        matches!(block_on(assign_with_plan(Value::CharArray(CharArray::new_row("a")), &plan, Value::CharArray(CharArray::new_row("z")))).unwrap(), Value::CharArray(v) if v.row_string().as_deref() == Some("a\0z"))
     );
     assert!(
         matches!(block_on(assign_with_plan(Value::String("a".into()),&plan,Value::String("z".into()))).unwrap(),Value::StringArray(value) if value.data()==["a","","z"])
@@ -178,7 +178,7 @@ fn character_and_logical_scalar_assignment_grow_through_shared_plan() {
             .iter_column_major()
             .map(runmat_value::Utf16CodeUnit::raw)
             .collect::<Vec<_>>(),
-        [0xd800, 32, 0]
+        [0xd800, 0, 0]
     );
 }
 

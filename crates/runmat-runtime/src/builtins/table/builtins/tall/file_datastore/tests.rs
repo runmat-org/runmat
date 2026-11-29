@@ -374,11 +374,13 @@ async fn verify_partial_reader(runtime: &RuntimeContext, rows: ReaderRows) {
                 metadata.fields.get(DESCRIPTION),
                 Some(&Value::string("first batch"))
             );
-            let Some(Value::StringArray(units)) = metadata.fields.get(VARIABLE_UNITS) else {
-                panic!("tabular variable units")
-            };
-            assert_eq!(units.data()[0].as_str(), Some("m"));
-            assert_eq!(units.data()[1].as_str(), Some("s"));
+            let (units, _) = crate::builtins::table::text_list_strings(
+                metadata
+                    .fields
+                    .get(VARIABLE_UNITS)
+                    .expect("tabular variable units"),
+            );
+            assert_eq!(units[..2], ["m", "s"]);
             if matches!(rows, ReaderRows::Timetable) {
                 let Some(Value::Object(times)) = timetable_row_times(result).unwrap() else {
                     panic!("timetable retains its typed row axis")

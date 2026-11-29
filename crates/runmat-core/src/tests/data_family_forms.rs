@@ -242,3 +242,108 @@ fn round_sixteen_forms() {
     run_clean(&mut session, "x16 = 5;");
     run_clean(&mut session, ROUND_SIXTEEN_FORMS);
 }
+
+/// Round 17 forms: N-D page headers, the scalar calendarDuration header and
+/// application data on the root and figures.
+#[test]
+fn round_seventeen_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, ROUND_SEVENTEEN_FORMS);
+}
+
+/// Round 18 forms: Properties text lists are cell arrays of character
+/// vectors and accept cellstr or string assignment.
+#[test]
+fn round_eighteen_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, ROUND_EIGHTEEN_FORMS);
+}
+
+/// Round 20 forms: character indexed and deleting assignment, and the
+/// empty char display.
+#[test]
+fn round_twenty_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, ROUND_TWENTY_FORMS);
+}
+
+/// Round 21 forms: colon growth from an empty array, sort of string arrays
+/// and categoricals.
+#[test]
+fn round_twenty_one_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, ROUND_TWENTY_ONE_FORMS);
+}
+
+/// The getSecret family against a session-memory vault: getSecret resolves in
+/// expressions and functions, statement echoes are masked, and no command
+/// output carries a stored value.
+#[test]
+fn secret_family_forms() {
+    const VALUE: &str = "fixture-secret-9Z";
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    let vault = std::rc::Rc::new(runmat_runtime::context::MemorySecretVault::new());
+    block_on(session.runtime_context().secret_vault_request(
+        "setSecret",
+        None,
+        runmat_runtime::context::SecretVaultRequest::Write {
+            name: runmat_runtime::context::SecretName::parse("Team/Api").unwrap(),
+            value: runmat_runtime::context::SecretValue::new(VALUE.into()).unwrap(),
+            overwrite: false,
+        },
+    ))
+    .expect_err("no vault before install");
+    session.install_secret_vault(vault.clone());
+    block_on(session.runtime_context().secret_vault_request(
+        "setSecret",
+        None,
+        runmat_runtime::context::SecretVaultRequest::Write {
+            name: runmat_runtime::context::SecretName::parse("Team/Api").unwrap(),
+            value: runmat_runtime::context::SecretValue::new(VALUE.into()).unwrap(),
+            overwrite: false,
+        },
+    ))
+    .expect("store fixture");
+    let source = r#"
+getSecret("Team/Api")
+getSecret("Team/Api");
+v = getSecret("Team/Api")
+assert(isstring(v) && strlength(v) == 17);
+assert(strlength(getSecret('Team/Api')) == 17);
+assert(startsWith(helper(), "fixture"));
+assert(isSecret("Team/Api") && ~isSecret("team/api"));
+setSecretMetadata("Team/Api", dictionary("Owner", {"ops"}));
+setSecretMetadata("Team/Api", dictionary("Tier", {2}), WriteMode="merge");
+m = getSecretMetadata("Team/Api");
+assert(isequal(m("Owner"), {"ops"}));
+t = listSecrets;
+assert(height(t) == 1 && t.SecretName(1) == "Team/Api");
+renameSecret("Team/Api", "Renamed");
+removeSecretMetadata("Renamed", Keys="Tier");
+assert(~any(keys(getSecretMetadata("Renamed")) == "Tier"));
+removeSecret("Renamed");
+assert(~isSecret("Renamed"));
+try
+    getSecret("Renamed");
+    error("expected NotFound");
+catch err
+    assert(strcmp(err.identifier, "RunMat:getSecret:NotFound"));
+end
+function out = helper()
+    out = getSecret("Team/Api");
+end
+"#;
+    let outcome = execute_text_request(&mut session, source).expect("execute program");
+    assert!(
+        !outcome.has_errors() && outcome.diagnostics.is_empty(),
+        "{:?}",
+        outcome.diagnostics
+    );
+    let text = outcome
+        .streams
+        .iter()
+        .map(|entry| entry.text.as_str())
+        .collect::<String>();
+    assert!(!text.contains(VALUE), "{text}");
+    assert_eq!(text.matches("************").count(), 2, "{text}");
+}

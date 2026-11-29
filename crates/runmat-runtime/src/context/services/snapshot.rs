@@ -16,6 +16,7 @@ pub(super) struct ServicePortSnapshot {
     pub(super) graphics_callbacks: Option<crate::context::WeakRuntimeGraphicsCallbackQueue>,
     pub(super) http: Option<Rc<dyn RuntimeHttpService>>,
     pub(super) preferences: Option<Rc<dyn RuntimePreferenceService>>,
+    pub(super) secret_vault: Option<Rc<dyn RuntimeSecretVault>>,
     pub(super) user_path: Option<Rc<dyn RuntimeUserPathService>>,
     /// Installation-scoped settings document: its custom-settings tree holds
     /// `InstallationValue` layers, shared by every user of one installation.

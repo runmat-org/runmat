@@ -18,17 +18,21 @@ pub(super) async fn dispatch(
         crate::bytecode::Instr::StoreSlice(dims, numeric_count, colon_mask, end_mask)
         | crate::bytecode::Instr::StoreSliceDelete(dims, numeric_count, colon_mask, end_mask) => {
             let delete = matches!(instr, crate::bytecode::Instr::StoreSliceDelete(_, _, _, _));
-            let plan_mode = if delete {
-                IndexedStorePlanMode::Bounded
-            } else {
-                IndexedStorePlanMode::Grow
-            };
             let (numeric_owner, _operand_roots) =
                 super::extract_selector_operands(stack, runtime, *numeric_count, true)?;
             let numeric = numeric_owner.as_slice();
             let rhs = stack
                 .pop()
                 .expect("validated assignment window contains RHS");
+            let rhs_dims = runmat_runtime::indexing::value::shape_borrowed(&rhs);
+            let rhs_shape: &[usize] = rhs_dims
+                .as_ref()
+                .map_or(&[1, 1], |dimensions| dimensions.as_slice());
+            let plan_mode = if delete {
+                IndexedStorePlanMode::Bounded
+            } else {
+                IndexedStorePlanMode::Grow { rhs_shape }
+            };
             let base = stack.pop().ok_or(crate::interpreter::errors::mex(
                 "StackUnderflow",
                 "stack underflow",
@@ -247,22 +251,22 @@ pub(super) async fn dispatch(
                     )?;
                 }
                 Value::Cell(ca) => {
-                    let selectors =
-                        runmat_runtime::indexing::selectors::build_slice_selectors_in_context(
-                            runtime,
-                            *dims,
-                            *colon_mask,
-                            *end_mask,
-                            numeric,
-                            &ca.shape,
-                        )
-                        .await
-                        .map_err(|e| map_slice_plan_error("cell slice assign", e))?;
-                    let plan = runmat_runtime::indexing::plan::build_index_plan_in_context(
-                        runtime, &selectors, *dims, &ca.shape,
-                    )
-                    .map_err(|e| map_slice_plan_error("cell slice assign", e))?;
                     if delete {
+                        let selectors =
+                            runmat_runtime::indexing::selectors::build_slice_selectors_in_context(
+                                runtime,
+                                *dims,
+                                *colon_mask,
+                                *end_mask,
+                                numeric,
+                                &ca.shape,
+                            )
+                            .await
+                            .map_err(|e| map_slice_plan_error("cell slice assign", e))?;
+                        let plan = runmat_runtime::indexing::plan::build_index_plan_in_context(
+                            runtime, &selectors, *dims, &ca.shape,
+                        )
+                        .map_err(|e| map_slice_plan_error("cell slice assign", e))?;
                         stack.try_push(
                             runmat_runtime::object::cell::delete_cell_with_plan_in_context(
                                 Some(runtime),
@@ -273,14 +277,23 @@ pub(super) async fn dispatch(
                         )?;
                         return Ok(true);
                     }
-                    let selected = runmat_runtime::context::host_allocation::initialize_host_array(
-                        Some(runtime),
-                        plan.indices.len(),
-                        |ordinal| Ok(plan.indices[ordinal] as usize + 1),
-                    )?;
+                    let plan = runmat_runtime::indexing::plan::build_indexed_store_plan_in_context(
+                        runtime,
+                        *dims,
+                        *colon_mask,
+                        *end_mask,
+                        numeric,
+                        &ca.shape,
+                        plan_mode,
+                    )
+                    .await
+                    .map_err(|e| map_slice_plan_error("cell slice assign", e))?;
                     stack.try_push(
-                        runmat_runtime::object::cell::assign_cell_paren_linear_indices_with_policy_in_context(
-                            Some(runtime), ca, &selected, &rhs, false,
+                        runmat_runtime::object::cell::assign_cell_with_plan_in_context(
+                            Some(runtime),
+                            ca,
+                            &plan,
+                            &rhs,
                         )?,
                     )?;
                 }
@@ -365,9 +378,10 @@ pub(super) async fn dispatch(
                     })?;
                 }
                 base @ (Value::StringArray(_) | Value::CharArray(_) | Value::String(_))
-                    if delete =>
+                    if delete || !matches!(base, Value::StringArray(_)) =>
                 {
-                    // Text deletion uses the runtime's one null-assignment owner.
+                    // Character assignment and text deletion use the runtime's
+                    // indexed-mutation owner.
                     let shape = runmat_runtime::indexing::value::shape_borrowed(&base)
                         .map(|shape| shape.as_slice().to_vec())
                         .unwrap_or_else(|| vec![1, 1]);
@@ -378,16 +392,21 @@ pub(super) async fn dispatch(
                         *end_mask,
                         numeric,
                         &shape,
-                        IndexedStorePlanMode::Bounded,
+                        plan_mode,
                     )
                     .await?;
+                    let mutation = if delete {
+                        runmat_types::PlaceMutationKind::Delete
+                    } else {
+                        runmat_types::PlaceMutationKind::IndexedAssign
+                    };
                     stack.try_push(
                         runmat_runtime::indexing::value::mutate_with_plan(
                             Some(runtime),
                             base,
                             &plan,
                             rhs,
-                            runmat_types::PlaceMutationKind::Delete,
+                            mutation,
                         )
                         .await?,
                     )?;

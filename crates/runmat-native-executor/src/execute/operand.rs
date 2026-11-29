@@ -559,7 +559,7 @@ pub(super) fn evaluate_operand(
                     Value::Int(runmat_value::IntValue::from(value))
                 }
                 MirConstant::String(text) if text.is_character_row() => {
-                    Value::CharArray(runmat_value::CharArray::new_row(&text.runtime_text()))
+                    Value::CharArray(runmat_value::CharArray::literal(&text.runtime_text()))
                 }
                 MirConstant::String(text) => Value::String(text.runtime_text().into()),
                 MirConstant::Symbol(symbol) => {

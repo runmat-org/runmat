@@ -33,7 +33,10 @@ pub(super) use analytics::cell_key_string;
 pub(super) use analytics::{groupsummary_impl, grpstats_impl, pivot_impl};
 pub(crate) use clip::clip_tabular;
 pub(super) use indexing::*;
+pub(crate) use properties::table_row_names_value;
 pub(super) use properties::*;
+#[cfg(test)]
+pub(crate) use properties::{cellstr_value, text_list_strings};
 pub(in crate::builtins::table) use rows::temporal_row_fields;
 use rows::{assign_rows, concatenate_numeric_columns, selected_row_times};
 pub(crate) use rows::{select_rows, select_rows_in_context, selected_row_names, value_row_count};
@@ -44,11 +47,11 @@ pub(in crate::builtins::table) use selectors::{
     borrowed_text_equals, managed_data_variable_mask, DataVariableMask,
 };
 pub(crate) use structure::publish_variable_changes;
+pub(crate) use structure::table_from_columns_with_properties;
 pub(crate) use structure::table_variables_ref;
 pub(crate) use structure::{empty_table_with_rows, table_from_columns_like};
 pub(super) use structure::{
     into_table_object, into_timetable_object, is_tabular_class,
-    table_from_columns_with_class_and_height, table_from_columns_with_properties,
-    table_from_retained_columns_with_class, table_from_retained_columns_with_class_and_height,
-    table_object,
+    table_from_columns_with_class_and_height, table_from_retained_columns_with_class,
+    table_from_retained_columns_with_class_and_height, table_object,
 };

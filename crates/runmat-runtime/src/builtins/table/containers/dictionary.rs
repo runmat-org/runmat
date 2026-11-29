@@ -103,6 +103,41 @@ pub(in crate::builtins::table) fn dictionary_from_args(
     Ok(Value::Object(object.finish()))
 }
 
+/// A dictionary from string to cell: `values` are 1x1 cells.
+pub(crate) fn string_cell_dictionary(
+    keys: Vec<String>,
+    values: Vec<Value>,
+) -> BuiltinResult<Value> {
+    let count = keys.len();
+    let keys = runmat_value::StringArray::new(keys, vec![1, count]).map_err(invalid_variable)?;
+    let values = CellArray::new(values, 1, count).map_err(invalid_variable)?;
+    dictionary_from_args(crate::call::FunctionArgumentView::from_slice(&[
+        Value::StringArray(keys),
+        Value::Cell(values),
+    ]))
+}
+
+/// Keys and values of a dictionary, each value unwrapped from its 1x1 cell.
+pub(crate) fn dictionary_entries(value: &Value) -> Option<(Vec<Value>, Vec<Value>)> {
+    let Value::Object(object) = value else {
+        return None;
+    };
+    if !object.is_class(DICTIONARY_CLASS) {
+        return None;
+    }
+    let keys = dictionary_cells(object, "Keys").ok()?.data().to_vec();
+    let values = dictionary_cells(object, "Values")
+        .ok()?
+        .data()
+        .iter()
+        .map(|value| match value {
+            Value::Cell(cell) if cell.data().len() == 1 => cell.data()[0].clone(),
+            other => other.clone(),
+        })
+        .collect();
+    Some((keys, values))
+}
+
 pub(in crate::builtins::table) fn into_dictionary_object(
     value: Value,
     context: &str,

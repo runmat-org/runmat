@@ -315,8 +315,19 @@ pub(crate) mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
+    fn strcmp_empty_char_literal_is_one_empty_text() {
+        let result = strcmp_builtin(
+            Value::CharArray(CharArray::literal("")),
+            Value::String("".into()),
+        )
+        .expect("strcmp");
+        assert_eq!(result, Value::Bool(true));
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[test]
     fn strcmp_char_array_empty_rows_returns_empty() {
-        let chars = CharArray::from_code_units(Vec::new(), 0, 0).unwrap();
+        let chars = CharArray::from_code_units(Vec::new(), 0, 3).unwrap();
         let result = strcmp_builtin(Value::CharArray(chars), Value::String("anything".into()))
             .expect("strcmp");
         match result {

@@ -17,7 +17,7 @@ pub(crate) fn selected_row_names(
     let Some(value) = props.fields.get(ROW_NAMES) else {
         return Ok(None);
     };
-    let names = string_list(value)?;
+    let names = text_list_names(value, ROW_NAMES)?;
     if names.is_empty() {
         return Ok(None);
     }

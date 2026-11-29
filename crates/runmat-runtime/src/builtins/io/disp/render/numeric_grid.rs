@@ -86,12 +86,12 @@ impl<'a> DenseDisplayGrid<'a> {
 
     /// The `name =` body of an array with more than one element, laid out as
     /// disp lays it out (`y = [1 2 3]` shows `     1     2     3`). N-D arrays
-    /// keep their page display.
+    /// show `(:,:,k) =` page headers, which the console labels `y(:,:,k) =`.
     pub(super) fn array_display_lines(
         &self,
         presentation: DisplayPresentation,
     ) -> Option<Vec<String>> {
-        if self.len <= 1 || self.scalar() || self.shape.len() > 2 {
+        if self.len <= 1 || self.scalar() {
             return None;
         }
         Some(self.lines(presentation))
@@ -288,18 +288,14 @@ impl<'a> DenseDisplayGrid<'a> {
 }
 
 fn write_page_header(out: &mut dyn fmt::Write, mut page: usize, axes: &[usize]) -> fmt::Result {
-    if axes.len() == 1 {
-        return writeln!(out, "(:,:,{}) =", page + 1);
-    }
-    out.write_str("(:,:,[")?;
-    for (axis, size) in axes.iter().enumerate() {
-        if axis != 0 {
-            out.write_char(',')?;
-        }
-        write!(out, "{}", page % size + 1)?;
+    // MATLAB names each page by its trailing subscripts: `(:,:,2) =` for a
+    // 3-D array and `(:,:,1,2) =` for 4-D and higher.
+    out.write_str("(:,:")?;
+    for size in axes {
+        write!(out, ",{}", page % size + 1)?;
         page /= size;
     }
-    out.write_str("]) =\n")
+    out.write_str(") =\n")
 }
 
 // The longest element is a complex Bank rendering: two signed f64 values,

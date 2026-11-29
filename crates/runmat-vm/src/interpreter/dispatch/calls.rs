@@ -843,7 +843,7 @@ fn property_default_value(literal: PropertyDefaultLiteral) -> Value {
         PropertyDefaultLiteral::Bool(value) => Value::Bool(value),
         PropertyDefaultLiteral::String(value) => Value::String(value.into()),
         PropertyDefaultLiteral::CharRow(value) => {
-            Value::CharArray(runmat_value::CharArray::new_row(&value))
+            Value::CharArray(runmat_value::CharArray::literal(&value))
         }
         PropertyDefaultLiteral::Matrix {
             rows,

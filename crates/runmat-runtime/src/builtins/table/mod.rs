@@ -27,6 +27,7 @@ pub(crate) use self::containers::{
     categorical_observation_labels, categorical_values_equal, is_categorical_operand,
     timetable_row_times, CategoricalComparison, CategoricalLabelView,
 };
+pub(crate) use self::containers::{dictionary_entries, string_cell_dictionary};
 pub use self::display::{
     categorical_display_text, categorical_summary, table_display_text, table_summary_text,
 };
@@ -35,9 +36,12 @@ use self::facade::*;
 pub use self::metadata::*;
 pub(crate) use self::object::empty_table_with_rows;
 pub(crate) use self::object::sortrows_table_view;
+pub(crate) use self::object::table_from_columns_with_properties;
 pub(crate) use self::object::table_replace_variables_like_owned;
 #[cfg(feature = "plot-core")]
 pub(crate) use self::object::{aggregate_heatmap_table, HeatmapAggregation};
+#[cfg(test)]
+pub(crate) use self::object::{cellstr_value, text_list_strings};
 pub use self::object::{
     is_table_value, is_tabular_object, sortrows_table, table_from_columns, table_height,
     table_replace_variables_like, table_variable_names_from_object, table_variables, table_width,
@@ -45,7 +49,7 @@ pub use self::object::{
 pub(crate) use self::object::{
     parse_data_variable_selector, parse_variable_selector_for_object, publish_variable_changes,
     select_rows, select_rows_in_context, selected_row_names, table_from_columns_like,
-    table_variables_ref, value_row_count,
+    table_row_names_value, table_variables_ref, value_row_count,
 };
 pub use self::prelude::{TABLE_CLASS, TIMETABLE_CLASS};
 pub use self::registry::ensure_table_class_registered;

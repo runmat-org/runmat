@@ -2716,6 +2716,28 @@ impl RunMatWasm {
         Ok(())
     }
 
+    /// Install the page's secret store for getSecret, setSecret and the rest
+    /// of the family. The handler receives `(request, signal)` and resolves
+    /// the reply; runtime/secret_vault.rs documents both shapes.
+    #[wasm_bindgen(js_name = setSecretHandler)]
+    pub fn set_secret_handler(&self, handler: JsValue) -> Result<(), JsValue> {
+        self.ensure_not_disposed()?;
+        if self.in_flight_session.get() {
+            return Err(js_error(
+                "Cannot change the secret handler during execution",
+            ));
+        }
+        let handler = handler
+            .dyn_into::<js_sys::Function>()
+            .map_err(|_| js_error("setSecretHandler expects a Function"))?;
+        self.session
+            .borrow_mut()
+            .install_secret_vault(std::rc::Rc::new(
+                crate::runtime::secret_vault::JsSecretVault::new(handler),
+            ));
+        Ok(())
+    }
+
     /// Install the session's inputdlg presenter. Request retirement is shared
     /// with question dialogs and belongs to the active Runtime invocation.
     #[wasm_bindgen(js_name = setInputDialogHandler)]

@@ -520,8 +520,8 @@ mod display_tests {
         )
         .expect("tensor");
         let rendered = tensor.to_string();
-        assert!(rendered.contains("(:, :, 1) ="));
-        assert!(rendered.contains("(:, :, 2) ="));
+        assert!(rendered.contains("(:,:,1) ="));
+        assert!(rendered.contains("(:,:,2) ="));
         assert!(rendered.contains("  1  0  0"));
     }
 
@@ -556,7 +556,7 @@ mod display_tests {
         .expect("uint64 nd tensor");
         assert_eq!(
             tensor.to_string(),
-            "(:, :, 1, 1) =\n  18446744073709551615\n\n(:, :, 2, 1) =\n  9007199254740993\n\n(:, :, 1, 2) =\n  7\n\n(:, :, 2, 2) =\n  8"
+            "(:,:,1,1) =\n  18446744073709551615\n\n(:,:,2,1) =\n  9007199254740993\n\n(:,:,1,2) =\n  7\n\n(:,:,2,2) =\n  8"
         );
     }
 
@@ -571,8 +571,8 @@ mod display_tests {
         let logical =
             LogicalArray::new(vec![1, 0, 0, 1, 1, 0, 0, 1], vec![2, 2, 2]).expect("logical");
         let rendered = logical.to_string();
-        assert!(rendered.contains("(:, :, 1) ="));
-        assert!(rendered.contains("(:, :, 2) ="));
+        assert!(rendered.contains("(:,:,1) ="));
+        assert!(rendered.contains("(:,:,2) ="));
 
         let large = LogicalArray::new(vec![1; 4097], vec![1, 1, 4097]).expect("large logical");
         assert_eq!(large.to_string(), "1x1x4097 logical array");
@@ -586,8 +586,8 @@ mod display_tests {
         )
         .expect("complex");
         let rendered = complex.to_string();
-        assert!(rendered.contains("(:, :, 1) ="));
-        assert!(rendered.contains("(:, :, 2) ="));
+        assert!(rendered.contains("(:,:,1) ="));
+        assert!(rendered.contains("(:,:,2) ="));
     }
 
     #[test]

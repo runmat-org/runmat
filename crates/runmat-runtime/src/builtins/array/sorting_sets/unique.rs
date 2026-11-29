@@ -160,8 +160,37 @@ pub(super) async fn evaluate_view(
     let opts = parse_options_view(rest)?;
     match value {
         Value::GpuTensor(handle) => unique_gpu(handle, &opts).await,
+        Value::Object(object)
+            if crate::builtins::table::categorical_label_view(&object).is_ok() =>
+        {
+            unique_categorical(&object, &opts).await
+        }
         other => unique_host(other, &opts),
     }
+}
+
+/// A categorical sorts by category order (unique.html), which is the order
+/// of its codes; undefined elements are NaN codes, so they stay distinct
+/// unless TreatMissingAsDistinct is false. The result keeps every category.
+async fn unique_categorical(
+    object: &runmat_value::ObjectInstance,
+    opts: &UniqueOptions,
+) -> crate::BuiltinResult<UniqueEvaluation> {
+    let view = crate::builtins::table::categorical_label_view(object)?;
+    let codes = view.checked_code_component(None).await?.clone();
+    let mut evaluation = unique_numeric_from_tensor(codes, opts)?;
+    let codes = match evaluation.values {
+        Value::Tensor(tensor) => tensor,
+        Value::Num(code) => Tensor::new(vec![code], vec![1, 1])
+            .map_err(|e| unique_internal_error(format!("unique: {e}")))?,
+        other => {
+            return Err(unique_internal_error(format!(
+                "unique: categorical codes produced {other:?}"
+            )))
+        }
+    };
+    evaluation.values = view.with_reduced_codes(None, codes).await?.value().clone();
+    Ok(evaluation)
 }
 
 #[cfg(test)]

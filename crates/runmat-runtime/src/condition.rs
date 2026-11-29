@@ -34,6 +34,12 @@ pub async fn control_flow_truth_from_value(
             })
             .await
         }
+        // Character codes are real numbers (if.html: a nonempty result whose
+        // elements are all nonzero), so `if ''` is false and `if 'a'` true.
+        Value::CharArray(array) => {
+            let data = array.data();
+            all_nonzero(runtime, data.len(), |index| data[index].raw() != 0).await
+        }
         Value::SparseTensor(tensor) if !tensor.is_complex() => {
             let elements = tensor.rows.checked_mul(tensor.cols).ok_or_else(|| {
                 invalid_condition(label, "sparse dimensions exceed platform limits".into())

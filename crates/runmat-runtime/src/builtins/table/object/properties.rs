@@ -1,24 +1,26 @@
 use super::*;
 
 mod defaults;
+mod text_list;
 pub(super) use defaults::admitted_default_properties;
+pub(crate) use text_list::table_row_names_value;
+#[cfg(test)]
+pub(crate) use text_list::{cellstr_value, text_list_strings};
+pub(in crate::builtins::table) use text_list::{
+    empty_character_vector, text_list_cell, text_list_from_names, text_list_names,
+    variable_metadata_cell, TextList,
+};
 
 pub(in crate::builtins::table) fn timetable_row_dimension_name(
     object: &ObjectInstance,
 ) -> BuiltinResult<String> {
     let properties = table_public_properties(object)?;
-    match properties.fields.get(DIMENSION_NAMES) {
-        Some(Value::StringArray(array)) => match array.data().first() {
-            Some(text) => text
-                .as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| invalid_variable("table: dimension name must not be missing")),
-            None => Ok("Time".to_owned()),
-        },
-        Some(Value::Cell(cell)) => match cell.data().first() {
-            Some(value) => scalar_text(value, "dimension name"),
-            None => Ok("Time".to_owned()),
-        },
+    match properties
+        .fields
+        .get(DIMENSION_NAMES)
+        .and_then(TextList::read)
+    {
+        Some(names) if !names.is_empty() => names.text(0),
         _ => Ok("Time".to_owned()),
     }
 }
@@ -37,60 +39,39 @@ pub(in crate::builtins::table) fn default_properties_for_class(
 ) -> StructValue {
     let class_name = class_name.into();
     let mut props = runmat_value::UnboundedStructValueBuilder::new();
+    let list = |shape: [usize; 2], names: &[String]| {
+        text_list_from_names(None, shape, names)
+            .expect("unbounded Properties text list")
+            .into_value_and_lease()
+            .0
+    };
     props.insert(
         VARIABLE_NAMES,
-        Value::StringArray(
-            StringArray::new(variable_names.clone(), vec![1, variable_names.len()])
-                .expect("VariableNames shape is valid"),
-        ),
+        list([1, variable_names.len()], &variable_names),
     );
     props.insert(
         ROW_NAMES,
-        row_names
-            .map(|names| {
-                Value::StringArray(
-                    StringArray::new(names.clone(), vec![names.len(), 1])
-                        .expect("RowNames shape is valid"),
-                )
-            })
-            .unwrap_or_else(|| {
-                Value::StringArray(StringArray::new(Vec::new(), vec![0, 1]).unwrap())
-            }),
+        match row_names {
+            Some(names) => list([names.len(), 1], &names),
+            None => list([0, 0], &[]),
+        },
     );
     props.insert(
         DIMENSION_NAMES,
-        Value::StringArray(
-            StringArray::new(
-                vec![
-                    default_row_dimension(class_name.is(TIMETABLE_CLASS)).to_string(),
-                    DEFAULT_VARIABLE_DIM_NAME.to_string(),
-                ],
-                vec![1, 2],
-            )
-            .expect("DimensionNames shape is valid"),
+        list(
+            [1, 2],
+            &[
+                default_row_dimension(class_name.is(TIMETABLE_CLASS)).to_string(),
+                DEFAULT_VARIABLE_DIM_NAME.to_string(),
+            ],
         ),
     );
+    props.insert(VARIABLE_UNITS, list([0, 0], &[]));
+    props.insert(VARIABLE_DESCRIPTIONS, list([0, 0], &[]));
     props.insert(
-        VARIABLE_UNITS,
-        Value::StringArray(
-            StringArray::new(
-                vec![String::new(); variable_names.len()],
-                vec![1, variable_names.len()],
-            )
-            .expect("VariableUnits shape is valid"),
-        ),
+        DESCRIPTION,
+        Value::CharArray(runmat_value::CharArray::new_row("")),
     );
-    props.insert(
-        VARIABLE_DESCRIPTIONS,
-        Value::StringArray(
-            StringArray::new(
-                vec![String::new(); variable_names.len()],
-                vec![1, variable_names.len()],
-            )
-            .expect("VariableDescriptions shape is valid"),
-        ),
-    );
-    props.insert(DESCRIPTION, Value::string(String::new()));
     props.insert(USER_DATA, Value::Tensor(Tensor::zeros(vec![0, 0])));
     props.finish()
 }
@@ -206,10 +187,13 @@ pub(in crate::builtins::table) fn set_table_dimension_names(
     context: &str,
 ) -> BuiltinResult<()> {
     let properties = table_public_properties(object)?;
-    let value = Value::StringArray(
-        StringArray::new(dimension_names, vec![1, 2])
-            .map_err(|error| invalid_variable(format!("{context}: {error}")))?,
-    );
+    if dimension_names.len() != 2 {
+        return Err(invalid_variable(format!(
+            "{context}: DimensionNames must have two names"
+        )));
+    }
+    let (value, _names) =
+        text_list_from_names(runtime, [1, 2], &dimension_names)?.into_value_and_lease();
     let (properties, _roots) =
         replace_struct_fields(runtime, &properties, &[(DIMENSION_NAMES, value)])?;
     sync_table_properties(runtime, object, properties)
@@ -220,6 +204,7 @@ pub(in crate::builtins::table) fn apply_properties(
     object: &mut ObjectInstance,
     props: StructValue,
 ) -> BuiltinResult<()> {
+    let (props, _list_roots) = normalized_text_lists(runtime, object, props)?;
     let renamed = if let Some(value) = props.fields.get(VARIABLE_NAMES) {
         let names = variable_name_list(value)?;
         let renamed = renamed_table_variables(object, &names)?;
@@ -242,6 +227,96 @@ pub(in crate::builtins::table) fn apply_properties(
     } else {
         sync_table_properties(runtime, object, props)
     }
+}
+
+/// Store assigned RowNames, DimensionNames, VariableUnits and
+/// VariableDescriptions as cell arrays of character vectors, whichever text
+/// form the caller assigned (table.html, timetable.html "Properties").
+fn normalized_text_lists(
+    runtime: Option<&crate::context::RuntimeContext>,
+    object: &ObjectInstance,
+    props: StructValue,
+) -> BuiltinResult<(StructValue, Option<crate::execution::RootedValueLease>)> {
+    let width = table_variable_names_from_object(object)?.len();
+    let mut updates = Vec::new();
+    let mut roots = Vec::new();
+    for field in [
+        ROW_NAMES,
+        DIMENSION_NAMES,
+        VARIABLE_UNITS,
+        VARIABLE_DESCRIPTIONS,
+    ] {
+        let Some(value) = props.fields.get(field) else {
+            continue;
+        };
+        let texts = if option_value_is_empty(value) && !matches!(value, Value::Cell(_)) {
+            Vec::new()
+        } else {
+            text_list_names(value, field)?
+        };
+        let list = match field {
+            ROW_NAMES => {
+                if texts.is_empty() {
+                    text_list_from_names(runtime, [0, 0], &[])?
+                } else {
+                    if texts.len() != table_height(object)? {
+                        return Err(invalid_variable(
+                            "table: RowNames must have one name per row",
+                        ));
+                    }
+                    let mut seen = HashSet::with_capacity(texts.len());
+                    if texts
+                        .iter()
+                        .any(|name| name.is_empty() || !seen.insert(name.as_str()))
+                    {
+                        return Err(invalid_variable(
+                            "table: RowNames must be nonempty and unique",
+                        ));
+                    }
+                    text_list_from_names(runtime, [texts.len(), 1], &texts)?
+                }
+            }
+            DIMENSION_NAMES => {
+                if texts.len() != 2 || texts.iter().any(String::is_empty) {
+                    return Err(invalid_variable(
+                        "table: DimensionNames must have two nonempty names",
+                    ));
+                }
+                text_list_from_names(runtime, [1, 2], &texts)?
+            }
+            _ => {
+                if !texts.is_empty() && texts.len() != width {
+                    return Err(invalid_variable(format!(
+                        "table: {field} must have one entry per variable"
+                    )));
+                }
+                variable_metadata_cell(runtime, &texts)?
+            }
+        };
+        let (value, lease) = list.into_value_and_lease();
+        roots.push(lease);
+        updates.push((field, value));
+    }
+    // Description is a character vector; a string scalar converts.
+    if let Some(Value::String(text)) = props.fields.get(DESCRIPTION) {
+        let text = text
+            .as_str()
+            .ok_or_else(|| invalid_variable("table: Description must not be missing"))?;
+        updates.push((
+            DESCRIPTION,
+            if text.is_empty() {
+                empty_character_vector(runtime)?
+            } else {
+                Value::CharArray(runmat_value::CharArray::new_row(text))
+            },
+        ));
+    }
+    if updates.is_empty() {
+        return Ok((props, None));
+    }
+    let result = replace_struct_fields(runtime, &props, &updates);
+    drop(roots);
+    result
 }
 
 fn renamed_table_variables(
@@ -273,133 +348,36 @@ pub(in crate::builtins::table) fn updated_variable_metadata_names(
     props: &StructValue,
     names: Vec<String>,
 ) -> BuiltinResult<(StructValue, Option<crate::execution::RootedValueLease>)> {
-    let variable_names = Value::StringArray(
-        StringArray::new(names.clone(), vec![1, names.len()])
-            .map_err(|err| invalid_variable(format!("table: {err}")))?,
-    );
-    let mut metadata = [
-        (VARIABLE_UNITS, Value::Tensor(Tensor::zeros(vec![0, 0]))),
-        (
-            VARIABLE_DESCRIPTIONS,
-            Value::Tensor(Tensor::zeros(vec![0, 0])),
-        ),
-    ];
-    for (field, output) in &mut metadata {
-        let existing = props.fields.get(field).cloned();
-        let values = match existing {
-            Some(Value::StringArray(array)) => {
-                let mut values = array.data().to_vec();
-                values.resize(names.len(), runmat_value::StringElement::text(""));
-                values.truncate(names.len());
-                values
-            }
-            _ => vec![runmat_value::StringElement::text(""); names.len()],
-        };
-        *output = Value::StringArray(
-            StringArray::from_elements_unbounded(values, vec![1, names.len()])
-                .map_err(|err| invalid_variable(format!("table: {err}")))?,
-        );
+    let (variable_names, _names_root) =
+        text_list_from_names(runtime, [1, names.len()], &names)?.into_value_and_lease();
+    let mut updates = vec![(VARIABLE_NAMES, variable_names)];
+    let mut roots = Vec::new();
+    for field in [VARIABLE_UNITS, VARIABLE_DESCRIPTIONS] {
+        let existing = props.fields.get(field).and_then(TextList::read);
+        let mut texts = Vec::with_capacity(names.len());
+        for index in 0..names.len() {
+            texts.push(match existing {
+                Some(list) if index < list.len() => list.text(index)?,
+                _ => String::new(),
+            });
+        }
+        let (value, lease) = variable_metadata_cell(runtime, &texts)?.into_value_and_lease();
+        roots.push(lease);
+        updates.push((field, value));
     }
-    let updates = [
-        (VARIABLE_NAMES, variable_names),
-        metadata[0].clone(),
-        metadata[1].clone(),
-    ];
     replace_struct_fields(runtime, props, &updates)
 }
 
-/// Grow the canonical variable metadata through exact native slot/shape owners.
-/// The caller retains the source and new columns until Properties publication.
+/// Extend VariableNames, VariableUnits and VariableDescriptions to the
+/// appended variables. The caller retains the source and new columns until
+/// Properties publication.
 pub(in crate::builtins::table) fn appended_variable_metadata_owned<'a>(
     runtime: &crate::context::RuntimeContext,
     props: &StructValue,
     names: impl Iterator<Item = &'a str> + Clone,
 ) -> BuiltinResult<(StructValue, Option<crate::execution::RootedValueLease>)> {
-    let count = names
-        .clone()
-        .try_fold(0usize, |count, _| count.checked_add(1))
-        .ok_or_else(|| invalid_variable("table: variable metadata width overflow"))?;
-    let mut names = names;
-    let variable_names = metadata_string_row_owned(runtime, count, |_| {
-        let name = names
-            .next()
-            .ok_or_else(|| invalid_variable("table: variable name iterator changed"))?;
-        crate::call::argument_text::copy_str(name, Some(runtime)).map(Into::into)
-    })?;
-    let metadata = |field: &str| {
-        metadata_string_row_owned(runtime, count, |index| {
-            let value = props.fields.get(field).and_then(|value| match value {
-                Value::StringArray(array) => array.data().get(index),
-                _ => None,
-            });
-            match value {
-                Some(value) if value.is_missing() => Ok(value.clone()),
-                Some(value) => crate::call::argument_text::convert(
-                    &Value::String(value.clone()),
-                    Some(runtime),
-                )
-                .map(Into::into),
-                None => Ok(runmat_value::StringElement::text("")),
-            }
-        })
-    };
-    replace_struct_fields(
-        Some(runtime),
-        props,
-        &[
-            (VARIABLE_NAMES, Value::StringArray(variable_names)),
-            (
-                VARIABLE_UNITS,
-                Value::StringArray(metadata(VARIABLE_UNITS)?),
-            ),
-            (
-                VARIABLE_DESCRIPTIONS,
-                Value::StringArray(metadata(VARIABLE_DESCRIPTIONS)?),
-            ),
-        ],
-    )
-}
-
-fn metadata_string_row_owned(
-    runtime: &crate::context::RuntimeContext,
-    count: usize,
-    mut element: impl FnMut(usize) -> BuiltinResult<runmat_value::StringElement>,
-) -> BuiltinResult<StringArray> {
-    use crate::context::host_allocation::{HostAllocationPlan, HostAllocationReceipt};
-    use runmat_value::SharedShape;
-    let allocation = |cause| {
-        crate::context::host_allocation::host_allocation_runtime_error(
-            Some(runtime),
-            "RunMat:table:MetadataAllocation",
-            "variable metadata growth failed",
-            cause,
-        )
-    };
-    let owner = HostAllocationReceipt::capture_owner(Some(runtime)).map_err(allocation)?;
-    let slots =
-        crate::context::host_allocation::initialize_host_array(Some(runtime), count, |index| {
-            if let Some(owner) = &owner {
-                owner.check(runtime).map_err(allocation)?;
-            }
-            element(index)
-        })?;
-    let bytes =
-        SharedShape::requested_bytes_for_rank(2).map_err(|cause| allocation(cause.into()))?;
-    let retained =
-        HostAllocationPlan::retained_exact_output_bytes(bytes as u64, 1).map_err(allocation)?;
-    let receipt = HostAllocationReceipt::admit(
-        Some(runtime),
-        HostAllocationPlan::new(0, retained).map_err(allocation)?,
-    )
-    .map_err(allocation)?
-    .ok_or_else(|| {
-        allocation(crate::context::host_allocation::HostAllocationError::MissingManagedOwner)
-    })?;
-    let permit = receipt.output_permit(runtime).map_err(allocation)?;
-    let shape = SharedShape::new_admitted_from_slice(&[1, count], &permit)
-        .map_err(|cause| allocation(cause.into()))?;
-    receipt.checkpoint(runtime).map_err(allocation)?;
-    StringArray::from_admitted(slots, shape).map_err(invalid_variable)
+    let names: Vec<String> = names.map(str::to_owned).collect();
+    updated_variable_metadata_names(Some(runtime), props, names)
 }
 
 pub(in crate::builtins::table) fn replace_struct_fields(

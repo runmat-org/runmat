@@ -16,6 +16,8 @@ impl RuntimeContext {
         operation: &'static str,
     ) -> Result<Self, crate::RuntimeError> {
         let captured = self.background_callback_services(requires_source_evaluation, operation)?;
+        // Mutated only under the plot-core and app-ui features.
+        #[allow(unused_mut)]
         let mut runtime = self
             .clone()
             .with_effective_value_tracing()
@@ -25,7 +27,6 @@ impl RuntimeContext {
             .with_graphics_callback_mutation(None)
             .with_language_policy(captured.policy)
             .with_service_ports(captured.services);
-        runtime.script_secret_vault = None;
         #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
         {
             runtime.graphics_lifecycle_discovery = None;
@@ -170,7 +171,6 @@ impl RuntimeContext {
             tape_poll_authority: None,
             search_path: self.search_path.clone(),
             services: captured.services.without_graphics_presentation(),
-            script_secret_vault: None,
             state: self.state.clone(),
             parallel_random_scope: self.parallel_random_scope.clone(),
             invocation_language_policy: Some(Rc::new(Cell::new(captured.policy))),
@@ -254,7 +254,6 @@ impl RuntimeContext {
             tape_poll_authority,
             search_path,
             services,
-            script_secret_vault: _,
             state,
             parallel_random_scope,
             invocation_language_policy,
@@ -362,7 +361,6 @@ impl RuntimeContext {
                     tape_poll_authority: tape_poll_authority.clone(),
                     search_path: search_path.clone(),
                     services,
-                    script_secret_vault: None,
                     state,
                     parallel_random_scope: parallel_random_scope.clone(),
                     invocation_language_policy: invocation_language_policy.clone(),

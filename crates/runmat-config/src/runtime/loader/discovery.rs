@@ -30,6 +30,11 @@ impl ApplicationSettingsDirectory {
     pub fn settings_file(&self) -> PathBuf {
         self.0.join("settings-v1.json")
     }
+
+    /// Secret names and metadata (never values) for the session vault.
+    pub fn secrets_index_file(&self) -> PathBuf {
+        self.0.join("secrets-v1.json")
+    }
 }
 
 /// Installation-scoped settings location: one document beside the running

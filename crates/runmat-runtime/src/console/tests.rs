@@ -53,6 +53,55 @@ fn append_thread_buffer_orders_entries_by_timestamp_stably() {
 }
 
 #[test]
+fn statement_empty_char_output_describes_the_empty_array() {
+    let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let _scope = runtime.enter();
+    for (value, body) in [
+        (
+            runmat_value::CharArray::literal(""),
+            "  0×0 empty char array",
+        ),
+        (
+            runmat_value::CharArray::from_code_units(Vec::new(), 1, 0).unwrap(),
+            "  1×0 empty char array",
+        ),
+    ] {
+        let value = Value::CharArray(value);
+        for (label, expected) in [
+            (Some("a"), format!("a =\n{body}\n")),
+            (None, format!("{body}\n")),
+        ] {
+            reset_thread_buffer();
+            record_value_output(label, &value).unwrap();
+            let entries = take_thread_buffer();
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].text.as_str(), expected);
+        }
+    }
+}
+
+#[test]
+fn statement_cell_output_names_its_size_above_the_elements() {
+    let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let _scope = runtime.enter();
+    let cell = runmat_value::CellArray::new(
+        vec![
+            Value::CharArray(runmat_value::CharArray::literal("")),
+            Value::CharArray(runmat_value::CharArray::new_row("a")),
+        ],
+        1,
+        2,
+    )
+    .unwrap();
+    reset_thread_buffer();
+    record_value_output(Some("c"), &Value::Cell(cell)).unwrap();
+    let entries = take_thread_buffer();
+    let text = entries[0].text.as_str();
+    assert!(text.starts_with("c =\n  1×2 cell array\n"), "{text}");
+    assert!(text.contains("\n    {0×0 char}    {'a'}\n"), "{text}");
+}
+
+#[test]
 fn statement_struct_output_uses_the_command_window_field_renderer() {
     let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
     let _scope = runtime.enter();

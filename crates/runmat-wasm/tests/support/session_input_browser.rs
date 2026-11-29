@@ -304,6 +304,10 @@ async fn clipboard_uses_fake_selected_host_and_shared_request_retirement() {
     let copied = shared::execute_script_with_runtime(&runtime,
         "clipboard('copy','FAKE_CLIPBOARD'); answer=clipboard('paste'); assert(ischar(answer) && strcmp(answer,'FAKE_CLIPBOARD'));").await;
     assert!(copied.error.is_none(), "{:?}", copied.error);
+    // clipboard.html: numeric data is copied as its mat2str text.
+    let numeric = shared::execute_script_with_runtime(&runtime,
+        "clipboard('copy',[1 2;3 4]); assert(strcmp(clipboard('paste'),'[1 2;3 4]')); clipboard('copy',pi); assert(strcmp(clipboard('paste'),'3.14159265358979')); clipboard('copy',[true false]); assert(strcmp(clipboard('paste'),'[true false]')); clipboard('copy','FAKE_CLIPBOARD');").await;
+    assert!(numeric.error.is_none(), "{:?}", numeric.error);
     let peer_options = js_sys::Object::new();
     js_sys::Reflect::set(&peer_options, &"enableGpu".into(), &JsValue::FALSE).unwrap();
     let peer = runmat_wasm::init_runmat(peer_options.into()).await.unwrap();

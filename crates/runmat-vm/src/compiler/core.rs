@@ -3716,32 +3716,24 @@ impl Compiler {
         if call.authored_arguments.is_some() {
             return self.compile_authored_free_call(call, requested_outputs);
         }
+        // A getSecret statement or assignment echo is masked through the
+        // dedicated instruction; every other use is an ordinary builtin call.
         let script_secret = matches!(&call.callee, MirCallee::Static(CallableIdentity::Builtin(id))
             if id.0 == runmat_mir::SCRIPT_SECRET_BUILTIN);
-        if script_secret || call.local_script_secret.is_some() {
-            let unsupported = || {
-                self.compile_error(
-                    "getSecret requires a direct local call with established result use",
-                )
-                .with_identifier("RunMat:getSecret:OutputUse")
-            };
-            let (true, Some(mode), [MirCallArg::Single(argument)]) = (
-                script_secret,
-                call.local_script_secret,
-                call.args.as_slice(),
-            ) else {
-                return Err(unsupported());
-            };
-            if !matches!(requested_outputs, ResolvedCallOutputCount::Fixed(count) if count == mode.requested_outputs())
-                || call.syntax != CallSyntax::Plain
-                || call.workspace_first_name.is_some()
-                || call.bare_identifier
+        if let (true, Some(mode), [MirCallArg::Single(argument)]) = (
+            script_secret,
+            call.local_script_secret,
+            call.args.as_slice(),
+        ) {
+            if matches!(requested_outputs, ResolvedCallOutputCount::Fixed(count) if count == mode.requested_outputs())
+                && call.syntax == CallSyntax::Plain
+                && call.workspace_first_name.is_none()
+                && !call.bare_identifier
             {
-                return Err(unsupported());
+                self.compile_mir_operand(argument)?;
+                self.emit_call(Instr::CallLocalScriptSecret(mode), call);
+                return Ok(());
             }
-            self.compile_mir_operand(argument)?;
-            self.emit_call(Instr::CallLocalScriptSecret(mode), call);
-            return Ok(());
         }
         let (specs, has_expansion) = self.mir_call_arg_specs(&call.args)?;
         if matches!(call.syntax, CallSyntax::Method | CallSyntax::DottedInvoke) {

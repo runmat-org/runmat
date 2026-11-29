@@ -273,20 +273,23 @@ mod tests {
                         Some(&Value::from("keep original metadata"))
                     );
                     if named {
-                        let Some(Value::StringArray(names)) = props.fields.get("RowNames") else {
+                        let Some(Value::Cell(stored)) = props.fields.get("RowNames") else {
                             panic!("row-name column")
                         };
-                        assert_eq!(names.shape(), &[count, 1]);
+                        let (names, shape) = crate::builtins::table::text_list_strings(
+                            props.fields.get("RowNames").unwrap(),
+                        );
+                        assert_eq!(shape, [count, 1]);
                         assert_eq!(
-                            names.data(),
+                            names,
                             if count == 1 {
                                 &["gamma"][..]
                             } else {
                                 &["beta", "gamma"][..]
                             }
                         );
-                        assert!(names.shape.is_admitted());
-                        assert!(names.data().iter().all(|name| name.has_retained_claim()));
+                        assert!(stored.shape.is_admitted());
+                        assert!(stored.data_owner().is_exact());
                     }
                     if timetable {
                         let Some(Value::Object(times)) = props.fields.get("RowTimes") else {
@@ -850,11 +853,15 @@ mod tests {
                 named.property("__table_properties")
             );
             for (key, expected) in [("VariableNames", "wide"), ("RowNames", "出力")] {
-                let Some(Value::StringArray(labels)) = properties.fields.get(key) else {
-                    panic!("canonical exact property array");
+                let Some(Value::Cell(labels)) = properties.fields.get(key) else {
+                    panic!("canonical exact property cell");
                 };
-                assert_eq!(labels.data()[0].as_str(), Some(expected));
-                assert!(labels.data()[0].has_retained_claim());
+                assert_eq!(
+                    crate::builtins::table::text_list_strings(properties.fields.get(key).unwrap())
+                        .0[0],
+                    expected
+                );
+                assert!(labels.data_owner().is_exact() && labels.shape.is_admitted());
             }
             assert_eq!(
                 object::table_variables_ref(&named)

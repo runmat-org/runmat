@@ -177,12 +177,7 @@ pub(super) fn publish(
     };
     set_timetable_row_times(runtime, object, Some(times), None)?;
     if dimensions != ["Time", DEFAULT_VARIABLE_DIM_NAME] {
-        let properties = table_public_properties(object)?;
-        let dimensions =
-            Value::StringArray(StringArray::new(dimensions, vec![1, 2]).map_err(invalid_variable)?);
-        let (properties, _roots) =
-            replace_struct_fields(runtime, &properties, &[(DIMENSION_NAMES, dimensions)])?;
-        sync_table_properties(runtime, object, properties)?;
+        set_table_dimension_names(runtime, object, dimensions, "parquetread")?;
     }
     Ok(result)
 }

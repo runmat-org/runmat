@@ -60,9 +60,9 @@ pub(crate) fn write_nd_pages(
             write!(f, "\n\n")?;
         }
         let mut coordinates = page_index;
-        write!(f, "(:, :")?;
+        write!(f, "(:,:")?;
         for &extent in &shape[2..] {
-            write!(f, ", {}", coordinates % extent + 1)?;
+            write!(f, ",{}", coordinates % extent + 1)?;
             coordinates /= extent;
         }
         write!(f, ") =")?;

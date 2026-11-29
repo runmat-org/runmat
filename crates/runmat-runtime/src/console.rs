@@ -445,6 +445,39 @@ fn struct_statement_display(no_fields: bool, value: &Value) -> String {
 pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), crate::RuntimeError> {
     let value_text = match value {
         Value::Struct(fields) => struct_statement_display(fields.fields.is_empty(), value),
+        Value::Cell(cell) => {
+            // MATLAB names the cell's size and class above the elements
+            // (`c =`, `  1×2 cell array`, `    {0×0 char}    {'a'}`).
+            let lines = crate::builtins::io::disp::format_for_display(value);
+            let empty = cell.shape.contains(&0);
+            let text = if empty || cell.shape.len() > 2 {
+                let dims = cell
+                    .shape
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join("×");
+                if empty {
+                    format!("\n  {dims} empty cell array")
+                } else {
+                    format!("\n  {dims} cell array")
+                }
+            } else {
+                format!(
+                    "\n  {}×{} cell array\n{}",
+                    cell.rows,
+                    cell.cols,
+                    lines.join("\n")
+                )
+            };
+            return record_value_text(label, value, text);
+        }
+        Value::CharArray(array) if array.rows == 0 || array.cols == 0 => {
+            // MATLAB describes an empty character array below its name
+            // (`a =` then `  0×0 empty char array`).
+            let text = crate::builtins::io::disp::format_for_display(value).join("\n");
+            return record_value_text(label, value, format!("\n  {text}"));
+        }
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
             crate::builtins::datetime::datetime_display_text(value)
                 .ok()
@@ -458,10 +491,23 @@ pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), cra
                 .unwrap_or_else(|| value.to_string())
         }
         Value::Object(obj) if obj.is_class(runmat_types::standard::CALENDAR_DURATION) => {
-            crate::builtins::datetime::calendar_duration_display_text(value)
+            let text = crate::builtins::datetime::calendar_duration_display_text(value)
                 .ok()
-                .flatten()
-                .unwrap_or_else(|| value.to_string())
+                .flatten();
+            match text {
+                // A scalar shows its class on the name line and its text
+                // below (calendarduration.html: `L = calendarDuration` then
+                // `   1y 3mo 15d`).
+                Some(text)
+                    if crate::builtins::datetime::is_scalar_calendar_duration(value)
+                        .unwrap_or(false) =>
+                {
+                    let body = format!("   {}", text.trim());
+                    return record_headed_value_text(label, value, "calendarDuration", body);
+                }
+                Some(text) => text,
+                None => value.to_string(),
+            }
         }
         Value::Object(_) if crate::builtins::table::is_categorical_operand(value) => {
             crate::builtins::table::categorical_display_text(value)
@@ -480,6 +526,24 @@ pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), cra
         _ => value.to_string(),
     };
     record_value_text(label, value, value_text)
+}
+
+/// Publish a display whose name line carries a class header
+/// (`name = calendarDuration`) above an indented body.
+fn record_headed_value_text(
+    label: Option<&str>,
+    value: &Value,
+    header: &str,
+    body: String,
+) -> Result<(), crate::RuntimeError> {
+    let retained = value.clone();
+    let displaced = with_console_state(|state| state.last_value_output.replace(retained));
+    drop(displaced);
+    let text = match label {
+        Some(name) => format!("{name} = {header}\n{body}"),
+        None => body,
+    };
+    record_console_line(ConsoleStream::Stdout, text)
 }
 
 /// Publish an owner-rendered display body with the same `name =` layout and
@@ -659,21 +723,26 @@ pub(super) fn with_console_state<R>(callback: impl FnOnce(&mut ConsoleState) -> 
     }
 }
 
+fn is_nd_page_header(line: &str) -> bool {
+    let line = line.trim();
+    line.starts_with("(:,:,") && line.ends_with(") =")
+}
+
 fn is_unlabeled_nd_page_display(text: &str) -> bool {
-    text.lines()
-        .any(|line| line.trim_start().starts_with("(:, :") && line.trim_end().ends_with('='))
+    text.lines().any(is_nd_page_header)
 }
 
 fn inject_label_into_nd_page_headers(label: &str, text: &str) -> String {
+    // MATLAB names each page (`x(:,:,1) =`) and prints no separate `x =`.
+    let text = text.strip_prefix('\n').unwrap_or(text);
     let mut out = String::new();
     for (idx, line) in text.lines().enumerate() {
         if idx > 0 {
             out.push('\n');
         }
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("(:, :") && trimmed.trim_end().ends_with('=') {
+        if is_nd_page_header(line) {
             out.push_str(label);
-            out.push_str(trimmed);
+            out.push_str(line.trim());
         } else {
             out.push_str(line);
         }

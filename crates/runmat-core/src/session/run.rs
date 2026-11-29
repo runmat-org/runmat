@@ -11,10 +11,6 @@ mod contextual;
 mod phases;
 mod preparation;
 mod request_scope;
-#[cfg(not(target_arch = "wasm32"))]
-mod script_vault;
-#[cfg(not(target_arch = "wasm32"))]
-pub use script_vault::{ApprovedForegroundScriptVault, ForegroundScriptVaultChallenge};
 #[path = "run/selected_class_product.rs"]
 mod selected_class_product;
 #[path = "run/selected_source_owner.rs"]
@@ -25,8 +21,6 @@ enum SourceSelection {
     BatchStatement,
     #[cfg(not(target_arch = "wasm32"))]
     CapturedProjectStartup,
-    #[cfg(not(target_arch = "wasm32"))]
-    ApprovedForegroundVault(ApprovedForegroundScriptVault),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -368,7 +362,6 @@ impl RunMatSession {
         &mut self,
         input: &str,
         return_original_error: bool,
-        #[cfg(not(target_arch = "wasm32"))] vault: Option<ApprovedForegroundScriptVault>,
     ) -> std::result::Result<
         runmat_runtime::execution::RootedResult<crate::abi::ExecutionOutcome>,
         RunError,
@@ -380,12 +373,7 @@ impl RunMatSession {
             .clone()
             .with_cancellation_token(self.runtime_context.cancellation());
         runtime
-            .scope(self.run_in_context(
-                input,
-                return_original_error,
-                #[cfg(not(target_arch = "wasm32"))]
-                vault,
-            ))
+            .scope(self.run_in_context(input, return_original_error))
             .await
     }
 
@@ -393,7 +381,6 @@ impl RunMatSession {
         &'a mut self,
         input: &'a str,
         return_original_error: bool,
-        #[cfg(not(target_arch = "wasm32"))] vault: Option<ApprovedForegroundScriptVault>,
     ) -> impl std::future::Future<
         Output = std::result::Result<
             runmat_runtime::execution::RootedResult<crate::abi::ExecutionOutcome>,
@@ -401,15 +388,7 @@ impl RunMatSession {
         >,
     > + 'a {
         runmat_runtime::execution::after_result(
-            contextual::prepare(
-                self,
-                input,
-                return_original_error,
-                #[cfg(not(target_arch = "wasm32"))]
-                vault,
-                #[cfg(not(target_arch = "wasm32"))]
-                false,
-            ),
+            contextual::prepare(self, input, return_original_error),
             contextual::execute,
         )
     }
@@ -430,29 +409,6 @@ impl RunMatSession {
         request: crate::abi::ExecutionRequest,
     ) -> crate::abi::ExecutionResponse {
         self.execute_request_selected(request, SourceSelection::CapturedProjectStartup)
-            .await
-    }
-
-    /// Execute one approved local script in a fresh, foreground host session
-    /// that does not automatically export workspace data or record history.
-    /// The grant is passed out of band and consumed by this invocation.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub async fn execute_request_with_approved_script_vault(
-        &mut self,
-        request: crate::abi::ExecutionRequest,
-        vault: ApprovedForegroundScriptVault,
-    ) -> crate::abi::ExecutionResponse {
-        if let Err(error) = self
-            .check_foreground_script_vault_host(&request)
-            .and_then(|()| vault.check_owner(self.runtime_context.local_identity(), &request))
-        {
-            return crate::abi::ExecutionResponse {
-                dependency_lock: None,
-                source_context: unresolved_source_context(&request.source),
-                result: Err(error),
-            };
-        }
-        self.execute_request_selected(request, SourceSelection::ApprovedForegroundVault(vault))
             .await
     }
 
@@ -730,24 +686,6 @@ impl RunMatSession {
                 };
             }
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        let vault = match selection {
-            SourceSelection::ApprovedForegroundVault(vault) => {
-                if let Err(error) = vault.check_source(&request, &resolved) {
-                    return crate::abi::ExecutionResponse {
-                        dependency_lock: None,
-                        source_context: crate::abi::ExecutionSourceContext {
-                            name: resolved.display_name,
-                            text: Some(resolved.text),
-                            identity: None,
-                        },
-                        result: Err(error),
-                    };
-                }
-                Some(vault)
-            }
-            _ => None,
-        };
         let mut scope = match request_scope::RequestExecutionScope::for_request(
             self, &request, &resolved,
         )
@@ -771,16 +709,7 @@ impl RunMatSession {
 
         let result = match named_function {
             Some(function) => session.run_batch_function(&resolved.text, function).await,
-            None => {
-                session
-                    .run(
-                        &resolved.text,
-                        return_original_error,
-                        #[cfg(not(target_arch = "wasm32"))]
-                        vault,
-                    )
-                    .await
-            }
+            None => session.run(&resolved.text, return_original_error).await,
         };
         drop(scope);
 
@@ -810,20 +739,13 @@ impl RunMatSession {
         input: &'a str,
         preserve_layout_var_names: bool,
         return_original_error: bool,
-        #[cfg(not(target_arch = "wasm32"))] vault: Option<ApprovedForegroundScriptVault>,
     ) -> impl std::future::Future<Output = std::result::Result<SessionExecution, RunError>> + 'a
     {
         // Attach the span when constructing the request-owned future. An
         // async instrument wrapper otherwise reserves its full construction
         // frame during every nested interpreter poll.
         tracing::Instrument::instrument(
-            self.execute_internal_inner(
-                input,
-                preserve_layout_var_names,
-                return_original_error,
-                #[cfg(not(target_arch = "wasm32"))]
-                vault,
-            ),
+            self.execute_internal_inner(input, preserve_layout_var_names, return_original_error),
             tracing::Span::current(),
         )
     }
@@ -833,17 +755,10 @@ impl RunMatSession {
         input: &'a str,
         preserve_layout_var_names: bool,
         return_original_error: bool,
-        #[cfg(not(target_arch = "wasm32"))] vault: Option<ApprovedForegroundScriptVault>,
     ) -> impl std::future::Future<Output = std::result::Result<SessionExecution, RunError>> + 'a
     {
         runmat_runtime::execution::after_result(
-            self.prepare_command(
-                input,
-                preserve_layout_var_names,
-                return_original_error,
-                #[cfg(not(target_arch = "wasm32"))]
-                vault,
-            ),
+            self.prepare_command(input, preserve_layout_var_names, return_original_error),
             command::run,
         )
     }
@@ -1254,8 +1169,6 @@ struct SessionExecution {
 struct ResolvedSourceInput {
     display_name: String,
     fullpath_name: Option<String>,
-    #[cfg(not(target_arch = "wasm32"))]
-    path_was_canonicalized: bool,
     text: String,
 }
 
@@ -1268,16 +1181,12 @@ async fn source_input_text(
             Ok(ResolvedSourceInput {
                 display_name,
                 fullpath_name: Some(access_path),
-                #[cfg(not(target_arch = "wasm32"))]
-                path_was_canonicalized: false,
                 text,
             })
         }
         crate::abi::SourceInput::Text { name, text } => Ok(ResolvedSourceInput {
             display_name: name,
             fullpath_name: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            path_was_canonicalized: false,
             text,
         }),
         crate::abi::SourceInput::Path(path) => {
@@ -1286,8 +1195,6 @@ async fn source_input_text(
             // Keep the requested route for presentation, but identify and read
             // the same physical file that source selection and breakpoints use.
             let canonical = runmat_filesystem::canonicalize_async(&resolved).await;
-            #[cfg(not(target_arch = "wasm32"))]
-            let path_was_canonicalized = canonical.is_ok();
             let source_path = canonical.unwrap_or(resolved);
             let source_fullpath_name = source_path.to_string_lossy().to_string();
 
@@ -1324,8 +1231,6 @@ async fn source_input_text(
             Ok(ResolvedSourceInput {
                 display_name: source_name,
                 fullpath_name: Some(source_fullpath_name),
-                #[cfg(not(target_arch = "wasm32"))]
-                path_was_canonicalized,
                 text,
             })
         }

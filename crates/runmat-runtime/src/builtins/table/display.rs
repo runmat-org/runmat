@@ -7,7 +7,7 @@ use crate::context::{
     },
     RuntimeContext,
 };
-use runmat_value::{get_display_presentation, DisplayPresentation, DisplaySpacing, StringElement};
+use runmat_value::{get_display_presentation, DisplayPresentation, DisplaySpacing};
 use std::fmt::{self, Write};
 
 pub fn table_display_text(value: &Value) -> BuiltinResult<String> {
@@ -41,7 +41,9 @@ pub fn table_display_text(value: &Value) -> BuiltinResult<String> {
 }
 
 enum ColumnNames<'a> {
-    Declared(&'a [StringElement]),
+    /// The variable storage, after its keys were checked against the
+    /// declared VariableNames in order.
+    Declared(&'a StructValue),
     Owned(Vec<String>),
 }
 
@@ -110,18 +112,15 @@ impl<'a> ManagedTablePreview<'a> {
         let Value::Struct(props) = super::object::stored_table_properties(object)? else {
             return None;
         };
-        let Value::StringArray(names) = props.fields.get(VARIABLE_NAMES)? else {
-            return None;
-        };
-        names.validate_layout().ok()?;
-        let layout = TableLayout::new(object, ColumnNames::Declared(names.data())).ok()?;
-        let variables = layout.variables?;
-        if names.data().len() != variables.fields.len()
-            || !names
-                .data()
-                .iter()
-                .zip(variables.fields.keys())
-                .all(|(declared, key)| declared.as_str() == Some(key))
+        let names = super::object::TextList::read(props.fields.get(VARIABLE_NAMES)?)?;
+        let variables = table_variables_ref(object).ok()??;
+        let layout = TableLayout::new(object, ColumnNames::Declared(variables)).ok()?;
+        if names.len() != variables.fields.len()
+            || !variables
+                .fields
+                .keys()
+                .enumerate()
+                .all(|(index, key)| names.matches(index, key))
             || (layout.rows != 0 && !variables.fields.values().all(can_write_value))
         {
             return None;
@@ -164,14 +163,16 @@ impl<'a> TableLayout<'a> {
 
     fn width(&self) -> usize {
         match &self.names {
-            ColumnNames::Declared(names) => names.len(),
+            ColumnNames::Declared(variables) => variables.fields.len(),
             ColumnNames::Owned(names) => names.len(),
         }
     }
 
     fn name(&self, column: usize) -> Option<&str> {
         match &self.names {
-            ColumnNames::Declared(names) => names.get(column)?.as_str(),
+            ColumnNames::Declared(variables) => {
+                variables.fields.get_index(column).map(|(key, _)| key)
+            }
             ColumnNames::Owned(names) => names.get(column).map(String::as_str),
         }
     }
