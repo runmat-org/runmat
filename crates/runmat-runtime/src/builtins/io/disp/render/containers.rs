@@ -489,50 +489,86 @@ fn is_bracketed_number(text: &str) -> bool {
     text.len() > 2 && text.starts_with('[') && text.ends_with(']') && !text[1..].starts_with('"')
 }
 
-/// Longest numeric row a cell shows inline as `[1 2 3]`; longer rows show
-/// their size and class. MATLAB's cellfun page shows `{[1 2 3 4 5 6 7 8 9 10]}`.
-const INLINE_ROW_ELEMENTS: usize = 10;
-const INLINE_ROW_CHARACTERS: usize = 60;
+/// Width budgets for a real numeric or logical row shown inside a cell.
+/// MATLAB (R2023b and later, `cell` reference page) shows as much of the row
+/// as the display allows, then the size and class:
+/// `{[1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 … ] (1×100 double)}`
+/// (64 characters inside the braces). A row that fits is shown whole: the
+/// `arrayfun` reference page shows ten 4-decimal values inline (71 characters
+/// inside the braces). If the first element does not fit, the cell shows only
+/// the size and class.
+const INLINE_ROW_CHARACTERS: usize = 72;
+const PARTIAL_ROW_CHARACTERS: usize = 66;
 
-/// A short real numeric or logical row vector written inline, or None.
-fn inline_numeric_row(value: &Value, presentation: runmat_value::DisplayPresentation) -> Option<String> {
+/// A real numeric or logical row vector written inline (whole, or partly with
+/// its size and class), or None when not even the first element fits.
+fn inline_numeric_row(
+    value: &Value,
+    presentation: runmat_value::DisplayPresentation,
+) -> Option<String> {
     let mode = presentation.numeric;
-    let mut text = String::from("[");
-    match value {
+    let mut items: Vec<String> = Vec::new();
+    let mut width = 1; // "["
+    let (count, class) = match value {
         Value::Tensor(tensor) => {
             let shape = tensor.shape();
-            let count = tensor::tensor_element_len(tensor);
-            if shape.len() != 2 || shape[0] != 1 || !(2..=INLINE_ROW_ELEMENTS).contains(&count) {
+            if shape.len() != 2 || shape[0] != 1 {
                 return None;
             }
-            for index in 0..count {
-                if index > 0 {
-                    text.push(' ');
-                }
-                let number = tensor.numeric_value_at(index)?;
-                if let Some(integer) = number.into_int_value() {
-                    write_int(&mut text, &integer, mode).ok()?;
-                } else {
-                    runmat_value::write_number(&mut text, number.materialize_f64(), mode).ok()?;
-                }
-            }
+            (
+                tensor::tensor_element_len(tensor),
+                tensor.numeric_dtype().class_name(),
+            )
         }
         Value::LogicalArray(logical) => {
-            let count = logical.data.len();
-            if logical.shape.len() != 2 || logical.shape[0] != 1 || !(2..=INLINE_ROW_ELEMENTS).contains(&count) {
+            if logical.shape.len() != 2 || logical.shape[0] != 1 {
                 return None;
             }
-            for (index, flag) in logical.data.iter().enumerate() {
-                if index > 0 {
-                    text.push(' ');
-                }
-                text.push_str(presentation.logical(*flag != 0));
-            }
+            (logical.data.len(), "logical")
         }
         _ => return None,
+    };
+    if count < 2 {
+        return None;
     }
-    text.push(']');
-    (text.chars().count() <= INLINE_ROW_CHARACTERS).then_some(text)
+    for index in 0..count {
+        let mut item = String::new();
+        match value {
+            Value::Tensor(tensor) => {
+                let number = tensor.numeric_value_at(index)?;
+                if let Some(integer) = number.into_int_value() {
+                    write_int(&mut item, &integer, mode).ok()?;
+                } else {
+                    runmat_value::write_number(&mut item, number.materialize_f64(), mode).ok()?;
+                }
+            }
+            Value::LogicalArray(logical) => {
+                item.push_str(presentation.logical(logical.data[index] != 0));
+            }
+            _ => return None,
+        }
+        width += item.chars().count() + usize::from(index > 0);
+        items.push(item);
+        if width + 1 > INLINE_ROW_CHARACTERS {
+            break;
+        }
+    }
+    if items.len() == count && width + 1 <= INLINE_ROW_CHARACTERS {
+        return Some(format!("[{}]", items.join(" ")));
+    }
+    let suffix = format!(" … ] (1×{count} {class})");
+    let suffix_width = suffix.chars().count();
+    let mut shown = 0;
+    let mut used = 1;
+    for item in &items {
+        let next = used + item.chars().count() + usize::from(shown > 0);
+        if next + suffix_width > PARTIAL_ROW_CHARACTERS {
+            break;
+        }
+        used = next;
+        shown += 1;
+    }
+    (shown > 0).then(|| format!("[{}{suffix}", items[..shown].join(" ")))
 }
 
 fn cell_grid(cell: &CellArray, gap: usize) -> LeftGrid {
