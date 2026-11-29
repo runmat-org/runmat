@@ -1399,6 +1399,49 @@ impl RuntimeExecutionServices for NativeExecutionService {
         })
     }
 
+    fn list_local_jobs(&self) -> Result<Vec<JobHandle>, ExecutionServiceError> {
+        let _ = self.prune_expired_job_receipts();
+        let mut listed = self.durable.list_jobs()?;
+        listed.sort_by_key(|job| job.submitted_unix_millis);
+        let mut jobs = Vec::with_capacity(listed.len());
+        for job in listed {
+            let held = self
+                .state
+                .lock()
+                .expect("native service poisoned")
+                .durable_jobs
+                .get(&job.handle.id)
+                .is_some_and(|record| record.handle == job.handle);
+            if held {
+                jobs.push(job.handle);
+                continue;
+            }
+            // A portable job from another session gets a receipt that fetches
+            // like one this session issued. A Graph or Script job gets a
+            // listed receipt: State, wait, diary and cancel work, and a fetch
+            // refuses because its outputs decode against the issuing program.
+            let imported = if job.workload_kind
+                == crate::supervisor::LocalJobWorkloadKind::Program
+            {
+                self.durable_receipt(&job.handle.clone().into()).is_ok()
+            } else {
+                self.retain_durable_receipt(
+                    crate::durable::SubmittedJob {
+                        handle: job.handle.clone(),
+                        retain_until_unix_millis: job.retain_until_unix_millis,
+                        disposition: crate::supervisor::JobSubmissionDisposition::Duplicate,
+                    },
+                    JobResultAuthority::Listed,
+                )
+                .is_ok()
+            };
+            if imported {
+                jobs.push(job.handle);
+            }
+        }
+        Ok(jobs)
+    }
+
     fn inspect_job(
         &self,
         job: &runmat_value::SharedJobHandle,

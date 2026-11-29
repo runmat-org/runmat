@@ -44,6 +44,9 @@ fn reject(command: Command, error: &ExecutionServiceError) {
         Command::ExpiredJobReceipts { response, .. } => {
             let _ = response.send(Err(error.clone()));
         }
+        Command::ListJobs { response } => {
+            let _ = response.send(Err(error.clone()));
+        }
     }
 }
 

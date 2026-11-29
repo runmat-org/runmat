@@ -133,6 +133,16 @@ async fn cluster_num_workers_builtin(cluster: Value) -> crate::BuiltinResult<Val
 }
 
 #[runtime_builtin(
+    name = "__runmat_cluster_get_jobs",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn cluster_jobs_builtin(cluster: Value) -> crate::BuiltinResult<Value> {
+    let context = active_context("parcluster")?;
+    crate::parallel::cluster::class::jobs(&context, &cluster)
+}
+
+#[runtime_builtin(
     name = "__runmat_cluster_set_num_workers",
     binding_variant = "default",
     builtin_path = "crate::builtins::parallel::pool"

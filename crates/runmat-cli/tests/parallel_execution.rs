@@ -1722,6 +1722,87 @@ fprintf('PROFILES_SECOND_OK\n');
 
 /// MATLAB R2026a createJob, createTask and submit: each task runs as a
 /// durable local job; State, wait and fetchOutputs read the task jobs.
+/// MATLAB R2026a `cluster.Jobs`: a later session lists the job an earlier
+/// session submitted to the same local supervisor, then fetches its outputs.
+#[test]
+fn cluster_jobs_lists_jobs_from_earlier_sessions() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let id_file = workspace.path().join("job-id.txt");
+    let id_path = id_file.to_string_lossy().replace('\\', "/");
+    let first = workspace.path().join("submit_job.m");
+    fs::write(
+        &first,
+        format!(
+            r#"
+c = parcluster;
+before = numel(c.Jobs);
+j = batch(@plus, 1, {{20, 22}});
+wait(j);
+jobs = c.Jobs;
+assert(iscell(jobs) && size(jobs, 2) == 1 && numel(jobs) == before + 1);
+assert(strcmp(jobs{{end}}.ID, j.ID));
+fid = fopen('{id_path}', 'w');
+fprintf(fid, '%s', j.ID);
+fclose(fid);
+disp('submitted');
+"#
+        ),
+    )
+    .expect("write first script");
+    let output = run_script(&first, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("submitted"),
+        "stdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    let second = workspace.path().join("list_jobs.m");
+    fs::write(
+        &second,
+        format!(
+            r#"
+id = fileread('{id_path}');
+c = parcluster;
+jobs = c.Jobs;
+found = false;
+for k = 1:numel(jobs)
+  if strcmp(jobs{{k}}.ID, id)
+    assert(strcmp(jobs{{k}}.State, 'finished'));
+    assert(wait(jobs{{k}}, 'finished', 0));
+    try
+      out = fetchOutputs(jobs{{k}});
+      assert(out{{1}} == 42);
+      disp('fetched portable');
+    catch err
+      % A job that ran the earlier session's selected program decodes
+      % its outputs only in that session.
+      assert(strcmp(err.identifier, 'RunMat:fetchOutputs:IssuingSessionRequired'), err.identifier);
+      disp('fetch needs issuing session');
+    end
+    found = true;
+  end
+end
+assert(found, 'the earlier session''s job is listed');
+disp('listed');
+"#
+        ),
+    )
+    .expect("write second script");
+    let output = run_script(&second, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("listed"),
+        "stdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+}
+
 #[test]
 fn independent_jobs_create_submit_wait_and_fetch() {
     let workspace = TempDir::new().expect("temporary workspace");

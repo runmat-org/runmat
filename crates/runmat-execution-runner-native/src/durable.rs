@@ -84,6 +84,17 @@ enum Command {
         candidates: Vec<JobId>,
         response: mpsc::Sender<Result<Vec<JobId>, ExecutionServiceError>>,
     },
+    ListJobs {
+        response: mpsc::Sender<Result<Vec<ListedJob>, ExecutionServiceError>>,
+    },
+}
+
+/// One job record in the supervisor store, as `cluster.Jobs` lists it.
+pub(crate) struct ListedJob {
+    pub handle: JobHandle,
+    pub workload_kind: LocalJobWorkloadKind,
+    pub submitted_unix_millis: u64,
+    pub retain_until_unix_millis: u64,
 }
 
 pub(crate) struct DurableJobBridge {
@@ -315,6 +326,11 @@ impl DurableJobBridge {
         })
     }
 
+    /// Every job the supervisor store retains, from every session.
+    pub(crate) fn list_jobs(&self) -> Result<Vec<ListedJob>, ExecutionServiceError> {
+        self.request(|response| Command::ListJobs { response })
+    }
+
     fn request<T>(
         &self,
         command: impl FnOnce(mpsc::Sender<Result<T, ExecutionServiceError>>) -> Command,
@@ -537,6 +553,23 @@ fn bridge_main(commands: mpsc::Receiver<Command>, selected: Option<LocalSupervis
                                 })
                                 .collect()
                         });
+                let _ = response.send(result);
+            }
+            Command::ListJobs { response } => {
+                let result = runtime
+                    .block_on(client.list())
+                    .map_err(service_error)
+                    .map(|records| {
+                        records
+                            .into_iter()
+                            .map(|record| ListedJob {
+                                handle: record.handle,
+                                workload_kind: record.workload_kind,
+                                submitted_unix_millis: record.submitted_unix_millis,
+                                retain_until_unix_millis: record.retain_until_unix_millis,
+                            })
+                            .collect()
+                    });
                 let _ = response.send(result);
             }
         }

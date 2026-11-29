@@ -559,6 +559,14 @@ pub trait RuntimeExecutionServices {
     fn local_cluster_capacity(&self) -> Option<LocalClusterCapacity> {
         None
     }
+    /// Jobs in the local cluster's job store that this service can inspect
+    /// and fetch, oldest first (MATLAB `cluster.Jobs`). Native services list
+    /// the supervisor's jobs, including jobs other sessions submitted.
+    fn list_local_jobs(&self) -> Result<Vec<JobHandle>, ExecutionServiceError> {
+        Err(ExecutionServiceError::Failed(
+            "this execution backend has no local job store to list".into(),
+        ))
+    }
     fn inspect_job(
         &self,
         _job: &runmat_value::SharedJobHandle,

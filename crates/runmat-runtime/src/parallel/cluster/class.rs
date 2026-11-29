@@ -21,6 +21,7 @@ const NUM_WORKERS: &str = "__runmat_cluster_num_workers";
 const CAPACITY: &str = "__runmat_cluster_capacity";
 pub(crate) const NUM_WORKERS_GETTER: &str = "__runmat_cluster_get_num_workers";
 pub(crate) const NUM_WORKERS_SETTER: &str = "__runmat_cluster_set_num_workers";
+pub(crate) const JOBS_GETTER: &str = "__runmat_cluster_get_jobs";
 
 const READ_ONLY: &[&str] = &[
     "Profile",
@@ -94,6 +95,10 @@ fn ensure_class() {
                 true,
             ),
         );
+        properties.insert(
+            "Jobs".into(),
+            property("Jobs", MemberAccess::Public, MemberAccess::Private, true),
+        );
         for name in [SCOPE, NUM_WORKERS, CAPACITY] {
             properties.insert(
                 name.into(),
@@ -106,6 +111,8 @@ fn ensure_class() {
         methods.insert(getter.clone(), method(getter, NUM_WORKERS_GETTER));
         let setter = MethodName::property_setter(&workers);
         methods.insert(setter.clone(), method(setter, NUM_WORKERS_SETTER));
+        let jobs_getter = MethodName::property_getter(&MemberName::from("Jobs"));
+        methods.insert(jobs_getter.clone(), method(jobs_getter, JOBS_GETTER));
         crate::class_registry::register_builtin_class(
             CLUSTER_CLASS,
             RuntimeClass {
@@ -289,6 +296,25 @@ pub(super) fn publish_object(
     // GC's mutable target borrow.
     drop(old);
     Ok(())
+}
+
+/// `c.Jobs`: the jobs in the cluster's job store, oldest first, as an
+/// N-by-1 cell of job objects. Native clusters list the local supervisor's
+/// jobs, including jobs other sessions submitted; browser clusters list the
+/// jobs this session submitted.
+pub(crate) fn jobs(runtime: &RuntimeContext, value: &Value) -> BuiltinResult<Value> {
+    live_object(value).ok_or_else(|| invalid_cluster("parcluster"))?;
+    let jobs = runtime
+        .execution()
+        .list_local_jobs()
+        .map_err(|failure| failure.into_runtime_error())?
+        .into_iter()
+        .map(|handle| Value::Job(handle.into()))
+        .collect::<Vec<_>>();
+    let rows = jobs.len();
+    runmat_value::CellArray::new(jobs, rows, 1)
+        .map(Value::Cell)
+        .map_err(|message| error("RunMat:parcluster:Allocation", message))
 }
 
 pub(crate) fn num_workers(value: &Value) -> BuiltinResult<Value> {

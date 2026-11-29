@@ -431,20 +431,67 @@ catch err
   caught = err.identifier;
 end
 assert(strcmp(caught, 'RunMat:parallel:defaultProfile:UnknownProfile'), caught);
-caught = '';
-try
-  c = parcluster;
-catch err
-  caught = err.identifier;
-end
-assert(strcmp(caught, 'RunMat:parallel:DurableJobsUnavailable'), caught);
+c = parcluster;
+assert(isa(c, 'parallel.cluster.Local') && c.NumWorkers >= 1);
+assert(iscell(c.Jobs) && isempty(c.Jobs), 'a new browser session has no jobs');
 caught = '';
 try
   j = createJob(42);
 catch err
   caught = err.identifier;
 end
-assert(strcmp(caught, 'RunMat:parallel:DurableJobsUnavailable'), caught);
+assert(strcmp(caught, 'RunMat:createJob:InvalidCluster'), caught);
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runtime.dispose();
+}
+
+// Browser jobs run on the session's browser worker. The CLI tests
+// `independent_jobs_create_submit_wait_and_fetch` and the batch function-job
+// tests cover the same statements natively.
+#[wasm_bindgen_test(async)]
+async fn batch_and_independent_jobs_run_on_the_browser_worker() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+j = batch(@plus, 1, {2, 3});
+wait(j);
+assert(strcmp(j.State, 'finished'), j.State);
+out = fetchOutputs(j);
+assert(iscell(out) && isequal(size(out), [1 1]) && out{1} == 5);
+again = fetchOutputs(j);
+assert(again{1} == 5, 'fetchOutputs reads a finished job again');
+two = batch(@max, 2, {[4 9 1]});
+assert(wait(two, 'finished', 60));
+assert(wait(two, 'running'), 'a finished job ran');
+r = fetchOutputs(two);
+assert(r{1} == 9 && r{2} == 2);
+c = parcluster;
+jobs = c.Jobs;
+assert(iscell(jobs) && isequal(size(jobs), [2 1]));
+assert(strcmp(jobs{1}.ID, j.ID) && strcmp(jobs{2}.ID, two.ID));
+caught = '';
+try
+  bad = batch(@error, 0, {'Demo:fail', 'job failed'});
+  wait(bad);
+  fetchOutputs(bad);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'Demo:fail'), caught);
+job = createJob(c);
+createTask(job, @plus, 1, {1, 1});
+createTask(job, @times, 1, {3, 4});
+assert(strcmp(job.State, 'pending'));
+submit(job);
+wait(job);
+assert(strcmp(job.State, 'finished'), job.State);
+results = fetchOutputs(job);
+assert(isequal(size(results), [2 1]) && results{1} == 2 && results{2} == 12);
+assert(numel(c.Jobs) == 5, 'each submitted task job is in the cluster');
 "#,
     )
     .await;

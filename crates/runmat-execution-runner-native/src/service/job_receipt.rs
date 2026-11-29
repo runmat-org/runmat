@@ -166,6 +166,11 @@ pub(super) enum JobResultAuthority {
     Direct,
     SelectedGraph(Rc<dyn GraphResultReceipt>),
     SelectedScript(Rc<dyn GraphResultReceipt>),
+    /// A Graph or Script job another session submitted, which this session
+    /// found through `cluster.Jobs`. Its state, console text, cancellation
+    /// and failures are readable; decoding its outputs needs the issuing
+    /// session's selected program, so a fetch refuses.
+    Listed,
 }
 
 impl JobResultAuthority {
@@ -174,7 +179,7 @@ impl JobResultAuthority {
         runtime: &RuntimeContext,
     ) -> Result<(), ExecutionServiceError> {
         match self {
-            Self::Direct => Ok(()),
+            Self::Direct | Self::Listed => Ok(()),
             Self::SelectedGraph(receipt) | Self::SelectedScript(receipt) => {
                 receipt.check_issuing_context(runtime)
             }
@@ -183,7 +188,7 @@ impl JobResultAuthority {
 
     pub(super) fn same_admission(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Direct, Self::Direct) => true,
+            (Self::Direct, Self::Direct) | (Self::Listed, Self::Listed) => true,
             (Self::SelectedGraph(left), Self::SelectedGraph(right)) => {
                 left.same_selected_admission(right.as_ref())
             }
@@ -200,7 +205,7 @@ impl JobResultAuthority {
         failure: &runmat_execution::ProgramRuntimeFailure,
     ) -> Result<runmat_runtime::RuntimeError, ExecutionServiceError> {
         match self {
-            Self::Direct => Ok(
+            Self::Direct | Self::Listed => Ok(
                 ExecutionServiceError::RuntimeFailure(Box::new(failure.clone()))
                     .into_runtime_error_in_context(Some(runtime)),
             ),
@@ -219,6 +224,19 @@ impl JobResultAuthority {
         self.check_context(runtime)?;
         match self {
             Self::SelectedScript(_) => Err(ExecutionServiceError::InvalidOutputContract),
+            Self::Listed => match response {
+                ProgramExecutionResponse::RuntimeFailure { failure } => {
+                    Err(self.decode_failure(runtime, &failure)?.into())
+                }
+                ProgramExecutionResponse::Failure { message } => {
+                    Err(ExecutionServiceError::Failed(message))
+                }
+                _ => Err(runmat_runtime::runtime_error::semantic_error(
+                    "RunMat:fetchOutputs:IssuingSessionRequired",
+                    "this job ran a program another session selected; fetch its outputs in that session",
+                )
+                .into()),
+            },
             Self::Direct => {
                 let value = crate::durable::decode_outputs(response, requested)?;
                 (match value {
