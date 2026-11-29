@@ -1540,7 +1540,7 @@ d("Car") = 4; d("Unicycle") = [];
 if numEntries(d) ~= 3 || ~isequal(keys(d), ["Bicycle"; "Tricycle"; "Car"]), f{end+1} = 'keys after add and remove'; end
 n = dictionary([10 20], ["a" "b"]);
 if ~isequal(keys(n), [10; 20]) || ~isequal(isKey(n, [20 30]), [true false]), f{end+1} = 'numeric keys'; end
-e = dictionary(string.empty, double.empty);
+e = dictionary();
 if numEntries(e) ~= 0 || ~isempty(keys(e)), f{end+1} = 'empty dictionary'; end
 try
     keys(d, "array"); f{end+1} = 'keys bad option accepted';
