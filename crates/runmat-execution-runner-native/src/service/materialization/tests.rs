@@ -59,7 +59,9 @@ fn pool_ranges_use_configured_capacity_without_mutating_on_rejection() {
     let pool = service.ensure_pool_range(None, 1, 4, None).unwrap();
     assert_eq!(pool.workers, 1);
     for (minimum, maximum) in [(2, 4), (0, 1), (4, 1)] {
-        assert!(service.ensure_pool_range(None, minimum, maximum, None).is_err());
+        assert!(service
+            .ensure_pool_range(None, minimum, maximum, None)
+            .is_err());
         assert_eq!(service.current_pool().unwrap().unwrap(), pool);
     }
     assert!(service

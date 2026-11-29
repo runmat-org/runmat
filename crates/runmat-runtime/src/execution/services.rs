@@ -1304,7 +1304,9 @@ mod tests {
     fn serial_pool_ranges_reject_before_changing_pool_state() {
         let service = RuntimeExecutionService::new();
         for (minimum, maximum) in [(2, 4), (0, 1), (4, 1)] {
-            assert!(service.ensure_pool_range(None, minimum, maximum, None).is_err());
+            assert!(service
+                .ensure_pool_range(None, minimum, maximum, None)
+                .is_err());
             assert!(service.current_pool().unwrap().is_none());
         }
         let first = service.ensure_pool_range(None, 1, 4, None).unwrap();

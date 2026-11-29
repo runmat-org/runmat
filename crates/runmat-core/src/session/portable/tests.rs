@@ -211,7 +211,10 @@ fn invocation_controls_start_the_worker_with_the_cluster_num_threads() {
         controlled.canonical_digest().unwrap()
     );
     let wire = serde_json::to_string(&automatic).unwrap();
-    assert!(!wire.contains("controls"), "empty controls stay off the wire");
+    assert!(
+        !wire.contains("controls"),
+        "empty controls stay off the wire"
+    );
     let decoded: ProgramExecutionRequest =
         serde_json::from_str(&serde_json::to_string(&controlled).unwrap()).unwrap();
     assert_eq!(decoded, controlled);
@@ -220,7 +223,10 @@ fn invocation_controls_start_the_worker_with_the_cluster_num_threads() {
     assert_eq!(values(executed), vec![Value::Num(1.0)]);
     let mut zero = automatic;
     zero.controls.num_threads = Some(0);
-    assert!(zero.validate().is_err(), "NumThreads 0 is not a valid control");
+    assert!(
+        zero.validate().is_err(),
+        "NumThreads 0 is not a valid control"
+    );
 }
 
 mod environment;

@@ -276,15 +276,18 @@ impl NativeExecutionService {
                 })
                 .num_threads = options.num_threads;
         }
-        if options.current_folder.is_some() || options.pool.is_some() || options.num_threads.is_some() {
+        if options.current_folder.is_some()
+            || options.pool.is_some()
+            || options.num_threads.is_some()
+        {
             request.schema_version = request
                 .schema_version
                 .max(runmat_execution::value::GRAPH_REQUEST_SCHEMA_V14);
         }
         let store = options.job_storage_location.clone();
-        let submitted = self
-            .store_bridge(store.as_deref())?
-            .submit_graph(request, options, attachments)?;
+        let submitted =
+            self.store_bridge(store.as_deref())?
+                .submit_graph(request, options, attachments)?;
         self.record_store_job(submitted.handle.id, store.as_deref());
         if submitted.handle.outputs != outputs {
             return Err(ExecutionServiceError::InvalidOutputContract);
@@ -1542,10 +1545,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
         // The job's last attempt holds its console journal.
         let mut attempt = None;
         for ordinal in 1..=u32::from(u16::MAX) + 1 {
-            match bridge
-                .raw_output_attempt(job.clone(), ordinal)?
-                .attempt
-            {
+            match bridge.raw_output_attempt(job.clone(), ordinal)?.attempt {
                 Some(found) => attempt = Some(found.attempt_id),
                 None => break,
             }
@@ -1561,9 +1561,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
         let mut text = String::new();
         loop {
             let first = cursor == runmat_execution::console::ConsoleCursor::default();
-            let page = match bridge
-                .console_page(job.clone(), attempt, cursor, budget)
-            {
+            let page = match bridge.console_page(job.clone(), attempt, cursor, budget) {
                 Ok(Some(page)) => page,
                 // A job submitted without console capture keeps no journal,
                 // and the supervisor refuses to page one.
@@ -2118,7 +2116,9 @@ impl RuntimeExecutionServices for NativeExecutionService {
                 }
                 (task.future_id, &handle.outputs)
             }
-            Value::Job(handle) => return self.job_bridge(handle.id)?.cancel(handle.clone(), reason),
+            Value::Job(handle) => {
+                return self.job_bridge(handle.id)?.cancel(handle.clone(), reason)
+            }
             _ => return Err(ExecutionServiceError::UnknownHandle),
         };
         let mut state = self.state.lock().expect("native service poisoned");
