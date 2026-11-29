@@ -13,6 +13,7 @@ use web_sys::HtmlCanvasElement;
 // This target uses only the session and execution helpers.
 #[allow(dead_code)]
 #[path = "support/symptom_regressions_shared.rs"]
+#[allow(dead_code)]
 mod shared;
 
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);

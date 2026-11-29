@@ -7,6 +7,7 @@
 use wasm_bindgen_test::wasm_bindgen_test;
 
 #[path = "support/symptom_regressions_shared.rs"]
+#[allow(dead_code)]
 mod shared;
 #[path = "support/browser_canvas.rs"]
 mod browser_canvas;

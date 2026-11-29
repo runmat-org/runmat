@@ -94,6 +94,44 @@ fn minibatchqueue_callback_output_format_uses_the_existing_dlarray_path() {
 }
 
 #[test]
+fn minibatchqueue_worker_preprocessing_options_without_a_worker_pool() {
+    // The pool-worker route itself runs in runmat-execution-runner-native's
+    // graph_worker_roundtrip (minibatchqueue_preprocesses_on_pool_workers).
+    execute_source(
+        r#"
+        ds = arrayDatastore([1;2;3]);
+        q = minibatchqueue(ds, MiniBatchSize=2, MiniBatchFcn=@double2, ...
+            DispatchInBackground=true, OutputAsDlarray=false);
+        assert(strcmp(q.PreprocessingEnvironment, 'parallel'));
+        q = minibatchqueue(ds, MiniBatchSize=2, DispatchInBackground=true, ...
+            PreprocessingEnvironment="serial", OutputAsDlarray=false);
+        assert(strcmp(q.PreprocessingEnvironment, 'serial'));
+        q = minibatchqueue(ds, MiniBatchSize=2, DispatchInBackground=false, OutputAsDlarray=false);
+        assert(strcmp(q.PreprocessingEnvironment, 'serial'));
+        % background runs on the client when no pool is open.
+        q = minibatchqueue(ds, MiniBatchSize=2, MiniBatchFcn=@double2, ...
+            PreprocessingEnvironment="background", OutputAsDlarray=false);
+        assert(isequal(next(q), single([2;4])));
+        % parallel needs a worker pool; this session has none.
+        q = minibatchqueue(ds, MiniBatchSize=2, MiniBatchFcn=@double2, ...
+            PreprocessingEnvironment="parallel", OutputAsDlarray=false);
+        caught = false;
+        try
+            next(q);
+        catch err
+            caught = strcmp(err.identifier, 'RunMat:Execution:ParallelCallbackUnavailable');
+        end
+        assert(caught);
+        assert(hasdata(q));
+        function y = double2(x)
+            y = 2*cat(1, x{:});
+        end
+        "#,
+    )
+    .expect("worker preprocessing options parse and fail closed without a pool");
+}
+
+#[test]
 fn minibatchqueue_failed_preprocessing_leaves_the_observation_available() {
     execute_source(
         r#"
@@ -204,6 +242,26 @@ fn input_and_dropout_layers_and_network_restore_in_a_fresh_mat_session() {
     let restored = interpret_in_context(&load, runtime());
     let _ = std::fs::remove_file(path);
     restored.expect("restore fresh-session canonical layers and network and execute them");
+}
+
+#[test]
+fn disconnected_dlnetwork_learnables_and_mat_restore() {
+    use runmat_runtime::{context::RuntimeContext, execution::RuntimeExecutionService};
+    use test_helpers::{compile_source, interpret_in_context};
+    let path =
+        std::env::temp_dir().join(format!("runmat_dl_disconnected_{}.mat", std::process::id()));
+    let quoted = path.to_string_lossy().replace('\'', "''");
+    let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
+    let save = compile_source(&format!(
+        "net = dlnetwork; net = addLayers(net, [featureInputLayer(2, 'Name', 'in'); fullyConnectedLayer(3, 'Name', 'fc')]); net = addLayers(net, [reluLayer('Name', 'r'); fullyConnectedLayer(1, 'Name', 'out')]); assert(~net.Initialized); L = net.Learnables; assert(istable(L), class(L)); assert(isequal(string(L.Properties.VariableNames), [\"Layer\" \"Parameter\" \"Value\"]), evalc('disp(L.Properties.VariableNames)')); assert(height(L) == 4, evalc('disp(L)')); assert(isequal(string(L.Layer), [\"fc\"; \"fc\"; \"out\"; \"out\"]), evalc('disp(L)')); assert(isequal(string(L.Parameter), [\"Weights\"; \"Bias\"; \"Weights\"; \"Bias\"]), evalc('disp(L)')); assert(all(cellfun(@isempty, L.Value)), evalc('disp(L)')); save('{quoted}', 'net'); saved = true;"
+    )).unwrap();
+    let load = compile_source(&format!(
+        "S = load('{quoted}'); net = S.net; assert(isa(net, 'dlnetwork') && ~net.Initialized); assert(isequal(size(net.Layers), [4 1])); assert(isequal(string(net.LayerNames), [\"in\"; \"fc\"; \"r\"; \"out\"]), evalc('disp(net.LayerNames)')); assert(height(net.Connections) == 2, evalc('disp(net.Connections)')); assert(height(net.Learnables) == 4); net = connectLayers(net, 'fc', 'r'); net = initialize(net); assert(net.Initialized); assert(height(net.Learnables) == 4); assert(isequal(size(net.Learnables.Value{{1}}), [3 2])); Y = predict(net, dlarray([1 2; 3 4], 'CB')); assert(isequal(size(Y), [1 2]));"
+    )).unwrap();
+    interpret_in_context(&save, runtime()).expect("disconnected network learnables and save");
+    let restored = interpret_in_context(&load, runtime());
+    let _ = std::fs::remove_file(path);
+    restored.expect("restore a disconnected network, connect it and initialize it");
 }
 
 #[test]

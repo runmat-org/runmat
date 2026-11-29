@@ -302,14 +302,15 @@ pub(super) async fn regression_loss(
     }
 }
 
+#[rustfmt::skip]
 macro_rules! regression_builtin {
     ($function:ident, $name:literal, $kind:ident) => {
         #[runtime_builtin(
-                    name = $name,
-                    binding_variant = "default",
-                    context = true,
-                    builtin_path = "crate::builtins::deep_learning::losses"
-                )]
+            name = $name,
+            binding_variant = "default",
+            context = true,
+            builtin_path = "crate::builtins::deep_learning::losses"
+        )]
         pub(super) async fn $function(
             runtime: Option<crate::context::RuntimeContext>,
             predictions: Value,

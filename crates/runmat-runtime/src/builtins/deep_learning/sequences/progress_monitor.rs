@@ -318,14 +318,15 @@ async fn set_monitor_property(
     Ok(receiver)
 }
 
+#[rustfmt::skip]
 macro_rules! monitor_setter {
     ($function:ident, $builtin:literal, $property:literal) => {
         #[runtime_builtin(
-                            name = $builtin,
-                            context = true,
-                            binding_variant = "default",
-                            builtin_path = "crate::builtins::deep_learning::sequences"
-                        )]
+            name = $builtin,
+            context = true,
+            binding_variant = "default",
+            builtin_path = "crate::builtins::deep_learning::sequences"
+        )]
         pub(super) async fn $function(
             runtime: Option<RuntimeContext>,
             monitor: Value,

@@ -29,8 +29,8 @@ const COMMON_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("minibatchqueue"),
     slug: Some("minibatchqueue"),
-    summary: "Prepare mini-batches from an in-memory datastore.",
-    description: "Create a queue from an `arrayDatastore`, then use `hasdata` and `next` in a custom training loop. A queue handle owns its cursor; copies of that handle share progress.",
+    summary: "Prepare mini-batches from a datastore for a custom training loop.",
+    description: "Create a queue from an `arrayDatastore`, `imageDatastore`, `augmentedImageDatastore`, or a combined or transformed datastore, then use `hasdata` and `next` in a custom training loop. A queue handle owns its cursor; copies of that handle share progress.",
     keywords: &["minibatch", "datastore", "deep learning", "training"],
     related: &["arrayDatastore", "dlarray", "trainnet"],
     sections: &[
@@ -40,7 +40,11 @@ const COMMON_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ]},
         BuiltinDocumentationSection { heading: "Preprocessing and output", paragraphs: &[
             "Default collation stacks scalar or row observations down rows, column observations across columns, and higher-rank observations along a new dimension. A custom `MiniBatchFcn` receives a column cell array of observations and returns the declared number of outputs. Pass `numOutputs` when the callback returns multiple variables. Cast, device placement, and optional `dlarray` wrapping are applied after preprocessing.",
-            "This implementation reads arrayDatastore sources serially. Background/parallel preprocessing, arbitrary custom datastores, and dataset-backed trainnet ingestion are not available.",
+        ]},
+        BuiltinDocumentationSection { heading: "Preprocessing environment", paragraphs: &[
+            "`PreprocessingEnvironment='serial'` (the default) runs `MiniBatchFcn` in the client session. `'parallel'` runs `MiniBatchFcn` for each mini-batch on a worker of the current process pool (browser workers in the browser) and opens a pool with the default profile when none is open. `'background'` runs `MiniBatchFcn` on the current pool when one is open and in the client session otherwise. Reading the datastore, `OutputCast`, `OutputEnvironment`, `OutputAsDlarray` and `MiniBatchFormat` run in the client session in every environment.",
+            "`DispatchInBackground=true` is the earlier spelling of `PreprocessingEnvironment='parallel'`. When both are given, `PreprocessingEnvironment` decides. A `MiniBatchFcn` that runs on a worker can't change client workspace state, such as global variables.",
+            "Custom datastore classes are not accepted as sources.",
         ]},
     ],
     examples: &[BuiltinExample {
