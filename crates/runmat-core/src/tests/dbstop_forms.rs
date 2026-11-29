@@ -29,7 +29,12 @@ fn request(
 
 #[test]
 fn file_function_and_conditional_forms_pause_where_documented() {
+    // The script below runs `cd` into the fixture directory. Hold the provider
+    // lock and restore the working directory before the directory is removed,
+    // even when an assertion fails, so later tests keep a valid cwd.
+    let _filesystem = cwd_lock();
     let temp = tempfile::tempdir().unwrap();
+    let _cwd = push_cwd(temp.path());
     std::fs::write(temp.path().join("formsMain.m"), MAIN).unwrap();
     let file = temp.path().join("formsMain.m");
     let file = file.to_str().unwrap().replace('\'', "''");
