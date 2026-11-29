@@ -1,0 +1,245 @@
+//! Vault entries: listSecrets, removeSecret, renameSecret.
+
+use super::*;
+
+pub const LISTSECRETS_ERROR_UNAVAILABLE: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.LISTSECRETS.UNAVAILABLE",
+    identifier: Some("RunMat:listSecrets:Unavailable"),
+    when: "The session has no secret vault.",
+    message: "listSecrets: no secret vault is available in this session",
+};
+pub const LISTSECRETS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "listSecrets",
+            inputs: &[],
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "t = listSecrets",
+            inputs: &[],
+            outputs: &[TABLE],
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[LISTSECRETS_ERROR_UNAVAILABLE],
+};
+const LISTSECRETS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("listSecrets"),
+    slug: Some("listsecrets"),
+    summary: "List secret names and metadata.",
+    description: "`t = listSecrets` returns a table with variables `SecretName` (string) and `SecretMetadata` (cell array of dictionaries from string to cell), one row per secret in name order. Without an output it displays the table. Values are never listed.",
+    keywords: &["listSecrets", "secret", "vault", "credentials"],
+    related: RELATED,
+    sections: &[BuiltinDocumentationSection { heading: "Table", paragraphs: &["`SecretName` is a string column. Each `SecretMetadata` cell holds the dictionary that `getSecretMetadata` returns for that secret."] }, SHARED_SECTION],
+    examples: &[],
+    example_exemption: EXEMPTION,
+    faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "Keep sensitive information out of code", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/import_export/keep-sensitive-information-out-of-code.html") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence { implementation: IMPLEMENTATION, verification: &[], notes: &["Behavior follows the R2026a listsecrets reference page."] },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+pub const LISTSECRETS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    audience: crate::BuiltinCatalogAudience::Public,
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    identity: BuiltinCatalogIdentity {
+        name: "listSecrets",
+    },
+    category: "io/repl_fs",
+    documentation: LISTSECRETS_DOCUMENTATION,
+    descriptor: &LISTSECRETS_DESCRIPTOR,
+    contract: BuiltinContractDeclaration {
+        maturity: BuiltinContractMaturity::Incomplete,
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_any)),
+        compatibility: BuiltinCompatibility::Matlab,
+        async_behavior: BuiltinAsyncBehavior::MaySuspend,
+        purity: BuiltinPurity::DeterministicReadOnly,
+        semantic_kind: BuiltinSemanticKind::General,
+        workspace_effect: None,
+        environment_effect: None,
+        effects: READ_EFFECTS,
+        capabilities: &[],
+    },
+    placement: BuiltinPlacementContract {
+        preparation: BuiltinOperandPreparation::RuntimeOwned,
+        portability: BuiltinPortability::NativeAndWasm,
+        accelerator: BuiltinAcceleratorPolicy::Forbidden,
+        residency: BuiltinResidencyPolicy::Host,
+        fusion: BuiltinFusionPolicy::Boundary,
+        distributed: BuiltinDistributedPolicy::Unsupported,
+    },
+    link: BuiltinLinkContract {
+        reachability: BuiltinReachability::Always,
+        policy: BuiltinLinkPolicy::PortableRuntime,
+        execution_stack: ExecutionStackRequirement::Any,
+        artifact_dependencies: &[],
+    },
+    bindings: &REQUIRED_DEFAULT_BINDING,
+    extensions: &[],
+    integer_capabilities: &[],
+    integer_audit: None,
+    suppress_auto_output: false,
+};
+pub const REMOVESECRET_ERROR_NOTFOUND: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.REMOVESECRET.NOTFOUND",
+    identifier: Some("RunMat:removeSecret:NotFound"),
+    when: "No secret has this name.",
+    message: "removeSecret: secret '<name>' does not exist",
+};
+pub const REMOVESECRET_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "removeSecret(secretname)",
+        inputs: &[NAME],
+        outputs: &[],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[REMOVESECRET_ERROR_NOTFOUND],
+};
+const REMOVESECRET_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("removeSecret"),
+    slug: Some("removesecret"),
+    summary: "Delete a secret and its metadata.",
+    description: "`removeSecret(secretname)` deletes the value and the metadata stored under `secretname`.",
+    keywords: &["removeSecret", "secret", "vault", "credentials"],
+    related: RELATED,
+    sections: &[BuiltinDocumentationSection { heading: "Missing names", paragraphs: &["Removing a name that does not exist is an error."] }, SHARED_SECTION],
+    examples: &[],
+    example_exemption: EXEMPTION,
+    faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "Keep sensitive information out of code", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/import_export/keep-sensitive-information-out-of-code.html") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence { implementation: IMPLEMENTATION, verification: &[], notes: &["Behavior follows the R2026a removesecret reference page."] },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+pub const REMOVESECRET_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    audience: crate::BuiltinCatalogAudience::Public,
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    identity: BuiltinCatalogIdentity {
+        name: "removeSecret",
+    },
+    category: "io/repl_fs",
+    documentation: REMOVESECRET_DOCUMENTATION,
+    descriptor: &REMOVESECRET_DESCRIPTOR,
+    contract: BuiltinContractDeclaration {
+        maturity: BuiltinContractMaturity::Incomplete,
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_none)),
+        compatibility: BuiltinCompatibility::Matlab,
+        async_behavior: BuiltinAsyncBehavior::MaySuspend,
+        purity: BuiltinPurity::Impure,
+        semantic_kind: BuiltinSemanticKind::General,
+        workspace_effect: None,
+        environment_effect: None,
+        effects: WRITE_EFFECTS,
+        capabilities: &[],
+    },
+    placement: BuiltinPlacementContract {
+        preparation: BuiltinOperandPreparation::RuntimeOwned,
+        portability: BuiltinPortability::NativeAndWasm,
+        accelerator: BuiltinAcceleratorPolicy::Forbidden,
+        residency: BuiltinResidencyPolicy::Host,
+        fusion: BuiltinFusionPolicy::Boundary,
+        distributed: BuiltinDistributedPolicy::Unsupported,
+    },
+    link: BuiltinLinkContract {
+        reachability: BuiltinReachability::Always,
+        policy: BuiltinLinkPolicy::PortableRuntime,
+        execution_stack: ExecutionStackRequirement::Any,
+        artifact_dependencies: &[],
+    },
+    bindings: &REQUIRED_DEFAULT_BINDING,
+    extensions: &[],
+    integer_capabilities: &[],
+    integer_audit: None,
+    suppress_auto_output: false,
+};
+pub const RENAMESECRET_ERROR_NOTFOUND: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.RENAMESECRET.NOTFOUND",
+    identifier: Some("RunMat:renameSecret:NotFound"),
+    when: "The old name does not exist.",
+    message: "renameSecret: secret '<name>' does not exist",
+};
+pub const RENAMESECRET_ERROR_ALREADYEXISTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.RENAMESECRET.ALREADYEXISTS",
+    identifier: Some("RunMat:renameSecret:AlreadyExists"),
+    when: "The new name exists.",
+    message: "renameSecret: secret '<name>' already exists",
+};
+pub const RENAMESECRET_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "renameSecret(oldname, newname)",
+        inputs: &[OLDNAME, NEWNAME],
+        outputs: &[],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[
+        RENAMESECRET_ERROR_NOTFOUND,
+        RENAMESECRET_ERROR_ALREADYEXISTS,
+    ],
+};
+const RENAMESECRET_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("renameSecret"),
+    slug: Some("renamesecret"),
+    summary: "Rename a secret, keeping its value and metadata.",
+    description: "`renameSecret(oldname, newname)` moves the value and metadata of `oldname` to `newname`.",
+    keywords: &["renameSecret", "secret", "vault", "credentials"],
+    related: RELATED,
+    sections: &[BuiltinDocumentationSection { heading: "Conflicts", paragraphs: &["The old name must exist and the new name must not."] }, SHARED_SECTION],
+    examples: &[],
+    example_exemption: EXEMPTION,
+    faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "Keep sensitive information out of code", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/import_export/keep-sensitive-information-out-of-code.html") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence { implementation: IMPLEMENTATION, verification: &[], notes: &["Behavior follows the R2026a renamesecret reference page."] },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+pub const RENAMESECRET_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    audience: crate::BuiltinCatalogAudience::Public,
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    identity: BuiltinCatalogIdentity {
+        name: "renameSecret",
+    },
+    category: "io/repl_fs",
+    documentation: RENAMESECRET_DOCUMENTATION,
+    descriptor: &RENAMESECRET_DESCRIPTOR,
+    contract: BuiltinContractDeclaration {
+        maturity: BuiltinContractMaturity::Incomplete,
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_none)),
+        compatibility: BuiltinCompatibility::Matlab,
+        async_behavior: BuiltinAsyncBehavior::MaySuspend,
+        purity: BuiltinPurity::Impure,
+        semantic_kind: BuiltinSemanticKind::General,
+        workspace_effect: None,
+        environment_effect: None,
+        effects: WRITE_EFFECTS,
+        capabilities: &[],
+    },
+    placement: BuiltinPlacementContract {
+        preparation: BuiltinOperandPreparation::RuntimeOwned,
+        portability: BuiltinPortability::NativeAndWasm,
+        accelerator: BuiltinAcceleratorPolicy::Forbidden,
+        residency: BuiltinResidencyPolicy::Host,
+        fusion: BuiltinFusionPolicy::Boundary,
+        distributed: BuiltinDistributedPolicy::Unsupported,
+    },
+    link: BuiltinLinkContract {
+        reachability: BuiltinReachability::Always,
+        policy: BuiltinLinkPolicy::PortableRuntime,
+        execution_stack: ExecutionStackRequirement::Any,
+        artifact_dependencies: &[],
+    },
+    bindings: &REQUIRED_DEFAULT_BINDING,
+    extensions: &[],
+    integer_capabilities: &[],
+    integer_audit: None,
+    suppress_auto_output: false,
+};

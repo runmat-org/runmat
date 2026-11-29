@@ -320,7 +320,7 @@ t = listSecrets;
 assert(height(t) == 1 && t.SecretName(1) == "Team/Api");
 renameSecret("Team/Api", "Renamed");
 removeSecretMetadata("Renamed", Keys="Tier");
-assert(~isKey(getSecretMetadata("Renamed"), "Tier"));
+assert(~any(keys(getSecretMetadata("Renamed")) == "Tier"));
 removeSecret("Renamed");
 assert(~isSecret("Renamed"));
 try
