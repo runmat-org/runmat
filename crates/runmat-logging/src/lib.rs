@@ -15,7 +15,12 @@ use tracing_subscriber::Layer;
 pub mod otel;
 #[cfg(not(target_arch = "wasm32"))]
 mod file_sink;
-#[cfg(any(feature = "otlp", feature = "browser-otlp"))]
+// The export model serves the exporters only: native OTLP on host targets and browser OTLP on
+// wasm32. A host build with only `browser-otlp` (the wasm crate checked on the host) has neither.
+#[cfg(any(
+    all(feature = "otlp", not(target_arch = "wasm32")),
+    all(feature = "browser-otlp", target_arch = "wasm32")
+))]
 mod export_model;
 #[cfg(all(feature = "browser-otlp", target_arch = "wasm32"))]
 pub mod browser_otel;
@@ -440,6 +445,10 @@ where
     fn on_event(&self, event: &tracing::Event<'_>, ctx: tracing_subscriber::layer::Context<'_, S>) {
         let mut visitor = JsonVisitor::default();
         event.record(&mut visitor);
+        #[cfg(any(
+            all(feature = "otlp", not(target_arch = "wasm32")),
+            all(feature = "browser-otlp", target_arch = "wasm32")
+        ))]
         let oversized = visitor.overflow;
         #[cfg(all(feature = "otlp", not(target_arch = "wasm32")))]
         let (otel_context, span_started) = event_otel_context(event, &ctx);
@@ -486,8 +495,6 @@ where
         } else {
             browser_otel::export_log(&record, &otel_context);
         }
-        #[cfg(not(any(feature = "otlp", feature = "browser-otlp")))]
-        let _ = oversized;
     }
 }
 
