@@ -5043,11 +5043,19 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
             .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
         // Clearing replaces the contents and their scene lease. The figure
         // object stays live while child receivers and old scene pins retire.
-        let mut successor = FigureState::new_unowned(
-            handle,
-            state.take_figure_receiver(),
-            FigureState::blank(state.figure.kind()),
-        );
+        // clf removes the figure's children; figure properties (Name,
+        // NumberTitle, Visible, Position, Color, Tag) are kept, as in MATLAB,
+        // where only clf('reset') restores them.
+        // https://www.mathworks.com/help/releases/R2026a/matlab/ref/clf.html
+        let mut blank = FigureState::blank(state.figure.kind());
+        blank.name = state.figure.name.clone();
+        blank.number_title = state.figure.number_title;
+        blank.visible = state.figure.visible;
+        blank.position = state.figure.position;
+        blank.background_color = state.figure.background_color;
+        let mut successor =
+            FigureState::new_unowned(handle, state.take_figure_receiver(), blank);
+        successor.tag = std::mem::take(&mut state.tag);
         #[cfg(any(test, feature = "app-ui"))]
         {
             successor.figure_value = state.figure_value.take();

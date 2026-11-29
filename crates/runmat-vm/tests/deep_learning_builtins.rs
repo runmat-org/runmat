@@ -76,8 +76,9 @@ fn minibatchqueue_callback_output_format_uses_the_existing_dlarray_path() {
             OutputAsDlarray=[1 0], MiniBatchFormat=["BC" ""], ...
             OutputCast=["single" "uint32"], OutputEnvironment="cpu");
         [X,Y] = next(q);
-        assert(strcmp(class(X), 'dlarray') && strcmp(X.Format, 'BC'));
-        assert(isequal(X.Data, single([1;2])) && isequal(Y, uint32([11;22])));
+        % "BC" is stored in the documented S, C, B, T, U order as "CB".
+        assert(strcmp(class(X), 'dlarray') && strcmp(X.Format, 'CB'));
+        assert(isequal(X.Data, single([1 2])) && isequal(Y, uint32([11;22])));
         [X,Y] = next(q);
         assert(isequal(X.Data, single(3)) && isequal(Y, uint32(33)));
         assert(~hasdata(q));
@@ -1131,23 +1132,6 @@ fn training_progress_monitor_records_metrics_and_info() {
     .unwrap();
 }
 
-/// minibatchqueue R2026a example 3, "Use minibatchqueue in Custom Training
-/// Loop" (https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/minibatchqueue.html),
-/// on the first 512 images of the digitTrain4DArrayData fixture for 2 epochs
-/// (the doc uses 5000 images and 10 epochs). Ignored on this branch: it needs
-/// categorical paren indexing and `categories`, which the data lane's work on
-/// the integration branch provides. It moves into the doc-example list once
-/// the branches meet.
-#[test]
-fn minibatchqueue_custom_training_loop_example() {
-    execute_source(&format!(
-        "{}\n{}",
-        doc_examples::MINIBATCHQUEUE_EXAMPLE_3,
-        doc_examples::DISPLAY_CHECK
-    ))
-    .unwrap();
-}
-
 /// mse, l1loss, l2loss and huber: weights, Reduction, NormalizationFactor,
 /// TransitionPoint, error forms, and gradients through dlfeval/dlgradient.
 #[test]
@@ -1233,6 +1217,34 @@ fn regression_losses_options_and_gradients() {
             g4 = dlgradient(huber(X,T),X);
         end
         "#,
+    )
+    .unwrap();
+}
+
+/// adamupdate over a dlnetwork (its Learnables), a struct and a cell array:
+/// each leaf takes the numeric Adam step, the network keeps its layers, and
+/// the moment outputs follow the gradient container.
+#[test]
+fn adamupdate_updates_dlnetwork_learnables_and_containers() {
+    execute_source(
+        "net = dlnetwork([featureInputLayer(3) fullyConnectedLayer(2)]);\n\
+         g = net.Learnables; g.Value = cellfun(@(v) dlarray(ones(size(v))), g.Value, 'UniformOutput', false);\n\
+         [net2,m,v] = adamupdate(net,g,[],[],1);\n\
+         assert(isa(net2,'dlnetwork') && istable(m) && istable(v));\n\
+         assert(isequal(m.Layer, net.Learnables.Layer) && isequal(m.Parameter, net.Learnables.Parameter));\n\
+         w0 = extractdata(net.Learnables.Value{1}); w1 = extractdata(net2.Learnables.Value{1});\n\
+         assert(max(abs(w1(:) - (w0(:) - 0.001))) < 1e-9, 'first Adam step is lr*sign(g)');\n\
+         assert(max(abs(extractdata(m.Value{1}(:)) - 0.1)) < 1e-12 && max(abs(extractdata(v.Value{1}(:)) - 0.001)) < 1e-12);\n\
+         [net3,m,v] = adamupdate(net2,g,m,v,2,0.01);\n\
+         w2 = extractdata(net3.Learnables.Value{1});\n\
+         assert(max(abs(w2(:) - (w1(:) - 0.01))) < 1e-9, 'second step with learnRate 0.01');\n\
+         p = struct('w', [1 2], 'b', {{3}});\n\
+         gp = struct('w', [1 -1], 'b', {{2}});\n\
+         [p2,mp,vp] = adamupdate(p,gp,[],[],1);\n\
+         assert(isstruct(p2) && iscell(p2.b) && isstruct(mp) && isstruct(vp));\n\
+         assert(max(abs(p2.w - [0.999 2.001])) < 1e-9 && abs(p2.b{1} - 2.999) < 1e-9);\n\
+         threw = false; try, adamupdate(p,struct('w',[1 1]),[],[],1); catch, threw = true; end\n\
+         assert(threw, 'mismatched containers');\n",
     )
     .unwrap();
 }

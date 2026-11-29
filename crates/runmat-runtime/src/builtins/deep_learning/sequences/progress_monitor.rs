@@ -805,6 +805,9 @@ async fn draw(
             figure
         }
         None => {
+            // The window is created hidden and shown after the heading and
+            // plots are drawn, so a session without a display (headless or
+            // test hosts) still gets the monitor figure and its contents.
             match call(
                 runtime,
                 "figure",
@@ -812,7 +815,7 @@ async fn draw(
                     text("Name"),
                     text("Training Progress"),
                     text("Visible"),
-                    text(&visible),
+                    text("off"),
                 ],
             )
             .await
@@ -829,12 +832,6 @@ async fn draw(
     object.replace_dl_property(FIGURE, figure.clone())?;
     call(
         runtime,
-        "set",
-        vec![figure.clone(), text("Visible"), text(&visible)],
-    )
-    .await?;
-    call(
-        runtime,
         "sgtitle",
         vec![figure.clone(), heading(&object, function)?],
     )
@@ -844,7 +841,7 @@ async fn draw(
         runtime,
         "uicontrol",
         vec![
-            figure,
+            figure.clone(),
             text("Style"),
             text("pushbutton"),
             text("String"),
@@ -934,6 +931,22 @@ async fn draw(
             call(runtime, "xlabel", vec![text(&xlabel)]).await?;
         }
         call(runtime, "ylabel", vec![text(name)]).await?;
+    }
+    match call(
+        runtime,
+        "set",
+        vec![figure, text("Visible"), text(&visible)],
+    )
+    .await
+    {
+        Ok(_) => {}
+        // Showing the window needs a display; the figure itself, its heading
+        // and the metric plots are drawn either way.
+        Err(error)
+            if visible == "on"
+                && (error.identifier() == Some("RunMat:plot:EngineError")
+                    || crate::plotting_hooks::presentation_failed(&error)) => {}
+        Err(error) => return Err(error),
     }
     Ok(object)
 }

@@ -580,11 +580,17 @@ single = ctc(dlarray(p(:,1,1:11),"CBT"),dlarray(t1',"TB"),true(10,1,11),true(1,1
 assert(abs(extractdata(single) + logp1) < 1e-9, "single-alignment ctc");
 "#,
     ),
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/minibatchqueue.html
+        // Example 3, "Use minibatchqueue in Custom Training Loop", on the first
+        // 512 images of the digitTrain4DArrayData fixture for 2 epochs (the
+        // doc uses 5000 images and 10 epochs).
+        "minibatchqueue",
+        MINIBATCHQUEUE_EXAMPLE_3,
+    ),
 ];
 
-/// minibatchqueue R2026a example 3 (see `minibatchqueue_custom_training_loop_example`).
-#[allow(dead_code)] // The browser suite includes this file and runs only DOC_EXAMPLES.
-pub const MINIBATCHQUEUE_EXAMPLE_3: &str =
+const MINIBATCHQUEUE_EXAMPLE_3: &str =
         "[XTrain,YTrain] = digitTrain4DArrayData;\n\
          XTrain = XTrain(:,:,:,1:512); YTrain = YTrain(1:512);\n\
          dsX = arrayDatastore(XTrain,IterationDimension=4);\n\

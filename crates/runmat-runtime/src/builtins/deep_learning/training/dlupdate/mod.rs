@@ -17,6 +17,43 @@ use learnables::*;
 
 const DLUPDATE_MAX_DEPTH: usize = 256;
 
+/// What runs at each matching leaf of the parameter trees.
+pub(in crate::builtins::deep_learning) enum LeafUpdate<'a> {
+    /// `dlupdate(fun, ...)`: the user's function handle.
+    Callback(&'a Value),
+    /// `adamupdate` over a parameter container: the leaves are
+    /// `{parameters, grad, averageGrad, averageSqGrad}`; `controls` holds the
+    /// iteration and hyperparameters. A fresh moment (`[]` at the first
+    /// iteration) traverses the grad tree and reaches the leaf as `[]`.
+    Adam {
+        controls: &'a [Value],
+        fresh_average: bool,
+        fresh_square: bool,
+    },
+}
+
+/// Runs `update` over matching parameter trees (dlnetwork, Learnables
+/// tables and structs, structs, struct arrays and cell arrays) and returns
+/// one rebuilt tree per requested output.
+pub(in crate::builtins::deep_learning) async fn update_parameter_trees(
+    runtime: Option<&crate::context::RuntimeContext>,
+    update: &LeafUpdate<'_>,
+    trees: &[Value],
+    requested_outputs: usize,
+) -> BuiltinResult<Vec<Value>> {
+    preflight::matching_trees(trees)?;
+    let outputs = dlupdate_node(runtime, update, trees, requested_outputs, 0).await?;
+    outputs.with_owned_output_storage(|outputs| {
+        into_owned_outputs(outputs).map(|values| values.into_iter().collect())
+    })
+}
+
+/// True for the parameter containers `dlupdate` and the solver updates
+/// traverse; numeric arrays and dlarray values are leaves.
+pub(in crate::builtins::deep_learning) fn is_parameter_tree(value: &Value) -> bool {
+    is_tree_container(value)
+}
+
 fn into_owned_outputs(
     values: runmat_value::OutputListStorage,
 ) -> BuiltinResult<runmat_value::OwnedOutputListValues> {
@@ -79,7 +116,8 @@ async fn dlupdate_in_runtime(
 
     let requested_outputs = requested_outputs.unwrap_or(1);
     preflight::matching_trees(&trees)?;
-    let outputs = dlupdate_node(runtime, &function, &trees, requested_outputs, 0).await?;
+    let update = LeafUpdate::Callback(&function);
+    let outputs = dlupdate_node(runtime, &update, &trees, requested_outputs, 0).await?;
     outputs.with_owned_output_storage(|outputs| {
         let result = if requested_outputs == 0 {
             Value::OutputList(outputs)
@@ -114,7 +152,7 @@ fn is_function_handle(value: &Value) -> bool {
 #[async_recursion::async_recursion(?Send)]
 async fn dlupdate_node(
     runtime: Option<&crate::context::RuntimeContext>,
-    function: &Value,
+    function: &LeafUpdate<'_>,
     values: &[Value],
     requested_outputs: usize,
     depth: usize,
