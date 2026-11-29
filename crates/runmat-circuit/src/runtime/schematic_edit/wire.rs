@@ -94,7 +94,7 @@ fn net_name(e: &Editor, end: &End) -> String {
         .unwrap_or_default()
 }
 
-fn describe(e: &Editor, end: &End) -> String {
+pub(super) fn describe(e: &Editor, end: &End) -> String {
     match end {
         End::Pin { comp, pin } => {
             let c = &e.project.netlist.components[*comp];
@@ -107,7 +107,12 @@ fn describe(e: &Editor, end: &End) -> String {
 /// Adds `adds` to `end`'s group: into the first statement that reaches its net; for an end on
 /// no net yet, into the statement that already holds one of the names in `adds`; else as a new
 /// `connect` statement with the end.
-fn attach(e: &mut Editor, at: &Place, end: &End, mut adds: Vec<Endpoint>) -> Result<(), EditError> {
+pub(super) fn attach(
+    e: &mut Editor,
+    at: &Place,
+    end: &End,
+    mut adds: Vec<Endpoint>,
+) -> Result<(), EditError> {
     let mut statements = e
         .net_of(end)
         .map(|n| e.statements_of(at.sheet, &at.instance, n))
@@ -316,7 +321,7 @@ pub(super) fn disconnect(e: &mut Editor) -> Result<String, EditError> {
 /// Gives the net of `end` the name `name`: a wire already named elsewhere on the sheet joins it;
 /// a group with a name is renamed (its `net` declaration keeps the old name as `renamed_from`);
 /// an unnamed group takes the name.
-fn name_net(e: &mut Editor, at: &Place, end: &End, name: &str) -> Result<(), EditError> {
+pub(super) fn name_net(e: &mut Editor, at: &Place, end: &End, name: &str) -> Result<(), EditError> {
     let new = Endpoint::Net(name.to_owned());
     let current = e.net_of(end);
     let statements = current
@@ -370,20 +375,6 @@ fn name_net(e: &mut Editor, at: &Place, end: &End, name: &str) -> Result<(), Edi
         e.replace(decl.source.start as usize, decl.source.end as usize, text);
     }
     Ok(())
-}
-
-/// `schematic.net-label`: names the picked wire's or pin's net.
-pub(super) fn net_label(e: &mut Editor) -> Result<String, EditError> {
-    let name = e
-        .value_str("name")
-        .ok_or_else(|| EditError::new("type the net's name"))?;
-    let on = e
-        .pick("on", 0)
-        .ok_or_else(|| EditError::new("click the wire or pin the label names"))?;
-    let end = e.resolve(&on)?;
-    let at = place(e, &[&end])?;
-    name_net(e, &at, &end, &name)?;
-    Ok(format!("Labelled {} {name}", describe(e, &end)))
 }
 
 /// `schematic.power-port`: joins the picked pin or wire to a global rail, declaring the rail

@@ -221,6 +221,9 @@ pub enum SelectKind {
     Bus,
     /// A sheet's harness of an interface (`harness USB : usb2`).
     Harness,
+    /// A net's label: the name its sheet writes in the net's `connect` statements
+    /// (`connect [net.FBK, R1."1"]`).
+    NetLabel,
 }
 
 impl SelectKind {
@@ -291,6 +294,7 @@ impl SelectKind {
             Directive => "directive",
             Bus => "bus",
             Harness => "harness",
+            NetLabel => "net label",
         }
     }
 }
