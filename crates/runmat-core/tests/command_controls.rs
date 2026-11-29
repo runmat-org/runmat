@@ -496,23 +496,18 @@ fn clc_emits_clear_screen_control_stream() {
 }
 
 #[test]
-fn plotting_commands_require_an_explicit_rendering_service() {
+fn plotting_commands_flush_headless_without_a_rendering_service() {
     let _plot_guard = isolate_plot_test();
     let mut engine = gc_test_context(RunMatSession::new).unwrap();
 
+    // MATLAB -batch completes drawnow without a display; a renderer-free
+    // Core session does the same and keeps the figure state.
     let result = runmat_core::execute_text_request_for_testing(
         &mut engine,
-        "figure; plot([1 2], [3 4]); axis off; axis on; axis manual; axis ij; axis xy; drawnow;",
+        "figure; plot([1 2], [3 4]); axis off; axis on; axis manual; axis ij; axis xy; drawnow; drawnow limitrate; drawnow nocallbacks; n = numel(get(gca, 'Children'));",
     )
     .unwrap();
-    let error = result
-        .error
-        .as_ref()
-        .expect("renderer-free Core refuses presentation");
-    assert_eq!(
-        error.identifier(),
-        Some("RunMat:RuntimeContext:CapabilityUnavailable")
-    );
+    assert!(result.error.is_none(), "{:?}", result.error);
 }
 
 #[test]

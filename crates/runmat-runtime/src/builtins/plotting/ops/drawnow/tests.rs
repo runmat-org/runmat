@@ -112,7 +112,7 @@ fn all_controls_preserve_distinct_rate_and_callback_requests() {
 }
 
 #[test]
-fn no_figure_still_requires_processed_callbacks_and_no_service_is_not_success() {
+fn no_figure_still_requires_processed_callbacks_and_no_service_flushes_headless() {
     let (runtime, requests, _) = selected_runtime(GraphicsFlushReceipt {
         presentation: GraphicsPresentation::NoFigure,
         callbacks: GraphicsCallbackReceipt::Processed,
@@ -128,16 +128,44 @@ fn no_figure_still_requires_processed_callbacks_and_no_service_is_not_success() 
     );
     assert_eq!(requests.borrow().len(), 1);
 
+    // No presentation host: every control completes headlessly, as MATLAB
+    // -batch does, and the status extension reports success.
     let absent = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+    absent.set_language_mode(RuntimeLanguageMode::RunMat);
+    absent.set_runmat_extensions_enabled(true);
+    for control in ["", "limitrate", "nocallbacks", "limitrate nocallbacks", "update", "expose"] {
+        let args = control
+            .split_whitespace()
+            .map(Value::from)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            block_on(drawnow_builtin(
+                Some(absent.clone()),
+                Some(0),
+                crate::builtins::common::test_support::builtin_arguments(args)
+            ))
+            .unwrap(),
+            Value::output_list(Vec::new()),
+            "headless drawnow {control}"
+        );
+    }
     assert_eq!(
         block_on(drawnow_builtin(
             Some(absent),
+            Some(1),
+            crate::builtins::common::test_support::builtin_arguments(vec![])
+        ))
+        .unwrap(),
+        Value::Bool(true)
+    );
+    assert_eq!(
+        block_on(drawnow_builtin(
+            None,
             Some(0),
             crate::builtins::common::test_support::builtin_arguments(vec![])
         ))
-        .unwrap_err()
-        .identifier(),
-        Some(crate::context::RuntimeCapabilityError::IDENTIFIER)
+        .unwrap(),
+        Value::output_list(Vec::new())
     );
     struct RefusedPreparation;
     impl RuntimeGraphicsPresentationService for RefusedPreparation {

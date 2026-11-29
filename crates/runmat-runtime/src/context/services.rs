@@ -2800,6 +2800,15 @@ impl RuntimeServicePorts {
         })
     }
 
+    /// The presenter `drawnow` flushes through: the selected host, or a
+    /// headless presenter when the session has none. Headless sessions
+    /// complete the flush as MATLAB `-batch` does, without a display.
+    pub fn graphics_flush_presentation(&self) -> Rc<dyn RuntimeGraphicsPresentationService> {
+        self.graphics_presentation()
+            .cloned()
+            .unwrap_or_else(super::graphics_presentation::headless_graphics_presentation)
+    }
+
     pub fn require_graphics_presentation(
         &self,
         operation: impl Into<String>,

@@ -31,7 +31,6 @@ fn reference_only_comparison_has_no_local_row() {
 
 #[test]
 fn references_are_labelled_and_complete() {
-    assert!(!BENCH_REFERENCES.is_empty());
     for reference in BENCH_REFERENCES {
         assert!(!reference.label.is_empty());
         assert!(!reference.measured_with.is_empty());

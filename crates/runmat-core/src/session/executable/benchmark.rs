@@ -369,6 +369,16 @@ mod tests {
         for reference in runmat_runtime::builtins::timing::timeit::bench::BENCH_REFERENCES {
             assert!(stdout.contains(reference.label), "{stdout}");
         }
+
+        // A session with no presentation host runs every task too: drawnow
+        // completes headlessly, as MATLAB -batch does.
+        let mut headless = RunMatSession::with_options(false, false).unwrap();
+        let result = crate::execute_text_request_for_testing(
+            &mut headless,
+            "t = bench(1); assert(isequal(size(t), [1 6]) && all(isfinite(t)) && all(t >= 0)); close all;",
+        )
+        .unwrap();
+        assert!(result.error.is_none(), "headless bench: {:?}", result.error);
     }
 
     #[cfg(not(target_arch = "wasm32"))]

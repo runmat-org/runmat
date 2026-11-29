@@ -58,15 +58,6 @@ async fn bench_builtin(
             "bench runs its tasks through a RunMat session",
         )
     })?;
-    if count > 0 && runtime.service_ports().graphics_presentation().is_none() {
-        // The 2-D and 3-D tasks flush each frame with drawnow, which needs a
-        // host that presents figures. Fail before any task runs rather
-        // than after four of six timings.
-        return Err(bench_error(
-            "RunMat:bench:GraphicsUnavailable",
-            "bench times 2-D and 3-D graphics, and this session has no figure display; run it with a display or in the browser, or use bench(0) to show the reference computers",
-        ));
-    }
     let measured = match NonZeroUsize::new(count) {
         Some(count) => Some(
             measure_selected_benchmark(&runtime, count, async |task| {
