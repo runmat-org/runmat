@@ -11,18 +11,30 @@ pub(super) const MAX_TENSOR_BYTES: usize = 8 * 1024 * 1024;
 /// Inspect only the exact two-word, local shape argument of a saved Reshape.
 /// Integer tensors do not enter the serving-value evaluator.
 pub(super) fn reshape_dimensions(node: &Node<'_>, dtype: u64) -> Result<[i64; 2]> {
+    let words = integer_words(node, dtype, Some(2))?;
+    Ok([words[0], words[1]])
+}
+
+/// The scalar axis Const of a ConcatV2.
+pub(super) fn concat_axis(node: &Node<'_>, dtype: u64) -> Result<i64> {
+    Ok(integer_words(node, dtype, None)?[0])
+}
+
+/// The integer words of a local int32/int64 Const: a rank-one tensor of
+/// `length` words, or a scalar when `length` is None.
+fn integer_words(node: &Node<'_>, dtype: u64, length: Option<usize>) -> Result<Vec<i64>> {
     let (field, width) = match dtype {
         3 => (7, 4),  // DT_INT32, int_val
         9 => (10, 8), // DT_INT64, int64_val
         _ => {
             return Err(Unsupported(
-                "TensorFlow Reshape requires an int32 or int64 shape",
+                "TensorFlow shape and axis operands must be int32 or int64",
             ))
         }
     };
     if node.op != "Const" || !node.inputs.is_empty() {
         return Err(Unsupported(
-            "TensorFlow Reshape requires a local, dependency-free shape Const",
+            "TensorFlow shape and axis operands must be local, dependency-free Consts",
         ));
     }
     node.check_attributes(&["dtype", "value"])?;
@@ -33,7 +45,7 @@ pub(super) fn reshape_dimensions(node: &Node<'_>, dtype: u64) -> Result<[i64; 2]
         != Some(dtype)
     {
         return Err(Invalid(
-            "TensorFlow Reshape shape dtype differs from Tshape",
+            "TensorFlow shape or axis Const dtype differs from its index type",
         ));
     }
     let bytes = node
@@ -41,16 +53,17 @@ pub(super) fn reshape_dimensions(node: &Node<'_>, dtype: u64) -> Result<[i64; 2]
         .ok_or(Invalid("TensorFlow shape Const lacks a TensorProto"))?
         .bytes()?;
     if bytes.len() > 256 {
-        return Err(Invalid("TensorFlow Reshape shape Const exceeds its bound"));
+        return Err(Invalid("TensorFlow shape or axis Const exceeds its bound"));
     }
+    let expected = length.unwrap_or(1);
     let (mut declared, mut dimensions, mut version, mut raw) = (None, None, None, None);
-    let mut words = [0i64; 2];
+    let mut words = vec![0i64; expected];
     let mut count = 0;
     let mut wire = Wire::new(bytes);
     let mut push = |unsigned: u64| -> Result<()> {
         let word = unsigned as i64;
         if count == words.len() || (width == 4 && i32::try_from(word).is_err()) {
-            return Err(Invalid("invalid TensorFlow Reshape shape words"));
+            return Err(Invalid("invalid TensorFlow shape or axis words"));
         }
         words[count] = word;
         count += 1;
@@ -74,21 +87,23 @@ pub(super) fn reshape_dimensions(node: &Node<'_>, dtype: u64) -> Result<[i64; 2]
             }
             _ => {
                 return Err(Invalid(
-                    "unexpected field in TensorFlow Reshape shape tensor",
+                    "unexpected field in TensorFlow shape or axis tensor",
                 ))
             }
         }
     }
-    if declared != Some(dtype)
-        || dimensions.as_deref() != Some(&[Some(2)][..])
-        || version.unwrap_or(0) != 0
-    {
-        return Err(Invalid(
-            "TensorFlow Reshape needs an exact rank-one shape tensor of length two",
-        ));
+    let rank_matches = match length {
+        Some(length) => dimensions.as_deref() == Some(&[Some(length)][..]),
+        None => dimensions.as_deref().is_none_or(|dims| dims.is_empty()),
+    };
+    if declared != Some(dtype) || !rank_matches || version.unwrap_or(0) != 0 {
+        return Err(Invalid(match length {
+            Some(_) => "TensorFlow Reshape needs an exact rank-one shape tensor of length two",
+            None => "TensorFlow ConcatV2 axis must be a scalar Const",
+        }));
     }
     match raw {
-        Some(raw) if count == 0 && raw.len() == 2 * width => {
+        Some(raw) if count == 0 && raw.len() == expected * width => {
             for (slot, word) in words.iter_mut().zip(raw.chunks_exact(width)) {
                 *slot = if width == 4 {
                     i64::from(i32::from_le_bytes(word.try_into().expect("four bytes")))
@@ -97,10 +112,10 @@ pub(super) fn reshape_dimensions(node: &Node<'_>, dtype: u64) -> Result<[i64; 2]
                 };
             }
         }
-        None if count == 2 => {}
+        None if count == expected => {}
         _ => {
             return Err(Invalid(
-                "TensorFlow Reshape shape must contain exactly two explicit words",
+                "TensorFlow shape or axis Const has the wrong number of words",
             ))
         }
     }
