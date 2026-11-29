@@ -320,7 +320,14 @@ t = listSecrets;
 assert(height(t) == 1 && t.SecretName(1) == "Team/Api");
 renameSecret("Team/Api", "Renamed");
 removeSecretMetadata("Renamed", Keys="Tier");
-assert(~any(keys(getSecretMetadata("Renamed")) == "Tier"));
+m2 = getSecretMetadata("Renamed");
+assert(isequal(m2("Owner"), {"ops"}));
+try
+    m2("Tier");
+    error("expected Tier removed");
+catch err
+    assert(~strcmp(err.message, "expected Tier removed"));
+end
 removeSecret("Renamed");
 assert(~isSecret("Renamed"));
 try
