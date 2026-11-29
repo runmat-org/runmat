@@ -1512,11 +1512,17 @@ pub fn gc_reset_for_test() -> Result<()> {
 
 /// Serializes tests that use the process-wide GC heap. Collection skips while another thread
 /// allocates, borrows or holds roots, so a test that asserts what a collection frees must not
-/// share the heap with another test.
+/// share the heap with another guarded test.
 static GC_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Exclusive use of a clean GC heap for one test, held until the guard drops. Tests that need
+/// Exclusive use of the GC heap among guarded tests, held until the guard drops. Tests that need
 /// both this guard and `runmat_filesystem::provider_override_lock` take the provider lock first.
+///
+/// The guard never frees a live allocation. Taking it and dropping it run a collection, which
+/// frees only unreachable values and defers while another thread allocates, borrows or holds
+/// roots, so tests that run beside a guarded test without a guard keep valid handles. A test
+/// binary whose every GC user is guarded can still call [`gc_reset_for_test`] while holding the
+/// guard when it needs an empty heap.
 #[must_use = "the GC heap is exclusive only while the guard is held"]
 pub struct GcTestGuard {
     _lock: std::sync::MutexGuard<'static, ()>,
@@ -1524,24 +1530,34 @@ pub struct GcTestGuard {
 
 impl Drop for GcTestGuard {
     fn drop(&mut self) {
-        // Leave a clean heap for the next test; the lock is released after the reset.
-        let _ = gc_reset_for_test();
+        // Free what this test left unreachable; the lock is released afterwards.
+        prepare_heap_for_test();
     }
 }
 
-/// Takes the GC test lock and resets the heap. Async tests hold the guard across their awaits;
-/// synchronous tests can use [`gc_test_context`].
+/// Default configuration, fresh statistics and a collection of unreachable values. Live and
+/// rooted allocations, including other tests' values, stay valid.
+fn prepare_heap_for_test() {
+    // The configuration keeps the same generation count unless a test changed it; restoring a
+    // different count needs an empty heap, so a refusal keeps the current one.
+    let _ = gc_configure(GcConfig::default());
+    let _ = gc_collect_major();
+    GC.stats.reset();
+}
+
+/// Takes the GC test lock and collects unreachable values. Async tests hold the guard across
+/// their awaits; synchronous tests can use [`gc_test_context`].
 pub fn gc_test_guard() -> GcTestGuard {
-    // A test that panicked while holding the lock leaves nothing to recover but the heap,
-    // which the reset below clears.
+    // A test that panicked while holding the lock leaves no shared state to recover: the heap
+    // keeps only reachable values.
     let lock = GC_TEST_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    gc_reset_for_test().expect("GC reset should succeed");
+    prepare_heap_for_test();
     GcTestGuard { _lock: lock }
 }
 
-/// Runs `test_fn` with exclusive use of a clean GC heap.
+/// Runs `test_fn` while holding the GC test guard.
 pub fn gc_test_context<F, R>(test_fn: F) -> R
 where
     F: FnOnce() -> R,
