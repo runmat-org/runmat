@@ -671,7 +671,14 @@ impl LoweringCtx {
             .last()
             .and_then(|aliases| aliases.get(name))
         {
-            if let Some(function) = self.function_names.get(target_name) {
+            // A private target is published either as the primary function of
+            // its own source or as a function declared in the current source.
+            if let Some(function) = self
+                .module_function_names
+                .get(&self.module)
+                .and_then(|names| names.get(target_name))
+                .or_else(|| self.function_names.get(target_name))
+            {
                 return Some(*function);
             }
         }
