@@ -43,7 +43,17 @@ pub fn edit_form(
         .ok_or_else(|| EditError::new(format!("`{id}` isn't an item Edit can reopen")))?;
     if matches!(
         kind,
-        "component" | "analysis" | "probe" | "text" | "pad" | "entry" | "port" | "no-erc"
+        "component"
+            | "analysis"
+            | "probe"
+            | "text"
+            | "pad"
+            | "entry"
+            | "port"
+            | "no-erc"
+            | "power"
+            | "directive"
+            | "hand-wire"
     ) {
         let project = load(path, text, files, options).map_err(|diagnostics| EditError {
             message: format!(
@@ -61,7 +71,7 @@ pub fn edit_form(
                 json!({ "text": super::schematic_edit::part::note_text(&project, id)? }),
             )),
             // A port, a sheet symbol's entry or a No-ERC mark reopens its command.
-            "entry" | "port" | "no-erc" => {
+            "entry" | "port" | "no-erc" | "power" | "directive" | "hand-wire" => {
                 let (command, values) = super::schematic_edit::item_form(&project, id)?;
                 Ok(form(command, values))
             }

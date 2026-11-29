@@ -255,7 +255,14 @@ pub fn eco_scenario() -> EcoScenario {
 pub fn large_index(params: &LargeParams) -> crate::index::CircuitIndex {
     use crate::board_rules::{BoardGraph, BoardRules};
     let (pool, design, nl, mut board) = large(params);
-    let mut index = crate::index::build_index(&design, &nl, &pool, &nl.diagnostics, &[]);
+    let mut index = crate::index::build_index(
+        &design,
+        &nl,
+        &pool,
+        &nl.diagnostics,
+        &[],
+        &Default::default(),
+    );
     let (mut rules, _) = BoardRules::for_board(&board);
     rules.rebuild(&BoardGraph::new(&board, &[]));
     let fills = crate::zone::fill_zones(&mut board, &rules, &[]);

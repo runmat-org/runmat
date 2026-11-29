@@ -31,6 +31,9 @@ const EDITABLE: &[SelectKind] = &[
     K::Pad,
     K::Port,
     K::NoErc,
+    K::PowerPort,
+    K::Directive,
+    K::Wire,
     K::Analysis,
     K::Probe,
 ];
@@ -446,6 +449,54 @@ pub(super) fn add(catalog: &mut Catalog) {
             ],
             vec![
                 vec![edit_entry("edit-port", "Edit port")],
+                vec![c("design.show-source"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        // A pin's power port.
+        context_menu(
+            K::PowerPort,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "design.show-source",
+                "design.copy-reference",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-power-port", "Edit power port")],
+                vec![c("design.show-source"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        // A differential pair, a blanket, or a net's class or parameters.
+        context_menu(
+            K::Directive,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "design.show-source",
+                "design.copy-reference",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-directive", "Edit directive")],
+                vec![c("design.show-source"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        // A wire drawn by hand (its path recorded).
+        context_menu(
+            K::Wire,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "design.show-source",
+                "design.copy-reference",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-wire", "Edit wire")],
                 vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("circuit.delete")],
             ],

@@ -162,7 +162,8 @@ pub fn edit(
         {
             super::schematic_edit::part::delete_notes(&project, files, request)
         }
-        // Ports, entries and No-ERC marks are statements of their sheet.
+        // Ports, entries, No-ERC marks, power ports and directives are statements of their
+        // sheet; a drawn wire's path is a record of the lock.
         "circuit.delete"
             if !request.selection.is_empty()
                 && request

@@ -176,6 +176,15 @@ pub(super) fn params_entries(
         .collect()
 }
 
+/// Parameters as a statement's entries write them (`max_length = 50 mm, impedance = 90 ohm`).
+pub(crate) fn params_text(params: &BTreeMap<String, Param>) -> Print {
+    Ok(params_entries(params, &[])?
+        .into_iter()
+        .map(|(k, v)| format!("{k} = {v}"))
+        .collect::<Vec<_>>()
+        .join(", "))
+}
+
 pub(super) fn part_entries(part: &PartRef) -> Vec<(String, String)> {
     match part {
         PartRef::Part(part) => vec![("device".into(), name(part))],

@@ -17,6 +17,7 @@
 //! included. The edited source is compiled before it's returned, so a wire that would join two
 //! differently named nets is refused with the compiler's message.
 
+mod directive;
 pub(super) mod part;
 mod items;
 mod sheet;
@@ -108,12 +109,14 @@ pub(super) const COMMANDS: &[&str] = &[
     "schematic.text",
 ];
 
-/// Whether `circuit.delete` of `id` is a schematic edit (a port, an entry, a No-ERC mark).
+/// Whether `circuit.delete` of `id` is a schematic edit (a port, an entry, a No-ERC mark, a
+/// power port, a directive, a drawn wire).
 pub(super) fn deletes(id: &str) -> bool {
     items::is_item(id)
 }
 
-/// The command and values Edit reopens a port, an entry or a No-ERC mark in.
+/// The command and values Edit reopens a port, an entry, a No-ERC mark, a power port, a
+/// directive or a drawn wire in.
 pub(super) fn item_form(project: &Project, id: &str) -> Result<(&'static str, Value), EditError> {
     items::form(project, id)
 }
@@ -141,7 +144,7 @@ pub(super) fn run(
         "schematic.sheet-entry" => sheet::sheet_entry(&mut e)?,
         "schematic.repeat-channel" => sheet::repeat_channel(&mut e)?,
         "schematic.no-erc" => sheet::no_erc(&mut e)?,
-        "schematic.directive" => sheet::directive(&mut e)?,
+        "schematic.directive" => directive::directive(&mut e)?,
         "schematic.place-bus" => sheet::bus(&mut e)?,
         "schematic.place-harness" => sheet::harness(&mut e)?,
         "circuit.delete" => items::delete(&mut e)?,
@@ -276,6 +279,9 @@ pub(super) struct Editor<'a> {
     pub edits: Vec<TextEdit>,
     /// A hand-drawn wire's path, recorded in the lock with the edit.
     pub wire: Option<WireRequest>,
+    /// Hand-drawn wires whose recorded paths go (Delete on a wire's row, or an Edit that moves
+    /// its ends).
+    pub drop_wires: Vec<WireKey>,
 }
 
 impl<'a> Editor<'a> {
@@ -285,6 +291,7 @@ impl<'a> Editor<'a> {
             request,
             edits: Vec::new(),
             wire: None,
+            drop_wires: Vec::new(),
         }
     }
 
@@ -596,7 +603,7 @@ impl<'a> Editor<'a> {
     fn finish(self, files: &Files, summary: String) -> Result<EditOutput, EditError> {
         let project = self.project;
         let path = &project.circuit_path;
-        if self.edits.is_empty() && self.wire.is_none() {
+        if self.edits.is_empty() && self.wire.is_none() && self.drop_wires.is_empty() {
             return Ok(EditOutput {
                 report: None,
                 files: Vec::new(),
@@ -636,7 +643,7 @@ impl<'a> Editor<'a> {
                 },
             ));
         }
-        if let Some(lock) = hand_wires(&next, self.wire) {
+        if let Some(lock) = hand_wires(&next, self.wire, &self.drop_wires) {
             out.extend(lock_change(&next, &lock, true));
         }
         Ok(EditOutput {
@@ -647,12 +654,17 @@ impl<'a> Editor<'a> {
     }
 }
 
-/// The lock with `wire` recorded and every hand-drawn wire whose pins left one net dropped,
-/// when either changes it. Recording a wire records every symbol's place too: the waypoints
-/// are in the frame the recorded places fix.
-fn hand_wires(next: &Project, wire: Option<WireRequest>) -> Option<crate::ids::LockSection> {
+/// The lock with `wire` recorded, the wires in `drop` and every hand-drawn wire whose pins left
+/// one net dropped, when any of them changes it. Recording a wire records every symbol's place
+/// too: the waypoints are in the frame the recorded places fix.
+fn hand_wires(
+    next: &Project,
+    wire: Option<WireRequest>,
+    drop: &[WireKey],
+) -> Option<crate::ids::LockSection> {
     let mut lock = next.lock.clone();
-    let stale = crate::schematic::hand::stale(&next.netlist, &lock.wires);
+    let mut stale = crate::schematic::hand::stale(&next.netlist, &lock.wires);
+    stale.extend(drop.iter().filter(|k| lock.wires.contains_key(k)).cloned());
     for k in &stale {
         lock.wires.remove(k);
     }

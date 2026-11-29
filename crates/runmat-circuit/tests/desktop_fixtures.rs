@@ -86,7 +86,7 @@ fn circuit_fixture() {
         erc.len()
     );
     let findings = review::run_all(&nl, pool, &ReviewOptions::default());
-    let mut index = build_index(design, &nl, pool, &erc, &findings);
+    let mut index = build_index(design, &nl, pool, &erc, &findings, &Default::default());
 
     let mut board = sc.board.clone();
     fixture::seed_violations(&mut board, 2);

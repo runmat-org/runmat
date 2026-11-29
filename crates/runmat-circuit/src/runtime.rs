@@ -938,6 +938,7 @@ pub fn compile(path: &str, text: &str, files: &Files, options: &CompileOptions) 
         &project.pool,
         &erc,
         &findings,
+        &project.lock,
     );
     values::note_files(&mut index, files);
     let mut diagnostics = Vec::new();
@@ -1003,6 +1004,7 @@ pub fn check(path: &str, text: &str, files: &Files, options: &CompileOptions) ->
         &project.pool,
         &erc,
         &findings,
+        &project.lock,
     );
     values::note_files(&mut index, files);
     let mut diagnostics: Vec<Diagnostic> = Vec::new();

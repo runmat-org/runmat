@@ -213,6 +213,10 @@ pub enum SelectKind {
     Dimension,
     /// A schematic pin's No-ERC mark (`no_erc = [R4.1]`).
     NoErc,
+    /// A schematic pin's power port: the pin on a global rail (`connect [net.GND, R1."2"]`).
+    PowerPort,
+    /// A schematic directive: a differential pair, a blanket, a net's class or parameters.
+    Directive,
 }
 
 impl SelectKind {
@@ -279,6 +283,8 @@ impl SelectKind {
             Probe => "probe",
             Dimension => "dimension",
             NoErc => "No-ERC mark",
+            PowerPort => "power port",
+            Directive => "directive",
         }
     }
 }

@@ -987,3 +987,205 @@ fn a_no_erc_mark_has_a_row_that_moves_it_and_deletes_it() {
     t = run_on(&t, "circuit.delete", json!({}), &["no-erc://J1.2"], None);
     assert_eq!(marks(&t), before, "{t}");
 }
+
+#[test]
+fn a_power_port_has_a_row_that_moves_it_and_deletes_it() {
+    let t0 = wired_regulator();
+    let power = |t: &str| -> Vec<(String, String)> {
+        index(t)
+            .hierarchy
+            .into_iter()
+            .find(|r| r.path == "/")
+            .expect("root")
+            .power
+            .into_iter()
+            .map(|p| (p.pin, p.rail))
+            .collect()
+    };
+    let before = power(&t0);
+    let (pin, _) = before
+        .iter()
+        .find(|(p, rail)| rail == "GND" && p.starts_with("C1."))
+        .cloned()
+        .unwrap_or_else(|| panic!("C1 has no pin on GND: {before:?}"));
+    // A pin on another named net isn't joined to a rail: the drawing would carry two names.
+    let refused = run(
+        &t0,
+        "schematic.power-port",
+        json!({ "net": "GND", "on": ["pin:U1.VOUT"] }),
+    )
+    .expect_err("a power port on +3V3's pin");
+    assert!(
+        refused.contains("+3V3") && refused.contains("GND"),
+        "{refused}"
+    );
+    let id = format!("power://{pin}");
+    let form = runtime::edit_form(PATH, &t0, &files(&t0), &CompileOptions::default(), &id)
+        .unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(form.command, "schematic.power-port");
+    assert_eq!(form.values["net"], json!("GND"));
+    assert_eq!(form.values["on"], json!([format!("pin:{pin}")]));
+    // Confirming the form unchanged changes nothing; another rail moves the pin to it.
+    let same = run_on(
+        &t0,
+        "schematic.power-port",
+        Value::Object(form.values.clone()),
+        &[],
+        Some(&id),
+    );
+    assert_eq!(same, t0);
+    let moved = run_on(
+        &t0,
+        "schematic.power-port",
+        json!({ "net": "+3V3", "on": [format!("pin:{pin}")] }),
+        &[],
+        Some(&id),
+    );
+    let now = power(&moved);
+    assert!(now.contains(&(pin.clone(), "+3V3".to_owned())), "{moved}");
+    assert_eq!(now.len(), before.len(), "{moved}");
+    let deleted = run_on(&t0, "circuit.delete", json!({}), &[id.as_str()], None);
+    let now = power(&deleted);
+    assert!(!now.iter().any(|(p, _)| *p == pin), "{deleted}");
+    assert_eq!(now.len() + 1, before.len(), "{deleted}");
+}
+
+#[test]
+fn a_directive_has_a_row_that_edits_it_in_place_and_deletes_it() {
+    let t0 = wired_regulator();
+    let vin = net_of(&t0, "U1", "VIN");
+    let rows = |t: &str| index(t).directives;
+    let base = rows(&t0).len();
+    let t = step(
+        &t0,
+        "schematic.directive",
+        json!({ "type": "parameters", "nets": [vin], "value": "max_length = 50 mm" }),
+    );
+    let row = rows(&t)
+        .into_iter()
+        .find(|r| r.kind == "parameters")
+        .unwrap_or_else(|| panic!("no parameter row\n{t}"));
+    assert_eq!(row.params, "max_length = 50 mm");
+    let form = runtime::edit_form(PATH, &t, &files(&t), &CompileOptions::default(), &row.id)
+        .unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(form.command, "schematic.directive");
+    assert_eq!(form.values["type"], json!("parameters"));
+    assert_eq!(form.values["value"], json!("max_length = 50 mm"));
+    let edited = run_on(
+        &t,
+        "schematic.directive",
+        json!({ "type": "parameters", "nets": form.values["nets"], "value": "max_length = 40 mm" }),
+        &[],
+        Some(&row.id),
+    );
+    let now = rows(&edited);
+    assert_eq!(now.len(), base + 1, "{edited}");
+    assert!(
+        now.iter()
+            .any(|r| r.id == row.id && r.params == "max_length = 40 mm"),
+        "{edited}"
+    );
+    // Another type is refused: Edit keeps the directive's type.
+    let request = EditRequest {
+        replace: Some(row.id.clone()),
+        command: "schematic.directive".into(),
+        values: json!({ "type": "net_class", "nets": [vin], "value": "power" })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        ..Default::default()
+    };
+    let refused = runtime::edit(PATH, &t, &files(&t), &request).expect_err("a type change");
+    assert!(refused.message.contains("type"), "{}", refused.message);
+    // Delete takes the parameters off; the power flag the net's power port set stays.
+    let deleted = run_on(
+        &edited,
+        "circuit.delete",
+        json!({}),
+        &[row.id.as_str()],
+        None,
+    );
+    assert_eq!(rows(&deleted).len(), base, "{deleted}");
+    assert!(!deleted.contains("max_length"), "{deleted}");
+    assert_eq!(
+        deleted.matches("power_flag").count(),
+        t0.matches("power_flag").count(),
+        "{deleted}"
+    );
+}
+
+#[test]
+fn a_drawn_wire_has_a_row_that_reopens_it_and_deletes_its_path() {
+    let lock_path = "/p/reg.circuit.lock";
+    let t0 = wired_regulator();
+    let edit =
+        |lock: &str, command: &str, values: Value, selection: &[&str], replace: Option<&str>| {
+            let files: Files = [
+                (PATH.to_owned(), t0.clone()),
+                (lock_path.to_owned(), lock.to_owned()),
+            ]
+            .into_iter()
+            .collect();
+            let request = EditRequest {
+                replace: replace.map(str::to_owned),
+                command: command.into(),
+                values: values.as_object().cloned().unwrap_or_default(),
+                selection: selection.iter().map(|s| s.to_string()).collect(),
+                options: CompileOptions::default(),
+            };
+            let out = runtime::edit(PATH, &t0, &files, &request)
+                .unwrap_or_else(|e| panic!("{command}: {}", e.message));
+            assert!(
+                out.files.iter().all(|f| f.path != PATH),
+                "{command} changed the circuit"
+            );
+            out.files
+                .iter()
+                .find(|f| f.path == lock_path)
+                .map(|f| f.text.clone())
+                .unwrap_or_else(|| lock.to_owned())
+        };
+    let wires = |lock: &str| {
+        let files: Files = [
+            (PATH.to_owned(), t0.clone()),
+            (lock_path.to_owned(), lock.to_owned()),
+        ]
+        .into_iter()
+        .collect();
+        let out = runtime::compile(PATH, &t0, &files, &CompileOptions::default());
+        (out.index.expect("compiles").hand_wires, files)
+    };
+    // J1.1 and C1.1 are both on VIN: the wire between them is its drawn path alone.
+    let lock = edit(
+        "",
+        "schematic.place-wire",
+        json!({ "from": ["pin:J1.1"], "to": ["pin:C1.1"], "path": ["point:20.32,50.8", "point:20.32,40.64"] }),
+        &[],
+        None,
+    );
+    let (rows, files) = wires(&lock);
+    let [row] = rows.as_slice() else {
+        panic!("{rows:?}\n{lock}")
+    };
+    assert_eq!(
+        (row.a.as_str(), row.b.as_str(), row.corners),
+        ("C1.1", "J1.1", 2)
+    );
+    let form = runtime::edit_form(PATH, &t0, &files, &CompileOptions::default(), &row.id)
+        .unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(form.command, "schematic.place-wire");
+    assert_eq!(form.values["from"], json!(["pin:C1.1"]));
+    assert_eq!(form.values["to"], json!(["pin:J1.1"]));
+    assert_eq!(form.values["path"].as_array().map(Vec::len), Some(2));
+    // Confirming the reopened form keeps one wire; Delete takes its path out of the lock.
+    let again = edit(
+        &lock,
+        "schematic.place-wire",
+        Value::Object(form.values.clone()),
+        &[],
+        Some(&row.id),
+    );
+    assert_eq!(wires(&again).0.len(), 1);
+    let gone = edit(&lock, "circuit.delete", json!({}), &[row.id.as_str()], None);
+    assert!(wires(&gone).0.is_empty(), "{gone}");
+}
