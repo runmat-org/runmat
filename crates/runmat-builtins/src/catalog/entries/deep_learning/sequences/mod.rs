@@ -37,6 +37,13 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &progress_monitor::GROUP_SUB_PLOT,
     &progress_monitor::MONITOR_YSCALE,
     &progress_monitor::EXPORT_PLOT,
+    &progress_monitor::SET_METRICS,
+    &progress_monitor::SET_INFO,
+    &progress_monitor::SET_VISIBLE,
+    &progress_monitor::SET_PROGRESS,
+    &progress_monitor::SET_STATUS,
+    &progress_monitor::SET_XLABEL,
+    &progress_monitor::STOP_CALLBACK,
     &progress_monitor::DIGIT_TRAIN,
 ];
 

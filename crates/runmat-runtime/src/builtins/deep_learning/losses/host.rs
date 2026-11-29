@@ -5,13 +5,14 @@ pub(super) fn evaluate_crossentropy_terms(
     targets: &[f64],
     mode: &ClassificationMode,
 ) -> BuiltinResult<Vec<f64>> {
+    let function = "crossentropy";
     let eps = 1.0e-12;
     let mut out = Vec::with_capacity(predictions.len());
     for (prediction, target) in predictions.iter().zip(targets.iter()) {
         if !(0.0..=1.0).contains(target) {
             return Err(deep_learning_error(
-                "crossentropy",
-                "crossentropy: targets must be probabilities in the range [0, 1]",
+                function,
+                format!("{function}: targets must be probabilities in the range [0, 1]"),
             ));
         }
         let clipped = prediction.clamp(eps, 1.0 - eps);
@@ -23,8 +24,8 @@ pub(super) fn evaluate_crossentropy_terms(
         };
         if !loss.is_finite() {
             return Err(deep_learning_error(
-                "crossentropy",
-                "crossentropy: loss produced a non-finite value",
+                function,
+                format!("{function}: loss produced a non-finite value"),
             ));
         }
         out.push(loss);
@@ -69,11 +70,20 @@ pub(super) fn require_loss_payload_compatible(
     targets: &LossPayload,
     data_format: Option<&Layout>,
 ) -> BuiltinResult<()> {
-    if predictions.shape != targets.shape {
+    let function = predictions.function;
+    let trimmed = |shape: &[usize]| {
+        let end = shape
+            .iter()
+            .rposition(|&extent| extent != 1)
+            .map_or(0, |i| i + 1);
+        shape[..end.max(2.min(shape.len()))].to_vec()
+    };
+    // Trailing singleton dimensions do not change an array's size.
+    if trimmed(&predictions.shape) != trimmed(&targets.shape) {
         return Err(deep_learning_error(
-            "crossentropy",
+            function,
             format!(
-                "crossentropy: targets must match prediction shape {:?}, got {:?}",
+                "{function}: targets must match prediction shape {:?}, got {:?}",
                 predictions.shape, targets.shape
             ),
         ));
@@ -82,8 +92,8 @@ pub(super) fn require_loss_payload_compatible(
     if let (Some(pred_format), Some(target_format)) = (effective_format, targets.format.as_ref()) {
         if pred_format != target_format {
             return Err(deep_learning_error(
-                "crossentropy",
-                "crossentropy: target dlarray format must match prediction format",
+                function,
+                format!("{function}: target dlarray format must match prediction format"),
             ));
         }
     }
@@ -97,10 +107,16 @@ pub(super) struct LossPayload {
     pub(super) dtype: NumericDType,
     pub(super) format: Option<Layout>,
     pub(super) dlarray: bool,
+    /// The loss function that parsed the payload, for error messages.
+    pub(super) function: &'static str,
 }
 
 impl LossPayload {
-    pub(super) fn parse(value: &Value, label: &'static str) -> BuiltinResult<Self> {
+    pub(super) fn parse(
+        value: &Value,
+        label: &'static str,
+        function: &'static str,
+    ) -> BuiltinResult<Self> {
         match value {
             Value::Num(n) if n.is_finite() => Ok(Self {
                 data: vec![*n],
@@ -108,6 +124,7 @@ impl LossPayload {
                 dtype: NumericDType::F64,
                 format: None,
                 dlarray: false,
+                function,
             }),
             Value::Int(i) => Ok(Self {
                 data: vec![i.to_f64()],
@@ -115,6 +132,7 @@ impl LossPayload {
                 dtype: NumericDType::F64,
                 format: None,
                 dlarray: false,
+                function,
             }),
             Value::Tensor(tensor) => {
                 let output_dtype = match tensor.numeric_dtype() {
@@ -132,8 +150,8 @@ impl LossPayload {
                 let data = tensor::tensor_values_f64(tensor);
                 if data.iter().any(|value| !value.is_finite()) {
                     return Err(deep_learning_error(
-                        "crossentropy",
-                        format!("crossentropy: {label} must contain finite numeric values"),
+                        function,
+                        format!("{function}: {label} must contain finite numeric values"),
                     ));
                 }
                 Ok(Self {
@@ -142,29 +160,31 @@ impl LossPayload {
                     dtype: output_dtype,
                     format: None,
                     dlarray: false,
+                    function,
                 })
             }
             Value::Object(object) if object.class_name().is(runmat_types::standard::DL_ARRAY) => {
                 let data = object.properties().get("Data").ok_or_else(|| {
-                    deep_learning_error("crossentropy", "crossentropy: dlarray is missing Data")
+                    deep_learning_error(function, format!("{function}: dlarray is missing Data"))
                 })?;
-                let mut payload = Self::parse(data, label)?;
+                let mut payload = Self::parse(data, label, function)?;
                 let raw_format = object
                     .properties()
                     .get("Format")
-                    .and_then(|value| scalar_text(value, "crossentropy").ok())
+                    .and_then(|value| scalar_text(value, function).ok())
                     .filter(|format| !format.is_empty());
-                payload.format = parse_loss_format(raw_format.as_deref(), &payload.shape, "DataFormat")?;
+                payload.format =
+                    parse_loss_format(raw_format.as_deref(), &payload.shape, "DataFormat", function)?;
                 payload.dlarray = true;
                 Ok(payload)
             }
             Value::GpuTensor(_) => Err(deep_learning_error(
-                "crossentropy",
-                "crossentropy: gpuArray inputs require provider kernels and are tracked by the GPU fast-path audit",
+                function,
+                format!("{function}: gpuArray inputs require provider kernels and are tracked by the GPU fast-path audit"),
             )),
             other => Err(deep_learning_error(
-                "crossentropy",
-                format!("crossentropy: {label} must be a finite numeric array or dlarray, got {other:?}"),
+                function,
+                format!("{function}: {label} must be a finite numeric array or dlarray, got {other:?}"),
             )),
         }
     }
@@ -191,7 +211,7 @@ impl LossPayload {
     ) -> BuiltinResult<Value> {
         let tensor = Tensor::new_with_dtype(data, self.shape.clone(), self.dtype)
             .map(Value::Tensor)
-            .map_err(|err| deep_learning_error("crossentropy", err))?;
+            .map_err(|err| deep_learning_error(self.function, err))?;
         if self.dlarray {
             let format = if keep_format {
                 self.format.as_ref().map(Layout::labels).unwrap_or_default()

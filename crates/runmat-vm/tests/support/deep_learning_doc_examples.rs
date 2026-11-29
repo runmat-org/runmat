@@ -417,6 +417,169 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
          assert(isequal(counts.Count, [6;2]) && isequal(cellstr(char(counts.Label)), {'folder1';'folder2'}));\n\
 ",
     ),
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/dlarray.mse.html
+        "mse",
+        r#"height = 6;
+width = 6;
+channels = 1;
+observations = 1;
+Y = rand(height,width,channels,observations);
+Y = dlarray(Y,'SSCB');
+targets = ones(height,width,channels,observations);
+loss = mse(Y,targets);
+d = extractdata(Y) - targets;
+assert(isa(loss,'dlarray') && isscalar(loss) && abs(extractdata(loss) - sum(d(:).^2)/2) < 1e-12, "mse loss");
+"#,
+    ),
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/dlarray.l1loss.html
+        "l1loss",
+        r#"numResponses = 10;
+numObservations = 12;
+Y = rand(numResponses,numObservations);
+dlY = dlarray(Y,'CB');
+assert(isequal(size(dlY), [10 12]) && isequal(dims(dlY), 'CB'));
+targets = rand(numResponses,numObservations);
+assert(isequal(size(targets), [10 12]));
+loss = l1loss(dlY,targets);
+d = Y - targets;
+assert(isa(loss,'dlarray') && isscalar(loss) && abs(extractdata(loss) - sum(abs(d),'all')/numObservations) < 1e-10, "l1loss loss");
+numResponses = 10;
+numObservations = 12;
+maxSequenceLength = 15;
+sequenceLengths = randi(maxSequenceLength,[1 numObservations]);
+Y = cell(numObservations,1);
+targets = cell(numObservations,1);
+for i = 1:numObservations
+    Y{i} = rand(numResponses,sequenceLengths(i));
+    targets{i} = rand(numResponses,sequenceLengths(i));
+end
+total = 0;
+for i = 1:numObservations
+    d = Y{i} - targets{i};
+    total = total + sum(abs(d),'all');
+end
+[Y,mask] = padsequences(Y,2);
+targets = padsequences(targets,2);
+dlY = dlarray(Y,"CTB");
+targets = dlarray(targets,"CTB");
+mask = dlarray(mask,"CTB");
+assert(isequal(size(dlY), [10 12 max(sequenceLengths)]) && isequal(size(targets), size(dlY)) && isequal(size(mask), size(dlY)), "padded sizes " + mat2str(size(dlY)) + " " + mat2str(size(mask)) + " max " + max(sequenceLengths));
+loss = l1loss(dlY,targets,Mask=mask);
+assert(isa(loss,'dlarray') && isscalar(loss) && abs(extractdata(loss) - total/numObservations) < 1e-9, sprintf("%g vs %g, size %s, dims %s: ", extractdata(loss), total/numObservations, mat2str(size(dlY)), dims(dlY)) + "l1loss masked loss");
+"#,
+    ),
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/dlarray.l2loss.html
+        "l2loss",
+        r#"numResponses = 10;
+numObservations = 12;
+Y = rand(numResponses,numObservations);
+dlY = dlarray(Y,'CB');
+assert(isequal(size(dlY), [10 12]) && isequal(dims(dlY), 'CB'));
+targets = rand(numResponses,numObservations);
+assert(isequal(size(targets), [10 12]));
+loss = l2loss(dlY,targets);
+d = Y - targets;
+assert(isa(loss,'dlarray') && isscalar(loss) && abs(extractdata(loss) - sum(d.^2,'all')/numObservations) < 1e-10, "l2loss loss");
+numResponses = 10;
+numObservations = 12;
+maxSequenceLength = 15;
+sequenceLengths = randi(maxSequenceLength,[1 numObservations]);
+Y = cell(numObservations,1);
+targets = cell(numObservations,1);
+for i = 1:numObservations
+    Y{i} = rand(numResponses,sequenceLengths(i));
+    targets{i} = rand(numResponses,sequenceLengths(i));
+end
+total = 0;
+for i = 1:numObservations
+    d = Y{i} - targets{i};
+    total = total + sum(d.^2,'all');
+end
+[Y,mask] = padsequences(Y,2);
+targets = padsequences(targets,2);
+dlY = dlarray(Y,"CTB");
+targets = dlarray(targets,"CTB");
+mask = dlarray(mask,"CTB");
+assert(isequal(size(dlY), [10 12 max(sequenceLengths)]) && isequal(size(targets), size(dlY)) && isequal(size(mask), size(dlY)), "padded sizes " + mat2str(size(dlY)) + " " + mat2str(size(mask)) + " max " + max(sequenceLengths));
+loss = l2loss(dlY,targets,Mask=mask);
+assert(isa(loss,'dlarray') && isscalar(loss) && abs(extractdata(loss) - total/numObservations) < 1e-9, sprintf("%g vs %g, size %s, dims %s: ", extractdata(loss), total/numObservations, mat2str(size(dlY)), dims(dlY)) + "l2loss masked loss");
+"#,
+    ),
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/dlarray.huber.html
+        "huber",
+        r#"numResponses = 10;
+numObservations = 12;
+Y = rand(numResponses,numObservations);
+dlY = dlarray(Y,'CB');
+assert(isequal(size(dlY), [10 12]) && isequal(dims(dlY), 'CB'));
+targets = rand(numResponses,numObservations);
+assert(isequal(size(targets), [10 12]));
+loss = huber(dlY,targets);
+d = Y - targets;
+assert(isa(loss,'dlarray') && isscalar(loss) && abs(extractdata(loss) - sum((abs(d)<=1).*0.5.*d.^2 + (abs(d)>1).*(abs(d)-0.5),'all')/numObservations) < 1e-10, "huber loss");
+numResponses = 10;
+numObservations = 12;
+maxSequenceLength = 15;
+sequenceLengths = randi(maxSequenceLength,[1 numObservations]);
+Y = cell(numObservations,1);
+targets = cell(numObservations,1);
+for i = 1:numObservations
+    Y{i} = rand(numResponses,sequenceLengths(i));
+    targets{i} = rand(numResponses,sequenceLengths(i));
+end
+total = 0;
+for i = 1:numObservations
+    d = Y{i} - targets{i};
+    total = total + sum((abs(d)<=1).*0.5.*d.^2 + (abs(d)>1).*(abs(d)-0.5),'all');
+end
+[Y,mask] = padsequences(Y,2);
+targets = padsequences(targets,2);
+dlY = dlarray(Y,"CTB");
+targets = dlarray(targets,"CTB");
+mask = dlarray(mask,"CTB");
+assert(isequal(size(dlY), [10 12 max(sequenceLengths)]) && isequal(size(targets), size(dlY)) && isequal(size(mask), size(dlY)), "padded sizes " + mat2str(size(dlY)) + " " + mat2str(size(mask)) + " max " + max(sequenceLengths));
+loss = huber(dlY,targets,'Mask',mask);
+assert(isa(loss,'dlarray') && isscalar(loss) && abs(extractdata(loss) - total/numObservations) < 1e-9, sprintf("%g vs %g, size %s, dims %s: ", extractdata(loss), total/numObservations, mat2str(size(dlY)), dims(dlY)) + "huber masked loss");
+"#,
+    ),
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/dlarray.ctc.html
+        "ctc",
+        r#"numObservations = 2;
+numClasses = 10;
+targets = cell(numObservations,1);
+targets{1} = [2 3 5 7 9 2 3 5 3 2 3];
+targets{2} = [2 3 3 3 4 4 4 6 8 8 8 10 3];
+[targets,targetsMask] = padsequences(targets,2,'PaddingValue',2);
+Y = cell(numObservations,1);
+Y{1} = rand(numClasses,11);
+Y{2} = rand(numClasses,13 + 6);
+[Y,YMask] = padsequences(Y,2);
+Y = dlarray(Y,"CTB");
+YMask = dlarray(YMask,"CTB");
+Y = softmax(Y);
+targets = squeeze(targets);
+targetsMask = squeeze(targetsMask);
+targets = dlarray(targets,"TB");
+targetsMask = dlarray(targetsMask,"TB");
+loss = ctc(Y,targets,YMask,targetsMask);
+assert(isa(loss,'dlarray') && isscalar(loss) && isfinite(extractdata(loss)) && extractdata(loss) > 0, "ctc loss");
+% Observation 1 has exactly as many frames as labels and no repeats: one alignment.
+p = extractdata(Y);
+t1 = [2 3 5 7 9 2 3 5 3 2 3];
+logp1 = 0;
+for s = 1:11
+    logp1 = logp1 + log(p(t1(s),1,s));
+end
+assert(numel(size(p)) == 3 && size(p,2) == 2);
+single = ctc(dlarray(p(:,1,1:11),"CBT"),dlarray(t1',"TB"),true(10,1,11),true(1,11));
+assert(abs(extractdata(single) + logp1) < 1e-9, "single-alignment ctc");
+"#,
+    ),
 ];
 
 /// minibatchqueue R2026a example 3 (see `minibatchqueue_custom_training_loop_example`).

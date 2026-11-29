@@ -1,4 +1,4 @@
-//! Cross-entropy's permissive external format admission over the shared typed axes.
+//! Loss functions' permissive external format admission over the shared typed axes.
 
 use super::*;
 
@@ -6,14 +6,15 @@ pub(super) fn parse_loss_format(
     format: Option<&str>,
     shape: &[usize],
     label: &'static str,
+    function: &'static str,
 ) -> BuiltinResult<Option<Layout>> {
     let Some(format) = format.filter(|format| !format.is_empty()) else {
         return Ok(None);
     };
     if format.chars().count() != shape.len() {
         return Err(deep_learning_error(
-            "crossentropy",
-            format!("crossentropy: {label} length must match array rank"),
+            function,
+            format!("{function}: {label} length must match array rank"),
         ));
     }
     // Preserve public diagnostic precedence while parsing external labels.
@@ -25,8 +26,8 @@ pub(super) fn parse_loss_format(
             > 1
         {
             return Err(deep_learning_error(
-                "crossentropy",
-                format!("crossentropy: {label} cannot repeat '{unique}' labels"),
+                function,
+                format!("{function}: {label} cannot repeat '{unique}' labels"),
             ));
         }
     }
@@ -35,8 +36,8 @@ pub(super) fn parse_loss_format(
         .map(Some)
         .map_err(|_| {
             deep_learning_error(
-                "crossentropy",
-                format!("crossentropy: {label} contains unsupported dimension labels"),
+                function,
+                format!("{function}: {label} contains unsupported dimension labels"),
             )
         })
 }
@@ -63,6 +64,7 @@ pub(super) fn reduce_mask_included(
     mask: &[f64],
     format: Option<&Layout>,
 ) -> BuiltinResult<f64> {
+    let function = predictions.function;
     let batch_dim = predictions
         .format_or_default(format)
         .and_then(|layout| layout.index(Axis::Batch));
@@ -85,8 +87,8 @@ pub(super) fn reduce_mask_included(
     }
     if included.iter().all(|count| *count == 0) {
         return Err(deep_learning_error(
-            "crossentropy",
-            "crossentropy: Mask must include at least one element",
+            function,
+            format!("{function}: Mask must include at least one element"),
         ));
     }
     let mut normalized = 0.0;

@@ -6,7 +6,7 @@ use runmat_value::IntegerStorage;
 #[test]
 fn loss_formats_admit_lowercase_repeated_spatial_axes_and_reject_bad_labels() {
     let shape = [2, 3, 2, 2];
-    let layout = parse_loss_format(Some("sscb"), &shape, "DataFormat")
+    let layout = parse_loss_format(Some("sscb"), &shape, "DataFormat", "crossentropy")
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -15,31 +15,35 @@ fn loss_formats_admit_lowercase_repeated_spatial_axes_and_reject_bad_labels() {
     );
     assert_eq!(batch_size_for_shape(&shape, Some(&layout)), 2.0);
     assert_eq!(
-        parse_loss_format(Some("cctu"), &shape, "DataFormat")
+        parse_loss_format(Some("cctu"), &shape, "DataFormat", "crossentropy")
             .unwrap_err()
             .identifier(),
         Some("RunMat:deepLearning:InvalidInput")
     );
-    assert!(parse_loss_format(Some("sscx"), &shape, "DataFormat").is_err());
-    assert!(parse_loss_format(Some("cb"), &shape, "DataFormat").is_err());
-    assert!(parse_loss_format(Some(""), &[], "DataFormat")
-        .unwrap()
-        .is_none());
+    assert!(parse_loss_format(Some("sscx"), &shape, "DataFormat", "crossentropy").is_err());
+    assert!(parse_loss_format(Some("cb"), &shape, "DataFormat", "crossentropy").is_err());
+    assert!(
+        parse_loss_format(Some(""), &[], "DataFormat", "crossentropy")
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
 fn repeated_spatial_weight_axes_broadcast_by_occurrence() {
     let data_shape = [2, 3, 2, 2];
-    let data_format = parse_loss_format(Some("sscb"), &data_shape, "DataFormat")
+    let data_format = parse_loss_format(Some("sscb"), &data_shape, "DataFormat", "crossentropy")
         .unwrap()
         .unwrap();
     let weight_shape = [2, 3];
-    let weight_format = parse_loss_format(Some("ss"), &weight_shape, "WeightsFormat")
-        .unwrap()
-        .unwrap();
+    let weight_format =
+        parse_loss_format(Some("ss"), &weight_shape, "WeightsFormat", "crossentropy")
+            .unwrap()
+            .unwrap();
     let weights = LossWeights {
         data: vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
         shape: weight_shape.to_vec(),
+        function: "crossentropy",
     };
     let output = weights
         .materialize_for_layout(&data_shape, 24, Some(&data_format), Some(&weight_format))

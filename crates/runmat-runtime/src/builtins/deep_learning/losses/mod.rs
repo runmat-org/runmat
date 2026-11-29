@@ -13,11 +13,13 @@ use crate::{builtins::common::tensor, BuiltinResult};
 use super::{deep_learning_error, gather_args, numeric_scalar, object, scalar_text};
 
 mod admission;
+mod ctc;
 mod format;
 mod gpu;
 mod host;
 mod mask;
 mod options;
+mod regression;
 mod weights;
 
 use format::{
@@ -124,8 +126,8 @@ pub(super) async fn crossentropy_builtin(
     };
 
     let prediction_input = predictions;
-    let predictions = LossPayload::parse(&prediction_input, "predictions")?;
-    let targets = LossPayload::parse(&targets, "targets")?;
+    let predictions = LossPayload::parse(&prediction_input, "predictions", "crossentropy")?;
+    let targets = LossPayload::parse(&targets, "targets", "crossentropy")?;
     if predictions.data.len() != targets.data.len() {
         return Err(deep_learning_error(
             "crossentropy",
@@ -146,6 +148,7 @@ pub(super) async fn crossentropy_builtin(
         Some(LossWeights::parse(
             &args.pop_front().expect("positional weights"),
             "weights",
+            "crossentropy",
         )?)
     } else {
         None

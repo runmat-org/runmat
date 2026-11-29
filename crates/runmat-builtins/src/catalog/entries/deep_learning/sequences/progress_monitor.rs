@@ -27,7 +27,7 @@ const MONITOR_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("trainingProgressMonitor"),
     slug: Some("trainingProgressMonitor"),
     summary: "Track metrics and information values of a custom training loop and plot them.",
-    description: "`monitor = trainingProgressMonitor` and `trainingProgressMonitor(Name=Value)` create a handle object. Set `Metrics` and `Info` to the names to track; each name starts with a letter and contains only letters, digits and underscores. `recordMetrics(monitor,step,Name=Value)` appends a `[step value]` row to `MetricData` and redraws the \"Training Progress\" figure, with one subplot per metric or per group made with `groupSubPlot(monitor,groupName,metricNames)`. `updateInfo(monitor,Name=Value)` appends to the `InfoData` columns. `yscale(monitor,name,\"log\")` sets a subplot's y-axis scale, and `exportPlotAsImage(monitor,filename)` saves the figure.",
+    description: "`monitor = trainingProgressMonitor` and `trainingProgressMonitor(Name=Value)` create a handle object. Set `Metrics` and `Info` to the names to track; each name starts with a letter and contains only letters, digits and underscores. `recordMetrics(monitor,step,Name=Value)` appends a `[step value]` row to `MetricData` and redraws the \"Training Progress\" figure, with one subplot per metric or per group made with `groupSubPlot(monitor,groupName,metricNames)`. `updateInfo(monitor,Name=Value)` appends to the `InfoData` columns. `yscale(monitor,name,\"log\")` sets a subplot's y-axis scale, and `exportPlotAsImage(monitor,filename)` saves the figure. Dot assignment (`monitor.Progress = 50`) validates the value as the constructor does; `Stop`, `MetricData` and `InfoData` are read-only. The window opens with the monitor, and its heading shows `Status`, `Progress` and the latest value of each `Info` field. Clicking its Stop button sets `Stop` to true; the training loop reads `monitor.Stop` to end early.",
     keywords: &["trainingProgressMonitor", "custom training loop", "training progress", "metrics", "deep learning"],
     related: &["minibatchqueue", "dlfeval", "adamupdate"],
     sections: &[
@@ -306,6 +306,74 @@ monitor_entry!(
     "exportPlotAsImage",
     "exportPlotAsImage(monitor,filename)",
     EXPORT_INPUTS,
+    &[],
+    Fixed,
+    MethodOnly,
+    METHOD_DOCUMENTATION,
+    infer_none,
+    &[INVALID]
+);
+const SETTER_INPUTS: &[BuiltinParamDescriptor] = &[
+    MONITOR,
+    parameter("value", BuiltinParamArity::Required, "New property value."),
+];
+const STOP_INPUTS: &[BuiltinParamDescriptor] = &[
+    parameter("source", BuiltinParamArity::Required, "The Stop button."),
+    parameter("event", BuiltinParamArity::Required, "Callback event data."),
+];
+
+macro_rules! setter_entry {
+    ($constant:ident, $name:literal, $syntax:literal) => {
+        monitor_entry!(
+            $constant,
+            $name,
+            $syntax,
+            SETTER_INPUTS,
+            &[MONITOR],
+            Fixed,
+            MethodOnly,
+            METHOD_DOCUMENTATION,
+            infer_monitor,
+            &[INVALID]
+        );
+    };
+}
+
+setter_entry!(
+    SET_METRICS,
+    "__trainingProgressMonitor_set_Metrics",
+    "monitor.Metrics = value"
+);
+setter_entry!(
+    SET_INFO,
+    "__trainingProgressMonitor_set_Info",
+    "monitor.Info = value"
+);
+setter_entry!(
+    SET_VISIBLE,
+    "__trainingProgressMonitor_set_Visible",
+    "monitor.Visible = value"
+);
+setter_entry!(
+    SET_PROGRESS,
+    "__trainingProgressMonitor_set_Progress",
+    "monitor.Progress = value"
+);
+setter_entry!(
+    SET_STATUS,
+    "__trainingProgressMonitor_set_Status",
+    "monitor.Status = value"
+);
+setter_entry!(
+    SET_XLABEL,
+    "__trainingProgressMonitor_set_XLabel",
+    "monitor.XLabel = value"
+);
+monitor_entry!(
+    STOP_CALLBACK,
+    "__trainingProgressMonitor_stop",
+    "__trainingProgressMonitor_stop(source,event)",
+    STOP_INPUTS,
     &[],
     Fixed,
     MethodOnly,

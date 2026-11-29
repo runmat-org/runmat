@@ -194,7 +194,7 @@ fn input_and_dropout_layers_and_network_restore_in_a_fresh_mat_session() {
     let quoted = path.to_string_lossy().replace('\'', "''");
     let runtime = || RuntimeContext::new(std::rc::Rc::new(RuntimeExecutionService::new()));
     let save = compile_source(&format!(
-        "x = inputLayer([2 NaN], 'CB', 'Name', 'input'); x.Name = \"stored\"; passthrough = dlnetwork(inputLayer([2 NaN], 'CB')); d = dropoutLayer(0.25, 'Name', 'mask'); g = gruLayer(2, 'ResetGateMode', 'before-multiplication', 'HasStateOutputs', true); dense = fullyConnectedLayer(1, 'Weights', [2 3], 'Bias', 1, 'Name', 'proj'); n = dlnetwork({{featureInputLayer(2, 'Normalization', 'none', 'Name', 'features'); dropoutLayer; dense}}); save('{quoted}', 'x', 'd', 'g', 'n', 'passthrough');"
+        "x = inputLayer([2 NaN], 'CB', 'Name', 'input'); x.Name = \"stored\"; passthrough = dlnetwork(inputLayer([2 NaN], 'CB')); d = dropoutLayer(0.25, 'Name', 'mask'); g = gruLayer(2, 'ResetGateMode', 'before-multiplication', 'HasStateOutputs', true); dense = fullyConnectedLayer(1, 'Weights', [2 3], 'Bias', 1, 'Name', 'proj'); n = dlnetwork({{featureInputLayer(2, 'Normalization', 'none', 'Name', 'features'); dropoutLayer; dense}}); save('{quoted}', 'x', 'd', 'g', 'n', 'passthrough'); saved = true;"
     )).unwrap();
     let load = compile_source(&format!(
         "S = load('{quoted}'); x = S.x; d = S.d; g = S.g; assert(iscell(x.InputNames) && isempty(x.InputNames)); assert(ischar(x.Name) && strcmp(x.Name, 'stored')); assert(iscell(d.InputNames)); assert(strcmp(d.InputNames{{1}}, 'in')); assert(strcmp(d.Name, 'mask') && d.Probability == 0.25); assert(strcmp(g.ResetGateMode, 'before-multiplication') && strcmp(g.OutputNames{{2}}, 'hidden')); n = S.n; assert(isa(n, 'dlnetwork') && n.Initialized); assert(strcmp(class(n.Layers), 'nnet.cnn.layer.Layer') && isequal(size(n.Layers), [3 1])); assert(iscellstr(n.InputNames) && iscellstr(n.OutputNames)); assert(strcmp(n.InputNames{{1}}, 'features') && strcmp(n.OutputNames{{1}}, 'proj')); assert(isequal(predict(n, [1 4; 2 5; 3 6]), [15; 20; 25])); assert(strcmp(n.Layers(2).Name, n.LayerNames(2)) && n.Layers(2).Probability == 0.5); assert(istable(n.State) && iscell(n.State.Value) && isempty(n.State.Value)); assert(height(n.Learnables) == 2); net = dlnetwork({{x; d}}); assert(isequal(predict(net, [1 2 3; 4 5 6]), [1 2 3; 4 5 6])); p = S.passthrough; assert(iscellstr(p.InputNames) && iscellstr(p.OutputNames)); assert(ischar(p.Layers(1).Name) && ~isempty(p.Layers(1).Name) && strcmp(p.InputNames{{1}}, p.Layers(1).Name)); assert(istable(p.State) && iscell(p.State.Value) && isempty(p.State.Value)); assert(isequal(predict(p, [1 2 3; 4 5 6]), [1 2 3; 4 5 6]));"
@@ -1084,6 +1084,48 @@ fn training_progress_monitor_records_metrics_and_info() {
         assert(iscategorical(YTrain), "YTrain class " + class(YTrain));
         assert(isequal(size(YTrain), [5000 1]), "YTrain size " + mat2str(size(YTrain)));
         assert(isequal(size(anglesTrain), [5000 1]) && all(abs(anglesTrain) <= 45));
+        % Dot assignment validates like the constructor.
+        m3 = trainingProgressMonitor;
+        threw = false; try, m3.Progress = 101; catch, threw = true; end
+        assert(threw, "Progress range");
+        threw = false; try, m3.Progress = "x"; catch, threw = true; end
+        assert(threw, "Progress numeric");
+        threw = false; try, m3.Metrics = "1bad"; catch, threw = true; end
+        assert(threw, "Metrics names");
+        threw = false; try, m3.Info = "a b"; catch, threw = true; end
+        assert(threw, "Info names");
+        threw = false; try, m3.Visible = "maybe"; catch, threw = true; end
+        assert(threw, "Visible on/off");
+        threw = false;
+        try, m3.Stop = true; catch, threw = true; end
+        assert(threw && ~m3.Stop, "Stop is read-only");
+        threw = false;
+        try, m3.MetricData = struct(); catch, threw = true; end
+        assert(threw, "MetricData is read-only");
+        % New Metrics and Info names appear in MetricData/InfoData at once.
+        m3.Metrics = ["Loss","Accuracy"];
+        m3.Info = "Epoch";
+        assert(isequal(fieldnames(m3.MetricData), {'Loss';'Accuracy'}));
+        assert(isequal(size(m3.MetricData.Loss), [0 2]) && isfield(m3.InfoData, 'Epoch'));
+        % The heading shows Status, Progress and the latest Info values.
+        m3.Status = "Running";
+        updateInfo(m3, Epoch="1 of 2");
+        m3.Progress = 25;
+        f3 = gcf;
+        sg = get(f3,'SGTitle');
+        assert(~isempty(sg), "figure " + string(f3.Number) + " has no SGTitle");
+        heading = get(sg,'String');
+        heading = join(string(heading), newline);
+        assert(contains(heading, "Status: Running") && contains(heading, "Progress: 25%") && contains(heading, "Epoch: 1 of 2"), heading);
+        % The Stop button's callback sets Stop.
+        % A headless session has no app host, so the window has no button there.
+        stop = findobj(f3,'Tag','TrainingProgressStop');
+        assert(numel(stop) <= 1, "at most one Stop button after redraws");
+        if ~isempty(stop)
+            cb = get(stop,'Callback');
+            cb(stop, []);
+            assert(m3.Stop, "Stop button sets Stop");
+        end
         "#,
     )
     .unwrap();
@@ -1097,12 +1139,100 @@ fn training_progress_monitor_records_metrics_and_info() {
 /// the integration branch provides. It moves into the doc-example list once
 /// the branches meet.
 #[test]
-#[ignore = "needs categorical indexing and categories from the integration branch"]
 fn minibatchqueue_custom_training_loop_example() {
     execute_source(&format!(
         "{}\n{}",
         doc_examples::MINIBATCHQUEUE_EXAMPLE_3,
         doc_examples::DISPLAY_CHECK
     ))
+    .unwrap();
+}
+
+/// mse, l1loss, l2loss and huber: weights, Reduction, NormalizationFactor,
+/// TransitionPoint, error forms, and gradients through dlfeval/dlgradient.
+#[test]
+fn regression_losses_options_and_gradients() {
+    execute_source(
+        r#"
+        Y = dlarray([1 -2 3; 0.5 4 -1],'CB');
+        T = [0 0 0; 0 0 0];
+        d = extractdata(Y) - T;
+        % Reductions and normalizations.
+        assert(extractdata(l2loss(Y,T)) == sum(d(:).^2)/3);
+        assert(extractdata(l2loss(Y,T,NormalizationFactor="all-elements")) == sum(d(:).^2)/6);
+        assert(extractdata(l1loss(Y,T,NormalizationFactor="none")) == sum(abs(d(:))));
+        u = l1loss(Y,T,Reduction="none");
+        assert(isa(u,'dlarray') && isequal(size(u), [2 3]) && isequal(extractdata(u), abs(d)));
+        % Weights: channel vector, mask-included normalization.
+        w = [2; 1];
+        assert(abs(extractdata(l1loss(Y,T,w)) - sum(sum(abs(d).*w))/3) < 1e-12);
+        m = logical([1 0 1; 1 1 0]);
+        mi = extractdata(l2loss(Y,T,Mask=m,NormalizationFactor="mask-included"));
+        assert(isfinite(mi) && mi > 0, "mask-included normalization");
+        assert(abs(extractdata(l2loss(Y,T,Mask=m,NormalizationFactor="none")) - sum(d(m).^2)) < 1e-12);
+        % Huber transition point.
+        delta = 2;
+        h = (abs(d)<=delta).*0.5.*d.^2 + (abs(d)>delta).*(delta*abs(d) - 0.5*delta^2);
+        assert(abs(extractdata(huber(Y,T,TransitionPoint=delta)) - sum(h(:))/3) < 1e-12);
+        % mse is half the squared error over the observations.
+        assert(abs(extractdata(mse(Y,T)) - sum(d(:).^2)/(2*3)) < 1e-12);
+        % Unformatted data needs DataFormat; plain numeric data needs a dlarray.
+        threw = false; try, l2loss(dlarray([1 2]),[0 0]); catch, threw = true; end
+        assert(threw, "DataFormat required");
+        assert(extractdata(l2loss(dlarray([1 2]),[0 0],DataFormat="CB")) == 2.5);
+        threw = false; try, l2loss([1 2],[0 0],DataFormat="CB"); catch, threw = true; end
+        assert(threw, "a dlarray operand is required");
+        threw = false; try, mse(Y,T,Reduction="none"); catch, threw = true; end
+        assert(threw, "mse has no Reduction option");
+        threw = false; try, l1loss(Y,T,TransitionPoint=2); catch, threw = true; end
+        assert(threw, "TransitionPoint is huber only");
+        threw = false; try, l1loss(Y,T,NormalizationFactor="mask-included"); catch, threw = true; end
+        assert(threw, "mask-included needs Mask");
+        % Gradients.
+        X = dlarray([0.5 -3; 2 0.25],'CB');
+        T2 = [0 0; 0 0];
+        x = extractdata(X);
+        [g1,g2,g3,g4] = dlfeval(@grads,X,T2);
+        assert(max(abs(extractdata(g1) - (x - T2)/2), [], 'all') < 1e-12, "mse gradient");
+        assert(max(abs(extractdata(g2) - sign(x - T2)/2), [], 'all') < 1e-12, "l1loss gradient");
+        assert(max(abs(extractdata(g3) - 2*(x - T2)/2), [], 'all') < 1e-12, "l2loss gradient");
+        hd = (abs(x)<=1).*x + (abs(x)>1).*sign(x);
+        assert(max(abs(extractdata(g4) - hd/2), [], 'all') < 1e-12, "huber gradient");
+        % ctc: brute-force likelihood and a finite-difference gradient.
+        P = [0.6 0.3 0.2; 0.3 0.5 0.3; 0.1 0.2 0.5];
+        P = reshape(P,3,1,3);
+        Yc = dlarray(P,"CBT");
+        lab = [2 3];
+        % Alignments of "2 3" over 3 frames with blank 1: 223 233 123 213 231.
+        paths = [2 2 3; 2 3 3; 1 2 3; 2 1 3; 2 3 1];
+        pr = 0;
+        for i = 1:size(paths,1)
+            pr = pr + P(paths(i,1),1,1)*P(paths(i,2),1,2)*P(paths(i,3),1,3);
+        end
+        lc = ctc(Yc,lab,true(3,1,3),true(1,2));
+        assert(abs(extractdata(lc) + log(pr)) < 1e-12, "ctc likelihood");
+        lb = ctc(dlarray(P([2 1 3],:,:),"CBT"),[1 3],true(3,1,3),true(1,2),BlankIndex=2);
+        assert(abs(extractdata(lb) - extractdata(lc)) < 1e-12, "BlankIndex");
+        assert(abs(extractdata(ctc(dlarray(P([2 3 1],:,:),"CBT"),[1 2],true(3,1,3),true(1,2),BlankIndex="last")) - extractdata(lc)) < 1e-12, "BlankIndex last");
+        gc = dlfeval(@ctcgrad,Yc,lab);
+        h = 1e-6; fd = zeros(3,1,3);
+        for k = 1:9
+            Pp = P; Pp(k) = Pp(k) + h;
+            fd(k) = (extractdata(ctc(dlarray(Pp,"CBT"),lab,true(3,1,3),true(1,2))) - extractdata(lc))/h;
+        end
+        assert(max(abs(extractdata(gc) - fd), [], 'all') < 1e-4, "ctc gradient");
+        threw = false; try, ctc(Yc,[1 3],true(3,1,3),true(1,2)); catch, threw = true; end
+        assert(threw, "targets must not contain the blank");
+        function g = ctcgrad(Y,lab)
+            g = dlgradient(ctc(Y,lab,true(3,1,3),true(1,2)),Y);
+        end
+        function [g1,g2,g3,g4] = grads(X,T)
+            g1 = dlgradient(mse(X,T),X);
+            g2 = dlgradient(l1loss(X,T),X);
+            g3 = dlgradient(l2loss(X,T),X);
+            g4 = dlgradient(huber(X,T),X);
+        end
+        "#,
+    )
     .unwrap();
 }

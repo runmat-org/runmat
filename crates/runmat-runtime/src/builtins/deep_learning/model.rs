@@ -316,6 +316,23 @@ async fn dlnetwork_in_scope(
             "dlnetwork: at most one output is supported",
         ));
     }
+    // `net = dlnetwork` is an empty, uninitialized network to build with
+    // addLayers and connectLayers.
+    let empty_args;
+    let args = if args.is_empty() {
+        let empty = [
+            Value::Cell(
+                runmat_value::CellArray::new(Vec::new(), 0, 1)
+                    .map_err(|error| deep_learning_error("dlnetwork", error.to_string()))?,
+            ),
+            Value::String("Initialize".into()),
+            Value::Bool(false),
+        ];
+        empty_args = crate::call::BuiltinArguments::from_borrowed(&empty, runtime)?;
+        &empty_args
+    } else {
+        &args
+    };
     let Some((layers_value, mut rest)) = args.view().split_first() else {
         return Err(deep_learning_error(
             "dlnetwork",

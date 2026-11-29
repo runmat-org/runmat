@@ -24,6 +24,18 @@ const INTERNAL: &[&str] = &[FIGURE, GROUPS, SCALES];
 /// Settable with `monitor.Name = value` and in the constructor.
 const SETTABLE: &[&str] = &["Metrics", "Info", "Visible", "Progress", "Status", "XLabel"];
 const READ_ONLY: &[&str] = &["Stop", "MetricData", "InfoData"];
+/// The `set.Name` method of each settable property: dot assignment validates
+/// the value, refreshes MetricData/InfoData and redraws the window.
+const SETTERS: &[(&str, &str)] = &[
+    ("Metrics", "__trainingProgressMonitor_set_Metrics"),
+    ("Info", "__trainingProgressMonitor_set_Info"),
+    ("Visible", "__trainingProgressMonitor_set_Visible"),
+    ("Progress", "__trainingProgressMonitor_set_Progress"),
+    ("Status", "__trainingProgressMonitor_set_Status"),
+    ("XLabel", "__trainingProgressMonitor_set_XLabel"),
+];
+/// Callback of the window's Stop button.
+const STOP_CALLBACK: &str = "__trainingProgressMonitor_stop";
 const METHODS: &[(&str, &str)] = &[
     ("recordMetrics", "recordMetrics"),
     ("updateInfo", "updateInfo"),
@@ -51,7 +63,9 @@ fn register_class() {
                     name: name.into(),
                     is_static: false,
                     is_constant: false,
-                    is_dependent: false,
+                    // Dependent with a set method and no get method: reads
+                    // return the stored value, writes run the setter.
+                    is_dependent: SETTABLE.contains(&name),
                     get_access: if internal {
                         MemberAccess::Private
                     } else {
@@ -68,12 +82,18 @@ fn register_class() {
         }
         let methods = METHODS
             .iter()
-            .map(|&(name, function)| {
+            .map(|&(name, function)| (name.to_string(), function))
+            .chain(
+                SETTERS
+                    .iter()
+                    .map(|&(name, function)| (crate::object_property_setter_name(name), function)),
+            )
+            .map(|(name, function)| {
                 (
-                    name.into(),
+                    name.as_str().into(),
                     crate::class_registry::RuntimeMethod {
                         display: None,
-                        name: name.into(),
+                        name: name.as_str().into(),
                         is_static: false,
                         is_abstract: false,
                         is_sealed: false,
@@ -281,6 +301,100 @@ fn set_property(
     object.replace_dl_property(name, value).map(drop)
 }
 
+/// `monitor.Name = value`: validate, keep MetricData/InfoData in step with
+/// Metrics/Info, and redraw the window.
+async fn set_monitor_property(
+    runtime: Option<RuntimeContext>,
+    receiver: Value,
+    name: &'static str,
+    value: Value,
+) -> BuiltinResult<Value> {
+    let monitor = handle(&receiver, FUNCTION)?;
+    let mut object = snapshot(monitor, FUNCTION)?;
+    set_property(&mut object, name, value, FUNCTION)?;
+    refresh_data_fields(&mut object, FUNCTION)?;
+    let object = draw(object, monitor, runtime.as_ref(), FUNCTION).await?;
+    publish(monitor, object, FUNCTION)?;
+    Ok(receiver)
+}
+
+macro_rules! monitor_setter {
+    ($function:ident, $builtin:literal, $property:literal) => {
+        #[runtime_builtin(
+                    name = $builtin,
+                    context = true,
+                    binding_variant = "default",
+                    builtin_path = "crate::builtins::deep_learning::sequences"
+                )]
+        pub(super) async fn $function(
+            runtime: Option<RuntimeContext>,
+            monitor: Value,
+            value: Value,
+        ) -> BuiltinResult<Value> {
+            set_monitor_property(runtime, monitor, $property, value).await
+        }
+    };
+}
+
+monitor_setter!(
+    set_metrics_builtin,
+    "__trainingProgressMonitor_set_Metrics",
+    "Metrics"
+);
+monitor_setter!(
+    set_info_builtin,
+    "__trainingProgressMonitor_set_Info",
+    "Info"
+);
+monitor_setter!(
+    set_visible_builtin,
+    "__trainingProgressMonitor_set_Visible",
+    "Visible"
+);
+monitor_setter!(
+    set_progress_builtin,
+    "__trainingProgressMonitor_set_Progress",
+    "Progress"
+);
+monitor_setter!(
+    set_status_builtin,
+    "__trainingProgressMonitor_set_Status",
+    "Status"
+);
+monitor_setter!(
+    set_xlabel_builtin,
+    "__trainingProgressMonitor_set_XLabel",
+    "XLabel"
+);
+
+/// The Stop button's callback: the button's UserData holds the monitor, and
+/// pressing it sets the read-only `Stop` property to true.
+#[runtime_builtin(
+    name = "__trainingProgressMonitor_stop",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::deep_learning::sequences"
+)]
+pub(super) async fn stop_callback_builtin(
+    runtime: Option<RuntimeContext>,
+    source: Value,
+    _event: Value,
+) -> BuiltinResult<Value> {
+    const NAME: &str = "trainingProgressMonitor";
+    let monitor = call(
+        runtime.as_ref(),
+        "get",
+        vec![source, Value::String("UserData".into())],
+    )
+    .await?;
+    let monitor = handle(&monitor, NAME)?;
+    let mut object = snapshot(monitor, NAME)?;
+    object.replace_dl_property("Stop", Value::Bool(true))?;
+    let object = draw(object, monitor, runtime.as_ref(), NAME).await?;
+    publish(monitor, object, NAME)?;
+    Ok(Value::output_list(Vec::new()))
+}
+
 #[runtime_builtin(
     name = "trainingProgressMonitor",
     context = true,
@@ -330,7 +444,7 @@ pub(super) async fn training_progress_monitor_builtin(
         TRAINING_PROGRESS_MONITOR_CLASS.display_name(),
         fields,
     )?;
-    constructed.with_owned(|value| {
+    let monitor = constructed.with_owned(|value| {
         let root = runmat_gc::gc_allocate_rooted(value).map_err(|error| fail(FUNCTION, error))?;
         RootedValue::in_optional_context(
             Value::HandleObject(HandleRef {
@@ -340,7 +454,14 @@ pub(super) async fn training_progress_monitor_builtin(
             }),
             runtime.as_ref(),
         )
-    })
+    })?;
+    // The window opens when the monitor is made, as in R2026a.
+    if let Value::HandleObject(reference) = monitor.value() {
+        let object = snapshot(reference, FUNCTION)?;
+        let object = draw(object, reference, runtime.as_ref(), FUNCTION).await?;
+        publish(reference, object, FUNCTION)?;
+    }
+    Ok(monitor)
 }
 
 /// MetricData has one field per Metrics name (a two-column [step value]
@@ -436,17 +557,19 @@ pub(super) async fn record_metrics_builtin(
         data = with_field(data, &name, Value::Tensor(tensor));
     }
     object.replace_dl_property("MetricData", Value::Struct(data))?;
-    let object = draw(object, runtime.as_ref(), NAME).await?;
+    let object = draw(object, monitor, runtime.as_ref(), NAME).await?;
     publish(monitor, object, NAME)?;
     Ok(Value::output_list(Vec::new()))
 }
 
 #[runtime_builtin(
     name = "updateInfo",
+    context = true,
     binding_variant = "default",
     builtin_path = "crate::builtins::deep_learning::sequences"
 )]
 pub(super) async fn update_info_builtin(
+    runtime: Option<RuntimeContext>,
     monitor: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
@@ -491,6 +614,7 @@ pub(super) async fn update_info_builtin(
         data = with_field(data, &name, next);
     }
     object.replace_dl_property("InfoData", Value::Struct(data))?;
+    let object = draw(object, monitor, runtime.as_ref(), NAME).await?;
     publish(monitor, object, NAME)?;
     Ok(Value::output_list(Vec::new()))
 }
@@ -606,7 +730,7 @@ pub(super) async fn export_plot_as_image_builtin(
     let monitor = handle(&monitor, NAME)?;
     let object = snapshot(monitor, NAME)?;
     let filename = scalar_text(&filename, NAME)?;
-    let object = draw(object, runtime.as_ref(), NAME).await?;
+    let object = draw(object, monitor, runtime.as_ref(), NAME).await?;
     let figure = object
         .property(FIGURE)
         .cloned()
@@ -661,9 +785,11 @@ fn panels(
     Ok(panels)
 }
 
-/// Redraw the "Training Progress" figure from MetricData.
+/// Redraw the "Training Progress" figure: the heading with Status, Progress
+/// and the latest Info values, a Stop button, and the metric subplots.
 async fn draw(
     mut object: ObjectInstance,
+    monitor: &HandleRef,
     runtime: Option<&RuntimeContext>,
     function: &'static str,
 ) -> BuiltinResult<ObjectInstance> {
@@ -700,7 +826,53 @@ async fn draw(
             }
         }
     };
-    object.replace_dl_property(FIGURE, figure)?;
+    object.replace_dl_property(FIGURE, figure.clone())?;
+    call(
+        runtime,
+        "set",
+        vec![figure.clone(), text("Visible"), text(&visible)],
+    )
+    .await?;
+    call(
+        runtime,
+        "sgtitle",
+        vec![figure.clone(), heading(&object, function)?],
+    )
+    .await?;
+    let stopped = matches!(object.property("Stop"), Some(Value::Bool(true)));
+    let button = call(
+        runtime,
+        "uicontrol",
+        vec![
+            figure,
+            text("Style"),
+            text("pushbutton"),
+            text("String"),
+            text(if stopped { "Stopped" } else { "Stop" }),
+            text("Tag"),
+            text("TrainingProgressStop"),
+            text("Enable"),
+            text(if stopped { "off" } else { "on" }),
+            text("Units"),
+            text("normalized"),
+            text("Position"),
+            Value::Tensor(
+                Tensor::new(vec![0.86, 0.94, 0.12, 0.05], vec![1, 4])
+                    .map_err(|error| fail(function, error))?,
+            ),
+            text("UserData"),
+            Value::HandleObject(monitor.clone()),
+            text("Callback"),
+            Value::FunctionHandle(runmat_value::NamedFunctionHandle::new(STOP_CALLBACK.into())),
+        ],
+    )
+    .await;
+    match button {
+        Ok(_) => {}
+        // Without an app host (a headless session) the window has no button.
+        Err(error) if error.identifier() == Some("RunMat:graphics:AppHostUnavailable") => {}
+        Err(error) => return Err(error),
+    }
     let panels = panels(&object, function)?;
     let data = structure(&object, "MetricData");
     let scales = structure(&object, SCALES);
@@ -758,13 +930,55 @@ async fn draw(
             )
             .await?;
         }
-        if index == 0 {
-            call(runtime, "title", vec![text("Training Progress")]).await?;
-        }
         if !xlabel.is_empty() {
             call(runtime, "xlabel", vec![text(&xlabel)]).await?;
         }
         call(runtime, "ylabel", vec![text(name)]).await?;
     }
     Ok(object)
+}
+
+/// The window heading: "Training Progress", then Status and Progress, then
+/// one "Name: value" line per Info field with its latest value.
+fn heading(object: &ObjectInstance, function: &'static str) -> BuiltinResult<Value> {
+    let mut lines = vec!["Training Progress".to_string()];
+    let status = match object.property("Status") {
+        Some(value) => scalar_text(value, function)?,
+        None => String::new(),
+    };
+    let progress = match object.property("Progress") {
+        Some(value) => scalar(value, function, "Progress")?,
+        None => 0.0,
+    };
+    let progress = format!("Progress: {}%", format_number(progress));
+    lines.push(if status.is_empty() {
+        progress
+    } else {
+        format!("Status: {status}    {progress}")
+    });
+    let data = structure(object, "InfoData");
+    for name in declared(object, "Info", function)? {
+        let latest = match data.fields.get(&name) {
+            Some(Value::StringArray(array)) => texts(array).pop(),
+            Some(Value::Tensor(t)) if !t.is_empty() => Some(format_number(
+                crate::builtins::common::tensor::tensor_value_f64(t, t.len() - 1),
+            )),
+            _ => None,
+        };
+        lines.push(format!("{name}: {}", latest.unwrap_or_default()));
+    }
+    let n = lines.len();
+    StringArray::new(lines, vec![n, 1])
+        .map(Value::StringArray)
+        .map_err(|error| fail(function, error))
+}
+
+/// Integers as integers; other values with up to five decimals.
+fn format_number(value: f64) -> String {
+    if value.is_finite() && value == value.round() && value.abs() < 1e15 {
+        format!("{}", value as i64)
+    } else {
+        let text = format!("{value:.5}");
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
 }
