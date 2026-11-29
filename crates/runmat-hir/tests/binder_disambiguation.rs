@@ -122,7 +122,8 @@ fn selected_bare_constructor_uses_dynamic_call_without_shadowing_local_bindings(
         if matches!(&expression.kind, HirExprKind::Binding(_)))
     );
 
-    let local = parse("g = selected_bare_probe;\nfunction g = selected_bare_probe()\ng = 7;\nend").unwrap();
+    let local =
+        parse("g = selected_bare_probe;\nfunction g = selected_bare_probe()\ng = 7;\nend").unwrap();
     let assembly = lower(&local, &selected).unwrap().assembly;
     let body = &assembly.functions[assembly.entrypoints[0].target.0]
         .body
