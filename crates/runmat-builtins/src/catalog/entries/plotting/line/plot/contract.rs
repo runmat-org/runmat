@@ -22,10 +22,11 @@ pub const PLOT_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 1] =
 
 const PLOT_OUTPUT_HANDLE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "h",
-    ty: BuiltinParamType::NumericScalar,
+    ty: BuiltinParamType::NumericArray,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Handle to the first line object in the rendered plot series.",
+    description:
+        "Line handle; an n-by-1 column with one handle per created line, in creation order.",
 }];
 
 const PLOT_INPUTS_Y: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {

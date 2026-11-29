@@ -100,7 +100,7 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
 pub async fn stairs_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
-) -> crate::BuiltinResult<f64> {
+) -> crate::BuiltinResult<Value> {
     crate::output_count::validate_fixed_outputs(
         &runmat_builtins::STAIRS_DESCRIPTOR,
         &runmat_builtins::COORDINATE_ERROR_TOO_MANY_OUTPUTS,
@@ -110,16 +110,18 @@ pub async fn stairs_builtin(
     // Keep the original rooted owner alive even when helpers extract native data.
     let _arguments = args.fork();
     work.finish(stairs_impl(args, &work).await)
+        .map(super::plot::line_handles_value)
 }
 
 async fn stairs_impl(
     args: crate::call::BuiltinArguments,
     work: &super::coordinate_admission::CoordinateWork<'_>,
-) -> crate::BuiltinResult<f64> {
+) -> crate::BuiltinResult<Vec<f64>> {
     let (axes_target, mut args) =
         split_leading_axes_arguments(args, BUILTIN_NAME).map_err(map_stairs_invalid_argument)?;
 
     // stairs(Y, ...) when the second argument is a LineSpec or option name.
+    let mut implicit_x = false;
     let data_len = match args.iter().nth(1) {
         Some(Value::CharArray(_) | Value::String(_) | Value::StringArray(_)) => 1,
         _ => args.len().min(2),
@@ -134,6 +136,7 @@ async fn stairs_impl(
         1 => {
             let y = args.pop_front().expect("one arg");
             let x = infer_stairs_x_from_y(&y).map_err(map_stairs_invalid_argument)?;
+            implicit_x = true;
             (x, y, args.into_iter().collect())
         }
         _ => {
@@ -147,73 +150,104 @@ async fn stairs_impl(
 
     let parsed_style = parse_line_style_args(&rest, &LineStyleParseOptions::stairs())
         .map_err(map_stairs_invalid_argument)?;
-    let x_input = StairsInput::from_value(x, BUILTIN_NAME).map_err(map_stairs_invalid_argument)?;
-    let y_input = StairsInput::from_value(y, BUILTIN_NAME).map_err(map_stairs_invalid_argument)?;
-    let appearance = parsed_style.appearance;
-    let marker_meta = marker_metadata_from_appearance(&appearance);
-    let label = parsed_style.label.unwrap_or_else(|| "Data".to_string());
-    // Provider work may suspend. Finish it before selecting axes or publishing
-    // any plot, so cancellation and failed downloads leave figure state intact.
-    let mut prepared = None;
-    // The GPU stairs shader draws solid steps only; other LineStyles draw
-    // through the host stroke path.
-    if let (Some(x_gpu), Some(y_gpu), LineStyle::Solid) = (
-        x_input.gpu_handle(),
-        y_input.gpu_handle(),
-        appearance.line_style,
-    ) {
-        prepared = build_stairs_gpu_plot(
-            BUILTIN_NAME,
-            x_gpu,
-            y_gpu,
-            &appearance,
-            marker_meta.clone(),
-            &label,
-        )
-        .await?;
-    }
-    let plot = match prepared {
-        Some(plot) => plot,
-        None => {
-            let x = x_input
-                .into_tensor_async(BUILTIN_NAME)
-                .await
-                .map_err(map_stairs_invalid_argument)?;
-            let y = y_input
-                .into_tensor_async(BUILTIN_NAME)
-                .await
-                .map_err(map_stairs_invalid_argument)?;
-            let (x, y) =
-                numeric_plot_data_pair(x, y, BUILTIN_NAME).map_err(map_stairs_invalid_argument)?;
-            build_stairs_plot(x, y, &appearance, marker_meta, &label)
-                .map_err(map_stairs_invalid_argument)?
+    let color_explicit = parsed_style.color_explicit;
+    let base_appearance = parsed_style.appearance;
+    // A matrix argument draws one stairstep line per column (MATLAB's plot orientation rules).
+    let pairs = super::plot::split_matrix_series(BUILTIN_NAME, x, y, implicit_x, None)
+        .map_err(map_stairs_invalid_argument)?;
+    let single = pairs.len() == 1;
+    let mut plots = Vec::with_capacity(pairs.len());
+    for (series, (x, y)) in pairs.into_iter().enumerate() {
+        let label = match (&parsed_style.label, single) {
+            (Some(label), _) => label.clone(),
+            (None, true) => "Data".to_string(),
+            (None, false) => format!("Series {}", series + 1),
+        };
+        let mut appearance = base_appearance.clone();
+        if !single && !color_explicit {
+            appearance.color =
+                crate::builtins::plotting::state::line_color_for_series_index(series);
         }
-    };
+        let marker_meta = marker_metadata_from_appearance(&appearance);
+        let x_input =
+            StairsInput::from_value(x, BUILTIN_NAME).map_err(map_stairs_invalid_argument)?;
+        let y_input =
+            StairsInput::from_value(y, BUILTIN_NAME).map_err(map_stairs_invalid_argument)?;
+        // Provider work may suspend. Finish it before selecting axes or publishing
+        // any plot, so cancellation and failed downloads leave figure state intact.
+        let mut prepared = None;
+        // The GPU stairs shader draws solid steps only; other LineStyles draw
+        // through the host stroke path.
+        if let (Some(x_gpu), Some(y_gpu), LineStyle::Solid) = (
+            x_input.gpu_handle(),
+            y_input.gpu_handle(),
+            appearance.line_style,
+        ) {
+            prepared = build_stairs_gpu_plot(
+                BUILTIN_NAME,
+                x_gpu,
+                y_gpu,
+                &appearance,
+                marker_meta.clone(),
+                &label,
+            )
+            .await?;
+        }
+        let plot = match prepared {
+            Some(plot) => plot,
+            None => {
+                let x = x_input
+                    .into_tensor_async(BUILTIN_NAME)
+                    .await
+                    .map_err(map_stairs_invalid_argument)?;
+                let y = y_input
+                    .into_tensor_async(BUILTIN_NAME)
+                    .await
+                    .map_err(map_stairs_invalid_argument)?;
+                let (x, y) = numeric_plot_data_pair(x, y, BUILTIN_NAME)
+                    .map_err(map_stairs_invalid_argument)?;
+                build_stairs_plot(x, y, &appearance, marker_meta.clone(), &label)
+                    .map_err(map_stairs_invalid_argument)?
+            }
+        };
+        plots.push(plot);
+        work.check()?;
+    }
     apply_axes_target(axes_target, BUILTIN_NAME).map_err(map_stairs_invalid_argument)?;
     let opts = PlotRenderOptions::default();
-    let plot_index_out = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let plot_index_out = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let plot_index_slot = std::rc::Rc::clone(&plot_index_out);
     let figure_handle = crate::builtins::plotting::current_figure_handle();
-    let mut plot = Some(plot);
+    let mut plots = Some(plots);
     work.check()?;
     let render_result = render_active_plot(BUILTIN_NAME, opts, move |figure, axes| {
-        let plot_index =
-            figure.add_stairs_plot_on_axes(plot.take().expect("stairs plot consumed once"), axes);
-        *plot_index_slot.borrow_mut() = Some((axes, plot_index));
+        for plot in plots.take().expect("stairs plots consumed once") {
+            let plot_index = figure.add_stairs_plot_on_axes(plot, axes);
+            plot_index_slot.borrow_mut().push((axes, plot_index));
+        }
         Ok(())
     });
-    let Some((axes, plot_index)) = *plot_index_out.borrow() else {
-        return render_result.map(|_| f64::NAN);
-    };
-    let handle =
-        crate::builtins::plotting::state::register_stairs_handle(figure_handle, axes, plot_index);
+    let created = plot_index_out.borrow().clone();
+    if created.is_empty() {
+        return render_result.map(|_| Vec::new());
+    }
+    let handles = created
+        .into_iter()
+        .map(|(axes, plot_index)| {
+            crate::builtins::plotting::state::register_stairs_handle(
+                figure_handle,
+                axes,
+                plot_index,
+            )
+        })
+        .collect();
     if let Err(err) = render_result {
         if crate::builtins::plotting::state::presentation_unavailable(&err) {
-            return Ok(handle);
+            return Ok(handles);
         }
         return Err(map_stairs_internal(err));
     }
-    Ok(handle)
+    Ok(handles)
 }
 
 fn build_stairs_plot(
@@ -381,6 +415,7 @@ pub(crate) mod tests {
             None,
             crate::builtins::common::test_support::builtin_arguments(args),
         ))
+        .map(|handles| super::super::plot::first_line_handle(&handles))
     }
     use crate::builtins::plotting::get::get_builtin;
     use crate::builtins::plotting::state::current_axes_handle_for_figure;

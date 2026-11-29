@@ -1044,6 +1044,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 BuiltinArguments::from_borrowed(&plot_args, Some(&runtime)).unwrap(),
             ))
             .unwrap();
+        let plot = crate::builtins::plotting::plot::first_line_handle(&plot);
         let plot_receiver = plot_child_graphics_receiver(plot as u64).unwrap().unwrap();
         let other_grid =
             futures::executor::block_on(super::super::app_control::create_grid_layout(

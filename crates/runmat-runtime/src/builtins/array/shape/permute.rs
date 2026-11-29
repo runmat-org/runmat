@@ -85,9 +85,7 @@ pub(super) async fn permute_builtin(value: Value, order: Value) -> crate::Builti
         other => Err(super::error::declared(permute_error(
             "permute",
             format!(
-                "permute: unsupported input type {:?}; expected numeric, logical, complex, string, or gpuArray values",
-                other
-            ),
+                "permute: unsupported input type {}; expected numeric, logical, complex, string, or gpuArray values", crate::value_text!(other)),
         ), &PERMUTE_ERROR_UNSUPPORTED_INPUT)),
     }
 }
@@ -435,7 +433,10 @@ pub(crate) async fn permute_gpu(
         other => {
             return Err(permute_error(
                 builtin,
-                format!("{builtin}: expected real tensor input, got {other:?}"),
+                format!(
+                    "{builtin}: expected real tensor input, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };

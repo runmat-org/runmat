@@ -26,7 +26,10 @@ pub(super) async fn start_timer_values(
         }
         other => Err(timer_error(
             &TIMER_ERROR_INVALID_HANDLE,
-            format!("timer: expected timer handle, got {other:?}"),
+            format!(
+                "timer: expected timer handle, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -54,7 +57,10 @@ pub(super) async fn stop_timer_values(
         }
         other => Err(timer_error(
             &TIMER_ERROR_INVALID_HANDLE,
-            format!("timer: expected timer handle, got {other:?}"),
+            format!(
+                "timer: expected timer handle, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -81,7 +87,10 @@ pub(super) async fn wait_timer_values(
         }
         other => Err(timer_error(
             &TIMER_ERROR_INVALID_HANDLE,
-            format!("timer: expected timer handle, got {other:?}"),
+            format!(
+                "timer: expected timer handle, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -114,7 +123,10 @@ pub(super) async fn delete_timer_values(
         }
         other => Err(timer_error(
             &TIMER_ERROR_INVALID_HANDLE,
-            format!("timer: expected timer handle, got {other:?}"),
+            format!(
+                "timer: expected timer handle, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

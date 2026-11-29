@@ -485,7 +485,10 @@ fn memoized_handle(value: &Value) -> BuiltinResult<&HandleRef> {
         }
         other => Err(memoize_error(
             &MEMOIZE_ERROR_INVALID_OBJECT,
-            format!("memoize: expected MemoizedFunction object, got {other:?}"),
+            format!(
+                "memoize: expected MemoizedFunction object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -748,7 +751,10 @@ fn member_name(value: Value) -> BuiltinResult<String> {
         }),
         other => Err(memoize_error(
             &MEMOIZE_ERROR_INVALID_INDEX,
-            format!("memoize: invalid member selector {other:?}"),
+            format!(
+                "memoize: invalid member selector {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1219,7 +1225,7 @@ fn function_key(function: &Value) -> String {
             closure.bound_function(),
             values_fingerprint(&closure.captures)
         ),
-        other => format!("other:{other:?}"),
+        other => format!("other:{__vt_other}", __vt_other = crate::value_text!(other)),
     }
 }
 
@@ -1320,7 +1326,7 @@ fn value_fingerprint(value: &Value) -> String {
             closure.bound_function(),
             values_fingerprint(&closure.captures)
         ),
-        other => format!("{other:?}"),
+        other => crate::value_text!(other),
     }
 }
 

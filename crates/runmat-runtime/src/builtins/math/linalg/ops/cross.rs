@@ -152,12 +152,14 @@ async fn parse_dimension_arg(value: &Value) -> BuiltinResult<usize> {
                 .map_err(cross_invalid_argument)?;
             dim.ok_or_else(|| {
                 cross_invalid_argument(format!(
-                    "{CROSS_NAME}: dimension must be numeric, got {value:?}"
+                    "{CROSS_NAME}: dimension must be numeric, got {__vt_value}",
+                    __vt_value = crate::value_text!(value)
                 ))
             })
         }
         _ => Err(cross_invalid_argument(format!(
-            "{CROSS_NAME}: dimension must be numeric, got {value:?}"
+            "{CROSS_NAME}: dimension must be numeric, got {__vt_value}",
+            __vt_value = crate::value_text!(value)
         ))),
     }
 }

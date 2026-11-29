@@ -120,7 +120,10 @@ fn keyword_name(value: &Value) -> BuiltinResult<String> {
         )),
         other => Err(filewrite_error_with_detail(
             &FILEWRITE_ERROR_INVALID_OPTION,
-            format!("expected keyword as string scalar or character vector, got {other:?}"),
+            format!(
+                "expected keyword as string scalar or character vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -187,7 +190,10 @@ pub(super) fn resolve_path(value: &Value) -> BuiltinResult<PathBuf> {
         )),
         other => Err(filewrite_error_with_detail(
             &FILEWRITE_ERROR_INVALID_INPUT,
-            format!("expected filename as string scalar or character vector, got {other:?}"),
+            format!(
+                "expected filename as string scalar or character vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

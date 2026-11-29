@@ -157,6 +157,7 @@ pub(crate) async fn create_selected_app_figure(
     service: &dyn RuntimeGraphicsPresentationService,
     initial: runmat_plot::plots::figure::Figure,
     tag: String,
+    language: super::AppFigureLanguage,
     work: &CoordinateWork<'_>,
 ) -> BuiltinResult<RootedValue> {
     const NAME: &str = "uifigure";
@@ -181,6 +182,11 @@ pub(crate) async fn create_selected_app_figure(
     // its language control owner from the Runtime that issued the receiver.
     state.control_owner = FigureState::control_owner_for(runtime);
     state.tag = tag;
+    state.units = language.units;
+    state.user_data = language
+        .user_data
+        .map(|value| super::callbacks::retain_value_in_context(Some(runtime), value, NAME))
+        .transpose()?;
     #[cfg(any(test, feature = "app-ui"))]
     {
         retirement.arm();

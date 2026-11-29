@@ -1123,7 +1123,10 @@ fn study_vec_from_value(builtin: &'static str, value: &Value) -> BuiltinResult<V
             return Err(builtin_error(
                 builtin,
                 &ERROR_INPUT,
-                format!("expected a typed FEA study object or cell array; got {other:?}"),
+                format!(
+                    "expected a typed FEA study object or cell array; got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -1158,7 +1161,10 @@ fn constraint_vec_from_value(
             return Err(builtin_error(
                 builtin,
                 &ERROR_INPUT,
-                format!("expected a typed FEA constraint object or cell array; got {other:?}"),
+                format!(
+                    "expected a typed FEA constraint object or cell array; got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -1222,7 +1228,10 @@ fn boundary_vec_from_value(
             return Err(builtin_error(
                 builtin,
                 &ERROR_INPUT,
-                format!("expected a typed FEA boundary object or cell array; got {other:?}"),
+                format!(
+                    "expected a typed FEA boundary object or cell array; got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -1281,7 +1290,10 @@ fn signal_vec_from_value(builtin: &'static str, value: &Value) -> BuiltinResult<
         other => Err(builtin_error(
             builtin,
             &ERROR_INPUT,
-            format!("expected a typed FEA signal object or cell array; got {other:?}"),
+            format!(
+                "expected a typed FEA signal object or cell array; got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         ))?,
     };
     let runtime = values
@@ -1313,7 +1325,10 @@ pub(super) fn step_vec_from_value(
             return Err(builtin_error(
                 builtin,
                 &ERROR_INPUT,
-                format!("expected a typed FEA step object or cell array; got {other:?}"),
+                format!(
+                    "expected a typed FEA step object or cell array; got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -1359,7 +1374,10 @@ pub(super) fn domain_vec_from_value(
             return Err(builtin_error(
                 builtin,
                 &ERROR_INPUT,
-                format!("expected typed FEA domain object or cell array; got {other:?}"),
+                format!(
+                    "expected typed FEA domain object or cell array; got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -1424,7 +1442,10 @@ fn interface_vec_from_value(
             return Err(builtin_error(
                 builtin,
                 &ERROR_INPUT,
-                format!("expected typed FEA interface object or cell array; got {other:?}"),
+                format!(
+                    "expected typed FEA interface object or cell array; got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -1470,7 +1491,10 @@ pub(super) fn object_vec_from_value<T: DeserializeOwned>(
         other => Err(builtin_error(
             builtin,
             &ERROR_INPUT,
-            format!("expected {expected_class} object or cell array; got {other:?}"),
+            format!(
+                "expected {expected_class} object or cell array; got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

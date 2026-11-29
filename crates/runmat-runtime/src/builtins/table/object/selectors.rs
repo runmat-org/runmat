@@ -262,7 +262,8 @@ pub(in crate::builtins::table) fn parse_row_selector(
             logical_row_indices(array.data.iter().map(|flag| *flag != 0), height)
         }
         other => Err(invalid_index(format!(
-            "table: unsupported row selector {other:?}"
+            "table: unsupported row selector {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -399,7 +400,8 @@ fn row_time_kind(value: &Value) -> BuiltinResult<RowTimeKind> {
         }
         Value::Tensor(_) | Value::Num(_) | Value::Int(_) => Ok(RowTimeKind::Numeric),
         other => Err(invalid_index(format!(
-            "timetable: unsupported row-time selector {other:?}"
+            "timetable: unsupported row-time selector {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -446,7 +448,8 @@ pub(in crate::builtins::table) fn parse_variable_selector(
             logical_variable_names(array.data.iter().map(|flag| *flag != 0), names)
         }
         other => Err(invalid_index(format!(
-            "table: unsupported variable selector {other:?}"
+            "table: unsupported variable selector {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -629,7 +632,8 @@ fn timerange_numeric_values(value: &Value) -> BuiltinResult<Vec<NumericScalar>> 
             .collect())
         }
         other => Err(invalid_argument(format!(
-            "timerange: expected numeric, datetime, or duration row times, got {other:?}"
+            "timerange: expected numeric, datetime, or duration row times, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -809,7 +813,8 @@ pub(in crate::builtins::table) fn selector_numeric_values(
             ))
         }
         other => Err(invalid_argument(format!(
-            "timerange: expected numeric, datetime, or duration row times, got {other:?}"
+            "timerange: expected numeric, datetime, or duration row times, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -859,7 +864,8 @@ pub(in crate::builtins::table) fn numeric_cell_order_to_zero(
             Ordering::Equal
         })),
         other => Err(invalid_argument(format!(
-            "rowfilter: expected numeric predicate variable, got {other:?}"
+            "rowfilter: expected numeric predicate variable, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

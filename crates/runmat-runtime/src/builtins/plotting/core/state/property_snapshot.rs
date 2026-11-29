@@ -12,6 +12,9 @@ pub(crate) struct FigurePropertySnapshot {
     pub(crate) sg_title: Option<f64>,
     pub(crate) has_menus: bool,
     pub(crate) tag: String,
+    /// UserData resolved in the active Runtime; `None` reads as `[]`.
+    pub(crate) user_data: Option<runmat_value::Value>,
+    pub(crate) units: FigureUnits,
     pub(crate) waitbar: Option<WaitbarState>,
 }
 
@@ -358,6 +361,11 @@ fn figure_snapshot_from_registry(
         sg_title,
         has_menus: state.has_menu_discovery(),
         tag: state.tag.clone(),
+        user_data: state
+            .user_data
+            .as_ref()
+            .and_then(|token| token.resolve_in_context(crate::context::legacy::active().as_ref())),
+        units: state.units,
         waitbar: state.waitbar.clone(),
     })
 }

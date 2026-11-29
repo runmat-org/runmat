@@ -93,9 +93,7 @@ async fn ipermute_builtin(value: Value, order: Value) -> crate::BuiltinResult<Va
                 .map(tensor::tensor_into_value)?)
         }
         other => Err(super::error::declared(ipermute_error(format!(
-            "ipermute: unsupported input type {:?}; expected numeric, logical, complex, string, or gpuArray values",
-            other
-        )), &IPERMUTE_ERROR_UNSUPPORTED_INPUT)),
+            "ipermute: unsupported input type {}; expected numeric, logical, complex, string, or gpuArray values", crate::value_text!(other))), &IPERMUTE_ERROR_UNSUPPORTED_INPUT)),
     }
 }
 

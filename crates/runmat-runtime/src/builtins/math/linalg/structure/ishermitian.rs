@@ -249,8 +249,8 @@ impl MatrixInput {
                 return Err(ishermitian_error_with_detail(
                     &ISHERMITIAN_ERROR_INVALID_INPUT,
                     format!(
-                        "unsupported input type {:?}; expected numeric or logical matrix",
-                        other
+                        "unsupported input type {}; expected numeric or logical matrix",
+                        crate::value_text!(other)
                     ),
                 ));
             }
@@ -374,7 +374,10 @@ fn parse_tolerance_value(value: &Value) -> BuiltinResult<f64> {
         other => {
             return Err(ishermitian_error_with_detail(
                 &ISHERMITIAN_ERROR_INVALID_ARGUMENT,
-                format!("tolerance must be a real scalar, got {other:?}"),
+                format!(
+                    "tolerance must be a real scalar, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -434,8 +437,8 @@ fn value_into_tensor_for(value: Value) -> BuiltinResult<Tensor> {
         other => Err(ishermitian_error_with_detail(
             &ISHERMITIAN_ERROR_INVALID_INPUT,
             format!(
-                "unsupported input type {:?}; expected numeric or logical values",
-                other
+                "unsupported input type {}; expected numeric or logical values",
+                crate::value_text!(other)
             ),
         )),
     }

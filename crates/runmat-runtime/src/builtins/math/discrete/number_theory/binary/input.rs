@@ -44,7 +44,10 @@ impl BinaryInput {
             other => Err(binary_error(
                 context,
                 context.invalid,
-                format!("unsupported input type {other:?}"),
+                format!(
+                    "unsupported input type {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         }
     }

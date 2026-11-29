@@ -68,7 +68,10 @@ async fn pole_builtin(sys: Value) -> BuiltinResult<Value> {
             return Err(control_error(
                 "pole",
                 "RunMat:pole:InvalidModel",
-                format!("pole: expected a tf or ss object, got {other:?}"),
+                format!(
+                    "pole: expected a tf or ss object, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };

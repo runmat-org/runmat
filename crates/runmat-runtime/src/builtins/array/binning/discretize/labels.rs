@@ -126,7 +126,8 @@ fn text_values(value: &Value) -> BuiltinResult<Vec<StringElement>> {
             })
             .collect(),
         other => Err(error::invalid(format!(
-            "discretize: replacement values must be real numeric or text, got {other:?}"
+            "discretize: replacement values must be real numeric or text, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

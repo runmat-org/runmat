@@ -46,7 +46,10 @@ impl<'a> HostRhs<'a> {
             other => {
                 return Err(mex(
                     "InvalidSliceAssignmentRhs",
-                    format!("slice assign: unsupported RHS type {:?}", other),
+                    format!(
+                        "slice assign: unsupported RHS type {}",
+                        crate::value_text!(other)
+                    ),
                 ))
             }
         })

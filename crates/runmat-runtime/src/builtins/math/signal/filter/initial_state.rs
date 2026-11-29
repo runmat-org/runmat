@@ -176,7 +176,10 @@ impl InitialState {
             other => {
                 return Err(filter_error_with_detail(
                     &FILTER_ERROR_INVALID_INITIAL_STATE,
-                    format!("{name}: unsupported initial condition type {other:?}"),
+                    format!(
+                        "{name}: unsupported initial condition type {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                 ))
             }
         };

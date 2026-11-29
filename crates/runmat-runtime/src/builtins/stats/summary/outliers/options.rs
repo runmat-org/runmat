@@ -404,7 +404,10 @@ pub(super) fn logical_mask(
         Value::Int(value) => Ok((vec![u8::from(!value.is_zero())], vec![1, 1])),
         other => Err(invalid_argument(
             builtin,
-            format!("OutlierLocations must be logical or numeric, got {other:?}"),
+            format!(
+                "OutlierLocations must be logical or numeric, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

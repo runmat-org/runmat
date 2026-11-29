@@ -206,7 +206,8 @@ fn require_real_numeric(value: &Value, role: &str) -> BuiltinResult<()> {
         Ok(())
     } else {
         Err(normalize_error(format!(
-            "normalize: unsupported {role} input type {value:?}"
+            "normalize: unsupported {role} input type {__vt_value}",
+            __vt_value = crate::value_text!(value)
         )))
     }
 }

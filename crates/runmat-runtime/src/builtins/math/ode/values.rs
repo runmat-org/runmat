@@ -28,7 +28,10 @@ pub(super) async fn real_vector(name: &str, value: Value) -> BuiltinResult<Vec<f
         other => {
             return Err(ode_error(
                 name,
-                format!("{name}: expected a real numeric vector, got {other:?}"),
+                format!(
+                    "{name}: expected a real numeric vector, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };

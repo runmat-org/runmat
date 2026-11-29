@@ -145,7 +145,8 @@ async fn issortedrows_builtin(value: Value, rest: BuiltinArguments) -> crate::Bu
         Value::CharArray(array) => check_char(&array, rows, cols, &args),
         other => {
             return Err(invalid_input(format!(
-                "issortedrows: unsupported input type {other:?}"
+                "issortedrows: unsupported input type {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };

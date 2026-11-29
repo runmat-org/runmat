@@ -1032,7 +1032,7 @@ fn edit<'a>(
                     editor_changed = true;
                     continue;
                 }
-                "valuechangingfcn" if frame.kind == AppControlKind::TextEditField => {
+                "valuechangingfcn" if frame.kind.is_edit_field() => {
                     edited.editor_draft_callback = Some(value);
                     continue;
                 }
@@ -1158,11 +1158,7 @@ fn edit<'a>(
             {
                 edited.interruptible = Some(on_off(value, name)?);
             }
-            "busyaction"
-                if !classic
-                    && panel_range.is_none()
-                    && frame.kind != AppControlKind::GridLayout =>
-            {
+            "busyaction" if !classic && panel_range.is_none() => {
                 edited.busy_cancel =
                     Some(match text(value, 8, name)?.to_ascii_lowercase().as_str() {
                         "queue" => false,
@@ -1238,13 +1234,11 @@ fn edit<'a>(
                 frame.text = label_text::display(value, name)?;
                 edited.label_text = Some(value);
             }
-            "tooltip" if frame.kind.has_text_style() => {
+            "tooltip" if frame.kind.has_text_style() || frame.kind.has_tooltip_only() => {
                 frame.tooltip = label_text::display(value, name)?;
                 edited.label_tooltip = Some(value);
             }
-            "userdata"
-                if frame.kind.has_text_style() || frame.kind == AppControlKind::GridLayout =>
-            {
+            "userdata" if frame.kind.has_text_style() || frame.kind.keeps_container_user_data() => {
                 edited.label_user_data = Some(value);
             }
             #[cfg(all(
@@ -1339,14 +1333,14 @@ fn edit<'a>(
                 frame.font_size_set = true;
             }
             "fontcolor" if !frame.kind.accepts_children() => {
-                frame.font_color = Some(parse_color(value, name)?)
+                frame.font_color = parse_optional_color(value, name)?
             }
             "foregroundcolor"
                 if frame.kind.has_panel_title()
                     || matches!(frame.kind, AppControlKind::RadioButton { .. })
                     || frame.kind.has_choice() =>
             {
-                frame.font_color = Some(parse_color(value, name)?)
+                frame.font_color = parse_optional_color(value, name)?
             }
             "backgroundcolor" if !frame.kind.has_tab_header() => {
                 frame.background_color = if text(value, 64, name)
@@ -1355,7 +1349,7 @@ fn edit<'a>(
                 {
                     None
                 } else {
-                    Some(parse_color(value, name)?)
+                    parse_optional_color(value, name)?
                 };
                 frame.grid_background_from_theme = false;
             }
@@ -1391,8 +1385,9 @@ fn edit<'a>(
                         }
                     };
             }
-            // R2026a uilabel Interpreter: 'none', 'tex', 'latex' or 'html'.
-            "interpreter" if !classic && frame.kind == AppControlKind::Label => {
+            // R2026a Interpreter (uilabel, uibutton, uicheckbox, uiradiobutton):
+            // 'none', 'tex', 'latex' or 'html'.
+            "interpreter" if !classic && frame.kind.takes_interpreter() => {
                 use runmat_plot::plots::text_markup::TextInterpreter;
                 frame.label_text_style.interpreter =
                     match TextInterpreter::parse(&text(value, 8, name)?) {
@@ -1560,7 +1555,7 @@ pub(super) fn callback_matches(key: &str, kind: AppControlKind) -> bool {
     (key.eq_ignore_ascii_case("ButtonPushedFcn") && kind == AppControlKind::PushButton)
         || (key.eq_ignore_ascii_case("ValueChangedFcn")
             && (kind.value().is_some() || kind.is_edit_field()))
-        || (key.eq_ignore_ascii_case("ValueChangingFcn") && kind == AppControlKind::TextEditField)
+        || (key.eq_ignore_ascii_case("ValueChangingFcn") && kind.is_edit_field())
         || (key.eq_ignore_ascii_case("SelectionChangedFcn") && kind.has_tab_header())
 }
 
@@ -1610,6 +1605,15 @@ pub(super) fn numeric_row<const N: usize>(
             .ok_or_else(|| failure(name, "property vector must be finite"))?;
     }
     Ok(result)
+}
+
+/// A component color, or `[]` for the theme color an unset color reads as.
+/// Setting back what `get` returned restores the theme color.
+fn parse_optional_color(value: &Value, name: &'static str) -> BuiltinResult<Option<[f64; 3]>> {
+    match value {
+        Value::Tensor(tensor) if tensor.is_empty() => Ok(None),
+        _ => parse_color(value, name).map(Some),
+    }
 }
 
 pub(in super::super) fn parse_color(value: &Value, name: &'static str) -> BuiltinResult<[f64; 3]> {

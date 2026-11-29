@@ -81,7 +81,7 @@ use property_mutation::PropertyLocation;
 pub(crate) use property_mutation::{
     axes_metadata_snapshot_for_property, axis_display_bounds_snapshot_for_axes_for_property,
     data_aspect_ratio_snapshot_for_axes_for_property, plot_child_handle_snapshot_for_property,
-    select_axes_for_figure_for_property, select_axes_receiver_for_property,
+    screen_size_pixels, select_axes_for_figure_for_property, select_axes_receiver_for_property,
     select_current_figure_if_exists_for_property,
     set_animated_line_maximum_num_points_for_property, set_axes_next_plot_for_property,
     set_axes_position_for_axes_for_property, set_axes_style_for_axes_for_property,
@@ -93,7 +93,8 @@ pub(crate) use property_mutation::{
     set_color_limits_for_axes_for_property, set_data_aspect_ratio_for_axes_for_property,
     set_figure_background_color_for_property, set_figure_name_for_property,
     set_figure_number_title_for_property, set_figure_position_for_property,
-    set_figure_tag_for_property, set_figure_theme_for_property, set_figure_visible_for_property,
+    set_figure_tag_for_property, set_figure_theme_for_property, set_figure_units_for_property,
+    set_figure_user_data_for_property, set_figure_visible_for_property,
     set_grid_enabled_for_axes_for_property, set_heatmap_color_limits_for_property,
     set_heatmap_display_labels_for_property, set_histogram_handle_display_name_for_property,
     set_legend_for_axes_for_property, set_log_modes_for_axes_for_property,
@@ -140,6 +141,7 @@ use property_mutation::{
     with_annotation_target_mut_for_property, with_axes_target_mut_for_property,
     with_figure_mut_for_property,
 };
+pub(crate) use property_mutation::{AppFigureLanguage, FigureUnits};
 pub(crate) use property_mutation::{PropertyMutationError, PropertyMutationTarget};
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
@@ -588,6 +590,10 @@ struct FigureState {
     app_controls: HashMap<u32, app_control::Entry>,
     active_axes: usize,
     tag: String,
+    /// Figure UserData, rooted in the Runtime that set it.
+    user_data: Option<callbacks::GraphicsValueToken>,
+    /// Figure Units; Position is stored in pixels.
+    units: FigureUnits,
     line_style_cycles: HashMap<usize, LineStyleCycle>,
     line_color_cycles: HashMap<usize, LineColorCycle>,
     figure_color_order: Option<Vec<Vec4>>,
@@ -708,6 +714,8 @@ impl FigureState {
             app_controls: HashMap::new(),
             active_axes: 0,
             tag: String::new(),
+            user_data: None,
+            units: FigureUnits::Pixels,
             line_style_cycles: HashMap::new(),
             line_color_cycles: HashMap::new(),
             figure_color_order: None,
@@ -3223,6 +3231,24 @@ pub fn set_legend_for_axes(
     )
 }
 
+pub fn set_legend_subset_for_axes(
+    handle: FigureHandle,
+    axes_index: usize,
+    subset: &[usize],
+    labels: &[String],
+    style: Option<LegendStyle>,
+) -> Result<f64, FigureError> {
+    property_mutation::set_legend_subset_for_axes_for_property(
+        &PropertyMutationTarget::alias(),
+        handle,
+        axes_index,
+        LegendEdit::Upsert,
+        Some(subset),
+        Some(labels),
+        style,
+    )
+}
+
 pub fn set_log_modes_for_axes(
     handle: FigureHandle,
     axes_index: usize,
@@ -4533,6 +4559,7 @@ pub fn new_figure_handle() -> FigureHandle {
 pub(crate) fn create_app_figure(
     initial: Figure,
     tag: String,
+    language: AppFigureLanguage,
     check: impl FnOnce() -> BuiltinResult<()>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
     #[cfg(any(test, feature = "app-ui"))]
@@ -4541,13 +4568,14 @@ pub(crate) fn create_app_figure(
     let runtime = runtime.as_ref();
     #[cfg(not(any(test, feature = "app-ui")))]
     let runtime = None;
-    publish_app_figure(initial, tag, None, runtime, "uifigure", check)
+    publish_app_figure(initial, tag, language, None, runtime, "uifigure", check)
 }
 
 /// Publish a complete prepared Figure and return the requested live object.
 fn publish_app_figure(
     initial: Figure,
     tag: String,
+    language: AppFigureLanguage,
     axes_output: Option<usize>,
     runtime: Option<&crate::context::RuntimeContext>,
     builtin: &'static str,
@@ -4570,6 +4598,11 @@ fn publish_app_figure(
     let mut state = FigureState::new_unowned(handle, Some((receiver.clone(), owner)), initial);
     state.control_owner = FigureState::active_control_owner();
     state.tag = tag;
+    state.units = language.units;
+    state.user_data = language
+        .user_data
+        .map(|value| callbacks::retain_value_in_context(runtime, value, builtin))
+        .transpose()?;
     #[cfg(any(test, feature = "app-ui"))]
     if let Some(runtime) = runtime {
         retirement.arm();
@@ -5064,6 +5097,8 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
             successor.observed_native_position = state.observed_native_position;
         }
         successor.figure_app_data = std::mem::take(&mut state.figure_app_data);
+        successor.user_data = state.user_data.take();
+        successor.units = state.units;
         successor.control_owner = state.control_owner;
         #[cfg(target_arch = "wasm32")]
         {

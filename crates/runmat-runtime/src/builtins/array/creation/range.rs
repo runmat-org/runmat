@@ -348,8 +348,8 @@ fn parse_dim_spec(value: &Value) -> crate::BuiltinResult<DimSelection> {
             "range: dimension arguments must reside on the host (numeric or string)",
         )),
         other => Err(builtin_error(format!(
-            "range: unsupported dimension argument type {:?}",
-            other
+            "range: unsupported dimension argument type {}",
+            crate::value_text!(other)
         ))),
     }
 }

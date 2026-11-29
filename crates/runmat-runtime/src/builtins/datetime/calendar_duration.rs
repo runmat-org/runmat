@@ -25,7 +25,8 @@ pub(super) fn calendar_duration_tensor_for_object(
         Some(Value::Num(value)) => Tensor::new(vec![*value], vec![1, 1])
             .map_err(|err| datetime_error(format!("calendarDuration: {err}"))),
         Some(other) => Err(datetime_error(format!(
-            "calendarDuration: invalid internal {field} storage {other:?}"
+            "calendarDuration: invalid internal {field} storage {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
         None => Err(datetime_error(format!(
             "calendarDuration: missing internal {field} storage"
@@ -447,7 +448,8 @@ impl<'a> DatetimeTextView<'a> {
                 Some(value @ (Value::Tensor(_) | Value::Num(_))) => value,
                 Some(other) => {
                     return Err(datetime_error(format!(
-                        "datetime: invalid internal serial storage {other:?}"
+                        "datetime: invalid internal serial storage {__vt_other}",
+                        __vt_other = crate::value_text!(other)
                     )))
                 }
                 None => return Err(datetime_error("datetime: missing internal serial storage")),

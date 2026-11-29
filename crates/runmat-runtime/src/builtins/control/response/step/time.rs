@@ -33,7 +33,10 @@ impl TimeSpec {
             }
             other => Err(simulation_error(
                 SimulationErrorKind::InvalidTime,
-                format!("time input must be a scalar final time or numeric vector, got {other:?}"),
+                format!(
+                    "time input must be a scalar final time or numeric vector, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         }
     }

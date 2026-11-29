@@ -1143,7 +1143,10 @@ fn object_properties_payload(value: &Value) -> crate::BuiltinResult<StructValue>
         other => Err(serialization_error(
             SAVEOBJ_METHOD.display_name(),
             &SERIALIZATION_ERROR_ARGUMENT,
-            format!("expected object, got {other:?}"),
+            format!(
+                "expected object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1194,7 +1197,10 @@ pub async fn saveobj_builtin(value: Value) -> crate::BuiltinResult<RootedValue> 
         other => Err(serialization_error(
             SAVEOBJ_METHOD.display_name(),
             &SERIALIZATION_ERROR_ARGUMENT,
-            format!("expected object, got {other:?}"),
+            format!(
+                "expected object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

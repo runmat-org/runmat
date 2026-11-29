@@ -195,8 +195,8 @@ async fn diff_builtin(
         Value::CharArray(chars) => diff_char_array(chars, order, dim),
         Value::GpuTensor(handle) => diff_gpu(handle, order, dim, &call).await,
         other => Err(diff_invalid_input(format!(
-            "diff: unsupported input type {:?}; expected numeric, logical, or character data",
-            other
+            "diff: unsupported input type {}; expected numeric, logical, or character data",
+            crate::value_text!(other)
         ))),
     };
     call.finish_value(result)

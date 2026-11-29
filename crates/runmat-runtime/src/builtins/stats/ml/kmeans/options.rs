@@ -256,7 +256,8 @@ pub(super) fn bool_option(value: &Value) -> BuiltinResult<bool> {
             Ok(tensor::tensor_value_f64(tensor, 0) != 0.0)
         }
         other => Err(invalid(format!(
-            "kmeans: option value must be a logical scalar, got {other:?}"
+            "kmeans: option value must be a logical scalar, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

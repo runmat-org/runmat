@@ -104,7 +104,10 @@ pub(super) fn admit_bit_buffer(
         other => Err(error_with_detail(
             name,
             &ERROR_INVALID_INPUT,
-            format!("{name}: unsupported input {other:?}"),
+            format!(
+                "{name}: unsupported input {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
     .map(AdmittedBuffer::Host)
@@ -142,7 +145,10 @@ pub(super) fn admit_shift_buffer(value: Value) -> BuiltinResult<AdmittedBuffer<S
         other => Err(error_with_detail(
             BITSHIFT_NAME,
             &ERROR_INVALID_INPUT,
-            format!("bitshift: unsupported shift input {other:?}"),
+            format!(
+                "bitshift: unsupported shift input {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
     .map(AdmittedBuffer::Host)
@@ -182,7 +188,10 @@ pub(super) fn admit_bit_value_buffer(
         other => Err(error_with_detail(
             BITSET_NAME,
             &ERROR_INVALID_INPUT,
-            format!("bitset: unsupported bit value {other:?}"),
+            format!(
+                "bitset: unsupported bit value {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
     .map(AdmittedBuffer::Host)

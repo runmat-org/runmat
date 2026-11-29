@@ -441,7 +441,7 @@ async fn remove_short_words_builtin(
                 other => Err(text_analytics_error(
                     "removeShortWords",
                     format!(
-                "removeShortWords: expected tokenizedDocument or bagOfWords object, got {other:?}"
+                "removeShortWords: expected tokenizedDocument or bagOfWords object, got {__vt_other}", __vt_other = crate::value_text!(other)
             ),
                 )),
             }
@@ -508,7 +508,7 @@ async fn remove_long_words_builtin(
                 other => Err(text_analytics_error(
                     "removeLongWords",
                     format!(
-                "removeLongWords: expected tokenizedDocument or bagOfWords object, got {other:?}"
+                "removeLongWords: expected tokenizedDocument or bagOfWords object, got {__vt_other}", __vt_other = crate::value_text!(other)
             ),
                 )),
             }
@@ -575,7 +575,7 @@ async fn remove_words_builtin(
         )),
         other => Err(text_analytics_error(
             "removeWords",
-            format!("removeWords: expected tokenizedDocument or bagOfWords object, got {other:?}"),
+            format!("removeWords: expected tokenizedDocument or bagOfWords object, got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
         }
@@ -615,7 +615,10 @@ async fn remove_stop_words_builtin(
             let Value::Object(object) = value else {
                 return Err(text_analytics_error(
                     "removeStopWords",
-                    format!("removeStopWords: expected tokenizedDocument object, got {value:?}"),
+                    format!(
+                        "removeStopWords: expected tokenizedDocument object, got {__vt_value}",
+                        __vt_value = crate::value_text!(value)
+                    ),
                 ));
             };
             if !object.is_class(TOKENIZED_DOCUMENT_CLASS) {
@@ -1305,7 +1308,10 @@ fn parse_remove_words_indices(value: &Value) -> BuiltinResult<Vec<usize>> {
         other => {
             return Err(text_analytics_error(
                 "removeWords",
-                format!("removeWords: expected numeric or logical indices, got {other:?}"),
+                format!(
+                    "removeWords: expected numeric or logical indices, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -1318,7 +1324,10 @@ fn parse_remove_words_indices(value: &Value) -> BuiltinResult<Vec<usize>> {
         let Some(index) = positive_remove_word_index(value) else {
             return Err(text_analytics_error(
                 "removeWords",
-                format!("removeWords: vocabulary indices must be positive integers, got {value:?}"),
+                format!(
+                    "removeWords: vocabulary indices must be positive integers, got {__vt_value}",
+                    __vt_value = crate::value_text!(value)
+                ),
             ));
         };
         let idx = index - 1;
@@ -1475,7 +1484,10 @@ fn text_documents(value: Value, options: &DocumentOptions) -> BuiltinResult<Pars
         }
         other => Err(text_analytics_error(
             "tokenizedDocument",
-            format!("tokenizedDocument: expected text input, got {other:?}"),
+            format!(
+                "tokenizedDocument: expected text input, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1558,7 +1570,10 @@ fn pretokenized_documents(value: Value) -> BuiltinResult<ParsedDocuments> {
         }
         other => Err(text_analytics_error(
             "tokenizedDocument",
-            format!("tokenizedDocument: expected pre-tokenized word vector, got {other:?}"),
+            format!(
+                "tokenizedDocument: expected pre-tokenized word vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -2357,7 +2372,7 @@ fn parse_bool_scalar(value: &Value, fn_name: &str) -> BuiltinResult<bool> {
                     _ => Err(text_analytics_error(
                         fn_name,
                         format!(
-                            "{fn_name}: logical scalar option must be true or false, got {value:?}"
+                            "{fn_name}: logical scalar option must be true or false, got {__vt_value}", __vt_value = crate::value_text!(value)
                         ),
                     )),
                 };
@@ -2373,7 +2388,10 @@ fn parse_bool_scalar(value: &Value, fn_name: &str) -> BuiltinResult<bool> {
         }
         other => Err(text_analytics_error(
             fn_name,
-            format!("{fn_name}: logical scalar option must be true or false, got {other:?}"),
+            format!(
+                "{fn_name}: logical scalar option must be true or false, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -2606,7 +2624,7 @@ fn shape_from_object(object: &ObjectInstance, fn_name: &str) -> BuiltinResult<Ve
                     text_analytics_error(
                         fn_name,
                         format!(
-                            "{fn_name}: tokenizedDocument Shape property has invalid dimension {value:?}"
+                            "{fn_name}: tokenizedDocument Shape property has invalid dimension {__vt_value}", __vt_value = crate::value_text!(value)
                         ),
                     )
                 })
@@ -2618,7 +2636,7 @@ fn shape_from_object(object: &ObjectInstance, fn_name: &str) -> BuiltinResult<Ve
                 text_analytics_error(
                     fn_name,
                     format!(
-                        "{fn_name}: tokenizedDocument NumDocuments property is invalid: {value:?}"
+                        "{fn_name}: tokenizedDocument NumDocuments property is invalid: {__vt_value}", __vt_value = crate::value_text!(value)
                     ),
                 )
             })?,
@@ -2756,7 +2774,10 @@ fn bag_from_unique_words_and_counts(
         other => {
             return Err(text_analytics_error(
                 "bagOfWords",
-                format!("bagOfWords: counts must be a numeric matrix, got {other:?}"),
+                format!(
+                    "bagOfWords: counts must be a numeric matrix, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -3004,7 +3025,10 @@ pub(in crate::builtins::strings::text_analytics) fn words_from_word_vector(
             .collect(),
         other => Err(text_analytics_error(
             fn_name,
-            format!("{fn_name}: expected word vector, got {other:?}"),
+            format!(
+                "{fn_name}: expected word vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -3044,7 +3068,10 @@ pub(in crate::builtins::strings::text_analytics) fn words_from_word_vector_prese
             .collect(),
         other => Err(text_analytics_error(
             fn_name,
-            format!("{fn_name}: expected word vector, got {other:?}"),
+            format!(
+                "{fn_name}: expected word vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -3068,7 +3095,10 @@ fn parse_positive_integer(value: &Value, fn_name: &str) -> BuiltinResult<usize> 
     parsed.ok_or_else(|| {
         text_analytics_error(
             fn_name,
-            format!("{fn_name}: length must be a positive integer scalar, got {value:?}"),
+            format!(
+                "{fn_name}: length must be a positive integer scalar, got {__vt_value}",
+                __vt_value = crate::value_text!(value)
+            ),
         )
     })
 }

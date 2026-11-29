@@ -366,7 +366,10 @@ async fn resolve_document_input(
         other => Err(builtin_error(
             builtin,
             &ERROR_INPUT,
-            format!("expected {FEA_STUDY_CLASS} or {FEA_SWEEP_CLASS}; got {other:?}"),
+            format!(
+                "expected {FEA_STUDY_CLASS} or {FEA_SWEEP_CLASS}; got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -840,7 +843,10 @@ fn run_id_from_value(builtin: &'static str, value: &Value) -> BuiltinResult<Stri
         other => Err(builtin_error(
             builtin,
             &ERROR_INPUT,
-            format!("expected run id string, fea.RunResult, or fea.StepRunResult; got {other:?}"),
+            format!(
+                "expected run id string, fea.RunResult, or fea.StepRunResult; got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1479,7 +1485,10 @@ fn value_to_json(builtin: &'static str, value: &Value) -> BuiltinResult<serde_js
         other => Err(builtin_error(
             builtin,
             &ERROR_INPUT,
-            format!("cannot convert value to FEA JSON payload: {other:?}"),
+            format!(
+                "cannot convert value to FEA JSON payload: {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1650,7 +1659,10 @@ fn logical_from_value(builtin: &'static str, value: &Value) -> BuiltinResult<boo
         other => Err(builtin_error(
             builtin,
             &ERROR_INPUT,
-            format!("expected logical scalar; got {other:?}"),
+            format!(
+                "expected logical scalar; got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1722,7 +1734,10 @@ fn platform_usize_from_value(builtin: &'static str, value: &Value) -> BuiltinRes
         _ => Err(builtin_error(
             builtin,
             &ERROR_INPUT,
-            format!("expected non-negative integer value; got {value:?}"),
+            format!(
+                "expected non-negative integer value; got {__vt_value}",
+                __vt_value = crate::value_text!(value)
+            ),
         )),
     }
 }

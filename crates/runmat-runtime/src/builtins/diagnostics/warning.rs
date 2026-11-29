@@ -452,7 +452,8 @@ fn apply_state_value(value: &Value) -> crate::BuiltinResult<()> {
             Ok(())
         }
         other => Err(warning_default_error(format!(
-            "warning: expected a struct or cell array of structs, got {other:?}"
+            "warning: expected a struct or cell array of structs, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -570,7 +571,8 @@ fn value_to_string(context: &str, value: &Value) -> crate::BuiltinResult<String>
         ))),
         other => String::try_from(other).map_err(|_| {
             warning_default_error(format!(
-                "{context}: expected string-like argument, got {other:?}"
+                "{context}: expected string-like argument, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             ))
         }),
     }

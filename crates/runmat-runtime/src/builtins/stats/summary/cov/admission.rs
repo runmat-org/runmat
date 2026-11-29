@@ -51,7 +51,7 @@ impl CovArgs {
                 other => {
                     return Err(cov_error_with_detail(
                         &COV_ERROR_INVALID_ARGUMENT,
-                        format!("{other:?}"),
+                        crate::value_text!(other),
                     ))
                 }
             }
@@ -185,7 +185,10 @@ fn parse_normalization(value: Value) -> BuiltinResult<CovNormalization> {
         }),
         other => Err(cov_error_with_detail(
             &COV_ERROR_NORMALIZATION_INVALID,
-            format!("value must be numeric, received {other:?}"),
+            format!(
+                "value must be numeric, received {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -268,7 +271,10 @@ pub(super) fn value_rows_cols(value: &Value) -> BuiltinResult<(usize, usize)> {
         Value::Num(_) | Value::Int(_) | Value::Bool(_) => Ok((1, 1)),
         other => Err(cov_error_with_detail(
             &COV_ERROR_INVALID_ARGUMENT,
-            format!("unsupported input type for shape inspection: {other:?}"),
+            format!(
+                "unsupported input type for shape inspection: {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

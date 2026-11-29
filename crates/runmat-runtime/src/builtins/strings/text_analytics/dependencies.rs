@@ -115,7 +115,10 @@ fn tokenized_document_object(value: Value) -> BuiltinResult<ObjectInstance> {
         )),
         other => Err(text_analytics_error(
             "addDependencyDetails",
-            format!("addDependencyDetails: expected tokenizedDocument object, got {other:?}"),
+            format!(
+                "addDependencyDetails: expected tokenizedDocument object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

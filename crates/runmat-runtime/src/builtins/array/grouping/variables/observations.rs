@@ -60,7 +60,13 @@ pub(super) fn validate_and_count(value: &Value) -> VariableResult<usize> {
         Value::Complex(_, _) | Value::ComplexTensor(_) => {
             return Err("complex grouping variables are not supported".into())
         }
-        other => return Err(format!("unsupported grouping variable {other:?}").into()),
+        other => {
+            return Err(format!(
+                "unsupported grouping variable {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            )
+            .into())
+        }
     }
     row_count(value)
 }

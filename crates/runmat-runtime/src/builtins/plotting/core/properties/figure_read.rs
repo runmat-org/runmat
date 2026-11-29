@@ -132,6 +132,8 @@ fn render(
         sg_title,
         has_menus: _,
         tag,
+        user_data,
+        units,
         waitbar,
     } = snapshot;
     let empty = || Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).expect("empty property"));
@@ -162,9 +164,14 @@ fn render(
             st.insert("Name", Value::string(name(figure.as_ref())));
             st.insert("NumberTitle", Value::Bool(figure.number_title));
             st.insert("Visible", Value::Bool(figure.visible));
-            st.insert("Position", figure_position_value(position));
+            st.insert(
+                "Position",
+                figure_position_value(units.pixels_in_units(position)),
+            );
             st.insert("Color", rgb_triplet_value(figure.background_color));
             st.insert("Tag", Value::string(tag));
+            st.insert("UserData", user_data.unwrap_or_else(empty));
+            st.insert("Units", Value::string(units.as_str()));
             if let Some(waitbar) = waitbar {
                 st.insert("WaitbarProgress", Value::Num(waitbar.progress));
                 st.insert("WaitbarMessage", Value::string(waitbar.message));
@@ -180,7 +187,7 @@ fn render(
         Some("name") => Ok(Value::string(name(figure.as_ref()))),
         Some("numbertitle") => Ok(Value::Bool(figure.number_title)),
         Some("visible") => Ok(Value::Bool(figure.visible)),
-        Some("position") => Ok(figure_position_value(position)),
+        Some("position") => Ok(figure_position_value(units.pixels_in_units(position))),
         Some("color") => Ok(rgb_triplet_value(figure.background_color)),
         Some("theme") => {
             theme::admit_property_read(builtin)?;
@@ -197,6 +204,8 @@ fn render(
             waitbar.map(|state| state.message).unwrap_or_default(),
         )),
         Some("tag") => Ok(Value::string(tag)),
+        Some("userdata") => Ok(user_data.unwrap_or_else(empty)),
+        Some("units") => Ok(Value::string(units.as_str())),
         Some("sgtitle") => Ok(sg_title.map_or_else(empty, Value::Num)),
         Some(other) => Err(plotting_error(
             builtin,

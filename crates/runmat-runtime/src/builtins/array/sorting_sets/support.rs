@@ -80,7 +80,8 @@ fn upload_set_output(
             gpu_helpers::complex_gpu_value(handle)
         }
         other => Err(internal_error(format!(
-            "{builtin}: cannot restore resident output {other:?}"
+            "{builtin}: cannot restore resident output {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

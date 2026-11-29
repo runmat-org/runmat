@@ -4,6 +4,22 @@
 use runmat_types::{standard, ClassIdentity};
 use runmat_value::Value;
 
+/// User-facing size and class of a value for error messages, such as
+/// `1x3 double` or `1x1 Point`. Error text names values this way and never
+/// prints a value's internal representation.
+pub(crate) fn describe_value(value: &Value) -> String {
+    let dims = crate::builtins::common::shape::stored_dimensions_borrowed(value);
+    let mut size = dims
+        .as_slice()
+        .iter()
+        .map(usize::to_string)
+        .collect::<Vec<_>>();
+    while size.len() < 2 {
+        size.push("1".to_owned());
+    }
+    format!("{} {}", size.join("x"), class_name_view(value))
+}
+
 /// Presentation boundary for a runtime value's canonical class identity.
 pub(crate) fn class_name_for_value(value: &Value) -> String {
     class_name_view(value).to_owned()

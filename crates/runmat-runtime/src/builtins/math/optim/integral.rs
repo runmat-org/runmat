@@ -414,7 +414,10 @@ fn option_name(value: &Value) -> BuiltinResult<IntegralOptionName> {
         }
         other => Err(integral_error_with_detail(
             &INTEGRAL_ERROR_INVALID_ARGUMENT,
-            format!("option names must be strings, got {other:?}"),
+            format!(
+                "option names must be strings, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         ))?,
     };
     decode_option_name(text)
@@ -475,7 +478,10 @@ fn scalar_bound_host(label: &str, value: &Value) -> BuiltinResult<f64> {
         other => {
             return Err(integral_error_with_detail(
                 &INTEGRAL_ERROR_INVALID_INPUT,
-                format!("{label} must be a real scalar, got {other:?}"),
+                format!(
+                    "{label} must be a real scalar, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };

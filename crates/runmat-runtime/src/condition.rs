@@ -106,7 +106,7 @@ fn scalar_truth_from_host_value(value: &Value, label: &str) -> Result<bool, Runt
             label,
             format!("numeric array with {} elements", tensor_element_len(tensor)),
         )),
-        other => Err(invalid_condition(label, format!("{other:?}"))),
+        other => Err(invalid_condition(label, crate::value_text!(other))),
     }
 }
 

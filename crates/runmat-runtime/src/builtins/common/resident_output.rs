@@ -74,6 +74,9 @@ fn value_as_tensor(value: Value) -> Result<Tensor, String> {
         Value::Int(value) => Tensor::new_integer(IntegerStorage::from_scalar(value), vec![1, 1]),
         Value::Num(value) => Tensor::new(vec![value], vec![1, 1]),
         Value::Tensor(tensor) => Ok(tensor),
-        other => Err(format!("cannot restore resident result {other:?}")),
+        other => Err(format!(
+            "cannot restore resident result {__vt_other}",
+            __vt_other = crate::value_text!(other)
+        )),
     }
 }

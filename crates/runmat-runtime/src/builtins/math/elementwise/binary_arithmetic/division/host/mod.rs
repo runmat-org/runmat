@@ -129,8 +129,8 @@ fn classify_operand(context: DivisionContext, value: Value) -> BuiltinResult<Div
         other => Err(context.error_with_detail(
             context.invalid_input,
             format!(
-                "unsupported operand type {:?}; expected numeric or logical data",
-                other
+                "unsupported operand type {}; expected numeric or logical data",
+                crate::value_text!(other)
             ),
         )),
     }

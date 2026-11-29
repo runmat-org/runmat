@@ -91,7 +91,8 @@ pub(super) fn keep_triangle(matrix: Value, flag: TriangularFlag) -> BuiltinResul
             ))
         }
         other => Err(invalid(format!(
-            "decomposition: unsupported coefficient matrix {other:?}"
+            "decomposition: unsupported coefficient matrix {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -213,7 +214,8 @@ pub(super) fn symmetrize_from_triangle(
             ))
         }
         other => Err(invalid(format!(
-            "decomposition: unsupported coefficient matrix {other:?}"
+            "decomposition: unsupported coefficient matrix {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

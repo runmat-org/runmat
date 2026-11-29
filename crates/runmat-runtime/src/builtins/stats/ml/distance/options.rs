@@ -90,7 +90,10 @@ pub(super) fn parse_positive_integer(
         other => {
             return Err(distance_error(
                 name,
-                format!("{name}: {label} must be a positive integer scalar, got {other:?}"),
+                format!(
+                    "{name}: {label} must be a positive integer scalar, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -335,7 +338,10 @@ pub(super) fn parse_logical_scalar(value: &Value, label: &str) -> BuiltinResult<
             Some(1) => Ok(true),
             _ => Err(distance_error(
                 KNNSEARCH_NAME,
-                format!("knnsearch: {label} must be logical scalar, got {value:?}"),
+                format!(
+                    "knnsearch: {label} must be logical scalar, got {__vt_value}",
+                    __vt_value = crate::value_text!(value)
+                ),
             )),
         };
     }
@@ -349,14 +355,20 @@ pub(super) fn parse_logical_scalar(value: &Value, label: &str) -> BuiltinResult<
             } else {
                 Err(distance_error(
                     KNNSEARCH_NAME,
-                    format!("knnsearch: {label} must be logical scalar, got {value:?}"),
+                    format!(
+                        "knnsearch: {label} must be logical scalar, got {__vt_value}",
+                        __vt_value = crate::value_text!(value)
+                    ),
                 ))
             }
         }
         Value::LogicalArray(array) if array.data.len() == 1 => Ok(array.data[0] != 0),
         other => Err(distance_error(
             KNNSEARCH_NAME,
-            format!("knnsearch: {label} must be logical scalar, got {other:?}"),
+            format!(
+                "knnsearch: {label} must be logical scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

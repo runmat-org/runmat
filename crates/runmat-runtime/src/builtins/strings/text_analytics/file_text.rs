@@ -85,8 +85,9 @@ async fn extract_file_text_builtin(
                             return Err(extract_error(
                                 &ERROR_INVALID_INPUT,
                                 format!(
-                                    "extractFileText: unexpected HTML extraction output {other:?}"
-                                ),
+                                "extractFileText: unexpected HTML extraction output {__vt_other}",
+                                __vt_other = crate::value_text!(other)
+                            ),
                             ))
                         }
                     }
@@ -295,7 +296,10 @@ fn scalar_file_input(value: &Value) -> BuiltinResult<String> {
         Value::Cell(cell) if cell.data().len() == 1 => scalar_file_input(&cell.data()[0]),
         other => Err(extract_error(
             &ERROR_INVALID_INPUT,
-            format!("extractFileText: expected scalar filename or URL, got {other:?}"),
+            format!(
+                "extractFileText: expected scalar filename or URL, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -335,7 +339,10 @@ fn parse_pages(value: &Value) -> BuiltinResult<Vec<usize>> {
         other => {
             return Err(extract_error(
                 &ERROR_INVALID_INPUT,
-                format!("extractFileText: Pages must be a positive integer vector, got {other:?}"),
+                format!(
+                    "extractFileText: Pages must be a positive integer vector, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };

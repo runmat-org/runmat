@@ -386,7 +386,8 @@ impl ParquetColumnBuilder {
             ) => Self::Duration { days: Vec::new() },
             other => {
                 return Err(invalid_variable(format!(
-                    "parquetread: unsupported parquet column type {other:?}"
+                    "parquetread: unsupported parquet column type {__vt_other}",
+                    __vt_other = crate::value_text!(other)
                 )))
             }
         })
@@ -664,7 +665,7 @@ fn one_based_indices(value: &Value, context: &str) -> BuiltinResult<Vec<usize>> 
             Ok(out)
         }
         other => Err(invalid_argument(format!(
-            "parquetread: {context} must be a positive integer scalar or numeric vector, got {other:?}"
+            "parquetread: {context} must be a positive integer scalar or numeric vector, got {__vt_other}", __vt_other = crate::value_text!(other)
         ))),
     }
 }

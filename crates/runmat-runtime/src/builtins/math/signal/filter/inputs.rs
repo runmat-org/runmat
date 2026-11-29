@@ -112,7 +112,10 @@ impl CoeffInput {
             }),
             other => Err(filter_error_with_detail(
                 &FILTER_ERROR_INVALID_COEFFICIENTS,
-                format!("{BUILTIN_NAME}: received {other:?}"),
+                format!(
+                    "{BUILTIN_NAME}: received {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         }
     }
@@ -234,7 +237,10 @@ impl SignalInput {
             }),
             other => Err(filter_error_with_detail(
                 &FILTER_ERROR_INVALID_SIGNAL,
-                format!("received {other:?}"),
+                format!(
+                    "received {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         }
     }

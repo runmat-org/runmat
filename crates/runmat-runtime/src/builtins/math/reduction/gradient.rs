@@ -369,8 +369,8 @@ fn evaluate_host_gradient_outputs(
             Ok(outputs)
         }
         other => Err(gradient_invalid_input(format!(
-            "gradient: unsupported input type {:?}; expected numeric or logical data",
-            other
+            "gradient: unsupported input type {}; expected numeric or logical data",
+            crate::value_text!(other)
         ))),
     }
 }

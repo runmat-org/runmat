@@ -218,7 +218,10 @@ fn scalar_to_isize(value: &Value, name: &str) -> crate::BuiltinResult<isize> {
         }
         Value::Bool(flag) => Ok(if *flag { 1 } else { 0 }),
         other => Err(tril_error_with_message(
-            format!("{name}: diagonal offset must be a scalar numeric value, got {other:?}"),
+            format!(
+                "{name}: diagonal offset must be a scalar numeric value, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             &TRIL_ERROR_INVALID_OFFSET,
         )),
     }

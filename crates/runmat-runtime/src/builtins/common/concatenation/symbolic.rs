@@ -100,7 +100,8 @@ pub(crate) fn symbolic_block_from_value(
                 SymbolicConcatBlock::new(vec![expr], vec![1, 1]).map(Some)
             } else {
                 Err(concat_error(format!(
-                    "Cannot concatenate value of type {value:?} with symbolic array"
+                    "Cannot concatenate value of type {__vt_value} with symbolic array",
+                    __vt_value = crate::value_text!(value)
                 )))
             }
         }

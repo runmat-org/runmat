@@ -237,6 +237,49 @@ drawnow;
     shot(&canvas, surface, "uigridlayout-browser").await;
 }
 
+/// The uigridlayout reference example (a title label over a uiaxes spanning
+/// both columns) and every R2026a GridLayout property read and set back.
+/// The default and size-vector call forms run in the native probe: a
+/// browser session binds one Figure per canvas.
+#[wasm_bindgen_test(async)]
+async fn uigridlayout_example_and_properties_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Grid example', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+g = uigridlayout(fig, [2 2], 'RowHeight', {30, '1x'});
+lbl = uilabel(g, 'Text', 'Title');
+lbl.Layout.Column = [1 2];
+ax = uiaxes(g);
+ax.Layout.Row = 2;
+ax.Layout.Column = [1 2];
+plot(ax, 1:10, (1:10).^2);
+assert(strcmp(g.Type, 'uigridlayout') && numel(g.Children) == 2);
+props = {'RowHeight','ColumnWidth','Padding','RowSpacing','ColumnSpacing','Scrollable','BackgroundColor', ...
+    'Visible','Layout','HandleVisibility','BusyAction','Interruptible','CreateFcn','DeleteFcn','Tag','UserData'};
+for k = 1:numel(props)
+    set(g, props{k}, get(g, props{k}));
+end
+readOnly = {'Parent','Children','BeingDeleted','Type'};
+for k = 1:numel(readOnly)
+    get(g, readOnly{k});
+end
+g.BusyAction = 'cancel';
+assert(strcmp(g.BusyAction, 'cancel'));
+set(fig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uigridlayout-example-browser").await;
+}
+
 #[wasm_bindgen_test(async)]
 async fn app_form_with_grid_and_menu_renders_in_a_browser_figure() {
     let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
@@ -579,6 +622,12 @@ assert(strcmp(a.Interpreter, 'tex') && strcmp(c.Interpreter, 'none'));
 c.Interpreter = 'latex';
 assert(strcmp(c.Interpreter, 'latex'));
 c.Interpreter = 'none';
+try
+    c.Interpreter = 'bold';
+    error('bold accepted');
+catch e
+    assert(contains(e.message, 'Interpreter must be'));
+end
 set(lf, 'Visible', 'on');
 drawnow;
 "#;
@@ -800,3 +849,422 @@ drawnow;
     assert!(run.error.is_none(), "{:?}", run.error);
     shot(&canvas, surface, "uicontextmenu-open-browser").await;
 }
+
+fn pointer(kind: &str, x: f32, y: f32) -> JsValue {
+    serde::Serialize::serialize(
+        &serde_json::json!({"kind": kind, "x": x, "y": y, "button": 0, "buttons": 1}),
+        &serde_wasm_bindgen::Serializer::json_compatible(),
+    )
+    .unwrap()
+}
+
+/// The uicheckbox reference example, then a click on the box through the
+/// browser pointer path: the click toggles Value and runs ValueChangedFcn
+/// with the ValueChangedData event.
+#[wasm_bindgen_test(async)]
+async fn uicheckbox_example_and_click_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Check box', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+cbx = uicheckbox(fig, 'Text', 'Show grid', 'Value', true);
+assert(strcmp(class(cbx), 'matlab.ui.control.CheckBox'));
+assert(strcmp(cbx.Type, 'uicheckbox'));
+assert(isequal(cbx.Position, [100 100 84 22]));
+cbx.ValueChangedFcn = @(src, event) set(src, 'UserData', {src.Value, event.PreviousValue, event.EventName});
+wrap = uicheckbox(fig, 'Text', 'A long label that wraps onto a second line', 'WordWrap', 'on', 'Position', [200 60 180 44]);
+assert(logical(wrap.WordWrap));
+tex = uicheckbox(fig, 'Text', '\alpha > 0', 'Interpreter', 'tex', 'Position', [200 120 180 22]);
+assert(strcmp(tex.Interpreter, 'tex'));
+assert(cbx.FontSize == 12, 'components default to FontSize 12');
+btn = uibutton(fig, 'Position', [400 100 100 22]);
+ef = uieditfield(fig, 'Position', [400 60 100 22]);
+for h = {btn, ef}
+    c = h{1}.FontColor; h{1}.FontColor = c;
+    bg = h{1}.BackgroundColor; h{1}.BackgroundColor = bg;
+end
+assert(isempty(btn.FontColor), 'an unset button FontColor reads [] and sets back');
+assert(btn.FontSize == 12 && ef.FontSize == 12);
+set(fig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uicheckbox-example-browser").await;
+    // The box sits at the left of the default [100 100 84 22], 111 px above
+    // the canvas bottom.
+    let epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
+    let (x, y) = (108.0, 480.0 - 111.0);
+    runtime
+        .handle_app_graphics_pointer(surface, epoch, pointer("mouseDown", x, y))
+        .await
+        .expect("press on the check box");
+    runtime
+        .handle_app_graphics_pointer(surface, epoch, pointer("mouseUp", x, y))
+        .await
+        .expect("release on the check box");
+    let after = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(cbx.Value == false, 'the click clears the check box');
+info = cbx.UserData;
+assert(iscell(info) && info{1} == false && info{2} == true && strcmp(info{3}, 'ValueChanged'));
+"#,
+    )
+    .await;
+    assert!(after.error.is_none(), "{:?}", after.error);
+}
+
+/// R2026a property sweep (get, then set back) over the button, state button,
+/// label, text edit field and both menu kinds, as the native probe does.
+const COMPONENT_SWEEP: &str = r#"
+common = {'FontName','FontSize','FontWeight','FontAngle','FontColor','Visible','Enable','Tooltip','ContextMenu', ...
+    'Position','InnerPosition','OuterPosition','Layout','CreateFcn','DeleteFcn','Interruptible','BusyAction', ...
+    'BeingDeleted','Parent','HandleVisibility','Type','Tag','UserData'};
+menuProps = {'Text','Accelerator','Separator','Checked','ForegroundColor','Enable','Visible','MenuSelectedFcn','Children', ...
+    'CreateFcn','DeleteFcn','Interruptible','BusyAction','BeingDeleted','Parent','HandleVisibility','Type','Tag','UserData'};
+ro = {'BeingDeleted','Type','InnerPosition','OuterPosition','Parent','Children'};
+sets = { ...
+  btn, [{'Text','Icon','IconAlignment','WordWrap','Interpreter','HorizontalAlignment','VerticalAlignment','BackgroundColor','ButtonPushedFcn'}, common]; ...
+  sbtn, [{'Value','Text','Icon','IconAlignment','WordWrap','Interpreter','HorizontalAlignment','VerticalAlignment','BackgroundColor','ValueChangedFcn'}, common]; ...
+  lbl, [{'Text','Interpreter','HorizontalAlignment','VerticalAlignment','WordWrap','BackgroundColor'}, common]; ...
+  ef, [{'Value','Placeholder','HorizontalAlignment','CharacterLimits','InputType','Editable','BackgroundColor','ValueChangedFcn','ValueChangingFcn'}, common]; ...
+  m1, menuProps; fm2, menuProps};
+fails = {};
+for s = 1:size(sets, 1)
+  h = sets{s, 1}; props = sets{s, 2};
+  for k = 1:numel(props)
+    p = props{k};
+    try
+      v = get(h, p);
+      if ~any(strcmp(p, ro)), set(h, p, v); end
+    catch e
+      fails{end+1} = sprintf('%s.%s: %s', h.Type, p, e.message);
+    end
+  end
+end
+assert(isempty(fails), strjoin(fails, newline));
+"#;
+
+/// Every probed property of uibutton, a state uibutton, uilabel, a text
+/// uieditfield and uimenu (context and menu bar) reads and sets back in the
+/// browser. Then live clicks through the browser pointer path: a click runs
+/// ButtonPushedFcn, and a click presses the state button and runs
+/// ValueChangedFcn.
+#[wasm_bindgen_test(async)]
+async fn component_property_sweep_and_gestures_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Components', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let setup = format!(
+        "{}{}",
+        r#"
+btn = uibutton(fig, 'Text', 'Run', 'Position', [20 420 100 22]);
+btn.ButtonPushedFcn = @(src, event) set(src, 'UserData', {event.EventName, src.Text});
+sbtn = uibutton(fig, 'state', 'Text', 'Record', 'Position', [140 420 100 22]);
+sbtn.ValueChangedFcn = @(src, event) set(src, 'UserData', {src.Value, event.PreviousValue});
+ef = uieditfield(fig, 'Position', [260 420 120 22], 'Placeholder', 'Name');
+ef.ValueChangingFcn = @(src, event) set(src, 'Tag', event.Value);
+ef.ValueChangedFcn = @(src, event) set(src, 'UserData', {src.Value, event.PreviousValue});
+lbl = uilabel(fig, 'Text', 'Result', 'Position', [400 420 120 22], 'FontWeight', 'bold');
+cm = uicontextmenu(fig); m1 = uimenu(cm, 'Text', 'Copy');
+lbl.ContextMenu = cm;
+fm = uimenu(fig, 'Text', 'File'); fm2 = uimenu(fm, 'Text', 'Open');
+"#,
+        COMPONENT_SWEEP
+    );
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        &format!("{setup}\nset(fig, 'Visible', 'on');\ndrawnow;\n"),
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "components-sweep-before-browser").await;
+
+    let click = |x: f32, y: f32| {
+        let runtime = &runtime;
+        async move {
+            let epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
+            runtime
+                .handle_app_graphics_pointer(surface, epoch, pointer("mouseDown", x, y))
+                .await
+                .expect("press");
+            runtime
+                .handle_app_graphics_pointer(surface, epoch, pointer("mouseUp", x, y))
+                .await
+                .expect("release");
+        }
+    };
+    // Figure y 431 (the controls' middle) is canvas y 49.
+    click(70.0, 49.0).await;
+    click(190.0, 49.0).await;
+    let after_clicks = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+info = btn.UserData;
+assert(iscell(info) && strcmp(info{1}, 'ButtonPushed') && strcmp(info{2}, 'Run'), 'ButtonPushedFcn ran');
+assert(sbtn.Value == true, 'the click presses the state button');
+info = sbtn.UserData;
+assert(iscell(info) && info{1} == true && info{2} == false, 'ValueChangedFcn ran');
+"#,
+    )
+    .await;
+    assert!(after_clicks.error.is_none(), "{:?}", after_clicks.error);
+    // A later input or present on this canvas after a pointer callback finds
+    // the surface unbound (open: a Closed event for the bound Figure handle
+    // clears the surface binding), so typing runs in its own tests.
+}
+
+/// Typing in a text uieditfield through the browser editor path: the draft
+/// runs ValueChangingFcn and Enter commits Value and runs ValueChangedFcn.
+#[wasm_bindgen_test(async)]
+async fn uieditfield_typing_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Edit field', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+ef = uieditfield(fig, 'Position', [260 420 120 22], 'Placeholder', 'Name');
+ef.ValueChangingFcn = @(src, event) set(src, 'Tag', event.Value);
+ef.ValueChangedFcn = @(src, event) set(src, 'UserData', {src.Value, event.PreviousValue});
+lbl = uilabel(fig, 'Text', 'Result', 'Position', [400 420 160 22], 'FontWeight', 'bold');
+set(fig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uieditfield-before-typing-browser").await;
+    let epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
+    let focus = runtime
+        .begin_app_graphics_editor(surface, epoch, 320.0, 49.0)
+        .expect("focus the edit field");
+    assert!(!focus.is_null(), "the press lands on the edit field");
+    let generation = js_sys::Reflect::get(&focus, &JsValue::from_str("generation"))
+        .unwrap()
+        .as_f64()
+        .unwrap() as u32;
+    let editor = |kind: &str, text: &str| {
+        serde::Serialize::serialize(
+            &serde_json::json!({"kind": kind, "text": text, "reason": "enter"}),
+            &serde_wasm_bindgen::Serializer::json_compatible(),
+        )
+        .unwrap()
+    };
+    let draft = runtime
+        .handle_app_graphics_editor(surface, epoch, generation, editor("draft", "Ada"))
+        .await
+        .expect("draft");
+    web_sys::console::log_1(&format!("RUNMAT_EDITOR_DRAFT_STATUS {draft}").into());
+    let status = runtime
+        .handle_app_graphics_editor(surface, epoch, generation, editor("commit", "Ada L"))
+        .await
+        .expect("commit");
+    assert_eq!(status, "committed");
+    let after_typing = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(strcmp(ef.Value, 'Ada L'), 'Enter commits the text');
+info = ef.UserData;
+assert(iscell(info) && strcmp(info{1}, 'Ada L') && strcmp(info{2}, ''), 'ValueChangedFcn ran');
+lbl.Text = ['Hello, ' ef.Value];
+drawnow;
+"#,
+    )
+    .await;
+    assert!(after_typing.error.is_none(), "{:?}", after_typing.error);
+    shot(&canvas, surface, "uieditfield-after-typing-browser").await;
+}
+
+/// Numeric uieditfield typing through the browser editor path:
+/// ValueChangingFcn receives the number typed so far as a double, and Enter
+/// commits Value.
+#[wasm_bindgen_test(async)]
+async fn numeric_uieditfield_value_changing_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Numeric field', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+nef = uieditfield(fig, 'numeric', 'Position', [260 380 120 22]);
+nef.ValueChangingFcn = @(src, event) set(src, 'UserData', {class(event.Value), event.Value});
+assert(isa(nef.ValueChangingFcn, 'function_handle'), 'numeric ValueChangingFcn reads back');
+set(fig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(
+        &canvas,
+        surface,
+        "numeric-uieditfield-before-typing-browser",
+    )
+    .await;
+    let editor = |kind: &str, text: &str| {
+        serde::Serialize::serialize(
+            &serde_json::json!({"kind": kind, "text": text, "reason": "enter"}),
+            &serde_wasm_bindgen::Serializer::json_compatible(),
+        )
+        .unwrap()
+    };
+    // Figure y 391 is canvas y 89.
+    let epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
+    let focus = runtime
+        .begin_app_graphics_editor(surface, epoch, 320.0, 89.0)
+        .expect("focus the numeric edit field");
+    assert!(
+        !focus.is_null(),
+        "the press lands on the numeric edit field"
+    );
+    let generation = js_sys::Reflect::get(&focus, &JsValue::from_str("generation"))
+        .unwrap()
+        .as_f64()
+        .unwrap() as u32;
+    runtime
+        .handle_app_graphics_editor(surface, epoch, generation, editor("draft", "4"))
+        .await
+        .expect("numeric draft");
+    let status = runtime
+        .handle_app_graphics_editor(surface, epoch, generation, editor("commit", "42"))
+        .await
+        .expect("numeric commit");
+    assert_eq!(status, "committed");
+    let after_numeric = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(nef.Value == 42, 'Enter commits the number');
+info = nef.UserData;
+assert(iscell(info) && strcmp(info{1}, 'double') && info{2} == 42, 'ValueChangingFcn received a double');
+"#,
+    )
+    .await;
+    assert!(after_numeric.error.is_none(), "{:?}", after_numeric.error);
+    // A present after this commit callback finds the surface unbound (the
+    // open Closed-event defect in the sweep test), so no after picture.
+    let _ = canvas;
+}
+
+/// uimenu in a browser figure: the accelerator key runs MenuSelectedFcn with
+/// MenuSelected event data.
+#[wasm_bindgen_test(async)]
+async fn uimenu_accelerator_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Menus', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+fm = uimenu(fig, 'Text', 'File');
+op = uimenu(fm, 'Text', 'Open', 'Accelerator', 'O');
+op.MenuSelectedFcn = @(src, event) set(src, 'UserData', {event.EventName, src.Text});
+sv = uimenu(fm, 'Text', 'Save');
+assert(strcmp(op.Accelerator, 'O'), 'Accelerator reads back');
+set(fig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uimenu-bar-browser").await;
+    let send = |value: JsValue| {
+        let runtime = &runtime;
+        async move {
+            let epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
+            runtime
+                .handle_app_graphics_pointer(surface, epoch, value)
+                .await
+                .expect("menu input")
+        }
+    };
+    send(
+        serde::Serialize::serialize(
+            &serde_json::json!({"kind": "menuAccelerator", "key": "o"}),
+            &serde_wasm_bindgen::Serializer::json_compatible(),
+        )
+        .unwrap(),
+    )
+    .await;
+    let after_key = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+info = op.UserData;
+assert(iscell(info) && strcmp(info{1}, 'MenuSelected') && strcmp(info{2}, 'Open'), 'the accelerator runs MenuSelectedFcn');
+"#,
+    )
+    .await;
+    assert!(after_key.error.is_none(), "{:?}", after_key.error);
+}
+
+/// uibutton and uilabel text markup, button icons and lifecycle in a browser
+/// figure: tex, latex and html Interpreter text and predefined icons paint;
+/// CreateFcn runs at construction; DeleteFcn runs on delete with
+/// BeingDeleted 'on'; a deleted component is no longer valid.
+#[wasm_bindgen_test(async)]
+async fn uibutton_uilabel_markup_icons_and_lifecycle_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Markup', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(&runtime, MARKUP_LIFECYCLE).await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uibutton-uilabel-markup-icons-browser").await;
+    let after = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+delete(tmp);
+drawnow;
+info = fig.UserData;
+assert(iscell(info) && strcmp(info{1}, 'deleted') && info{2}, 'DeleteFcn ran with BeingDeleted on');
+assert(~isvalid(tmp), 'the deleted button is invalid');
+"#,
+    )
+    .await;
+    assert!(after.error.is_none(), "{:?}", after.error);
+}
+
+/// Shared by the browser test and the native probe (`m22.m` in the lane notes).
+const MARKUP_LIFECYCLE: &str = r#"
+b1 = uibutton(fig, 'Text', 'x^2 + \alpha_1', 'Interpreter', 'tex', 'Position', [20 420 160 30]);
+b2 = uibutton(fig, 'Text', '<b>Bold</b> <i>run</i>', 'Interpreter', 'html', 'Position', [200 420 160 30]);
+b3 = uibutton(fig, 'Text', 'Done', 'Icon', 'success', 'Position', [380 420 120 30]);
+b4 = uibutton(fig, 'state', 'Text', 'Warn', 'Icon', 'warning', 'IconAlignment', 'right', 'Position', [380 380 120 30]);
+l1 = uilabel(fig, 'Text', '$\frac{a}{b} + \sqrt{x}$', 'Interpreter', 'latex', 'Position', [20 360 200 40]);
+l2 = uilabel(fig, 'Text', '<font color="red">Red</font> and <u>under</u>', 'Interpreter', 'html', 'Position', [240 360 200 30]);
+l3 = uilabel(fig, 'Text', 'T_{max} = 40^{\circ}C', 'Interpreter', 'tex', 'Position', [20 320 200 30]);
+created = uibutton(fig, 'Text', 'Made', 'Position', [20 280 100 22], 'CreateFcn', @(src, event) set(src, 'UserData', 'created'));
+assert(strcmp(created.UserData, 'created'), 'CreateFcn runs at construction');
+tmp = uibutton(fig, 'Text', 'Temp', 'Position', [140 280 100 22]);
+tmp.DeleteFcn = @(src, event) set(fig, 'UserData', {'deleted', logical(src.BeingDeleted)});
+assert(~tmp.BeingDeleted, 'BeingDeleted is off before delete');
+assert(strcmp(b1.Interpreter, 'tex') && strcmp(l1.Interpreter, 'latex') && strcmp(l2.Interpreter, 'html'), 'Interpreter reads back');
+set(fig, 'Visible', 'on');
+drawnow;
+"#;

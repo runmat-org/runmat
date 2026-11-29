@@ -106,7 +106,10 @@ pub(super) async fn double_from_gpu(
         other => {
             return Err(double_error_with_detail(
                 &DOUBLE_ERROR_INTERNAL,
-                format!("double fallback produced unsupported value {other:?}"),
+                format!(
+                    "double fallback produced unsupported value {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };

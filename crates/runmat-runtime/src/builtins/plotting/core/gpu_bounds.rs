@@ -69,6 +69,22 @@ impl Temporaries<'_> {
     }
 }
 
+/// Minimum and maximum of the gathered values, omitting NaN as `min`/`max` do.
+async fn host_bounds(
+    input: &GpuTensorHandle,
+    context: &'static str,
+) -> BuiltinResult<NumericBounds> {
+    let tensor = super::gather_tensor_from_gpu_async(input.clone(), context).await?;
+    let values = crate::builtins::common::tensor::tensor_values_f64_cow(&tensor);
+    let (min, max) = values
+        .iter()
+        .filter(|value| !value.is_nan())
+        .fold((f64::NAN, f64::NAN), |(min, max), &value| {
+            (value.min(min), value.max(max))
+        });
+    Ok(NumericBounds { min, max })
+}
+
 /// Binary64 scalar evidence decoded by the existing scalar owner: F64 is
 /// retained and F32 widened exactly. Existing integer plotting conversions are
 /// unchanged. This does not upgrade a provider's preceding reduction policy.
@@ -120,6 +136,11 @@ pub(super) async fn numeric_bounds_protecting(
     let minimum = provider.reduce_min(input).await;
     for guard in &metadata {
         guard.restore();
+    }
+    // A provider without a kernel for this storage (a native F64 buffer on an F32
+    // device) declines before any effect; the bounds then come from the gathered values.
+    if minimum.as_ref().is_err_and(|error| error.is_unsupported()) {
+        return host_bounds(input, context).await;
     }
     let minimum = minimum.map_err(|error| {
         crate::runtime_error::with_provider_execution_source(

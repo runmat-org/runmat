@@ -772,7 +772,8 @@ fn root_children_value() -> Value {
 }
 
 fn root_screen_size_value() -> Value {
-    tensor_from_vec(vec![1.0, 1.0, 1920.0, 1080.0])
+    let [width, height] = super::state::screen_size_pixels();
+    tensor_from_vec(vec![1.0, 1.0, width, height])
 }
 
 fn empty_handle_value() -> Value {
@@ -7806,7 +7807,7 @@ fn parse_tick_label_values(
         Value::Tensor(tensor) if tensor::tensor_element_len(tensor) == 0 => Ok(Vec::new()),
         other => Err(plotting_error(
             builtin,
-            format!("{builtin}: tick labels must be a string array or cell array of text, got {other:?}"),
+            format!("{builtin}: tick labels must be a string array or cell array of text, got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }
@@ -8011,10 +8012,15 @@ pub(crate) fn handle_scalar(value: &Value, builtin: &'static str) -> BuiltinResu
     }
 }
 
+/// Legend `String`: a 1-by-n cell array of character vectors, as MATLAB reads it.
 fn legend_labels_value(labels: Vec<String>) -> Value {
     let count = labels.len();
-    Value::StringArray(
-        StringArray::new(labels, vec![1, count]).expect("legend label shape matches data"),
+    let cells = labels
+        .iter()
+        .map(|label| Value::CharArray(runmat_value::CharArray::new_row(label)))
+        .collect();
+    Value::Cell(
+        runmat_value::CellArray::new(cells, 1, count).expect("legend label shape matches data"),
     )
 }
 
@@ -8110,7 +8116,10 @@ pub(crate) fn label_strings_from_value(
         Value::Num(v) => Ok(vec![v.to_string()]),
         other => Err(plotting_error(
             builtin,
-            format!("{builtin}: unsupported {label_context} value {other:?}"),
+            format!(
+                "{builtin}: unsupported {label_context} value {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

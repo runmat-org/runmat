@@ -21,7 +21,10 @@ pub(super) fn preflight_numeric_shapes<'a>(
             other => {
                 return Err(error(
                     builtin,
-                    format!("{builtin}: expected real numeric input, got {other:?}"),
+                    format!(
+                        "{builtin}: expected real numeric input, got {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                     &ERROR_INVALID_INPUT,
                 ));
             }

@@ -123,8 +123,8 @@ fn classify_operand(value: Value) -> BuiltinResult<PowerOperand> {
         other => Err(power_error_with_detail(
             &POWER_ERROR_INVALID_INPUT,
             format!(
-                "unsupported operand type {:?}; expected numeric, logical, or char data",
-                other
+                "unsupported operand type {}; expected numeric, logical, or char data",
+                crate::value_text!(other)
             ),
         )),
     }

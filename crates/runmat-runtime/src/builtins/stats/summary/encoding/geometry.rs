@@ -65,7 +65,10 @@ pub(super) fn encoded_values(value: Value) -> BuiltinResult<EncodedArray> {
         }),
         other => Err(invalid(
             EncodingBuiltin::OnehotDecode,
-            format!("onehotdecode: encoded data must be numeric or logical, got {other:?}"),
+            format!(
+                "onehotdecode: encoded data must be numeric or logical, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

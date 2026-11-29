@@ -299,7 +299,10 @@ async fn run_on_cleanup_value(
         }
         other => Err(on_cleanup_error(
             &ON_CLEANUP_ERROR_INVALID_OBJECT,
-            format!("onCleanup: expected onCleanup object, got {other:?}"),
+            format!(
+                "onCleanup: expected onCleanup object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -367,7 +370,10 @@ fn cancel_on_cleanup_value(runtime: Option<&RuntimeContext>, value: &Value) -> B
         }
         other => Err(on_cleanup_error(
             &ON_CLEANUP_ERROR_INVALID_OBJECT,
-            format!("onCleanup: expected onCleanup object, got {other:?}"),
+            format!(
+                "onCleanup: expected onCleanup object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

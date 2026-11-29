@@ -22,7 +22,7 @@ pub async fn uifigure_builtin(
     runtime: Option<RuntimeContext>,
     arguments: BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
-    let (work, initial, tag) = {
+    let (work, initial, tag, language) = {
         let _scope = runtime.as_ref().map(RuntimeContext::enter);
         crate::output_count::validate_fixed_outputs(
             &UIFIGURE_DESCRIPTOR,
@@ -31,8 +31,9 @@ pub async fn uifigure_builtin(
         )
         .map_err(terminal)?;
         let work = CoordinateWork::admit(runtime.as_ref(), BUILTIN)?;
-        let (initial, tag) = prepare_app_figure(arguments.view(), BUILTIN).map_err(terminal)?;
-        (work, initial, tag)
+        let (initial, tag, language) =
+            prepare_app_figure(arguments.view(), BUILTIN).map_err(terminal)?;
+        (work, initial, tag, language)
     };
     if let Some(runtime) = runtime.as_ref().filter(|_| initial.visible) {
         if let Some(service) = runtime.service_ports().explicit_app_figure_presentation() {
@@ -42,6 +43,7 @@ pub async fn uifigure_builtin(
                     service.as_ref(),
                     initial,
                     tag,
+                    language,
                     &work,
                 ))
                 .await
@@ -49,7 +51,7 @@ pub async fn uifigure_builtin(
         }
     }
     let _scope = runtime.as_ref().map(RuntimeContext::enter);
-    create_app_figure(initial, tag, || work.check()).map_err(terminal)
+    create_app_figure(initial, tag, language, || work.check()).map_err(terminal)
 }
 
 #[cfg(test)]

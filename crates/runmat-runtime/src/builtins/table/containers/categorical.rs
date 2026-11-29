@@ -775,7 +775,8 @@ fn categorical_from_code_value(
         Value::Num(number) => Tensor::new(vec![number], vec![1, 1]).map_err(invalid_variable)?,
         other => {
             return Err(invalid_variable(format!(
-                "categorical: extrema returned unsupported code value {other:?}"
+                "categorical: extrema returned unsupported code value {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };

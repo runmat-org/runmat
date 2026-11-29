@@ -313,7 +313,10 @@ fn parse_order(value: Value) -> BuiltinResult<usize> {
         other => {
             return Err(butter_error_with_detail(
                 &BUTTER_ERROR_INVALID_ORDER,
-                format!("received {other:?}"),
+                format!(
+                    "received {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };
@@ -375,7 +378,10 @@ fn parse_cutoff(value: Value) -> BuiltinResult<Vec<f64>> {
         other => {
             return Err(butter_error_with_detail(
                 &BUTTER_ERROR_INVALID_FREQUENCY,
-                format!("received {other:?}"),
+                format!(
+                    "received {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };
@@ -414,7 +420,10 @@ fn parse_option_token(value: Value) -> BuiltinResult<String> {
         }
         other => Err(butter_error_with_detail(
             &BUTTER_ERROR_INVALID_OPTION,
-            format!("expected a string option, received {other:?}"),
+            format!(
+                "expected a string option, received {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

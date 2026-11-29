@@ -64,7 +64,10 @@ fn dimension_extent(value: &Value) -> Result<usize, RuntimeError> {
         Value::Int(value) => value.try_to_usize().ok_or_else(invalid_dimension),
         other => Err(crate::runtime_error::semantic_error(
             "InvalidLoopDimension",
-            format!("size returned a non-scalar loop dimension: {other:?}"),
+            format!(
+                "size returned a non-scalar loop dimension: {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

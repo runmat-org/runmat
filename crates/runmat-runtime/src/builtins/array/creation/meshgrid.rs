@@ -438,7 +438,8 @@ async fn axis_from_value(
                     return match gathered {
                         Value::ComplexTensor(tensor) => axis_from_complex_tensor(tensor, index),
                         other => Err(builtin_error(format!(
-                            "meshgrid: expected paired complex integer GPU axis, got {other:?}"
+                            "meshgrid: expected paired complex integer GPU axis, got {__vt_other}",
+                            __vt_other = crate::value_text!(other)
                         ))),
                     };
                 }
@@ -458,7 +459,8 @@ async fn axis_from_value(
                         )),
                     }),
                     other => Err(builtin_error(format!(
-                        "meshgrid: expected integer GPU axis, got {other:?}"
+                        "meshgrid: expected integer GPU axis, got {__vt_other}",
+                        __vt_other = crate::value_text!(other)
                     ))),
                 };
             }
@@ -492,14 +494,16 @@ async fn axis_from_value(
                     axis_from_complex_tensor(tensor, index)
                 }
                 other => Err(builtin_error(format!(
-                    "meshgrid: input argument {} must be numeric, got {other:?}",
-                    index + 1
+                    "meshgrid: input argument {} must be numeric, got {__vt_other}",
+                    index + 1,
+                    __vt_other = crate::value_text!(other)
                 ))),
             }
         }
         other => Err(builtin_error(format!(
-            "meshgrid: input argument {} must be numeric, got {other:?}",
-            index + 1
+            "meshgrid: input argument {} must be numeric, got {__vt_other}",
+            index + 1,
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -751,7 +755,8 @@ async fn axis_to_host_async(axis: &AxisData) -> crate::BuiltinResult<AxisData> {
             storage: AxisStorage::Complex(ComplexStorage::F64(vec![(re, im)].into())),
         }),
         other => Err(builtin_error(format!(
-            "meshgrid: expected numeric GPU axis, got {other:?}"
+            "meshgrid: expected numeric GPU axis, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -1059,7 +1064,8 @@ impl MeshgridOutput {
                         Value::Tensor(tensor) => tensor_to_complex_value(tensor),
                         Value::Num(n) => Ok(Value::Complex(n, 0.0)),
                         other => Err(builtin_error(format!(
-                            "meshgrid: expected numeric GPU output, got {other:?}"
+                            "meshgrid: expected numeric GPU output, got {__vt_other}",
+                            __vt_other = crate::value_text!(other)
                         ))),
                     }
                 }

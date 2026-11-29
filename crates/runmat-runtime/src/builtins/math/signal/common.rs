@@ -159,7 +159,10 @@ fn host_value_to_complex_vector(
         other => Err(signal_error(
             builtin,
             None,
-            format!("{builtin}: invalid {label}: received {other:?}"),
+            format!(
+                "{builtin}: invalid {label}: received {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

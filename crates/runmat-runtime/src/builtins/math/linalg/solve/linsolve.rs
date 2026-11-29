@@ -472,7 +472,8 @@ fn parse_options(value: &Value) -> BuiltinResult<SolveOptions> {
         Value::Struct(s) => s,
         other => {
             return Err(argument_error(format!(
-                "linsolve: opts must be a struct, got {other:?}"
+                "linsolve: opts must be a struct, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };
@@ -544,7 +545,8 @@ fn parse_bool_field(name: &str, value: &Value) -> BuiltinResult<bool> {
         }),
         Value::LogicalArray(arr) if arr.len() == 1 => Ok(arr.data[0] != 0),
         other => Err(argument_error(format!(
-            "linsolve: option '{name}' must be logical or numeric, got {other:?}"
+            "linsolve: option '{name}' must be logical or numeric, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -558,7 +560,8 @@ fn parse_scalar_f64(name: &str, value: &Value) -> BuiltinResult<f64> {
             None => tensor::tensor_value_f64(t, 0),
         }),
         other => Err(argument_error(format!(
-            "linsolve: option '{name}' must be a scalar numeric value, got {other:?}"
+            "linsolve: option '{name}' must be a scalar numeric value, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

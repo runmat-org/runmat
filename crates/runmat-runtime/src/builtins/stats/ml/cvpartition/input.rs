@@ -46,7 +46,7 @@ impl PartitionInput {
                 labels: Some(char_row_labels(chars)?),
             }),
             other => Err(invalid_argument(format!(
-                "cvpartition: first input must be an observation count or grouping variable, got {other:?}"
+                "cvpartition: first input must be an observation count or grouping variable, got {__vt_other}", __vt_other = crate::value_text!(other)
             ))),
         }
     }

@@ -11,8 +11,9 @@ pub(super) fn collect(value: &Value) -> crate::BuiltinResult<Vec<String>> {
         Value::HandleObject(handle) => objects::handle(handle),
         Value::Listener(listener) => Ok(objects::listener(listener)),
         other => Err(super::error::invalid_target(format!(
-            "{} (got {other:?})",
-            runmat_builtins::FIELDNAMES_ERROR_INVALID_TARGET.message
+            "{} (got {__vt_other})",
+            runmat_builtins::FIELDNAMES_ERROR_INVALID_TARGET.message,
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

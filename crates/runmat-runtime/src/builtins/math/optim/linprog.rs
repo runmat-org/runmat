@@ -320,7 +320,10 @@ async fn numeric_vector(
         other => {
             return Err(linprog_error_with_detail(
                 &LINPROG_ERROR_INVALID_INPUT,
-                format!("{label} must be a real numeric vector, got {other:?}"),
+                format!(
+                    "{label} must be a real numeric vector, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };

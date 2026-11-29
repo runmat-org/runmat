@@ -24,9 +24,7 @@ impl LossMask {
             other => {
                 return Err(deep_learning_error(
                     function,
-                    format!(
-                        "{function}: Mask must be a logical or binary numeric array, got {other:?}"
-                    ),
+                    format!("{function}: Mask must be a logical or binary numeric array, got {__vt_other}", __vt_other = crate::value_text!(other)),
                 ));
             }
         };
@@ -66,7 +64,7 @@ pub(super) fn mask_values_for_layout(
             return Err(deep_learning_error(
                 function,
                 format!(
-                    "{function}: Mask must be a logical or binary numeric array, got {other:?}"
+                    "{function}: Mask must be a logical or binary numeric array, got {__vt_other}", __vt_other = crate::value_text!(other)
                 ),
             ));
         }

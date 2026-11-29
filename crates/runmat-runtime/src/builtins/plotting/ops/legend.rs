@@ -53,13 +53,24 @@ pub fn legend_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResu
             &LEGEND_ERROR_INVALID_ARGUMENT,
         )
     })?;
-    set_legend_for_axes(
-        command.target.0,
-        command.target.1,
-        command.edit,
-        command.labels.as_deref(),
-        Some(command.style),
-    )
+    match (&command.subset, &command.labels) {
+        (Some(subset), Some(labels)) => {
+            crate::builtins::plotting::state::set_legend_subset_for_axes(
+                command.target.0,
+                command.target.1,
+                subset,
+                labels,
+                Some(command.style),
+            )
+        }
+        _ => set_legend_for_axes(
+            command.target.0,
+            command.target.1,
+            command.edit,
+            command.labels.as_deref(),
+            Some(command.style),
+        ),
+    }
     .map_err(map_legend_figure_error)
 }
 

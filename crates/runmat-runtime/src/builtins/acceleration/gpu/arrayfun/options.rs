@@ -124,7 +124,7 @@ pub(super) fn parse_uniform_output(value: Value) -> BuiltinResult<bool> {
         }
         other => Err(arrayfun_error_with_detail(
             &ARRAYFUN_ERROR_UNIFORM_OUTPUT_OPTION,
-            format!("got {other:?}"),
+            format!("got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }

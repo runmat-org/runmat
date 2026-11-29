@@ -84,7 +84,7 @@ mod js {
                     .ok()
                     .and_then(|message| message.as_string())
             })
-            .unwrap_or_else(|| format!("{value:?}"))
+            .unwrap_or_else(|| crate::value_text!(value))
     }
 
     impl StudyGeometryProvider for JsStudyGeometry {

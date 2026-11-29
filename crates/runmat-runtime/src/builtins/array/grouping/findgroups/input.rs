@@ -136,7 +136,8 @@ fn vector_output_shape(value: &Value) -> BuiltinResult<Vec<usize>> {
         }
         other => {
             return Err(error::invalid(format!(
-                "findgroups: unsupported grouping input {other:?}"
+                "findgroups: unsupported grouping input {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };

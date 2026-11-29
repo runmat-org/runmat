@@ -2,10 +2,11 @@ use crate::*;
 
 pub(super) const STAIRS_OUTPUT_HANDLE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "h",
-    ty: BuiltinParamType::NumericScalar,
+    ty: BuiltinParamType::NumericArray,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Handle to the rendered stairs plot.",
+    description:
+        "Stairs handle; an n-by-1 column with one handle per matrix column, in column order.",
 }];
 
 pub(super) const STAIRS_INPUTS_Y: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {

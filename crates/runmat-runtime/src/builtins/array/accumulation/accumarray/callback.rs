@@ -111,7 +111,8 @@ fn scalar(value: Value) -> BuiltinResult<Value> {
         Value::CharArray(chars) if chars.data().len() == 1 => Ok(Value::CharArray(chars)),
         Value::Num(_) | Value::Int(_) | Value::Bool(_) => Ok(value),
         other => Err(error::invalid(format!(
-            "accumarray: group function must return a scalar, got {other:?}"
+            "accumarray: group function must return a scalar, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

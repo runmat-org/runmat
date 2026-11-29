@@ -28,7 +28,7 @@ impl ArrayData {
             | Value::Complex(_, _)
             | Value::String(_) => Ok(Self::Scalar(value)),
             other => Err(arrayfun_flow(format!(
-                "arrayfun: unsupported input type {other:?} (expected numeric, logical, complex, char, or string arrays)"
+                "arrayfun: unsupported input type {__vt_other} (expected numeric, logical, complex, char, or string arrays)", __vt_other = crate::value_text!(other)
             ))),
         }
     }

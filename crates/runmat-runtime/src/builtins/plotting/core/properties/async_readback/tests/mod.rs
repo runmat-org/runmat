@@ -41,6 +41,7 @@ fn host_line3() -> f64 {
         None,
         crate::builtins::common::test_support::builtin_arguments(inputs),
     ))
+    .map(|handles| crate::builtins::plotting::plot::first_line_handle(&handles))
     .expect("plot3")
 }
 

@@ -170,7 +170,9 @@ fn paint_scroll_bar(painter: &Painter, layout: &ContextTableLayout, visuals: &eg
         pos2(right - 6.0, top + 1.0),
         pos2(right - 2.0, top + thumb - 1.0),
     );
-    painter.rect_filled(rect, 2.0, visuals.widgets.inactive.bg_fill);
+    // Half-strength text color: the thumb reads against both theme backgrounds
+    // (the widget fill sat within a few levels of the dark background).
+    painter.rect_filled(rect, 2.0, visuals.text_color().gamma_multiply(0.5));
 }
 
 /// Measure the same bounded cell presentation and table bands used in paint.

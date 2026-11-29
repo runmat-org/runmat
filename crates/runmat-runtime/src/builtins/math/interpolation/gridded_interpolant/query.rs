@@ -419,7 +419,10 @@ pub(super) fn numeric_query_values(
             let shape = tensor.shape().to_vec();
             Ok((tensor_utils::tensor_into_values_f64(tensor), shape))
         }
-        other => Err(invalid(format!("{name} must be numeric, got {other:?}"))),
+        other => Err(invalid(format!(
+            "{name} must be numeric, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
+        ))),
     }
 }
 

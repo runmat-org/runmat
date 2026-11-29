@@ -112,7 +112,7 @@ impl LikeSpec {
                 explicit: true,
             }),
             other => Err(cat_err(format!(
-                "cat: unsupported prototype for 'like' ({other:?}); provide a numeric or gpuArray prototype"
+                "cat: unsupported prototype for 'like' ({__vt_other}); provide a numeric or gpuArray prototype", __vt_other = crate::value_text!(other)
             ))),
         }
     }
@@ -516,7 +516,8 @@ fn infer_category(inputs: FunctionArgumentView<'_>) -> BuiltinResult<CatCategory
             }
             other => {
                 return Err(cat_err(format!(
-                    "cat: unsupported input type for concatenation: {other:?}"
+                    "cat: unsupported input type for concatenation: {__vt_other}",
+                    __vt_other = crate::value_text!(other)
                 )));
             }
         }
@@ -756,7 +757,8 @@ fn integer_concat_input(
                 .collect(),
         )),
         other => Err(cat_err(format!(
-            "cat: cannot concatenate integer arrays with {other:?}"
+            "cat: cannot concatenate integer arrays with {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -964,7 +966,8 @@ fn typed_complex_integer_concat_input(
             Ok((array.shape.to_vec(), real, imag))
         }
         other => Err(cat_err(format!(
-            "cat: cannot concatenate typed complex integer arrays with {other:?}"
+            "cat: cannot concatenate typed complex integer arrays with {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -1027,7 +1030,8 @@ fn char_array_from_value(value: Value) -> BuiltinResult<CharArray> {
             "cat: character arrays cannot be concatenated with logical values",
         )),
         other => Err(cat_err(format!(
-            "cat: expected char arrays or scalar code points, got {other:?}"
+            "cat: expected char arrays or scalar code points, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -1460,8 +1464,8 @@ fn value_into_logical(value: Value) -> BuiltinResult<LogicalArray> {
         Value::Bool(flag) => LogicalArray::new(vec![if flag { 1 } else { 0 }], vec![1, 1])
             .map_err(|e| cat_err(format!("cat: {e}"))),
         other => Err(cat_err(format!(
-            "cat: expected logical inputs, got {:?}",
-            other
+            "cat: expected logical inputs, got {}",
+            crate::value_text!(other)
         ))),
     }
 }
@@ -1538,8 +1542,8 @@ fn value_into_string_array(value: Value) -> BuiltinResult<StringArray> {
         )
         .map_err(|e| cat_err(format!("cat: {e}"))),
         other => Err(cat_err(format!(
-            "cat: expected string arrays, got {:?}",
-            other
+            "cat: expected string arrays, got {}",
+            crate::value_text!(other)
         ))),
     }
 }

@@ -336,7 +336,10 @@ pub(crate) fn shape_from_value(value: &Value, label: &str) -> Result<Vec<usize>,
         | Value::Complex(_, _)
         | Value::String(_)
         | Value::StringArray(_) => Ok(vec![1, 1]),
-        other => Err(format!("{label}: unsupported prototype {other:?}")),
+        other => Err(format!(
+            "{label}: unsupported prototype {__vt_other}",
+            __vt_other = crate::value_text!(other)
+        )),
     }
 }
 

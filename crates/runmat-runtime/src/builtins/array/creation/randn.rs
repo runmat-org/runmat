@@ -205,7 +205,8 @@ impl ParsedRandn {
             }
 
             return Err(builtin_error(format!(
-                "randn: unsupported dimension or option {arg:?}"
+                "randn: unsupported dimension or option {__vt_arg}",
+                __vt_arg = crate::value_text!(arg)
             )));
         }
 
@@ -410,7 +411,8 @@ async fn randn_like(
             "randn: 'like' prototype must be single or double",
         )),
         other => Err(builtin_error(format!(
-            "randn: unsupported prototype {other:?}"
+            "randn: unsupported prototype {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

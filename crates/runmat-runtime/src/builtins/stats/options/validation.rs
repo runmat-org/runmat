@@ -125,7 +125,10 @@ fn positive_numeric_value(field: &str, value: &Value) -> BuiltinResult<Value> {
         }
         other => Err(statset_error(
             &STATSET_ERROR_INVALID_OPTION,
-            format!("statset: {field} must be numeric, got {other:?}"),
+            format!(
+                "statset: {field} must be numeric, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -193,7 +196,10 @@ fn numeric_scalar(field: &str, value: &Value) -> BuiltinResult<f64> {
         other => {
             return Err(statset_error(
                 &STATSET_ERROR_INVALID_OPTION,
-                format!("statset: {field} must be a numeric scalar, got {other:?}"),
+                format!(
+                    "statset: {field} must be a numeric scalar, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };

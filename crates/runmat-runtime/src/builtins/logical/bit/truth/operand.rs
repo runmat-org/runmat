@@ -33,7 +33,10 @@ pub(super) async fn from_value(
         other => Err(error_with_detail(
             builtin,
             invalid,
-            format!("unsupported input type {other:?}"),
+            format!(
+                "unsupported input type {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -55,7 +58,10 @@ pub(super) fn admitted_shape<'a>(
         other => Err(error_with_detail(
             builtin,
             invalid,
-            format!("unsupported input type {other:?}"),
+            format!(
+                "unsupported input type {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

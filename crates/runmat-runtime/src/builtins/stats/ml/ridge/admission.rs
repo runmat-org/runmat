@@ -107,8 +107,8 @@ fn decode_host_scaled(value: &Value) -> BuiltinResult<Option<RidgeScaling>> {
         Value::Tensor(tensor) => {
             if tensor.host_buffer().len() != 1 {
                 return Err(invalid_argument(format!(
-                    "ridge: scaled must be 0, 1, false, or true, got {:?}",
-                    value
+                    "ridge: scaled must be 0, 1, false, or true, got {}",
+                    crate::value_text!(value)
                 )));
             }
             let value = tensor
@@ -136,7 +136,8 @@ fn decode_host_scaled(value: &Value) -> BuiltinResult<Option<RidgeScaling>> {
         }
         other => {
             return Err(invalid_argument(format!(
-                "ridge: scaled must be 0, 1, false, or true, got {other:?}"
+                "ridge: scaled must be 0, 1, false, or true, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )));
         }
     };

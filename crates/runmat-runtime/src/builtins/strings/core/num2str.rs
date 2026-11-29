@@ -102,6 +102,11 @@ async fn num2str_builtin(
         &NUM2STR_ERROR_TOO_MANY_OUTPUTS,
         BUILTIN_NAME,
     )?;
+    // MATLAB returns character input unchanged, with or without a format.
+    if matches!(&value, Value::CharArray(_)) {
+        validate_option_structure(&rest)?;
+        return Ok(value);
+    }
     let resident_control = rest
         .iter()
         .any(|value| matches!(value, Value::GpuTensor(_)));
@@ -1433,6 +1438,20 @@ pub(crate) mod tests {
 
     fn error_message(err: crate::RuntimeError) -> String {
         err.message().to_string()
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn character_input_is_returned_unchanged() {
+        let text = runmat_value::CharArray::new_row("1x");
+        let out = num2str_builtin(Value::CharArray(text.clone()), Vec::new()).expect("num2str");
+        assert_eq!(out, Value::CharArray(text.clone()));
+        let out = num2str_builtin(
+            Value::CharArray(text.clone()),
+            vec![Value::CharArray(runmat_value::CharArray::new_row("%d"))],
+        )
+        .expect("num2str with format");
+        assert_eq!(out, Value::CharArray(text));
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

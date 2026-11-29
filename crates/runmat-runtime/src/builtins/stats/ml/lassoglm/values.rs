@@ -27,7 +27,8 @@ pub(super) fn value_to_real_tensor(label: &str, value: Value) -> BuiltinResult<T
                 .map_err(|err| invalid(format!("lassoglm: {label}: {err}")))
         }
         other => Err(invalid(format!(
-            "lassoglm: {label} must be real numeric, got {other:?}"
+            "lassoglm: {label} must be real numeric, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -76,7 +77,8 @@ pub(super) fn scalar_text<'a>(
             ))
         }
         other => Err(invalid(format!(
-            "lassoglm: {label} must be a string scalar, got {other:?}"
+            "lassoglm: {label} must be a string scalar, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -108,7 +110,8 @@ pub(super) fn scalar_f64(value: &Value, label: &str) -> BuiltinResult<f64> {
         }
         other => {
             return Err(invalid(format!(
-                "lassoglm: {label} must be a numeric scalar, got {other:?}"
+                "lassoglm: {label} must be a numeric scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };
@@ -221,7 +224,8 @@ pub(super) fn numeric_vector(value: &Value, label: &str) -> BuiltinResult<Vec<f6
         }
         other => {
             return Err(invalid(format!(
-                "lassoglm: {label} must be a numeric vector, got {other:?}"
+                "lassoglm: {label} must be a numeric vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };
@@ -306,7 +310,7 @@ pub(super) fn string_list(value: &Value, label: &str) -> BuiltinResult<Vec<Strin
             .map(|item| scalar_text(item, label).map(std::borrow::Cow::into_owned))
             .collect(),
         other => Err(invalid(format!(
-            "lassoglm: {label} must be a string array or cell array of character vectors, got {other:?}"
+            "lassoglm: {label} must be a string array or cell array of character vectors, got {__vt_other}", __vt_other = crate::value_text!(other)
         ))),
     }
 }

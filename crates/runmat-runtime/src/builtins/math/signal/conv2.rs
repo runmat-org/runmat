@@ -778,7 +778,10 @@ async fn convert_host_matrix(
         other => {
             return Err(conv2_error_with_detail(
                 &CONV2_ERROR_INVALID_INPUT,
-                format!("conv2/{arg}: expected numeric or logical values, got {other:?}"),
+                format!(
+                    "conv2/{arg}: expected numeric or logical values, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };

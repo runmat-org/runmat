@@ -24,6 +24,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 pub mod aggregate;
+pub mod value_text;
 pub mod analysis;
 pub mod builtin;
 pub mod dispatcher;
@@ -845,7 +846,11 @@ pub(crate) async fn rethrow_builtin(e: Value) -> crate::BuiltinResult<Value> {
     match e {
         Value::MException(me) => Err(runtime_error::error_from_exception(me)),
         Value::String(s) => Err(build_runtime_error(s.display().to_string()).build()),
-        other => Err(build_runtime_error(format!("RunMat:error: {other:?}")).build()),
+        other => Err(build_runtime_error(format!(
+            "RunMat:error: {__vt_other}",
+            __vt_other = crate::value_text!(other)
+        ))
+        .build()),
     }
 }
 

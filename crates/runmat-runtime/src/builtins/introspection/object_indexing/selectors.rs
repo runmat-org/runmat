@@ -17,7 +17,10 @@ pub(super) fn parse_subscript_levels(value: &Value) -> crate::BuiltinResult<Vec<
         }
         other => Err(num_args_error(
             &NUM_ARGUMENTS_ERROR_SUBSTRUCT,
-            format!("S must be a struct or structure array, got {other:?}"),
+            format!(
+                "S must be a struct or structure array, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -208,7 +211,10 @@ pub(super) fn single_subscript_count(
         )),
         other => Err(num_args_error(
             &NUM_ARGUMENTS_ERROR_SUBSTRUCT,
-            format!("unsupported subscript value {other:?}"),
+            format!(
+                "unsupported subscript value {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

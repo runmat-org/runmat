@@ -29,7 +29,15 @@ pub(crate) fn create_app_axes(
         let index = figure.add_ui_axes();
         edits.apply(&mut figure, index, layout);
         figure.set_active_axes_index(index);
-        return publish_app_figure(figure, String::new(), Some(index), runtime, BUILTIN, check);
+        return publish_app_figure(
+            figure,
+            String::new(),
+            Default::default(),
+            Some(index),
+            runtime,
+            BUILTIN,
+            check,
+        );
     };
     let handle = parent.selection().figure_handle();
     if parent.figure().app_grid_axes().next().is_some() {

@@ -618,7 +618,10 @@ async fn normalize_host_input(
         other => {
             return Err(conv_error_with_detail(
                 &CONV_ERROR_INVALID_INPUT,
-                format!("{other:?}; expected numeric or logical values"),
+                format!(
+                    "{__vt_other}; expected numeric or logical values",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };

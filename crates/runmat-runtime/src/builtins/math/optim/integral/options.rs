@@ -283,7 +283,10 @@ fn numeric_option(name: &str, value: &Value) -> BuiltinResult<f64> {
         other => {
             return Err(integral_error_with_detail(
                 &INTEGRAL_ERROR_INVALID_ARGUMENT,
-                format!("option {name} must be numeric, got {other:?}"),
+                format!(
+                    "option {name} must be numeric, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };
@@ -367,7 +370,10 @@ fn bool_option(name: &str, value: &Value) -> BuiltinResult<bool> {
         }
         other => Err(integral_error_with_detail(
             &INTEGRAL_ERROR_INVALID_ARGUMENT,
-            format!("option {name} must be logical scalar, got {other:?}"),
+            format!(
+                "option {name} must be logical scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

@@ -314,7 +314,10 @@ fn tabulate_value(name: &str, value: Value) -> BuiltinResult<Value> {
         }
         other => Err(descriptive_error(
             name,
-            format!("{name}: unsupported input type {other:?}"),
+            format!(
+                "{name}: unsupported input type {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

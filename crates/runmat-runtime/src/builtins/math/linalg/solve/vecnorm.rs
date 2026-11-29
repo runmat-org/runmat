@@ -464,7 +464,8 @@ fn parse_dim(value: &Value) -> BuiltinResult<usize> {
         }
         other => {
             return Err(argument_error(format!(
-                "{NAME}: dim must be a positive integer numeric scalar, got {other:?}."
+                "{NAME}: dim must be a positive integer numeric scalar, got {__vt_other}.",
+                __vt_other = crate::value_text!(other)
             )));
         }
     };

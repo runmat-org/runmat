@@ -177,7 +177,8 @@ pub(crate) async fn struct2table_builtin(
             table_from_columns_with_properties(names, columns, options.table.row_names)
         }
         other => Err(invalid_argument(format!(
-            "struct2table: expected struct or struct array, got {other:?}"
+            "struct2table: expected struct or struct array, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

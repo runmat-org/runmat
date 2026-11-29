@@ -73,7 +73,8 @@ async fn encode_builtin(
         }
         other => {
             return Err(encode_error(format!(
-                "encode: expected bagOfWords or bagOfNgrams object, got {other:?}"
+                "encode: expected bagOfWords or bagOfNgrams object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };
@@ -144,7 +145,8 @@ async fn parse_args(
         }
         other => {
             return Err(encode_error(format!(
-                "encode: expected bagOfWords or bagOfNgrams object, got {other:?}"
+                "encode: expected bagOfWords or bagOfNgrams object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     }
@@ -212,7 +214,8 @@ fn validate_documents_outer_type(value: &Value) -> BuiltinResult<()> {
         Value::Object(object) if object.is_class(TOKENIZED_DOCUMENT_CLASS) => Ok(()),
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) | Value::Cell(_) => Ok(()),
         other => Err(encode_error(format!(
-            "encode: expected tokenizedDocument or word vector, got {other:?}"
+            "encode: expected tokenizedDocument or word vector, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -263,7 +266,8 @@ fn parse_bool_scalar(value: &Value) -> BuiltinResult<bool> {
             }
         }
         other => Err(encode_error(format!(
-            "encode: ForceCellOutput must be a logical scalar, got {other:?}"
+            "encode: ForceCellOutput must be a logical scalar, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -390,7 +394,7 @@ fn validate_row_word_vector(value: &Value, model_name: &str) -> BuiltinResult<()
             cell.rows, cell.cols
         ))),
         other => Err(encode_error(format!(
-            "encode: expected tokenizedDocument or word vector for {model_name}, got {other:?}"
+            "encode: expected tokenizedDocument or word vector for {model_name}, got {__vt_other}", __vt_other = crate::value_text!(other)
         ))),
     }
 }

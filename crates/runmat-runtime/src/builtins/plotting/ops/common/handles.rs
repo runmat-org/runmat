@@ -93,6 +93,18 @@ pub fn numeric_handle_from_integer(value: &IntValue) -> Option<f64> {
     (raw.trailing_zeros() >= discarded_bits).then_some(raw as f64)
 }
 
+/// The handles of a numeric array of two or more graphics handles, in column-major
+/// order (`H(:)`), as `get` and `set` visit them. Scalars and empties return `None`.
+pub fn numeric_handle_vector(value: &Value) -> Option<Vec<f64>> {
+    match value {
+        Value::Tensor(tensor) if tensor.integer_storage().is_none() => {
+            let handles = tensor.materialize_f64();
+            (handles.len() >= 2).then_some(handles)
+        }
+        _ => None,
+    }
+}
+
 pub fn numeric_handle_scalar(value: &Value) -> Option<f64> {
     match value {
         Value::Num(value) => Some(*value),

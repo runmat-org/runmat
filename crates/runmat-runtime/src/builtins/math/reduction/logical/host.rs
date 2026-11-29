@@ -78,7 +78,7 @@ impl TruthTensor {
             other => Err(config.error(
                 config.invalid_input,
                 format!(
-                    "unsupported input type {other:?}; expected numeric, logical, complex, or character data"
+                    "unsupported input type {__vt_other}; expected numeric, logical, complex, or character data", __vt_other = crate::value_text!(other)
                 ),
             )),
         }

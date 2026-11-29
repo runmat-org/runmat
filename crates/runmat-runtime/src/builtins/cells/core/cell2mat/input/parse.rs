@@ -66,7 +66,12 @@ pub(super) fn value(value: Value) -> BuiltinResult<CellEntry> {
             ))
         }
         Value::GpuTensor(_) => return Err(invalid("a resident value remained after gather")),
-        other => return Err(invalid(format!("unsupported cell element type: {other:?}"))),
+        other => {
+            return Err(invalid(format!(
+                "unsupported cell element type: {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            )))
+        }
     };
     Ok(entry)
 }

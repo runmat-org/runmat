@@ -233,7 +233,7 @@ let prepared_out = crate::execution::structure::replacement::cell(cell, context.
         }
         other => Err(deep_learning_error(
             "dlgradient",
-            format!("dlgradient: target must be a traced dlarray, learnables tree, or dlnetwork, got {other:?}"),
+            format!("dlgradient: target must be a traced dlarray, learnables tree, or dlnetwork, got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }

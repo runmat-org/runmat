@@ -93,7 +93,8 @@ impl<'a> Plan<'a> {
                     Some(Value::Tensor(tensor)) => NumericView::Tensor(tensor),
                     Some(other) => {
                         return Err(datetime_error(format!(
-                            "datetime: invalid internal serial storage {other:?}"
+                            "datetime: invalid internal serial storage {__vt_other}",
+                            __vt_other = crate::value_text!(other)
                         )))
                     }
                     None => {

@@ -75,7 +75,7 @@ pub(super) fn resolve_path(value: &Value) -> BuiltinResult<PathBuf> {
         other => Err(writematrix_error_with(
             &WRITEMATRIX_ERROR_FILENAME,
             format!(
-                "writematrix: expected filename as string scalar or character vector, got {other:?}"
+                "writematrix: expected filename as string scalar or character vector, got {__vt_other}", __vt_other = crate::value_text!(other)
             ),
         )),
     }

@@ -61,7 +61,8 @@ impl OutputContract {
             other => Err(super::error::detail(
                 &BSXFUN_ERROR_FUNCTION_ERROR,
                 Some(format!(
-                    "logical callback must return scalar logical values (got {other:?})"
+                    "logical callback must return scalar logical values (got {__vt_other})",
+                    __vt_other = crate::value_text!(other)
                 )),
             )),
         }
@@ -81,7 +82,10 @@ pub(super) fn validate(value: &Value) -> crate::BuiltinResult<()> {
         | Value::CharArray(_) => Ok(()),
         other => Err(super::error::detail(
             &BSXFUN_ERROR_INVALID_FUNCTION,
-            Some(format!("got {other:?}")),
+            Some(format!(
+                "got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            )),
         )),
     }
 }

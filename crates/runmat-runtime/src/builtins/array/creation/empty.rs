@@ -333,7 +333,8 @@ fn parse_single_size_argument(value: &Value) -> BuiltinResult<Vec<usize>> {
         }
         Value::Tensor(tensor) => parse_size_tensor(tensor),
         other => Err(invalid_dimensions(format!(
-            "empty: size input must be a numeric scalar or row vector, got {other:?}"
+            "empty: size input must be a numeric scalar or row vector, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -392,7 +393,8 @@ fn parse_size_scalar(value: &Value) -> BuiltinResult<usize> {
             }
         }
         other => Err(invalid_dimensions(format!(
-            "empty: each dimension must be a numeric scalar, got {other:?}"
+            "empty: each dimension must be a numeric scalar, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

@@ -444,7 +444,7 @@ fn resolve_path(value: &Value) -> BuiltinResult<PathBuf> {
         other => Err(writecell_error_with(
             &WRITECELL_ERROR_FILENAME,
             format!(
-                "writecell: expected filename as string scalar or character vector, got {other:?}"
+                "writecell: expected filename as string scalar or character vector, got {__vt_other}", __vt_other = crate::value_text!(other)
             ),
         )),
     }

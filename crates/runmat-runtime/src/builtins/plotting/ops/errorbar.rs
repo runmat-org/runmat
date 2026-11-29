@@ -848,7 +848,10 @@ fn infer_errorbar_x_from_y(y: &Value) -> crate::BuiltinResult<Value> {
         other => {
             return Err(plotting_error(
                 BUILTIN_NAME,
-                format!("errorbar: unsupported Y input {other:?}"),
+                format!(
+                    "errorbar: unsupported Y input {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };

@@ -11,7 +11,8 @@ pub(super) fn predict_linear_model(
         }
         other => {
             return Err(predict_invalid(format!(
-                "predict: expected LinearModel object, got {other:?}"
+                "predict: expected LinearModel object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )));
         }
     };

@@ -33,7 +33,7 @@ pub(super) async fn create(
         || container
         || editor)
         || (action.is_some() && !(kind.is_pressable() || kind.has_tab_header() || editor))
-        || (draft_action.is_some() && kind != AppControlKind::TextEditField)
+        || (draft_action.is_some() && !editor)
         || frame.parent_slot.is_some()
         || frame.grid_cell.is_some()
         || !frame.is_valid()
@@ -62,10 +62,11 @@ pub(super) async fn create(
         // Stage figure and its first child together before presenting them.
         (FigureState::blank(FigureKind::Plot), String::new())
     } else {
-        super::super::super::properties::prepare_app_figure(
+        let (figure, tag, _) = super::super::super::properties::prepare_app_figure(
             crate::call::FunctionArgumentView::from_slice(&[]),
             name,
-        )?
+        )?;
+        (figure, tag)
     };
     let group = (kind == AppControlKind::Tab).then(tabs::default_group_kind);
     let mut frames = Vec::with_capacity(1 + usize::from(group.is_some()));

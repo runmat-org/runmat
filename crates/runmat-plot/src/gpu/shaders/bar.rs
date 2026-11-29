@@ -357,3 +357,47 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     write_vertices(base_index, quad);
 }
 "#;
+
+/// Binary64 words, decoded to f32 in the shader, for devices without SHADER_F64.
+/// Native F64 gpuArray buffers can live on an F32 provider; the packer then reads
+/// each value as two u32 words instead of compiling an f64 shader the device rejects.
+const F64_WORDS_DECODER: &str = r#"var<storage, read> values: array<vec2<u32>>;
+
+// Round a binary64 value (little-endian words) to binary32 without f64 support.
+fn f64_words_to_f32(words: vec2<u32>) -> f32 {
+    let low = words.x;
+    let high = words.y;
+    let sign_bit = high & 0x80000000u;
+    let sign = select(1.0, -1.0, sign_bit != 0u);
+    let exponent = i32((high >> 20u) & 0x7ffu);
+    let mantissa_high = high & 0xfffffu;
+    if (exponent == 0x7ff) {
+        if (mantissa_high == 0u && low == 0u) {
+            return bitcast<f32>(sign_bit | 0x7f800000u);
+        }
+        return bitcast<f32>(sign_bit | 0x7fc00000u);
+    }
+    // Binary64 subnormals lie below the binary32 range.
+    if (exponent == 0) {
+        return 0.0 * sign;
+    }
+    let e = exponent - 1023;
+    if (e > 127) {
+        return bitcast<f32>(sign_bit | 0x7f800000u);
+    }
+    if (e < -149) {
+        return 0.0 * sign;
+    }
+    let mantissa = 1.0 + f32(mantissa_high) * (1.0 / 1048576.0) + f32(low) * (1.0 / 4503599627370496.0);
+    return sign * ldexp(mantissa, e);
+}"#;
+
+/// The F32 template reading binary64 values through [`F64_WORDS_DECODER`].
+pub fn f64_words() -> String {
+    F32.replace("var<storage, read> values: array<f32>;", F64_WORDS_DECODER)
+        .replace(
+            "values[value_index]",
+            "f64_words_to_f32(values[value_index])",
+        )
+        .replace("values[prev_index]", "f64_words_to_f32(values[prev_index])")
+}

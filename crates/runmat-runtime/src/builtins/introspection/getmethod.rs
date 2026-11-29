@@ -182,7 +182,7 @@ pub(crate) fn dispatch_getmethod(obj: Value, name: String) -> crate::BuiltinResu
         other => Err(crate::runtime_descriptor_error_with_detail(
             "getmethod",
             &GETMETHOD_ERROR_RECEIVER_UNSUPPORTED,
-            format!("{other:?}"),
+            crate::value_text!(other),
         )),
     }
 }
@@ -211,7 +211,10 @@ pub async fn getmethod_builtin(obj: Value, name: Value) -> crate::BuiltinResult<
             return Err(crate::runtime_descriptor_error_with_detail(
                 "getmethod",
                 &GETMETHOD_ERROR_NAME_INVALID,
-                format!("method name must be host text, got {other:?}"),
+                format!(
+                    "method name must be host text, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };

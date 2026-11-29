@@ -52,7 +52,7 @@ pub(crate) fn dispatch_str2func(value: Value) -> crate::BuiltinResult<Value> {
             return Err(crate::runtime_descriptor_error_with_detail(
                 "str2func",
                 &STR2FUNC_ERROR_NAME_TYPE_INVALID,
-                format!("got {other:?}"),
+                format!("got {__vt_other}", __vt_other = crate::value_text!(other)),
             ))
         }
     }
@@ -98,7 +98,7 @@ pub(crate) fn dispatch_func2str(value: Value) -> crate::BuiltinResult<Value> {
         other => Err(crate::runtime_descriptor_error_with_detail(
             "func2str",
             &FUNC2STR_ERROR_HANDLE_TYPE_INVALID,
-            format!("got {other:?}"),
+            format!("got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }

@@ -507,8 +507,7 @@ pub(super) fn action_matches(
                             | GraphicsCallbackKind::AppPanelSizeChanged
                             | GraphicsCallbackKind::AppPanelResize
                     ) && frame.kind.has_panel_body())
-                    || (role == GraphicsCallbackKind::AppEditorDraft
-                        && frame.kind == AppControlKind::TextEditField))
+                    || (role == GraphicsCallbackKind::AppEditorDraft && frame.kind.is_edit_field()))
                 && (!activating
                     || ((frame.takes_input()
                         || matches!(
@@ -1158,6 +1157,16 @@ pub(crate) fn read(
                 _ => {}
             }
         }
+        // GridLayout BusyAction: stored with the grid's own properties; its
+        // Interruptible lives with its CreateFcn/DeleteFcn lifecycle.
+        if entry.class == runmat_types::standard::UI_GRID_LAYOUT
+            && name.is_some_and(|name| name.eq_ignore_ascii_case("BusyAction"))
+        {
+            let cancel = entry.properties.busy_cancel.unwrap_or(false);
+            return Ok(Value::CharArray(runmat_value::CharArray::new_row(
+                if cancel { "cancel" } else { "queue" },
+            )));
+        }
         let action = if name.is_some_and(|name| name.eq_ignore_ascii_case("ValueChangingFcn")) {
             &entry.editor_draft
         } else if let Some(index) = name
@@ -1324,7 +1333,8 @@ pub(crate) fn read(
         property @ ("text" | "tooltip" | "userdata")
             if frame.kind.has_styled_text()
                 || (property != "text" && frame.kind.has_text_style())
-                || (property == "userdata" && frame.kind == AppControlKind::GridLayout) =>
+                || (property == "tooltip" && frame.kind.has_tooltip_only())
+                || (property == "userdata" && frame.kind.keeps_container_user_data()) =>
         {
             match label_value {
                 Some(value) => value.resolve_in_context(Some(runtime)).ok_or_else(|| {
@@ -1380,11 +1390,19 @@ pub(crate) fn read(
         {
             Value::Num(frame.points)
         }
-        "fontcolor" if frame.kind == AppControlKind::Label => {
-            let rgb = frame.label_font_color(|| {
+        // Check boxes and radio buttons read the theme text color until
+        // FontColor is set. Buttons paint their text on a theme button face
+        // and read `[]`; setting `[]` back keeps the theme color.
+        "fontcolor"
+            if frame.kind.takes_interpreter()
+                && !frame.kind.is_button()
+                && class != runmat_types::standard::UI_CONTROL =>
+        {
+            let rgb = frame.font_color.unwrap_or_else(|| {
                 current_plot_theme_config()
                     .for_figure(figure_theme)
                     .text_srgb()
+                    .map(|channel| f64::from(channel) / 255.0)
             });
             work.check()?;
             selection
@@ -1448,8 +1466,7 @@ pub(crate) fn read(
             ))
         }
         "interpreter"
-            if class != runmat_types::standard::UI_CONTROL
-                && frame.kind == AppControlKind::Label =>
+            if class != runmat_types::standard::UI_CONTROL && frame.kind.takes_interpreter() =>
         {
             Value::CharArray(runmat_value::CharArray::new_row(
                 frame
@@ -1519,8 +1536,7 @@ pub(crate) fn read(
             }
         }
         "valuechangingfcn"
-            if frame.kind == AppControlKind::TextEditField
-                && class != runmat_types::standard::UI_CONTROL =>
+            if frame.kind.is_edit_field() && class != runmat_types::standard::UI_CONTROL =>
         {
             activation::read_action(runtime, action)?
         }

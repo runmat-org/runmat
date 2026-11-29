@@ -165,7 +165,8 @@ pub(super) async fn transpose_builtin(
             .map(|rooted| rooted.into_value_and_lease().0)
         }
         other => Err(invalid_input(format!(
-            "transpose: unsupported input type {other:?}"
+            "transpose: unsupported input type {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -378,7 +379,8 @@ async fn transpose_gpu(handle: GpuTensorHandle) -> BuiltinResult<Value> {
         scalar @ (Value::Num(_) | Value::Complex(_, _) | Value::Int(_) | Value::Bool(_)) => scalar,
         other => {
             return Err(invalid_input(format!(
-                "transpose: unsupported gathered resident value {other:?}"
+                "transpose: unsupported gathered resident value {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };

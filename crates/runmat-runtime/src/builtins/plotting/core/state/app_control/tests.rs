@@ -502,14 +502,20 @@ fn selected_edit_fields_commit_only_focused_input_on_the_original_scene() {
         );
         assert!(calls.borrow().is_empty(), "drafts are not committed events");
         assert_eq!(read_value(text.value()), chars("programmatic"));
-        assert!(assign_result(number.value(), "ValueChangingFcn", changing.clone()).is_err());
-        assert!(read(
-            Some(&runtime),
-            &selected(number.value()),
-            Some("ValueChangingFcn"),
-            "test"
-        )
-        .is_err());
+        // R2026a numeric edit fields have ValueChangingFcn too; clear it so
+        // the numeric draft below stays unobserved.
+        assign(number.value(), "ValueChangingFcn", changing.clone());
+        assert_eq!(
+            read(
+                Some(&runtime),
+                &selected(number.value()),
+                Some("ValueChangingFcn"),
+                "test"
+            )
+            .unwrap(),
+            changing
+        );
+        assign(number.value(), "ValueChangingFcn", Value::string(""));
         assign(text.value(), "ValueChangingFcn", changing.clone());
         assert_eq!(
             read(
@@ -805,9 +811,11 @@ fn selected_edit_fields_commit_only_focused_input_on_the_original_scene() {
         let figures = registry().figures.len();
         let first_frames = host.first_app_frames.get();
         assert!(construct(&[Value::string("unsupported")]).is_err());
+        // A numeric field takes ValueChangingFcn (R2026a); an unknown
+        // property still refuses construction without leaving a Figure.
         assert!(construct(&[
             Value::string("numeric"),
-            Value::string("ValueChangingFcn"),
+            Value::string("NotAProperty"),
             changing.clone()
         ])
         .is_err());
@@ -6503,6 +6511,7 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
                 Some(runtime.clone()),
                 args(&[axes.clone(), values]),
             ))
+            .map(|handles| crate::builtins::plotting::plot::first_line_handle(&handles))
             .unwrap() as u64
         };
         let ids = [
@@ -6896,5 +6905,118 @@ fn grid_uicontrol_and_component_callback_policy() {
             super::callback_execution_policy(&runtime, selected(button.value()).receiver())
                 .unwrap();
         assert!(policy.interruptible && !policy.cancel_when_busy);
+        // R2026a GridLayout BusyAction reads 'queue' and takes 'cancel'.
+        let char = |text: &str| Value::CharArray(runmat_value::CharArray::new_row(text));
+        let grid = selected(outer.value());
+        assert_eq!(
+            read(Some(&runtime), &grid, Some("BusyAction"), "test").unwrap(),
+            char("queue")
+        );
+        call(
+            "set",
+            &[
+                outer.value().clone(),
+                Value::from("BusyAction"),
+                Value::from("cancel"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            read(
+                Some(&runtime),
+                &selected(outer.value()),
+                Some("BusyAction"),
+                "test"
+            )
+            .unwrap(),
+            char("cancel")
+        );
+        assert!(call(
+            "set",
+            &[
+                outer.value().clone(),
+                Value::from("BusyAction"),
+                Value::from("later")
+            ],
+        )
+        .is_err());
+        // R2026a CheckBox and Button Interpreter: 'none' by default, then 'tex'.
+        for constructor in ["uicheckbox", "uibutton"] {
+            let control = call(
+                constructor,
+                &[
+                    figure.value().clone(),
+                    Value::from("Text"),
+                    Value::from("\\alpha"),
+                ],
+            )
+            .unwrap();
+            let selection = selected(control.value());
+            assert_eq!(
+                read(Some(&runtime), &selection, Some("Interpreter"), "test").unwrap(),
+                char("none")
+            );
+            // A check box's FontColor reads the theme text color; a button's
+            // reads `[]` (theme text on the theme face). Both set back unchanged.
+            let font_color = read(Some(&runtime), &selection, Some("FontColor"), "test").unwrap();
+            if constructor == "uibutton" {
+                assert!(matches!(&font_color, Value::Tensor(rgb) if rgb.is_empty()));
+            } else {
+                assert!(matches!(&font_color, Value::Tensor(rgb) if rgb.shape() == [1, 3]));
+            }
+            call(
+                "set",
+                &[
+                    control.value().clone(),
+                    Value::from("FontColor"),
+                    font_color,
+                ],
+            )
+            .unwrap();
+            assert_eq!(
+                read(
+                    Some(&runtime),
+                    &selected(control.value()),
+                    Some("InnerPosition"),
+                    "test"
+                )
+                .unwrap(),
+                read(
+                    Some(&runtime),
+                    &selected(control.value()),
+                    Some("Position"),
+                    "test"
+                )
+                .unwrap()
+            );
+            call(
+                "set",
+                &[
+                    control.value().clone(),
+                    Value::from("Interpreter"),
+                    Value::from("tex"),
+                ],
+            )
+            .unwrap();
+            assert_eq!(
+                read(
+                    Some(&runtime),
+                    &selected(control.value()),
+                    Some("Interpreter"),
+                    "test"
+                )
+                .unwrap(),
+                char("tex")
+            );
+            assert!(call(
+                "set",
+                &[
+                    control.value().clone(),
+                    Value::from("Interpreter"),
+                    Value::from("bold")
+                ],
+            )
+            .is_err());
+        }
     });
 }

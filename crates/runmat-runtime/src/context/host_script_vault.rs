@@ -366,7 +366,10 @@ mod tests {
             ScriptVaultReply::Found
         ));
         let value = query("Team/Api", ScriptVaultQuery::Read).unwrap();
-        assert_eq!(format!("{value:?}"), "Value(ScriptSecretValue([redacted]))");
+        assert_eq!(
+            crate::value_text!(value),
+            "Value(ScriptSecretValue([redacted]))"
+        );
         let ScriptVaultReply::Value(value) = value else {
             panic!("expected an explicit value")
         };

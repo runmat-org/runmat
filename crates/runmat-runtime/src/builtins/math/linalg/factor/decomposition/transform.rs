@@ -93,7 +93,8 @@ pub(super) fn conjugate_transpose(value: Value) -> BuiltinResult<Value> {
             ))
         }
         other => Err(internal(format!(
-            "decomposition: unsupported stored matrix {other:?}"
+            "decomposition: unsupported stored matrix {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -147,7 +148,8 @@ pub(super) fn scale_matrix(value: Value, scale: (f64, f64)) -> BuiltinResult<Val
             ))
         }
         other => Err(internal(format!(
-            "decomposition: unsupported stored matrix {other:?}"
+            "decomposition: unsupported stored matrix {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

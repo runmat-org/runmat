@@ -460,7 +460,8 @@ fn numeric_matrix(value: Value, context: &str) -> BuiltinResult<NumericMatrix> {
             })
         }
         other => Err(invalid_argument(format!(
-            "{context}: X must be a numeric or logical matrix, got {other:?}"
+            "{context}: X must be a numeric or logical matrix, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

@@ -458,7 +458,10 @@ pub(crate) fn scalar_text(value: &Value, fn_name: &str) -> BuiltinResult<String>
         Value::CharArray(array) if array.rows == 1 => decoded_char_row(array, 0, fn_name),
         other => Err(compat_error(
             fn_name,
-            format!("{fn_name}: expected a text scalar, got {other:?}"),
+            format!(
+                "{fn_name}: expected a text scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -518,7 +521,10 @@ pub(crate) fn pattern_regex_funded(
         }
         other => Err(compat_error(
             fn_name,
-            format!("{fn_name}: expected text or pattern, got {other:?}"),
+            format!(
+                "{fn_name}: expected text or pattern, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -648,7 +654,10 @@ impl TextList {
             }
             other => Err(compat_error(
                 fn_name,
-                format!("{fn_name}: expected text input, got {other:?}"),
+                format!(
+                    "{fn_name}: expected text input, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         }
     }
@@ -750,7 +759,10 @@ fn map_text_pair_preserve(
         }
         other => Err(compat_error(
             fn_name,
-            format!("{fn_name}: expected text input, got {other:?}"),
+            format!(
+                "{fn_name}: expected text input, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -973,7 +985,10 @@ fn bytes_from_value(value: &Value, fn_name: &str) -> BuiltinResult<Vec<u8>> {
             .ok_or_else(|| compat_error(fn_name, format!("{fn_name}: text must not be missing"))),
         other => Err(compat_error(
             fn_name,
-            format!("{fn_name}: expected bytes or text, got {other:?}"),
+            format!(
+                "{fn_name}: expected bytes or text, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1032,7 +1047,10 @@ fn byte_vector_shape(value: &Value, fn_name: &str) -> BuiltinResult<Vec<usize>> 
         other => {
             return Err(compat_error(
                 fn_name,
-                format!("{fn_name}: expected a numeric byte vector, got {other:?}"),
+                format!(
+                    "{fn_name}: expected a numeric byte vector, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };

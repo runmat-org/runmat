@@ -108,7 +108,10 @@ pub(super) fn object_or_cell<T: DeserializeOwned>(
         other => Err(builtin_error(
             builtin,
             &ERROR_INPUT,
-            format!("expected `{class_name}` or a cell array of `{class_name}`; got {other:?}"),
+            format!(
+                "expected `{class_name}` or a cell array of `{class_name}`; got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

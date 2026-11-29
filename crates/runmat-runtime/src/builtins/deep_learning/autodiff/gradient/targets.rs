@@ -63,7 +63,7 @@ fn collect_node_ids(target: &Value, nodes: &mut Vec<usize>) -> BuiltinResult<()>
         Value::Cell(values) => collect_values(values.data().iter(), nodes),
         other => Err(deep_learning_error(
             "dlgradient",
-            format!("dlgradient: target must be a traced dlarray, learnables tree, or dlnetwork, got {other:?}"),
+            format!("dlgradient: target must be a traced dlarray, learnables tree, or dlnetwork, got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }

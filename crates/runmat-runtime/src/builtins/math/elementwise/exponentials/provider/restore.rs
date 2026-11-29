@@ -40,7 +40,10 @@ pub(super) fn value(
         }
         value => Err(super::super::errors::internal(
             operation,
-            format!("unexpected host fallback result {value:?}"),
+            format!(
+                "unexpected host fallback result {__vt_value}",
+                __vt_value = crate::value_text!(value)
+            ),
         )),
     }
 }

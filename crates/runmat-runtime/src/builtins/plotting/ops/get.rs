@@ -60,6 +60,9 @@ pub async fn get_builtin_async(args: crate::call::BuiltinArguments) -> crate::Bu
             "expected a plotting handle and an optional property name",
         ));
     }
+    if let Some(handles) = super::op_common::handles::numeric_handle_vector(&args[0]) {
+        return get_each_handle(handles, args.get(1).cloned()).await;
+    }
     let typed_integer_alias = is_typed_integer_handle_alias(&args[0]);
     if typed_integer_alias {
         crate::compatibility::ensure_builtin_extension_enabled(
@@ -111,6 +114,40 @@ pub async fn get_builtin_async(args: crate::call::BuiltinArguments) -> crate::Bu
     get_properties_async(handle, property.as_deref(), BUILTIN_NAME)
         .await
         .map_err(map_get_error)
+}
+
+/// `get(H, name)` on an array of handles returns an n-by-1 cell with one value per
+/// handle; `get(H)` returns an n-by-1 struct array (a cell when the objects have
+/// different property sets).
+async fn get_each_handle(
+    handles: Vec<f64>,
+    property: Option<Value>,
+) -> crate::BuiltinResult<Value> {
+    let count = handles.len();
+    let mut values = Vec::with_capacity(count);
+    for handle in handles {
+        let mut call = vec![Value::Num(handle)];
+        call.extend(property.clone());
+        let arguments = crate::call::BuiltinArguments::from_borrowed(&call, None)?;
+        values.push(Box::pin(get_builtin_async(arguments)).await?);
+    }
+    if property.is_none() {
+        let structs: Option<Vec<runmat_value::StructValue>> = values
+            .iter()
+            .map(|value| match value {
+                Value::Struct(fields) => Some(fields.clone()),
+                _ => None,
+            })
+            .collect();
+        if let Some(structs) = structs {
+            if let Ok(array) = runmat_value::StructArray::new(structs, vec![count, 1]) {
+                return Ok(Value::StructArray(array));
+            }
+        }
+    }
+    runmat_value::CellArray::new(values, count, 1)
+        .map(Value::Cell)
+        .map_err(|error| get_error_with_detail(&GET_ERROR_INVALID_ARGUMENT, &error))
 }
 
 #[cfg(test)]

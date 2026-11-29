@@ -719,7 +719,8 @@ fn parse_order_value(value: &Value) -> BuiltinResult<NormOrder> {
                 parse_order_string(&text)
             } else {
                 Err(argument_error(format!(
-                    "{NAME}: unsupported norm order argument {value:?}"
+                    "{NAME}: unsupported norm order argument {__vt_value}",
+                    __vt_value = crate::value_text!(value)
                 )))
             }
         }

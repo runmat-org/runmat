@@ -171,7 +171,8 @@ pub(super) async fn ctranspose_builtin(
             .await;
         }
         other => Err(invalid_input(format!(
-            "ctranspose: unsupported input type {other:?}"
+            "ctranspose: unsupported input type {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }?;
     crate::execution::RootedValue::new(result).map_err(|error| error.into_runtime_error())
@@ -508,7 +509,8 @@ async fn ctranspose_gpu(handle: GpuTensorHandle) -> BuiltinResult<Value> {
         Value::Int(value) => Value::Int(value),
         other => {
             return Err(invalid_input(format!(
-                "ctranspose: unsupported gathered gpu value {other:?}"
+                "ctranspose: unsupported gathered gpu value {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )));
         }
     };

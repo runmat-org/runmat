@@ -17,7 +17,8 @@ pub(super) fn column(value: Value, rows: usize) -> BuiltinResult<Value> {
         Value::Tensor(tensor) => tensor_column(tensor, rows),
         Value::LogicalArray(array) => logical_column(array, rows),
         other => Err(error::invalid(format!(
-            "accumarray: unsupported data input {other:?}"
+            "accumarray: unsupported data input {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -93,7 +94,8 @@ pub(super) fn default_sum_values(value: Value, rows: usize) -> BuiltinResult<Vec
             rows,
         ),
         other => Err(error::invalid(format!(
-            "accumarray: unsupported data input {other:?}"
+            "accumarray: unsupported data input {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

@@ -135,7 +135,7 @@ let (data, shape, _, _) = array.into_parts();
         }
         other => Err(error(
             &ERROR_INVALID_INPUT,
-            format!("genvarname: unsupported input type {other:?}"),
+            format!("genvarname: unsupported input type {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }
@@ -170,7 +170,10 @@ fn text_list(value: &Value, context: TextListContext) -> BuiltinResult<Vec<Strin
             .collect(),
         other => Err(error(
             &ERROR_INVALID_INPUT,
-            format!("genvarname: exclusions must be text, got {other:?}"),
+            format!(
+                "genvarname: exclusions must be text, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

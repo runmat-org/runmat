@@ -190,7 +190,10 @@ impl ImageOutputClass {
             other => {
                 return Err(imfilter_error_with_detail(
                     &IMFILTER_ERROR_INVALID_INPUT,
-                    format!("A must be a real numeric or logical array, got {other:?}"),
+                    format!(
+                        "A must be a real numeric or logical array, got {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                 ))
             }
         };
@@ -293,7 +296,10 @@ fn host_kernel_tensor(value: Value) -> BuiltinResult<Tensor> {
         other => {
             return Err(imfilter_error_with_detail(
                 &IMFILTER_ERROR_INVALID_INPUT,
-                format!("H must be a double array, got {other:?}"),
+                format!(
+                    "H must be a double array, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };

@@ -63,7 +63,8 @@ impl StringScalarError {
 pub(crate) fn string_scalar(value: &Value, context: &str) -> Result<String, StringScalarError> {
     crate::builtins::common::validation::value_text_scalar_string(value).ok_or_else(|| {
         StringScalarError::new(format!(
-            "{context} must be a string scalar or character vector (got {value:?})"
+            "{context} must be a string scalar or character vector (got {__vt_value})",
+            __vt_value = crate::value_text!(value)
         ))
     })
 }

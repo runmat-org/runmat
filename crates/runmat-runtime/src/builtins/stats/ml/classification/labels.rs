@@ -74,7 +74,7 @@ pub(super) fn labels_from_value(value: Value, name: &str) -> BuiltinResult<Label
             kind: LabelKind::Logical,
         }),
         other => Err(invalid_argument(format!(
-            "classify: {name} must be numeric, logical, string, character, or cellstr labels; got {other:?}"
+            "classify: {name} must be numeric, logical, string, character, or cellstr labels; got {__vt_other}", __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -111,7 +111,8 @@ pub(super) fn numeric_vector(value: &Value, name: &str) -> BuiltinResult<Vec<f64
             Ok(vec![value.to_f64()])
         }
         other => Err(invalid_argument(format!(
-            "classify: {name} must be a numeric vector, got {other:?}"
+            "classify: {name} must be a numeric vector, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -369,7 +370,8 @@ pub(super) fn scalar_text(value: &Value, name: &str) -> BuiltinResult<runmat_val
             .cloned()
             .ok_or_else(|| invalid_argument(format!("classify: {name} must be a string scalar"))),
         other => Err(invalid_argument(format!(
-            "classify: {name} must be a string scalar, got {other:?}"
+            "classify: {name} must be a string scalar, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

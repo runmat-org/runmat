@@ -173,7 +173,10 @@ pub(super) fn single_from_gathered(value: Value) -> BuiltinResult<Value> {
         Value::LogicalArray(array) => single_from_logical_array(array),
         other => Err(single_error_with_detail(
             &SINGLE_ERROR_INTERNAL,
-            format!("gather returned unsupported value {other:?}"),
+            format!(
+                "gather returned unsupported value {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

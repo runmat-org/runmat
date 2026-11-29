@@ -34,7 +34,7 @@ impl Input {
             Value::CharArray(value) => Storage::Character(value),
             Value::Complex(real, imaginary) => Storage::Complex(ComplexTensor::new(vec![(real, imaginary)], vec![1, 1]).map_err(internal)?),
             Value::Num(_) | Value::Int(_) | Value::Bool(_) => Storage::Numeric(tensor::value_into_tensor_for("mat2cell", value).map_err(invalid)?),
-            other => return Err(invalid(format!("unsupported input type {other:?}; expected a numeric, logical, string, or character array"))),
+            other => return Err(invalid(format!("unsupported input type {__vt_other}; expected a numeric, logical, string, or character array", __vt_other = crate::value_text!(other)))),
         };
         let shape = source_shape(&storage);
         let dimensions = normalized_dimensions(&shape);

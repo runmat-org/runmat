@@ -186,7 +186,10 @@ pub(super) fn convert_real_to_complex(value: Value) -> BuiltinResult<Value> {
         )),
         other => Err(atan_error_with_detail(
             &ATAN_ERROR_INTERNAL,
-            format!("cannot convert value {other:?} into a complex result for 'like'"),
+            format!(
+                "cannot convert value {__vt_other} into a complex result for 'like'",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

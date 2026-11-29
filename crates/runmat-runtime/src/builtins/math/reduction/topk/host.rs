@@ -31,7 +31,10 @@ pub(super) fn evaluate_logical(
         other => {
             return Err(topk_internal(
                 kind,
-                format!("logical selection produced unexpected value {other:?}"),
+                format!(
+                    "logical selection produced unexpected value {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };

@@ -158,7 +158,8 @@ async fn pagetranspose_value(value: Value) -> BuiltinResult<Value> {
         Value::Bool(b) => Ok(Value::Bool(b)),
         Value::String(s) => Ok(Value::String(s.into())),
         other => Err(invalid_input(format!(
-            "pagetranspose: unsupported input type {other:?}"
+            "pagetranspose: unsupported input type {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

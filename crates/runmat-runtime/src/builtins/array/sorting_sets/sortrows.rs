@@ -229,9 +229,7 @@ fn sortrows_host_with_args(
         other => Err(sortrows_error_with(
             &SORTROWS_ERROR_UNSUPPORTED_INPUT_TYPE,
             format!(
-                "sortrows: unsupported input type {:?}; expected numeric, logical, complex, or char arrays",
-                other
-            ),
+                "sortrows: unsupported input type {}; expected numeric, logical, complex, or char arrays", crate::value_text!(other)),
         )
         .into()),
     }
@@ -277,7 +275,8 @@ fn sortrows_logical_with_args(
         }
         other => {
             return Err(sortrows_internal_error(format!(
-                "sortrows: unexpected logical output {other:?}"
+                "sortrows: unexpected logical output {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };

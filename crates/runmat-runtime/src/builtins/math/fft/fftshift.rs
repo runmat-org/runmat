@@ -351,7 +351,10 @@ async fn fftshift_gpu_fallback(handle: GpuTensorHandle, dims: &[usize]) -> Built
         other => {
             let mut error = fftshift_error_with_detail(
                 &FFTSHIFT_ERROR_INTERNAL,
-                format!("unexpected downloaded value {other:?}"),
+                format!(
+                    "unexpected downloaded value {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             );
             error.gpu_gather_retry = crate::GpuGatherRetry::Never;
             return Err(error);

@@ -201,7 +201,10 @@ impl PoleZeroMap {
             }
             other => {
                 return Err(pzmap_error(
-                    format!("pzmap: expected a tf or ss object, got {other:?}"),
+                    format!(
+                        "pzmap: expected a tf or ss object, got {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                     &PZMAP_ERROR_INVALID_MODEL,
                 ));
             }

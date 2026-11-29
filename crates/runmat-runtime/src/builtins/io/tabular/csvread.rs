@@ -289,7 +289,10 @@ fn value_to_start_index(value: &Value, name: &str) -> BuiltinResult<usize> {
         }
         _ => Err(csvread_error_with(
             &CSVREAD_ERROR_INDEX,
-            format!("csvread: expected {name} as a numeric scalar, got {value:?}"),
+            format!(
+                "csvread: expected {name} as a numeric scalar, got {__vt_value}",
+                __vt_value = crate::value_text!(value)
+            ),
         )),
     }
 }
@@ -310,7 +313,8 @@ fn resolve_path(value: &Value) -> BuiltinResult<PathBuf> {
         other => Err(csvread_error_with(
             &CSVREAD_ERROR_FILENAME,
             format!(
-                "csvread: expected filename as string scalar or character vector, got {other:?}"
+                "csvread: expected filename as string scalar or character vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             ),
         )),
     }

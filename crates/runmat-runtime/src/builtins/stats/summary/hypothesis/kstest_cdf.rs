@@ -24,7 +24,7 @@ pub(super) fn parse_kstest_cdf(value: &Value) -> BuiltinResult<CdfSpec> {
         }
         Value::Cell(cell) if cell.data().len() == 1 => parse_kstest_cdf(&cell.data()[0]),
         other => Err(kstest_invalid_argument(format!(
-            "kstest: CDF must be a two-column numeric matrix or normcdf handle; probability distribution objects are not supported yet, got {other:?}"
+            "kstest: CDF must be a two-column numeric matrix or normcdf handle; probability distribution objects are not supported yet, got {__vt_other}", __vt_other = crate::value_text!(other)
         ))),
     }
 }

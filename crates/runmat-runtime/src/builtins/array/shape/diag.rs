@@ -199,7 +199,10 @@ impl ParsedDiagArgs {
 
             return Err(diag_error(
                 MESSAGE_ID_INVALID_INPUT,
-                format!("diag: unrecognised argument {arg:?}"),
+                format!(
+                    "diag: unrecognised argument {__vt_arg}",
+                    __vt_arg = crate::value_text!(arg)
+                ),
             ));
         }
 
@@ -465,7 +468,10 @@ fn upload_diag_result(
         other => {
             return Err(diag_error(
                 MESSAGE_ID_INVALID_INPUT,
-                format!("diag: cannot restore resident result {other:?}"),
+                format!(
+                    "diag: cannot restore resident result {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -683,7 +689,10 @@ fn coerce_diag_input(value: Value) -> BuiltinResult<DiagInput> {
         )),
         other => Err(diag_error(
             MESSAGE_ID_INVALID_INPUT,
-            format!("diag: unsupported input {other:?}"),
+            format!(
+                "diag: unsupported input {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1075,7 +1084,10 @@ fn scalar_to_isize(value: &Value) -> BuiltinResult<isize> {
         Value::Bool(flag) => Ok(if *flag { 1 } else { 0 }),
         other => Err(diag_error(
             MESSAGE_ID_INVALID_OFFSET,
-            format!("diag: diagonal offset must be a numeric scalar, got {other:?}"),
+            format!(
+                "diag: diagonal offset must be a numeric scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1127,7 +1139,7 @@ async fn apply_like_template(value: Value, prototype: &Value) -> BuiltinResult<V
         other => Err(diag_error(
             MESSAGE_ID_INVALID_INPUT,
             format!(
-                "diag: unsupported 'like' prototype {other:?}; expected numeric, logical, complex, or gpuArray"
+                "diag: unsupported 'like' prototype {__vt_other}; expected numeric, logical, complex, or gpuArray", __vt_other = crate::value_text!(other)
             ),
         )),
     }
@@ -1239,8 +1251,9 @@ fn integer_value_from_value(value: Value, target: IntegerClass) -> BuiltinResult
         other => Err(diag_error(
             MESSAGE_ID_INVALID_INPUT,
             format!(
-                "diag: cannot convert {other:?} to {} output",
-                target.class_name()
+                "diag: cannot convert {__vt_other} to {} output",
+                target.class_name(),
+                __vt_other = crate::value_text!(other)
             ),
         )),
     }
@@ -1326,7 +1339,10 @@ fn logical_array_from_value(value: Value) -> BuiltinResult<LogicalArray> {
         }
         other => Err(diag_error(
             MESSAGE_ID_INVALID_INPUT,
-            format!("diag: cannot convert {other:?} to logical output"),
+            format!(
+                "diag: cannot convert {__vt_other} to logical output",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1364,7 +1380,10 @@ fn tensor_from_value(value: Value) -> BuiltinResult<Tensor> {
         )),
         other => Err(diag_error(
             MESSAGE_ID_INVALID_INPUT,
-            format!("diag: cannot convert {other:?} to double output"),
+            format!(
+                "diag: cannot convert {__vt_other} to double output",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1411,7 +1430,10 @@ fn complex_tensor_from_value(value: Value) -> BuiltinResult<ComplexTensor> {
         }
         other => Err(diag_error(
             MESSAGE_ID_INVALID_INPUT,
-            format!("diag: cannot convert {other:?} to complex output"),
+            format!(
+                "diag: cannot convert {__vt_other} to complex output",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

@@ -20,7 +20,8 @@ pub(super) fn execute(kind: ProjectionKind, value: Value) -> BuiltinResult<Value
         | Value::Int(_)
         | Value::Bool(_)) => project_real_value(kind, value),
         other => Err(kind.invalid(format!(
-            "unsupported input type {other:?}; expected numeric, logical, or char input"
+            "unsupported input type {__vt_other}; expected numeric, logical, or char input",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

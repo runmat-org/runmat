@@ -217,7 +217,8 @@ pub(crate) fn serial_tensor_for_object(obj: &ObjectInstance) -> BuiltinResult<Te
         Some(Value::Num(value)) => Tensor::new(vec![*value], vec![1, 1])
             .map_err(|err| datetime_error(format!("datetime: {err}"))),
         Some(other) => Err(datetime_error(format!(
-            "datetime: invalid internal serial storage {other:?}"
+            "datetime: invalid internal serial storage {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
         None => Err(datetime_error("datetime: missing internal serial storage")),
     }

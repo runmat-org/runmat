@@ -14,7 +14,10 @@ pub(super) fn finite_vector(value: Value, label: &str) -> BuiltinResult<Vec<f64>
             .collect(),
         other => {
             return Err(bayesopt_error(
-                format!("bayesopt: {label} must be numeric or logical, got {other:?}"),
+                format!(
+                    "bayesopt: {label} must be numeric or logical, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
                 &ERROR_OBJECTIVE,
             ))
         }
@@ -50,7 +53,10 @@ pub(super) fn value_to_text<'a>(value: &'a Value, label: &str) -> BuiltinResult<
                 })
         }
         other => Err(bayesopt_error(
-            format!("bayesopt: {label} must be a text scalar, got {other:?}"),
+            format!(
+                "bayesopt: {label} must be a text scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             &ERROR_INVALID_ARGUMENT,
         )),
     }
@@ -62,7 +68,10 @@ pub(super) fn option_bool(value: &Value, name: &str) -> BuiltinResult<bool> {
             Some(0) => Ok(false),
             Some(1) => Ok(true),
             _ => Err(bayesopt_error(
-                format!("bayesopt: option {name} must be logical scalar, got {value:?}"),
+                format!(
+                    "bayesopt: option {name} must be logical scalar, got {__vt_value}",
+                    __vt_value = crate::value_text!(value)
+                ),
                 &ERROR_INVALID_ARGUMENT,
             )),
         };
@@ -77,13 +86,19 @@ pub(super) fn option_bool(value: &Value, name: &str) -> BuiltinResult<bool> {
                 Ok(parsed != 0.0)
             } else {
                 Err(bayesopt_error(
-                    format!("bayesopt: option {name} must be logical scalar, got {value:?}"),
+                    format!(
+                        "bayesopt: option {name} must be logical scalar, got {__vt_value}",
+                        __vt_value = crate::value_text!(value)
+                    ),
                     &ERROR_INVALID_ARGUMENT,
                 ))
             }
         }
         other => Err(bayesopt_error(
-            format!("bayesopt: option {name} must be logical scalar, got {other:?}"),
+            format!(
+                "bayesopt: option {name} must be logical scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             &ERROR_INVALID_ARGUMENT,
         )),
     }?;
@@ -114,7 +129,10 @@ pub(super) fn option_usize(
         }
         other => {
             return Err(bayesopt_error(
-                format!("bayesopt: option {name} must be numeric scalar, got {other:?}"),
+                format!(
+                    "bayesopt: option {name} must be numeric scalar, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
                 &ERROR_INVALID_ARGUMENT,
             ))
         }
@@ -147,7 +165,10 @@ pub(super) fn option_unit_f64(value: &Value, name: &str) -> BuiltinResult<f64> {
         }
         other => {
             return Err(bayesopt_error(
-                format!("bayesopt: option {name} must be numeric scalar, got {other:?}"),
+                format!(
+                    "bayesopt: option {name} must be numeric scalar, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
                 &ERROR_INVALID_ARGUMENT,
             ))
         }

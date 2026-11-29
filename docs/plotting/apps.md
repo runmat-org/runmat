@@ -155,6 +155,8 @@ uimenu(viewMenu, 'Text', 'Isometric', 'MenuSelectedFcn', @(src, event) setView(u
 
 Apps follow the RunMat theme. The same script draws light controls on a light background in the light theme and dark controls in the dark theme, and the plots switch with them. Colors you set yourself, such as a line's `'Color'` or a control's `BackgroundColor`, stay as set.
 
+Component text defaults to `FontSize` 12, the MATLAB default, so a component at its default `Position` fits its default text. Set `FontSize` on a component to change it. Menus keep the RunMat menu text size.
+
 ![Board thermal explorer in the dark theme](./apps/thermal-dark.webp)
 
 ## Where apps run

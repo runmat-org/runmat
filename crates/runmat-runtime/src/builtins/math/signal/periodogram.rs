@@ -476,7 +476,10 @@ async fn value_to_signal_columns(value: Value) -> BuiltinResult<SignalColumns> {
         }),
         other => Err(periodogram_error_with_detail(
             &PERIODOGRAM_ERROR_INVALID_SIGNAL,
-            format!("unsupported input type {other:?}"),
+            format!(
+                "unsupported input type {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
