@@ -2,8 +2,8 @@
 //! (www.mathworks.com/help/matlab/ref/getsecret.html and its nine siblings).
 //! Values never enter error text, displays or traces; names and metadata do.
 
-mod import;
-mod metadata;
+pub(crate) mod import;
+pub(crate) mod metadata;
 #[cfg(test)]
 mod tests;
 
