@@ -70,6 +70,21 @@ pub(crate) fn invalidate_listener_registration(listener_id: u64) {
     });
 }
 
+/// Whether a listener value still names a live registration. `delete(l)` invalidates the
+/// registration, not every copy of the value, so validity is read from the registry; a value
+/// with no registration keeps its own flag.
+pub(crate) fn listener_is_valid(listener: &runmat_value::Listener) -> bool {
+    listener.valid
+        && with_event_registry(|registry| {
+            registry
+                .listeners
+                .values()
+                .flatten()
+                .find(|registered| registered.id == listener.id)
+                .is_none_or(|registered| registered.valid)
+        })
+}
+
 fn canonicalize_listener_callback(callback: Value) -> Result<Value, RuntimeError> {
     crate::canonicalize_callback_handle_for_semantic_resolution(callback)
 }

@@ -238,7 +238,7 @@ fn publish_listener(
 ) -> Result<(), RuntimeError> {
     check_allocation(runtime, allocation)?;
     let class = crate::builtins::introspection::class_identity::class_name_view(value);
-    if !listener.valid {
+    if !crate::listener_is_valid(listener) {
         return publish(
             runtime,
             allocation,

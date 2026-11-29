@@ -133,7 +133,14 @@ fn no_figure_still_requires_processed_callbacks_and_no_service_flushes_headless(
     let absent = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
     absent.set_language_mode(RuntimeLanguageMode::RunMat);
     absent.set_runmat_extensions_enabled(true);
-    for control in ["", "limitrate", "nocallbacks", "limitrate nocallbacks", "update", "expose"] {
+    for control in [
+        "",
+        "limitrate",
+        "nocallbacks",
+        "limitrate nocallbacks",
+        "update",
+        "expose",
+    ] {
         let args = control
             .split_whitespace()
             .map(Value::from)

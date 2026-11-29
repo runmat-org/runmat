@@ -474,7 +474,10 @@ async fn bench_runs_six_tasks_and_shows_the_comparison_in_browser() {
         r#"
         lu = 7;
         t = bench(1);
-        assert(isequal(size(t), [1 6]) && all(isfinite(t)) && all(t >= 0), mat2str(t));
+        assert(isa(t, 'double'), class(t));
+        assert(isequal(size(t), [1 6]), mat2str(size(t)));
+        assert(all(isfinite(t)), 'finite');
+        assert(all(t >= 0), 'nonnegative');
         assert(lu == 7 && ~exist('A', 'var') && ~exist('spectrum', 'var'), 'private workspace');
         text = evalc('bench(1)');
         assert(contains(text, 'This computer') && contains(text, 'Sparse') && contains(text, '3-D'), text);

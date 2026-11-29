@@ -232,7 +232,7 @@ pub(super) fn exist_handle(value: &Value) -> ExistResultKind {
             }
         }
         Value::Listener(listener) => {
-            if listener.valid {
+            if crate::listener_is_valid(listener) {
                 ExistResultKind::Variable
             } else {
                 ExistResultKind::NotFound
