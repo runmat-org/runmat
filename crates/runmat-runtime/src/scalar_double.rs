@@ -67,7 +67,10 @@ mod tests {
             binary(OperatorKind::LessEqual, &num(2.0), &num(2.0)),
             Some(Value::Bool(true))
         );
-        assert_eq!(binary(OperatorKind::Add, &Value::Bool(true), &num(1.0)), None);
+        assert_eq!(
+            binary(OperatorKind::Add, &Value::Bool(true), &num(1.0)),
+            None
+        );
         assert_eq!(binary(OperatorKind::Mrdivide, &num(1.0), &num(2.0)), None);
     }
 }

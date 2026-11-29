@@ -62,8 +62,18 @@ fn report_subject(mut value: &Value) -> Result<&Value, RuntimeError> {
     while let Value::OutputList(values) = value {
         value = match values.as_slice() {
             [only] => only,
-            [] => return Err(input_count_error("NotEnoughInputs", "Not enough input arguments.")),
-            _ => return Err(input_count_error("TooManyInputs", "Too many input arguments.")),
+            [] => {
+                return Err(input_count_error(
+                    "NotEnoughInputs",
+                    "Not enough input arguments.",
+                ))
+            }
+            _ => {
+                return Err(input_count_error(
+                    "TooManyInputs",
+                    "Too many input arguments.",
+                ))
+            }
         };
     }
     Ok(value)

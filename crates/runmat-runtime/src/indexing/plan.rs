@@ -19,7 +19,9 @@ pub enum IndexedStorePlanMode<'a> {
     /// A growing store that knows its right-hand side's shape. A `:`
     /// selector over a dimension of extent 0 then takes its length from the
     /// right-hand side, so `z = []; z(end+1,:) = [1 2]` makes `z` 1-by-2.
-    GrowFrom { rhs_shape: &'a [usize] },
+    GrowFrom {
+        rhs_shape: &'a [usize],
+    },
 }
 
 impl IndexedStorePlanMode<'_> {

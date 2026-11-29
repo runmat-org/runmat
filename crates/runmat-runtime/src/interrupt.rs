@@ -53,12 +53,16 @@ pub fn replace_interrupt(handle: Option<CancellationToken>) -> InterruptGuard {
 /// interrupt (`User`), otherwise an elapsed inherited deadline.
 pub fn stop_reason() -> Option<CancellationReason> {
     let _ = crate::analysis::fea_run_admission::FeaRunScope::check_current();
-    if let Some(reason) = crate::context::legacy::read_active(|runtime| {
-        runtime.map(|r| r.stop_reason())
-    }) {
+    if let Some(reason) =
+        crate::context::legacy::read_active(|runtime| runtime.map(|r| r.stop_reason()))
+    {
         return reason;
     }
-    INTERRUPT_HANDLE.with(|slot| slot.borrow().as_ref().and_then(CancellationToken::stop_reason))
+    INTERRUPT_HANDLE.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .and_then(CancellationToken::stop_reason)
+    })
 }
 
 pub fn is_cancelled() -> bool {

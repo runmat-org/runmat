@@ -160,9 +160,9 @@ pub(super) fn dispatch_instruction<'a>(
             if let Some(result) =
                 arithmetic::try_scalar_double(meta.instr, state.stack, &state.context.runtime)
             {
-                return InstructionDispatchFuture::ready(result.map(|()| {
-                    Some(DispatchHandled::Generic(DispatchDecision::FallThrough))
-                }));
+                return InstructionDispatchFuture::ready(
+                    result.map(|()| Some(DispatchHandled::Generic(DispatchDecision::FallThrough))),
+                );
             }
             match suspend_arithmetic(meta, state) {
                 Ok(future) => InstructionDispatchFuture::stack_mutation(future),

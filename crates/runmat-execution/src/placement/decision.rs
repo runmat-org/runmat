@@ -131,8 +131,7 @@ impl PlacementSignatureRef<'_> {
         }) {
             return digest;
         }
-        let digest =
-            Digest::sha256_serialized(&self).expect("placement signature view serializes");
+        let digest = Digest::sha256_serialized(&self).expect("placement signature view serializes");
         CACHE_KEY_MEMO.with(|memo| {
             let mut memo = memo.borrow_mut();
             if memo.len() >= CACHE_KEY_MEMO_ENTRIES {
@@ -266,15 +265,27 @@ mod borrowed_signature_tests {
 
         // A repeated key comes from the memo; every field change still keys
         // the exact serialized bytes of the changed signature.
-        assert_eq!(owned.cache_key(), Digest::sha256_serialized(&owned).unwrap());
+        assert_eq!(
+            owned.cache_key(),
+            Digest::sha256_serialized(&owned).unwrap()
+        );
         let mut changed = owned.clone();
         changed.runtime_facts = Digest::sha256(b"other-facts");
-        assert_eq!(changed.cache_key(), Digest::sha256_serialized(&changed).unwrap());
+        assert_eq!(
+            changed.cache_key(),
+            Digest::sha256_serialized(&changed).unwrap()
+        );
         assert_ne!(changed.cache_key(), owned.cache_key());
         changed.provider_provenance = Some(Digest::sha256(b"provider"));
-        assert_eq!(changed.cache_key(), Digest::sha256_serialized(&changed).unwrap());
+        assert_eq!(
+            changed.cache_key(),
+            Digest::sha256_serialized(&changed).unwrap()
+        );
         changed.revision.program = None;
-        assert_eq!(changed.cache_key(), Digest::sha256_serialized(&changed).unwrap());
+        assert_eq!(
+            changed.cache_key(),
+            Digest::sha256_serialized(&changed).unwrap()
+        );
 
         let without_program = PlacementSignature {
             region: None,

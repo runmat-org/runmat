@@ -32,9 +32,9 @@ pub(super) async fn dispatch(
                     (Some(dimensions), _) => IndexedStorePlanMode::GrowFrom {
                         rhs_shape: dimensions.as_slice(),
                     },
-                    (None, Value::Complex(..)) => IndexedStorePlanMode::GrowFrom {
-                        rhs_shape: &[1, 1],
-                    },
+                    (None, Value::Complex(..)) => {
+                        IndexedStorePlanMode::GrowFrom { rhs_shape: &[1, 1] }
+                    }
                     (None, _) => IndexedStorePlanMode::Grow,
                 }
             };
