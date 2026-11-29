@@ -258,6 +258,10 @@ pub(crate) fn paint_tree_with_editors(
         geometry: AppFrameGeometry,
         track_tooltip: bool,
         tooltip: Option<(Rect, &'a str)>,
+        /// A frame carries one activation to the host. Once a container has
+        /// reported, the others wait for the next paint instead of marking a
+        /// dropped report as sent.
+        container_reported: bool,
     }
 
     impl<'a, F, E, T> Layout<'a, F, E, T>
@@ -810,9 +814,14 @@ pub(crate) fn paint_tree_with_editors(
                 return;
             }
             let scene = (self.frames.as_ptr() as usize, self.frames.len());
+            let reported = self.container_reported;
             let choice =
                 app_classic_input::gesture(ui, frame, clipped, self.layer.with(frame.slot))
                     .or_else(|| {
+                        if reported {
+                            ui.ctx().request_repaint();
+                            return None;
+                        }
                         presented_size_change(
                             ui,
                             frame,
@@ -821,6 +830,7 @@ pub(crate) fn paint_tree_with_editors(
                         )
                     });
             if let Some(choice) = choice {
+                self.container_reported = true;
                 self.geometry.record_choice(frame.slot, choice);
                 (self.activation)(AppControlActivation {
                     slot: frame.slot,
@@ -1026,6 +1036,7 @@ pub(crate) fn paint_tree_with_editors(
         track_tooltip: frames.iter().any(|frame| !frame.tooltip.is_empty())
             && ui.input(|input| input.pointer.hover_pos().is_some() && !input.pointer.any_down()),
         tooltip: None,
+        container_reported: false,
     };
     paint.paint(ui, None, viewport, viewport, 0);
     if let Some((anchor, text)) = paint.tooltip {

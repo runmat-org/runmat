@@ -198,8 +198,6 @@ fn node_box(ctx: &egui::Context, node: &MathNode, base: &MarkupBase, context: i8
                 thickness,
                 color,
             ));
-            out.width = width;
-            let width = out.width;
             let mut out = out.normalized();
             out.width = width;
             out
