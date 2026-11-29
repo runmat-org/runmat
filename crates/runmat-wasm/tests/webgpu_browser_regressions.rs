@@ -6,6 +6,8 @@
 
 use wasm_bindgen_test::wasm_bindgen_test;
 
+// This target uses only the session and stdout helpers.
+#[allow(dead_code)]
 #[path = "support/symptom_regressions_shared.rs"]
 mod shared;
 #[path = "support/browser_canvas.rs"]
