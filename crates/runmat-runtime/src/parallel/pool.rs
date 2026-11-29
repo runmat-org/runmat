@@ -18,7 +18,15 @@ pub async fn ensure(
         }
         _ => (arguments, None),
     };
-    let (request, minimum) = parse_pool_request(positional)?;
+    // `parpool(cluster)` starts the cluster's PreferredPoolNumWorkers
+    // workers; `parpool(cluster, poolsize)` starts poolsize, at most the
+    // cluster's NumWorkers.
+    let (request, minimum) = match positional.split_first() {
+        Some((cluster, rest)) if crate::parallel::cluster::is_cluster(cluster) => {
+            cluster_pool_request(context, cluster, rest)?
+        }
+        _ => parse_pool_request(positional)?,
+    };
     let paths = attachments
         .map(|value| {
             crate::execution::pinned_attachment_paths(
@@ -117,6 +125,49 @@ pub fn close(
         .close_pool(pool)
         .map_err(|error| execution_error("delete", error))?;
     crate::parallel::lease::retire_pool(context, pool)
+}
+
+fn cluster_pool_request(
+    context: &RuntimeContext,
+    cluster: &Value,
+    rest: crate::call::FunctionArgumentView<'_>,
+) -> Result<(PoolRequest, Option<u32>), RuntimeError> {
+    let invalid = |message: String| {
+        crate::runtime_error::semantic_error(IDENT_PARPOOL_INVALID_INPUT, message)
+    };
+    let (Some(preferred), Some(workers)) = (
+        crate::parallel::cluster::class::preferred_pool_size(context, cluster),
+        crate::parallel::cluster::class::cluster_num_workers(context, cluster),
+    ) else {
+        return Err(invalid(
+            "parpool requires a local cluster object that parcluster returned in this session"
+                .into(),
+        ));
+    };
+    let (minimum, size) = match (rest.len(), rest.first()) {
+        (0, _) => (None, preferred),
+        (1, Some(value)) => worker_size(value).ok_or_else(|| {
+            invalid("parpool worker size must be a positive integer scalar or ordered two-element vector".into())
+        })?,
+        _ => {
+            return Err(invalid(
+                "parpool(cluster) accepts at most a pool size".into(),
+            ))
+        }
+    };
+    if minimum.unwrap_or(size) > workers {
+        return Err(invalid(format!(
+            "parpool cannot start {} workers on a cluster with NumWorkers {workers}",
+            minimum.unwrap_or(size)
+        )));
+    }
+    Ok((
+        PoolRequest {
+            backend: None,
+            workers: Some(size.min(workers)),
+        },
+        minimum,
+    ))
 }
 
 fn parse_pool_request(

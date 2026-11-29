@@ -198,6 +198,12 @@ pub struct DurableJobOptions {
     /// `[min max]` workers of the pool the job's worker opens (MATLAB
     /// `Pool`). `None` runs the job on one worker.
     pub pool: Option<[u32; 2]>,
+    /// Computational threads each job worker starts with (MATLAB cluster
+    /// `NumThreads`). `None` keeps the worker's automatic selection.
+    pub num_threads: Option<u32>,
+    /// Job store of the cluster that submits the job (MATLAB
+    /// `JobStorageLocation`). `None` uses the host's default store.
+    pub job_storage_location: Option<std::path::PathBuf>,
 }
 
 /// Historical states require evidence from the issuing scheduler, not ordering
@@ -562,7 +568,12 @@ pub trait RuntimeExecutionServices {
     /// Jobs in the local cluster's job store that this service can inspect
     /// and fetch, oldest first (MATLAB `cluster.Jobs`). Native services list
     /// the supervisor's jobs, including jobs other sessions submitted.
-    fn list_local_jobs(&self) -> Result<Vec<JobHandle>, ExecutionServiceError> {
+    /// `store` selects a cluster's `JobStorageLocation`; `None` lists the
+    /// host's default store.
+    fn list_local_jobs(
+        &self,
+        _store: Option<&std::path::Path>,
+    ) -> Result<Vec<JobHandle>, ExecutionServiceError> {
         Err(ExecutionServiceError::Failed(
             "this execution backend has no local job store to list".into(),
         ))

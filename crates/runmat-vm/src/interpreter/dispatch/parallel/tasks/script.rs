@@ -33,7 +33,7 @@ pub(super) async fn submit(
         .await?;
         target = runmat_runtime::parallel::cluster::job_target(&context.runtime, &cluster)?;
     }
-    let runmat_runtime::parallel::cluster::BatchJobTarget::Local(cluster_workers) = target else {
+    let runmat_runtime::parallel::cluster::BatchJobTarget::Local(cluster) = target else {
         return Err(crate::interpreter::errors::mex(
             "RunMat:batch:UnsupportedProfile",
             "Script and expression jobs run on the local cluster; remote Script jobs are not available in this release",
@@ -68,7 +68,7 @@ pub(super) async fn submit(
         .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?;
     let settings = options
         .settings
-        .resolve(&context.runtime, cluster_workers)?;
+        .resolve(&context.runtime, cluster.num_workers)?;
     // The Script and the user functions it calls resolve on the job's path.
     let lookup = settings
         .as_ref()
@@ -84,11 +84,12 @@ pub(super) async fn submit(
         Some(settings) => settings.wrap_script(capture),
         None => capture,
     };
-    let options = context
+    let mut options = context
         .runtime
         .execution()
         .local_job_options()
         .map_err(execution_error)?;
+    cluster.apply_to_job_options(&mut options);
     let execution = context.runtime.execution();
     let pending = if paths.is_empty() {
         execution.submit_script_in_context(capture, options, &context.runtime)

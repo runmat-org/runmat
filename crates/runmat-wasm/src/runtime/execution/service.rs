@@ -952,7 +952,10 @@ impl RuntimeExecutionServices for BrowserExecutionService {
             job_storage_location: None,
         })
     }
-    fn list_local_jobs(&self) -> Result<Vec<runmat_execution::JobHandle>, ExecutionServiceError> {
+    fn list_local_jobs(
+        &self,
+        _store: Option<&std::path::Path>,
+    ) -> Result<Vec<runmat_execution::JobHandle>, ExecutionServiceError> {
         Ok(self.browser_jobs())
     }
     fn submit_job(

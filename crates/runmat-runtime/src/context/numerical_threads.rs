@@ -132,6 +132,11 @@ impl SessionThreadPolicy {
     pub(super) fn captured_single_threaded_default(self) -> bool {
         self.automatic.is_some_and(|limit| limit.maximum() == 1)
     }
+    /// A job worker starts with its cluster's thread count requested.
+    pub(super) fn start_with(&mut self, limit: NumericalThreadLimit) {
+        self.initialize();
+        self.requested = Some(limit);
+    }
     pub(super) fn requested(self) -> Option<NumericalThreadLimit> {
         self.requested
     }

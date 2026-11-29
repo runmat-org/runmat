@@ -220,6 +220,15 @@ pub(super) fn prepare(
                 .and_then(|controls| controls.console),
         )
         .map_err(|error| failure(format!("worker rejected captured Graph console: {error}")))?;
+    // A cluster job starts with the cluster's `NumThreads`.
+    if let Some(limit) = request
+        .invocation_controls
+        .as_ref()
+        .and_then(|controls| controls.num_threads)
+        .and_then(runmat_runtime::context::NumericalThreadLimit::new)
+    {
+        runtime.start_with_computational_threads(limit);
+    }
     let _assignment = runtime.enter_execution_assignment(request.assignment.clone());
     let _job = runtime.enter_execution_job(request.job_id);
     let selected = SelectedWorkerGraph::admit(

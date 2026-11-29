@@ -26,6 +26,7 @@ mod materialization;
 mod output;
 mod job_output;
 mod job_receipt;
+mod job_stores;
 mod spmd;
 mod test_class_groups;
 use future_table::FutureTable;
@@ -122,6 +123,14 @@ struct State {
     cancelling_graphs: Vec<FutureId>,
     tasks: HashMap<TaskId, TaskRecord>,
     durable_jobs: HashMap<runmat_execution::JobId, Rc<DurableJobReceipt>>,
+    /// Job stores other than the default one (MATLAB cluster
+    /// `JobStorageLocation`), each with its own supervisor bridge.
+    job_stores: HashMap<std::path::PathBuf, DurableJobBridge>,
+    /// Jobs this session reached in a non-default store.
+    store_jobs: HashMap<runmat_execution::JobId, std::path::PathBuf>,
+    /// Supervisor profile of an explicitly selected client; other stores
+    /// reuse it. `None` resolves the current executable's profile.
+    store_template: Option<crate::supervisor::LocalSupervisorConfig>,
     pool_generation: u64,
     pool_open: bool,
     pool_attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
@@ -238,6 +247,8 @@ impl NativeExecutionService {
         // A local Function job starts in its `CurrentFolder`, as a Script
         // job does; the worker installs the job's local services there.
         // Its `Pool` travels the same way; the worker opens that pool.
+        // The cluster's `NumThreads` travels the same way; the worker
+        // starts the job with that many computational threads.
         if options.current_folder.is_some() || options.pool.is_some() {
             let controls = request.invocation_controls.get_or_insert_with(|| {
                 runmat_execution_artifact::GraphInvocationControls {
@@ -245,6 +256,7 @@ impl NativeExecutionService {
                     console: call.console,
                     current_folder: None,
                     pool: None,
+                    num_threads: None,
                 }
             });
             if let Some(folder) = &options.current_folder {
@@ -253,11 +265,27 @@ impl NativeExecutionService {
             if options.pool.is_some() {
                 controls.pool = options.pool;
             }
+        }
+        if options.num_threads.is_some() {
+            request
+                .invocation_controls
+                .get_or_insert_with(|| runmat_execution_artifact::GraphInvocationControls {
+                    environment: call.environment.clone(),
+                    console: call.console,
+                    ..Default::default()
+                })
+                .num_threads = options.num_threads;
+        }
+        if options.current_folder.is_some() || options.pool.is_some() || options.num_threads.is_some() {
             request.schema_version = request
                 .schema_version
                 .max(runmat_execution::value::GRAPH_REQUEST_SCHEMA_V14);
         }
-        let submitted = self.durable.submit_graph(request, options, attachments)?;
+        let store = options.job_storage_location.clone();
+        let submitted = self
+            .store_bridge(store.as_deref())?
+            .submit_graph(request, options, attachments)?;
+        self.record_store_job(submitted.handle.id, store.as_deref());
         if submitted.handle.outputs != outputs {
             return Err(ExecutionServiceError::InvalidOutputContract);
         }
@@ -333,6 +361,7 @@ impl NativeExecutionService {
                 .worker_capabilities
                 .contains(&runmat_execution::resource::Capability::GraphScriptWorkspaceV15);
         let driver = LocalDriver::new(config, scope_id)?;
+        let store_template = client.as_ref().map(|client| client.config().clone());
         let durable = match client {
             Some(client) => DurableJobBridge::start_selected(client),
             None => DurableJobBridge::start(),
@@ -357,6 +386,9 @@ impl NativeExecutionService {
                 cancelling_graphs: Vec::new(),
                 tasks: HashMap::new(),
                 durable_jobs: HashMap::new(),
+                job_stores: HashMap::new(),
+                store_jobs: HashMap::new(),
+                store_template,
                 pool_generation: 1,
                 pool_open: false,
                 pool_attachments: None,
@@ -953,7 +985,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             let record = self.durable_receipt(handle)?;
             return Ok(Some(job_output::wait(
                 record,
-                &self.durable,
+                &self.job_bridge(handle.id)?,
                 handle.clone(),
                 runtime,
             )?));
@@ -1310,7 +1342,9 @@ impl RuntimeExecutionServices for NativeExecutionService {
                 if runtime.is_cancelled() {
                     return Err(ExecutionServiceError::Cancelled);
                 }
-                let (reached, terminal) = self.durable.observe_job_state(job.clone(), state)?;
+                let (reached, terminal) = self
+                    .job_bridge(job.id)?
+                    .observe_job_state(job.clone(), state)?;
                 if runtime.is_cancelled() {
                     return Err(ExecutionServiceError::Cancelled);
                 }
@@ -1380,6 +1414,8 @@ impl RuntimeExecutionServices for NativeExecutionService {
             resources: self.local_job_resources.clone(),
             current_folder: None,
             pool: None,
+            num_threads: None,
+            job_storage_location: None,
         })
     }
 
@@ -1399,9 +1435,15 @@ impl RuntimeExecutionServices for NativeExecutionService {
         })
     }
 
-    fn list_local_jobs(&self) -> Result<Vec<JobHandle>, ExecutionServiceError> {
+    fn list_local_jobs(
+        &self,
+        store: Option<&std::path::Path>,
+    ) -> Result<Vec<JobHandle>, ExecutionServiceError> {
         let _ = self.prune_expired_job_receipts();
-        let mut listed = self.durable.list_jobs()?;
+        let mut listed = self.store_bridge(store)?.list_jobs()?;
+        for job in &listed {
+            self.record_store_job(job.handle.id, store);
+        }
         listed.sort_by_key(|job| job.submitted_unix_millis);
         let mut jobs = Vec::with_capacity(listed.len());
         for job in listed {
@@ -1456,11 +1498,12 @@ impl RuntimeExecutionServices for NativeExecutionService {
         use runmat_execution::ExecutionHandleState;
         self.prune_expired_job_receipt(job.id)?;
         let _record = self.durable_receipt(job)?;
-        let state = match self.durable.state(job.clone())? {
+        let bridge = self.job_bridge(job.id)?;
+        let state = match bridge.state(job.clone())? {
             LocalJobState::Queued | LocalJobState::Starting => ExecutionHandleState::Queued,
             LocalJobState::Running | LocalJobState::Cancelling => ExecutionHandleState::Running,
             LocalJobState::Succeeded => ExecutionHandleState::Finished,
-            LocalJobState::Failed => match self.durable.try_response(job) {
+            LocalJobState::Failed => match bridge.try_response(job) {
                 Ok(Some(runmat_execution_artifact::ProgramExecutionResponse::RuntimeFailure {
                     ..
                 })) => ExecutionHandleState::Finished,
@@ -1488,11 +1531,11 @@ impl RuntimeExecutionServices for NativeExecutionService {
             }
         }
         let _record = self.durable_receipt(job)?;
+        let bridge = self.job_bridge(job.id)?;
         // The job's last attempt holds its console journal.
         let mut attempt = None;
         for ordinal in 1..=u32::from(u16::MAX) + 1 {
-            match self
-                .durable
+            match bridge
                 .raw_output_attempt(job.clone(), ordinal)?
                 .attempt
             {
@@ -1511,8 +1554,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
         let mut text = String::new();
         loop {
             let first = cursor == runmat_execution::console::ConsoleCursor::default();
-            let page = match self
-                .durable
+            let page = match bridge
                 .console_page(job.clone(), attempt, cursor, budget)
             {
                 Ok(Some(page)) => page,
@@ -1563,7 +1605,8 @@ impl RuntimeExecutionServices for NativeExecutionService {
         }
         let (callable, invocation_context, recipe, artifact, arguments) =
             materialize_call(&call, outputs)?;
-        let submitted = self.durable.submit(
+        let store = options.job_storage_location.clone();
+        let submitted = self.store_bridge(store.as_deref())?.submit(
             runmat_execution_artifact::ProgramExecutionRequest {
                 schema_version: runmat_execution_artifact::PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
                 recipe,
@@ -1579,6 +1622,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             },
             options,
         )?;
+        self.record_store_job(submitted.handle.id, store.as_deref());
         if submitted.handle.outputs.requested_outputs != requested_outputs {
             return Err(ExecutionServiceError::InvalidOutputContract);
         }
@@ -1639,7 +1683,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
                 "graph job requires the issuing runtime context".into(),
             ));
         }
-        self.durable.await_job(job.clone())
+        self.job_bridge(job.id)?.await_job(job.clone())
     }
 
     fn begin_await(&self, value: Value) -> Result<AwaitAction, ExecutionServiceError> {
@@ -1661,7 +1705,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
                 }
             }
             return self
-                .durable
+                .job_bridge(handle.id)?
                 .try_await_job(handle)
                 .and_then(|value| {
                     value
@@ -1836,7 +1880,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             {
                 return Ok(AwaitAction::Pending(value));
             }
-            let Some(response) = self.durable.try_response(handle)? else {
+            let Some(response) = self.job_bridge(handle.id)?.try_response(handle)? else {
                 return Ok(AwaitAction::Pending(value));
             };
             let terminal = record.authority.decode(
@@ -2064,7 +2108,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
                 }
                 (task.future_id, &handle.outputs)
             }
-            Value::Job(handle) => return self.durable.cancel(handle.clone(), reason),
+            Value::Job(handle) => return self.job_bridge(handle.id)?.cancel(handle.clone(), reason),
             _ => return Err(ExecutionServiceError::UnknownHandle),
         };
         let mut state = self.state.lock().expect("native service poisoned");

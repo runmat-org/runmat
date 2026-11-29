@@ -1720,6 +1720,172 @@ fprintf('PROFILES_SECOND_OK\n');
     );
 }
 
+/// MATLAB R2026a parallel.Cluster NumThreads, PreferredPoolNumWorkers and
+/// JobStorageLocation: settable, saved in profiles, and applied to the jobs,
+/// pools and job stores the cluster uses.
+#[test]
+fn cluster_settable_properties_reach_jobs_pools_and_stores() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let home = workspace.path().join("home");
+    fs::create_dir_all(&home).expect("home folder");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let store = workspace.path().join("second-store");
+    let store_path = store.to_string_lossy().replace('\\', "/");
+    let id_file = workspace.path().join("stored-job-id.txt");
+    let id_path = id_file.to_string_lossy().replace('\\', "/");
+    let first = workspace.path().join("cluster_settings_first.m");
+    fs::write(
+        &first,
+        format!(
+            r#"
+c = parcluster;
+capacity = c.NumThreads;
+assert(capacity >= 1 && ~c.Modified);
+t = min(2, capacity);
+c.NumThreads = t;
+assert(c.NumThreads == t && c.Modified, 'NumThreads set');
+bad = '';
+try
+    c.NumThreads = 0;
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parcluster:InvalidNumThreads'), bad);
+bad = '';
+try
+    c.NumThreads = capacity + 1;
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parcluster:InvalidNumThreads'), bad);
+j = batch(c, @() maxNumCompThreads(), 1, {{}});
+wait(j);
+o = fetchOutputs(j);
+assert(o{{1}} == t, 'a function job starts with the cluster NumThreads');
+ij = createJob(c);
+createTask(ij, @() maxNumCompThreads(), 1, {{}});
+submit(ij);
+wait(ij);
+o = fetchOutputs(ij);
+assert(o{{1}} == t, 'an independent job starts with the cluster NumThreads');
+sj = batch(c, 'threads = maxNumCompThreads();');
+wait(sj);
+w = load(sj);
+assert(w.threads == t, 'an expression job starts with the cluster NumThreads');
+n = c.NumWorkers;
+c.PreferredPoolNumWorkers = 1;
+assert(c.PreferredPoolNumWorkers == 1, 'PreferredPoolNumWorkers set');
+c.NumWorkers = n;
+assert(c.PreferredPoolNumWorkers == 1, 'a set PreferredPoolNumWorkers no longer follows NumWorkers');
+bad = '';
+try
+    c.PreferredPoolNumWorkers = 1.5;
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parcluster:InvalidPreferredPoolNumWorkers'), bad);
+p = parpool(c);
+assert(p.NumWorkers == 1, 'parpool(c) starts PreferredPoolNumWorkers workers');
+delete(p);
+if n >= 2
+    p = parpool(c, 2);
+    assert(p.NumWorkers == 2, 'parpool(c, n) starts n workers');
+    delete(p);
+end
+bad = '';
+try
+    parpool(c, n + 1);
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parpool:InvalidInput'), bad);
+s = parcluster;
+default_store = s.JobStorageLocation;
+bad = '';
+try
+    s.JobStorageLocation = 'relative/folder';
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parcluster:InvalidJobStorageLocation'), bad);
+s.JobStorageLocation = '{store_path}';
+assert(strcmp(s.JobStorageLocation, '{store_path}') && s.Modified);
+assert(isempty(s.Jobs), 'a new store has no jobs');
+sj = batch(s, @plus, 1, {{40, 2}});
+wait(sj);
+o = fetchOutputs(sj);
+assert(o{{1}} == 42, 'a job in another store runs and fetches');
+assert(strcmp(sj.State, 'finished'));
+jobs = s.Jobs;
+assert(numel(jobs) == 1 && strcmp(jobs{{1}}.ID, sj.ID), 'the store lists its job');
+assert(isfolder('{store_path}'), 'the store folder exists');
+d = parcluster;
+assert(strcmp(d.JobStorageLocation, default_store));
+listed = d.Jobs;
+for k = 1:numel(listed)
+    assert(~strcmp(listed{{k}}.ID, sj.ID), 'the default store does not list the other store job');
+end
+s.NumThreads = t;
+s.PreferredPoolNumWorkers = 1;
+saveAsProfile(s, 'Stored');
+assert(~s.Modified);
+fid = fopen('{id_path}', 'w');
+fprintf(fid, '%s', sj.ID);
+fclose(fid);
+fprintf('CLUSTER_SETTINGS_FIRST_OK\n');
+"#
+        ),
+    )
+    .expect("write first cluster settings script");
+    let output = run_script_with_home(&first, &config, &home);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("CLUSTER_SETTINGS_FIRST_OK"),
+        "cluster settings failed. stdout: {stdout} stderr: {stderr}"
+    );
+    let second = workspace.path().join("cluster_settings_second.m");
+    fs::write(
+        &second,
+        format!(
+            r#"
+id = fileread('{id_path}');
+c = parcluster('Stored');
+assert(strcmp(c.JobStorageLocation, '{store_path}') && ~c.Modified, 'saved store');
+assert(c.PreferredPoolNumWorkers == 1, 'saved PreferredPoolNumWorkers');
+t = c.NumThreads;
+j = batch(c, @() maxNumCompThreads(), 1, {{}});
+wait(j);
+o = fetchOutputs(j);
+assert(o{{1}} == t, 'saved NumThreads reaches jobs');
+jobs = c.Jobs;
+found = false;
+for k = 1:numel(jobs)
+    if strcmp(jobs{{k}}.ID, id)
+        assert(strcmp(jobs{{k}}.State, 'finished'));
+        found = true;
+    end
+end
+assert(found, 'a later session lists the stored job');
+fprintf('CLUSTER_SETTINGS_SECOND_OK\n');
+"#
+        ),
+    )
+    .expect("write second cluster settings script");
+    let output = run_script_with_home(&second, &config, &home);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("CLUSTER_SETTINGS_SECOND_OK"),
+        "saved cluster settings failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
 /// MATLAB R2026a createJob, createTask and submit: each task runs as a
 /// durable local job; State, wait and fetchOutputs read the task jobs.
 /// MATLAB R2026a `cluster.Jobs`: a later session lists the job an earlier

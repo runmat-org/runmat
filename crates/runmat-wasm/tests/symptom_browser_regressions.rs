@@ -499,6 +499,64 @@ assert(numel(c.Jobs) == 5, 'each submitted task job is in the cluster');
     runtime.dispose();
 }
 
+// MATLAB R2026a parallel.Cluster settable properties in the browser. The CLI
+// test `cluster_settable_properties_reach_jobs_pools_and_stores` covers them
+// natively.
+#[wasm_bindgen_test(async)]
+async fn cluster_settable_properties_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+c = parcluster;
+assert(c.NumThreads == 1 && ~c.Modified, 'one browser worker has one thread');
+c.NumThreads = 1;
+assert(c.NumThreads == 1 && c.Modified);
+caught = '';
+try
+  c.NumThreads = 2;
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parcluster:InvalidNumThreads'), caught);
+j = batch(c, @plus, 1, {1, 2});
+wait(j);
+out = fetchOutputs(j);
+assert(out{1} == 3, 'jobs run on a cluster with NumThreads set');
+c.PreferredPoolNumWorkers = 1;
+assert(c.PreferredPoolNumWorkers == 1);
+caught = '';
+try
+  c.PreferredPoolNumWorkers = 0;
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parcluster:InvalidPreferredPoolNumWorkers'), caught);
+p = parpool(c);
+assert(p.NumWorkers == 1, 'parpool(c) starts PreferredPoolNumWorkers workers');
+delete(p);
+caught = '';
+try
+  parpool(c, c.NumWorkers + 1);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parpool:InvalidInput'), caught);
+assert(isempty(c.JobStorageLocation), 'browser jobs live in the session');
+caught = '';
+try
+  c.JobStorageLocation = '/jobs';
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parcluster:JobStorageUnavailable'), caught);
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runtime.dispose();
+}
+
 // The serial browser worker runs parfeval graph programs in process. The CLI
 // test `unassigned_parallel_calls_set_ans` covers the same statements natively.
 #[wasm_bindgen_test(async)]

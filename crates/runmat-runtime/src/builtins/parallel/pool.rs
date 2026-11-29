@@ -155,6 +155,45 @@ async fn cluster_set_num_workers_builtin(
     crate::parallel::cluster::class::set_num_workers(&context, cluster, &value)
 }
 
+#[runtime_builtin(
+    name = "__runmat_cluster_set_num_threads",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn cluster_set_num_threads_builtin(
+    cluster: Value,
+    value: Value,
+) -> crate::BuiltinResult<Value> {
+    let context = active_context("parcluster")?;
+    crate::parallel::cluster::class::set_num_threads(&context, cluster, &value)
+}
+
+#[runtime_builtin(
+    name = "__runmat_cluster_set_preferred_pool_num_workers",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn cluster_set_preferred_pool_builtin(
+    cluster: Value,
+    value: Value,
+) -> crate::BuiltinResult<Value> {
+    let context = active_context("parcluster")?;
+    crate::parallel::cluster::class::set_preferred_pool_num_workers(&context, cluster, &value)
+}
+
+#[runtime_builtin(
+    name = "__runmat_cluster_set_job_storage_location",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::parallel::pool"
+)]
+async fn cluster_set_job_storage_builtin(
+    cluster: Value,
+    value: Value,
+) -> crate::BuiltinResult<Value> {
+    let context = active_context("parcluster")?;
+    crate::parallel::cluster::class::set_job_storage_location(&context, cluster, &value)
+}
+
 /// `job = createJob(cluster)` (MATLAB R2026a createJob).
 #[runtime_builtin(
     name = "createJob",

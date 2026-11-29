@@ -97,6 +97,7 @@ pub(crate) struct ListedJob {
     pub retain_until_unix_millis: u64,
 }
 
+#[derive(Clone)]
 pub(crate) struct DurableJobBridge {
     commands: mpsc::Sender<Command>,
 }
@@ -161,6 +162,44 @@ impl DurableJobBridge {
 
     fn start_with_client(
         client: Option<LocalSupervisorClient>,
+    ) -> Result<Self, ExecutionServiceError> {
+        Self::start_resolving(move || match client {
+            Some(client) => Ok(client),
+            None => LocalSupervisorClient::for_current_executable_admitting_scripts(),
+        })
+    }
+
+    /// A bridge to the job store in `root` (MATLAB cluster
+    /// `JobStorageLocation`): the supervisor profile of `template`, or of
+    /// the current executable, with its store moved to `root`. The store's
+    /// supervisor starts on first use.
+    pub(crate) fn start_at_store(
+        root: std::path::PathBuf,
+        template: Option<crate::supervisor::LocalSupervisorConfig>,
+    ) -> Result<Self, ExecutionServiceError> {
+        Self::start_resolving(move || {
+            let template = match template {
+                Some(template) => template,
+                None => crate::supervisor::LocalSupervisorConfig::for_current_executable()?,
+            };
+            let config = crate::supervisor::LocalSupervisorConfig::new(
+                template.execution,
+                crate::supervisor::SupervisorPaths::new(root)?,
+            )?;
+            if config
+                .execution
+                .worker_capabilities
+                .contains(&runmat_execution::resource::Capability::GraphScriptWorkspaceV15)
+            {
+                LocalSupervisorClient::for_selected_script_profile(config)
+            } else {
+                Ok(LocalSupervisorClient::new(config))
+            }
+        })
+    }
+
+    fn start_resolving(
+        client: impl FnOnce() -> crate::NativeExecutionResult<LocalSupervisorClient> + Send + 'static,
     ) -> Result<Self, ExecutionServiceError> {
         let (commands, receiver) = mpsc::channel();
         thread::Builder::new()
@@ -345,7 +384,10 @@ impl DurableJobBridge {
     }
 }
 
-fn bridge_main(commands: mpsc::Receiver<Command>, selected: Option<LocalSupervisorClient>) {
+fn bridge_main(
+    commands: mpsc::Receiver<Command>,
+    client: impl FnOnce() -> crate::NativeExecutionResult<LocalSupervisorClient>,
+) {
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -358,10 +400,7 @@ fn bridge_main(commands: mpsc::Receiver<Command>, selected: Option<LocalSupervis
             );
         }
     };
-    let client = match selected
-        .map(Ok)
-        .unwrap_or_else(LocalSupervisorClient::for_current_executable_admitting_scripts)
-    {
+    let client = match client() {
         Ok(client) => client,
         Err(error) => {
             drop(runtime);

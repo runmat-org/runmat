@@ -22,6 +22,23 @@ const CAPACITY: &str = "__runmat_cluster_capacity";
 pub(crate) const NUM_WORKERS_GETTER: &str = "__runmat_cluster_get_num_workers";
 pub(crate) const NUM_WORKERS_SETTER: &str = "__runmat_cluster_set_num_workers";
 pub(crate) const JOBS_GETTER: &str = "__runmat_cluster_get_jobs";
+pub(crate) const NUM_THREADS_SETTER: &str = "__runmat_cluster_set_num_threads";
+pub(crate) const PREFERRED_POOL_SETTER: &str = "__runmat_cluster_set_preferred_pool_num_workers";
+pub(crate) const JOB_STORAGE_SETTER: &str = "__runmat_cluster_set_job_storage_location";
+/// Threads one worker can use; `NumThreads` cannot exceed it.
+const THREAD_CAPACITY: &str = "__runmat_cluster_thread_capacity";
+/// Set when the cluster's own value replaces the host default. Jobs and
+/// saved profiles carry only explicit values.
+const NUM_THREADS_SET: &str = "__runmat_cluster_num_threads_set";
+const PREFERRED_SET: &str = "__runmat_cluster_preferred_pool_set";
+const JOB_STORAGE_SET: &str = "__runmat_cluster_job_storage_set";
+
+/// Settable stored properties; each has a validating set method.
+const SETTABLE: &[(&str, &str)] = &[
+    ("NumThreads", NUM_THREADS_SETTER),
+    ("PreferredPoolNumWorkers", PREFERRED_POOL_SETTER),
+    ("JobStorageLocation", JOB_STORAGE_SETTER),
+];
 
 const READ_ONLY: &[&str] = &[
     "Profile",
@@ -31,9 +48,6 @@ const READ_ONLY: &[&str] = &[
     "OperatingSystem",
     "RequiresOnlineLicensing",
     "LicenseNumber",
-    "PreferredPoolNumWorkers",
-    "NumThreads",
-    "JobStorageLocation",
 ];
 
 pub(super) fn property(
@@ -99,7 +113,22 @@ fn ensure_class() {
             "Jobs".into(),
             property("Jobs", MemberAccess::Public, MemberAccess::Private, true),
         );
-        for name in [SCOPE, NUM_WORKERS, CAPACITY] {
+        // Dependent with a set method only: reads return the stored value.
+        for (name, _) in SETTABLE {
+            properties.insert(
+                MemberName::from(*name),
+                property(name, MemberAccess::Public, MemberAccess::Public, true),
+            );
+        }
+        for name in [
+            SCOPE,
+            NUM_WORKERS,
+            CAPACITY,
+            THREAD_CAPACITY,
+            NUM_THREADS_SET,
+            PREFERRED_SET,
+            JOB_STORAGE_SET,
+        ] {
             properties.insert(
                 name.into(),
                 property(name, MemberAccess::Private, MemberAccess::Private, false),
@@ -113,6 +142,10 @@ fn ensure_class() {
         methods.insert(setter.clone(), method(setter, NUM_WORKERS_SETTER));
         let jobs_getter = MethodName::property_getter(&MemberName::from("Jobs"));
         methods.insert(jobs_getter.clone(), method(jobs_getter, JOBS_GETTER));
+        for (name, binding) in SETTABLE {
+            let setter = MethodName::property_setter(&MemberName::from(*name));
+            methods.insert(setter.clone(), method(setter, binding));
+        }
         crate::class_registry::register_builtin_class(
             CLUSTER_CLASS,
             RuntimeClass {
@@ -159,13 +192,33 @@ pub(crate) fn create(
         let workers = settings.num_workers.map_or(capacity.num_workers, |saved| {
             saved.min(capacity.num_workers)
         });
+        let threads = settings.num_threads.map_or(capacity.num_threads, |saved| {
+            saved.min(capacity.num_threads)
+        });
+        // A saved store applies only where the host keeps a job store.
+        let storage = capacity
+            .job_storage_location
+            .as_ref()
+            .map(|default| settings.job_storage_location.as_ref().unwrap_or(default));
         fields.push((CAPACITY, Value::Num(f64::from(capacity.num_workers))));
         fields.push((NUM_WORKERS, Value::Num(f64::from(workers))));
-        fields.push(("PreferredPoolNumWorkers", Value::Num(f64::from(workers))));
-        fields.push(("NumThreads", Value::Num(f64::from(capacity.num_threads))));
+        fields.push((
+            "PreferredPoolNumWorkers",
+            Value::Num(f64::from(
+                settings.preferred_pool_num_workers.unwrap_or(workers),
+            )),
+        ));
+        fields.push((PREFERRED_SET, Value::Bool(settings.preferred_pool_num_workers.is_some())));
+        fields.push((THREAD_CAPACITY, Value::Num(f64::from(capacity.num_threads))));
+        fields.push(("NumThreads", Value::Num(f64::from(threads))));
+        fields.push((NUM_THREADS_SET, Value::Bool(settings.num_threads.is_some())));
         fields.push((
             "JobStorageLocation",
-            Value::from(capacity.job_storage_location.unwrap_or_default().as_str()),
+            Value::from(storage.map(String::as_str).unwrap_or_default()),
+        ));
+        fields.push((
+            JOB_STORAGE_SET,
+            Value::Bool(storage.is_some() && settings.job_storage_location.is_some()),
         ));
     }
     let object = crate::execution::object::construct_object_from_borrowed_fields(
@@ -229,11 +282,39 @@ pub(crate) fn session_cluster(
     let profile = object
         .property("Profile")
         .and_then(|v| String::try_from(v).ok())?;
-    let num_workers = match object.property(NUM_WORKERS) {
+    let count = |name: &str| match object.property(name) {
         Some(Value::Num(n)) => Some(*n as u32),
         _ => None,
     };
-    Some((profile, ProfileSettings { num_workers }))
+    let explicit = |flag: &str| object.property(flag) == Some(&Value::Bool(true));
+    let settings = ProfileSettings {
+        num_workers: count(NUM_WORKERS),
+        num_threads: count("NumThreads").filter(|_| explicit(NUM_THREADS_SET)),
+        preferred_pool_num_workers: count("PreferredPoolNumWorkers")
+            .filter(|_| explicit(PREFERRED_SET)),
+        job_storage_location: object
+            .property("JobStorageLocation")
+            .and_then(|value| String::try_from(value).ok())
+            .filter(|_| explicit(JOB_STORAGE_SET)),
+    };
+    Some((profile, settings))
+}
+
+/// `NumWorkers` of a local cluster that this session issued.
+pub(crate) fn cluster_num_workers(runtime: &RuntimeContext, value: &Value) -> Option<u32> {
+    session_cluster(runtime, value)?.1.num_workers
+}
+
+/// Workers `parpool(cluster)` starts: `PreferredPoolNumWorkers`, at most
+/// `NumWorkers`.
+pub(crate) fn preferred_pool_size(runtime: &RuntimeContext, value: &Value) -> Option<u32> {
+    let (_, settings) = session_cluster(runtime, value)?;
+    let workers = settings.num_workers?;
+    Some(
+        settings
+            .preferred_pool_num_workers
+            .map_or(workers, |preferred| preferred.min(workers)),
+    )
 }
 
 fn invalid_cluster(builtin: &str) -> crate::RuntimeError {
@@ -304,9 +385,12 @@ pub(super) fn publish_object(
 /// jobs this session submitted.
 pub(crate) fn jobs(runtime: &RuntimeContext, value: &Value) -> BuiltinResult<Value> {
     live_object(value).ok_or_else(|| invalid_cluster("parcluster"))?;
+    let store = session_cluster(runtime, value)
+        .and_then(|(_, settings)| settings.job_storage_location)
+        .map(std::path::PathBuf::from);
     let jobs = runtime
         .execution()
-        .list_local_jobs()
+        .list_local_jobs(store.as_deref())
         .map_err(|failure| failure.into_runtime_error())?
         .into_iter()
         .map(|handle| Value::Job(handle.into()))
@@ -352,13 +436,129 @@ pub(crate) fn set_num_workers(
             format!("NumWorkers cannot exceed the {capacity} workers the local supervisor can run"),
         ));
     }
+    let mut updates = vec![
+        (NUM_WORKERS, Value::Num(requested)),
+        ("Modified", Value::Bool(true)),
+    ];
+    // Until it is set, PreferredPoolNumWorkers follows NumWorkers.
+    if object.property(PREFERRED_SET) != Some(&Value::Bool(true)) {
+        updates.push(("PreferredPoolNumWorkers", Value::Num(requested)));
+    }
+    publish(runtime, &handle, &object, &updates)?;
+    Ok(receiver)
+}
+
+fn positive_integer(value: &Value) -> Option<f64> {
+    f64::try_from(value)
+        .ok()
+        .filter(|n| *n >= 1.0 && n.fract() == 0.0 && *n <= f64::from(u32::MAX))
+}
+
+/// `c.NumThreads = n`: a positive integer no larger than the threads one
+/// worker can use. Jobs the cluster submits start with `n` computational
+/// threads.
+pub(crate) fn set_num_threads(
+    runtime: &RuntimeContext,
+    receiver: Value,
+    value: &Value,
+) -> BuiltinResult<Value> {
+    let (handle, object) = live_object(&receiver).ok_or_else(|| invalid_cluster("parcluster"))?;
+    let capacity = match object.property(THREAD_CAPACITY) {
+        Some(Value::Num(n)) => *n,
+        _ => 0.0,
+    };
+    let requested = positive_integer(value).ok_or_else(|| {
+        error(
+            "RunMat:parcluster:InvalidNumThreads",
+            "NumThreads must be a positive integer scalar",
+        )
+    })?;
+    if requested > capacity {
+        return Err(error(
+            "RunMat:parcluster:InvalidNumThreads",
+            format!("NumThreads cannot exceed the {capacity} threads one worker of this host can use"),
+        ));
+    }
     publish(
         runtime,
         &handle,
         &object,
         &[
-            (NUM_WORKERS, Value::Num(requested)),
+            ("NumThreads", Value::Num(requested)),
+            (NUM_THREADS_SET, Value::Bool(true)),
+            ("Modified", Value::Bool(true)),
+        ],
+    )?;
+    Ok(receiver)
+}
+
+/// `c.PreferredPoolNumWorkers = n`: a positive integer. `parpool(c)` starts
+/// `min(n, c.NumWorkers)` workers.
+pub(crate) fn set_preferred_pool_num_workers(
+    runtime: &RuntimeContext,
+    receiver: Value,
+    value: &Value,
+) -> BuiltinResult<Value> {
+    let (handle, object) = live_object(&receiver).ok_or_else(|| invalid_cluster("parcluster"))?;
+    let requested = positive_integer(value).ok_or_else(|| {
+        error(
+            "RunMat:parcluster:InvalidPreferredPoolNumWorkers",
+            "PreferredPoolNumWorkers must be a positive integer scalar",
+        )
+    })?;
+    publish(
+        runtime,
+        &handle,
+        &object,
+        &[
             ("PreferredPoolNumWorkers", Value::Num(requested)),
+            (PREFERRED_SET, Value::Bool(true)),
+            ("Modified", Value::Bool(true)),
+        ],
+    )?;
+    Ok(receiver)
+}
+
+/// `c.JobStorageLocation = folder`: an absolute folder. Jobs the cluster
+/// submits, and `c.Jobs`, use the job store in that folder; the store is
+/// created on first use. Hosts without a file job store refuse.
+pub(crate) fn set_job_storage_location(
+    runtime: &RuntimeContext,
+    receiver: Value,
+    value: &Value,
+) -> BuiltinResult<Value> {
+    let (handle, object) = live_object(&receiver).ok_or_else(|| invalid_cluster("parcluster"))?;
+    if runtime
+        .execution()
+        .local_cluster_capacity()
+        .and_then(|capacity| capacity.job_storage_location)
+        .is_none()
+    {
+        return Err(error(
+            "RunMat:parcluster:JobStorageUnavailable",
+            "this host keeps jobs in the session and has no job storage folder to select",
+        ));
+    }
+    let folder = match value {
+        Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
+            String::try_from(value).ok()
+        }
+        _ => None,
+    }
+    .filter(|folder| !folder.is_empty() && std::path::Path::new(folder).is_absolute())
+    .ok_or_else(|| {
+        error(
+            "RunMat:parcluster:InvalidJobStorageLocation",
+            "JobStorageLocation must be scalar text naming an absolute folder",
+        )
+    })?;
+    publish(
+        runtime,
+        &handle,
+        &object,
+        &[
+            ("JobStorageLocation", Value::from(folder.as_str())),
+            (JOB_STORAGE_SET, Value::Bool(true)),
             ("Modified", Value::Bool(true)),
         ],
     )?;

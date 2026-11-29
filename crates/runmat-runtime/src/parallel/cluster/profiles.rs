@@ -19,31 +19,72 @@ const PROFILES_NAME: &str = "Profiles";
 /// The factory default and the only built-in local profile.
 pub const PROCESSES: &str = "Processes";
 
-/// Cluster properties a saved local profile carries.
+/// Cluster properties a saved local profile carries. `None` keeps the
+/// host's default for that property.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProfileSettings {
     pub num_workers: Option<u32>,
+    /// Computational threads each job worker starts with.
+    pub num_threads: Option<u32>,
+    /// Workers `parpool(cluster)` starts; `None` follows `NumWorkers`.
+    pub preferred_pool_num_workers: Option<u32>,
+    /// Absolute folder of the cluster's job store.
+    pub job_storage_location: Option<String>,
+}
+
+fn positive_integer(value: Option<&Value>) -> Result<Option<u32>, ()> {
+    match value {
+        None => Ok(None),
+        Some(Value::Num(n)) if *n >= 1.0 && n.fract() == 0.0 && *n <= f64::from(u32::MAX) => {
+            Ok(Some(*n as u32))
+        }
+        Some(_) => Err(()),
+    }
 }
 
 impl ProfileSettings {
     fn to_value(&self) -> Value {
-        Value::Struct(StructValue::from_fields_unbounded(self.num_workers.map(
-            |workers| ("NumWorkers".to_string(), Value::Num(f64::from(workers))),
-        )))
+        let count = |name: &str, n: Option<u32>| n.map(|n| (name.to_string(), Value::Num(f64::from(n))));
+        Value::Struct(StructValue::from_fields_unbounded(
+            [
+                count("NumWorkers", self.num_workers),
+                count("NumThreads", self.num_threads),
+                count("PreferredPoolNumWorkers", self.preferred_pool_num_workers),
+                self.job_storage_location
+                    .as_deref()
+                    .map(|path| ("JobStorageLocation".to_string(), Value::from(path))),
+            ]
+            .into_iter()
+            .flatten(),
+        ))
     }
 
     fn from_value(value: &Value) -> Option<Self> {
         let Value::Struct(fields) = value else {
             return None;
         };
-        let num_workers = match fields.fields.get("NumWorkers") {
+        let job_storage_location = match fields.fields.get("JobStorageLocation") {
             None => None,
-            Some(Value::Num(n)) if *n >= 1.0 && n.fract() == 0.0 && *n <= f64::from(u32::MAX) => {
-                Some(*n as u32)
-            }
-            Some(_) => return None,
+            Some(value) => Some(String::try_from(value).ok()?),
         };
-        Some(Self { num_workers })
+        Some(Self {
+            num_workers: positive_integer(fields.fields.get("NumWorkers")).ok()?,
+            num_threads: positive_integer(fields.fields.get("NumThreads")).ok()?,
+            preferred_pool_num_workers: positive_integer(
+                fields.fields.get("PreferredPoolNumWorkers"),
+            )
+            .ok()?,
+            job_storage_location,
+        })
+    }
+
+    /// Apply the cluster's job settings to a job it submits.
+    pub fn apply_to_job_options(&self, options: &mut crate::execution::DurableJobOptions) {
+        options.num_threads = self.num_threads;
+        options.job_storage_location = self
+            .job_storage_location
+            .as_deref()
+            .map(std::path::PathBuf::from);
     }
 }
 

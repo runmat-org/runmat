@@ -252,6 +252,7 @@ async fn script_workspace_role_refuses_old_schemas_function_products_and_worker_
                 console: None,
                 current_folder: None,
                 pool: None,
+                num_threads: None,
             });
         }
         assert!(old
@@ -454,6 +455,7 @@ async fn script_worker_console_subgrant_requires_original_live_owner_and_limits(
         console: Some(limits),
         current_folder: None,
         pool: None,
+        num_threads: None,
     });
     let (admitted, bundles) = request
         .into_validated()

@@ -27,6 +27,8 @@ static NEXT_JOB_ID: AtomicU64 = AtomicU64::new(1);
 /// Durable task jobs (1-by-N cell of jobs), empty until `submit`.
 const TASK_JOBS: &str = "__runmat_job_task_jobs";
 const SUBMITTED: &str = "__runmat_job_submitted";
+/// The cluster that created the job; `submit` applies its settings.
+const CLUSTER: &str = "__runmat_job_cluster";
 pub(crate) const STATE_GETTER: &str = "__runmat_job_get_state";
 
 const READ_ONLY: &[&str] = &["ID", "Type", "Tasks"];
@@ -53,7 +55,7 @@ fn ensure_class() {
             "State".into(),
             property("State", MemberAccess::Public, MemberAccess::Private, true),
         );
-        for name in [SCOPE, TASK_JOBS, SUBMITTED] {
+        for name in [SCOPE, TASK_JOBS, SUBMITTED, CLUSTER] {
             properties.insert(
                 name.into(),
                 property(name, MemberAccess::Private, MemberAccess::Private, false),
@@ -108,6 +110,7 @@ pub(crate) fn create(runtime: &RuntimeContext, cluster: &Value) -> BuiltinResult
         (SCOPE, Value::from(scope.as_str())),
         (TASK_JOBS, empty_cell(1, 0)?),
         (SUBMITTED, Value::Bool(false)),
+        (CLUSTER, cluster.clone()),
         (crate::HANDLE_VALID_FLAG_PROPERTY, Value::Bool(true)),
     ];
     let object = crate::execution::object::construct_object_from_borrowed_fields(
@@ -294,6 +297,25 @@ pub fn pending_tasks(runtime: &RuntimeContext, job: &Value) -> BuiltinResult<Vec
             )),
         })
         .collect()
+}
+
+/// Settings of the cluster that created `job`, read when `submit` runs, as
+/// MATLAB jobs use their parent cluster's current properties.
+pub fn cluster_settings(
+    runtime: &RuntimeContext,
+    job: &Value,
+) -> BuiltinResult<super::profiles::ProfileSettings> {
+    let (_, object) = session_job(runtime, "submit", job)?;
+    object
+        .property(CLUSTER)
+        .and_then(|cluster| super::class::session_cluster(runtime, cluster))
+        .map(|(_, settings)| settings)
+        .ok_or_else(|| {
+            error(
+                "RunMat:submit:InvalidCluster",
+                "the job's cluster is no longer a valid local cluster of this session",
+            )
+        })
 }
 
 /// Record the durable task jobs that `submit` created.

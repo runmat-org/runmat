@@ -20,9 +20,9 @@ const REMOTE_TARGET: &str = "__runmat_remote_cluster_selection";
 const REMOTE_PROFILE: &str = "__runmat_remote_cluster_profile";
 
 pub enum BatchJobTarget {
-    /// The local supervisor; the cluster's `NumWorkers` when a cluster object
-    /// selected it.
-    Local(Option<u32>),
+    /// The local supervisor with the settings of the cluster object that
+    /// selected it (all `None` without a cluster).
+    Local(profiles::ProfileSettings),
     Remote(String),
 }
 
@@ -140,16 +140,19 @@ pub fn job_target(context: &RuntimeContext, value: &Value) -> BuiltinResult<Batc
             }
         }
     }
-    let workers = validate(context, value)?;
-    Ok(BatchJobTarget::Local(workers))
+    let settings = validate(context, value)?;
+    Ok(BatchJobTarget::Local(settings))
 }
 
 /// A local cluster that `parcluster` issued in this session; returns its
-/// `NumWorkers`.
-pub fn validate(context: &RuntimeContext, value: &Value) -> BuiltinResult<Option<u32>> {
+/// settings.
+pub fn validate(
+    context: &RuntimeContext,
+    value: &Value,
+) -> BuiltinResult<profiles::ProfileSettings> {
     require_local_jobs(context)?;
     match class::session_cluster(context, value) {
-        Some((_, settings)) => Ok(settings.num_workers),
+        Some((_, settings)) => Ok(settings),
         None => Err(error(
             "RunMat:batch:InvalidCluster",
             "batch cluster must be a local cluster object that parcluster returned in this execution session",

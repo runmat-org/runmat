@@ -28,6 +28,8 @@ impl BrowserExecutionService {
             resources: browser_request(self.capabilities, Vec::new()),
             current_folder: None,
             pool: None,
+            num_threads: None,
+            job_storage_location: None,
         }
     }
 

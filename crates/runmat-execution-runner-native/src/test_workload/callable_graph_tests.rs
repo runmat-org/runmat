@@ -165,6 +165,7 @@ async fn selected_graph_worker_preserves_callable_argument_layouts() {
                     console: None,
                     current_folder: None,
                     pool: None,
+                    num_threads: None,
                 });
             captured.validate().unwrap();
             assert_single_graph_scalar(execute_host_graph_request(captured, None).await, 29.0);

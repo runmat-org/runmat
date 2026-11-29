@@ -40,6 +40,8 @@ pub(super) async fn produce() {
                 },
                 current_folder: None,
                 pool: None,
+                num_threads: None,
+                job_storage_location: None,
             },
         )
         .unwrap();

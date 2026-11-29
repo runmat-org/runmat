@@ -103,6 +103,7 @@ fn materialize_invocation(
             console: invocation.console,
             current_folder: invocation.current_folder,
             pool: invocation.pool,
+            num_threads: None,
         }),
     )
     .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
@@ -209,6 +210,7 @@ fn finish_script_capture(
             .and_then(|host| host.console_limits()),
         current_folder: None,
         pool: None,
+        num_threads: None,
     };
     controls
         .validate()
