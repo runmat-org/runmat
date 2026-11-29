@@ -43,7 +43,8 @@ pub(super) async fn datetime_indexing(
             .map_err(|err| datetime_error(format!("datetime.subsref: {err}")))?,
         other => {
             return Err(datetime_error(format!(
-                "datetime.subsref: unsupported index value {other:?}"
+                "datetime.subsref: unsupported index value {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };
@@ -59,7 +60,8 @@ pub(super) async fn datetime_indexing(
         Value::Tensor(tensor) => tensor,
         other => {
             return Err(datetime_error(format!(
-                "datetime.subsref: unexpected indexing result {other:?}"
+                "datetime.subsref: unexpected indexing result {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };

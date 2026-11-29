@@ -146,7 +146,8 @@ fn parse_args(args: crate::call::BuiltinArguments) -> BuiltinResult<ParsedArgs> 
             }
             other => {
                 return Err(ngrams_error(format!(
-                    "bagOfNgrams: counts must be a numeric matrix, got {other:?}"
+                    "bagOfNgrams: counts must be a numeric matrix, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
                 )))
             }
         };
@@ -219,7 +220,7 @@ fn parse_lengths(value: &Value) -> BuiltinResult<Vec<usize>> {
             .collect(),
         other => {
             return Err(ngrams_error(format!(
-            "bagOfNgrams: NgramLengths must be a positive integer scalar or vector, got {other:?}"
+            "bagOfNgrams: NgramLengths must be a positive integer scalar or vector, got {__vt_other}", __vt_other = crate::value_text!(other)
         )))
         }
     };
@@ -599,7 +600,8 @@ pub(in crate::builtins::strings::text_analytics) fn ngrams_from_bag(
             Ok(ngrams)
         }
         Some(other) => Err(ngrams_error(format!(
-            "{fn_name}: bagOfNgrams Ngrams property must be a string array, got {other:?}"
+            "{fn_name}: bagOfNgrams Ngrams property must be a string array, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
         None => Err(ngrams_error(format!(
             "{fn_name}: bagOfNgrams object missing Ngrams property"

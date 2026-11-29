@@ -411,7 +411,10 @@ async fn rot90_gpu(handle: GpuTensorHandle, steps: usize) -> crate::BuiltinResul
         Value::LogicalArray(value) => Value::LogicalArray(rot90_logical(value, steps)?),
         other => {
             return Err(rot90_error_with_message(
-                format!("rot90: unexpected downloaded input {other:?}"),
+                format!(
+                    "rot90: unexpected downloaded input {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
                 &ROT90_ERROR_INTERNAL,
             ))
         }

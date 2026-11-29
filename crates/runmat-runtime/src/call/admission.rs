@@ -84,7 +84,7 @@ pub(crate) fn admit_feval_target(value: &Value) -> BuiltinResult<()> {
             return Err(runtime_descriptor_error_with_detail(
                 "feval",
                 &FEVAL_ERROR_FUNCTION_VALUE_UNSUPPORTED,
-                format!("{other:?}"),
+                crate::value_text!(other),
             ));
         }
     };

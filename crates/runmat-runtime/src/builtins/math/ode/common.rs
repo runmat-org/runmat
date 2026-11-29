@@ -150,7 +150,10 @@ pub(crate) async fn parse_ode_input(
         other => {
             return Err(ode_error(
                 name,
-                format!("{name}: y0 must be real numeric, got {other:?}"),
+                format!(
+                    "{name}: y0 must be real numeric, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -191,8 +194,9 @@ fn validate_host_operand(name: &str, role: OdeInputRole, value: &Value) -> Built
         other => Err(ode_error(
             name,
             format!(
-                "{name}: {} must be real numeric, got {other:?}",
-                role.label()
+                "{name}: {} must be real numeric, got {__vt_other}",
+                role.label(),
+                __vt_other = crate::value_text!(other)
             ),
         )),
     }

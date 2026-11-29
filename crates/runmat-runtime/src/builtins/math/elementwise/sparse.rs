@@ -634,7 +634,10 @@ fn sparse_other(
     }
     Err(unsupported_error(
         builtin,
-        format!("unsupported sparse operand type {other:?}"),
+        format!(
+            "unsupported sparse operand type {__vt_other}",
+            __vt_other = crate::value_text!(other)
+        ),
     ))
 }
 

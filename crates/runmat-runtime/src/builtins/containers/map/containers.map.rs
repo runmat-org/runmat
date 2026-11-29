@@ -665,7 +665,10 @@ fn extract_key_arguments(payload: &Value, builtin: &'static str) -> BuiltinResul
             Ok(out)
         }
         other => Err(map_error(
-            format!("containers.Map: expected key arguments in a cell array, got {other:?}"),
+            format!(
+                "containers.Map: expected key arguments in a cell array, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             builtin,
         )),
     }

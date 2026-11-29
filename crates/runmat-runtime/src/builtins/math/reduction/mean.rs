@@ -526,7 +526,8 @@ async fn parse_arguments_cooperative(
                 }
                 None => {
                     return Err(mean_invalid_argument(format!(
-                        "mean: unrecognised argument {arg:?}"
+                        "mean: unrecognised argument {__vt_arg}",
+                        __vt_arg = crate::value_text!(arg)
                     )));
                 }
             }
@@ -545,7 +546,8 @@ async fn parse_arguments_cooperative(
         }
 
         return Err(mean_invalid_argument(format!(
-            "mean: unrecognised argument {arg:?}"
+            "mean: unrecognised argument {__vt_arg}",
+            __vt_arg = crate::value_text!(arg)
         )));
     }
 

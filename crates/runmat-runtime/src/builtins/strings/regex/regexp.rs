@@ -238,7 +238,7 @@ async fn collect_subjects(
         other => Err(runtime_error_for(
             builtin,
             format!(
-                "{builtin}: expected char vector, string, string array, or cell array of char vectors, got {other:?}"
+                "{builtin}: expected char vector, string, string array, or cell array of char vectors, got {__vt_other}", __vt_other = crate::value_text!(other)
             ),
         )),
     }
@@ -347,7 +347,7 @@ async fn collect_cell_array(
             runtime_error_for(
                 builtin,
                 format!(
-                    "{builtin}: cell array elements must be character vectors or string scalars, got {value:?}"
+                    "{builtin}: cell array elements must be character vectors or string scalars, got {__vt_value}", __vt_value = crate::value_text!(value)
                 ),
             )
         })?;

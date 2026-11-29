@@ -65,7 +65,8 @@ pub(super) fn collect_indicators(value: &Value, set: &mut IndicatorSet) -> Built
         }
         other => {
             return Err(unsupported_type(format!(
-                "unsupported missing indicator {other:?}"
+                "unsupported missing indicator {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     }
@@ -208,7 +209,8 @@ pub(super) fn numeric_tensor(value: Value, context: &str) -> BuiltinResult<Tenso
         )
         .map_err(internal_error),
         other => Err(unsupported_type(format!(
-            "{context}: expected numeric input, got {other:?}"
+            "{context}: expected numeric input, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

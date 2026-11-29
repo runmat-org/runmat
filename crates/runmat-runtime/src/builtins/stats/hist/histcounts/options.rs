@@ -202,8 +202,8 @@ fn classify_bin_argument(value: &Value) -> BuiltinResult<BinArgument> {
         .with_gpu_gather_retry(crate::GpuGatherRetry::Requested)
         .build()),
         other => Err(builtin_error(format!(
-            "histcounts: unsupported bin specification {:?}",
-            other
+            "histcounts: unsupported bin specification {}",
+            crate::value_text!(other)
         ))),
     }
 }

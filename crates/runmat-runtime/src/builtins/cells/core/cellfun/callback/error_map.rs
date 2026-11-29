@@ -16,7 +16,8 @@ pub(super) fn parse(parse_error: CallableParseError) -> crate::RuntimeError {
             error::invalid("cellfun: expected function handle or builtin name, not a scalar value")
         }
         CallableParseError::UnsupportedValue(value) => error::invalid(format!(
-            "cellfun: expected function handle or builtin name, got {value:?}"
+            "cellfun: expected function handle or builtin name, got {__vt_value}",
+            __vt_value = crate::value_text!(value)
         )),
     }
 }

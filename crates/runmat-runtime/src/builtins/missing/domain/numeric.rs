@@ -139,7 +139,8 @@ pub(super) fn numeric_scalar(value: &Value, context: &str) -> BuiltinResult<f64>
             Ok(tensor_utils::tensor_value_f64(tensor, 0))
         }
         other => Err(invalid_argument(format!(
-            "{context}: expected numeric scalar, got {other:?}"
+            "{context}: expected numeric scalar, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

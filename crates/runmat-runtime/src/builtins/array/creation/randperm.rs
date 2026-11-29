@@ -281,7 +281,7 @@ fn randperm_like(
             Err(builtin_error("randperm: prototypes must be numeric"))
         }
         Value::Cell(_) => Err(builtin_error("randperm: cell prototypes are not supported")),
-        other => Err(builtin_error(format!("randperm: unsupported prototype {other:?}"))),
+        other => Err(builtin_error(format!("randperm: unsupported prototype {__vt_other}", __vt_other = crate::value_text!(other)))),
     }
 }
 
@@ -338,7 +338,8 @@ async fn parse_size_argument(
                 Err(builtin_error("randperm: size arguments must be scalar"))
             } else {
                 Err(builtin_error(format!(
-                    "randperm: size arguments must be numeric scalars, got {value:?}"
+                    "randperm: size arguments must be numeric scalars, got {__vt_value}",
+                    __vt_value = crate::value_text!(value)
                 )))
             }
         }

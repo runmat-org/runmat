@@ -186,7 +186,7 @@ impl CombvecInput {
             }
             other => Err(deep_learning_error(
                 "combvec",
-                format!("combvec: input {index} must be a finite numeric scalar or 2-D matrix, got {other:?}"),
+                format!("combvec: input {index} must be a finite numeric scalar or 2-D matrix, got {__vt_other}", __vt_other = crate::value_text!(other)),
             )),
         }
     }

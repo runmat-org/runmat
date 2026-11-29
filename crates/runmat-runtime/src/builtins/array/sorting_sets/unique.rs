@@ -427,9 +427,7 @@ fn unique_host(value: Value, opts: &UniqueOptions) -> crate::BuiltinResult<Uniqu
         other => Err(unique_error_with(
             &UNIQUE_ERROR_UNSUPPORTED_INPUT_TYPE,
             format!(
-                "unique: unsupported input type {:?}; expected numeric, logical, char, string, or complex values",
-                other
-            ),
+                "unique: unsupported input type {}; expected numeric, logical, char, string, or complex values", crate::value_text!(other)),
         )),
     }
 }
@@ -1761,7 +1759,8 @@ impl UniqueEvaluation {
             }
             other => {
                 return Err(unique_internal_error(format!(
-                    "unique: cannot restore logical values from {other:?}"
+                    "unique: cannot restore logical values from {__vt_other}",
+                    __vt_other = crate::value_text!(other)
                 )));
             }
         };

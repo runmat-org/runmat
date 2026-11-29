@@ -812,7 +812,8 @@ async fn circshift_gpu_fallback(
         }
         other => {
             let mut error = circshift_internal(format!(
-                "circshift: unexpected exact provider download {other:?}"
+                "circshift: unexpected exact provider download {__vt_other}",
+                __vt_other = crate::value_text!(other)
             ));
             error.gpu_gather_retry = crate::GpuGatherRetry::Never;
             return Err(error);

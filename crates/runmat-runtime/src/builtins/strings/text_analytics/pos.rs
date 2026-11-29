@@ -254,7 +254,10 @@ fn tokenized_document_object(value: Value) -> BuiltinResult<ObjectInstance> {
         )),
         other => Err(text_analytics_error(
             "addPartOfSpeechDetails",
-            format!("addPartOfSpeechDetails: expected tokenizedDocument object, got {other:?}"),
+            format!(
+                "addPartOfSpeechDetails: expected tokenizedDocument object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -824,7 +827,7 @@ fn logical_scalar(value: &Value) -> BuiltinResult<bool> {
         other => Err(text_analytics_error(
             "addPartOfSpeechDetails",
             format!(
-                "addPartOfSpeechDetails: logical scalar option must be a logical true or false, got {other:?}"
+                "addPartOfSpeechDetails: logical scalar option must be a logical true or false, got {__vt_other}", __vt_other = crate::value_text!(other)
             ),
         )),
     }

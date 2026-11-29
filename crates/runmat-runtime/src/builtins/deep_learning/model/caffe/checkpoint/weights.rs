@@ -147,8 +147,10 @@ pub(in crate::builtins::deep_learning::model::caffe) fn bind<'a>(
         if weights.shape != w || bias.is_some_and(|blob| blob.shape != b) {
             let detail = match bias {
                 Some(bias) => format!(
-                    "expected Weights {w:?} and Bias {b:?}, got {:?} and {:?}",
-                    weights.shape, bias.shape,
+                    "expected Weights {w:?} and Bias {__vt_b}, got {:?} and {:?}",
+                    weights.shape,
+                    bias.shape,
+                    __vt_b = crate::value_text!(b)
                 ),
                 None => format!("expected Weights {w:?}, got {:?}", weights.shape),
             };

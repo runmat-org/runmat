@@ -7807,7 +7807,7 @@ fn parse_tick_label_values(
         Value::Tensor(tensor) if tensor::tensor_element_len(tensor) == 0 => Ok(Vec::new()),
         other => Err(plotting_error(
             builtin,
-            format!("{builtin}: tick labels must be a string array or cell array of text, got {other:?}"),
+            format!("{builtin}: tick labels must be a string array or cell array of text, got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }
@@ -8116,7 +8116,10 @@ pub(crate) fn label_strings_from_value(
         Value::Num(v) => Ok(vec![v.to_string()]),
         other => Err(plotting_error(
             builtin,
-            format!("{builtin}: unsupported {label_context} value {other:?}"),
+            format!(
+                "{builtin}: unsupported {label_context} value {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

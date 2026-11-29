@@ -120,7 +120,10 @@ pub(super) async fn single_from_gpu(
         other => {
             return Err(single_error_with_detail(
                 &SINGLE_ERROR_INTERNAL,
-                format!("single fallback produced unsupported value {other:?}"),
+                format!(
+                    "single fallback produced unsupported value {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };

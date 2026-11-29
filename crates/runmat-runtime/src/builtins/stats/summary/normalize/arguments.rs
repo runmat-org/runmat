@@ -40,7 +40,8 @@ impl InputDomain {
                 GpuTensorStorage::ComplexInterleaved => Ok(Self::Complex),
             },
             other => Err(normalize_error(format!(
-                "normalize: unsupported input type {other:?}"
+                "normalize: unsupported input type {__vt_other}",
+                __vt_other = crate::value_text!(other)
             ))),
         }
     }

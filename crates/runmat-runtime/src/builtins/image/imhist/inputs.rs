@@ -24,7 +24,8 @@ impl GrayscaleInput {
                 default_bins: LOGICAL_BINS,
             }),
             other => Err(unsupported(format!(
-                "expected grayscale numeric or logical image, got {other:?}"
+                "expected grayscale numeric or logical image, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             ))),
         }
     }
@@ -214,7 +215,8 @@ impl IndexedInput {
                 bins,
             }),
             other => Err(unsupported(format!(
-                "expected indexed numeric or logical image, got {other:?}"
+                "expected indexed numeric or logical image, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             ))),
         }
     }

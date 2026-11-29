@@ -232,7 +232,8 @@ fn sort_logical(logical: LogicalArray, args: &SortArgs) -> crate::BuiltinResult<
         }
         other => {
             return Err(sort_internal(format!(
-                "sort: unexpected logical output {other:?}"
+                "sort: unexpected logical output {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };
@@ -290,7 +291,8 @@ fn upload_sort_value(
             gpu_helpers::complex_gpu_value(handle)
         }
         other => Err(sort_internal(format!(
-            "sort: cannot upload unexpected output {other:?}"
+            "sort: cannot upload unexpected output {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

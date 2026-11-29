@@ -560,7 +560,7 @@ fn infer_dtype_from_prototype(proto: &Value) -> BuiltinResult<DataClass> {
         }
         other => Err(gpu_array_error_with_message(
             format!(
-                "gpuArray: unsupported 'like' prototype type {other:?}; expected numeric or logical values"
+                "gpuArray: unsupported 'like' prototype type {__vt_other}; expected numeric or logical values", __vt_other = crate::value_text!(other)
             ),
             &GPUARRAY_ERROR_LIKE_PROTOTYPE,
         )),
@@ -971,7 +971,10 @@ fn coerce_host_value(value: Value) -> BuiltinResult<Tensor> {
         )),
         other => Err(gpu_array_error_with_detail(
             &GPUARRAY_ERROR_INPUT_TYPE,
-            format!("unsupported input type for GPU transfer: {other:?}"),
+            format!(
+                "unsupported input type for GPU transfer: {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

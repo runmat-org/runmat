@@ -101,7 +101,10 @@ pub(super) async fn value_to_signal_columns(
                 }
                 other => Err(pwelch_error_with_detail(
                     &PWELCH_ERROR_INVALID_SIGNAL,
-                    format!("unexpected downloaded signal {other:?}"),
+                    format!(
+                        "unexpected downloaded signal {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                 )),
             }
         }
@@ -142,7 +145,10 @@ pub(super) async fn value_to_signal_columns(
         }),
         other => Err(pwelch_error_with_detail(
             &PWELCH_ERROR_INVALID_SIGNAL,
-            format!("unsupported input type {other:?}"),
+            format!(
+                "unsupported input type {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

@@ -16,7 +16,7 @@ impl LossMask {
             other => {
                 return Err(deep_learning_error(
                     "crossentropy",
-                    format!("crossentropy: Mask must be a logical or binary numeric array, got {other:?}"),
+                    format!("crossentropy: Mask must be a logical or binary numeric array, got {__vt_other}", __vt_other = crate::value_text!(other)),
                 ));
             }
         };
@@ -55,7 +55,7 @@ pub(super) fn mask_values_for_layout(
             return Err(deep_learning_error(
                 "crossentropy",
                 format!(
-                    "crossentropy: Mask must be a logical or binary numeric array, got {other:?}"
+                    "crossentropy: Mask must be a logical or binary numeric array, got {__vt_other}", __vt_other = crate::value_text!(other)
                 ),
             ));
         }

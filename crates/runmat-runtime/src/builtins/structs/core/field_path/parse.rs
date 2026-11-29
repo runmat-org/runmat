@@ -146,7 +146,10 @@ fn parse_scalar(value: &Value) -> Result<usize, PathError> {
         Value::Num(value) => parse_float(*value),
         other => Err(error(
             PathErrorKind::InvalidIndex,
-            format!("expected a positive integer index, got {other:?}"),
+            format!(
+                "expected a positive integer index, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

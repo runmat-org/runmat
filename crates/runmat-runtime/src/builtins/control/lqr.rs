@@ -201,7 +201,10 @@ impl RealMatrix {
             )),
             other => Err(api.error(
                 RiccatiIssue::UnsupportedInput,
-                format!("{label} must be a real numeric matrix, got {other:?}"),
+                format!(
+                    "{label} must be a real numeric matrix, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         }
     }
@@ -260,7 +263,10 @@ impl RealMatrix {
             other => {
                 return Err(api.error(
                     RiccatiIssue::UnsupportedInput,
-                    format!("{label} must be a real numeric matrix, got {other:?}"),
+                    format!(
+                        "{label} must be a real numeric matrix, got {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                 ));
             }
         };
@@ -611,7 +617,10 @@ fn scalar_property(object: &ObjectInstance, name: &'static str) -> BuiltinResult
         }
         Some(other) => Err(lqr_error(
             &LQR_ERROR_INVALID_MODEL,
-            format!("ss object property {name} must be a scalar, got {other:?}"),
+            format!(
+                "ss object property {name} must be a scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
         None => Err(lqr_error(
             &LQR_ERROR_INVALID_MODEL,

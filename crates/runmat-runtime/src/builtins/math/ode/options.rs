@@ -86,7 +86,10 @@ pub(super) fn parse(name: &str, value: Option<Value>) -> BuiltinResult<OdeOption
     let Value::Struct(options) = value else {
         return Err(ode_error(
             name,
-            format!("{name}: options must be a struct, got {value:?}"),
+            format!(
+                "{name}: options must be a struct, got {__vt_value}",
+                __vt_value = crate::value_text!(value)
+            ),
         ));
     };
     let mut selected = OdeOptionValues::default();
@@ -160,8 +163,9 @@ fn validate_host_class(name: &str, field: OdeOptionField, value: &Value) -> Buil
         Err(ode_error(
             name,
             format!(
-                "{name}: option {} must be numeric, got {value:?}",
-                field.public_name()
+                "{name}: option {} must be numeric, got {__vt_value}",
+                field.public_name(),
+                __vt_value = crate::value_text!(value)
             ),
         ))
     }
@@ -267,8 +271,9 @@ fn optional_floating(
         other => Err(ode_error(
             name,
             format!(
-                "{name}: option {} must be numeric, got {other:?}",
-                field.public_name()
+                "{name}: option {} must be numeric, got {__vt_other}",
+                field.public_name(),
+                __vt_other = crate::value_text!(other)
             ),
         )),
     }
@@ -299,8 +304,9 @@ fn count(name: &str, field: OdeOptionField, value: Option<&Value>) -> BuiltinRes
             return Err(ode_error(
                 name,
                 format!(
-                    "{name}: option {} must be numeric, got {other:?}",
-                    field.public_name()
+                    "{name}: option {} must be numeric, got {__vt_other}",
+                    field.public_name(),
+                    __vt_other = crate::value_text!(other)
                 ),
             ))
         }

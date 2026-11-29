@@ -15,7 +15,10 @@ pub(super) async fn dlupdate_learnables_struct(
             Value::Struct(st) if is_learnables_struct(st) => Ok(st),
             other => Err(deep_learning_error(
                 "dlupdate",
-                format!("dlupdate: expected matching learnables struct tree, got {other:?}"),
+                format!(
+                    "dlupdate: expected matching learnables struct tree, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
@@ -92,7 +95,10 @@ pub(super) async fn dlupdate_table(
             }
             other => Err(deep_learning_error(
                 "dlupdate",
-                format!("dlupdate: expected matching table tree, got {other:?}"),
+                format!(
+                    "dlupdate: expected matching table tree, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
@@ -168,7 +174,10 @@ pub(super) async fn dlupdate_network(
             }
             other => Err(deep_learning_error(
                 "dlupdate",
-                format!("dlupdate: expected matching dlnetwork tree, got {other:?}"),
+                format!(
+                    "dlupdate: expected matching dlnetwork tree, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         })
         .collect::<BuiltinResult<Vec<_>>>()?;

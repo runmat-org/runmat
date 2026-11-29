@@ -227,7 +227,10 @@ fn objective_scalar(value: Value) -> BuiltinResult<f64> {
         }
         other => {
             return Err(bayesopt_error(
-                format!("bayesopt: objective must return a real numeric scalar, got {other:?}"),
+                format!(
+                    "bayesopt: objective must return a real numeric scalar, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
                 &ERROR_OBJECTIVE,
             ))
         }

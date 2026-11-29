@@ -113,11 +113,12 @@ pub async fn rethrow_builtin_registered(
                 )?;
                 crate::rethrow_builtin(e).await
             }
-            other => Err(
-                crate::build_runtime_error(format!("RunMat:error: {other:?}"))
-                    .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
-                    .build(),
-            ),
+            other => Err(crate::build_runtime_error(format!(
+                "RunMat:error: {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ))
+            .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+            .build()),
         },
         _ => Err(
             crate::build_runtime_error(RETHROW_ERROR_INVALID_ARITY.message)

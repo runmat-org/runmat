@@ -114,7 +114,10 @@ async fn scalar_f64(value: &Value) -> crate::BuiltinResult<f64> {
         .ok_or_else(|| {
             unifrnd_error_with(
                 &UNIFRND_ERROR_INVALID_ARGUMENT,
-                format!("unifrnd: expected scalar parameter, got {value:?}"),
+                format!(
+                    "unifrnd: expected scalar parameter, got {__vt_value}",
+                    __vt_value = crate::value_text!(value)
+                ),
             )
         })
 }
@@ -132,7 +135,10 @@ async fn parse_shape_args(
             None => {
                 return Err(unifrnd_error_with(
                     &UNIFRND_ERROR_INVALID_ARGUMENT,
-                    format!("unifrnd: invalid size argument: {arg:?}"),
+                    format!(
+                        "unifrnd: invalid size argument: {__vt_arg}",
+                        __vt_arg = crate::value_text!(arg)
+                    ),
                 ))
             }
         }

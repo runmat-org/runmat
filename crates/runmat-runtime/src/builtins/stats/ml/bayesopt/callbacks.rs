@@ -77,7 +77,10 @@ pub(super) async fn constraint_allows(handle: &Value, row: Value) -> BuiltinResu
         }
         Value::Num(value) => Ok(value != 0.0),
         other => Err(bayesopt_error(
-            format!("bayesopt: XConstraintFcn must return a logical scalar, got {other:?}"),
+            format!(
+                "bayesopt: XConstraintFcn must return a logical scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             &ERROR_INVALID_ARGUMENT,
         )),
     }

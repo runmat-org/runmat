@@ -480,7 +480,10 @@ pub(super) fn numeric_scalar(field: &str, value: &Value) -> BuiltinResult<f64> {
         other => {
             return Err(optimoptions_error_with(
                 &OPTIMOPTIONS_ERROR_INVALID_OPTION_VALUE,
-                format!("optimoptions: option {field} must be a numeric scalar, got {other:?}"),
+                format!(
+                    "optimoptions: option {field} must be a numeric scalar, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -533,7 +536,10 @@ pub(super) fn logical_value(field: &str, value: &Value) -> BuiltinResult<bool> {
         }
         other => Err(optimoptions_error_with(
             &OPTIMOPTIONS_ERROR_INVALID_OPTION_VALUE,
-            format!("optimoptions: option {field} must be logical, got {other:?}"),
+            format!(
+                "optimoptions: option {field} must be logical, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

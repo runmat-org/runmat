@@ -23,7 +23,10 @@ pub(super) fn string_vec_from_value(
         other => Err(builtin_error(
             builtin,
             &ERROR_INPUT,
-            format!("expected string, string array, or cell array of strings; got {other:?}"),
+            format!(
+                "expected string, string array, or cell array of strings; got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -70,7 +73,10 @@ pub(super) fn usize_vec_from_value(
         other => Err(builtin_error(
             builtin,
             &ERROR_INPUT,
-            format!("expected numeric scalar or vector of indices; got {other:?}"),
+            format!(
+                "expected numeric scalar or vector of indices; got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

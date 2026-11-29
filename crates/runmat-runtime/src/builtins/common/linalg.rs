@@ -215,7 +215,8 @@ pub(crate) fn parse_tolerance_arg(
                 }
                 other => {
                     return Err(format!(
-                        "{name}: tolerance must be a real scalar, got {other:?}"
+                        "{name}: tolerance must be a real scalar, got {__vt_other}",
+                        __vt_other = crate::value_text!(other)
                     ))
                 }
             };

@@ -135,7 +135,8 @@ fn parse_error(value: CallableParseError) -> crate::RuntimeError {
             "structfun: expected a function handle or function name, not a scalar value",
         ),
         CallableParseError::UnsupportedValue(value) => error::invalid(format!(
-            "structfun: expected a function handle or function name, got {value:?}"
+            "structfun: expected a function handle or function name, got {__vt_value}",
+            __vt_value = crate::value_text!(value)
         )),
     }
 }

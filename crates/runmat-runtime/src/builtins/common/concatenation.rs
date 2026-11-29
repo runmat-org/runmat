@@ -419,12 +419,14 @@ pub fn hcat_values(values: &[Value]) -> BuiltinResult<Value> {
                 }
                 Value::Tensor(_) | Value::Cell(_) => {
                     return Err(concat_error(format!(
-                        "Cannot concatenate value of type {v:?} with string array"
+                        "Cannot concatenate value of type {__vt_v} with string array",
+                        __vt_v = crate::value_text!(v)
                     )))
                 }
                 _ => {
                     return Err(concat_error(format!(
-                        "Cannot concatenate value of type {v:?} with string array"
+                        "Cannot concatenate value of type {__vt_v} with string array",
+                        __vt_v = crate::value_text!(v)
                     )))
                 }
             }
@@ -498,7 +500,8 @@ pub fn hcat_values(values: &[Value]) -> BuiltinResult<Value> {
                 }
                 _ => {
                     return Err(concat_error(format!(
-                        "Cannot concatenate value of type {v:?} with char array"
+                        "Cannot concatenate value of type {__vt_v} with char array",
+                        __vt_v = crate::value_text!(v)
                     )))
                 }
             }
@@ -586,7 +589,8 @@ pub fn hcat_values(values: &[Value]) -> BuiltinResult<Value> {
             }
             _ => {
                 return Err(concat_error(format!(
-                    "Cannot concatenate value of type {value:?}"
+                    "Cannot concatenate value of type {__vt_value}",
+                    __vt_value = crate::value_text!(value)
                 )))
             }
         }
@@ -706,7 +710,8 @@ pub fn vcat_values(values: &[Value]) -> BuiltinResult<Value> {
                 }
                 _ => {
                     return Err(concat_error(format!(
-                        "Cannot concatenate value of type {v:?} with string array"
+                        "Cannot concatenate value of type {__vt_v} with string array",
+                        __vt_v = crate::value_text!(v)
                     )))
                 }
             }
@@ -777,7 +782,8 @@ pub fn vcat_values(values: &[Value]) -> BuiltinResult<Value> {
                 }
                 _ => {
                     return Err(concat_error(format!(
-                        "Cannot concatenate value of type {v:?} with char array"
+                        "Cannot concatenate value of type {__vt_v} with char array",
+                        __vt_v = crate::value_text!(v)
                     )))
                 }
             }
@@ -865,7 +871,8 @@ pub fn vcat_values(values: &[Value]) -> BuiltinResult<Value> {
             }
             _ => {
                 return Err(concat_error(format!(
-                    "Cannot concatenate value of type {value:?}"
+                    "Cannot concatenate value of type {__vt_value}",
+                    __vt_value = crate::value_text!(value)
                 )))
             }
         }
@@ -999,7 +1006,8 @@ fn integer_matrix_from_value(target: IntegerClass, value: &Value) -> BuiltinResu
                 .map_err(concat_error)
         }
         other => Err(concat_error(format!(
-            "Cannot concatenate integer value with type {other:?}"
+            "Cannot concatenate integer value with type {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

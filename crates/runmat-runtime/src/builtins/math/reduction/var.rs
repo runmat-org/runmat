@@ -257,7 +257,8 @@ async fn parse_arguments(
         }
 
         return Err(var_invalid_argument(format!(
-            "var: unrecognised argument {arg:?}"
+            "var: unrecognised argument {__vt_arg}",
+            __vt_arg = crate::value_text!(arg)
         )));
     }
 

@@ -176,7 +176,10 @@ fn encoding_name(value: &Value) -> BuiltinResult<std::borrow::Cow<'_, str>> {
         }
         other => Err(fileread_error_with_detail(
             &FILEREAD_ERROR_INVALID_OPTION,
-            format!("expected encoding as string scalar or character vector, got {other:?}"),
+            format!(
+                "expected encoding as string scalar or character vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -205,7 +208,10 @@ fn resolve_path(value: &Value) -> BuiltinResult<PathBuf> {
         }
         other => Err(fileread_error_with_detail(
             &FILEREAD_ERROR_INVALID_INPUT,
-            format!("expected filename as string scalar or character vector, got {other:?}"),
+            format!(
+                "expected filename as string scalar or character vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

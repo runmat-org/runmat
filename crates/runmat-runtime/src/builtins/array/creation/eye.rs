@@ -732,7 +732,10 @@ fn shape_from_value(value: &Value) -> Result<Vec<usize>, String> {
         Value::CharArray(ca) => Ok(ca.shape().to_vec()),
         Value::Cell(cell) => Ok(cell.shape().to_vec()),
         Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::Complex(_, _) => Ok(vec![1, 1]),
-        other => Err(format!("eye: unsupported prototype {other:?}")),
+        other => Err(format!(
+            "eye: unsupported prototype {__vt_other}",
+            __vt_other = crate::value_text!(other)
+        )),
     }
 }
 

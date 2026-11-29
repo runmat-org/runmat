@@ -156,7 +156,7 @@ fn single_name(value: &Value, label: &str) -> BuiltinResult<String> {
         other => {
             return Err(deep_learning_error(
                 EXPORT_ONNX,
-                format!("exportONNXNetwork: {label} must be text, string array, or cell text, got {other:?}"),
+                format!("exportONNXNetwork: {label} must be text, string array, or cell text, got {__vt_other}", __vt_other = crate::value_text!(other)),
             ));
         }
     };

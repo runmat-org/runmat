@@ -270,7 +270,13 @@ async fn parse_dimension_arg(value: &Value) -> BuiltinResult<usize> {
         .await
         .map_err(|detail| ifft_error_with_detail(&IFFT_ERROR_INVALID_DIMENSION, detail))?
         .ok_or_else(|| {
-            ifft_error_with_detail(&IFFT_ERROR_INVALID_DIMENSION, format!("received {value:?}"))
+            ifft_error_with_detail(
+                &IFFT_ERROR_INVALID_DIMENSION,
+                format!(
+                    "received {__vt_value}",
+                    __vt_value = crate::value_text!(value)
+                ),
+            )
         })
 }
 

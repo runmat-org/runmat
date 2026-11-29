@@ -944,7 +944,10 @@ fn parse_real_scalar_host(name: &str, value: Value) -> crate::BuiltinResult<Pars
         )),
         Value::GpuTensor(_) => unreachable!("GpuTensor handled by parse_real_scalar"),
         other => Err(colon_error_with_message(
-            format!("{name}: inputs must be real scalar values; received {other:?}"),
+            format!(
+                "{name}: inputs must be real scalar values; received {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             &COLON_ERROR_UNSUPPORTED_STRING_INPUT,
         )),
     }

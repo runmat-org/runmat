@@ -484,7 +484,10 @@ fn find_element_value(
                     other => {
                         return Err(html_error(
                             "findElement",
-                            format!("findElement: expected htmlTree object, got {other:?}"),
+                            format!(
+                                "findElement: expected htmlTree object, got {__vt_other}",
+                                __vt_other = crate::value_text!(other)
+                            ),
                         ));
                     }
                 }
@@ -502,7 +505,10 @@ fn find_element_value(
         other => {
             return Err(html_error(
                 "findElement",
-                format!("findElement: expected htmlTree object, got {other:?}"),
+                format!(
+                    "findElement: expected htmlTree object, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     }
@@ -547,7 +553,10 @@ fn get_attribute_value(value: Value, attr: &str) -> BuiltinResult<Value> {
                     other => {
                         return Err(html_error(
                             "getAttribute",
-                            format!("getAttribute: expected htmlTree object, got {other:?}"),
+                            format!(
+                                "getAttribute: expected htmlTree object, got {__vt_other}",
+                                __vt_other = crate::value_text!(other)
+                            ),
                         ));
                     }
                 }
@@ -556,7 +565,10 @@ fn get_attribute_value(value: Value, attr: &str) -> BuiltinResult<Value> {
         }
         other => Err(html_error(
             "getAttribute",
-            format!("getAttribute: expected htmlTree object, got {other:?}"),
+            format!(
+                "getAttribute: expected htmlTree object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

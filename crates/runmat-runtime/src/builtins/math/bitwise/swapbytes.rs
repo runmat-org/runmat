@@ -46,7 +46,10 @@ async fn swapbytes_builtin(value: Value) -> BuiltinResult<Value> {
         Value::Num(value) => Ok(Value::Num(f64::from_bits(value.to_bits().swap_bytes()))),
         Value::Int(value) => Ok(Value::Int(swap_integer(value))),
         Value::Tensor(tensor) => swap_tensor(tensor),
-        other => Err(invalid(format!("unsupported input {other:?}"))),
+        other => Err(invalid(format!(
+            "unsupported input {__vt_other}",
+            __vt_other = crate::value_text!(other)
+        ))),
     }
 }
 

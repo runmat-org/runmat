@@ -31,7 +31,7 @@ pub(crate) async fn point_move_method(obj: Value, dx: f64, dy: f64) -> crate::Bu
         other => Err(runtime_descriptor_error_with_detail(
             "Point.move",
             &POINT_MOVE_ERROR_RECEIVER_INVALID,
-            format!("got {other:?}"),
+            format!("got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }
@@ -60,7 +60,7 @@ pub(crate) async fn circle_area_method(obj: Value) -> crate::BuiltinResult<Value
         other => Err(runtime_descriptor_error_with_detail(
             "Circle.area",
             &CIRCLE_AREA_ERROR_RECEIVER_INVALID,
-            format!("got {other:?}"),
+            format!("got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }
@@ -285,7 +285,10 @@ fn overidx_expect_object(
         other => Err(runtime_descriptor_error_with_detail(
             "OverIdx",
             &OVERIDX_ERROR_RECEIVER_INVALID,
-            format!("{method}: got {other:?}"),
+            format!(
+                "{method}: got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -314,7 +317,10 @@ fn overidx_binary_operands(
         (lhs, _) => Err(runtime_descriptor_error_with_detail(
             "OverIdx",
             &OVERIDX_ERROR_RECEIVER_INVALID,
-            format!("{method}: got {lhs:?}"),
+            format!(
+                "{method}: got {__vt_lhs}",
+                __vt_lhs = crate::value_text!(lhs)
+            ),
         )),
     }
 }

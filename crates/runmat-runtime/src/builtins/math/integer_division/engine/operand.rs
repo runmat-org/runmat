@@ -84,7 +84,10 @@ impl IdivideBuffer {
             Value::Tensor(tensor) => Self::from_tensor(tensor),
             other => Err(error(
                 &ERROR_INVALID_INPUT,
-                format!("unsupported integer input {other:?}"),
+                format!(
+                    "unsupported integer input {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         }
     }

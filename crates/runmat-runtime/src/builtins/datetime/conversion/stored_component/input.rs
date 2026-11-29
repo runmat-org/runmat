@@ -21,7 +21,8 @@ impl<'a> SerialView<'a> {
             Some(Value::Num(value)) => Ok(Self::Scalar(*value)),
             Some(Value::Tensor(tensor)) => Ok(Self::Tensor(tensor)),
             Some(other) => Err(datetime_error(format!(
-                "datetime: invalid internal serial storage {other:?}"
+                "datetime: invalid internal serial storage {__vt_other}",
+                __vt_other = crate::value_text!(other)
             ))),
             None => Err(datetime_error("datetime: missing internal serial storage")),
         }

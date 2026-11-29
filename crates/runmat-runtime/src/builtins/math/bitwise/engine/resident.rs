@@ -56,7 +56,10 @@ pub(super) fn bitwise_result_as_logical(name: &'static str, value: Value) -> Bui
         other => Err(error_with_detail(
             name,
             &ERROR_INVALID_INPUT,
-            format!("internal logical result had unsupported value {other:?}"),
+            format!(
+                "internal logical result had unsupported value {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

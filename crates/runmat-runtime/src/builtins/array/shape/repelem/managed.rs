@@ -143,7 +143,8 @@ fn control_len(control: &Value, position: usize) -> crate::BuiltinResult<usize> 
             Ok(array.data.len())
         }
         other => Err(repelem_invalid_factors(format!(
-            "repelem: replication argument {position} must be numeric, got {other:?}"
+            "repelem: replication argument {position} must be numeric, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

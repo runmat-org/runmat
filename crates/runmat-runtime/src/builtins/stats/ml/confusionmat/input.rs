@@ -87,7 +87,7 @@ pub(super) fn labels_from_value(value: Value, name: &str) -> BuiltinResult<Label
             })
         }
         other => Err(invalid(format!(
-            "confusionmat: {name} must be numeric, logical, string, character, categorical, or cellstr labels; got {other:?}"
+            "confusionmat: {name} must be numeric, logical, string, character, categorical, or cellstr labels; got {__vt_other}", __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -152,7 +152,8 @@ pub(super) fn scalar_text(value: &Value, name: &str) -> BuiltinResult<String> {
             .map(str::to_owned)
             .ok_or_else(|| invalid(format!("confusionmat: {name} must be a string scalar"))),
         other => Err(invalid(format!(
-            "confusionmat: {name} must be a string scalar, got {other:?}"
+            "confusionmat: {name} must be a string scalar, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

@@ -360,7 +360,7 @@ fn gpu_optimizer_state<'a>(
         Value::Tensor(_) | Value::Num(_) | Value::Int(_) => Ok(GpuOptimizerState::HostFallback),
         other => Err(deep_learning_error(
             "adamupdate",
-            format!("adamupdate: {label} must be a gpuArray or empty numeric array for resident gpuArray updates, got {other:?}"),
+            format!("adamupdate: {label} must be a gpuArray or empty numeric array for resident gpuArray updates, got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }

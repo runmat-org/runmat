@@ -56,7 +56,10 @@ pub(crate) async fn dispatch_call_method(
         other => Err(crate::runtime_descriptor_error_with_detail(
             "call_method",
             &CALL_METHOD_ERROR_RECEIVER_INVALID,
-            format!("unsupported receiver {other:?} for method '{method}'"),
+            format!(
+                "unsupported receiver {__vt_other} for method '{method}'",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

@@ -66,7 +66,10 @@ pub(in super::super) fn borrow_elements(value: &Value) -> Result<BorrowedElement
         Value::Complex(_, _) | Value::ComplexTensor(_) => {
             Err("fwrite: complex values are not supported yet".to_string())
         }
-        _ => Err(format!("fwrite: unsupported data type {:?}", value)),
+        _ => Err(format!(
+            "fwrite: unsupported data type {}",
+            crate::value_text!(value)
+        )),
     }
 }
 

@@ -139,7 +139,10 @@ pub(in crate::builtins::graph::domain) fn graph_data(
         other => {
             return Err(graph_error(
                 name,
-                format!("{name}: expected graph or digraph object, got {other:?}"),
+                format!(
+                    "{name}: expected graph or digraph object, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -306,7 +309,7 @@ pub(super) fn edge_pairs_from_value(
         other => Err(graph_error(
             name,
             format!(
-                "{name}: Edges.EndNodes must be an m-by-2 numeric or string array, got {other:?}"
+                "{name}: Edges.EndNodes must be an m-by-2 numeric or string array, got {__vt_other}", __vt_other = crate::value_text!(other)
             ),
         )),
     }

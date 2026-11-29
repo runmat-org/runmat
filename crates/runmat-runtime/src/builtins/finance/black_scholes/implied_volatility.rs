@@ -224,7 +224,10 @@ impl ClassInput {
             Value::Cell(cell) => Self::from_cell(cell, shape, len),
             other => Err(error(
                 BLSIMPV,
-                format!("blsimpv: unsupported Class value {other:?}"),
+                format!(
+                    "blsimpv: unsupported Class value {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
                 &ERROR_INVALID_ARGUMENT,
             )),
         }
@@ -326,7 +329,10 @@ fn class_from_cell_value(value: &Value) -> BuiltinResult<OptionClass> {
         }
         other => Err(error(
             BLSIMPV,
-            format!("blsimpv: invalid Class cell value {other:?}"),
+            format!(
+                "blsimpv: invalid Class cell value {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             &ERROR_INVALID_ARGUMENT,
         )),
     }

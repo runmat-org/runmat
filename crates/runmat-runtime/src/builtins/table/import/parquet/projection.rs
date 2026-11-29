@@ -424,7 +424,8 @@ pub(super) fn append_array(
         }
         other => {
             return Err(invalid_variable(format!(
-                "parquetread: unsupported parquet column type {other:?}"
+                "parquetread: unsupported parquet column type {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )));
         }
     }

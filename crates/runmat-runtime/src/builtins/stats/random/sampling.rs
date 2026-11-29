@@ -94,7 +94,10 @@ fn parse_positive_usize(name: &str, value: &Value, label: &str) -> BuiltinResult
         other => {
             return Err(sampling_error(
                 name,
-                format!("{name}: {label} must be a positive integer, got {other:?}"),
+                format!(
+                    "{name}: {label} must be a positive integer, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     };
@@ -133,7 +136,10 @@ fn parse_bool(name: &str, value: &Value, label: &str) -> BuiltinResult<bool> {
             Some(1) => Ok(true),
             _ => Err(sampling_error(
                 name,
-                format!("{name}: {label} must be logical true or false, got {value:?}"),
+                format!(
+                    "{name}: {label} must be logical true or false, got {__vt_value}",
+                    __vt_value = crate::value_text!(value)
+                ),
             )),
         };
     }
@@ -142,7 +148,10 @@ fn parse_bool(name: &str, value: &Value, label: &str) -> BuiltinResult<bool> {
         Value::Num(v) if *v == 0.0 || *v == 1.0 => Ok(*v != 0.0),
         other => Err(sampling_error(
             name,
-            format!("{name}: {label} must be logical true or false, got {other:?}"),
+            format!(
+                "{name}: {label} must be logical true or false, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -521,7 +530,10 @@ fn sample_value_axis(
         Value::Cell(array) => sample_cell_axis(&array, axis, indices, name),
         other => Err(sampling_error(
             name,
-            format!("{name}: unsupported population type {other:?}"),
+            format!(
+                "{name}: unsupported population type {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -536,7 +548,10 @@ fn shape_of_sampled_value(value: &Value) -> BuiltinResult<Vec<usize>> {
         Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::String(_) => Ok(vec![1, 1]),
         other => Err(sampling_error(
             "datasample",
-            format!("datasample: unsupported population type {other:?}"),
+            format!(
+                "datasample: unsupported population type {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1006,7 +1021,10 @@ async fn parse_shape_args(
             Ok(None) => {
                 return Err(sampling_error(
                     name,
-                    format!("{name}: invalid size argument {arg:?}"),
+                    format!(
+                        "{name}: invalid size argument {__vt_arg}",
+                        __vt_arg = crate::value_text!(arg)
+                    ),
                 ));
             }
             Err(err) => return Err(sampling_error(name, err)),
@@ -1637,7 +1655,10 @@ async fn bootstat_row(value: Value) -> BuiltinResult<BootstatRow> {
         Value::LogicalArray(a) => Ok(BootstatRow::Logical(a.data.into_vec())),
         other => Err(sampling_error(
             "bootstrp",
-            format!("bootstrp: bootfun must return numeric or logical values, got {other:?}"),
+            format!(
+                "bootstrp: bootfun must return numeric or logical values, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -2308,7 +2329,7 @@ mod tests {
         for storage in all_population_integer_storages() {
             let expected_dtype = storage.numeric_dtype();
             let mut expected = storage.exact_values();
-            expected.sort_by_key(|value| format!("{value:?}"));
+            expected.sort_by_key(|value| crate::value_text!(value));
             let population = Tensor::new_integer(storage, vec![1, 2]).expect("population");
             let source = gpu_helpers::upload_tensor(provider, &population).expect("upload");
             let source = source
@@ -2331,7 +2352,7 @@ mod tests {
                 .integer_storage()
                 .expect("integer output")
                 .exact_values();
-            actual.sort_by_key(|value| format!("{value:?}"));
+            actual.sort_by_key(|value| crate::value_text!(value));
             assert_eq!(actual, expected);
         }
     }

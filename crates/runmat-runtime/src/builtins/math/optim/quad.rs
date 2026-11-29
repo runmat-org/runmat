@@ -574,7 +574,10 @@ fn scalar_real_sync(
         other => {
             return Err(quad_error_with_detail(
                 error,
-                format!("{label} must be a finite real scalar, got {other:?}"),
+                format!(
+                    "{label} must be a finite real scalar, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };

@@ -114,7 +114,10 @@ pub(super) fn numeric_f64_vector(value: &Value, name: &'static str) -> BuiltinRe
             .collect()),
         other => Err(graph_error(
             name,
-            format!("{name}: expected numeric vector, got {other:?}"),
+            format!(
+                "{name}: expected numeric vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -201,7 +204,8 @@ pub(super) fn parse_string_vector(value: &Value) -> Result<Vec<String>, String> 
             })
             .collect(),
         other => Err(format!(
-            "expected string, character, or cellstr vector, got {other:?}"
+            "expected string, character, or cellstr vector, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         )),
     }
 }

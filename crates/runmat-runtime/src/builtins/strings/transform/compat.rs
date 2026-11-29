@@ -199,7 +199,7 @@ fn append_text_items(
         other => Err(transform_error(
             "append",
             format!(
-                "append: expected string, character vector, or cell array of character vectors, got {other:?}"
+                "append: expected string, character vector, or cell array of character vectors, got {__vt_other}", __vt_other = crate::value_text!(other)
             ),
         )),
     }
@@ -855,7 +855,10 @@ impl TextList {
             }),
             other => Err(transform_error(
                 fn_name,
-                format!("{fn_name}: newText must be text, got {other:?}"),
+                format!(
+                    "{fn_name}: newText must be text, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         }
     }
@@ -965,7 +968,10 @@ impl BoundaryList {
             }),
             other => Err(transform_error(
                 fn_name,
-                format!("{fn_name}: expected a text, pattern, or numeric boundary, got {other:?}"),
+                format!(
+                    "{fn_name}: expected a text, pattern, or numeric boundary, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             )),
         }
     }
@@ -1187,7 +1193,10 @@ fn map_text_with_boundaries(
         }
         other => Err(transform_error(
             fn_name,
-            format!("{fn_name}: expected text input, got {other:?}"),
+            format!(
+                "{fn_name}: expected text input, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1304,7 +1313,10 @@ fn map_text_with_insertions(
         }
         other => Err(transform_error(
             fn_name,
-            format!("{fn_name}: expected text input, got {other:?}"),
+            format!(
+                "{fn_name}: expected text input, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1366,7 +1378,10 @@ fn map_text_with_replacements(
         }
         other => Err(transform_error(
             "replaceBetween",
-            format!("replaceBetween: expected text input, got {other:?}"),
+            format!(
+                "replaceBetween: expected text input, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1407,7 +1422,10 @@ fn map_text_cell_replacement(
         }
         other => Err(transform_error(
             "replaceBetween",
-            format!("replaceBetween: expected character vectors in cell input, got {other:?}"),
+            format!(
+                "replaceBetween: expected character vectors in cell input, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1464,7 +1482,10 @@ fn map_text_cell_insertion(
         }
         other => Err(transform_error(
             fn_name,
-            format!("{fn_name}: expected character vectors in cell input, got {other:?}"),
+            format!(
+                "{fn_name}: expected character vectors in cell input, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1500,7 +1521,10 @@ fn map_text_cell_element(
         }
         other => Err(transform_error(
             fn_name,
-            format!("{fn_name}: expected character vectors in cell input, got {other:?}"),
+            format!(
+                "{fn_name}: expected character vectors in cell input, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -1608,7 +1632,10 @@ fn map_text_preserve(
         }
         other => Err(transform_error(
             fn_name,
-            format!("{fn_name}: expected text input, got {other:?}"),
+            format!(
+                "{fn_name}: expected text input, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

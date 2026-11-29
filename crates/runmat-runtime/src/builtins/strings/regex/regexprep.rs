@@ -326,7 +326,7 @@ impl SubjectCollection {
             Value::StringArray(array) => collect_string_array(array),
             Value::Cell(cell) => collect_cell_array(builtin, cell).await,
             other => Err(runtime_error_for(format!(
-                "{builtin}: expected char vector, string, string array, or cell array of text, got {other:?}"
+                "{builtin}: expected char vector, string, string array, or cell array of text, got {__vt_other}", __vt_other = crate::value_text!(other)
             ))),
         }
     }
@@ -395,7 +395,7 @@ async fn collect_cell_array(
             .map_err(with_builtin_context)?;
         let text = extract_string(&value)?.ok_or_else(|| {
             runtime_error_for(format!(
-                "{builtin}: cell array elements must be character vectors or string scalars, got {value:?}"
+                "{builtin}: cell array elements must be character vectors or string scalars, got {__vt_value}", __vt_value = crate::value_text!(value)
             ))
         })?;
         entries.push(text);
@@ -430,7 +430,7 @@ impl PatternCollection {
             Value::StringArray(array) => collect_pattern_string_array(array, subjects),
             Value::Cell(cell) => collect_pattern_cell(builtin, cell, subjects).await,
             other => Err(runtime_error_for(format!(
-                "{builtin}: expected char vector, string array, or cell array for pattern, got {other:?}"
+                "{builtin}: expected char vector, string array, or cell array for pattern, got {__vt_other}", __vt_other = crate::value_text!(other)
             ))),
         }
     }
@@ -482,7 +482,7 @@ async fn collect_pattern_cell(
             .map_err(with_builtin_context)?;
         let text = extract_string(&value)?.ok_or_else(|| {
             runtime_error_for(format!(
-                "{builtin}: pattern cell elements must be character vectors or string scalars, got {value:?}"
+                "{builtin}: pattern cell elements must be character vectors or string scalars, got {__vt_value}", __vt_value = crate::value_text!(value)
             ))
         })?;
         entries.push(required_regex_text(text)?);
@@ -512,7 +512,7 @@ impl ReplacementCollection {
             Value::StringArray(array) => collect_replacement_string_array(array, subjects),
             Value::Cell(cell) => collect_replacement_cell(builtin, cell, subjects).await,
             other => Err(runtime_error_for(format!(
-                "{builtin}: expected char vector, string array, or cell array for replacement, got {other:?}"
+                "{builtin}: expected char vector, string array, or cell array for replacement, got {__vt_other}", __vt_other = crate::value_text!(other)
             ))),
         }
     }
@@ -566,7 +566,7 @@ async fn collect_replacement_cell(
             .map_err(with_builtin_context)?;
         let text = extract_string(&value)?.ok_or_else(|| {
             runtime_error_for(format!(
-                "{builtin}: replacement cell elements must be character vectors or string scalars, got {value:?}"
+                "{builtin}: replacement cell elements must be character vectors or string scalars, got {__vt_value}", __vt_value = crate::value_text!(value)
             ))
         })?;
         entries.push(required_regex_text(text)?);

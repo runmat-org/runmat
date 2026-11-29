@@ -225,7 +225,10 @@ pub(in crate::builtins) fn layer_names(
             other => {
                 return Err(deep_learning_error(
                     function,
-                    format!("{function}: layer list contains non-object value {other:?}"),
+                    format!(
+                        "{function}: layer list contains non-object value {__vt_other}",
+                        __vt_other = crate::value_text!(other)
+                    ),
                 ));
             }
         }

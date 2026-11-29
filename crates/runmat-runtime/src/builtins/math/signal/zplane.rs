@@ -451,7 +451,10 @@ async fn complex_matrix(value: Value) -> BuiltinResult<ComplexMatrixInput> {
         }
         other => Err(zplane_error(
             &ZPLANE_ERROR_INVALID_ARGUMENT,
-            format!("SOS input must be a numeric matrix, got {other:?}"),
+            format!(
+                "SOS input must be a numeric matrix, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -520,7 +523,10 @@ fn roots_value_to_complex(value: Value) -> BuiltinResult<Vec<Complex<f64>>> {
         Value::Num(n) => Ok(vec![Complex::new(n, 0.0)]),
         other => Err(zplane_error(
             &ZPLANE_ERROR_INTERNAL,
-            format!("unexpected roots output {other:?}"),
+            format!(
+                "unexpected roots output {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

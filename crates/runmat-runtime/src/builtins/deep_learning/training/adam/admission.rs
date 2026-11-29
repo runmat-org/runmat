@@ -142,7 +142,7 @@ impl NumericPayload {
             other => {
                 return Err(deep_learning_error(
                     "adamupdate",
-                    format!("adamupdate: {label} must be a finite numeric array or dlarray, got {other:?}"),
+                    format!("adamupdate: {label} must be a finite numeric array or dlarray, got {__vt_other}", __vt_other = crate::value_text!(other)),
                 ));
             }
         };
@@ -270,13 +270,19 @@ fn optional_finite_scalar(
             } else {
                 Err(deep_learning_error(
                     "adamupdate",
-                    format!("adamupdate: {label} must be a finite numeric scalar, got {value:?}"),
+                    format!(
+                        "adamupdate: {label} must be a finite numeric scalar, got {__vt_value}",
+                        __vt_value = crate::value_text!(value)
+                    ),
                 ))
             }
         }
         other => Err(deep_learning_error(
             "adamupdate",
-            format!("adamupdate: {label} must be a finite numeric scalar, got {other:?}"),
+            format!(
+                "adamupdate: {label} must be a finite numeric scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

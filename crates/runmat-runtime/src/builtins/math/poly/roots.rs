@@ -122,7 +122,8 @@ async fn coefficients_to_complex(value: Value) -> BuiltinResult<Vec<Complex64>> 
             tensor_to_complex(tensor)
         }
         other => Err(roots_error(format!(
-            "roots: expected a numeric vector of polynomial coefficients, got {other:?}"
+            "roots: expected a numeric vector of polynomial coefficients, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

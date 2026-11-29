@@ -76,7 +76,8 @@ pub(super) fn numeric_tensor(value: Value, name: &str) -> BuiltinResult<Tensor> 
             }
         },
         other => Err(invalid(format!(
-            "{name} must be a real numeric array, got {other:?}"
+            "{name} must be a real numeric array, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -95,7 +96,8 @@ pub(super) fn numeric_vector(value: &Value, name: &str) -> BuiltinResult<Vec<f64
         }
         Value::Tensor(_) => Err(invalid(format!("{name} must be a vector"))),
         other => Err(invalid(format!(
-            "{name} must be a real numeric vector, got {other:?}"
+            "{name} must be a real numeric vector, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

@@ -293,7 +293,8 @@ async fn parse_scalar(
             format!("{name}: endpoints must be numeric scalars; received a string-like value"),
         )),
         other => Err(builtin_error(format!(
-            "{name}: endpoints must be numeric scalars; received {other:?}"
+            "{name}: endpoints must be numeric scalars; received {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -351,7 +352,8 @@ async fn parse_count(value: &Value) -> crate::BuiltinResult<usize> {
             parse_tensor_count(&tensor)
         }
         other => Err(builtin_error(format!(
-            "logspace: number of points must be numeric, got {other:?}"
+            "logspace: number of points must be numeric, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

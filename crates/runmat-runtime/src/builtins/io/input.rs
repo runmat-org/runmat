@@ -157,7 +157,10 @@ async fn parse_prompt(value: &Value) -> Result<String, RuntimeError> {
         }
         other => Err(input_error_with(
             &INPUT_ERROR_INVALID_PROMPT_TYPE,
-            format!("input: invalid prompt type ({other:?})"),
+            format!(
+                "input: invalid prompt type ({__vt_other})",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

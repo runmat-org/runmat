@@ -33,7 +33,8 @@ fn parse_explicit(value: &Value) -> BuiltinResult<Vec<usize>> {
         Value::Num(value) => vec![subscripts::positive_float(*value, "accumarray size")?],
         other => {
             return Err(error::invalid(format!(
-                "accumarray size: expected numeric vector, got {other:?}"
+                "accumarray size: expected numeric vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };
@@ -128,7 +129,8 @@ pub(super) fn binary_flag(value: &Value) -> BuiltinResult<bool> {
         Value::Int(value) if value.try_to_usize() == Some(1) => Ok(true),
         Value::LogicalArray(array) if array.data.len() == 1 => Ok(array.data[0] != 0),
         other => Err(error::invalid(format!(
-            "accumarray issparse: expected logical or numeric 0 or 1, got {other:?}"
+            "accumarray issparse: expected logical or numeric 0 or 1, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

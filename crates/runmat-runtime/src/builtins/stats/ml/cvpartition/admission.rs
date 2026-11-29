@@ -191,7 +191,7 @@ pub(super) fn inspect_host_observation_count(value: &Value) -> BuiltinResult<Opt
         Value::CharArray(chars) if chars.rows > 0 => chars.rows,
         Value::Bool(_) | Value::String(_) => 1,
         other => return Err(invalid_argument(format!(
-            "cvpartition: first input must be an observation count or grouping variable, got {other:?}"
+            "cvpartition: first input must be an observation count or grouping variable, got {__vt_other}", __vt_other = crate::value_text!(other)
         ))),
     };
     Ok(Some(n))

@@ -295,7 +295,7 @@ fn labels_from_value(value: &Value, builtin: &'static str) -> BuiltinResult<Vec<
         Value::Tensor(tensor) if tensor::tensor_element_len(tensor) == 0 => Ok(Vec::new()),
         other => Err(plotting_error(
             builtin,
-            format!("{builtin}: tick labels must be a string array or cell array of text, got {other:?}"),
+            format!("{builtin}: tick labels must be a string array or cell array of text, got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }

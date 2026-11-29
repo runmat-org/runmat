@@ -138,7 +138,7 @@ impl LossPayload {
             )),
             other => Err(deep_learning_error(
                 "crossentropy",
-                format!("crossentropy: {label} must be a finite numeric array or dlarray, got {other:?}"),
+                format!("crossentropy: {label} must be a finite numeric array or dlarray, got {__vt_other}", __vt_other = crate::value_text!(other)),
             )),
         }
     }

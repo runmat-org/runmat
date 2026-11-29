@@ -103,7 +103,10 @@ pub(super) fn string_property(
         }
         other => Err(timer_error(
             &TIMER_ERROR_INVALID_PROPERTY,
-            format!("timer: property '{name}' must be text, got {other:?}"),
+            format!(
+                "timer: property '{name}' must be text, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

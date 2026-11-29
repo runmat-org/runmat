@@ -575,7 +575,10 @@ fn numeric_tensor_for_plot(value: Value, context: &'static str) -> BuiltinResult
         Value::Tensor(tensor) => Ok(tensor),
         other => Err(plotting_error(
             context,
-            format!("{context}: expected numeric data, got {other:?}"),
+            format!(
+                "{context}: expected numeric data, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

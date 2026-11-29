@@ -129,7 +129,11 @@ fn parse_digits(value: &Value) -> BuiltinResult<usize> {
         other => {
             return Err(digits_error_with_message(
                 &DIGITS_ERRORS[1],
-                format!("{}: got {other:?}", DIGITS_ERRORS[1].message),
+                format!(
+                    "{}: got {__vt_other}",
+                    DIGITS_ERRORS[1].message,
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };

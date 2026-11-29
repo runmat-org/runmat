@@ -328,7 +328,8 @@ pub(in crate::builtins::strings::text_analytics) fn word_encoding_from_object(
             return Err(encoding_error(
                 fn_name,
                 format!(
-                    "{fn_name}: wordEncoding object has invalid Vocabulary property: {other:?}"
+                    "{fn_name}: wordEncoding object has invalid Vocabulary property: {__vt_other}",
+                    __vt_other = crate::value_text!(other)
                 ),
             ));
         }
@@ -338,7 +339,10 @@ pub(in crate::builtins::strings::text_analytics) fn word_encoding_from_object(
         other => {
             return Err(encoding_error(
                 fn_name,
-                format!("{fn_name}: wordEncoding object has invalid NumWords property: {other:?}"),
+                format!(
+                    "{fn_name}: wordEncoding object has invalid NumWords property: {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ));
         }
     }
@@ -591,7 +595,10 @@ fn object_arg(value: &Value, fn_name: &str, expected: &str) -> BuiltinResult<Obj
         Value::Object(object) => Ok(object.clone()),
         other => Err(encoding_error(
             fn_name,
-            format!("{fn_name}: expected {expected} object, got {other:?}"),
+            format!(
+                "{fn_name}: expected {expected} object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -672,7 +679,7 @@ fn word_input_from_value(value: &Value, fn_name: &str) -> BuiltinResult<WordInpu
         }
         other => Err(encoding_error(
             fn_name,
-            format!("{fn_name}: expected string, character vector, or cell array of words, got {other:?}"),
+            format!("{fn_name}: expected string, character vector, or cell array of words, got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }
@@ -721,7 +728,10 @@ fn numeric_input_from_value(value: &Value, fn_name: &str) -> BuiltinResult<Numer
         }
         other => Err(encoding_error(
             fn_name,
-            format!("{fn_name}: expected numeric positive integer indices, got {other:?}"),
+            format!(
+                "{fn_name}: expected numeric positive integer indices, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -819,7 +829,10 @@ fn numeric_scalar(value: &Value, fn_name: &str, option: &str) -> BuiltinResult<f
         }
         other => Err(encoding_error(
             fn_name,
-            format!("{fn_name}: {option} must be a numeric scalar, got {other:?}"),
+            format!(
+                "{fn_name}: {option} must be a numeric scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -839,7 +852,7 @@ fn parse_bool_scalar(value: &Value, fn_name: &str) -> BuiltinResult<bool> {
                     _ => Err(encoding_error(
                         fn_name,
                         format!(
-                            "{fn_name}: logical scalar option must be true or false, got {value:?}"
+                            "{fn_name}: logical scalar option must be true or false, got {__vt_value}", __vt_value = crate::value_text!(value)
                         ),
                     )),
                 };
@@ -856,7 +869,10 @@ fn parse_bool_scalar(value: &Value, fn_name: &str) -> BuiltinResult<bool> {
         Value::LogicalArray(array) if array.data.len() == 1 => Ok(array.data[0] != 0),
         other => Err(encoding_error(
             fn_name,
-            format!("{fn_name}: logical scalar option must be true or false, got {other:?}"),
+            format!(
+                "{fn_name}: logical scalar option must be true or false, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

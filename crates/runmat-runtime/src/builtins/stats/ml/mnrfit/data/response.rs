@@ -80,7 +80,7 @@ pub(in super::super) async fn response_outcomes(
             numeric_outcomes(vec![f64::from(value)], vec![1, 1], rows, cooperation).await
         }
         other => Err(invalid(format!(
-            "mnrfit: Y must be a numeric, logical, text, categorical, cellstr, or grouped counts response, got {other:?}"
+            "mnrfit: Y must be a numeric, logical, text, categorical, cellstr, or grouped counts response, got {__vt_other}", __vt_other = crate::value_text!(other)
         ))),
     }
 }

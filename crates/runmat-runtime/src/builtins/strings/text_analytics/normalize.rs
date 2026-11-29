@@ -245,7 +245,7 @@ fn normalize_words_value(
             object.class_name()
         ))),
         other => Err(normalize_error(format!(
-            "normalizeWords: expected string scalar/array, character vector/array, or cell text input, got {other:?}"
+            "normalizeWords: expected string scalar/array, character vector/array, or cell text input, got {__vt_other}", __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -295,7 +295,7 @@ fn normalize_cell_item(value: &Value, options: NormalizeOptions) -> BuiltinResul
             )?)))
         }
         other => Err(normalize_error(format!(
-            "normalizeWords: cell elements must be string scalars or character vectors, got {other:?}"
+            "normalizeWords: cell elements must be string scalars or character vectors, got {__vt_other}", __vt_other = crate::value_text!(other)
         ))),
     }
 }

@@ -75,7 +75,8 @@ async fn parse_args(
         }
         other => {
             return Err(sentiment_error(format!(
-                "vaderSentimentScores: expected tokenizedDocument object, got {other:?}"
+                "vaderSentimentScores: expected tokenizedDocument object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )));
         }
     };
@@ -512,7 +513,8 @@ fn numeric_vector(value: &Value, column_name: &str) -> BuiltinResult<Vec<f64>> {
             .map(|item| numeric_scalar(item, column_name))
             .collect(),
         other => Err(sentiment_error(format!(
-            "vaderSentimentScores: {column_name} must be numeric, got {other:?}"
+            "vaderSentimentScores: {column_name} must be numeric, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -528,7 +530,8 @@ fn numeric_scalar(value: &Value, column_name: &str) -> BuiltinResult<f64> {
             column_name,
         ),
         other => Err(sentiment_error(format!(
-            "vaderSentimentScores: {column_name} entries must be numeric scalars, got {other:?}"
+            "vaderSentimentScores: {column_name} entries must be numeric scalars, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -565,7 +568,7 @@ fn modifier_ngrams_from_value(value: &Value, option_name: &str) -> BuiltinResult
         Value::StringArray(array) => phrases_from_string_array(array),
         other => {
             return Err(sentiment_error(format!(
-                "vaderSentimentScores: {option_name} must be a string array, character array, or cell array, got {other:?}"
+                "vaderSentimentScores: {option_name} must be a string array, character array, or cell array, got {__vt_other}", __vt_other = crate::value_text!(other)
             )));
         }
     };

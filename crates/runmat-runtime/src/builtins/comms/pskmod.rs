@@ -398,7 +398,8 @@ impl SymbolInput {
                 Err(pskmod_error("pskmod: X must be numeric or logical"))
             }
             other => Err(pskmod_error(format!(
-                "pskmod: unsupported input type {other:?}"
+                "pskmod: unsupported input type {__vt_other}",
+                __vt_other = crate::value_text!(other)
             ))),
         }
     }
@@ -739,7 +740,8 @@ fn vector_to_symbols(value: &Value, name: &str) -> BuiltinResult<Vec<usize>> {
         Value::Int(i) => Ok(vec![integer_to_symbol_with_name(i, name)?]),
         Value::Bool(b) => Ok(vec![usize::from(*b)]),
         other => Err(pskmod_error(format!(
-            "pskmod: {name} must be a numeric vector, got {other:?}"
+            "pskmod: {name} must be a numeric vector, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

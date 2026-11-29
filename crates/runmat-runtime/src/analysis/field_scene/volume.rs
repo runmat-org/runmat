@@ -342,8 +342,9 @@ fn load_solved_field(
         AnalysisFieldLocation::Element => FieldSupport::Element,
         other => {
             return Err(format!(
-                "field '{}' lives at {other:?}; volume views draw node and element fields",
-                selection.field_id
+                "field '{}' lives at {__vt_other}; volume views draw node and element fields",
+                selection.field_id,
+                __vt_other = crate::value_text!(other)
             ))
         }
     };

@@ -271,7 +271,8 @@ async fn parse_arguments(
                         )));
                     } else {
                         return Err(median_invalid_argument(format!(
-                            "median: unrecognised argument {arg:?}"
+                            "median: unrecognised argument {__vt_arg}",
+                            __vt_arg = crate::value_text!(arg)
                         )));
                     }
                 }
@@ -301,7 +302,8 @@ async fn parse_arguments(
         }
 
         return Err(median_invalid_argument(format!(
-            "median: unrecognised argument {arg:?}"
+            "median: unrecognised argument {__vt_arg}",
+            __vt_arg = crate::value_text!(arg)
         )));
     }
 

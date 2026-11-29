@@ -79,7 +79,8 @@ pub(in crate::builtins::math::linalg::factor) fn dimensions(
         }
         other => {
             return Err(eig_invalid_input(format!(
-                "eig: unsupported input type {other:?}; expected numeric or logical values"
+                "eig: unsupported input type {__vt_other}; expected numeric or logical values",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };

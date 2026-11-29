@@ -428,7 +428,8 @@ async fn preflight_host_options(
         }
         Some(other) => {
             return Err(polyval_error(format!(
-                "polyval: S input must be the structure returned by polyfit, got {other:?}"
+                "polyval: S input must be the structure returned by polyfit, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };
@@ -499,7 +500,8 @@ async fn convert_coefficients(value: Value) -> BuiltinResult<(Vec<Complex64>, bo
         )),
         Value::Complex(re, im) => Ok((vec![Complex64::new(re, im)], im == 0.0)),
         other => Err(polyval_error(format!(
-            "polyval: coefficients must be numeric, got {other:?}"
+            "polyval: coefficients must be numeric, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -591,7 +593,8 @@ async fn convert_points(value: Value) -> BuiltinResult<(NumericArray, bool)> {
             false,
         )),
         other => Err(polyval_error(format!(
-            "polyval: X must be numeric, got {other:?}"
+            "polyval: X must be numeric, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -684,7 +687,8 @@ async fn parse_stats(value: Value, coeff_len: usize) -> BuiltinResult<Option<Pol
         }
         other => {
             return Err(polyval_error(format!(
-                "polyval: S input must be the structure returned by polyfit, got {other:?}"
+                "polyval: S input must be the structure returned by polyfit, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };
@@ -799,7 +803,8 @@ async fn scalar_to_f64(value: Value, context: &str) -> BuiltinResult<f64> {
             Err(polyval_error(format!("{context} must be real-valued")))
         }
         other => Err(polyval_error(format!(
-            "{context} must be a scalar, got {other:?}"
+            "{context} must be a scalar, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

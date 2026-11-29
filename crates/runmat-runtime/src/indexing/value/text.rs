@@ -122,7 +122,10 @@ fn cell_text(value: &Value) -> Result<CellText<'_>, RuntimeError> {
         }
         other => Err(semantic_error(
             "InvalidSliceAssignmentRhs",
-            format!("rhs cell elements must be string scalars or character vectors, got {other:?}"),
+            format!(
+                "rhs cell elements must be string scalars or character vectors, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

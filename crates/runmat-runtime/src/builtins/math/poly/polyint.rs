@@ -292,8 +292,8 @@ async fn parse_polynomial(value: Value) -> BuiltinResult<Polynomial> {
             class: FloatingClass::Double,
         }),
         other => Err(polyint_error(format!(
-            "polyint: expected a numeric coefficient vector, got {:?}",
-            other
+            "polyint: expected a numeric coefficient vector, got {}",
+            crate::value_text!(other)
         ))),
     }
 }
@@ -370,8 +370,8 @@ async fn parse_constant(value: Value) -> BuiltinResult<Complex64> {
         Value::Num(n) => Ok(Complex64::new(n, 0.0)),
         Value::Complex(re, im) => Ok(Complex64::new(re, im)),
         other => Err(polyint_error(format!(
-            "polyint: constant of integration must be numeric, got {:?}",
-            other
+            "polyint: constant of integration must be numeric, got {}",
+            crate::value_text!(other)
         ))),
     }
 }

@@ -168,7 +168,10 @@ fn parse_text_scalar(
             })
         }
         other => Err(error(
-            format!("optimizableVariable: {label} must be a text scalar, got {other:?}"),
+            format!(
+                "optimizableVariable: {label} must be a text scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             descriptor,
         )),
     }
@@ -200,7 +203,10 @@ fn parse_bool(value: &Value, label: &str) -> BuiltinResult<bool> {
         Value::Num(n) if *n == 0.0 || *n == 1.0 => Ok(*n != 0.0),
         Value::Int(i) if i.to_f64() == 0.0 || i.to_f64() == 1.0 => Ok(i.to_f64() != 0.0),
         other => Err(error(
-            format!("optimizableVariable: {label} must be a scalar logical value, got {other:?}"),
+            format!(
+                "optimizableVariable: {label} must be a scalar logical value, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             &ERROR_INVALID_OPTION,
         )),
     }

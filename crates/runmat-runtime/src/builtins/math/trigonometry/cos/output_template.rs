@@ -135,7 +135,10 @@ async fn convert_to_gpu(
         )),
         other => Err(cos_error_with_detail(
             &COS_ERROR_INTERNAL,
-            format!("unsupported result type for GPU output via 'like' ({other:?})"),
+            format!(
+                "unsupported result type for GPU output via 'like' ({__vt_other})",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -258,7 +261,10 @@ async fn convert_to_gpu_complex(
         }
         other => Err(cos_error_with_detail(
             &COS_ERROR_INTERNAL,
-            format!("cannot convert value {other:?} to complex GPU output via 'like'"),
+            format!(
+                "cannot convert value {__vt_other} to complex GPU output via 'like'",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -304,7 +310,10 @@ pub(super) async fn convert_to_host_complex(value: Value) -> BuiltinResult<Value
         Value::Bool(b) => convert_to_host_complex(Value::Num(if b { 1.0 } else { 0.0 })).await,
         other => Err(cos_error_with_detail(
             &COS_ERROR_INTERNAL,
-            format!("cannot convert value {other:?} to complex output via 'like'"),
+            format!(
+                "cannot convert value {__vt_other} to complex output via 'like'",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

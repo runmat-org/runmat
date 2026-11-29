@@ -59,9 +59,7 @@ async fn reshape_builtin(
     {
         return Err(super::error::declared(
             reshape_error(format!(
-                "reshape: unsupported input type {:?}; expected numeric, logical, char, string, cell, or gpu array",
-                value
-            )),
+                "reshape: unsupported input type {}; expected numeric, logical, char, string, cell, or gpu array", crate::value_text!(value))),
             &RESHAPE_ERROR_UNSUPPORTED_INPUT,
         ));
     }
@@ -301,9 +299,7 @@ fn reshape_value(value: Value, dims: &[usize]) -> crate::BuiltinResult<Value> {
         }
         Value::Complex(re, im) => reshape_complex_scalar(re, im, dims),
         other => Err(reshape_error(format!(
-            "reshape: unsupported input type {:?}; expected numeric, logical, char, string, cell, or gpu array",
-            other
-        ))),
+            "reshape: unsupported input type {}; expected numeric, logical, char, string, cell, or gpu array", crate::value_text!(other)))),
     }
 }
 
@@ -423,8 +419,8 @@ async fn parse_size_arguments(
                 Ok(vec![parse_size_scalar(value).await?])
             }
             other => Err(reshape_size_error(format!(
-                "reshape: size vector must be numeric, got {:?}",
-                other
+                "reshape: size vector must be numeric, got {}",
+                crate::value_text!(other)
             ))),
         }
     } else {
@@ -482,8 +478,8 @@ async fn parse_size_scalar(value: &Value) -> crate::BuiltinResult<DimToken> {
         .map_err(|e| reshape_size_error(format!("reshape: {e}")))?
     else {
         return Err(reshape_size_error(format!(
-            "reshape: size arguments must be numeric scalars, got {:?}",
-            value
+            "reshape: size arguments must be numeric scalars, got {}",
+            crate::value_text!(value)
         )));
     };
     Ok(DimToken::Known(dim))

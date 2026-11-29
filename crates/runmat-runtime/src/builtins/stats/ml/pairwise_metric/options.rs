@@ -158,7 +158,10 @@ pub(in crate::builtins::stats::ml) async fn scalar_parameter(
         }
         other => Err(distance_error(
             caller,
-            format!("{caller}: {label} must be a numeric scalar, got {other:?}"),
+            format!(
+                "{caller}: {label} must be a numeric scalar, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

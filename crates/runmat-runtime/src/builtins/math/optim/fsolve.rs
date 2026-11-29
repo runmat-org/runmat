@@ -145,7 +145,10 @@ fn parse_options(value: Option<&Value>) -> BuiltinResult<Option<StructValue>> {
         Some(Value::Struct(options)) => Ok(Some(options.clone())),
         Some(other) => Err(fsolve_error_with_detail(
             &FSOLVE_ERROR_INVALID_ARGUMENT,
-            format!("options must be a struct, got {other:?}"),
+            format!(
+                "options must be a struct, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

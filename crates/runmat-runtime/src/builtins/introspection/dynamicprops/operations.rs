@@ -287,7 +287,10 @@ pub(crate) fn findprop_builtin(
         other => Err(dynamic_error(
             "findprop",
             &DYNAMIC_ERROR_INVALID_TARGET,
-            format!("findprop: target must be object or handle object, got {other:?}"),
+            format!(
+                "findprop: target must be object or handle object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

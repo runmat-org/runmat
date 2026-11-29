@@ -46,7 +46,10 @@ async fn assign_with_leading_index(
                 .await
         }
         other => Err(errors::with_message(
-            format!("setfield: leading indices require a struct array, got {other:?}"),
+            format!(
+                "setfield: leading indices require a struct array, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             &SETFIELD_ERROR_NON_STRUCT_ASSIGNMENT,
         )),
     }
@@ -83,11 +86,12 @@ async fn assign_without_leading_index(
         )),
         other => Err(errors::with_message(
             format!(
-                "setfield unsupported on this value for field '{}': {other:?}",
+                "setfield unsupported on this value for field '{}': {__vt_other}",
                 steps
                     .first()
                     .map(|step| step.name.as_str())
-                    .unwrap_or_default()
+                    .unwrap_or_default(),
+                __vt_other = crate::value_text!(other)
             ),
             &SETFIELD_ERROR_NON_STRUCT_ASSIGNMENT,
         )),
@@ -124,7 +128,10 @@ pub(super) async fn assign_into_value(
             &SETFIELD_ERROR_NON_STRUCT_ASSIGNMENT,
         )),
         other => Err(errors::with_message(
-            format!("Struct contents assignment to a {other:?} object is not supported."),
+            format!(
+                "Struct contents assignment to a {__vt_other} object is not supported.",
+                __vt_other = crate::value_text!(other)
+            ),
             &SETFIELD_ERROR_NON_STRUCT_ASSIGNMENT,
         )),
     }

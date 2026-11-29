@@ -610,7 +610,7 @@ async fn convert_host_value(
         ))?,
         other => Err(deconv_error_with_detail(
             &DECONV_ERROR_INVALID_INPUT,
-            format!("{other:?}"),
+            crate::value_text!(other),
         ))?,
     };
     ensure_vector(hint)?;

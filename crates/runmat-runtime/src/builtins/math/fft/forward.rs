@@ -201,7 +201,13 @@ async fn parse_dimension_arg(value: &Value) -> BuiltinResult<usize> {
         .await
         .map_err(|detail| fft_error_with_detail(&FFT_ERROR_INVALID_DIMENSION, detail))?
         .ok_or_else(|| {
-            fft_error_with_detail(&FFT_ERROR_INVALID_DIMENSION, format!("received {value:?}"))
+            fft_error_with_detail(
+                &FFT_ERROR_INVALID_DIMENSION,
+                format!(
+                    "received {__vt_value}",
+                    __vt_value = crate::value_text!(value)
+                ),
+            )
         })
 }
 

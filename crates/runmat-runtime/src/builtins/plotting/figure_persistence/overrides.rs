@@ -74,7 +74,10 @@ pub(super) fn scalar_string(value: &Value, builtin: &'static str) -> BuiltinResu
         other => Err(persistence_error(
             &ERROR_INVALID_ARGUMENT,
             builtin,
-            format!("{builtin}: expected a string argument, got {other:?}"),
+            format!(
+                "{builtin}: expected a string argument, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

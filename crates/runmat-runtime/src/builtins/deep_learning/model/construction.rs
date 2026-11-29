@@ -71,7 +71,7 @@ pub(super) fn layer_slice<'a>(
         Value::OutputList(values) => Ok(values.as_slice()),
         other => Err(deep_learning_error(
             function,
-            format!("{function}: layers must be a layer object, Layer vector, or cell collection, got {other:?}"),
+            format!("{function}: layers must be a layer object, Layer vector, or cell collection, got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }

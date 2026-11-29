@@ -250,7 +250,10 @@ pub fn elementwise_neg(a: &Value) -> Result<Value, String> {
             };
             Tensor::from_numeric_storage(negated, shape).map(Value::Tensor)
         }
-        _ => Err(format!("Negation not supported for type: -{a:?}")),
+        _ => Err(format!(
+            "Negation not supported for type: -{__vt_a}",
+            __vt_a = crate::value_text!(a)
+        )),
     }
 }
 
@@ -395,7 +398,9 @@ pub async fn elementwise_mul(a: &Value, b: &Value) -> crate::BuiltinResult<Value
         (Value::Num(s), Value::ComplexTensor(m)) => multiply_complex_tensor_scalar(m, *s),
 
         _ => Err(format!(
-            "Element-wise multiplication not supported for types: {a:?} .* {b:?}"
+            "Element-wise multiplication not supported for types: {__vt_a} .* {__vt_b}",
+            __vt_a = crate::value_text!(a),
+            __vt_b = crate::value_text!(b)
         )),
     };
     host.map_err(Into::into)
@@ -682,7 +687,9 @@ pub async fn elementwise_div(a: &Value, b: &Value) -> crate::BuiltinResult<Value
         (Value::Num(s), Value::ComplexTensor(m)) => divide_scalar_complex_tensor(*s, m),
 
         _ => Err(format!(
-            "Element-wise division not supported for types: {a:?} ./ {b:?}"
+            "Element-wise division not supported for types: {__vt_a} ./ {__vt_b}",
+            __vt_a = crate::value_text!(a),
+            __vt_b = crate::value_text!(b)
         )),
     };
     host.map_err(Into::into)
@@ -1016,7 +1023,9 @@ pub(crate) fn power_typed(a: &Value, b: &Value) -> Result<Value, MatrixPowerEval
 
         // Other cases not supported for regular matrix power
         _ => Err(MatrixPowerEvaluationError::UnsupportedOperands(format!(
-            "Power operation not supported for types: {a:?} ^ {b:?}"
+            "Power operation not supported for types: {__vt_a} ^ {__vt_b}",
+            __vt_a = crate::value_text!(a),
+            __vt_b = crate::value_text!(b)
         ))),
     }
 }
@@ -1116,7 +1125,9 @@ pub fn elementwise_pow(a: &Value, b: &Value) -> Result<Value, String> {
         }
 
         _ => Err(format!(
-            "Element-wise power not supported for types: {a:?} .^ {b:?}"
+            "Element-wise power not supported for types: {__vt_a} .^ {__vt_b}",
+            __vt_a = crate::value_text!(a),
+            __vt_b = crate::value_text!(b)
         )),
     }
 }

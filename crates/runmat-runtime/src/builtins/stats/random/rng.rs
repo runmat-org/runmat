@@ -467,7 +467,10 @@ fn parse_state_scalar(value: &Value) -> BuiltinResult<u64> {
         }),
         other => Err(rng_error_with(
             &RNG_ERROR_INVALID_ARGUMENT,
-            format!("rng: unsupported State value {other:?}"),
+            format!(
+                "rng: unsupported State value {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

@@ -181,7 +181,8 @@ impl FillScalar {
                 Ok(FillScalar::Real(ch as u32 as f64))
             }
             other => Err(format!(
-                "fill: fill value must be numeric, logical, or complex scalar (got {other:?})"
+                "fill: fill value must be numeric, logical, or complex scalar (got {__vt_other})",
+                __vt_other = crate::value_text!(other)
             )),
         }
     }
@@ -616,7 +617,8 @@ fn upload_created_output(
         }
         other => {
             return Err(format!(
-                "createArray: cannot preserve GPU FillValue residency for {other:?}"
+                "createArray: cannot preserve GPU FillValue residency for {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )
             .into())
         }
@@ -750,8 +752,8 @@ fn fill_like(fill: &FillScalar, shape: &[usize], proto: &Value) -> crate::Builti
             Err("fill: character, string, and cell prototypes are not supported yet".to_string())
         }
         other => Err(format!(
-            "fill: unsupported prototype type {:?} for 'like' output",
-            other
+            "fill: unsupported prototype type {} for 'like' output",
+            crate::value_text!(other)
         )),
     }
     .map_err(Into::into)

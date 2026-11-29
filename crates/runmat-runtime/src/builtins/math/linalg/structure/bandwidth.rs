@@ -218,8 +218,8 @@ fn value_into_tensor_for(name: &str, value: Value) -> BuiltinResult<Tensor> {
         other => Err(bandwidth_error_with_detail(
             &BANDWIDTH_ERROR_INVALID_INPUT,
             format!(
-                "unsupported input type {:?}; expected numeric or logical values",
-                other
+                "unsupported input type {}; expected numeric or logical values",
+                crate::value_text!(other)
             ),
         )),
     }

@@ -68,7 +68,8 @@ pub(super) async fn input(value: Value) -> BuiltinResult<RescaleInput> {
         }
         other => {
             return Err(error::invalid_input(format!(
-                "expected real numeric or logical input, got {other:?}"
+                "expected real numeric or logical input, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )));
         }
     };
@@ -99,7 +100,8 @@ pub(super) async fn bound(value: Value, label: &str) -> BuiltinResult<BoundOpera
         }
         other => {
             return Err(error::invalid_input(format!(
-                "{label} must be numeric or logical, got {other:?}"
+                "{label} must be numeric or logical, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )));
         }
     };

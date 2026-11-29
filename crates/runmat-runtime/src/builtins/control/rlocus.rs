@@ -334,7 +334,10 @@ fn real_gain_vector(value: Value) -> BuiltinResult<Vec<f64>> {
         }
         other => {
             return Err(rlocus_error(
-                format!("rlocus: k must be a real numeric vector, got {other:?}"),
+                format!(
+                    "rlocus: k must be a real numeric vector, got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
                 &RLOCUS_ERROR_INVALID_ARGUMENT,
             ));
         }

@@ -46,7 +46,10 @@ impl ArrayData {
             }
             other => Err(super::error::detail(
                 &BSXFUN_ERROR_INVALID_INPUT,
-                Some(format!("unsupported input type {other:?}")),
+                Some(format!(
+                    "unsupported input type {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                )),
             )),
         }
     }

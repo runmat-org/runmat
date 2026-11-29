@@ -75,7 +75,8 @@ fn numeric_values(value: &Value) -> BuiltinResult<(Vec<NumericScalar>, Vec<usize
             value.shape().to_vec(),
         )),
         other => Err(error::invalid(format!(
-            "splitapply: G must be a real numeric vector, got {other:?}"
+            "splitapply: G must be a real numeric vector, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

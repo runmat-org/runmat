@@ -58,7 +58,8 @@ pub(super) fn complex_scalar(value: &Value, label: &str) -> BuiltinResult<(f64, 
             Ok((if array.data[0] != 0 { 1.0 } else { 0.0 }, 0.0))
         }
         other => Err(invalid(format!(
-            "decomposition: {label} must be scalar, got {other:?}"
+            "decomposition: {label} must be scalar, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

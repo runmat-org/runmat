@@ -498,7 +498,10 @@ fn matrix_order(value: &Value) -> BuiltinResult<usize> {
         Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::Complex(_, _) => (1, 1),
         other => {
             return Err(error_with_detail(
-                format!("eigs: unsupported matrix input {other:?}"),
+                format!(
+                    "eigs: unsupported matrix input {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
                 &ERROR_INVALID_INPUT,
             ));
         }

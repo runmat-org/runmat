@@ -60,7 +60,7 @@ pub(in crate::builtins::math::elementwise::bsxfun) fn value(
         other => Err(super::super::error::detail(
             &BSXFUN_ERROR_FUNCTION_ERROR,
             Some(format!(
-                "callback must return scalar numeric, logical, complex, or character values (got {other:?})"
+                "callback must return scalar numeric, logical, complex, or character values (got {__vt_other})", __vt_other = crate::value_text!(other)
             )),
         )),
     }

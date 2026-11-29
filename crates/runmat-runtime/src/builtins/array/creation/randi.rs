@@ -546,7 +546,8 @@ async fn randi_like(
         )),
         Value::Cell(_) => Err(builtin_error("randi: cell prototypes are not supported")),
         other => Err(builtin_error(format!(
-            "randi: unsupported prototype {other:?}"
+            "randi: unsupported prototype {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -693,7 +694,8 @@ async fn parse_bounds(value: Value) -> crate::BuiltinResult<Bounds> {
                 .map_err(|e| builtin_error(format!("randi: {e}")))?
             else {
                 return Err(builtin_error(format!(
-                    "randi: unsupported bounds argument {other:?}"
+                    "randi: unsupported bounds argument {__vt_other}",
+                    __vt_other = crate::value_text!(other)
                 )));
             };
             parse_upper_num(raw)
@@ -829,7 +831,8 @@ fn shape_from_value(value: &Value) -> crate::BuiltinResult<Vec<usize>> {
         Value::Cell(cell) => Ok(cell.shape().to_vec()),
         Value::Num(_) | Value::Int(_) | Value::Bool(_) => Ok(vec![1, 1]),
         other => Err(builtin_error(format!(
-            "randi: unsupported prototype {other:?}"
+            "randi: unsupported prototype {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

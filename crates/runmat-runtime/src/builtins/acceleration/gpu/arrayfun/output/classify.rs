@@ -74,7 +74,7 @@ pub(in crate::builtins::acceleration::gpu::arrayfun) fn classify_value(
         other => Err(arrayfun_error_with_detail(
             &ARRAYFUN_ERROR_UNIFORM_OUTPUT_TYPE,
             format!(
-                "callback must return scalar numeric, logical, character, or complex values for UniformOutput=true (got {other:?})"
+                "callback must return scalar numeric, logical, character, or complex values for UniformOutput=true (got {__vt_other})", __vt_other = crate::value_text!(other)
             ),
         )),
     }

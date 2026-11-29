@@ -96,7 +96,10 @@ fn host_value_to_tensor(context: OutputPrototypeContext, value: Value) -> Builti
         )),
         other => Err(context.described_error(
             context.invalid_argument,
-            format!("unsupported prototype conversion to GPU output ({other:?})"),
+            format!(
+                "unsupported prototype conversion to GPU output ({__vt_other})",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

@@ -23,7 +23,10 @@ pub fn scalar_from_value(value: &Value) -> Result<SymbolicExpr, RuntimeError> {
         }
         other => Err(semantic_error(
             "InvalidSymbolicFunctionArgument",
-            format!("symbolic function arguments must be scalar values, got {other:?}"),
+            format!(
+                "symbolic function arguments must be scalar values, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

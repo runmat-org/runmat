@@ -98,8 +98,9 @@ async fn struct_builtin(rest: crate::call::BuiltinArguments) -> BuiltinResult<Va
             Value::LogicalArray(logical) if logical.data.is_empty() => empty_struct_array(),
             other => Err(struct_error_with_message(
                 format!(
-                    "{} (got {other:?})",
-                    STRUCT_ERROR_INVALID_SINGLE_INPUT.message
+                    "{} (got {__vt_other})",
+                    STRUCT_ERROR_INVALID_SINGLE_INPUT.message,
+                    __vt_other = crate::value_text!(other)
                 ),
                 &STRUCT_ERROR_INVALID_SINGLE_INPUT,
             )),

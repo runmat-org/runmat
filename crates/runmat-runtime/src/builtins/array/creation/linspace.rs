@@ -239,7 +239,8 @@ fn parse_scalar_host(
             format!("{name}: endpoints must be numeric scalars; received a string-like value"),
         )),
         other => Err(builtin_error(format!(
-            "{name}: endpoints must be numeric scalars; received {other:?}"
+            "{name}: endpoints must be numeric scalars; received {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -314,7 +315,7 @@ fn parse_count_host(value: &Value) -> crate::BuiltinResult<Count> {
         Value::GpuTensor(_) => unreachable!("GpuTensor handled by parse_count"),
         other => Err(linspace_error_with_detail(
             &LINSPACE_ERROR_COUNT_NOT_SCALAR,
-            format!("got {other:?}"),
+            format!("got {__vt_other}", __vt_other = crate::value_text!(other)),
         )),
     }
 }

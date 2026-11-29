@@ -43,7 +43,8 @@ pub(super) async fn diff_gpu(
             }
             other => {
                 return Err(diff_invalid_input(format!(
-                    "unsupported gathered resident input {other:?}"
+                    "unsupported gathered resident input {__vt_other}",
+                    __vt_other = crate::value_text!(other)
                 )))
             }
         };

@@ -252,7 +252,8 @@ impl ParsedInf {
                 continue;
             }
             return Err(builtin_error(format!(
-                "inf: unsupported dimension or option {arg:?}"
+                "inf: unsupported dimension or option {__vt_arg}",
+                __vt_arg = crate::value_text!(arg)
             )));
         }
 

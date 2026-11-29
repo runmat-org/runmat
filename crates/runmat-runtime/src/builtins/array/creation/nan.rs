@@ -251,7 +251,8 @@ impl ParsedNan {
                 continue;
             }
             return Err(builtin_error(format!(
-                "nan: unsupported dimension or option {arg:?}"
+                "nan: unsupported dimension or option {__vt_arg}",
+                __vt_arg = crate::value_text!(arg)
             )));
         }
 

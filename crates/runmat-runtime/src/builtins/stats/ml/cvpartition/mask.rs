@@ -84,7 +84,8 @@ pub(super) fn admit_mask(
         Value::Object(object) if object.is_class(CVPARTITION_CLASS) => object,
         other => {
             return Err(invalid_argument(format!(
-                "cvpartition: expected cvpartition object, got {other:?}"
+                "cvpartition: expected cvpartition object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };
@@ -156,7 +157,8 @@ pub(super) fn mask_from_partition(
         Value::Object(object) if object.is_class(CVPARTITION_CLASS) => object,
         other => {
             return Err(invalid_argument(format!(
-                "cvpartition: expected cvpartition object, got {other:?}"
+                "cvpartition: expected cvpartition object, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };
@@ -253,7 +255,8 @@ pub(super) fn selected_indices(value: &Value, cols: usize) -> BuiltinResult<Vec<
             .collect(),
         other => {
             return Err(invalid_argument(format!(
-                "cvpartition: index must be numeric, logical, or 'all', got {other:?}"
+                "cvpartition: index must be numeric, logical, or 'all', got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };

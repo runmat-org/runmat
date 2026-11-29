@@ -26,7 +26,8 @@ pub async fn get_p_builtin(obj: Value) -> crate::BuiltinResult<Value> {
             }
         }
         other => Err(build_runtime_error(format!(
-            "get.p: requires object receiver (got {other:?})"
+            "get.p: requires object receiver (got {__vt_other})",
+            __vt_other = crate::value_text!(other)
         ))
         .with_builtin("get.p")
         .with_identifier("RunMat:GetPReceiverInvalid")
@@ -57,7 +58,8 @@ pub async fn set_p_builtin(obj: Value, val: Value) -> crate::BuiltinResult<Value
             Ok(Value::Object(o.finish()))
         }
         other => Err(build_runtime_error(format!(
-            "set.p: requires object receiver (got {other:?})"
+            "set.p: requires object receiver (got {__vt_other})",
+            __vt_other = crate::value_text!(other)
         ))
         .with_builtin("set.p")
         .with_identifier("RunMat:SetPReceiverInvalid")

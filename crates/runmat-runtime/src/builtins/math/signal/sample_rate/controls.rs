@@ -199,7 +199,10 @@ pub(super) async fn scalar_f64_option(value: &Value) -> BuiltinResult<f64> {
         return Err(sample_error_with_detail(
             RESAMPLE_NAME,
             &SAMPLE_ERROR_INVALID_OPTION,
-            format!("expected scalar option, received {value:?}"),
+            format!(
+                "expected scalar option, received {__vt_value}",
+                __vt_value = crate::value_text!(value)
+            ),
         ));
     };
     if !raw.is_finite() || raw < 0.0 {
@@ -311,7 +314,10 @@ pub(super) async fn parse_factor(value: &Value, builtin: &'static str) -> Builti
         return Err(sample_error_with_detail(
             builtin,
             &SAMPLE_ERROR_INVALID_FACTOR,
-            format!("received {value:?}"),
+            format!(
+                "received {__vt_value}",
+                __vt_value = crate::value_text!(value)
+            ),
         ));
     };
     parse_positive_integer(raw, builtin, &SAMPLE_ERROR_INVALID_FACTOR)
@@ -333,7 +339,10 @@ pub(super) async fn parse_phase(
             return Err(sample_error_with_detail(
                 builtin,
                 &SAMPLE_ERROR_INVALID_PHASE,
-                format!("received {value:?}"),
+                format!(
+                    "received {__vt_value}",
+                    __vt_value = crate::value_text!(value)
+                ),
             ));
         };
         parse_nonnegative_integer(raw, builtin, &SAMPLE_ERROR_INVALID_PHASE)?

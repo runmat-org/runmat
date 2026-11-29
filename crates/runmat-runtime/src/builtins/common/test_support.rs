@@ -649,7 +649,11 @@ pub fn gather(value: Value) -> Result<Tensor, crate::RuntimeError> {
             )
             .map_err(|e| build_runtime_error(format!("gather: {e}")).build())
         }
-        other => Err(build_runtime_error(format!("gather: unsupported value {other:?}")).build()),
+        other => Err(build_runtime_error(format!(
+            "gather: unsupported value {__vt_other}",
+            __vt_other = crate::value_text!(other)
+        ))
+        .build()),
     }
 }
 

@@ -332,7 +332,8 @@ pub(crate) fn select_rows_in_context(
         }
         _ if rows.len() == 1 && rows[0] == 0 => Ok(value.clone()),
         other => Err(invalid_variable(format!(
-            "table: row selection unsupported for variable {other:?}"
+            "table: row selection unsupported for variable {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

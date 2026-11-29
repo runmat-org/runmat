@@ -67,7 +67,8 @@ fn parse_borrowed(value: &Value) -> BuiltinResult<Vec<Vec<usize>>> {
         }
         Value::Cell(cell) => parse_cell_columns(cell.data_owner().as_slice()),
         other => Err(error::invalid(format!(
-            "accumarray: unsupported subscript input {other:?}"
+            "accumarray: unsupported subscript input {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

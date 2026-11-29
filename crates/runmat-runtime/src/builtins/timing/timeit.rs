@@ -321,7 +321,10 @@ fn prepare_callable(
             num_outputs,
         }),
         other => Err(timeit_error_with_message(
-            format!("timeit: first argument must be a function handle, got {other:?}"),
+            format!(
+                "timeit: first argument must be a function handle, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
             &TIMEIT_ERROR_FIRST_ARG_KIND,
         )),
     }

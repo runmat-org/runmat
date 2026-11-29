@@ -47,7 +47,8 @@ impl GroupingInput {
                 Err(error::invalid("grp2idx: complex input is not supported"))
             }
             other => Err(error::invalid(format!(
-                "grp2idx: unsupported grouping input {other:?}"
+                "grp2idx: unsupported grouping input {__vt_other}",
+                __vt_other = crate::value_text!(other)
             ))),
         }
     }

@@ -537,8 +537,8 @@ async fn extract_matrix(value: Value) -> BuiltinResult<RowMajorMatrix> {
             "lu: character data is not supported; convert to numeric values first",
         )),
         other => Err(lu_invalid_input(format!(
-            "lu: unsupported input type {:?}",
-            other
+            "lu: unsupported input type {}",
+            crate::value_text!(other)
         ))),
     }
 }

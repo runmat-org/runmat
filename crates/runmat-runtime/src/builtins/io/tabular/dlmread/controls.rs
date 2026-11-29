@@ -204,7 +204,10 @@ pub(super) fn parse_delimiter(value: &Value) -> BuiltinResult<DelimiterSpec> {
         }
         _ => Err(dlmread_error_with(
             &DLMREAD_ERROR_DELIMITER,
-            format!("dlmread: unsupported delimiter value {value:?}"),
+            format!(
+                "dlmread: unsupported delimiter value {__vt_value}",
+                __vt_value = crate::value_text!(value)
+            ),
         )),
     }
 }
@@ -311,7 +314,10 @@ pub(super) fn value_to_start_index(value: &Value, name: &str) -> BuiltinResult<u
         }
         _ => Err(dlmread_error_with(
             &DLMREAD_ERROR_INDEX,
-            format!("dlmread: expected numeric scalar for {name}, got {value:?}"),
+            format!(
+                "dlmread: expected numeric scalar for {name}, got {__vt_value}",
+                __vt_value = crate::value_text!(value)
+            ),
         )),
     }
 }
@@ -332,7 +338,8 @@ pub(super) fn resolve_path(value: &Value) -> BuiltinResult<PathBuf> {
         other => Err(dlmread_error_with(
             &DLMREAD_ERROR_FILENAME,
             format!(
-                "dlmread: expected filename as string scalar or character vector, got {other:?}"
+                "dlmread: expected filename as string scalar or character vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             ),
         )),
     }

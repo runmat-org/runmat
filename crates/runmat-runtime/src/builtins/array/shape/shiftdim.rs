@@ -327,7 +327,10 @@ fn value_shape(value: &Value) -> Result<Vec<usize>, RuntimeError> {
         Value::SparseTensor(array) => Ok(vec![array.rows, array.cols]),
         other => Err(shiftdim_error(
             &SHIFTDIM_ERROR_UNSUPPORTED_INPUT,
-            format!("shiftdim: unsupported input type {other:?}"),
+            format!(
+                "shiftdim: unsupported input type {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -399,7 +402,10 @@ async fn permute_value(value: Value, order: &[usize]) -> crate::BuiltinResult<Va
         )),
         other => Err(shiftdim_error(
             &SHIFTDIM_ERROR_UNSUPPORTED_INPUT,
-            format!("shiftdim: unsupported input type {other:?}"),
+            format!(
+                "shiftdim: unsupported input type {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }
@@ -454,7 +460,10 @@ fn reshape_value(value: Value, shape: &[usize]) -> crate::BuiltinResult<Value> {
         }
         other => Err(shiftdim_error(
             &SHIFTDIM_ERROR_UNSUPPORTED_INPUT,
-            format!("shiftdim: input representation cannot express shape {shape:?}: {other:?}"),
+            format!(
+                "shiftdim: input representation cannot express shape {shape:?}: {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

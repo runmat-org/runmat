@@ -526,7 +526,10 @@ pub(super) fn bound_excitation_vec_from_value(
             return Err(builtin_error(
                 builtin,
                 &ERROR_INPUT,
-                format!("expected a typed FEA excitation object or cell array; got {other:?}"),
+                format!(
+                    "expected a typed FEA excitation object or cell array; got {__vt_other}",
+                    __vt_other = crate::value_text!(other)
+                ),
             ))
         }
     };
@@ -538,7 +541,7 @@ pub(super) fn bound_excitation_vec_from_value(
                     builtin,
                     &ERROR_INPUT,
                     format!(
-                        "excitation cells may contain only typed FEA excitation objects; got {value:?}"
+                        "excitation cells may contain only typed FEA excitation objects; got {__vt_value}", __vt_value = crate::value_text!(value)
                     ),
                 ));
             };

@@ -320,7 +320,7 @@ fn real_matrix_input(value: &Value, fn_name: &str) -> BuiltinResult<RealRows> {
             "{fn_name}: complex matrix input requires both matrix inputs to be complex-compatible"
         ))),
         other => Err(similarity_error(format!(
-            "{fn_name}: expected tokenizedDocument, bag model, word vector, or numeric matrix input, got {other:?}"
+            "{fn_name}: expected tokenizedDocument, bag model, word vector, or numeric matrix input, got {__vt_other}", __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -390,7 +390,8 @@ fn complex_matrix_input(value: &Value, fn_name: &str) -> BuiltinResult<ComplexRo
             ComplexRows::new(real.rows, real.cols, rows)
         }
         other => Err(similarity_error(format!(
-            "{fn_name}: expected numeric matrix input, got {other:?}"
+            "{fn_name}: expected numeric matrix input, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -656,7 +657,7 @@ fn ngrams_from_bag(object: &ObjectInstance) -> BuiltinResult<Vec<Vec<String>>> {
     })?;
     let Value::StringArray(array) = value else {
         return Err(similarity_error(format!(
-            "cosineSimilarity: bagOfNgrams Ngrams property must be a string array, got {value:?}"
+            "cosineSimilarity: bagOfNgrams Ngrams property must be a string array, got {__vt_value}", __vt_value = crate::value_text!(value)
         )));
     };
     let mut out = Vec::with_capacity(array.rows);

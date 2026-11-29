@@ -656,7 +656,7 @@ async fn extract_argument_data(value: Value) -> BuiltinResult<ArgumentData> {
                         }
                         other => {
                             return Err(string_flow(format!(
-                                "string: unsupported cell format argument {other:?}; expected scalar text or numeric values"
+                                "string: unsupported cell format argument {__vt_other}; expected scalar text or numeric values", __vt_other = crate::value_text!(other)
                             )))
                         }
                     };
@@ -1001,8 +1001,8 @@ fn cell_element_to_string(value: &Value) -> BuiltinResult<StringElement> {
             }
         }
         other => Err(string_flow(format!(
-            "string: unsupported cell element type {:?}; expected text or scalar values",
-            other
+            "string: unsupported cell element type {}; expected text or scalar values",
+            crate::value_text!(other)
         ))),
     }
 }

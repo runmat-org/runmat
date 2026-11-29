@@ -390,7 +390,8 @@ fn numeric_vector(value: &Value) -> BuiltinResult<Vec<f64>> {
         Value::Bool(b) => Ok(vec![if *b { 1.0 } else { 0.0 }]),
         Value::Tensor(tensor) => Ok(tensor_utils::tensor_values_f64(tensor)),
         other => Err(fcontour_invalid(format!(
-            "expected numeric vector, got {other:?}"
+            "expected numeric vector, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -533,7 +534,8 @@ fn parse_fcontour_level_list(value: &Value) -> BuiltinResult<ContourLevelSpec> {
         }
         other => {
             return Err(fcontour_invalid(format!(
-                "LevelList must be a real numeric vector, got {other:?}"
+                "LevelList must be a real numeric vector, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
             )))
         }
     };
@@ -807,7 +809,10 @@ fn contour_value_to_scalar(value: Value) -> BuiltinResult<f64> {
         }
         other => Err(fcontour_error_with_detail(
             &FCONTOUR_ERROR_EVALUATION,
-            format!("function output must be a scalar real numeric value, got {other:?}"),
+            format!(
+                "function output must be a scalar real numeric value, got {__vt_other}",
+                __vt_other = crate::value_text!(other)
+            ),
         )),
     }
 }

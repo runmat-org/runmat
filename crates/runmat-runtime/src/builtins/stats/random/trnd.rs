@@ -205,7 +205,10 @@ async fn parse_shape_args(
             Ok(None) => {
                 return Err(trnd_error(
                     &ERROR_INVALID_ARGUMENT,
-                    format!("trnd: invalid size argument: {arg:?}"),
+                    format!(
+                        "trnd: invalid size argument: {__vt_arg}",
+                        __vt_arg = crate::value_text!(arg)
+                    ),
                 ));
             }
             Err(err) => return Err(trnd_error(&ERROR_INVALID_ARGUMENT, err)),

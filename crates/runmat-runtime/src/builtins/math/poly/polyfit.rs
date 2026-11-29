@@ -549,7 +549,8 @@ fn parse_degree(value: &Value) -> BuiltinResult<usize> {
             parse_degree(&Value::Num(if l.data[0] != 0 { 1.0 } else { 0.0 }))
         }
         other => Err(polyfit_argument_error(format!(
-            "polyfit: degree must be a scalar numeric value, got {other:?}"
+            "polyfit: degree must be a scalar numeric value, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -582,7 +583,8 @@ async fn real_vector(context: &str, label: &str, value: Value) -> BuiltinResult<
             "{context}: {label} must be real-valued; complex inputs are not supported"
         ))),
         other => Err(polyfit_error(format!(
-            "{context}: expected {label} to be a numeric vector, got {other:?}"
+            "{context}: expected {label} to be a numeric vector, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -634,7 +636,8 @@ async fn complex_vector(
             complex_vector(context, label, Value::Tensor(gathered)).await
         }
         other => Err(polyfit_error(format!(
-            "{context}: expected {label} to be a numeric vector, got {other:?}"
+            "{context}: expected {label} to be a numeric vector, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }

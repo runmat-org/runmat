@@ -650,7 +650,8 @@ pub(in crate::builtins::table) fn into_table_object(
     match value {
         Value::Object(object) if is_tabular_class(&object) => Ok(object),
         other => Err(invalid_argument(format!(
-            "{context}: expected table, got {other:?}"
+            "{context}: expected table, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -662,7 +663,8 @@ pub(in crate::builtins::table) fn into_timetable_object(
     match value {
         Value::Object(object) if object.is_class(TIMETABLE_CLASS) => Ok(object),
         other => Err(invalid_argument(format!(
-            "{context}: expected timetable, got {other:?}"
+            "{context}: expected timetable, got {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
     }
 }
@@ -679,7 +681,8 @@ pub(crate) fn table_variables_ref(object: &ObjectInstance) -> BuiltinResult<Opti
     match object.properties().get(TABLE_VARIABLES_FIELD) {
         Some(Value::Struct(st)) => Ok(Some(st)),
         Some(other) => Err(invalid_variable(format!(
-            "table: invalid internal variable storage {other:?}"
+            "table: invalid internal variable storage {__vt_other}",
+            __vt_other = crate::value_text!(other)
         ))),
         None => Ok(None),
     }

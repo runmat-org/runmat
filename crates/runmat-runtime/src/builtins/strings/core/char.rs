@@ -200,7 +200,7 @@ fn value_to_char_rows(value: &Value) -> BuiltinResult<Vec<Vec<Utf16CodeUnit>>> {
         | Value::Composite(_)
         | Value::Foreign(_)
         | Value::OutputList(_) => Err(char_error_with_message(
-            format!("char: unsupported input type {:?}", value),
+            format!("char: unsupported input type {}", crate::value_text!(value)),
             &CHAR_ERROR_INVALID_INPUT,
         )),
     }
