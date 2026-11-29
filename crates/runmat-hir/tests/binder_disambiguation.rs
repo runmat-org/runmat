@@ -86,11 +86,13 @@ fn array_indexing_remains_index() {
 
 #[test]
 fn selected_bare_constructor_uses_dynamic_call_without_shadowing_local_bindings() {
+    // A selected bare constructor that is not a registered builtin, so only the
+    // selection makes the bare name a call (uigridlayout is now registered).
     let names = [runmat_builtins::BuiltinCatalogIdentity {
-        name: "uigridlayout",
+        name: "selected_bare_probe",
     }];
     let selected = LoweringContext::empty().with_selected_bare_calls(&names);
-    let ast = parse("g = uigridlayout; h = uigridlayout();").unwrap();
+    let ast = parse("g = selected_bare_probe; h = selected_bare_probe();").unwrap();
     assert!(lower(&ast, &LoweringContext::empty()).is_err());
     let assembly = lower(&ast, &selected).unwrap().assembly;
     let body = &assembly.functions[assembly.entrypoints[0].target.0]
@@ -105,12 +107,12 @@ fn selected_bare_constructor_uses_dynamic_call_without_shadowing_local_bindings(
             panic!("expected a contextual call");
         };
         assert!(matches!(&call.callee, HirCallableRef::Unresolved(name)
-            if name.0.len() == 1 && name.0[0].0 == "uigridlayout"));
+            if name.0.len() == 1 && name.0[0].0 == "selected_bare_probe"));
         assert!(call.args.is_empty());
         assert_eq!(call.bare_identifier, index == 0);
     }
 
-    let variable = parse("uigridlayout = 7; g = uigridlayout;").unwrap();
+    let variable = parse("selected_bare_probe = 7; g = selected_bare_probe;").unwrap();
     let assembly = lower(&variable, &selected).unwrap().assembly;
     let body = &assembly.functions[assembly.entrypoints[0].target.0]
         .body
@@ -120,7 +122,7 @@ fn selected_bare_constructor_uses_dynamic_call_without_shadowing_local_bindings(
         if matches!(&expression.kind, HirExprKind::Binding(_)))
     );
 
-    let local = parse("g = uigridlayout;\nfunction g = uigridlayout()\ng = 7;\nend").unwrap();
+    let local = parse("g = selected_bare_probe;\nfunction g = selected_bare_probe()\ng = 7;\nend").unwrap();
     let assembly = lower(&local, &selected).unwrap().assembly;
     let body = &assembly.functions[assembly.entrypoints[0].target.0]
         .body

@@ -669,7 +669,13 @@ impl LoweringCtx {
             .last()
             .and_then(|aliases| aliases.get(name))
         {
-            if let Some(function) = self.function_names.get(target_name) {
+            // A private alias targets either a published primary function
+            // or a function declared in the current source module.
+            if let Some(function) = self.function_names.get(target_name).or_else(|| {
+                self.module_function_names
+                    .get(&self.module)
+                    .and_then(|names| names.get(target_name))
+            }) {
                 return Some(*function);
             }
         }
