@@ -15840,7 +15840,10 @@ pub(crate) fn local_function_named(
         .filter(|function| !function.publishes_global_name() && function.display_name == name)
         .map(|function| function.function);
     let selected = matches.next();
-    assert!(matches.next().is_none(), "local function {name} is ambiguous");
+    assert!(
+        matches.next().is_none(),
+        "local function {name} is ambiguous"
+    );
     selected
 }
 
