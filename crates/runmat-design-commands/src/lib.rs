@@ -217,6 +217,10 @@ pub enum SelectKind {
     PowerPort,
     /// A schematic directive: a differential pair, a blanket, a net's class or parameters.
     Directive,
+    /// A sheet's bus (`bus D = [D0, D1]`).
+    Bus,
+    /// A sheet's harness of an interface (`harness USB : usb2`).
+    Harness,
 }
 
 impl SelectKind {
@@ -285,6 +289,8 @@ impl SelectKind {
             NoErc => "No-ERC mark",
             PowerPort => "power port",
             Directive => "directive",
+            Bus => "bus",
+            Harness => "harness",
         }
     }
 }

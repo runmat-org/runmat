@@ -368,8 +368,14 @@ pub(super) fn bus(e: &mut Editor) -> Result<String, EditError> {
         .value_str("name")
         .ok_or_else(|| EditError::new("name the bus, as D[0..7]"))?;
     let (name, members) = expand_bus(&written)?;
-    let sheet = page_sheet(e)?;
-    if sheet.buses.iter().any(|b| b.name == name) {
+    let sheet = edited_sheet(e)?;
+    // Under Edit (the request's `replace` names the bus's row) the bus is written again in place.
+    let replaced = replaced_decl(e, "bus")?;
+    if sheet
+        .buses
+        .iter()
+        .any(|b| b.name == name && Some(&b.source) != replaced.as_ref())
+    {
         return Err(EditError::new(format!(
             "sheet `{}` already has bus {name}",
             sheet.name
@@ -382,9 +388,160 @@ pub(super) fn bus(e: &mut Editor) -> Result<String, EditError> {
         source: Default::default(),
     })
     .map_err(|e| EditError::new(e.0))?;
-    let block = e.block(&sheet.name)?;
-    e.insert(&block, &["bus", "net", "component", "port"], &text);
+    write_decl(
+        e,
+        &sheet.name,
+        replaced,
+        &["bus", "net", "component", "port"],
+        &text,
+    )?;
     Ok(format!("Bus {name} with {count} member(s)"))
+}
+
+/// The sheet a bus or harness goes on: under Edit, the sheet of the row it changes.
+fn edited_sheet<'a>(e: &Editor<'a>) -> Result<&'a SheetDef, EditError> {
+    match e.request.replace.as_deref().and_then(bus_row) {
+        Some((_, sheet, _)) => e.own_sheet(sheet),
+        None => page_sheet(e),
+    }
+}
+
+/// The sheet, kind (`bus` or `harness`) and name a bus or harness row names
+/// (`bus:main/D`, `harness:main/USB`).
+pub(super) fn bus_row(id: &str) -> Option<(&str, &str, &str)> {
+    let (kind, rest) = id.split_once(':')?;
+    if kind != "bus" && kind != "harness" {
+        return None;
+    }
+    let (sheet, name) = rest.split_once('/')?;
+    (!name.is_empty()).then_some((kind, sheet, name))
+}
+
+/// The statement a `replace` row of `kind` names, when the request edits one: its source span.
+fn replaced_decl(e: &Editor, kind: &str) -> Result<Option<runmat_rules::SourceKey>, EditError> {
+    let Some((k, sheet_name, name)) = e.request.replace.as_deref().and_then(bus_row) else {
+        return Ok(None);
+    };
+    if k != kind {
+        return Ok(None);
+    }
+    decl_source(e, k, sheet_name, name).map(Some)
+}
+
+fn decl_source(
+    e: &Editor,
+    kind: &str,
+    sheet_name: &str,
+    name: &str,
+) -> Result<runmat_rules::SourceKey, EditError> {
+    let sheet = e.own_sheet(sheet_name)?;
+    let found = if kind == "bus" {
+        sheet
+            .buses
+            .iter()
+            .find(|b| b.name == name)
+            .map(|b| b.source.clone())
+    } else {
+        sheet
+            .harnesses
+            .iter()
+            .find(|h| h.name == name)
+            .map(|h| h.source.clone())
+    };
+    found.ok_or_else(|| EditError::new(format!("sheet {sheet_name} has no {kind} `{name}`")))
+}
+
+/// Writes a declaration: in place of the one `replaced` names, else after `after` in the sheet.
+fn write_decl(
+    e: &mut Editor,
+    sheet_name: &str,
+    replaced: Option<runmat_rules::SourceKey>,
+    after: &[&str],
+    text: &str,
+) -> Result<(), EditError> {
+    match replaced {
+        Some(old) => e.replace(old.start as usize, old.end as usize, text.trim().to_owned()),
+        None => {
+            let block = e.block(sheet_name)?;
+            e.insert(&block, after, text);
+        }
+    }
+    Ok(())
+}
+
+/// `circuit.delete` on a bus or harness row: its declaration goes. The nets that used its
+/// members keep their names.
+pub(super) fn delete_bus(
+    e: &mut Editor,
+    kind: &str,
+    sheet_name: &str,
+    name: &str,
+) -> Result<String, EditError> {
+    let source = decl_source(e, kind, sheet_name, name)?;
+    if kind == "bus" {
+        let sheet = e.own_sheet(sheet_name)?;
+        let bound = sheet.instances.iter().find_map(|i| {
+            i.bindings.iter().find_map(|(port, b)| {
+                matches!(b, Binding::BusIndexed { bus, .. } if bus == name)
+                    .then(|| format!("{}.{port}", i.name))
+            })
+        });
+        if let Some(at) = bound {
+            return Err(EditError::new(format!(
+                "bus {name} is bound to {at}; bind that port to something else first"
+            )));
+        }
+    }
+    e.remove_statement(source.start as usize, source.end as usize);
+    Ok(format!("{kind} {name}"))
+}
+
+/// The values Edit reopens a bus (`D[0..7]`) or a harness (its name and interface) in.
+pub(super) fn bus_form(
+    project: &crate::runtime::Project,
+    kind: &str,
+    sheet_name: &str,
+    name: &str,
+) -> Result<(&'static str, serde_json::Value), EditError> {
+    use serde_json::json;
+    let sheet = project
+        .design
+        .sheets
+        .get(sheet_name)
+        .ok_or_else(|| EditError::new(format!("the circuit has no sheet `{sheet_name}`")))?;
+    if kind == "harness" {
+        let h = sheet
+            .harnesses
+            .iter()
+            .find(|h| h.name == name)
+            .ok_or_else(|| EditError::new(format!("sheet {sheet_name} has no harness `{name}`")))?;
+        return Ok((
+            "schematic.place-harness",
+            json!({ "name": h.name, "interface": h.interface }),
+        ));
+    }
+    let b = sheet
+        .buses
+        .iter()
+        .find(|b| b.name == name)
+        .ok_or_else(|| EditError::new(format!("sheet {sheet_name} has no bus `{name}`")))?;
+    Ok(("schematic.place-bus", json!({ "name": bus_written(b) })))
+}
+
+/// A bus as Bus writes it: `D[first..last]` from its first and last members (`D0` … `D7`),
+/// else its name alone when they aren't numbered.
+fn bus_written(b: &BusDecl) -> String {
+    let index = |m: &String| {
+        m.strip_prefix(b.name.as_str())
+            .and_then(|i| i.parse::<u32>().ok())
+    };
+    match (
+        b.members.first().and_then(index),
+        b.members.last().and_then(index),
+    ) {
+        (Some(first), Some(last)) => format!("{}[{first}..{last}]", b.name),
+        _ => b.name.clone(),
+    }
 }
 
 /// `schematic.place-harness`: declares a harness of one of the circuit's interfaces.
@@ -400,8 +557,13 @@ pub(super) fn harness(e: &mut Editor) -> Result<String, EditError> {
             "the circuit declares no interface `{interface}`"
         )));
     }
-    let sheet = page_sheet(e)?;
-    if sheet.harnesses.iter().any(|h| h.name == name) {
+    let sheet = edited_sheet(e)?;
+    let replaced = replaced_decl(e, "harness")?;
+    if sheet
+        .harnesses
+        .iter()
+        .any(|h| h.name == name && Some(&h.source) != replaced.as_ref())
+    {
         return Err(EditError::new(format!(
             "sheet `{}` already has harness {name}",
             sheet.name
@@ -413,12 +575,13 @@ pub(super) fn harness(e: &mut Editor) -> Result<String, EditError> {
         source: Default::default(),
     })
     .map_err(|e| EditError::new(e.0))?;
-    let block = e.block(&sheet.name)?;
-    e.insert(
-        &block,
+    write_decl(
+        e,
+        &sheet.name,
+        replaced,
         &["harness", "bus", "net", "component", "port"],
         &text,
-    );
+    )?;
     Ok(format!("Harness {name} ({interface})"))
 }
 

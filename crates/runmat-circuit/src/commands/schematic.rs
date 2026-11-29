@@ -591,6 +591,8 @@ pub(super) fn add(c: &mut Catalog) {
                 K::NoErc,
                 K::PowerPort,
                 K::Directive,
+                K::Bus,
+                K::Harness,
             ]))
             .on(&[
                 K::Component,
@@ -612,6 +614,8 @@ pub(super) fn add(c: &mut Catalog) {
                 K::NoErc,
                 K::PowerPort,
                 K::Directive,
+                K::Bus,
+                K::Harness,
             ])
             .edit(edit(EditOp::Remove, Section::Components)),
     ]);

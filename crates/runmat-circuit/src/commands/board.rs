@@ -390,7 +390,18 @@ pub(super) fn tab() -> DomainTab {
                 "rules",
                 "Rules",
                 vec![
-                    c("board.drc"),
+                    // DRC runs at once: the menu's entries check the whole board or the selection.
+                    variants(
+                        "board.drc.menu",
+                        "DRC",
+                        "drc",
+                        "board.drc",
+                        "scope",
+                        &[
+                            ("all", "Check whole board"),
+                            ("selection", "Check selection"),
+                        ],
+                    ),
                     variants(
                         "board.rules.menu",
                         "Rules",

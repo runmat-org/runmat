@@ -1,6 +1,6 @@
 //! Schematic items the Outline lists on rows of their own: a sheet's ports (a sheet symbol's
-//! entries, the root's own ports), its no-ERC marks, its power ports, its directives and its
-//! hand-drawn wires. Delete takes one out; Edit reopens its command and Confirm (the request's
+//! entries, the root's own ports), its no-ERC marks, its power ports, its directives, its
+//! hand-drawn wires, its buses and its harnesses. Delete takes one out; Edit reopens its command and Confirm (the request's
 //! `replace`) changes it in place.
 
 use super::super::edit::EditError;
@@ -19,6 +19,8 @@ pub(super) fn is_item(id: &str) -> bool {
         "power:",
         "directive:",
         "hand-wire:",
+        "bus:",
+        "harness:",
     ]
     .iter()
     .any(|p| id.starts_with(p))
@@ -290,9 +292,11 @@ pub(super) fn delete(e: &mut Editor) -> Result<String, EditError> {
             said.push(super::directive::delete(e, id)?);
         } else if id.starts_with("hand-wire:") {
             said.push(super::wire::delete_hand_wire(e, id)?);
+        } else if let Some((kind, sheet, name)) = super::sheet::bus_row(id) {
+            said.push(super::sheet::delete_bus(e, kind, sheet, name)?);
         } else {
             return Err(EditError::new(format!(
-                "`{id}` isn't a port, a No-ERC mark, a power port, a directive or a drawn wire"
+                "`{id}` isn't a port, a No-ERC mark, a power port, a directive, a drawn wire, a bus or a harness"
             )));
         }
     }
@@ -329,6 +333,9 @@ pub(super) fn form(
             "schematic.place-wire",
             super::wire::hand_wire_form(project, id)?,
         ));
+    }
+    if let Some((kind, sheet, name)) = super::sheet::bus_row(id) {
+        return super::sheet::bus_form(project, kind, sheet, name);
     }
     if let Some((_, pin)) = page_and_name(id, "no-erc:") {
         return Ok(("schematic.no-erc", json!({ "pin": [format!("pin:{pin}")] })));
