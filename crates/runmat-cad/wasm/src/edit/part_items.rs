@@ -320,7 +320,10 @@ mod tests {
             two,
             json!({ "command": "part.body-promote", "values": { "body": "body:1", "name": "cover" } }),
         );
-        assert!(text.contains("output cover = { body = feature.lid.body }"), "{text}");
+        assert!(
+            text.contains("output cover = { body = feature.lid.body }"),
+            "{text}"
+        );
         let form = feature_form(PATH, &text, "part:cover").unwrap();
         assert_eq!(form.command, "part.body-promote");
         assert_eq!(form.values["name"], "cover");

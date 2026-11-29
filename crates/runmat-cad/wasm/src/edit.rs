@@ -201,14 +201,11 @@ fn part_edit(
         }
         "part.delete"
             if selected.is_empty()
-                && request
-                    .selection
-                    .iter()
-                    .any(|id| {
-                        id.starts_with("region:")
-                            || id.starts_with("representation:")
-                            || id.starts_with("part:")
-                    }) =>
+                && request.selection.iter().any(|id| {
+                    id.starts_with("region:")
+                        || id.starts_with("representation:")
+                        || id.starts_with("part:")
+                }) =>
         {
             // Regions, analysis representations and promoted parts, from their Outline rows. A
             // promoted part's body stays: only the part output goes.
