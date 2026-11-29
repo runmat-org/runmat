@@ -149,15 +149,15 @@ impl MirCall {
     /// A suppressed statement `f();` whose callee `statement_nargout_zero`
     /// leaves out (a method, an imported or super call, or a call with a
     /// workspace or environment effect such as `save(...);`) still calls it
-    /// with nargout = 0, as MATLAB does, and assigns no ans. Workspace-first
-    /// names, authored arguments, script secrets, executor intrinsics and bare
-    /// dynamic names keep their ordinary statement output.
+    /// with nargout = 0, as MATLAB does, and assigns no ans. A name a
+    /// workspace variable may claim at run time (`save(f);` in a session)
+    /// takes the same rule. Authored arguments, script secrets, executor
+    /// intrinsics and bare dynamic names keep their ordinary statement output.
     pub fn suppressed_statement_nargout_zero(&self) -> bool {
         let MirCallee::Static(callee) = &self.callee else {
             return false;
         };
         !(matches!(callee, CallableIdentity::DynamicName(_)) && self.bare_identifier)
-            && self.workspace_first_name.is_none()
             && self.authored_arguments.is_none()
             && self.local_script_secret.is_none()
             && self.executor_intrinsic().is_none()
