@@ -35,6 +35,7 @@ const EDITABLE: &[SelectKind] = &[
     K::Directive,
     K::Bus,
     K::Harness,
+    K::NetLabel,
     K::Wire,
     K::Analysis,
     K::Probe,
@@ -514,6 +515,22 @@ pub(super) fn add(catalog: &mut Catalog) {
             ],
             vec![
                 vec![edit_entry("edit-harness", "Edit harness")],
+                vec![c("design.show-source"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        // A net's label: Edit reopens Net label with the name and the net.
+        context_menu(
+            K::NetLabel,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "design.show-source",
+                "design.copy-reference",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-net-label", "Edit net label")],
                 vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("circuit.delete")],
             ],

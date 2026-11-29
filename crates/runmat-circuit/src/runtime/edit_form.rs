@@ -56,6 +56,7 @@ pub fn edit_form(
             | "hand-wire"
             | "bus"
             | "harness"
+            | "net-label"
     ) {
         let project = load(path, text, files, options).map_err(|diagnostics| EditError {
             message: format!(
@@ -74,7 +75,7 @@ pub fn edit_form(
             )),
             // A port, a sheet symbol's entry or a No-ERC mark reopens its command.
             "entry" | "port" | "no-erc" | "power" | "directive" | "hand-wire" | "bus"
-            | "harness" => {
+            | "harness" | "net-label" => {
                 let (command, values) = super::schematic_edit::item_form(&project, id)?;
                 Ok(form(command, values))
             }

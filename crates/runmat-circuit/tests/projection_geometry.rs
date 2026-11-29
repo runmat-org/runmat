@@ -16,7 +16,14 @@ fn scenario_index() -> (CircuitIndex, runmat_circuit::layout::Board) {
     let sc = fixture::eco_scenario();
     let erc = erc::run(&sc.netlist, &ErcOptions::default());
     let findings = review::run_all(&sc.netlist, &sc.pool, &ReviewOptions::default());
-    let mut index = build_index(&sc.design, &sc.netlist, &sc.pool, &erc, &findings, &Default::default());
+    let mut index = build_index(
+        &sc.design,
+        &sc.netlist,
+        &sc.pool,
+        &erc,
+        &findings,
+        &Default::default(),
+    );
     let mut board = sc.board.clone();
     let (mut rules, _) = BoardRules::new(&board.limits, &[]);
     rules.rebuild(&BoardGraph::new(&board, &[]));

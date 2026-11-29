@@ -1,6 +1,6 @@
 //! Schematic items the Outline lists on rows of their own: a sheet's ports (a sheet symbol's
 //! entries, the root's own ports), its no-ERC marks, its power ports, its directives, its
-//! hand-drawn wires, its buses and its harnesses. Delete takes one out; Edit reopens its command and Confirm (the request's
+//! hand-drawn wires, its buses, its harnesses and its net labels. Delete takes one out; Edit reopens its command and Confirm (the request's
 //! `replace`) changes it in place.
 
 use super::super::edit::EditError;
@@ -21,6 +21,7 @@ pub(super) fn is_item(id: &str) -> bool {
         "hand-wire:",
         "bus:",
         "harness:",
+        "net-label:",
     ]
     .iter()
     .any(|p| id.starts_with(p))
@@ -294,9 +295,11 @@ pub(super) fn delete(e: &mut Editor) -> Result<String, EditError> {
             said.push(super::wire::delete_hand_wire(e, id)?);
         } else if let Some((kind, sheet, name)) = super::sheet::bus_row(id) {
             said.push(super::sheet::delete_bus(e, kind, sheet, name)?);
+        } else if super::label::label_row(id).is_some() {
+            said.push(super::label::delete_label(e, id)?);
         } else {
             return Err(EditError::new(format!(
-                "`{id}` isn't a port, a No-ERC mark, a power port, a directive, a drawn wire, a bus or a harness"
+                "`{id}` isn't a port, a No-ERC mark, a power port, a directive, a drawn wire, a bus, a harness or a net label"
             )));
         }
     }
@@ -336,6 +339,12 @@ pub(super) fn form(
     }
     if let Some((kind, sheet, name)) = super::sheet::bus_row(id) {
         return super::sheet::bus_form(project, kind, sheet, name);
+    }
+    if super::label::label_row(id).is_some() {
+        return Ok((
+            "schematic.net-label",
+            super::label::label_form(project, id)?,
+        ));
     }
     if let Some((_, pin)) = page_and_name(id, "no-erc:") {
         return Ok(("schematic.no-erc", json!({ "pin": [format!("pin:{pin}")] })));

@@ -8,8 +8,9 @@
 //!   pins get a new `connect [A, B]`. The drawing routes the wire with its corners and
 //!   junction dots, and re-routes it when a symbol moves.
 //! - **Disconnect** (`schematic.disconnect`): takes a pin out of its `connect` statements.
-//! - **Net label, power port, port** ([`wire`]): a name on a pin or wire names the net; a power
-//!   port joins a global rail; a port joins the sheet to its parent.
+//! - **Net label** ([`label`]): a name on a pin or wire names the net.
+//! - **Power port, port** ([`wire`]): a power port joins a global rail; a port joins the sheet
+//!   to its parent.
 //! - **Sheet symbol, sheet entry, repeat channel, no-ERC, directive, bus, harness** ([`sheet`]).
 //! - **Place part, paste** ([`part`]): a component and its place in the lock.
 //!
@@ -20,6 +21,7 @@
 mod directive;
 pub(super) mod part;
 mod items;
+mod label;
 mod sheet;
 mod wire;
 
@@ -137,7 +139,7 @@ pub(super) fn run(
     let summary = match request.command.as_str() {
         "schematic.place-wire" => wire::place_wire(&mut e)?,
         "schematic.disconnect" => wire::disconnect(&mut e)?,
-        "schematic.net-label" => wire::net_label(&mut e)?,
+        "schematic.net-label" => label::net_label(&mut e)?,
         "schematic.power-port" => wire::power_port(&mut e)?,
         "schematic.port" => wire::port(&mut e)?,
         "schematic.sheet-symbol" => sheet::sheet_symbol(&mut e)?,

@@ -235,6 +235,20 @@ pub struct NetRow {
     pub global: bool,
     /// `designator.pin`, sorted.
     pub pins: Vec<String>,
+    /// The net label that names this net, when its sheet writes one (a global rail's name is
+    /// its power ports').
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<NetLabelRow>,
+}
+
+/// A net label: the name a sheet writes in the `connect` statements of a net
+/// (`connect [net.FBK, R1."1"]`). Its Outline row is `net-label:<net>`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NetLabelRow {
+    /// The label as the sheet writes it (`FBK`).
+    pub name: String,
+    /// The sheet definition whose statements write it (`channel`).
+    pub sheet: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -491,6 +505,35 @@ fn bus_rows(design: &Design) -> Vec<BusRow> {
     rows
 }
 
+/// The label a sheet writes for net `n`: its own name among the `connect` statements of the
+/// sheet its instance draws. Global nets have none (their names are their power ports').
+fn net_label(design: &Design, netlist: &Netlist, n: &crate::elab::NetInst) -> Option<NetLabelRow> {
+    if n.global {
+        return None;
+    }
+    let instance = n.path.parent().unwrap_or_else(crate::ids::NamePath::root);
+    let sheet = if instance == crate::ids::NamePath::root() {
+        design.root.clone()
+    } else {
+        netlist
+            .sheets
+            .iter()
+            .find(|(p, _)| *p == instance)
+            .map(|(_, s)| s.clone())?
+    };
+    let label = crate::ir::Endpoint::Net(n.path.leaf().to_owned());
+    design
+        .sheets
+        .get(&sheet)?
+        .connections
+        .iter()
+        .any(|c| c.ends.contains(&label))
+        .then(|| NetLabelRow {
+            name: n.path.leaf().to_owned(),
+            sheet,
+        })
+}
+
 /// Each sheet's directives: its pairs and blankets, then each net statement's class and its
 /// parameters (a power flag is the power port's, not a parameter set).
 fn directive_rows(design: &Design) -> Vec<DirectiveRow> {
@@ -686,6 +729,7 @@ pub fn build_index(
                 class: n.class.clone(),
                 global: n.global,
                 pins,
+                label: net_label(design, netlist, n),
             }
         })
         .collect();

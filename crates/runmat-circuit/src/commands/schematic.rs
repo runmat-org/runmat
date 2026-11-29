@@ -168,8 +168,10 @@ pub(super) fn add(c: &mut Catalog) {
         .inputs(vec![
             text("name", "Harness", Some("USB")),
             text("interface", "Interface", Some("usb2")),
-            point("from", "From"),
-            point("to", "To"),
+            // Where the drawing starts and ends, as a bus's: the file records the harness and its
+            // interface, so Edit reopens it without them.
+            point("from", "From").optional(),
+            point("to", "To").optional(),
         ])
         .preview()
         .edit(place("harness", Section::Wires)),
@@ -593,6 +595,7 @@ pub(super) fn add(c: &mut Catalog) {
                 K::Directive,
                 K::Bus,
                 K::Harness,
+                K::NetLabel,
             ]))
             .on(&[
                 K::Component,
@@ -616,6 +619,7 @@ pub(super) fn add(c: &mut Catalog) {
                 K::Directive,
                 K::Bus,
                 K::Harness,
+                K::NetLabel,
             ])
             .edit(edit(EditOp::Remove, Section::Components)),
     ]);
