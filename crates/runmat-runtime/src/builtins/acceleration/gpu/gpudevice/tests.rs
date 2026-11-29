@@ -502,10 +502,13 @@ mod native {
                     .unwrap();
             for property in GpuDeviceProperty::ALL {
                 let name: runmat_types::MemberName = property.name().into();
-                assert_eq!(
-                    class.properties[&name].set_access,
+                // CachePolicy is the one settable GPUDevice property.
+                let expected = if property == GpuDeviceProperty::CachePolicy {
+                    runmat_types::MemberAccess::Public
+                } else {
                     runmat_types::MemberAccess::Private
-                );
+                };
+                assert_eq!(class.properties[&name].set_access, expected);
             }
         });
     }
@@ -581,6 +584,7 @@ mod native {
         fixture(|runtime, supervisor, host| {
             let value = call(&runtime, &supervisor, &host, vec![]).unwrap();
             let device = value.value().clone();
+            let _entered = runtime.enter();
             let policy = |runtime: &RuntimeContext| {
                 object::read(runtime, &device, GpuDeviceProperty::CachePolicy).unwrap()
             };
