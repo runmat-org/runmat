@@ -143,7 +143,7 @@ pub fn prepare_selected_class_projection(
             &class,
             generation,
             Some(&registration.method_bindings),
-            super::is_selected_framework_method_base(&name),
+            name.is_selected_framework_method_base(),
         ));
         if registration.is_sealed {
             sealed.insert(name.clone());

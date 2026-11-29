@@ -547,7 +547,7 @@ impl SelectedClassProjection {
                     access: method.access,
                     standard_substruct,
                     host_builtin: (!is_constructor
-                        && super::is_selected_framework_method_base(name))
+                        && name.is_selected_framework_method_base())
                     .then(|| {
                         self.method_bindings
                             .get(&(name.clone(), method.name.clone()))
