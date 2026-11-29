@@ -1773,7 +1773,7 @@ submit(ij);
 wait(ij);
 o = fetchOutputs(ij);
 assert(o{{1}} == t, 'an independent job starts with the cluster NumThreads');
-sj = batch(c, 'threads = maxNumCompThreads();', 'Workspace', struct());
+sj = batch(c, 'threads = maxNumCompThreads();');
 wait(sj);
 w = load(sj);
 assert(w.threads == t, 'an expression job starts with the cluster NumThreads');

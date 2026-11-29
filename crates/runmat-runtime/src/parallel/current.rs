@@ -113,7 +113,10 @@ pub fn is_session_handle(value: &Value) -> bool {
         | Value::Pool(_)
         | Value::Future(_)
         | Value::Composite(_) => true,
-        Value::HandleObject(_) => super::cluster::is_cluster(value),
+        // A `createJob` job is a job object; MATLAB copies no job objects.
+        Value::HandleObject(_) => {
+            super::cluster::is_cluster(value) || super::cluster::job_group::is_job(value)
+        }
         Value::Object(object) => {
             let class = object.class_name();
             class.is(JOB_CLASS)
