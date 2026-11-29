@@ -315,7 +315,7 @@ mod tests {
     #[test]
     fn a_promoted_part_reopens_in_promote_and_confirm_renames_it_in_place() {
         // Two bodies and no part output yet: the second body (the lid) becomes part `cover`.
-        let two = "part box {\n    sketch s1 on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature base = extrude(profile = sketch.s1, distance = 5 mm)\n    sketch s2 on origin.xy {\n        c = circle(center = [30 mm, 0 mm], radius = 5 mm)\n    }\n    feature lid = extrude(profile = sketch.s2, distance = 5 mm, mode = new)\n}\n";
+        let two = "part puck {\n    sketch s1 on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature base = extrude(profile = sketch.s1, distance = 5 mm)\n    sketch s2 on origin.xy {\n        c = circle(center = [30 mm, 0 mm], radius = 5 mm)\n    }\n    feature lid = extrude(profile = sketch.s2, distance = 5 mm, mode = new)\n}\n";
         let text = run(
             two,
             json!({ "command": "part.body-promote", "values": { "body": "body:1", "name": "cover" } }),
