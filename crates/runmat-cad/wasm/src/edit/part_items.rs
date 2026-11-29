@@ -313,6 +313,45 @@ mod tests {
     }
 
     #[test]
+    fn a_promoted_part_reopens_in_promote_and_confirm_renames_it_in_place() {
+        // Two bodies and no part output yet: the second body (the lid) becomes part `cover`.
+        let two = "part box {\n    sketch s1 on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature base = extrude(profile = sketch.s1, distance = 5 mm)\n    sketch s2 on origin.xy {\n        c = circle(center = [30 mm, 0 mm], radius = 5 mm)\n    }\n    feature lid = extrude(profile = sketch.s2, distance = 5 mm, mode = new)\n}\n";
+        let text = run(
+            two,
+            json!({ "command": "part.body-promote", "values": { "body": "body:1", "name": "cover" } }),
+        );
+        assert!(text.contains("output cover = { body = feature.lid.body }"), "{text}");
+        let form = feature_form(PATH, &text, "part:cover").unwrap();
+        assert_eq!(form.command, "part.body-promote");
+        assert_eq!(form.values["name"], "cover");
+        // As read, Confirm writes it back unchanged.
+        let same = run(
+            &text,
+            json!({ "command": form.command, "values": form.values, "replace": "part:cover" }),
+        );
+        assert_eq!(same, text);
+        let mut values = form.values.clone();
+        values.insert("name".into(), json!("lid"));
+        let renamed = run(
+            &text,
+            json!({ "command": "part.body-promote", "values": values, "replace": "part:cover" }),
+        );
+        assert!(
+            renamed.contains("output lid = ") && !renamed.contains("cover"),
+            "{renamed}"
+        );
+        // Delete on its row takes the part output away; the body stays.
+        let deleted = run(
+            &renamed,
+            json!({ "command": "part.delete", "values": {}, "selection": ["part:lid"] }),
+        );
+        assert!(
+            !deleted.contains("output lid") && deleted.contains("feature lid ="),
+            "{deleted}"
+        );
+    }
+
+    #[test]
     fn a_configuration_edited_keeps_what_its_form_does_not_show() {
         let text = run(
             PUCK,

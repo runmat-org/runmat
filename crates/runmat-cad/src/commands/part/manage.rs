@@ -353,6 +353,7 @@ pub(super) fn tree_actions() -> Vec<CommandDescriptor> {
                 K::MateConnector,
                 K::Annotation,
                 K::View,
+                K::Part,
             ]))
             .on(&[
                 K::Feature,
@@ -366,6 +367,7 @@ pub(super) fn tree_actions() -> Vec<CommandDescriptor> {
                 K::MateConnector,
                 K::Annotation,
                 K::View,
+                K::Part,
             ])
             .edit(edit(EditOp::Remove, Section::Features)),
     ]

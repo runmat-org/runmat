@@ -204,9 +204,14 @@ fn part_edit(
                 && request
                     .selection
                     .iter()
-                    .any(|id| id.starts_with("region:") || id.starts_with("representation:")) =>
+                    .any(|id| {
+                        id.starts_with("region:")
+                            || id.starts_with("representation:")
+                            || id.starts_with("part:")
+                    }) =>
         {
-            // Regions and analysis representations, from their Outline rows.
+            // Regions, analysis representations and promoted parts, from their Outline rows. A
+            // promoted part's body stays: only the part output goes.
             let ids = request.selection.clone();
             let change = edit_part(text, path, |document| {
                 for id in &ids {
@@ -226,6 +231,13 @@ fn part_edit(
                                 model(format!("the part has no representation `{name}`"))
                             })?;
                         document.representations.remove(at);
+                    } else if let Some(name) = id.strip_prefix("part:") {
+                        let at = document
+                            .parts
+                            .iter()
+                            .position(|p| p.name.as_str() == name)
+                            .ok_or_else(|| model(format!("the file has no part `{name}`")))?;
+                        document.parts.remove(at);
                     }
                 }
                 Ok(())
