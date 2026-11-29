@@ -8,14 +8,16 @@ mod metadata;
 mod tests;
 
 use crate::context::{
-    RuntimeContext, SecretName, SecretValue, SecretVaultError, SecretVaultReply,
-    SecretVaultRequest,
+    RuntimeContext, SecretName, SecretValue, SecretVaultError, SecretVaultReply, SecretVaultRequest,
 };
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
-pub(crate) use metadata::WriteMode;
+/// The supplied inputs as one owned list, so call forms can be matched as slice patterns.
+fn supplied_values(args: &crate::call::BuiltinArguments) -> Vec<Value> {
+    args.iter().cloned().collect()
+}
 
 fn error(builtin: &'static str, kind: &str, message: impl Into<String>) -> RuntimeError {
     build_runtime_error(message.into())
@@ -25,13 +27,18 @@ fn error(builtin: &'static str, kind: &str, message: impl Into<String>) -> Runti
         .build()
 }
 
-fn required(runtime: Option<RuntimeContext>, builtin: &'static str) -> BuiltinResult<RuntimeContext> {
-    runtime.ok_or_else(|| {
-        SecretVaultError::Unavailable.into_runtime_error(builtin, None)
-    })
+fn required(
+    runtime: Option<RuntimeContext>,
+    builtin: &'static str,
+) -> BuiltinResult<RuntimeContext> {
+    runtime.ok_or_else(|| SecretVaultError::Unavailable.into_runtime_error(builtin, None))
 }
 
-fn too_many_outputs(builtin: &'static str, runtime: Option<&RuntimeContext>, limit: usize) -> BuiltinResult<()> {
+fn too_many_outputs(
+    builtin: &'static str,
+    runtime: Option<&RuntimeContext>,
+    limit: usize,
+) -> BuiltinResult<()> {
     match crate::output_count::current_output_count_in(runtime) {
         Some(count) if count > limit => Err(error(
             builtin,
@@ -189,8 +196,13 @@ pub(crate) async fn get_secret_builtin(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     too_many_outputs("getSecret", runtime.as_ref(), 1)?;
-    let [name] = args.supplied() else {
-        return Err(error("getSecret", "InvalidArguments", "getSecret: expected one secret name"));
+    let supplied = supplied_values(&args);
+    let [name] = supplied.as_slice() else {
+        return Err(error(
+            "getSecret",
+            "InvalidArguments",
+            "getSecret: expected one secret name",
+        ));
     };
     let runtime = required(runtime, "getSecret")?;
     read_secret(&runtime, name).await
@@ -207,12 +219,24 @@ pub(crate) async fn is_secret_builtin(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     too_many_outputs("isSecret", runtime.as_ref(), 1)?;
-    let [name] = args.supplied() else {
-        return Err(error("isSecret", "InvalidArguments", "isSecret: expected one secret name"));
+    let supplied = supplied_values(&args);
+    let [name] = supplied.as_slice() else {
+        return Err(error(
+            "isSecret",
+            "InvalidArguments",
+            "isSecret: expected one secret name",
+        ));
     };
     let name = secret_name(name, "isSecret")?;
     let runtime = required(runtime, "isSecret")?;
-    match send(&runtime, "isSecret", Some(&name), SecretVaultRequest::Exists(name.clone())).await? {
+    match send(
+        &runtime,
+        "isSecret",
+        Some(&name),
+        SecretVaultRequest::Exists(name.clone()),
+    )
+    .await?
+    {
         SecretVaultReply::Exists(found) => Ok(Value::Bool(found)),
         _ => Err(invalid_reply("isSecret")),
     }
@@ -238,7 +262,7 @@ async fn prompt_value(runtime: &RuntimeContext, name: &SecretName) -> BuiltinRes
         defaults_provided: false,
         resize: false,
         window_style: InputDialogWindowStyle::Modal,
-        interpreter: QuestionDialogInterpreter::None,
+        interpreter: QuestionDialogInterpreter::Plain,
     });
     let text = match crate::context::request_input(runtime, request).await {
         Ok(InputDialogResponse::Submitted { mut values }) if values.len() == 1 => {
@@ -271,8 +295,13 @@ pub(crate) async fn set_secret_builtin(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     too_many_outputs("setSecret", runtime.as_ref(), 0)?;
-    let Some((name, rest)) = args.supplied().split_first() else {
-        return Err(error("setSecret", "InvalidArguments", "setSecret: expected a secret name"));
+    let supplied = supplied_values(&args);
+    let Some((name, rest)) = supplied.as_slice().split_first() else {
+        return Err(error(
+            "setSecret",
+            "InvalidArguments",
+            "setSecret: expected a secret name",
+        ));
     };
     let name = secret_name(name, "setSecret")?;
     let mut overwrite = false;
@@ -281,8 +310,13 @@ pub(crate) async fn set_secret_builtin(
     }
     let runtime = required(runtime, "setSecret")?;
     if !overwrite {
-        if let SecretVaultReply::Exists(true) =
-            send(&runtime, "setSecret", Some(&name), SecretVaultRequest::Exists(name.clone())).await?
+        if let SecretVaultReply::Exists(true) = send(
+            &runtime,
+            "setSecret",
+            Some(&name),
+            SecretVaultRequest::Exists(name.clone()),
+        )
+        .await?
         {
             return Err(SecretVaultError::AlreadyExists
                 .into_runtime_error("setSecret", Some(name.as_str())));
@@ -314,12 +348,23 @@ pub(crate) async fn remove_secret_builtin(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     too_many_outputs("removeSecret", runtime.as_ref(), 0)?;
-    let [name] = args.supplied() else {
-        return Err(error("removeSecret", "InvalidArguments", "removeSecret: expected one secret name"));
+    let supplied = supplied_values(&args);
+    let [name] = supplied.as_slice() else {
+        return Err(error(
+            "removeSecret",
+            "InvalidArguments",
+            "removeSecret: expected one secret name",
+        ));
     };
     let name = secret_name(name, "removeSecret")?;
     let runtime = required(runtime, "removeSecret")?;
-    send(&runtime, "removeSecret", Some(&name), SecretVaultRequest::Remove(name.clone())).await?;
+    send(
+        &runtime,
+        "removeSecret",
+        Some(&name),
+        SecretVaultRequest::Remove(name.clone()),
+    )
+    .await?;
     Ok(no_outputs())
 }
 
@@ -334,7 +379,8 @@ pub(crate) async fn rename_secret_builtin(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     too_many_outputs("renameSecret", runtime.as_ref(), 0)?;
-    let [from, to] = args.supplied() else {
+    let supplied = supplied_values(&args);
+    let [from, to] = supplied.as_slice() else {
         return Err(error(
             "renameSecret",
             "InvalidArguments",
@@ -356,9 +402,9 @@ pub(crate) async fn rename_secret_builtin(
         .await
     {
         Ok(_) => Ok(no_outputs()),
-        Err(cause) if cause.identifier() == Some("RunMat:renameSecret:NotFound") => Err(
-            SecretVaultError::NotFound.into_runtime_error("renameSecret", Some(from.as_str())),
-        ),
+        Err(cause) if cause.identifier() == Some("RunMat:renameSecret:NotFound") => {
+            Err(SecretVaultError::NotFound.into_runtime_error("renameSecret", Some(from.as_str())))
+        }
         Err(cause) if cause.identifier() == Some("RunMat:renameSecret:AlreadyExists") => {
             Err(error(
                 "renameSecret",
@@ -382,7 +428,11 @@ pub(crate) async fn list_secrets_builtin(
 ) -> BuiltinResult<Value> {
     too_many_outputs("listSecrets", runtime.as_ref(), 1)?;
     if !args.is_empty() {
-        return Err(error("listSecrets", "InvalidArguments", "listSecrets: too many input arguments"));
+        return Err(error(
+            "listSecrets",
+            "InvalidArguments",
+            "listSecrets: too many input arguments",
+        ));
     }
     let runtime = required(runtime, "listSecrets")?;
     let SecretVaultReply::List(list) =

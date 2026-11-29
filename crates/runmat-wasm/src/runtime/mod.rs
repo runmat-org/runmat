@@ -16,5 +16,7 @@ pub(crate) mod heap;
 pub(crate) mod logging;
 #[cfg(not(feature = "graphics-replay"))]
 pub(crate) mod package_cache;
+#[cfg(not(feature = "graphics-replay"))]
+pub(crate) mod secret_vault;
 #[cfg_attr(feature = "graphics-replay", allow(dead_code))]
 pub(crate) mod state;

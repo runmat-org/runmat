@@ -643,7 +643,6 @@ pub enum Commands {
     },
 }
 
-
 #[derive(Subcommand, Clone)]
 pub enum AotCommand {
     /// Download and verify the runtime, or install a previously downloaded pack

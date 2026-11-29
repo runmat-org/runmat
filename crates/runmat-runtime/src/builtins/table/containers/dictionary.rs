@@ -104,7 +104,10 @@ pub(in crate::builtins::table) fn dictionary_from_args(
 }
 
 /// A dictionary from string to cell: `values` are 1x1 cells.
-pub(crate) fn string_cell_dictionary(keys: Vec<String>, values: Vec<Value>) -> BuiltinResult<Value> {
+pub(crate) fn string_cell_dictionary(
+    keys: Vec<String>,
+    values: Vec<Value>,
+) -> BuiltinResult<Value> {
     let count = keys.len();
     let keys = runmat_value::StringArray::new(keys, vec![1, count]).map_err(invalid_variable)?;
     let values = CellArray::new(values, 1, count).map_err(invalid_variable)?;

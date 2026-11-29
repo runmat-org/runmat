@@ -153,25 +153,6 @@ impl ExecutableUnit {
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn portable_script_envelope_with_current_definitions(
-        &self,
-        interop: runmat_types::InteropManifest,
-        included: &std::collections::HashSet<runmat_hir::FunctionId>,
-    ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
-        if included
-            .iter()
-            .any(|function| self.functions().get_current(*function).is_none())
-        {
-            return Err(
-                "selected script current definition is absent from its compiled unit".into(),
-            );
-        }
-        self.portable_envelope_with_entrypoint(interop, Some(included), |unit| {
-            super::portable_entrypoint::script_entrypoint(unit)
-        })
-    }
-
     pub(crate) fn portable_declaration_envelope_with_interop(
         &self,
         class: &runmat_types::ClassIdentity,

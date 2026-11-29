@@ -13,8 +13,8 @@ use crate::{
     IndexResultContext, IndexingSemantics, InheritanceDeclaration, LoweringContext, LoweringResult,
     MemberAccess, MemberName, MethodDeclaration, ModuleId, OperatorKind, PackageName,
     PlaceMutation, PlaceMutationKind, PropertyDeclaration, QualifiedName, ReferenceKind,
-    ReferenceResolution, RequestedOutputCount, SourceUnitKind, Span, StmtId,
-    StringLiteral, SymbolName, WorkspaceExportPolicy, WorkspaceVisibility, AWAIT_EXTENSION_NAME,
+    ReferenceResolution, RequestedOutputCount, SourceUnitKind, Span, StmtId, StringLiteral,
+    SymbolName, WorkspaceExportPolicy, WorkspaceVisibility, AWAIT_EXTENSION_NAME,
     NARGIN_BUILTIN_NAME, NARGOUT_BUILTIN_NAME, RUN_BUILTIN_NAME, SPAWN_EXTENSION_NAME,
 };
 use runmat_parser::{BinOp, Expr as AstExpr, Program as AstProgram, Stmt as AstStmt, UnOp};

@@ -7746,7 +7746,6 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "clap",
- "core-foundation 0.9.4",
  "crossbeam-channel",
  "dirs 5.0.1",
  "ed25519-dalek",
@@ -7817,8 +7816,6 @@ dependencies = [
  "runmat-value",
  "runmat-vm",
  "rustyline",
- "security-framework 2.11.1",
- "security-framework-sys",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -7831,7 +7828,6 @@ dependencies = [
  "ureq 2.12.1",
  "uuid",
  "windows-sys 0.61.2",
- "zbus 5.18.0",
  "zeroize",
 ]
 
@@ -9327,6 +9323,7 @@ dependencies = [
  "inventory",
  "jiff",
  "js-sys",
+ "keyring",
  "lapack",
  "libc",
  "libm",

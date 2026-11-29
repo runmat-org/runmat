@@ -1,50 +1,198 @@
 //! Catalog entries for the getSecret family (R2026a reference pages).
 
 use crate::*;
-use runmat_types::{CallInference, CallRequest, DynamicReason, EffectKind, ExecutionStackRequirement, ValueFact, ValueKindFact};
+use runmat_types::{
+    CallInference, CallRequest, DynamicReason, EffectKind, ExecutionStackRequirement, ValueFact,
+    ValueKindFact,
+};
 
-const NAME: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "secretname", ty: BuiltinParamType::StringScalar, arity: BuiltinParamArity::Required, default: None, description: "Case-sensitive secret name as a string scalar or character vector." };
-const OLDNAME: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "oldname", ty: BuiltinParamType::StringScalar, arity: BuiltinParamArity::Required, default: None, description: "Existing secret name." };
-const NEWNAME: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "newname", ty: BuiltinParamType::StringScalar, arity: BuiltinParamArity::Required, default: None, description: "New secret name; must not exist." };
-const VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "value", ty: BuiltinParamType::StringScalar, arity: BuiltinParamArity::Required, default: None, description: "Secret value as a string scalar." };
-const TF: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "tf", ty: BuiltinParamType::LogicalArray, arity: BuiltinParamArity::Required, default: None, description: "Logical scalar." };
-const TABLE: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "t", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Table with SecretName and SecretMetadata variables." };
-const METADATA: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "metadata", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Dictionary from string to cell." };
-const DICT: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "metadata", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Dictionary from string to cell." };
-const OVERWRITE: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "Overwrite", ty: BuiltinParamType::PropertyValue, arity: BuiltinParamArity::Optional, default: None, description: "Overwrite=tf replaces an existing secret (default false)." };
-const WRITEMODE: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "WriteMode", ty: BuiltinParamType::PropertyValue, arity: BuiltinParamArity::Optional, default: None, description: "\"add\" (default), \"merge\" or \"replace\"." };
-const KEYS: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "Keys", ty: BuiltinParamType::PropertyValue, arity: BuiltinParamArity::Optional, default: None, description: "Metadata keys to remove." };
-const FILE: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "filename", ty: BuiltinParamType::StringScalar, arity: BuiltinParamArity::Required, default: None, description: "Path of a .env file." };
-const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor { name: "Name=Value", ty: BuiltinParamType::PropertyValue, arity: BuiltinParamArity::Variadic, default: None, description: "Overwrite, FileType, Encoding or ExpandVariables." };
+const NAME: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "secretname",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Case-sensitive secret name as a string scalar or character vector.",
+};
+const OLDNAME: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "oldname",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Existing secret name.",
+};
+const NEWNAME: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "newname",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "New secret name; must not exist.",
+};
+const VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "value",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Secret value as a string scalar.",
+};
+const TF: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "tf",
+    ty: BuiltinParamType::LogicalArray,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Logical scalar.",
+};
+const TABLE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "t",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Table with SecretName and SecretMetadata variables.",
+};
+const METADATA: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "metadata",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Dictionary from string to cell.",
+};
+const DICT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "metadata",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Dictionary from string to cell.",
+};
+const OVERWRITE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "Overwrite",
+    ty: BuiltinParamType::PropertyValue,
+    arity: BuiltinParamArity::Optional,
+    default: None,
+    description: "Overwrite=tf replaces an existing secret (default false).",
+};
+const WRITEMODE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "WriteMode",
+    ty: BuiltinParamType::PropertyValue,
+    arity: BuiltinParamArity::Optional,
+    default: None,
+    description: "\"add\" (default), \"merge\" or \"replace\".",
+};
+const KEYS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "Keys",
+    ty: BuiltinParamType::PropertyValue,
+    arity: BuiltinParamArity::Optional,
+    default: None,
+    description: "Metadata keys to remove.",
+};
+const FILE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "filename",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Path of a .env file.",
+};
+const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "Name=Value",
+    ty: BuiltinParamType::PropertyValue,
+    arity: BuiltinParamArity::Variadic,
+    default: None,
+    description: "Overwrite, FileType, Encoding or ExpandVariables.",
+};
 
-fn finish(entry: &BuiltinCatalogEntry, request: &CallRequest, outputs: Vec<ValueFact>) -> CallInference {
+fn finish(
+    entry: &BuiltinCatalogEntry,
+    request: &CallRequest,
+    outputs: Vec<ValueFact>,
+) -> CallInference {
     crate::catalog::inference::finish_fixed_outputs(entry, request, outputs, Vec::new())
 }
 fn infer_string(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish(entry, request, vec![ValueFact::scalar(ValueKindFact::String)])
+    finish(
+        entry,
+        request,
+        vec![ValueFact::scalar(ValueKindFact::String)],
+    )
 }
 fn infer_logical(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish(entry, request, vec![ValueFact::scalar(ValueKindFact::Logical)])
+    finish(
+        entry,
+        request,
+        vec![ValueFact::scalar(ValueKindFact::Logical)],
+    )
 }
 fn infer_any(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish(entry, request, vec![ValueFact::unknown(DynamicReason::RuntimeValue)])
+    finish(
+        entry,
+        request,
+        vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
+    )
 }
 fn infer_none(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     finish(entry, request, Vec::new())
 }
 
-const READ_EFFECTS: &[EffectKind] = &[EffectKind::EnvironmentRead, EffectKind::MaySuspend, EffectKind::MayThrow];
-const WRITE_EFFECTS: &[EffectKind] = &[EffectKind::EnvironmentRead, EffectKind::EnvironmentWrite, EffectKind::MaySuspend, EffectKind::MayThrow];
-const PROMPT_EFFECTS: &[EffectKind] = &[EffectKind::EnvironmentRead, EffectKind::EnvironmentWrite, EffectKind::UserInterface, EffectKind::MaySuspend, EffectKind::MayThrow];
-const IMPORT_EFFECTS: &[EffectKind] = &[EffectKind::EnvironmentRead, EffectKind::EnvironmentWrite, EffectKind::FilesystemRead, EffectKind::MaySuspend, EffectKind::MayThrow];
-const RELATED: &[&str] = &["getSecret", "setSecret", "isSecret", "listSecrets", "removeSecret", "renameSecret", "getSecretMetadata", "setSecretMetadata", "removeSecretMetadata", "importSecrets"];
+const READ_EFFECTS: &[EffectKind] = &[
+    EffectKind::EnvironmentRead,
+    EffectKind::MaySuspend,
+    EffectKind::MayThrow,
+];
+const WRITE_EFFECTS: &[EffectKind] = &[
+    EffectKind::EnvironmentRead,
+    EffectKind::EnvironmentWrite,
+    EffectKind::MaySuspend,
+    EffectKind::MayThrow,
+];
+const PROMPT_EFFECTS: &[EffectKind] = &[
+    EffectKind::EnvironmentRead,
+    EffectKind::EnvironmentWrite,
+    EffectKind::UserInterface,
+    EffectKind::MaySuspend,
+    EffectKind::MayThrow,
+];
+const IMPORT_EFFECTS: &[EffectKind] = &[
+    EffectKind::EnvironmentRead,
+    EffectKind::EnvironmentWrite,
+    EffectKind::FilesystemRead,
+    EffectKind::MaySuspend,
+    EffectKind::MayThrow,
+];
+const RELATED: &[&str] = &[
+    "getSecret",
+    "setSecret",
+    "isSecret",
+    "listSecrets",
+    "removeSecret",
+    "renameSecret",
+    "getSecretMetadata",
+    "setSecretMetadata",
+    "removeSecretMetadata",
+    "importSecrets",
+];
 const EXEMPTION: Option<&str> = Some("Secrets live in the host vault (the operating system credential store natively). The runtime suite drives every documented form against a session-memory vault.");
 const IMPLEMENTATION: &[BuiltinDocumentationLink] = &[BuiltinDocumentationLink { label: "Secret builtins", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/io/repl_fs/preferences/secrets.rs") }, BuiltinDocumentationLink { label: "Session secret vault", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/context/host_secret_vault.rs") }];
 const SHARED_SECTION: BuiltinDocumentationSection = BuiltinDocumentationSection { heading: "Vault", paragraphs: &["The CLI and Desktop keep values in the operating system credential store under the service `runmat`, and names and metadata in `secrets-v1.json` next to the application settings, so both see the same secrets. Values never appear in error messages, traces or command output."] };
 
-pub const GETSECRET_ERROR_NOTFOUND: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.GETSECRET.NOTFOUND", identifier: Some("RunMat:getSecret:NotFound"), when: "No secret has this name.", message: "getSecret: secret '<name>' does not exist" };
-pub const GETSECRET_ERROR_UNAVAILABLE: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.GETSECRET.UNAVAILABLE", identifier: Some("RunMat:getSecret:Unavailable"), when: "The session has no secret vault.", message: "getSecret: no secret vault is available in this session" };
-pub const GETSECRET_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor { signatures: &[BuiltinSignatureDescriptor { label: "value = getSecret(secretname)", inputs: &[NAME], outputs: &[VALUE] }], output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public, errors: &[GETSECRET_ERROR_NOTFOUND, GETSECRET_ERROR_UNAVAILABLE] };
+pub const GETSECRET_ERROR_NOTFOUND: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.GETSECRET.NOTFOUND",
+    identifier: Some("RunMat:getSecret:NotFound"),
+    when: "No secret has this name.",
+    message: "getSecret: secret '<name>' does not exist",
+};
+pub const GETSECRET_ERROR_UNAVAILABLE: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.GETSECRET.UNAVAILABLE",
+    identifier: Some("RunMat:getSecret:Unavailable"),
+    when: "The session has no secret vault.",
+    message: "getSecret: no secret vault is available in this session",
+};
+pub const GETSECRET_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "value = getSecret(secretname)",
+        inputs: &[NAME],
+        outputs: &[VALUE],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[GETSECRET_ERROR_NOTFOUND, GETSECRET_ERROR_UNAVAILABLE],
+};
 const GETSECRET_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("getSecret"),
@@ -102,9 +250,35 @@ pub const GETSECRET_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub const SETSECRET_ERROR_ALREADYEXISTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.SETSECRET.ALREADYEXISTS", identifier: Some("RunMat:setSecret:AlreadyExists"), when: "The name exists and Overwrite is false.", message: "setSecret: secret '<name>' already exists; use Overwrite=true to replace it" };
-pub const SETSECRET_ERROR_CANCELED: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.SETSECRET.CANCELED", identifier: Some("RunMat:setSecret:Canceled"), when: "The user closed the prompt.", message: "setSecret: the secret prompt was canceled" };
-pub const SETSECRET_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor { signatures: &[BuiltinSignatureDescriptor { label: "setSecret(secretname)", inputs: &[NAME], outputs: &[] }, BuiltinSignatureDescriptor { label: "setSecret(secretname, Overwrite=tf)", inputs: &[NAME, OVERWRITE], outputs: &[] }], output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public, errors: &[SETSECRET_ERROR_ALREADYEXISTS, SETSECRET_ERROR_CANCELED] };
+pub const SETSECRET_ERROR_ALREADYEXISTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.SETSECRET.ALREADYEXISTS",
+    identifier: Some("RunMat:setSecret:AlreadyExists"),
+    when: "The name exists and Overwrite is false.",
+    message: "setSecret: secret '<name>' already exists; use Overwrite=true to replace it",
+};
+pub const SETSECRET_ERROR_CANCELED: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.SETSECRET.CANCELED",
+    identifier: Some("RunMat:setSecret:Canceled"),
+    when: "The user closed the prompt.",
+    message: "setSecret: the secret prompt was canceled",
+};
+pub const SETSECRET_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "setSecret(secretname)",
+            inputs: &[NAME],
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "setSecret(secretname, Overwrite=tf)",
+            inputs: &[NAME, OVERWRITE],
+            outputs: &[],
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[SETSECRET_ERROR_ALREADYEXISTS, SETSECRET_ERROR_CANCELED],
+};
 const SETSECRET_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("setSecret"),
@@ -162,8 +336,22 @@ pub const SETSECRET_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub const ISSECRET_ERROR_UNAVAILABLE: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.ISSECRET.UNAVAILABLE", identifier: Some("RunMat:isSecret:Unavailable"), when: "The session has no secret vault.", message: "isSecret: no secret vault is available in this session" };
-pub const ISSECRET_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor { signatures: &[BuiltinSignatureDescriptor { label: "tf = isSecret(secretname)", inputs: &[NAME], outputs: &[TF] }], output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public, errors: &[ISSECRET_ERROR_UNAVAILABLE] };
+pub const ISSECRET_ERROR_UNAVAILABLE: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.ISSECRET.UNAVAILABLE",
+    identifier: Some("RunMat:isSecret:Unavailable"),
+    when: "The session has no secret vault.",
+    message: "isSecret: no secret vault is available in this session",
+};
+pub const ISSECRET_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "tf = isSecret(secretname)",
+        inputs: &[NAME],
+        outputs: &[TF],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[ISSECRET_ERROR_UNAVAILABLE],
+};
 const ISSECRET_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("isSecret"),
@@ -221,8 +409,29 @@ pub const ISSECRET_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub const LISTSECRETS_ERROR_UNAVAILABLE: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.LISTSECRETS.UNAVAILABLE", identifier: Some("RunMat:listSecrets:Unavailable"), when: "The session has no secret vault.", message: "listSecrets: no secret vault is available in this session" };
-pub const LISTSECRETS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor { signatures: &[BuiltinSignatureDescriptor { label: "listSecrets", inputs: &[], outputs: &[] }, BuiltinSignatureDescriptor { label: "t = listSecrets", inputs: &[], outputs: &[TABLE] }], output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public, errors: &[LISTSECRETS_ERROR_UNAVAILABLE] };
+pub const LISTSECRETS_ERROR_UNAVAILABLE: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.LISTSECRETS.UNAVAILABLE",
+    identifier: Some("RunMat:listSecrets:Unavailable"),
+    when: "The session has no secret vault.",
+    message: "listSecrets: no secret vault is available in this session",
+};
+pub const LISTSECRETS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "listSecrets",
+            inputs: &[],
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "t = listSecrets",
+            inputs: &[],
+            outputs: &[TABLE],
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[LISTSECRETS_ERROR_UNAVAILABLE],
+};
 const LISTSECRETS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("listSecrets"),
@@ -244,7 +453,9 @@ const LISTSECRETS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
 pub const LISTSECRETS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
-    identity: BuiltinCatalogIdentity { name: "listSecrets" },
+    identity: BuiltinCatalogIdentity {
+        name: "listSecrets",
+    },
     category: "io/repl_fs",
     documentation: LISTSECRETS_DOCUMENTATION,
     descriptor: &LISTSECRETS_DESCRIPTOR,
@@ -280,8 +491,22 @@ pub const LISTSECRETS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub const REMOVESECRET_ERROR_NOTFOUND: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.REMOVESECRET.NOTFOUND", identifier: Some("RunMat:removeSecret:NotFound"), when: "No secret has this name.", message: "removeSecret: secret '<name>' does not exist" };
-pub const REMOVESECRET_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor { signatures: &[BuiltinSignatureDescriptor { label: "removeSecret(secretname)", inputs: &[NAME], outputs: &[] }], output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public, errors: &[REMOVESECRET_ERROR_NOTFOUND] };
+pub const REMOVESECRET_ERROR_NOTFOUND: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.REMOVESECRET.NOTFOUND",
+    identifier: Some("RunMat:removeSecret:NotFound"),
+    when: "No secret has this name.",
+    message: "removeSecret: secret '<name>' does not exist",
+};
+pub const REMOVESECRET_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "removeSecret(secretname)",
+        inputs: &[NAME],
+        outputs: &[],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[REMOVESECRET_ERROR_NOTFOUND],
+};
 const REMOVESECRET_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("removeSecret"),
@@ -303,7 +528,9 @@ const REMOVESECRET_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
 pub const REMOVESECRET_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
-    identity: BuiltinCatalogIdentity { name: "removeSecret" },
+    identity: BuiltinCatalogIdentity {
+        name: "removeSecret",
+    },
     category: "io/repl_fs",
     documentation: REMOVESECRET_DOCUMENTATION,
     descriptor: &REMOVESECRET_DESCRIPTOR,
@@ -339,9 +566,31 @@ pub const REMOVESECRET_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry 
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub const RENAMESECRET_ERROR_NOTFOUND: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.RENAMESECRET.NOTFOUND", identifier: Some("RunMat:renameSecret:NotFound"), when: "The old name does not exist.", message: "renameSecret: secret '<name>' does not exist" };
-pub const RENAMESECRET_ERROR_ALREADYEXISTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.RENAMESECRET.ALREADYEXISTS", identifier: Some("RunMat:renameSecret:AlreadyExists"), when: "The new name exists.", message: "renameSecret: secret '<name>' already exists" };
-pub const RENAMESECRET_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor { signatures: &[BuiltinSignatureDescriptor { label: "renameSecret(oldname, newname)", inputs: &[OLDNAME, NEWNAME], outputs: &[] }], output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public, errors: &[RENAMESECRET_ERROR_NOTFOUND, RENAMESECRET_ERROR_ALREADYEXISTS] };
+pub const RENAMESECRET_ERROR_NOTFOUND: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.RENAMESECRET.NOTFOUND",
+    identifier: Some("RunMat:renameSecret:NotFound"),
+    when: "The old name does not exist.",
+    message: "renameSecret: secret '<name>' does not exist",
+};
+pub const RENAMESECRET_ERROR_ALREADYEXISTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.RENAMESECRET.ALREADYEXISTS",
+    identifier: Some("RunMat:renameSecret:AlreadyExists"),
+    when: "The new name exists.",
+    message: "renameSecret: secret '<name>' already exists",
+};
+pub const RENAMESECRET_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "renameSecret(oldname, newname)",
+        inputs: &[OLDNAME, NEWNAME],
+        outputs: &[],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[
+        RENAMESECRET_ERROR_NOTFOUND,
+        RENAMESECRET_ERROR_ALREADYEXISTS,
+    ],
+};
 const RENAMESECRET_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("renameSecret"),
@@ -363,7 +612,9 @@ const RENAMESECRET_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
 pub const RENAMESECRET_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
-    identity: BuiltinCatalogIdentity { name: "renameSecret" },
+    identity: BuiltinCatalogIdentity {
+        name: "renameSecret",
+    },
     category: "io/repl_fs",
     documentation: RENAMESECRET_DOCUMENTATION,
     descriptor: &RENAMESECRET_DESCRIPTOR,
@@ -399,8 +650,22 @@ pub const RENAMESECRET_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry 
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub const GETSECRETMETADATA_ERROR_NOTFOUND: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.GETSECRETMETADATA.NOTFOUND", identifier: Some("RunMat:getSecretMetadata:NotFound"), when: "No secret has this name.", message: "getSecretMetadata: secret '<name>' does not exist" };
-pub const GETSECRETMETADATA_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor { signatures: &[BuiltinSignatureDescriptor { label: "m = getSecretMetadata(secretname)", inputs: &[NAME], outputs: &[METADATA] }], output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public, errors: &[GETSECRETMETADATA_ERROR_NOTFOUND] };
+pub const GETSECRETMETADATA_ERROR_NOTFOUND: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.GETSECRETMETADATA.NOTFOUND",
+    identifier: Some("RunMat:getSecretMetadata:NotFound"),
+    when: "No secret has this name.",
+    message: "getSecretMetadata: secret '<name>' does not exist",
+};
+pub const GETSECRETMETADATA_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "m = getSecretMetadata(secretname)",
+        inputs: &[NAME],
+        outputs: &[METADATA],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[GETSECRETMETADATA_ERROR_NOTFOUND],
+};
 const GETSECRETMETADATA_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("getSecretMetadata"),
@@ -422,7 +687,9 @@ const GETSECRETMETADATA_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentati
 pub const GETSECRETMETADATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
-    identity: BuiltinCatalogIdentity { name: "getSecretMetadata" },
+    identity: BuiltinCatalogIdentity {
+        name: "getSecretMetadata",
+    },
     category: "io/repl_fs",
     documentation: GETSECRETMETADATA_DOCUMENTATION,
     descriptor: &GETSECRETMETADATA_DESCRIPTOR,
@@ -458,9 +725,39 @@ pub const GETSECRETMETADATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogE
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub const SETSECRETMETADATA_ERROR_KEYEXISTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.SETSECRETMETADATA.KEYEXISTS", identifier: Some("RunMat:setSecretMetadata:KeyExists"), when: "WriteMode is add and a key already exists.", message: "setSecretMetadata: metadata key '<key>' already exists" };
-pub const SETSECRETMETADATA_ERROR_UNSUPPORTEDVALUE: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.SETSECRETMETADATA.UNSUPPORTEDVALUE", identifier: Some("RunMat:setSecretMetadata:UnsupportedValue"), when: "A value is not text, double or logical.", message: "setSecretMetadata: metadata values must be text, double or logical arrays" };
-pub const SETSECRETMETADATA_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor { signatures: &[BuiltinSignatureDescriptor { label: "setSecretMetadata(secretname, metadata)", inputs: &[NAME, DICT], outputs: &[] }, BuiltinSignatureDescriptor { label: "setSecretMetadata(secretname, metadata, WriteMode=mode)", inputs: &[NAME, DICT, WRITEMODE], outputs: &[] }], output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public, errors: &[SETSECRETMETADATA_ERROR_KEYEXISTS, SETSECRETMETADATA_ERROR_UNSUPPORTEDVALUE] };
+pub const SETSECRETMETADATA_ERROR_KEYEXISTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.SETSECRETMETADATA.KEYEXISTS",
+    identifier: Some("RunMat:setSecretMetadata:KeyExists"),
+    when: "WriteMode is add and a key already exists.",
+    message: "setSecretMetadata: metadata key '<key>' already exists",
+};
+pub const SETSECRETMETADATA_ERROR_UNSUPPORTEDVALUE: BuiltinErrorDescriptor =
+    BuiltinErrorDescriptor {
+        code: "RM.SETSECRETMETADATA.UNSUPPORTEDVALUE",
+        identifier: Some("RunMat:setSecretMetadata:UnsupportedValue"),
+        when: "A value is not text, double or logical.",
+        message: "setSecretMetadata: metadata values must be text, double or logical arrays",
+    };
+pub const SETSECRETMETADATA_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "setSecretMetadata(secretname, metadata)",
+            inputs: &[NAME, DICT],
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "setSecretMetadata(secretname, metadata, WriteMode=mode)",
+            inputs: &[NAME, DICT, WRITEMODE],
+            outputs: &[],
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[
+        SETSECRETMETADATA_ERROR_KEYEXISTS,
+        SETSECRETMETADATA_ERROR_UNSUPPORTEDVALUE,
+    ],
+};
 const SETSECRETMETADATA_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("setSecretMetadata"),
@@ -482,7 +779,9 @@ const SETSECRETMETADATA_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentati
 pub const SETSECRETMETADATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
-    identity: BuiltinCatalogIdentity { name: "setSecretMetadata" },
+    identity: BuiltinCatalogIdentity {
+        name: "setSecretMetadata",
+    },
     category: "io/repl_fs",
     documentation: SETSECRETMETADATA_DOCUMENTATION,
     descriptor: &SETSECRETMETADATA_DESCRIPTOR,
@@ -518,8 +817,29 @@ pub const SETSECRETMETADATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogE
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub const REMOVESECRETMETADATA_ERROR_KEYNOTFOUND: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.REMOVESECRETMETADATA.KEYNOTFOUND", identifier: Some("RunMat:removeSecretMetadata:KeyNotFound"), when: "A key in Keys does not exist.", message: "removeSecretMetadata: metadata key '<key>' does not exist" };
-pub const REMOVESECRETMETADATA_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor { signatures: &[BuiltinSignatureDescriptor { label: "removeSecretMetadata(secretname)", inputs: &[NAME], outputs: &[] }, BuiltinSignatureDescriptor { label: "removeSecretMetadata(secretname, Keys=keys)", inputs: &[NAME, KEYS], outputs: &[] }], output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public, errors: &[REMOVESECRETMETADATA_ERROR_KEYNOTFOUND] };
+pub const REMOVESECRETMETADATA_ERROR_KEYNOTFOUND: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.REMOVESECRETMETADATA.KEYNOTFOUND",
+    identifier: Some("RunMat:removeSecretMetadata:KeyNotFound"),
+    when: "A key in Keys does not exist.",
+    message: "removeSecretMetadata: metadata key '<key>' does not exist",
+};
+pub const REMOVESECRETMETADATA_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "removeSecretMetadata(secretname)",
+            inputs: &[NAME],
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "removeSecretMetadata(secretname, Keys=keys)",
+            inputs: &[NAME, KEYS],
+            outputs: &[],
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[REMOVESECRETMETADATA_ERROR_KEYNOTFOUND],
+};
 const REMOVESECRETMETADATA_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("removeSecretMetadata"),
@@ -541,7 +861,9 @@ const REMOVESECRETMETADATA_DOCUMENTATION: BuiltinDocumentation = BuiltinDocument
 pub const REMOVESECRETMETADATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
-    identity: BuiltinCatalogIdentity { name: "removeSecretMetadata" },
+    identity: BuiltinCatalogIdentity {
+        name: "removeSecretMetadata",
+    },
     category: "io/repl_fs",
     documentation: REMOVESECRETMETADATA_DOCUMENTATION,
     descriptor: &REMOVESECRETMETADATA_DESCRIPTOR,
@@ -577,10 +899,46 @@ pub const REMOVESECRETMETADATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatal
     integer_audit: None,
     suppress_auto_output: false,
 };
-pub const IMPORTSECRETS_ERROR_ALREADYEXISTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.IMPORTSECRETS.ALREADYEXISTS", identifier: Some("RunMat:importSecrets:AlreadyExists"), when: "A name exists and Overwrite is false.", message: "importSecrets: secret '<name>' already exists" };
-pub const IMPORTSECRETS_ERROR_INVALIDFILE: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.IMPORTSECRETS.INVALIDFILE", identifier: Some("RunMat:importSecrets:InvalidFile"), when: "A line is not KEY=value.", message: "importSecrets: line <n> is not KEY=value" };
-pub const IMPORTSECRETS_ERROR_UNSUPPORTEDFILETYPE: BuiltinErrorDescriptor = BuiltinErrorDescriptor { code: "RM.IMPORTSECRETS.UNSUPPORTEDFILETYPE", identifier: Some("RunMat:importSecrets:UnsupportedFileType"), when: "The file is not a .env file.", message: "importSecrets: only .env files are supported" };
-pub const IMPORTSECRETS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor { signatures: &[BuiltinSignatureDescriptor { label: "importSecrets(filename)", inputs: &[FILE], outputs: &[] }, BuiltinSignatureDescriptor { label: "importSecrets(filename, Name=Value)", inputs: &[FILE, OPTIONS], outputs: &[] }], output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::Public, errors: &[IMPORTSECRETS_ERROR_ALREADYEXISTS, IMPORTSECRETS_ERROR_INVALIDFILE, IMPORTSECRETS_ERROR_UNSUPPORTEDFILETYPE] };
+pub const IMPORTSECRETS_ERROR_ALREADYEXISTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.IMPORTSECRETS.ALREADYEXISTS",
+    identifier: Some("RunMat:importSecrets:AlreadyExists"),
+    when: "A name exists and Overwrite is false.",
+    message: "importSecrets: secret '<name>' already exists",
+};
+pub const IMPORTSECRETS_ERROR_INVALIDFILE: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.IMPORTSECRETS.INVALIDFILE",
+    identifier: Some("RunMat:importSecrets:InvalidFile"),
+    when: "A line is not KEY=value.",
+    message: "importSecrets: line <n> is not KEY=value",
+};
+pub const IMPORTSECRETS_ERROR_UNSUPPORTEDFILETYPE: BuiltinErrorDescriptor =
+    BuiltinErrorDescriptor {
+        code: "RM.IMPORTSECRETS.UNSUPPORTEDFILETYPE",
+        identifier: Some("RunMat:importSecrets:UnsupportedFileType"),
+        when: "The file is not a .env file.",
+        message: "importSecrets: only .env files are supported",
+    };
+pub const IMPORTSECRETS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "importSecrets(filename)",
+            inputs: &[FILE],
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "importSecrets(filename, Name=Value)",
+            inputs: &[FILE, OPTIONS],
+            outputs: &[],
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[
+        IMPORTSECRETS_ERROR_ALREADYEXISTS,
+        IMPORTSECRETS_ERROR_INVALIDFILE,
+        IMPORTSECRETS_ERROR_UNSUPPORTEDFILETYPE,
+    ],
+};
 const IMPORTSECRETS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("importSecrets"),
@@ -602,7 +960,9 @@ const IMPORTSECRETS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
 pub const IMPORTSECRETS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
     provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
-    identity: BuiltinCatalogIdentity { name: "importSecrets" },
+    identity: BuiltinCatalogIdentity {
+        name: "importSecrets",
+    },
     category: "io/repl_fs",
     documentation: IMPORTSECRETS_DOCUMENTATION,
     descriptor: &IMPORTSECRETS_DESCRIPTOR,

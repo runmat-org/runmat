@@ -267,6 +267,14 @@ fn round_twenty_forms() {
     run_clean(&mut session, ROUND_TWENTY_FORMS);
 }
 
+/// Round 21 forms: colon growth from an empty array, sort of string arrays
+/// and categoricals.
+#[test]
+fn round_twenty_one_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, ROUND_TWENTY_ONE_FORMS);
+}
+
 /// The getSecret family against a session-memory vault: getSecret resolves in
 /// expressions and functions, statement echoes are masked, and no command
 /// output carries a stored value.
@@ -275,7 +283,7 @@ fn secret_family_forms() {
     const VALUE: &str = "fixture-secret-9Z";
     let mut session = RunMatSession::with_options(false, false).expect("session");
     let vault = std::rc::Rc::new(runmat_runtime::context::MemorySecretVault::new());
-    block_on(session.runtime_context.secret_vault_request(
+    block_on(session.runtime_context().secret_vault_request(
         "setSecret",
         None,
         runmat_runtime::context::SecretVaultRequest::Write {
@@ -285,13 +293,8 @@ fn secret_family_forms() {
         },
     ))
     .expect_err("no vault before install");
-    let ports = session
-        .runtime_context
-        .service_ports()
-        .clone()
-        .with_secret_vault(vault.clone());
-    session.runtime_context = session.runtime_context.clone().with_service_ports(ports);
-    block_on(session.runtime_context.secret_vault_request(
+    session.install_secret_vault(vault.clone());
+    block_on(session.runtime_context().secret_vault_request(
         "setSecret",
         None,
         runmat_runtime::context::SecretVaultRequest::Write {

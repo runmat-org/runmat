@@ -16,8 +16,8 @@ pub use contract::{
     SETPREF_INTEGER_CAPABILITIES, SETPREF_STATUS_EXTENSION,
 };
 pub use getpref::GETPREF_CATALOG_ENTRY;
-pub use secrets::*;
 pub use ispref::ISPREF_CATALOG_ENTRY;
+pub use secrets::*;
 pub use setpref::SETPREF_CATALOG_ENTRY;
 pub use settings::{
     ADD_GROUP_CATALOG_ENTRY, ADD_SETTING_CATALOG_ENTRY, CLEAR_INSTALLATION_VALUE_CATALOG_ENTRY,

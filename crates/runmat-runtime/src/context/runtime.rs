@@ -2265,14 +2265,6 @@ impl RuntimeContext {
         self.state.call.borrow_mut().dynamic_loader = loader;
     }
 
-    /// Prevent automatic diagnostic publication of script values for this
-    /// invocation and its descendants. Authority revocation cannot make
-    /// existing values safe to trace again.
-    pub(super) fn without_value_tracing(mut self) -> Self {
-        self.suppress_value_tracing = true;
-        self
-    }
-
     // Capture suppression from an active projection when borrowing an older
     // handle on the same owner. Independent Runtime owners stay isolated.
     pub(super) fn with_effective_value_tracing(mut self) -> Self {

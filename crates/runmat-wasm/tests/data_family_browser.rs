@@ -358,3 +358,70 @@ async fn data_family_text_set_and_enumeration_forms_execute_in_browser() {
         payload.error
     );
 }
+
+/// The getSecret family against a page-owned store installed with
+/// setSecretHandler: the handler keeps values in a JavaScript Map, and the
+/// program reads, lists, renames and removes them.
+#[wasm_bindgen_test(async)]
+async fn secret_family_uses_the_page_secret_handler() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    let handler = js_sys::Function::new_with_args(
+        "request, signal",
+        "const store = globalThis.__runmatSecrets ??= new Map();\n\
+         const has = (name) => store.has(name);\n\
+         switch (request.op) {\n\
+           case 'read': return has(request.name) ? { value: store.get(request.name).value } : { error: 'NotFound' };\n\
+           case 'exists': return { exists: has(request.name) };\n\
+           case 'list': return { secrets: [...store.keys()].sort().map((name) => ({ name, metadata: store.get(name).metadata })) };\n\
+           case 'write':\n\
+             if (has(request.name) && !request.overwrite) return { error: 'AlreadyExists' };\n\
+             store.set(request.name, { value: request.value, metadata: has(request.name) ? store.get(request.name).metadata : [] });\n\
+             return {};\n\
+           case 'remove': if (!store.delete(request.name)) return { error: 'NotFound' }; return {};\n\
+           case 'rename':\n\
+             if (!has(request.from)) return { error: 'NotFound' };\n\
+             if (has(request.to)) return { error: 'AlreadyExists' };\n\
+             store.set(request.to, store.get(request.from)); store.delete(request.from); return {};\n\
+           case 'readMetadata': return has(request.name) ? { metadata: store.get(request.name).metadata } : { error: 'NotFound' };\n\
+           case 'writeMetadata':\n\
+             if (!has(request.name)) return { error: 'NotFound' };\n\
+             store.get(request.name).metadata = request.metadata; return {};\n\
+         }\n\
+         return { error: 'Unavailable' };",
+    );
+    runtime
+        .set_secret_handler(handler.into())
+        .expect("install the page secret handler");
+    // setSecret asks for the value in a masked input dialog.
+    let prompt = js_sys::Function::new_with_args(
+        "request, signal",
+        "if (request.fields.length !== 1 || request.fields[0].masked !== true) {\n\
+           return Promise.reject(new Error('expected one masked field'));\n\
+         }\n\
+         return Promise.resolve({ kind: 'submitted', values: ['browser-value-7'] });",
+    );
+    runtime
+        .set_input_dialog_handler(prompt.into())
+        .expect("install the input dialog handler");
+    let program = "setSecret(\"Team/Api\");\n\
+         assert(isSecret(\"Team/Api\") && ~isSecret(\"Other\"));\n\
+         assert(getSecret(\"Team/Api\") == \"browser-value-7\");\n\
+         setSecretMetadata(\"Team/Api\", dictionary(\"Owner\", {\"ops\"}));\n\
+         m = getSecretMetadata(\"Team/Api\");\n\
+         assert(isequal(m(\"Owner\"), {\"ops\"}));\n\
+         t = listSecrets;\n\
+         assert(height(t) == 1 && t.SecretName(1) == \"Team/Api\");\n\
+         renameSecret(\"Team/Api\", \"Renamed\");\n\
+         assert(~isSecret(\"Team/Api\") && isSecret(\"Renamed\"));\n\
+         removeSecret(\"Renamed\");\n\
+         try\n    getSecret(\"Renamed\");\n    error('expected NotFound');\n\
+         catch err\n    assert(strcmp(err.identifier, 'RunMat:getSecret:NotFound'), err.identifier);\nend";
+    let payload = execute(&runtime, "secrets.m", program).await;
+    assert!(
+        payload.error.is_none(),
+        "secrets.m failed: {:?}",
+        payload.error
+    );
+}

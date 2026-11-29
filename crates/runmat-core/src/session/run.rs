@@ -373,10 +373,7 @@ impl RunMatSession {
             .clone()
             .with_cancellation_token(self.runtime_context.cancellation());
         runtime
-            .scope(self.run_in_context(
-                input,
-                return_original_error,
-            ))
+            .scope(self.run_in_context(input, return_original_error))
             .await
     }
 
@@ -391,11 +388,7 @@ impl RunMatSession {
         >,
     > + 'a {
         runmat_runtime::execution::after_result(
-            contextual::prepare(
-                self,
-                input,
-                return_original_error,
-            ),
+            contextual::prepare(self, input, return_original_error),
             contextual::execute,
         )
     }
@@ -700,14 +693,7 @@ impl RunMatSession {
 
         let result = match named_function {
             Some(function) => session.run_batch_function(&resolved.text, function).await,
-            None => {
-                session
-                    .run(
-                        &resolved.text,
-                        return_original_error,
-                    )
-                    .await
-            }
+            None => session.run(&resolved.text, return_original_error).await,
         };
         drop(scope);
 
@@ -743,11 +729,7 @@ impl RunMatSession {
         // async instrument wrapper otherwise reserves its full construction
         // frame during every nested interpreter poll.
         tracing::Instrument::instrument(
-            self.execute_internal_inner(
-                input,
-                preserve_layout_var_names,
-                return_original_error,
-            ),
+            self.execute_internal_inner(input, preserve_layout_var_names, return_original_error),
             tracing::Span::current(),
         )
     }
@@ -760,11 +742,7 @@ impl RunMatSession {
     ) -> impl std::future::Future<Output = std::result::Result<SessionExecution, RunError>> + 'a
     {
         runmat_runtime::execution::after_result(
-            self.prepare_command(
-                input,
-                preserve_layout_var_names,
-                return_original_error,
-            ),
+            self.prepare_command(input, preserve_layout_var_names, return_original_error),
             command::run,
         )
     }
@@ -1175,8 +1153,6 @@ struct SessionExecution {
 struct ResolvedSourceInput {
     display_name: String,
     fullpath_name: Option<String>,
-    #[cfg(not(target_arch = "wasm32"))]
-    path_was_canonicalized: bool,
     text: String,
 }
 
@@ -1189,16 +1165,12 @@ async fn source_input_text(
             Ok(ResolvedSourceInput {
                 display_name,
                 fullpath_name: Some(access_path),
-                #[cfg(not(target_arch = "wasm32"))]
-                path_was_canonicalized: false,
                 text,
             })
         }
         crate::abi::SourceInput::Text { name, text } => Ok(ResolvedSourceInput {
             display_name: name,
             fullpath_name: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            path_was_canonicalized: false,
             text,
         }),
         crate::abi::SourceInput::Path(path) => {
@@ -1207,8 +1179,6 @@ async fn source_input_text(
             // Keep the requested route for presentation, but identify and read
             // the same physical file that source selection and breakpoints use.
             let canonical = runmat_filesystem::canonicalize_async(&resolved).await;
-            #[cfg(not(target_arch = "wasm32"))]
-            let path_was_canonicalized = canonical.is_ok();
             let source_path = canonical.unwrap_or(resolved);
             let source_fullpath_name = source_path.to_string_lossy().to_string();
 
@@ -1245,8 +1215,6 @@ async fn source_input_text(
             Ok(ResolvedSourceInput {
                 display_name: source_name,
                 fullpath_name: Some(source_fullpath_name),
-                #[cfg(not(target_arch = "wasm32"))]
-                path_was_canonicalized,
                 text,
             })
         }

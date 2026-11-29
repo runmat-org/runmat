@@ -31,13 +31,13 @@ pub(crate) use self::containers::{
 pub(crate) use self::containers::{
     categorical_from_static_levels_in_captured_context, CategoricalLabelView,
 };
+pub(crate) use self::containers::{dictionary_entries, string_cell_dictionary};
 pub use self::display::{
     categorical_display_text, categorical_summary, table_display_text, table_summary_text,
 };
 pub(crate) use self::display::{categorical_label_at, ManagedTablePreview};
 use self::facade::*;
 pub use self::metadata::*;
-pub(crate) use self::containers::{dictionary_entries, string_cell_dictionary};
 pub(crate) use self::object::sortrows_table_view;
 pub(crate) use self::object::table_from_columns_with_properties;
 pub(crate) use self::object::table_replace_variables_like_owned;

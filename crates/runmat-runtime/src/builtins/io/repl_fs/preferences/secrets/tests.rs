@@ -46,15 +46,29 @@ fn assert_no_value(error: &RuntimeError) {
 fn get_is_remove_and_rename_follow_the_reference_pages() {
     let runtime = vault_session();
     store(&runtime, "Team/Api", VALUE);
-    let read = call(get_secret_builtin(Some(runtime.clone()), builtin_arguments(vec![text("Team/Api")])));
+    let read = call(get_secret_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![text("Team/Api")]),
+    ));
     assert_eq!(read.unwrap(), Value::string(VALUE.to_owned()));
     let chars = Value::CharArray(runmat_value::CharArray::new_row("Team/Api"));
-    assert!(call(get_secret_builtin(Some(runtime.clone()), builtin_arguments(vec![chars]))).is_ok());
-    let missing = call(get_secret_builtin(Some(runtime.clone()), builtin_arguments(vec![text("team/api")])))
-        .unwrap_err();
+    assert!(call(get_secret_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![chars])
+    ))
+    .is_ok());
+    let missing = call(get_secret_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![text("team/api")]),
+    ))
+    .unwrap_err();
     assert_eq!(missing.identifier(), Some("RunMat:getSecret:NotFound"));
     assert_eq!(
-        call(is_secret_builtin(Some(runtime.clone()), builtin_arguments(vec![text("Team/Api")]))).unwrap(),
+        call(is_secret_builtin(
+            Some(runtime.clone()),
+            builtin_arguments(vec![text("Team/Api")])
+        ))
+        .unwrap(),
         Value::Bool(true)
     );
     call(rename_secret_builtin(
@@ -68,13 +82,27 @@ fn get_is_remove_and_rename_follow_the_reference_pages() {
         builtin_arguments(vec![text("Other"), text("Renamed")]),
     ))
     .unwrap_err();
-    assert_eq!(clash.identifier(), Some("RunMat:renameSecret:AlreadyExists"));
-    call(remove_secret_builtin(Some(runtime.clone()), builtin_arguments(vec![text("Renamed")]))).unwrap();
-    let gone = call(remove_secret_builtin(Some(runtime.clone()), builtin_arguments(vec![text("Renamed")])))
-        .unwrap_err();
+    assert_eq!(
+        clash.identifier(),
+        Some("RunMat:renameSecret:AlreadyExists")
+    );
+    call(remove_secret_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![text("Renamed")]),
+    ))
+    .unwrap();
+    let gone = call(remove_secret_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![text("Renamed")]),
+    ))
+    .unwrap_err();
     assert_eq!(gone.identifier(), Some("RunMat:removeSecret:NotFound"));
     assert_eq!(
-        call(is_secret_builtin(Some(runtime), builtin_arguments(vec![text("Renamed")]))).unwrap(),
+        call(is_secret_builtin(
+            Some(runtime),
+            builtin_arguments(vec![text("Renamed")])
+        ))
+        .unwrap(),
         Value::Bool(false)
     );
 }
@@ -86,11 +114,21 @@ fn set_secret_prompts_without_echo_and_honors_overwrite() {
     crate::interaction::push_queued_response(Ok(crate::interaction::InteractionResponse::Line(
         VALUE.into(),
     )));
-    call(set_secret_builtin(Some(runtime.clone()), builtin_arguments(vec![text("Prompted")]))).unwrap();
-    let read = call(get_secret_builtin(Some(runtime.clone()), builtin_arguments(vec![text("Prompted")])));
+    call(set_secret_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![text("Prompted")]),
+    ))
+    .unwrap();
+    let read = call(get_secret_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![text("Prompted")]),
+    ));
     assert_eq!(read.unwrap(), Value::string(VALUE.to_owned()));
-    let exists = call(set_secret_builtin(Some(runtime.clone()), builtin_arguments(vec![text("Prompted")])))
-        .unwrap_err();
+    let exists = call(set_secret_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![text("Prompted")]),
+    ))
+    .unwrap_err();
     assert_eq!(exists.identifier(), Some("RunMat:setSecret:AlreadyExists"));
     assert_no_value(&exists);
     crate::interaction::push_queued_response(Ok(crate::interaction::InteractionResponse::Line(
@@ -101,7 +139,10 @@ fn set_secret_prompts_without_echo_and_honors_overwrite() {
         builtin_arguments(vec![text("Prompted"), text("Overwrite"), Value::Bool(true)]),
     ))
     .unwrap();
-    let read = call(get_secret_builtin(Some(runtime), builtin_arguments(vec![text("Prompted")])));
+    let read = call(get_secret_builtin(
+        Some(runtime),
+        builtin_arguments(vec![text("Prompted")]),
+    ));
     assert_eq!(read.unwrap(), Value::string("second".to_owned()));
 }
 
@@ -110,15 +151,20 @@ fn dictionary(pairs: &[(&str, Value)]) -> Value {
         pairs.iter().map(|(key, _)| (*key).to_owned()).collect(),
         pairs
             .iter()
-            .map(|(_, value)| Value::Cell(runmat_value::CellArray::new(vec![value.clone()], 1, 1).unwrap()))
+            .map(|(_, value)| {
+                Value::Cell(runmat_value::CellArray::new(vec![value.clone()], 1, 1).unwrap())
+            })
             .collect(),
     )
     .unwrap()
 }
 
 fn metadata_keys(runtime: &RuntimeContext, name: &str) -> Vec<String> {
-    let value = call(get_secret_metadata_builtin(Some(runtime.clone()), builtin_arguments(vec![text(name)])))
-        .unwrap();
+    let value = call(get_secret_metadata_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![text(name)]),
+    ))
+    .unwrap();
     let (keys, _) = crate::builtins::table::dictionary_entries(&value).unwrap();
     keys.iter().map(|key| text_scalar(key).unwrap()).collect()
 }
@@ -132,16 +178,29 @@ fn metadata_write_modes_and_key_removal() {
         if let Some(mode) = mode {
             args.extend([text("WriteMode"), text(mode)]);
         }
-        call(set_secret_metadata_builtin(Some(runtime.clone()), builtin_arguments(args)))
+        call(set_secret_metadata_builtin(
+            Some(runtime.clone()),
+            builtin_arguments(args),
+        ))
     };
     set(&[("Owner", text("ops")), ("Tier", Value::Num(2.0))], None).unwrap();
     assert_eq!(metadata_keys(&runtime, "s"), ["Owner", "Tier"]);
     let clash = set(&[("Owner", text("dev"))], None).unwrap_err();
-    assert_eq!(clash.identifier(), Some("RunMat:setSecretMetadata:KeyExists"));
-    set(&[("Owner", text("dev")), ("Flag", Value::Bool(true))], Some("merge")).unwrap();
+    assert_eq!(
+        clash.identifier(),
+        Some("RunMat:setSecretMetadata:KeyExists")
+    );
+    set(
+        &[("Owner", text("dev")), ("Flag", Value::Bool(true))],
+        Some("merge"),
+    )
+    .unwrap();
     assert_eq!(metadata_keys(&runtime, "s"), ["Owner", "Tier", "Flag"]);
-    let value = call(get_secret_metadata_builtin(Some(runtime.clone()), builtin_arguments(vec![text("s")])))
-        .unwrap();
+    let value = call(get_secret_metadata_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![text("s")]),
+    ))
+    .unwrap();
     let (_, values) = crate::builtins::table::dictionary_entries(&value).unwrap();
     assert_eq!(values[0], text("dev"));
     assert_eq!(values[1], Value::Num(2.0));
@@ -156,12 +215,23 @@ fn metadata_write_modes_and_key_removal() {
         builtin_arguments(vec![text("s"), text("Keys"), text("Tier")]),
     ))
     .unwrap_err();
-    assert_eq!(missing.identifier(), Some("RunMat:removeSecretMetadata:KeyNotFound"));
+    assert_eq!(
+        missing.identifier(),
+        Some("RunMat:removeSecretMetadata:KeyNotFound")
+    );
     set(&[("Only", text("x"))], Some("replace")).unwrap();
     assert_eq!(metadata_keys(&runtime, "s"), ["Only"]);
-    call(remove_secret_metadata_builtin(Some(runtime.clone()), builtin_arguments(vec![text("s")]))).unwrap();
+    call(remove_secret_metadata_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![text("s")]),
+    ))
+    .unwrap();
     assert!(metadata_keys(&runtime, "s").is_empty());
-    let table = call(list_secrets_builtin(Some(runtime), builtin_arguments(Vec::new()))).unwrap();
+    let table = call(list_secrets_builtin(
+        Some(runtime),
+        builtin_arguments(Vec::new()),
+    ))
+    .unwrap();
     assert!(matches!(table, Value::Object(_)));
 }
 
@@ -194,12 +264,25 @@ fn import_secrets_reads_env_files_and_respects_overwrite() {
     std::fs::write(&path, format!("API_KEY=\"{VALUE}\"\nOTHER=1\n")).unwrap();
     let runtime = vault_session();
     let path = text(path.to_str().unwrap());
-    call(import_secrets_builtin(Some(runtime.clone()), builtin_arguments(vec![path.clone()]))).unwrap();
-    let read = call(get_secret_builtin(Some(runtime.clone()), builtin_arguments(vec![text("API_KEY")])));
+    call(import_secrets_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![path.clone()]),
+    ))
+    .unwrap();
+    let read = call(get_secret_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![text("API_KEY")]),
+    ));
     assert_eq!(read.unwrap(), Value::string(VALUE.to_owned()));
-    let again = call(import_secrets_builtin(Some(runtime.clone()), builtin_arguments(vec![path.clone()])))
-        .unwrap_err();
-    assert_eq!(again.identifier(), Some("RunMat:importSecrets:AlreadyExists"));
+    let again = call(import_secrets_builtin(
+        Some(runtime.clone()),
+        builtin_arguments(vec![path.clone()]),
+    ))
+    .unwrap_err();
+    assert_eq!(
+        again.identifier(),
+        Some("RunMat:importSecrets:AlreadyExists")
+    );
     assert_no_value(&again);
     call(import_secrets_builtin(
         Some(runtime),
@@ -211,6 +294,10 @@ fn import_secrets_reads_env_files_and_respects_overwrite() {
 #[test]
 fn every_builtin_reports_a_missing_vault() {
     let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
-    let error = call(get_secret_builtin(Some(runtime), builtin_arguments(vec![text("x")]))).unwrap_err();
+    let error = call(get_secret_builtin(
+        Some(runtime),
+        builtin_arguments(vec![text("x")]),
+    ))
+    .unwrap_err();
     assert_eq!(error.identifier(), Some("RunMat:getSecret:Unavailable"));
 }

@@ -1464,3 +1464,59 @@ for i = 1:numel(f)
     msg = [msg sprintf('%s', f{i}) ' | '];
 end
 assert(isempty(f), msg);"#;
+
+/// Round 21: colon growth from an empty array (numeric, char, cell), sort of
+/// string arrays and categoricals.
+pub(crate) const ROUND_TWENTY_ONE_FORMS: &str = r#"f = {};
+y = []; y(:,1) = [1;2;3];
+if ~isequal(size(y), [3 1]) || ~isequal(y, [1;2;3]), f{end+1} = ['numeric colon growth ' mat2str(size(y))]; end
+y = []; y(1,:) = [4 5];
+if ~isequal(y, [4 5]), f{end+1} = 'numeric row colon growth'; end
+y = []; y(:,2) = [1;2];
+if ~isequal(y, [0 1; 0 2]), f{end+1} = ['numeric colon growth pads columns ' mat2str(y)]; end
+y = []; y(:,1) = 7;
+if ~isequal(y, 7), f{end+1} = 'numeric colon growth scalar RHS'; end
+y = []; y(:,1) = [1 2 3];
+if ~isequal(y, [1;2;3]), f{end+1} = 'numeric colon growth from row RHS'; end
+y = zeros(0, 3); y(:,2) = [5;6];
+if ~isequal(y, [0 5 0; 0 6 0]), f{end+1} = ['0x3 colon growth ' mat2str(y)]; end
+y = true(0, 0); y(:,1) = [true; false];
+if ~islogical(y) || ~isequal(y, [true; false]), f{end+1} = 'logical colon growth'; end
+x = ''; x(:,1) = ['a';'b'];
+if ~ischar(x) || ~isequal(x, ['a';'b']), f{end+1} = 'char colon growth'; end
+x = ''; x(1,:) = 'abc';
+if ~isequal(x, 'abc'), f{end+1} = 'char row colon growth'; end
+c = {}; c(:,1) = {1;2};
+if ~iscell(c) || ~isequal(size(c), [2 1]) || c{2} ~= 2, f{end+1} = 'cell colon growth'; end
+c = {}; c(2,:) = {1, 2, 3};
+if ~isequal(size(c), [2 3]) || c{2,3} ~= 3 || ~isempty(c{1,1}), f{end+1} = 'cell row growth'; end
+try
+    y = []; y(:,1:2) = [1 2 3]; f{end+1} = 'colon growth with mismatched RHS accepted';
+catch
+end
+[B, I] = sort(["pear" "Apple" "fig" "apple"]);
+if ~isstring(B) || ~isequal(B, ["Apple" "apple" "fig" "pear"]) || ~isequal(I, [2 4 3 1]), f{end+1} = 'sort string ascend'; end
+[B, I] = sort(["b"; missing; "a"]);
+if ~isequal(I, [3; 1; 2]) || ~ismissing(B(3)), f{end+1} = 'sort string missing last'; end
+[~, I] = sort(["b"; missing; "a"], 'descend');
+if ~isequal(I, [2; 1; 3]), f{end+1} = 'sort string descend missing first'; end
+[~, I] = sort(["b"; missing; "a"], 'MissingPlacement', 'first');
+if ~isequal(I, [2; 3; 1]), f{end+1} = 'sort string missing first'; end
+if ~isequal(sort(["b" "a"; "d" "c"], 2), ["a" "b"; "c" "d"]), f{end+1} = 'sort string dim 2'; end
+if ~isequal(sort("z"), "z"), f{end+1} = 'sort string scalar'; end
+c = categorical({'red', 'blue', 'red', 'green'});
+[B, I] = sort(c);
+if ~isa(B, 'categorical') || ~isequal(string(B), ["blue" "green" "red" "red"]) || ~isequal(I, [2 4 1 3]), f{end+1} = 'sort categorical'; end
+B = sort(c, 'descend');
+if ~isequal(string(B), ["red" "red" "green" "blue"]), f{end+1} = 'sort categorical descend'; end
+o = categorical({'low', 'high', 'mid'}, {'low', 'mid', 'high'}, 'Ordinal', true);
+B = sort(o);
+if ~isordinal(B) || ~isequal(string(B), ["low" "mid" "high"]) || ~isequal(categories(B), {'low'; 'mid'; 'high'}), f{end+1} = 'sort ordinal keeps order and categories'; end
+u = categorical({'b', '', 'a'});
+[B, I] = sort(u);
+if ~isequal(I, [3 1 2]) || ~isundefined(B(3)), f{end+1} = 'sort categorical undefined last'; end
+msg = '';
+for i = 1:numel(f)
+    msg = [msg sprintf('%s', f{i}) ' | '];
+end
+assert(isempty(f), msg);"#;

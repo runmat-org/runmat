@@ -74,11 +74,7 @@ pub(super) async fn execute(
     // quotes that concrete allocation and owns cancellation; no workspace is copied.
     let runtime = session.runtime_context.clone();
     let execution = runmat_runtime::execution::admit_execution_supervisor_with(&runtime, || {
-        session.execute_internal(
-            input,
-            true,
-            return_original_error,
-        )
+        session.execute_internal(input, true, return_original_error)
     })?
     .await?;
     let workspace_names = execution

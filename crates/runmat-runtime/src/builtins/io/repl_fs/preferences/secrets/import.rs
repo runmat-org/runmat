@@ -21,7 +21,10 @@ pub(crate) fn parse_env(
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let line = line.strip_prefix("export ").map(str::trim_start).unwrap_or(line);
+        let line = line
+            .strip_prefix("export ")
+            .map(str::trim_start)
+            .unwrap_or(line);
         let (key, rest) = line
             .split_once('=')
             .ok_or_else(|| format!("line {} is not KEY=value", number + 1))?;
@@ -39,7 +42,10 @@ pub(crate) fn parse_env(
                 (&inner[..end], true, quote == '\'')
             }
             _ => (
-                rest.split_once(" #").map(|(value, _)| value).unwrap_or(rest).trim_end(),
+                rest.split_once(" #")
+                    .map(|(value, _)| value)
+                    .unwrap_or(rest)
+                    .trim_end(),
                 false,
                 false,
             ),
@@ -120,8 +126,13 @@ pub(crate) async fn import_secrets_builtin(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     too_many_outputs(BUILTIN, runtime.as_ref(), 0)?;
-    let [file, rest @ ..] = args.supplied() else {
-        return Err(error(BUILTIN, "InvalidArguments", "importSecrets: expected a file name"));
+    let supplied = super::supplied_values(&args);
+    let [file, rest @ ..] = supplied.as_slice() else {
+        return Err(error(
+            BUILTIN,
+            "InvalidArguments",
+            "importSecrets: expected a file name",
+        ));
     };
     let path = text_scalar(file).ok_or_else(|| {
         error(
@@ -133,7 +144,11 @@ pub(crate) async fn import_secrets_builtin(
     let mut overwrite = false;
     let mut expand = true;
     let mut file_type = String::from("auto");
-    for (option, value) in options(rest, BUILTIN, &["Overwrite", "FileType", "Encoding", "ExpandVariables"])? {
+    for (option, value) in options(
+        rest,
+        BUILTIN,
+        &["Overwrite", "FileType", "Encoding", "ExpandVariables"],
+    )? {
         match option {
             "Overwrite" => overwrite = logical_option(value, BUILTIN, option)?,
             "ExpandVariables" => expand = logical_option(value, BUILTIN, option)?,
@@ -146,7 +161,9 @@ pub(crate) async fn import_secrets_builtin(
                     return Err(error(
                         BUILTIN,
                         "InvalidOption",
-                        format!("importSecrets: encoding '{encoding}' is not supported; use \"UTF-8\""),
+                        format!(
+                            "importSecrets: encoding '{encoding}' is not supported; use \"UTF-8\""
+                        ),
                     ));
                 }
             }
@@ -171,25 +188,42 @@ pub(crate) async fn import_secrets_builtin(
     let bytes = runmat_filesystem::read_async(std::path::Path::new(&path))
         .await
         .map_err(|cause| {
-            error(BUILTIN, "FileNotFound", format!("importSecrets: unable to read '{path}': {cause}"))
+            error(
+                BUILTIN,
+                "FileNotFound",
+                format!("importSecrets: unable to read '{path}': {cause}"),
+            )
         })?;
-    let text = String::from_utf8(bytes)
-        .map_err(|_| error(BUILTIN, "InvalidFile", "importSecrets: the file is not valid UTF-8"))?;
+    let text = String::from_utf8(bytes).map_err(|_| {
+        error(
+            BUILTIN,
+            "InvalidFile",
+            "importSecrets: the file is not valid UTF-8",
+        )
+    })?;
     // Parse errors name the line, never its value.
     let entries = parse_env(&text, expand, &environment_variable)
         .map_err(|detail| error(BUILTIN, "InvalidFile", format!("importSecrets: {detail}")))?;
     let mut prepared = Vec::with_capacity(entries.len());
     for (key, value) in entries {
-        let name = SecretName::parse(&key).map_err(|cause| cause.into_runtime_error(BUILTIN, None))?;
-        let value = SecretValue::new(value).map_err(|cause| cause.into_runtime_error(BUILTIN, None))?;
+        let name =
+            SecretName::parse(&key).map_err(|cause| cause.into_runtime_error(BUILTIN, None))?;
+        let value =
+            SecretValue::new(value).map_err(|cause| cause.into_runtime_error(BUILTIN, None))?;
         prepared.push((name, value));
     }
     if !overwrite {
         for (name, _) in &prepared {
-            if let SecretVaultReply::Exists(true) =
-                send(&runtime, BUILTIN, Some(name), SecretVaultRequest::Exists(name.clone())).await?
+            if let SecretVaultReply::Exists(true) = send(
+                &runtime,
+                BUILTIN,
+                Some(name),
+                SecretVaultRequest::Exists(name.clone()),
+            )
+            .await?
             {
-                return Err(SecretVaultError::AlreadyExists.into_runtime_error(BUILTIN, Some(name.as_str())));
+                return Err(SecretVaultError::AlreadyExists
+                    .into_runtime_error(BUILTIN, Some(name.as_str())));
             }
         }
     }

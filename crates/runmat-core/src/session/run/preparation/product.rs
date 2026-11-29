@@ -92,17 +92,17 @@ impl RunMatSession {
             })?;
         #[cfg(not(target_arch = "wasm32"))]
         let foreign_issuance_source = crate::foreign_artifacts::ForeignIssuanceSource::capture(
-                self.project_handoff.as_ref(),
-                self.selected_foreign_config.as_ref(),
-                self.prepared_selected_foreign_input.as_ref(),
+            self.project_handoff.as_ref(),
+            self.selected_foreign_config.as_ref(),
+            self.prepared_selected_foreign_input.as_ref(),
+        )
+        .map_err(|error| {
+            RunError::Runtime(
+                build_runtime_error(error.to_string())
+                    .with_identifier("RunMat:SelectedForeignSource")
+                    .build(),
             )
-            .map_err(|error| {
-                RunError::Runtime(
-                    build_runtime_error(error.to_string())
-                        .with_identifier("RunMat:SelectedForeignSource")
-                        .build(),
-                )
-            })?;
+        })?;
         #[cfg(not(target_arch = "wasm32"))]
         let selected_interop = prepared_foreign
             .as_ref()

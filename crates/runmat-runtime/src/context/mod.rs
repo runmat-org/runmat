@@ -333,8 +333,8 @@ pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection
 #[cfg(not(target_arch = "wasm32"))]
 pub use host_secret_vault::NativeSecretVault;
 pub use host_secret_vault::{
-    MemorySecretVault, RuntimeSecretVault, SecretListing, SecretMetadata, SecretName,
-    SecretValue, SecretVaultError, SecretVaultReply, SecretVaultRequest,
+    MemorySecretVault, RuntimeSecretVault, SecretListing, SecretMetadata, SecretName, SecretValue,
+    SecretVaultError, SecretVaultReply, SecretVaultRequest,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use host_web::ExternalWebFile;

@@ -26,7 +26,10 @@ fn memory_vault_applies_every_request() {
         value: SecretValue::new(text.into()).unwrap(),
         overwrite,
     };
-    assert!(matches!(send(write("first", false)), Ok(SecretVaultReply::Done)));
+    assert!(matches!(
+        send(write("first", false)),
+        Ok(SecretVaultReply::Done)
+    ));
     let error = send(write("second", false)).unwrap_err();
     assert_eq!(error.identifier(), Some("RunMat:getSecret:AlreadyExists"));
     assert!(!error.message().contains("second"));
@@ -112,5 +115,8 @@ fn native_index_holds_names_and_metadata_only() {
         SecretVaultRequest::ReadMetadata(name("zzz")),
     ))
     .unwrap_err();
-    assert_eq!(error.identifier(), Some("RunMat:getSecretMetadata:NotFound"));
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:getSecretMetadata:NotFound")
+    );
 }

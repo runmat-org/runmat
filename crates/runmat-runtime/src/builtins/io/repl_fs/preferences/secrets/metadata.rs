@@ -61,7 +61,9 @@ pub(super) fn encode(value: &Value, builtin: &'static str) -> BuiltinResult<Json
             "data": runmat_value::decode_utf16_code_units(chars.data())
                 .map_err(|_| unsupported(builtin))?,
         }),
-        Value::Num(number) => json!({"type": "double", "size": [1, 1], "data": [number_json(*number)]}),
+        Value::Num(number) => {
+            json!({"type": "double", "size": [1, 1], "data": [number_json(*number)]})
+        }
         Value::Tensor(tensor) => {
             let data = tensor.as_f64_slice().ok_or_else(|| unsupported(builtin))?;
             json!({
@@ -86,7 +88,11 @@ pub(super) fn decode(value: &Json) -> Option<Value> {
         .get("size")?
         .as_array()?
         .iter()
-        .map(|extent| extent.as_u64().and_then(|extent| usize::try_from(extent).ok()))
+        .map(|extent| {
+            extent
+                .as_u64()
+                .and_then(|extent| usize::try_from(extent).ok())
+        })
         .collect::<Option<_>>()?;
     let data = value.get("data")?;
     match value.get("type")?.as_str()? {
@@ -110,7 +116,11 @@ pub(super) fn decode(value: &Json) -> Option<Value> {
             StringArray::new(items, size).ok().map(Value::StringArray)
         }
         "double" => {
-            let items: Vec<f64> = data.as_array()?.iter().map(json_number).collect::<Option<_>>()?;
+            let items: Vec<f64> = data
+                .as_array()?
+                .iter()
+                .map(json_number)
+                .collect::<Option<_>>()?;
             if size == [1, 1] && items.len() == 1 {
                 return Some(Value::Num(items[0]));
             }
@@ -193,7 +203,14 @@ async fn read_metadata(
     builtin: &'static str,
     name: &SecretName,
 ) -> BuiltinResult<SecretMetadata> {
-    match send(runtime, builtin, Some(name), SecretVaultRequest::ReadMetadata(name.clone())).await? {
+    match send(
+        runtime,
+        builtin,
+        Some(name),
+        SecretVaultRequest::ReadMetadata(name.clone()),
+    )
+    .await?
+    {
         SecretVaultReply::Metadata(metadata) => Ok(metadata),
         _ => Err(invalid_reply(builtin)),
     }
@@ -229,7 +246,8 @@ pub(crate) async fn get_secret_metadata_builtin(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     too_many_outputs("getSecretMetadata", runtime.as_ref(), 1)?;
-    let [name] = args.supplied() else {
+    let supplied = super::supplied_values(&args);
+    let [name] = supplied.as_slice() else {
         return Err(error(
             "getSecretMetadata",
             "InvalidArguments",
@@ -284,7 +302,8 @@ pub(crate) async fn set_secret_metadata_builtin(
 ) -> BuiltinResult<Value> {
     const BUILTIN: &str = "setSecretMetadata";
     too_many_outputs(BUILTIN, runtime.as_ref(), 0)?;
-    let [name, metadata, rest @ ..] = args.supplied() else {
+    let supplied = super::supplied_values(&args);
+    let [name, metadata, rest @ ..] = supplied.as_slice() else {
         return Err(error(
             BUILTIN,
             "InvalidArguments",
@@ -295,7 +314,10 @@ pub(crate) async fn set_secret_metadata_builtin(
     let incoming = dictionary_metadata(metadata, BUILTIN)?;
     let mut mode = WriteMode::Add;
     for (_, value) in options(rest, BUILTIN, &["WriteMode"])? {
-        mode = match text_scalar(value).map(|text| text.to_ascii_lowercase()).as_deref() {
+        mode = match text_scalar(value)
+            .map(|text| text.to_ascii_lowercase())
+            .as_deref()
+        {
             Some("add") => WriteMode::Add,
             Some("merge") => WriteMode::Merge,
             Some("replace") => WriteMode::Replace,
@@ -327,8 +349,13 @@ pub(crate) async fn remove_secret_metadata_builtin(
 ) -> BuiltinResult<Value> {
     const BUILTIN: &str = "removeSecretMetadata";
     too_many_outputs(BUILTIN, runtime.as_ref(), 0)?;
-    let [name, rest @ ..] = args.supplied() else {
-        return Err(error(BUILTIN, "InvalidArguments", "removeSecretMetadata: expected a secret name"));
+    let supplied = super::supplied_values(&args);
+    let [name, rest @ ..] = supplied.as_slice() else {
+        return Err(error(
+            BUILTIN,
+            "InvalidArguments",
+            "removeSecretMetadata: expected a secret name",
+        ));
     };
     let name = secret_name(name, BUILTIN)?;
     let mut keys = None;

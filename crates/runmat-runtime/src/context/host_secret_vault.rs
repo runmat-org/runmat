@@ -138,7 +138,9 @@ pub enum SecretVaultError {
 impl std::fmt::Display for SecretVaultError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unavailable => formatter.write_str("no secret vault is available in this session"),
+            Self::Unavailable => {
+                formatter.write_str("no secret vault is available in this session")
+            }
             Self::NotFound => formatter.write_str("the secret does not exist"),
             Self::AlreadyExists => formatter.write_str("a secret with this name already exists"),
             Self::InvalidName => {
@@ -146,7 +148,9 @@ impl std::fmt::Display for SecretVaultError {
             }
             Self::ValueTooLarge => formatter.write_str("the secret value exceeds 1 MiB"),
             Self::HostFailure(detail) => write!(formatter, "the secret vault failed: {detail}"),
-            Self::InvalidResponse => formatter.write_str("the secret vault returned an invalid reply"),
+            Self::InvalidResponse => {
+                formatter.write_str("the secret vault returned an invalid reply")
+            }
         }
     }
 }
@@ -219,7 +223,10 @@ impl RuntimeContext {
 
     /// `getSecret(name)` as a string scalar (the interpreter's statement
     /// forms use this and [`Self::probe_secret`]).
-    pub async fn read_secret(&self, name: &runmat_value::Value) -> Result<runmat_value::Value, RuntimeError> {
+    pub async fn read_secret(
+        &self,
+        name: &runmat_value::Value,
+    ) -> Result<runmat_value::Value, RuntimeError> {
         crate::builtins::io::repl_fs::preferences::secrets::read_secret(self, name).await
     }
 
