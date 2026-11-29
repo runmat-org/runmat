@@ -269,7 +269,11 @@ fn set_cache_policy(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
 /// `D.CachePolicy = policy`: the setter of the one settable GPUDevice property.
 pub(super) const SET_CACHE_POLICY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     descriptor: &SET_DESCRIPTOR,
-    ..make_entry("__runmat_gpudevice_set_cache_policy", set_cache_policy, true)
+    ..make_entry(
+        "__runmat_gpudevice_set_cache_policy",
+        set_cache_policy,
+        true,
+    )
 };
 
 const fn make_entry(

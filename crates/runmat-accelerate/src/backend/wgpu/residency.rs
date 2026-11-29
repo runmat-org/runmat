@@ -105,10 +105,7 @@ impl BufferResidency {
     }
 
     pub fn cache_policy(&self) -> runmat_accelerate_api::GpuCachePolicy {
-        self.policy
-            .lock()
-            .map(|policy| *policy)
-            .unwrap_or_default()
+        self.policy.lock().map(|policy| *policy).unwrap_or_default()
     }
 
     /// Record `policy` and keep at most `max_per_key` buffers per key. Cached
@@ -222,9 +219,7 @@ impl BufferResidency {
     ) -> Result<(), RejectedBuffer> {
         let mut key = ResidencyKey::new(usage, allocated_bytes);
         key.scope = buffer.creation_scope();
-        let max_per_key = self
-            .max_per_key
-            .load(std::sync::atomic::Ordering::Acquire);
+        let max_per_key = self.max_per_key.load(std::sync::atomic::Ordering::Acquire);
         release_into(&self.pools, max_per_key, key, buffer)
             .map_err(|(reason, buffer)| RejectedBuffer { reason, buffer })
     }

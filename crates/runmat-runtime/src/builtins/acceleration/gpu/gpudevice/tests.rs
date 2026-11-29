@@ -600,7 +600,11 @@ mod native {
                 error.identifier(),
                 Some("RunMat:gpuDevice:InvalidCachePolicy")
             );
-            assert_eq!(policy(&runtime), text("maximum"), "a refused value changes nothing");
+            assert_eq!(
+                policy(&runtime),
+                text("maximum"),
+                "a refused value changes nothing"
+            );
         });
     }
 

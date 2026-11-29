@@ -205,10 +205,10 @@ impl JobResultAuthority {
         failure: &runmat_execution::ProgramRuntimeFailure,
     ) -> Result<runmat_runtime::RuntimeError, ExecutionServiceError> {
         match self {
-            Self::Direct | Self::Listed => Ok(
-                ExecutionServiceError::RuntimeFailure(Box::new(failure.clone()))
-                    .into_runtime_error_in_context(Some(runtime)),
-            ),
+            Self::Direct | Self::Listed => Ok(ExecutionServiceError::RuntimeFailure(Box::new(
+                failure.clone(),
+            ))
+            .into_runtime_error_in_context(Some(runtime))),
             Self::SelectedGraph(receipt) | Self::SelectedScript(receipt) => {
                 receipt.decode_failure_in_context(runtime, failure)
             }

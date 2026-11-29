@@ -556,20 +556,21 @@ fn bridge_main(commands: mpsc::Receiver<Command>, selected: Option<LocalSupervis
                 let _ = response.send(result);
             }
             Command::ListJobs { response } => {
-                let result = runtime
-                    .block_on(client.list())
-                    .map_err(service_error)
-                    .map(|records| {
-                        records
-                            .into_iter()
-                            .map(|record| ListedJob {
-                                handle: record.handle,
-                                workload_kind: record.workload_kind,
-                                submitted_unix_millis: record.submitted_unix_millis,
-                                retain_until_unix_millis: record.retain_until_unix_millis,
-                            })
-                            .collect()
-                    });
+                let result =
+                    runtime
+                        .block_on(client.list())
+                        .map_err(service_error)
+                        .map(|records| {
+                            records
+                                .into_iter()
+                                .map(|record| ListedJob {
+                                    handle: record.handle,
+                                    workload_kind: record.workload_kind,
+                                    submitted_unix_millis: record.submitted_unix_millis,
+                                    retain_until_unix_millis: record.retain_until_unix_millis,
+                                })
+                                .collect()
+                        });
                 let _ = response.send(result);
             }
         }
