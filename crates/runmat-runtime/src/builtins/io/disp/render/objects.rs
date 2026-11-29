@@ -15,7 +15,6 @@ use runmat_value::{
 };
 use std::future::Future;
 
-#[cfg(test)]
 /// Capture the original context before any getter can suspend. The input stays
 /// rooted through every getter and through scoped future cancellation/drop.
 /// No console publication occurs until a future complete-report owner exists.
