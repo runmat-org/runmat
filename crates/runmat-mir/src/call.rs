@@ -151,15 +151,20 @@ impl MirCall {
     /// workspace or environment effect such as `save(...);`) still calls it
     /// with nargout = 0, as MATLAB does, and assigns no ans. A name a
     /// workspace variable may claim at run time (`save(f);` in a session)
-    /// takes the same rule. Authored arguments, script secrets, executor
-    /// intrinsics and bare dynamic names keep their ordinary statement output.
+    /// takes the same rule, and so do a call through a callable value
+    /// (`feval(h, x);`, `h(Name=v);`), which is always a call, and a
+    /// superclass-constructor statement (the frozen test-class initializer
+    /// template, which the VM compiler consumes as a plain call statement).
+    /// Authored arguments, script secrets, executor intrinsics and bare
+    /// dynamic names keep their ordinary statement output.
     pub fn suppressed_statement_nargout_zero(&self) -> bool {
         let bare_dynamic_name = match &self.callee {
             MirCallee::Static(callee) => {
                 matches!(callee, CallableIdentity::DynamicName(_)) && self.bare_identifier
             }
-            MirCallee::SuperMethod { .. } => false,
-            MirCallee::SuperConstructor { .. } | MirCallee::Dynamic(_) => return false,
+            MirCallee::SuperMethod { .. }
+            | MirCallee::SuperConstructor { .. }
+            | MirCallee::Dynamic(_) => false,
         };
         !bare_dynamic_name
             && self.authored_arguments.is_none()
