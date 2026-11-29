@@ -323,14 +323,22 @@ pub(super) const INPUT_ROLES: usize = 5;
 
 /// Whether a control of this kind and class has the input callback `role`:
 /// a uicontrol has ButtonDownFcn, KeyPressFcn and KeyReleaseFcn; a panel or
-/// button group has ButtonDownFcn, SizeChangedFcn and ResizeFcn.
-pub(super) fn has_input_role(classic: bool, panel: bool, role: GraphicsCallbackKind) -> bool {
+/// button group has ButtonDownFcn, SizeChangedFcn and ResizeFcn. A tab group
+/// or tab has ButtonDownFcn and SizeChangedFcn; R2026a TabGroup and Tab have
+/// no ResizeFcn.
+pub(super) fn has_input_role(
+    classic: bool,
+    container: Option<runmat_plot::plots::app_control::AppControlKind>,
+    role: GraphicsCallbackKind,
+) -> bool {
+    let panel = container.is_some_and(|kind| kind.has_container_callbacks());
     match role {
         GraphicsCallbackKind::AppControlButtonDown => classic || panel,
         GraphicsCallbackKind::AppControlKeyPress | GraphicsCallbackKind::AppControlKeyRelease => {
             classic
         }
-        GraphicsCallbackKind::AppPanelSizeChanged | GraphicsCallbackKind::AppPanelResize => panel,
+        GraphicsCallbackKind::AppPanelSizeChanged => panel,
+        GraphicsCallbackKind::AppPanelResize => container.is_some_and(|kind| kind.has_panel_body()),
         _ => false,
     }
 }

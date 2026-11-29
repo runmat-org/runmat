@@ -343,7 +343,7 @@ async fn construct(
         }
     }
     let icon = super::button::prepare_icon(runtime, &work, args, classic, name).await?;
-    let classic_start = (classic || kind.has_panel_body()).then(|| {
+    let classic_start = (classic || kind.has_container_callbacks()).then(|| {
         let (parent_size, classic_figure) = classic::construction_parent(parent, args, name);
         let mut range = classic::ControlRange {
             parent_size,
@@ -550,6 +550,7 @@ pub(crate) async fn set(
     lifecycle::require_live(runtime, selection, name)?;
     let input_callbacks: [bool; activation::INPUT_ROLES];
     let panel_range: Option<classic::ControlRange>;
+    let container_kind: Option<AppControlKind>;
     let (classic_range, modern_editor) = {
         let guard = registry();
         let state = selection
@@ -564,7 +565,10 @@ pub(crate) async fn set(
             .iter()
             .find(|frame| frame.slot == slot);
         let parent_slot = own_frame.and_then(|frame| frame.parent_slot);
-        let panel = own_frame.is_some_and(|frame| frame.kind.has_panel_body());
+        let panel = own_frame.is_some_and(|frame| frame.kind.has_container_callbacks());
+        container_kind = own_frame
+            .map(|frame| frame.kind)
+            .filter(|kind| kind.has_container_callbacks());
         panel_range = panel.then(|| classic::ControlRange {
             parent_size: classic::parent_size(state, parent_slot),
             ..entry.properties.classic_range.unwrap_or_default()
@@ -624,9 +628,7 @@ pub(crate) async fn set(
         .then(|| text(&args[0], 32, name).ok())
         .flatten()
         .and_then(|key| activation::input_role(&key))
-        .filter(|role| {
-            activation::has_input_role(classic_range.is_some(), panel_range.is_some(), *role)
-        })
+        .filter(|role| activation::has_input_role(classic_range.is_some(), container_kind, *role))
     {
         let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
         retirement.arm();
@@ -997,7 +999,7 @@ fn edit<'a>(
     // Panels and button groups share the classic property owner for Units,
     // FontUnits and the policy fields (`panel::edit`), not the uicontrol
     // properties.
-    let mut panel_range = if frame.kind.has_panel_body() {
+    let mut panel_range = if frame.kind.has_container_callbacks() {
         classic_range.take()
     } else {
         None
@@ -1138,6 +1140,13 @@ fn edit<'a>(
                 }
                 classic_range_changed = true;
             }
+            "pickableparts" if classic => {
+                classic_range
+                    .as_mut()
+                    .expect("classic control has a range")
+                    .pickable_parts = classic::PickableParts::parse(value, name)?;
+                classic_range_changed = true;
+            }
             "busyaction" if classic => {
                 classic_range
                     .as_mut()
@@ -1169,7 +1178,7 @@ fn edit<'a>(
             "buttondownfcn" | "keypressfcn" | "keyreleasefcn" | "sizechangedfcn" | "resizefcn"
                 if construction_parent.is_some()
                     && activation::input_role(&key).is_some_and(|role| {
-                        activation::has_input_role(classic, frame.kind.has_panel_body(), role)
+                        activation::has_input_role(classic, Some(frame.kind), role)
                     }) =>
             {
                 let role = activation::input_role(&key).expect("input callback name");

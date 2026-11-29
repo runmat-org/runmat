@@ -60,18 +60,46 @@ struct Rewriter<'a> {
     chars: &'a [char],
     at: usize,
     out: String,
+    /// Emit fractions and roots as structure marks ([`super::math`]) for
+    /// the stacked layout, not in their linear form.
+    structured: bool,
+    /// Whether a structure mark was emitted.
+    marked: bool,
 }
 
 /// Rewrite LaTeX into the TeX markup dialect.
 pub(super) fn to_tex(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
+    rewrite(text, false).0
+}
+
+/// Rewrite LaTeX into the TeX markup dialect with fractions and roots as
+/// structure marks; `None` when the text has neither.
+pub(super) fn to_structured_tex(text: &str) -> Option<String> {
+    let (out, marked) = rewrite(text, true);
+    marked.then_some(out)
+}
+
+fn rewrite(text: &str, structured: bool) -> (String, bool) {
+    // Typed structure-mark characters print as the replacement character.
+    let chars: Vec<char> = text
+        .chars()
+        .map(|ch| {
+            if super::math::is_mark(ch) {
+                '\u{fffd}'
+            } else {
+                ch
+            }
+        })
+        .collect();
     let mut rewriter = Rewriter {
         chars: &chars,
         at: 0,
         out: String::with_capacity(text.len()),
+        structured,
+        marked: false,
     };
     rewriter.text_until(None, 0);
-    rewriter.out
+    (rewriter.out, rewriter.marked)
 }
 
 impl Rewriter<'_> {
@@ -348,6 +376,38 @@ impl Rewriter<'_> {
             }
         };
         match name {
+            "frac" | "dfrac" | "tfrac" if self.structured => {
+                let numerator = self.argument(true, depth);
+                let denominator = self.argument(true, depth);
+                self.marked = true;
+                self.out.push(super::math::FRACTION_OPEN);
+                self.out.push('{');
+                self.out.push_str(&numerator);
+                self.out.push('}');
+                self.out.push(super::math::FRACTION_BAR);
+                self.out.push('{');
+                self.out.push_str(&denominator);
+                self.out.push('}');
+                self.out.push(super::math::FRACTION_CLOSE);
+            }
+            "sqrt" if self.structured => {
+                let index = self.optional();
+                let radicand = self.argument(true, depth);
+                self.marked = true;
+                self.out.push(super::math::ROOT_OPEN);
+                if let Some(index) = index {
+                    self.out.push('{');
+                    for ch in index.chars() {
+                        self.literal(ch);
+                    }
+                    self.out.push('}');
+                }
+                self.out.push(super::math::ROOT_RADICAND);
+                self.out.push('{');
+                self.out.push_str(&radicand);
+                self.out.push('}');
+                self.out.push(super::math::ROOT_CLOSE);
+            }
             "frac" | "dfrac" | "tfrac" => {
                 let numerator = self.argument(true, depth);
                 let denominator = self.argument(true, depth);

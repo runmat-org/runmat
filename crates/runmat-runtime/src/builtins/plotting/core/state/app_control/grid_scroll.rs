@@ -133,8 +133,8 @@ fn selected_grid(
                     .grid
                     .as_ref()
                     .is_some_and(|grid| !requires_scrolling || grid.scrollable)
-                    // A panel scrolls only with Scrollable 'on'.
-                    || (frame.scrollable && frame.kind.has_panel_body()))
+                    // A panel or tab scrolls only with Scrollable 'on'.
+                    || (frame.scrollable && frame.kind.scrolls()))
         })
 }
 
