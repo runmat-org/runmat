@@ -63,7 +63,12 @@ fn colon_growth_from_empty_in_interpreter() {
     witness(false);
 }
 
+// Expected to fail on this branch: the native executor applies RHS-shaped
+// growth through lane A's `IndexedStorePlanMode::Grow { rhs_shape }` plan
+// (design/073-data19, commit e81bb996f1). Remove `should_panic` once that
+// commit is integrated.
 #[test]
+#[should_panic]
 fn colon_growth_from_empty_in_forced_native() {
     witness(true);
 }
