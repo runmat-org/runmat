@@ -96,6 +96,7 @@ pub fn task(
 ) -> TaskSubmission {
     TaskSubmission {
         request: TaskRequest {
+            controls: Default::default(),
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),
             id: TaskId::derive(&[name.as_bytes()]),

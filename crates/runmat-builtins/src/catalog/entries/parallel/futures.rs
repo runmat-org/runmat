@@ -6,7 +6,9 @@ use super::*;
 
 mod inference;
 mod fetch_inference;
+mod independent_jobs;
 mod jobs;
+mod profiles;
 
 const FUTURE_INPUTS: [BuiltinParamDescriptor; 4] = [
     BuiltinParamDescriptor {
@@ -351,6 +353,19 @@ parallel_entry!(
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &jobs::BATCH_CATALOG_ENTRY,
     &jobs::PARCLUSTER_CATALOG_ENTRY,
+    &profiles::PARALLEL_DEFAULT_PROFILE_CATALOG_ENTRY,
+    &profiles::SAVE_PROFILE_CATALOG_ENTRY,
+    &profiles::SAVE_AS_PROFILE_CATALOG_ENTRY,
+    &profiles::CLUSTER_GET_NUM_WORKERS_CATALOG_ENTRY,
+    &profiles::CLUSTER_SET_NUM_WORKERS_CATALOG_ENTRY,
+    &profiles::CLUSTER_SET_NUM_THREADS_CATALOG_ENTRY,
+    &profiles::CLUSTER_SET_PREFERRED_POOL_CATALOG_ENTRY,
+    &profiles::CLUSTER_SET_JOB_STORAGE_CATALOG_ENTRY,
+    &profiles::CLUSTER_GET_JOBS_CATALOG_ENTRY,
+    &independent_jobs::CREATE_JOB_CATALOG_ENTRY,
+    &independent_jobs::CREATE_TASK_CATALOG_ENTRY,
+    &independent_jobs::SUBMIT_CATALOG_ENTRY,
+    &independent_jobs::JOB_GET_STATE_CATALOG_ENTRY,
     &jobs::WAIT_CATALOG_ENTRY,
     &FETCH_NEXT_CATALOG_ENTRY,
     &FETCH_OUTPUTS_CATALOG_ENTRY,

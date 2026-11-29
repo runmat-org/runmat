@@ -84,6 +84,7 @@ async fn request_for_source(
     )
     .unwrap();
     ProgramExecutionRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

@@ -69,6 +69,26 @@ impl WgpuProvider {
         }
     }
 
+    /// Buffers kept per pool key under `policy`. `RUNMAT_WGPU_POOL_MAX_PER_KEY`
+    /// overrides every policy's limit.
+    pub(super) fn buffer_residency_policy_limit(
+        policy: runmat_accelerate_api::GpuCachePolicy,
+    ) -> usize {
+        if let Some(limit) = std::env::var("RUNMAT_WGPU_POOL_MAX_PER_KEY")
+            .ok()
+            .and_then(|raw| raw.parse::<usize>().ok())
+        {
+            return limit;
+        }
+        match policy {
+            runmat_accelerate_api::GpuCachePolicy::Minimum => 0,
+            runmat_accelerate_api::GpuCachePolicy::Balanced => Self::BUFFER_RESIDENCY_MAX_PER_KEY,
+            runmat_accelerate_api::GpuCachePolicy::Maximum => {
+                Self::BUFFER_RESIDENCY_MAX_PER_KEY * 4
+            }
+        }
+    }
+
     pub(super) fn buffer_residency_pool_limit() -> usize {
         const VAR: &str = "RUNMAT_WGPU_POOL_MAX_PER_KEY";
         match std::env::var(VAR) {

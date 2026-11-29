@@ -397,6 +397,7 @@ end"#
     assert_eq!(groups.len(), 2);
     let pool = service
         .ensure_pool(PoolRequest {
+            num_threads: None,
             backend: Some(PoolBackend::LocalProcesses),
             workers: Some(2),
         })

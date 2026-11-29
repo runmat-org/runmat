@@ -474,6 +474,156 @@ catch err
   caught = err.identifier;
 end
 assert(strcmp(caught, 'RunMat:batch:UnsupportedSignature'), caught);
+assert(strcmp(parallel.defaultProfile, 'Processes'), 'factory default profile');
+caught = '';
+try
+  parallel.defaultProfile('NoSuchProfile');
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parallel:defaultProfile:UnknownProfile'), caught);
+c = parcluster;
+assert(isa(c, 'parallel.cluster.Local') && c.NumWorkers >= 1);
+assert(iscell(c.Jobs) && isempty(c.Jobs), 'a new browser session has no jobs');
+caught = '';
+try
+  j = createJob(42);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:createJob:InvalidCluster'), caught);
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runtime.dispose();
+}
+
+// Browser jobs run on the session's browser worker. The CLI tests
+// `independent_jobs_create_submit_wait_and_fetch` and the batch function-job
+// tests cover the same statements natively.
+#[wasm_bindgen_test(async)]
+async fn batch_and_independent_jobs_run_on_the_browser_worker() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+j = batch(@plus, 1, {2, 3});
+wait(j);
+assert(strcmp(j.State, 'finished'), j.State);
+out = fetchOutputs(j);
+assert(iscell(out) && isequal(size(out), [1 1]) && out{1} == 5);
+again = fetchOutputs(j);
+assert(again{1} == 5, 'fetchOutputs reads a finished job again');
+two = batch(@max, 2, {[4 9 1]});
+assert(wait(two, 'finished', 60));
+wait(two, 'running');
+assert(wait(two, 'running', 0), 'a finished job ran');
+r = fetchOutputs(two);
+assert(r{1} == 9 && r{2} == 2);
+c = parcluster;
+jobs = c.Jobs;
+assert(iscell(jobs) && isequal(size(jobs), [2 1]));
+assert(strcmp(jobs{1}.ID, j.ID) && strcmp(jobs{2}.ID, two.ID));
+caught = '';
+try
+  bad = batch(@error, 0, {'Demo:fail', 'job failed'});
+  wait(bad);
+  fetchOutputs(bad);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'Demo:fail'), caught);
+job = createJob(c);
+createTask(job, @plus, 1, {1, 1});
+createTask(job, @times, 1, {3, 4});
+assert(strcmp(job.State, 'pending'));
+submit(job);
+wait(job);
+assert(strcmp(job.State, 'finished'), job.State);
+results = fetchOutputs(job);
+assert(isequal(size(results), [2 1]) && results{1} == 2 && results{2} == 12);
+assert(numel(c.Jobs) == 5, 'each submitted task job is in the cluster');
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runtime.dispose();
+}
+
+// MATLAB R2026a parallel.Cluster settable properties in the browser. The CLI
+// test `cluster_settable_properties_reach_jobs_pools_and_stores` covers them
+// natively.
+#[wasm_bindgen_test(async)]
+async fn cluster_settable_properties_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+c = parcluster;
+assert(c.NumThreads == 1 && ~c.Modified, 'one browser worker has one thread');
+c.NumThreads = 1;
+assert(c.NumThreads == 1 && c.Modified);
+caught = '';
+try
+  c.NumThreads = 2;
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parcluster:InvalidNumThreads'), caught);
+j = batch(c, @plus, 1, {1, 2});
+wait(j);
+out = fetchOutputs(j);
+assert(out{1} == 3, 'jobs run on a cluster with NumThreads set');
+c.PreferredPoolNumWorkers = 1;
+assert(c.PreferredPoolNumWorkers == 1);
+caught = '';
+try
+  c.PreferredPoolNumWorkers = 0;
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parcluster:InvalidPreferredPoolNumWorkers'), caught);
+p = parpool(c);
+assert(p.NumWorkers == 1, 'parpool(c) starts PreferredPoolNumWorkers workers');
+delete(p);
+caught = '';
+try
+  parpool(c, c.NumWorkers + 1);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parpool:InvalidInput'), caught);
+assert(isempty(c.JobStorageLocation), 'browser jobs live in the session');
+caught = '';
+try
+  c.JobStorageLocation = '/jobs';
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:parcluster:JobStorageUnavailable'), caught);
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runtime.dispose();
+}
+
+// The serial browser worker runs parfeval graph programs in process. The CLI
+// test `unassigned_parallel_calls_set_ans` covers the same statements natively.
+#[wasm_bindgen_test(async)]
+async fn fetch_outputs_statement_runs_at_nargout_zero_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+ans = 11;
+z = parfeval(@pause, 0, 0);
+fetchOutputs(z);
+assert(ans == 11, 'fetchOutputs on a zero-output future returns nothing');
+g = parfeval(@plus, 1, 3, 4);
+fetchOutputs(g);
+assert(ans == 7, 'suppressed fetchOutputs assigns its first output to ans');
 "#,
     )
     .await;

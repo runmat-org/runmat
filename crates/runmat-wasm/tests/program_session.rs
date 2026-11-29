@@ -63,6 +63,7 @@ async fn original(text: &str, selected: Option<&str>, outputs: u16) -> ProgramEx
         expected_artifact_id: None,
     };
     ProgramExecutionRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

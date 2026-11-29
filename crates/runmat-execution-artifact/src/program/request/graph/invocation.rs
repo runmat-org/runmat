@@ -20,6 +20,10 @@ pub struct GraphInvocationControls {
     /// for the job's parfor, spmd and parfeval (MATLAB `Pool`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<[u32; 2]>,
+    /// Computational threads the job's worker starts with (MATLAB cluster
+    /// `NumThreads`). `None` keeps the worker's automatic selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub num_threads: Option<u32>,
 }
 
 impl GraphInvocationControls {
@@ -39,6 +43,7 @@ impl GraphInvocationControls {
             && self.console.is_none()
             && self.current_folder.is_none()
             && self.pool.is_none()
+            && self.num_threads.is_none()
     }
 
     pub fn validate(&self) -> ArtifactResult<()> {
@@ -56,6 +61,11 @@ impl GraphInvocationControls {
                     "invalid captured job Pool range".into(),
                 ));
             }
+        }
+        if self.num_threads == Some(0) {
+            return Err(crate::ArtifactError::Invalid(
+                "invalid captured job NumThreads".into(),
+            ));
         }
         if let Some(console) = self.console {
             console.validate().map_err(contract_error)?;
@@ -88,6 +98,7 @@ mod tests {
             console,
             current_folder: None,
             pool: None,
+            num_threads: None,
         };
         controls.validate().unwrap();
         assert!(!controls.is_empty());

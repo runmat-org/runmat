@@ -225,6 +225,57 @@ member!(
 pub(super) const RESET: BuiltinCatalogEntry = make_entry("__runmat_gpudevice_reset", status, true);
 pub(super) const WAIT: BuiltinCatalogEntry = make_entry("__runmat_gpudevice_wait", status, true);
 
+const SET_INPUT: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "device",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "A session-owned parallel.gpu.GPUDevice handle.",
+    },
+    BuiltinParamDescriptor {
+        name: "policy",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "'minimum', 'balanced' or 'maximum'.",
+    },
+];
+const SET_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "device",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "The same GPUDevice handle.",
+}];
+const SET_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "device = member(device, policy)",
+        inputs: SET_INPUT,
+        outputs: SET_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[LIFECYCLE_ERROR],
+};
+fn set_cache_policy(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let output = request
+        .arguments
+        .first()
+        .cloned()
+        .unwrap_or_else(|| ValueFact::unknown(DynamicReason::RuntimeValue));
+    crate::catalog::inference::finish_fixed(entry, request, output, Vec::new())
+}
+/// `D.CachePolicy = policy`: the setter of the one settable GPUDevice property.
+pub(super) const SET_CACHE_POLICY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    descriptor: &SET_DESCRIPTOR,
+    ..make_entry(
+        "__runmat_gpudevice_set_cache_policy",
+        set_cache_policy,
+        true,
+    )
+};
+
 const fn make_entry(
     name: &'static str,
     infer: fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,

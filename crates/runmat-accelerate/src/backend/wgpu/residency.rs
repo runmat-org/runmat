@@ -38,7 +38,9 @@ impl Hash for ResidencyKey {
 
 pub struct BufferResidency {
     pools: Mutex<HashMap<ResidencyKey, VecDeque<runmat_accelerate_api::WgpuBufferOwner>>>,
-    max_per_key: usize,
+    /// Buffers kept per key; the cache policy adjusts it at run time.
+    max_per_key: std::sync::atomic::AtomicUsize,
+    policy: Mutex<runmat_accelerate_api::GpuCachePolicy>,
 }
 
 /// Optional buffer reuse was declined; this is not a device/free failure.
@@ -97,8 +99,54 @@ impl BufferResidency {
     pub fn new(max_per_key: usize) -> Self {
         Self {
             pools: Mutex::new(HashMap::new()),
-            max_per_key,
+            max_per_key: std::sync::atomic::AtomicUsize::new(max_per_key),
+            policy: Mutex::new(runmat_accelerate_api::GpuCachePolicy::Balanced),
         }
+    }
+
+    pub fn cache_policy(&self) -> runmat_accelerate_api::GpuCachePolicy {
+        self.policy.lock().map(|policy| *policy).unwrap_or_default()
+    }
+
+    /// Record `policy` and keep at most `max_per_key` buffers per key. Cached
+    /// buffers beyond the new limit are released after the pool lock drops.
+    pub fn set_cache_policy(
+        &self,
+        policy: runmat_accelerate_api::GpuCachePolicy,
+        max_per_key: usize,
+    ) -> anyhow::Result<()> {
+        let mut current = self
+            .policy
+            .lock()
+            .map_err(|_| anyhow::anyhow!("WGPU cache policy is poisoned"))?;
+        self.max_per_key
+            .store(max_per_key, std::sync::atomic::Ordering::Release);
+        *current = policy;
+        drop(current);
+        let released = {
+            let mut pools = self
+                .pools
+                .lock()
+                .map_err(|_| anyhow::anyhow!("WGPU buffer pool is poisoned"))?;
+            let mut released = Vec::new();
+            pools.retain(|_, queue| {
+                while queue.len() > max_per_key {
+                    if let Some(buffer) = queue.pop_back() {
+                        released.push(buffer);
+                    }
+                }
+                !queue.is_empty()
+            });
+            released
+        };
+        for buffer in released {
+            if runmat_accelerate_api::allocation::catch_allocation_cleanup_unwind(|| drop(buffer))
+                .is_err()
+            {
+                log::error!("WGPU pool release unwound while applying a cache policy");
+            }
+        }
+        Ok(())
     }
 
     pub fn acquire(
@@ -171,7 +219,8 @@ impl BufferResidency {
     ) -> Result<(), RejectedBuffer> {
         let mut key = ResidencyKey::new(usage, allocated_bytes);
         key.scope = buffer.creation_scope();
-        release_into(&self.pools, self.max_per_key, key, buffer)
+        let max_per_key = self.max_per_key.load(std::sync::atomic::Ordering::Acquire);
+        release_into(&self.pools, max_per_key, key, buffer)
             .map_err(|(reason, buffer)| RejectedBuffer { reason, buffer })
     }
 

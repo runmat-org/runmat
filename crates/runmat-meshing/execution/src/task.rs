@@ -128,6 +128,7 @@ pub fn build_task_submission(
         .map_err(|error| MeshingExecutionError::Invalid(error.to_string()))?;
     Ok(TaskSubmission {
         request: TaskRequest {
+            controls: Default::default(),
             console: program.console,
             environment: program.environment.clone(),
             id: task_id,

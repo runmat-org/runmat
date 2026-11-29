@@ -33,7 +33,7 @@ mod provider_registry;
 pub use device_control::{
     current_device_allocation_scope, device_control_provider_is_authorized,
     register_device_allocation_scope_resolver, validate_device_allocation_scope,
-    DeviceAllocationAdmission, DeviceAllocationScope, ProviderDeviceControl,
+    DeviceAllocationAdmission, DeviceAllocationScope, GpuCachePolicy, ProviderDeviceControl,
     ProviderGpuAdapterFacts, ProviderGpuDeviceFacts, StaleDeviceAllocationScope,
 };
 pub mod random;

@@ -43,10 +43,9 @@ pub fn cluster(context: &RuntimeContext) -> crate::BuiltinResult<Value> {
         return Ok(empty_double());
     };
     match assignment.backend {
-        PoolBackend::Serial | PoolBackend::LocalProcesses => Ok(super::cluster::local_for_scope(
-            assignment.scope_id,
-            context.execution().local_cluster_capacity(),
-        )),
+        PoolBackend::Serial | PoolBackend::LocalProcesses => {
+            super::cluster::local_for_worker(context)
+        }
         PoolBackend::BrowserWorkers | PoolBackend::Remote => Err(cluster_authority_unavailable()),
     }
 }
@@ -114,6 +113,10 @@ pub fn is_session_handle(value: &Value) -> bool {
         | Value::Pool(_)
         | Value::Future(_)
         | Value::Composite(_) => true,
+        // A `createJob` job is a job object; MATLAB copies no job objects.
+        Value::HandleObject(_) => {
+            super::cluster::is_cluster(value) || super::cluster::job_group::is_job(value)
+        }
         Value::Object(object) => {
             let class = object.class_name();
             class.is(JOB_CLASS)
@@ -215,23 +218,16 @@ mod tests {
         assert_eq!(job.class_name().display_name(), "parallel.Job");
 
         let cluster_value = cluster(&runtime).unwrap();
-        let runmat_value::Value::Object(cluster) = &cluster_value else {
-            panic!("local worker assignment should produce the local cluster adapter");
+        let runmat_value::Value::HandleObject(handle) = &cluster_value else {
+            panic!("local worker assignment should produce the local cluster handle");
         };
-        assert_eq!(
-            cluster.class_name().display_name(),
-            "parallel.cluster.Local"
-        );
-        assert_eq!(
-            cluster.properties().get("Profile"),
-            Some(&runmat_value::Value::string("Processes"))
-        );
-        assert_eq!(
-            cluster.properties().get("__runmat_execution_scope"),
-            Some(&runmat_value::Value::string(
-                assignment.scope_id.to_string()
-            ))
-        );
+        assert_eq!(handle.class_name.display_name(), "parallel.cluster.Local");
+        let profile = runmat_gc::gc_with_value(&handle.target, |target| match target {
+            runmat_value::Value::Object(object) => object.property("Profile").cloned(),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(profile, Some(runmat_value::Value::string("Processes")));
         // Introspection cannot turn the worker's serial execution service into
         // a durable-job submitter or borrow the parent's privileges.
         assert!(crate::parallel::cluster::job_target(&runtime, &cluster_value).is_err());
@@ -266,7 +262,10 @@ mod tests {
 
         assert_eq!(runtime.execution_assignment(), Some(outer_assignment));
         assert_eq!(runtime.execution_job(), Some(outer_job));
-        assert_eq!(cluster(&runtime).unwrap(), outer_cluster);
+        // Each call issues a new cluster handle for the restored assignment.
+        let restored = cluster(&runtime).unwrap();
+        assert!(crate::parallel::cluster::is_cluster(&restored));
+        assert!(crate::parallel::cluster::is_cluster(&outer_cluster));
     }
 
     #[test]

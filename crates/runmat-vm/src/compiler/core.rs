@@ -1365,6 +1365,17 @@ impl Compiler {
                 self.compile_automatic_statement_subscript_chain(chain)
             }
             MirRvalue::Call(call) => {
+                // An executor intrinsic that takes the statement count
+                // (`fetchOutputs(F);`) stages its own optional first output.
+                if call
+                    .executor_intrinsic()
+                    .is_some_and(|intrinsic| intrinsic.takes_statement_nargout())
+                {
+                    if self.try_compile_parallel_call(call)? {
+                        return Ok(());
+                    }
+                    return Err(self.compile_error("invalid automatic statement call"));
+                }
                 if call.authored_arguments.is_some() {
                     return Err(self.compile_error(
                         "authored free-call arguments do not select automatic statement dispatch",

@@ -99,6 +99,17 @@ async fn dispatch(state: ParallelDispatchState<'_>) -> ParallelDispatchResult {
             .with_unbounded_values(|values| values)?;
             tasks::submit_batch(stack, execution, function_registry, values).await?;
         }
+        Instr::SubmitJob { args } => {
+            let values = build_user_function_expand_multi_args(
+                stack,
+                args,
+                sequence_state,
+                &execution.runtime,
+            )
+            .await?
+            .with_unbounded_values(|values| values)?;
+            tasks::submit_job(stack, execution, function_registry, values).await?;
+        }
         Instr::Spawn => tasks::spawn(stack, execution, false)?,
         Instr::SpawnOn => tasks::spawn(stack, execution, true)?,
         _ => return Ok(None),

@@ -152,6 +152,7 @@ fn request() -> WorkerRequest {
     )
     .expect("program artifact");
     WorkerRequest::direct(runmat_execution_artifact::ProgramExecutionRequest {
+        controls: Default::default(),
         schema_version: runmat_execution_artifact::PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
         recipe,
         artifact,

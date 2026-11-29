@@ -45,6 +45,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &methods::PROPERTY_TOOLKIT_VERSION,
     &methods::RESET,
     &methods::WAIT,
+    &methods::SET_CACHE_POLICY,
 ];
 pub use selector::{
     gpu_device_index_from_float, gpu_device_index_from_integer, GpuDeviceIndexError,

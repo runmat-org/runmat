@@ -44,6 +44,7 @@ pub(super) async fn request(
         expected_artifact_id: None,
     };
     ProgramExecutionRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
@@ -84,6 +85,7 @@ async fn execute(
             request,
             TaskSubmission {
                 request: TaskRequest {
+                    controls: Default::default(),
                     schema_version: runmat_execution::task::TASK_REQUEST_SCHEMA_VERSION,
                     console: None,
                     environment: original.environment.clone(),
@@ -223,6 +225,7 @@ async fn transitive_request() -> ProgramExecutionRequest {
     )
     .unwrap();
     ProgramExecutionRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

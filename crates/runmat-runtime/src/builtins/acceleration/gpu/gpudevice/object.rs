@@ -31,12 +31,20 @@ fn ensure_class() {
                     is_constant: false,
                     is_dependent: true,
                     get_access: MemberAccess::Public,
-                    set_access: MemberAccess::Private,
+                    set_access: if property == GpuDeviceProperty::CachePolicy {
+                        MemberAccess::Public
+                    } else {
+                        MemberAccess::Private
+                    },
                     default_value: None,
                 },
             );
             let getter = MethodName::property_getter(&name);
             methods.insert(getter.clone(), method(getter, property.binding()));
+            if property == GpuDeviceProperty::CachePolicy {
+                let setter = MethodName::property_setter(&name);
+                methods.insert(setter.clone(), method(setter, CACHE_POLICY_SETTER));
+            }
         }
         for name in [PROVIDER, SESSION, INDEX] {
             properties.insert(
@@ -163,6 +171,39 @@ pub(super) fn identity(
     Err(lifecycle("GPUDevice physical owner is unavailable"))
 }
 
+pub(super) const CACHE_POLICY_SETTER: &str = "__runmat_gpudevice_set_cache_policy";
+
+/// `D.CachePolicy = 'minimum' | 'balanced' | 'maximum'` (MATLAB R2026a
+/// GPUDevice). The device's allocator applies the policy at once; a tighter
+/// policy releases cached buffers beyond its limit.
+pub(super) fn set_cache_policy(
+    runtime: &RuntimeContext,
+    device: Value,
+    value: &Value,
+) -> BuiltinResult<Value> {
+    let policy = String::try_from(value)
+        .ok()
+        .and_then(|text| runmat_accelerate_api::GpuCachePolicy::parse(&text))
+        .ok_or_else(|| {
+            crate::runtime_error::semantic_error(
+                "RunMat:gpuDevice:InvalidCachePolicy",
+                "CachePolicy must be 'minimum', 'balanced' or 'maximum'",
+            )
+        })?;
+    let (provider, _) = identity(runtime, &device)?;
+    let control = provider
+        .gpu_device_control()
+        .ok_or_else(|| lifecycle("GPUDevice facts are unsupported by this backend"))?;
+    match control.set_cache_policy(policy) {
+        Some(Ok(())) => Ok(device),
+        Some(Err(message)) => Err(lifecycle(message)),
+        None => Err(crate::runtime_error::semantic_error(
+            "RunMat:gpuDevice:CachePolicyUnsupported",
+            "this device's backend keeps no memory cache that CachePolicy can adjust",
+        )),
+    }
+}
+
 pub(super) fn read(
     runtime: &RuntimeContext,
     value: &Value,
@@ -242,7 +283,7 @@ impl<'a> DeviceFact<'a> {
             } else {
                 f64::NAN
             }),
-            GpuDeviceProperty::CachePolicy => Self::Text(Cow::Borrowed("balanced")),
+            GpuDeviceProperty::CachePolicy => Self::Text(Cow::Borrowed(facts.cache_policy.name())),
             GpuDeviceProperty::GraphicsDriverVersion => {
                 Self::Text(Cow::Borrowed(adapter.map_or("", |adapter| {
                     if adapter.driver_info.is_empty() {

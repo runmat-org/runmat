@@ -3354,6 +3354,28 @@ impl LoweringCtx {
             AstExpr::Colon(_) => HirExprKind::Colon,
             AstExpr::EndKeyword(_) => HirExprKind::End,
             AstExpr::Member(base, name, _) => {
+                // A package function named without parentheses
+                // (`parallel.defaultProfile`) is a call with no arguments, as
+                // the parenthesized form is.
+                if let AstExpr::Ident(package, _) = &**base {
+                    let qualified_name = format!("{package}.{name}");
+                    if self.lookup_binding(package).is_none()
+                        && self.class_id_for_unqualified_name(package).is_none()
+                        && is_builtin(&qualified_name)
+                    {
+                        return Ok(HirExpr {
+                            id: self.alloc_expr_id(),
+                            kind: HirExprKind::Call(self.call_for_name(
+                                &qualified_name,
+                                Vec::new(),
+                                CallSyntax::Plain,
+                                requested_outputs,
+                                span,
+                            )?),
+                            span,
+                        });
+                    }
+                }
                 let lowered_base = if let AstExpr::Ident(class_name, _) = &**base {
                     if self.lookup_binding(class_name).is_none() {
                         if let Some(qualified) =

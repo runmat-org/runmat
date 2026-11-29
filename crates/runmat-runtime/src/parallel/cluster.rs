@@ -4,6 +4,13 @@ use crate::{BuiltinResult, RuntimeError};
 use runmat_execution::ExecutionHandleState;
 use runmat_value::{CellArray, UnboundedObjectBuilder, Value};
 
+#[path = "cluster/class.rs"]
+pub(crate) mod class;
+#[path = "cluster/job_group.rs"]
+pub mod job_group;
+#[path = "cluster/profiles.rs"]
+pub mod profiles;
+
 const CLUSTER_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("parallel.cluster.Local");
 const SCOPE: &str = "__runmat_execution_scope";
@@ -13,33 +20,44 @@ const REMOTE_TARGET: &str = "__runmat_remote_cluster_selection";
 const REMOTE_PROFILE: &str = "__runmat_remote_cluster_profile";
 
 pub enum BatchJobTarget {
-    Local,
+    /// The local supervisor with the settings of the cluster object that
+    /// selected it (all `None` without a cluster).
+    Local(profiles::ProfileSettings),
     Remote(String),
 }
 
+/// `parcluster` and `parcluster(profile)` (MATLAB R2026a parcluster): no
+/// argument selects the default profile (`parallel.defaultProfile`).
+/// `Processes` (or `local`) and saved profiles select the local supervisor
+/// with the profile's saved settings; any other name selects a remote
+/// cluster of that name in the authenticated project.
 pub async fn select(
     context: &RuntimeContext,
     arguments: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
     if arguments.len() > 1 {
-        return local(context, arguments);
+        return Err(error(
+            "RunMat:parcluster:InvalidInput",
+            "parcluster accepts at most one profile name",
+        ));
     }
-    let Some(value) = arguments.first() else {
-        return local(context, arguments);
+    let profile = match arguments.first() {
+        Some(value) => String::try_from(value).map_err(|_| {
+            error(
+                "RunMat:parcluster:InvalidProfile",
+                "cluster profile must be scalar text",
+            )
+        })?,
+        None => profiles::default_profile(context, "parcluster").await?,
     };
-    let profile = String::try_from(value).map_err(|_| {
-        error(
-            "RunMat:parcluster:InvalidProfile",
-            "cluster profile must be scalar text",
-        )
-    })?;
-    if matches!(profile.to_ascii_lowercase().as_str(), "local" | "processes") {
-        return local(context, arguments);
+    if let Some((name, settings)) = local_profile(context, &profile).await? {
+        require_local_jobs(context)?;
+        return class::create(context, &name, &settings);
     }
     if !context.execution().supports_remote_jobs() {
         return Err(error(
             "RunMat:parcluster:UnsupportedProfile",
-            "this host has no remote cluster transport",
+            format!("profile '{profile}' is not Processes or a saved profile, and this host has no remote cluster transport"),
         ));
     }
     let selected = context
@@ -59,87 +77,26 @@ pub async fn select(
     Ok(Value::Object(cluster.finish()))
 }
 
+/// The built-in profile needs no store; a saved profile does.
+async fn local_profile(
+    context: &RuntimeContext,
+    profile: &str,
+) -> BuiltinResult<Option<(String, profiles::ProfileSettings)>> {
+    let builtin = profiles::builtin_name(profile);
+    if context.service_ports().preferences().is_none() {
+        return Ok(builtin.map(|name| (name.to_owned(), Default::default())));
+    }
+    profiles::resolve(context, "parcluster", profile).await
+}
+
 fn error(identifier: &str, message: impl Into<String>) -> RuntimeError {
     crate::runtime_error::semantic_error(identifier, message)
 }
 
-pub fn local(
-    context: &RuntimeContext,
-    arguments: crate::call::FunctionArgumentView<'_>,
-) -> BuiltinResult<Value> {
-    if arguments.len() > 1 {
-        return Err(error(
-            "RunMat:parcluster:InvalidInput",
-            "parcluster accepts at most one local profile name",
-        ));
-    }
-    if let Some(value) = arguments.first() {
-        let name = String::try_from(value).map_err(|_| {
-            error(
-                "RunMat:parcluster:InvalidProfile",
-                "cluster profile must be scalar text",
-            )
-        })?;
-        if !matches!(name.to_ascii_lowercase().as_str(), "local" | "processes") {
-            return Err(error("RunMat:parcluster:UnsupportedProfile",
-                "parcluster currently supports only the local Processes supervisor; remote and saved MATLAB profiles are not supported"));
-        }
-    }
-    require_local_jobs(context)?;
-    Ok(local_for_scope(
-        context.execution().scope_id(),
-        context.execution().local_cluster_capacity(),
-    ))
-}
-
-/// Project a scheduler-owned local association without granting submission
-/// privileges. `job_target` still checks the invoking service and scope.
-/// The properties follow the MathWorks parallel.Cluster reference; capacity
-/// comes from the issuing execution service.
-pub(super) fn local_for_scope(
-    scope: runmat_execution::ExecutionScopeId,
-    capacity: Option<crate::execution::LocalClusterCapacity>,
-) -> Value {
-    let mut cluster = UnboundedObjectBuilder::new(CLUSTER_CLASS.to_string());
-    cluster.insert("Profile".into(), Value::string("Processes"));
-    cluster.insert("Type".into(), Value::string("local"));
-    cluster.insert("Modified".into(), Value::Bool(false));
-    cluster.insert("Host".into(), Value::string(host_name()));
-    cluster.insert(
-        "OperatingSystem".into(),
-        Value::string(operating_system_name()),
-    );
-    cluster.insert("RequiresOnlineLicensing".into(), Value::Bool(false));
-    cluster.insert("LicenseNumber".into(), Value::string(""));
-    cluster.insert("UserData".into(), empty_double());
-    if let Some(capacity) = capacity {
-        cluster.insert(
-            "NumWorkers".into(),
-            Value::Num(f64::from(capacity.num_workers)),
-        );
-        cluster.insert(
-            "PreferredPoolNumWorkers".into(),
-            Value::Num(f64::from(capacity.num_workers)),
-        );
-        cluster.insert(
-            "NumThreads".into(),
-            Value::Num(f64::from(capacity.num_threads)),
-        );
-        cluster.insert(
-            "JobStorageLocation".into(),
-            Value::string(capacity.job_storage_location.unwrap_or_default()),
-        );
-    }
-    cluster.insert(SCOPE.into(), Value::string(scope.to_string()));
-    Value::Object(cluster.finish())
-}
-
-fn empty_double() -> Value {
-    empty(vec![0, 0])
-}
-
-fn empty(shape: Vec<usize>) -> Value {
-    Value::Tensor(runmat_value::Tensor::new(Vec::new(), shape).expect("empty shape is valid"))
+/// The cluster a worker's `getCurrentCluster` reports: the local Processes
+/// supervisor that runs it.
+pub(super) fn local_for_worker(context: &RuntimeContext) -> BuiltinResult<Value> {
+    class::create(context, profiles::PROCESSES, &Default::default())
 }
 
 fn host_name() -> String {
@@ -163,7 +120,8 @@ fn operating_system_name() -> &'static str {
 }
 
 pub fn is_cluster(value: &Value) -> bool {
-    matches!(value, Value::Object(object) if object.class_name().is(CLUSTER_CLASS) || object.class_name().is(REMOTE_CLUSTER_CLASS))
+    class::is_local_cluster(value)
+        || matches!(value, Value::Object(object) if object.class_name().is(REMOTE_CLUSTER_CLASS))
 }
 
 pub fn job_target(context: &RuntimeContext, value: &Value) -> BuiltinResult<BatchJobTarget> {
@@ -182,17 +140,23 @@ pub fn job_target(context: &RuntimeContext, value: &Value) -> BuiltinResult<Batc
             }
         }
     }
-    validate(context, value)?;
-    Ok(BatchJobTarget::Local)
+    let settings = validate(context, value)?;
+    Ok(BatchJobTarget::Local(settings))
 }
 
-pub fn validate(context: &RuntimeContext, value: &Value) -> BuiltinResult<()> {
+/// A local cluster that `parcluster` issued in this session; returns its
+/// settings.
+pub fn validate(
+    context: &RuntimeContext,
+    value: &Value,
+) -> BuiltinResult<profiles::ProfileSettings> {
     require_local_jobs(context)?;
-    match value {
-        Value::Object(object) if object.class_name().is(CLUSTER_CLASS)
-            && object.properties().get(SCOPE) == Some(&Value::string(context.execution().scope_id().to_string()))
-            && object.properties().get("Profile") == Some(&Value::string("Processes")) => Ok(()),
-        _ => Err(error("RunMat:batch:InvalidCluster", "batch cluster must belong to the current execution session and retain its Processes profile")),
+    match class::session_cluster(context, value) {
+        Some((_, settings)) => Ok(settings),
+        None => Err(error(
+            "RunMat:batch:InvalidCluster",
+            "batch cluster must be a local cluster object that parcluster returned in this execution session",
+        )),
     }
 }
 
@@ -553,8 +517,12 @@ mod tests {
     fn local_cluster_requires_a_real_durable_service_and_never_creates_a_pool() {
         let context =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
-        let arguments = crate::call::BuiltinArguments::from_borrowed(&[], Some(&context)).unwrap();
-        let failure = local(&context, arguments.view()).unwrap_err();
+        let arguments = crate::call::BuiltinArguments::from_borrowed(
+            &[Value::string("Processes")],
+            Some(&context),
+        )
+        .unwrap();
+        let failure = futures::executor::block_on(select(&context, arguments.view())).unwrap_err();
         assert!(failure.to_string().contains("durable-job supervisor"));
         assert!(context.execution().current_pool().unwrap().is_none());
     }
@@ -568,9 +536,9 @@ mod tests {
             Some(&context),
         )
         .unwrap();
-        let failure = local(&context, arguments.view()).unwrap_err();
+        let failure = futures::executor::block_on(select(&context, arguments.view())).unwrap_err();
         assert!(failure
             .to_string()
-            .contains("remote and saved MATLAB profiles"));
+            .contains("not Processes or a saved profile"));
     }
 }

@@ -40,6 +40,7 @@ mod physical_exit;
 mod owned_builtin;
 mod timer;
 mod reporting;
+mod jobs;
 use owned_builtin::OwnedTask;
 
 pub(crate) struct BrowserExecutionService {
@@ -53,6 +54,8 @@ pub(crate) struct BrowserExecutionService {
     callback_waiters: RefCell<HashMap<TaskId, worker_batch::TaskWake>>,
     self_weak: RefCell<Weak<Self>>,
     driver_timer: RefCell<Option<timer::DriverTimer>>,
+    /// Jobs this session submitted, in submission order.
+    jobs: RefCell<Vec<jobs::BrowserJob>>,
 }
 
 /// Keep the deferred source graph visible to GC while an arbitrary VM graph
@@ -216,6 +219,7 @@ impl BrowserExecutionService {
             callback_waiters: RefCell::new(HashMap::new()),
             self_weak: RefCell::new(Weak::new()),
             driver_timer: RefCell::new(None),
+            jobs: RefCell::new(Vec::new()),
         });
         service.self_weak.replace(Rc::downgrade(&service));
         service
@@ -294,8 +298,49 @@ impl BrowserExecutionService {
                     ),
                 ))
             }
+            Value::Job(handle) => {
+                let task = self.job_task(&handle)?;
+                self.future_for_value(Value::Task(task.into()))
+            }
             value => Ok(Err(value)),
         }
+    }
+
+    /// The completion event of a scheduled future, task or job; `None` when
+    /// it is not scheduled.
+    pub(super) fn pending_wake(
+        &self,
+        value: &Value,
+    ) -> Result<
+        Option<
+            futures::future::Shared<
+                futures::future::LocalBoxFuture<'static, Result<(), ExecutionServiceError>>,
+            >,
+        >,
+        ExecutionServiceError,
+    > {
+        let future = self
+            .future_for_value(value.clone())?
+            .map_err(|_| ExecutionServiceError::UnknownHandle)?;
+        self.validate_scope(future.scope_id)?;
+        let state = self.state.borrow();
+        let task_id = match state.futures.get(&future.id) {
+            Some(
+                FutureState::Scheduled { task_id, .. }
+                | FutureState::CancellingCallback { task_id, .. },
+            ) => *task_id,
+            Some(_) => return Ok(None),
+            None => return Err(ExecutionServiceError::UnknownHandle),
+        };
+        self.callback_waiters
+            .borrow()
+            .get(&task_id)
+            .map(|wake| Some(wake.receiver.clone()))
+            .ok_or_else(|| {
+                ExecutionServiceError::Infrastructure(
+                    "scheduled browser task has no completion event".into(),
+                )
+            })
     }
 
     fn dispatch(&self, actions: Vec<DriverAction>) {
@@ -892,6 +937,63 @@ impl RuntimeExecutionServices for BrowserExecutionService {
         true
     }
 
+    fn supports_local_jobs(&self) -> bool {
+        true
+    }
+    fn local_job_options(
+        &self,
+    ) -> Result<runmat_runtime::execution::DurableJobOptions, ExecutionServiceError> {
+        Ok(self.browser_job_options())
+    }
+    fn local_cluster_capacity(&self) -> Option<runmat_runtime::execution::LocalClusterCapacity> {
+        Some(runmat_runtime::execution::LocalClusterCapacity {
+            num_workers: self.capabilities.max_workers,
+            num_threads: 1,
+            job_storage_location: None,
+        })
+    }
+    fn list_local_jobs(
+        &self,
+        _store: Option<&std::path::Path>,
+    ) -> Result<Vec<runmat_execution::JobHandle>, ExecutionServiceError> {
+        Ok(self.browser_jobs())
+    }
+    fn submit_job(
+        &self,
+        call: DeferredCall,
+        options: runmat_runtime::execution::DurableJobOptions,
+    ) -> Result<runmat_execution::JobHandle, ExecutionServiceError> {
+        self.submit_browser_job(call, options)
+    }
+    fn inspect_job(
+        &self,
+        job: &runmat_value::SharedJobHandle,
+    ) -> Result<ExecutionHandleSnapshot, ExecutionServiceError> {
+        self.inspect_browser_job(job)
+    }
+    fn job_console_text(
+        &self,
+        job: &runmat_value::SharedJobHandle,
+    ) -> Result<Option<String>, ExecutionServiceError> {
+        self.job_task(job).map(|_| None)
+    }
+    fn wait_for_job_state_in_context<'a>(
+        &'a self,
+        job: &'a runmat_value::SharedJobHandle,
+        state: runmat_runtime::execution::HistoricalJobState,
+        observe_once: bool,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<'a, bool, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        self.job_task(job)?;
+        runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
+            self.wait_for_browser_job_state(job, state, observe_once, runtime)
+                .await
+        })
+    }
+
     fn supports_callback_batches(&self) -> bool {
         self.host.is_some()
             && self.capabilities.selected_program_work
@@ -918,30 +1020,7 @@ impl RuntimeExecutionServices for BrowserExecutionService {
         >,
         ExecutionServiceError,
     > {
-        let waiting = (|| {
-            let future = self
-                .future_for_value(value.clone())?
-                .map_err(|_| ExecutionServiceError::UnknownHandle)?;
-            self.validate_scope(future.scope_id)?;
-            let state = self.state.borrow();
-            let task_id = match state.futures.get(&future.id) {
-                Some(
-                    FutureState::Scheduled { task_id, .. }
-                    | FutureState::CancellingCallback { task_id, .. },
-                ) => *task_id,
-                Some(_) => return Ok(None),
-                None => return Err(ExecutionServiceError::UnknownHandle),
-            };
-            self.callback_waiters
-                .borrow()
-                .get(&task_id)
-                .map(|wake| Some(wake.receiver.clone()))
-                .ok_or_else(|| {
-                    ExecutionServiceError::Infrastructure(
-                        "scheduled browser task has no completion event".into(),
-                    )
-                })
-        })();
+        let waiting = self.pending_wake(value);
         Ok(Some(
             runmat_runtime::execution::admit_execution_supervisor_with(
                 runtime,
@@ -1389,6 +1468,10 @@ impl RuntimeExecutionServices for BrowserExecutionService {
         value: &Value,
         reason: CancellationReason,
     ) -> Result<(), ExecutionServiceError> {
+        if let Value::Job(job) = value {
+            let task = Value::Task(self.job_task(job)?.into());
+            return self.cancel(&task, reason);
+        }
         let (future_id, task_id, cancellation_scope) = match value {
             Value::Future(handle) => {
                 self.validate_scope(handle.scope_id)?;

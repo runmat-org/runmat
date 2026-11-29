@@ -99,6 +99,7 @@ impl PreparedProgram {
             )
             .map_err(|e| ExecutionServiceError::Failed(e.to_string()))?;
         let request = ProgramExecutionRequest {
+            controls: Default::default(),
             schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
             recipe,
             artifact,
@@ -208,6 +209,7 @@ impl PreparedProgram {
         };
         let task = TaskSubmission {
             request: TaskRequest {
+                controls: Default::default(),
                 id,
                 scope_id,
                 pool_id,

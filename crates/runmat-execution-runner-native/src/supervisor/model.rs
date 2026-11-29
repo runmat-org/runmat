@@ -129,6 +129,7 @@ impl ProgramBatchSubmission {
         &self,
     ) -> runmat_execution_artifact::BorrowedProgramExecutionRequest<'_> {
         ProgramExecutionRequest {
+            controls: self.task.request.controls,
             schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
             recipe: &self.recipe,
             artifact: &self.artifact,

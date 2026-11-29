@@ -253,6 +253,13 @@ pub struct ProgramExecutionRequest<
     pub environment: E,
     #[serde(deserialize_with = "runmat_execution::console::deserialize_controls")]
     pub console: Option<runmat_execution::console::ConsoleLimits>,
+    /// Worker session controls for this invocation (MATLAB cluster
+    /// `NumThreads`). Empty for direct calls and automatic selection.
+    #[serde(
+        default,
+        skip_serializing_if = "runmat_execution::ProgramInvocationControls::is_empty"
+    )]
+    pub controls: runmat_execution::ProgramInvocationControls,
 }
 
 /// Original request fields borrowed for validation, identity and transport encoding.
@@ -283,6 +290,7 @@ impl ProgramExecutionRequest {
             requested_outputs: descriptor.requested_outputs,
             environment: descriptor.environment,
             console: descriptor.console,
+            controls: Default::default(),
         };
         request.validate()?;
         Ok(request)
@@ -309,6 +317,7 @@ impl<
             requested_outputs: self.requested_outputs,
             environment: self.environment.borrow(),
             console: self.console,
+            controls: self.controls,
         }
     }
 
@@ -326,6 +335,7 @@ impl<
         let form = self.artifact.borrow().form;
         let arguments = self.arguments.as_ref();
         validate_console(self.console, form)?;
+        self.controls.validate().map_err(contract_error)?;
         self.environment
             .borrow()
             .validate()
@@ -389,7 +399,7 @@ impl<
         let mut bytes = b"runmat-program-execution-request\0".to_vec();
         let mut encoder = Encoder::new(&mut bytes);
         encoder
-            .array(11)
+            .array(if self.controls.is_empty() { 11 } else { 12 })
             .and_then(|encoder| encoder.u16(self.schema_version))
             .and_then(|encoder| encoder.bytes(recipe_id.0.bytes()))
             .and_then(|encoder| encoder.bytes(self.artifact.borrow().id.0.bytes()))
@@ -431,6 +441,13 @@ impl<
                     .and_then(|encoder| encoder.u64(limits.max_text_bytes))
                     .map_err(encoding)?;
             }
+        }
+        // Controls join the identity only when present, so control-free
+        // requests keep their existing digest.
+        if !self.controls.is_empty() {
+            encoder
+                .bytes(json_digest(&self.controls)?.bytes())
+                .map_err(encoding)?;
         }
         Ok(Digest::sha256(bytes))
     }

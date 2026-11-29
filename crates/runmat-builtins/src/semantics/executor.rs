@@ -13,6 +13,12 @@ impl BuiltinExecutorIntrinsic {
             Self::Parallel(operation) => operation.requires_executor_lowering(),
         }
     }
+
+    pub const fn takes_statement_nargout(self) -> bool {
+        match self {
+            Self::Parallel(operation) => operation.takes_statement_nargout(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +30,8 @@ pub enum ParallelExecutorIntrinsic {
     FetchOutputs,
     FetchNext,
     SubmitBatch,
+    /// `submit(job)` captures each task's callable, as `batch` does.
+    SubmitJob,
     /// `wait` on futures needs the executor that drives them; other
     /// receivers (jobs, timers, devices) keep their ordinary call path.
     Wait,
@@ -38,9 +46,17 @@ impl ParallelExecutorIntrinsic {
             Self::ScheduleFeval
             | Self::ScheduleFevalOnAll
             | Self::SubmitBatch
+            | Self::SubmitJob
             | Self::FetchOutputs
             | Self::FetchNext
             | Self::Wait => true,
         }
+    }
+
+    /// A statement call (`fetchOutputs(F);`) runs at nargout = 0, as MATLAB
+    /// does: the executor publishes the first output to ans only when the
+    /// operation produced one (a zero-output future produces none).
+    pub const fn takes_statement_nargout(self) -> bool {
+        matches!(self, Self::FetchOutputs)
     }
 }

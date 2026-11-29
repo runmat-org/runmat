@@ -54,16 +54,18 @@ fn pool_ranges_use_configured_capacity_without_mutating_on_rejection() {
     use runmat_runtime::execution::RuntimeExecutionServices;
 
     let (_temporary, service) = service_fixture();
-    assert!(service.ensure_pool_range(None, 2, 4).is_err());
+    assert!(service.ensure_pool_range(None, 2, 4, None).is_err());
     assert!(service.current_pool().unwrap().is_none());
-    let pool = service.ensure_pool_range(None, 1, 4).unwrap();
+    let pool = service.ensure_pool_range(None, 1, 4, None).unwrap();
     assert_eq!(pool.workers, 1);
     for (minimum, maximum) in [(2, 4), (0, 1), (4, 1)] {
-        assert!(service.ensure_pool_range(None, minimum, maximum).is_err());
+        assert!(service
+            .ensure_pool_range(None, minimum, maximum, None)
+            .is_err());
         assert_eq!(service.current_pool().unwrap().unwrap(), pool);
     }
     assert!(service
-        .ensure_pool_range(Some(runmat_execution::PoolBackend::Remote), 1, 4)
+        .ensure_pool_range(Some(runmat_execution::PoolBackend::Remote), 1, 4, None)
         .is_err());
     assert_eq!(service.current_pool().unwrap().unwrap(), pool);
 }
@@ -131,6 +133,9 @@ fn fixture() -> (Mutex<State>, FutureHandle) {
         futures,
         tasks: HashMap::new(),
         durable_jobs: HashMap::new(),
+        job_stores: HashMap::new(),
+        store_jobs: HashMap::new(),
+        store_template: None,
         cancelling_graphs: Vec::new(),
         pool_generation: 1,
         pool_open: true,

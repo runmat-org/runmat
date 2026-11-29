@@ -702,9 +702,13 @@ pub enum Instr {
     // Explicit await boundary.
     Await,
     // Retrieve and combine outputs from a scalar or array of parallel futures.
+    // A statement call (`automatic_statement`) runs at nargout = 0 and stages
+    // the first output, when the futures produced one, for ans.
     FetchOutputs {
         args: Vec<ArgumentSpec>,
         requested_outputs: usize,
+        #[serde(default)]
+        automatic_statement: bool,
     },
     // Atomically retrieve the next completed unread task in completion order.
     FetchNext {
@@ -899,6 +903,11 @@ pub enum Instr {
     },
     /// Submit a durable function job through the active execution service.
     SubmitBatch {
+        args: Vec<ArgumentSpec>,
+    },
+    /// `submit(job)`: capture each task of a job that `createJob` returned
+    /// and submit it as a durable job through the active execution service.
+    SubmitJob {
         args: Vec<ArgumentSpec>,
     },
     /// An unqualified source call whose optional scalar completion goes to
@@ -1208,6 +1217,7 @@ impl Instr {
             Instr::CreateSemanticFuture(_, arg_count, _) => effect(*arg_count, 1),
             Instr::ScheduleFeval { args, .. }
             | Instr::SubmitBatch { args }
+            | Instr::SubmitJob { args }
             | Instr::EnsurePool(args)
             | Instr::CurrentPool(args) => {
                 effect(args.iter().map(ArgumentSpec::stack_operand_count).sum(), 1)
@@ -1223,6 +1233,7 @@ impl Instr {
             | Instr::FetchOutputs {
                 args,
                 requested_outputs,
+                ..
             } => effect(
                 args.iter().map(ArgumentSpec::stack_operand_count).sum(),
                 *requested_outputs,

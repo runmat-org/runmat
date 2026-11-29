@@ -77,6 +77,7 @@ pub(super) async fn execute_graph_root(
         .extend(required_capability);
     let submission = TaskSubmission {
         request: TaskRequest {
+            controls: Default::default(),
             schema_version: runmat_execution::task::TASK_REQUEST_SCHEMA_VERSION,
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),
@@ -181,6 +182,7 @@ pub(super) fn submit_root_task(
     let completion = pool.submit(
         TaskSubmission {
             request: TaskRequest {
+                controls: Default::default(),
                 schema_version: runmat_execution::task::TASK_REQUEST_SCHEMA_VERSION,
                 console: request.console,
                 environment: request.environment.clone(),

@@ -151,6 +151,7 @@ mod native {
         scopes: Mutex<Vec<DeviceAllocationScope>>,
         gate: Mutex<Option<futures::channel::oneshot::Receiver<()>>>,
         wait_gate: Mutex<Option<futures::channel::oneshot::Receiver<()>>>,
+        policy: Mutex<runmat_accelerate_api::GpuCachePolicy>,
     }
     impl DeviceFixture {
         const fn new(id: u32) -> Self {
@@ -162,12 +163,14 @@ mod native {
                 scopes: Mutex::new(Vec::new()),
                 gate: Mutex::new(None),
                 wait_gate: Mutex::new(None),
+                policy: Mutex::new(runmat_accelerate_api::GpuCachePolicy::Balanced),
             }
         }
         fn clear(&self) {
             self.resets.store(0, Ordering::SeqCst);
             self.waits.store(0, Ordering::SeqCst);
             self.fail.store(false, Ordering::SeqCst);
+            *self.policy.lock().unwrap() = Default::default();
             self.scopes.lock().unwrap().clear();
             self.gate.lock().unwrap().take();
             self.wait_gate.lock().unwrap().take();
@@ -304,11 +307,19 @@ mod native {
             ProviderGpuDeviceFacts {
                 name: "typed fixture",
                 available: true,
+                cache_policy: *self.policy.lock().unwrap(),
                 total_memory_bytes: Some(1024),
                 available_memory_bytes: None,
                 supports_double: Some(true),
                 adapter: None,
             }
+        }
+        fn set_cache_policy(
+            &self,
+            policy: runmat_accelerate_api::GpuCachePolicy,
+        ) -> Option<Result<(), String>> {
+            *self.policy.lock().unwrap() = policy;
+            Some(Ok(()))
         }
         fn has_device_scope(&self, scope: DeviceAllocationScope) -> Option<bool> {
             Some(
@@ -491,10 +502,13 @@ mod native {
                     .unwrap();
             for property in GpuDeviceProperty::ALL {
                 let name: runmat_types::MemberName = property.name().into();
-                assert_eq!(
-                    class.properties[&name].set_access,
+                // CachePolicy is the one settable GPUDevice property.
+                let expected = if property == GpuDeviceProperty::CachePolicy {
+                    runmat_types::MemberAccess::Public
+                } else {
                     runmat_types::MemberAccess::Private
-                );
+                };
+                assert_eq!(class.properties[&name].set_access, expected);
             }
         });
     }
@@ -559,6 +573,41 @@ mod native {
             assert!(
                 read(&runtime, Value::HandleObject(invalid), "Name").is_err(),
                 "invalid handle remains rejected before getter execution"
+            );
+        });
+    }
+
+    /// MATLAB R2026a GPUDevice: `D.CachePolicy` is settable to 'minimum',
+    /// 'balanced' or 'maximum'; the provider applies it and reports it back.
+    #[test]
+    fn cache_policy_is_set_on_the_provider_and_read_back() {
+        fixture(|runtime, supervisor, host| {
+            let value = call(&runtime, &supervisor, &host, vec![]).unwrap();
+            let device = value.value().clone();
+            let _entered = runtime.enter();
+            let policy = |runtime: &RuntimeContext| {
+                object::read(runtime, &device, GpuDeviceProperty::CachePolicy).unwrap()
+            };
+            let text = |name: &str| Value::CharArray(runmat_value::CharArray::new_row(name));
+            assert_eq!(policy(&runtime), text("balanced"));
+            object::set_cache_policy(&runtime, device.clone(), &Value::from("Minimum")).unwrap();
+            assert_eq!(policy(&runtime), text("minimum"));
+            assert_eq!(
+                *DEVICE.policy.lock().unwrap(),
+                runmat_accelerate_api::GpuCachePolicy::Minimum
+            );
+            object::set_cache_policy(&runtime, device.clone(), &Value::from("maximum")).unwrap();
+            assert_eq!(policy(&runtime), text("maximum"));
+            let error = object::set_cache_policy(&runtime, device.clone(), &Value::from("fast"))
+                .unwrap_err();
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:gpuDevice:InvalidCachePolicy")
+            );
+            assert_eq!(
+                policy(&runtime),
+                text("maximum"),
+                "a refused value changes nothing"
             );
         });
     }

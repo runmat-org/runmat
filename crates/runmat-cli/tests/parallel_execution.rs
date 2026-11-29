@@ -1543,6 +1543,18 @@ catch err
     caught = contains(err.message, 'future failure');
 end
 assert(caught, 'wait does not raise a future error; fetchOutputs does');
+ans = 11;
+z = parfeval(@pause, 0, 0);
+fetchOutputs(z);
+assert(ans == 11, 'fetchOutputs on a zero-output future returns nothing');
+fetchOutputs(z)
+assert(ans == 11, 'unsuppressed zero-output fetchOutputs returns nothing');
+g = parfeval(@plus, 1, 3, 4);
+fetchOutputs(g);
+assert(ans == 7, 'suppressed fetchOutputs assigns its first output to ans');
+gs = [parfeval(@plus, 1, 1, 0), parfeval(@plus, 1, 2, 0)];
+fetchOutputs(gs);
+assert(isequal(ans, [1; 2]), 'fetchOutputs on a future array assigns the concatenated output');
 stateError = '';
 try
     wait(f, 'queued');
@@ -1614,5 +1626,496 @@ fprintf('WAIT_RECEIVERS_OK\n');
             && stdout.contains("TIMER_TICK")
             && stdout.contains("WAIT_RECEIVERS_OK"),
         "wait did not reach the receiver's method. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
+fn run_script_with_home(script: &Path, config: &Path, home: &Path) -> Output {
+    let state = config
+        .parent()
+        .expect("test configuration has a parent")
+        .join("execution-state");
+    Command::new(runmat_binary())
+        .args(["--no-jit", "run"])
+        .arg(script)
+        .env("RUNMAT_CONFIG", config)
+        .env("RUNMAT_EXECUTION_STATE_DIR", state)
+        .env("HOME", home)
+        .env("NO_GUI", "1")
+        .output()
+        .expect("runmat starts")
+}
+
+/// MATLAB R2026a parallel.defaultProfile, saveProfile and saveAsProfile:
+/// profiles persist in the application preference store across sessions.
+#[test]
+fn cluster_profiles_are_saved_selected_and_persist() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let home = workspace.path().join("home");
+    fs::create_dir_all(&home).expect("home folder");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let first = workspace.path().join("profiles_first.m");
+    fs::write(
+        &first,
+        r#"
+assert(strcmp(parallel.defaultProfile, 'Processes'), 'factory default');
+assert(ischar(parallel.defaultProfile));
+c = parcluster;
+assert(strcmp(class(c), 'parallel.cluster.Local'), class(c));
+assert(strcmp(c.Profile, 'Processes') && ~c.Modified, 'fresh cluster');
+n = c.NumWorkers;
+alias = c;
+alias.NumWorkers = 1;
+assert(c.NumWorkers == 1 && c.Modified, 'clusters are handles; a set marks Modified');
+bad = '';
+try
+    c.NumWorkers = 0;
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parcluster:InvalidNumWorkers'), bad);
+bad = '';
+try
+    c.NumWorkers = n + 1;
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parcluster:InvalidNumWorkers'), bad);
+saveAsProfile(c, 'OneWorker');
+assert(strcmp(c.Profile, 'OneWorker') && ~c.Modified, 'saveAsProfile renames and clears Modified');
+d = parcluster('OneWorker');
+assert(strcmp(d.Profile, 'OneWorker') && d.NumWorkers == 1, 'saved profile');
+e = parcluster('Processes');
+assert(e.NumWorkers == n, 'Processes keeps its own settings');
+old = parallel.defaultProfile('OneWorker');
+assert(strcmp(old, 'Processes'), old);
+f = parcluster;
+assert(strcmp(f.Profile, 'OneWorker') && f.NumWorkers == 1, 'default profile');
+bad = '';
+try
+    batch(@plus, 1, {2, 3}, 'Profile', 'OneWorker', 'Pool', 1);
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:batch:InsufficientWorkers'), bad);
+bad = '';
+try
+    batch(f, @plus, 1, {2, 3}, 'Pool', 1);
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:batch:InsufficientWorkers'), bad);
+j = batch(f, @plus, 1, {2, 3});
+wait(j);
+o = fetchOutputs(j);
+assert(o{1} == 5, 'job on a saved profile');
+d.NumWorkers = 1;
+assert(d.Modified);
+saveProfile(d);
+assert(~d.Modified && strcmp(d.Profile, 'OneWorker'));
+bad = '';
+try
+    parallel.defaultProfile('NoSuchProfile');
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parallel:defaultProfile:UnknownProfile'), bad);
+bad = '';
+try
+    saveProfile(42);
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:saveProfile:InvalidCluster'), bad);
+bad = '';
+try
+    saveAsProfile(d, '');
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:saveAsProfile:InvalidProfile'), bad);
+prefs = getpref;
+assert(~isfield(prefs, '__runmat_parallel_profiles'), 'profiles are not user preferences');
+fprintf('PROFILES_FIRST_OK\n');
+"#,
+    )
+    .expect("write first profile script");
+    let output = run_script_with_home(&first, &config, &home);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("PROFILES_FIRST_OK"),
+        "cluster profiles failed. stdout: {stdout} stderr: {stderr}"
+    );
+    let second = workspace.path().join("profiles_second.m");
+    fs::write(
+        &second,
+        r#"
+assert(strcmp(parallel.defaultProfile, 'OneWorker'), 'the default persists');
+c = parcluster;
+assert(strcmp(c.Profile, 'OneWorker') && c.NumWorkers == 1, 'the saved profile persists');
+old = parallel.defaultProfile('local');
+assert(strcmp(old, 'OneWorker') && strcmp(parallel.defaultProfile, 'Processes'));
+fprintf('PROFILES_SECOND_OK\n');
+"#,
+    )
+    .expect("write second profile script");
+    let output = run_script_with_home(&second, &config, &home);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("PROFILES_SECOND_OK"),
+        "cluster profiles did not persist. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
+/// MATLAB R2026a parallel.Cluster NumThreads, PreferredPoolNumWorkers and
+/// JobStorageLocation: settable, saved in profiles, and applied to the jobs,
+/// pools and job stores the cluster uses.
+#[test]
+fn cluster_settable_properties_reach_jobs_pools_and_stores() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let home = workspace.path().join("home");
+    fs::create_dir_all(&home).expect("home folder");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let store = workspace.path().join("second-store");
+    let store_path = store.to_string_lossy().replace('\\', "/");
+    let id_file = workspace.path().join("stored-job-id.txt");
+    let id_path = id_file.to_string_lossy().replace('\\', "/");
+    let first = workspace.path().join("cluster_settings_first.m");
+    fs::write(
+        &first,
+        format!(
+            r#"
+c = parcluster;
+capacity = c.NumThreads;
+assert(capacity >= 1 && ~c.Modified);
+t = min(2, capacity);
+c.NumThreads = t;
+assert(c.NumThreads == t && c.Modified, 'NumThreads set');
+bad = '';
+try
+    c.NumThreads = 0;
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parcluster:InvalidNumThreads'), bad);
+bad = '';
+try
+    c.NumThreads = capacity + 1;
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parcluster:InvalidNumThreads'), bad);
+j = batch(c, @() maxNumCompThreads(), 1, {{}});
+wait(j);
+o = fetchOutputs(j);
+assert(o{{1}} == t, 'a function job starts with the cluster NumThreads');
+ij = createJob(c);
+createTask(ij, @() maxNumCompThreads(), 1, {{}});
+submit(ij);
+wait(ij);
+o = fetchOutputs(ij);
+assert(o{{1}} == t, 'an independent job starts with the cluster NumThreads');
+sj = batch(c, 'threads = maxNumCompThreads();');
+wait(sj);
+w = load(sj);
+assert(w.threads == t, 'an expression job starts with the cluster NumThreads');
+n = c.NumWorkers;
+c.PreferredPoolNumWorkers = 1;
+assert(c.PreferredPoolNumWorkers == 1, 'PreferredPoolNumWorkers set');
+c.NumWorkers = n;
+assert(c.PreferredPoolNumWorkers == 1, 'a set PreferredPoolNumWorkers no longer follows NumWorkers');
+bad = '';
+try
+    c.PreferredPoolNumWorkers = 1.5;
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parcluster:InvalidPreferredPoolNumWorkers'), bad);
+p = parpool(c);
+assert(p.NumWorkers == 1, 'parpool(c) starts PreferredPoolNumWorkers workers');
+f = parfeval(p, @() maxNumCompThreads(), 1);
+assert(fetchOutputs(f) == t, 'a parpool(c) worker starts with the cluster NumThreads');
+spmd
+    st = maxNumCompThreads();
+end
+assert(st{{1}} == t, 'an spmd worker on parpool(c) starts with the cluster NumThreads');
+delete(p);
+if n >= 2
+    p = parpool(c, 2);
+    assert(p.NumWorkers == 2, 'parpool(c, n) starts n workers');
+    delete(p);
+end
+bad = '';
+try
+    parpool(c, n + 1);
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parpool:InvalidInput'), bad);
+s = parcluster;
+default_store = s.JobStorageLocation;
+bad = '';
+try
+    s.JobStorageLocation = 'relative/folder';
+catch err
+    bad = err.identifier;
+end
+assert(strcmp(bad, 'RunMat:parcluster:InvalidJobStorageLocation'), bad);
+s.JobStorageLocation = '{store_path}';
+assert(strcmp(s.JobStorageLocation, '{store_path}') && s.Modified);
+assert(isempty(s.Jobs), 'a new store has no jobs');
+sj = batch(s, @plus, 1, {{40, 2}});
+wait(sj);
+o = fetchOutputs(sj);
+assert(o{{1}} == 42, 'a job in another store runs and fetches');
+assert(strcmp(sj.State, 'finished'));
+jobs = s.Jobs;
+assert(numel(jobs) == 1 && strcmp(jobs{{1}}.ID, sj.ID), 'the store lists its job');
+assert(isfolder('{store_path}'), 'the store folder exists');
+d = parcluster;
+assert(strcmp(d.JobStorageLocation, default_store));
+listed = d.Jobs;
+for k = 1:numel(listed)
+    assert(~strcmp(listed{{k}}.ID, sj.ID), 'the default store does not list the other store job');
+end
+s.NumThreads = t;
+s.PreferredPoolNumWorkers = 1;
+saveAsProfile(s, 'Stored');
+assert(~s.Modified);
+fid = fopen('{id_path}', 'w');
+fprintf(fid, '%s', sj.ID);
+fclose(fid);
+fprintf('CLUSTER_SETTINGS_FIRST_OK\n');
+"#
+        ),
+    )
+    .expect("write first cluster settings script");
+    let output = run_script_with_home(&first, &config, &home);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("CLUSTER_SETTINGS_FIRST_OK"),
+        "cluster settings failed. stdout: {stdout} stderr: {stderr}"
+    );
+    let second = workspace.path().join("cluster_settings_second.m");
+    fs::write(
+        &second,
+        format!(
+            r#"
+id = fileread('{id_path}');
+c = parcluster('Stored');
+assert(strcmp(c.JobStorageLocation, '{store_path}') && ~c.Modified, 'saved store');
+assert(c.PreferredPoolNumWorkers == 1, 'saved PreferredPoolNumWorkers');
+t = c.NumThreads;
+j = batch(c, @() maxNumCompThreads(), 1, {{}});
+wait(j);
+o = fetchOutputs(j);
+assert(o{{1}} == t, 'saved NumThreads reaches jobs');
+jobs = c.Jobs;
+found = false;
+for k = 1:numel(jobs)
+    if strcmp(jobs{{k}}.ID, id)
+        assert(strcmp(jobs{{k}}.State, 'finished'));
+        found = true;
+    end
+end
+assert(found, 'a later session lists the stored job');
+fprintf('CLUSTER_SETTINGS_SECOND_OK\n');
+"#
+        ),
+    )
+    .expect("write second cluster settings script");
+    let output = run_script_with_home(&second, &config, &home);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("CLUSTER_SETTINGS_SECOND_OK"),
+        "saved cluster settings failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
+/// MATLAB R2026a createJob, createTask and submit: each task runs as a
+/// durable local job; State, wait and fetchOutputs read the task jobs.
+/// MATLAB R2026a `cluster.Jobs`: a later session lists the job an earlier
+/// session submitted to the same local supervisor, then fetches its outputs.
+#[test]
+fn cluster_jobs_lists_jobs_from_earlier_sessions() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let id_file = workspace.path().join("job-id.txt");
+    let id_path = id_file.to_string_lossy().replace('\\', "/");
+    let first = workspace.path().join("submit_job.m");
+    fs::write(
+        &first,
+        format!(
+            r#"
+c = parcluster;
+before = numel(c.Jobs);
+j = batch(@plus, 1, {{20, 22}});
+wait(j);
+jobs = c.Jobs;
+assert(iscell(jobs) && size(jobs, 2) == 1 && numel(jobs) == before + 1);
+assert(strcmp(jobs{{end}}.ID, j.ID));
+fid = fopen('{id_path}', 'w');
+fprintf(fid, '%s', j.ID);
+fclose(fid);
+disp('submitted');
+"#
+        ),
+    )
+    .expect("write first script");
+    let output = run_script(&first, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("submitted"),
+        "stdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    let second = workspace.path().join("list_jobs.m");
+    fs::write(
+        &second,
+        format!(
+            r#"
+id = fileread('{id_path}');
+c = parcluster;
+jobs = c.Jobs;
+found = false;
+for k = 1:numel(jobs)
+  if strcmp(jobs{{k}}.ID, id)
+    assert(strcmp(jobs{{k}}.State, 'finished'));
+    assert(wait(jobs{{k}}, 'finished', 0));
+    try
+      out = fetchOutputs(jobs{{k}});
+      assert(out{{1}} == 42);
+      disp('fetched portable');
+    catch err
+      % A job that ran the earlier session's selected program decodes
+      % its outputs only in that session.
+      assert(strcmp(err.identifier, 'RunMat:fetchOutputs:IssuingSessionRequired'), err.identifier);
+      disp('fetch needs issuing session');
+    end
+    found = true;
+  end
+end
+assert(found, 'the earlier session''s job is listed');
+disp('listed');
+"#
+        ),
+    )
+    .expect("write second script");
+    let output = run_script(&second, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("listed"),
+        "stdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+}
+
+#[test]
+fn independent_jobs_create_submit_wait_and_fetch() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let script = workspace.path().join("independent_jobs.m");
+    fs::write(
+        &script,
+        r#"
+c = parcluster;
+job = createJob(c);
+assert(strcmp(job.State, 'pending') && strcmp(job.Type, 'independent'));
+assert(isempty(job.Tasks));
+caught = '';
+try
+  submit(job);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:submit:NoTasks'), caught);
+t = createTask(job, @plus, 1, {1, 2});
+assert(t.ID == 1 && t.NumOutputArguments == 1 && isequal(t.InputArguments, {1, 2}));
+createTask(job, @(a) deal(a, 2*a), 2, {5});
+createTask(job, 'max', 1, {[4 9 2]});
+assert(numel(job.Tasks) == 3);
+caught = '';
+try
+  wait(job);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:wait:JobNotSubmitted'), caught);
+submit(job);
+assert(any(strcmp(job.State, {'queued', 'running', 'finished'})));
+caught = '';
+try
+  createTask(job, @plus, 1, {1, 1});
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:createTask:JobNotPending'), caught);
+caught = '';
+try
+  submit(job);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:submit:JobNotPending'), caught);
+wait(job);
+assert(strcmp(job.State, 'finished'));
+assert(wait(job, 'finished', 0));
+out = fetchOutputs(job);
+assert(isequal(size(out), [3 2]));
+assert(out{1,1} == 3 && isempty(out{1,2}));
+assert(out{2,1} == 5 && out{2,2} == 10);
+assert(out{3,1} == 9 && isempty(out{3,2}));
+bad = createJob(c);
+createTask(bad, @error, 0, {'demo:fail', 'task failed'});
+submit(bad);
+wait(bad);
+assert(strcmp(bad.State, 'finished'));
+caught = '';
+try
+  fetchOutputs(bad);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'demo:fail'), caught);
+caught = '';
+try
+  createJob(42);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:createJob:InvalidCluster'), caught);
+disp('independent jobs ok');
+"#,
+    )
+    .expect("write script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("independent jobs ok"),
+        "stdout:\n{stdout}\nstderr:\n{stderr}"
     );
 }

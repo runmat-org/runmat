@@ -31,6 +31,8 @@ pub(super) async fn verify(service: &NativeExecutionService, config: &NativeExec
                 },
                 current_folder: None,
                 pool: None,
+                num_threads: None,
+                job_storage_location: None,
             },
         )
         .unwrap();

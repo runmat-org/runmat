@@ -44,6 +44,25 @@ impl Compiler {
                 let args = self.compile_parallel_arguments(&call.args)?;
                 self.emit(Instr::SubmitBatch { args });
             }
+            ParallelExecutorIntrinsic::SubmitJob => {
+                // MATLAB submit has no output argument.
+                if call
+                    .requested_outputs
+                    .known_count()
+                    .is_some_and(|count| count > 0)
+                {
+                    return Err(self
+                        .compile_error("submit does not return an output")
+                        .with_identifier("RunMat:submit:TooManyOutputs"));
+                }
+                if !has_expansion(&call.args) && call.args.len() != 1 {
+                    return Err(self
+                        .compile_error("submit requires one job that createJob returned")
+                        .with_identifier("RunMat:submit:InvalidInput"));
+                }
+                let args = self.compile_parallel_arguments(&call.args)?;
+                self.emit(Instr::SubmitJob { args });
+            }
             ParallelExecutorIntrinsic::FetchOutputs => {
                 // A comma-separated list expands at run time; the dispatch
                 // checks the expanded count against the same rule.
@@ -62,9 +81,12 @@ impl Compiler {
                         "fetchOutputs output count cannot be derived from an assignment destination",
                     )
                 })?;
+                // A statement call requests no outputs; the dispatch stages
+                // the first output for ans when the futures produced one.
                 self.emit(Instr::FetchOutputs {
                     args,
                     requested_outputs,
+                    automatic_statement: requested_outputs == 0,
                 });
             }
             ParallelExecutorIntrinsic::FetchNext => {

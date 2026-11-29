@@ -241,7 +241,7 @@ pub(super) async fn submit_batch(
     function_registry: &FunctionRegistry,
     mut values: Vec<Value>,
 ) -> Result<(), RuntimeError> {
-    let mut target = runmat_runtime::parallel::cluster::BatchJobTarget::Local;
+    let mut target = runmat_runtime::parallel::cluster::BatchJobTarget::Local(Default::default());
     let explicit_cluster = values
         .first()
         .is_some_and(runmat_runtime::parallel::cluster::is_cluster);
@@ -318,7 +318,6 @@ pub(super) async fn submit_batch(
         function_registry,
     )?;
     let mut call = prepare_deferred_call(context, descriptor, function_registry)?;
-    let settings = settings.resolve(&context.runtime)?;
     // Selected remote profile resolution can suspend before the job service
     // takes ownership. Retain this exact captured invocation across that gap.
     let _selection_roots = profile
@@ -340,6 +339,11 @@ pub(super) async fn submit_batch(
         .await?;
         target = runmat_runtime::parallel::cluster::job_target(&context.runtime, &cluster)?;
     }
+    let cluster_workers = match &target {
+        runmat_runtime::parallel::cluster::BatchJobTarget::Local(cluster) => cluster.num_workers,
+        runmat_runtime::parallel::cluster::BatchJobTarget::Remote(_) => None,
+    };
+    let settings = settings.resolve(&context.runtime, cluster_workers)?;
     let job = match target {
         runmat_runtime::parallel::cluster::BatchJobTarget::Remote(token) => {
             if explicit_settings {
@@ -362,13 +366,14 @@ pub(super) async fn submit_batch(
                 .await
                 .map_err(execution_error)?
         }
-        runmat_runtime::parallel::cluster::BatchJobTarget::Local => {
+        runmat_runtime::parallel::cluster::BatchJobTarget::Local(cluster) => {
             runmat_runtime::parallel::cluster::require_local_jobs(&context.runtime)?;
             let mut options = context
                 .runtime
                 .execution()
                 .local_job_options()
                 .map_err(execution_error)?;
+            cluster.apply_to_job_options(&mut options);
             if let Some(settings) = settings {
                 settings.apply_to_call(&mut call, &mut options)?;
             }
@@ -392,6 +397,69 @@ pub(super) async fn submit_batch(
         }
     };
     stack.try_push(Value::Job(job.into()))?;
+    Ok(())
+}
+
+/// `submit(job)` (MATLAB R2026a submit): each task that `createTask` added
+/// becomes one durable function job on the local supervisor, captured as
+/// `batch(fcn, N, {args})` captures its callable. The job records the task
+/// jobs; `wait`, `fetchOutputs` and `State` read them.
+pub(super) async fn submit_job(
+    stack: &mut crate::interpreter::stack::InterpreterStack,
+    context: &ExecutionContext,
+    function_registry: &FunctionRegistry,
+    mut values: Vec<Value>,
+) -> Result<(), RuntimeError> {
+    if values.len() != 1 {
+        return Err(crate::interpreter::errors::mex(
+            "RunMat:submit:InvalidInput",
+            "submit requires one job that createJob returned",
+        ));
+    }
+    let job = values.remove(0);
+    let job_group =
+        runmat_runtime::parallel::cluster::job_group::pending_tasks(&context.runtime, &job)?;
+    runmat_runtime::parallel::cluster::require_local_jobs(&context.runtime)?;
+    let cluster =
+        runmat_runtime::parallel::cluster::job_group::cluster_settings(&context.runtime, &job)?;
+    let mut submitted = Vec::with_capacity(job_group.len());
+    for task in job_group {
+        let outputs = requested_outputs(task.outputs)?;
+        let Value::Cell(arguments) = task.arguments else {
+            return Err(crate::interpreter::errors::mex(
+                "RunMat:createTask:InvalidArguments",
+                "task arguments must be supplied in a cell array",
+            ));
+        };
+        let descriptor = resolved_feval_descriptor(
+            &context.runtime,
+            task.function,
+            arguments.to_column_major(),
+            outputs,
+            function_registry,
+        )?;
+        let call = prepare_deferred_call(context, descriptor, function_registry)?;
+        let mut options = context
+            .runtime
+            .execution()
+            .local_job_options()
+            .map_err(execution_error)?;
+        cluster.apply_to_job_options(&mut options);
+        let handle = context
+            .runtime
+            .execution()
+            .submit_job_in_context(call, options, &context.runtime)
+            .map_err(execution_error)?
+            .await
+            .map_err(execution_error)?;
+        submitted.push(Value::Job(handle.into()));
+    }
+    runmat_runtime::parallel::cluster::job_group::record_submitted(
+        &context.runtime,
+        &job,
+        submitted,
+    )?;
+    stack.try_push(job)?;
     Ok(())
 }
 
@@ -808,21 +876,43 @@ pub(super) async fn fetch_next(
     }
 }
 
+/// Output count of a statement call `fetchOutputs(F);` (nargout = 0): one
+/// when the job or every future provides a first output, else none.
+pub(super) fn statement_output_count(futures: &Value) -> usize {
+    if matches!(futures, Value::Job(_))
+        || runmat_runtime::parallel::cluster::job_group::is_job(futures)
+    {
+        return 1;
+    }
+    match runmat_runtime::parallel::future::output_tasks(futures) {
+        Some(tasks)
+            if !tasks.is_empty() && tasks.iter().all(|task| task.outputs.requested_outputs > 0) =>
+        {
+            1
+        }
+        _ => 0,
+    }
+}
+
 pub(super) async fn fetch_outputs(
     context: &ExecutionContext,
     futures: &Value,
     requested_outputs: usize,
     uniform_output: bool,
 ) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
-    if matches!(futures, Value::Job(_)) {
+    let job_group = runmat_runtime::parallel::cluster::job_group::is_job(futures);
+    if matches!(futures, Value::Job(_)) || job_group {
         if requested_outputs > 1 || !uniform_output {
             return Err(crate::interpreter::errors::mex(
                 "RunMat:fetchOutputs:InvalidJobOptions",
                 "fetchOutputs(job) returns one cell array and does not accept future-array options",
             ));
         }
-        let cell =
-            runmat_runtime::parallel::cluster::fetch(&context.runtime, futures.clone()).await?;
+        let cell = if job_group {
+            runmat_runtime::parallel::cluster::job_group::fetch(&context.runtime, futures).await?
+        } else {
+            runmat_runtime::parallel::cluster::fetch(&context.runtime, futures.clone()).await?
+        };
         return runmat_runtime::execution::RootedValueSequence::in_context(
             runmat_value::ValueSequence::single(cell)
                 .map_err(runmat_runtime::sequence::sequence_error_to_runtime)?,

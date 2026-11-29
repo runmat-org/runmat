@@ -120,6 +120,10 @@ fn is_producer(instruction: &Instr) -> bool {
             | Instr::CaptureCallOutputSequence
             | Instr::CaptureScalarSequence
             | Instr::CallAutomaticStatement { .. }
+            | Instr::FetchOutputs {
+                automatic_statement: true,
+                ..
+            }
     )
 }
 
@@ -138,6 +142,10 @@ fn is_automatic_producer(instruction: &Instr) -> bool {
     matches!(
         instruction,
         Instr::CallAutomaticStatement { .. }
+            | Instr::FetchOutputs {
+                automatic_statement: true,
+                ..
+            }
             | Instr::ReadSubscriptPath {
                 context: runmat_types::ObjectIndexingContext::AutomaticStatement,
                 to_sequence_register: true,

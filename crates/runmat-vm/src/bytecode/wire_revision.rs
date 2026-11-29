@@ -168,6 +168,10 @@ impl InstructionWireRevision {
                     instruction,
                     Instr::CallAutomaticStatement { .. }
                         | Instr::PublishAutomaticStatement { .. }
+                        | Instr::FetchOutputs {
+                            automatic_statement: true,
+                            ..
+                        }
                         | Instr::ReadSubscriptPath {
                             context: runmat_types::ObjectIndexingContext::AutomaticStatement,
                             ..
@@ -255,6 +259,7 @@ fn is_parallel_argument_instruction(instruction: &Instr) -> bool {
         instruction,
         Instr::ScheduleFeval { .. }
             | Instr::SubmitBatch { .. }
+            | Instr::SubmitJob { .. }
             | Instr::EnsurePool(_)
             | Instr::CurrentPool(_)
             | Instr::FetchOutputs { .. }

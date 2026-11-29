@@ -1197,6 +1197,14 @@ impl RuntimeContext {
         self.state.computational_threads.set(policy);
     }
 
+    /// Start a job worker's session with `limit` computational threads
+    /// (MATLAB cluster `NumThreads`), as `maxNumCompThreads(limit)` would.
+    pub fn start_with_computational_threads(&self, limit: super::NumericalThreadLimit) {
+        let mut policy = self.state.computational_threads.get();
+        policy.start_with(limit);
+        self.state.computational_threads.set(policy);
+    }
+
     pub fn computational_thread_maximum(&self) -> Option<u32> {
         self.state
             .computational_threads
