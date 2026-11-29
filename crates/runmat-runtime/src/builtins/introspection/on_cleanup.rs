@@ -1155,7 +1155,7 @@ mod tests {
         // An explicit zero-output request returns only what cancel produces at
         // nargout = 0, which is nothing: its catalog contract declares no
         // output there (registered-builtin owner, MATLAB nargout Tips).
-        assert!(matches!(embedding_status, Value::OutputList(values) if values.is_empty()));
+        assert!(matches!(embedding_status.value(), Value::OutputList(values) if values.is_empty()));
         let language_future = cancellation_future(&runtime);
         let descriptor = crate::call::descriptor::CallableDescriptor::resolved(
             runmat_types::CallableIdentity::Builtin(runmat_types::BuiltinId("cancel".into())),
