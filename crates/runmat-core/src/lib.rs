@@ -38,9 +38,7 @@ pub use foreign_unit_host::{ForeignUnitHost, ForeignUnitRetirement};
 pub use fusion::*;
 pub use runmat_parser::CompatMode;
 #[cfg(not(target_arch = "wasm32"))]
-pub use session::{
-    ApprovedForegroundScriptVault, ForegroundScriptVaultChallenge, PreparedWorkerTaskHook,
-};
+pub use session::PreparedWorkerTaskHook;
 pub use session::{
     CheckedFeaSessionSource, CompiledNumericalBenchmark, FeaCapturedDependency,
     FeaExecutionTimingKey, FeaExecutionTimingObservation, FeaExecutionTimingProfile,

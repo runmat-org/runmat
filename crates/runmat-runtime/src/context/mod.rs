@@ -139,7 +139,7 @@ mod host_clipboard;
 mod host_dialog;
 mod host_document;
 pub mod host_effect;
-mod host_script_vault;
+mod host_secret_vault;
 mod host_web;
 pub(crate) mod profiler;
 pub use profiler::{
@@ -330,9 +330,11 @@ pub use host_dialog::{
 };
 pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
-pub use host_script_vault::{
-    RuntimeScriptSecretVault, ScriptSecretName, ScriptSecretValue, ScriptVaultError,
-    ScriptVaultLease, ScriptVaultQuery, ScriptVaultReply,
+#[cfg(not(target_arch = "wasm32"))]
+pub use host_secret_vault::NativeSecretVault;
+pub use host_secret_vault::{
+    MemorySecretVault, RuntimeSecretVault, SecretListing, SecretMetadata, SecretName,
+    SecretValue, SecretVaultError, SecretVaultReply, SecretVaultRequest,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use host_web::ExternalWebFile;

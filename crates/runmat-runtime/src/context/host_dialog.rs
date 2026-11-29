@@ -48,6 +48,9 @@ pub struct InputDialogField {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub columns: Option<u32>,
     pub default_value: String,
+    /// Hide typed characters (setSecret's Secret Prompt).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub masked: bool,
 }
 
 #[derive(Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]

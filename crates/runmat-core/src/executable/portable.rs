@@ -543,67 +543,6 @@ impl ExecutableUnit {
         ))?))
     }
 
-    /// Local approval identity for an already compiled script. The VM's
-    /// canonical code projection is shared with transport, but this digest
-    /// creates no envelope or portable authority (including for vault opcodes).
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn local_script_vault_code_digest(
-        &self,
-        current: &std::collections::HashSet<runmat_hir::FunctionId>,
-        primary: runmat_types::ProgramSourceId,
-    ) -> Result<runmat_execution::Digest, String> {
-        use runmat_execution::Digest;
-
-        if !matches!(
-            super::SourceProductSelection::classify(self, current, Some(primary))?,
-            super::SourceProductSelection::Script
-        ) || current
-            .iter()
-            .any(|function| self.functions().get_current(*function).is_none())
-        {
-            return Err("vault approval requires a selected local script".into());
-        }
-        self.source_map().validate_content_revisions()?;
-        let source_revisions = self
-            .source_map()
-            .entries()
-            .iter()
-            .map(|entry| {
-                (
-                    entry.source_id,
-                    &entry.owner_identity,
-                    &entry.relative_path,
-                    entry.content_revision,
-                )
-            })
-            .collect::<Vec<_>>();
-        let (bytecode, functions) = self.project_component_code(Some(current), true)?;
-        // The native compiler's program identity alone does not necessarily
-        // select the same local body mapping or inherited binding layout.
-        let code = Digest::sha256(canonical_json(&(
-            &bytecode,
-            &functions,
-            self.vm_layout(),
-            self.mir(),
-        ))?);
-        let analysis = Digest::sha256(self.analysis().canonical_bytes()?);
-        let program = self
-            .revision()
-            .program_revision
-            .identity_digest()
-            .map_err(|error| error.to_string())?;
-        Ok(Digest::sha256(canonical_json(&(
-            "runmat-local-script-vault-approval-v1",
-            program,
-            &self.revision().source_digest,
-            self.component_revisions(self.component_instruction_revision())?,
-            primary,
-            source_revisions,
-            code,
-            analysis,
-        ))?))
-    }
-
     /// Adapter families proven reachable from this immutable compiled unit.
     /// Artifact identities are attached by a frozen project issuer separately.
     pub fn inferred_interop_manifest(&self) -> runmat_types::InteropManifest {

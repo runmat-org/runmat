@@ -1,8 +1,6 @@
 use super::*;
 use crate::interpreter::dispatch::stack::emit_script_secret_mask;
 use runmat_mir::LocalScriptSecretUse;
-use runmat_runtime::context::{ScriptSecretName, ScriptVaultQuery, ScriptVaultReply};
-use std::borrow::Cow;
 use std::future::Future;
 
 enum Publication<T> {
@@ -37,10 +35,6 @@ where
     }
 }
 
-fn secret_error(identifier: &'static str, text: &'static str) -> RuntimeError {
-    crate::interpreter::errors::mex(identifier, text)
-}
-
 fn publish<T>(
     publication: Publication<T>,
     push_value: impl FnOnce(T) -> Result<(), RuntimeError>,
@@ -53,65 +47,24 @@ fn publish<T>(
     }
 }
 
+/// A getSecret statement or assignment with automatic output: probe for a
+/// bare statement, read for an assignment, and print a mask in place of the
+/// value. The session vault serves the request.
 pub(super) async fn dispatch(
     ctx: CallDispatchContext<'_>,
     mode: LocalScriptSecretUse,
 ) -> Result<Option<DispatchHandled>, RuntimeError> {
     let argument = crate::interpreter::stack::pop_value(ctx.stack)?;
-    let project_name = || match &argument {
-        Value::String(text) => text.as_str().map(Cow::Borrowed),
-        Value::StringArray(array) if array.data().len() == 1 && array.validate_layout().is_ok() => {
-            array.data()[0].as_str().map(Cow::Borrowed)
-        }
-        Value::CharArray(chars)
-            if (chars.rows == 1 || chars.cols == 1)
-                && chars.shape().iter().skip(2).all(|extent| *extent == 1)
-                && chars.data().len() <= ScriptSecretName::MAX_BYTES
-                && chars.validate_layout().is_ok() =>
-        {
-            // Character vectors have the same storage order for either
-            // orientation. Check the input bound before making a UTF-8 copy.
-            runmat_value::decode_utf16_code_units(chars.data())
-                .ok()
-                .map(Cow::Owned)
-        }
-        _ => None,
-    };
     let runtime = &ctx.context.runtime;
-    let invalid_reply = || {
-        secret_error(
-            "RunMat:getSecret:InvalidResponse",
-            "The script vault returned an invalid lookup response",
-        )
-    };
     let publication = selected_publication(
         mode,
-        || async {
-            match runtime
-                .query_script_secret_with_name(ScriptVaultQuery::Probe, project_name)
-                .await?
-            {
-                ScriptVaultReply::Found => Ok(()),
-                ScriptVaultReply::Value(_) => Err(invalid_reply()),
-            }
-        },
-        || async {
-            match runtime
-                .query_script_secret_with_name(ScriptVaultQuery::Read, project_name)
-                .await?
-            {
-                ScriptVaultReply::Value(value) => Ok(value),
-                ScriptVaultReply::Found => Err(invalid_reply()),
-            }
-        },
+        || runtime.probe_secret(&argument),
+        || runtime.read_secret(&argument),
     )
     .await?;
     publish(
         publication,
-        |value| {
-            ctx.stack
-                .try_push(Value::string(value.into_revealed_text()))
-        },
+        |value| ctx.stack.try_push(value),
         emit_script_secret_mask,
     )?;
     Ok(Some(DispatchHandled::Generic(

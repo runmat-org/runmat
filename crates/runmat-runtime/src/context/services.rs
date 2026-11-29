@@ -1,6 +1,6 @@
 use super::{
     RuntimeCallableArtifactService, RuntimeCapability, RuntimeCapabilityError, RuntimeContext,
-    RuntimeGraphicsPresentationService, RuntimePreferenceService, RuntimeTcpService,
+    RuntimeGraphicsPresentationService, RuntimePreferenceService, RuntimeSecretVault, RuntimeTcpService,
     RuntimeTimingService, RuntimeUserPathService,
 };
 use crate::builtin::RuntimeBuiltinBinding;
@@ -2123,6 +2123,7 @@ impl RuntimeServicePorts {
                 graphics_callbacks: None,
                 http: None,
                 preferences: None,
+                secret_vault: None,
                 user_path: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 process: None,
@@ -2182,6 +2183,7 @@ impl std::fmt::Debug for RuntimeServicePorts {
             )
             .field("http", &self.shared.http.is_some())
             .field("preferences", &self.shared.preferences.is_some())
+            .field("secret_vault", &self.shared.secret_vault.is_some())
             .field("user_path", &self.shared.user_path.is_some())
             .field("tcp", &self.shared.tcp.is_some())
             .field("error", &self.shared.error.is_some())
@@ -2654,11 +2656,6 @@ impl RuntimeServicePorts {
         self
     }
 
-    pub(super) fn allows_foreground_script_vault(&self) -> bool {
-        !self.shared.deny_ambient_local
-            && self.shared.selected_local.is_none()
-            && self.shared.selected_ui.is_none()
-    }
 
     pub fn with_web_viewer(
         mut self,
@@ -2844,6 +2841,14 @@ impl RuntimeServicePorts {
         preferences,
         RuntimePreferenceService,
         Preferences
+    );
+    port_accessors!(
+        with_secret_vault,
+        secret_vault,
+        require_secret_vault,
+        secret_vault,
+        RuntimeSecretVault,
+        SecretVault
     );
     port_accessors!(
         with_user_path,

@@ -18,6 +18,7 @@ pub(super) struct ServicePortSnapshot {
     pub(super) graphics_callbacks: Option<crate::context::WeakRuntimeGraphicsCallbackQueue>,
     pub(super) http: Option<Rc<dyn RuntimeHttpService>>,
     pub(super) preferences: Option<Rc<dyn RuntimePreferenceService>>,
+    pub(super) secret_vault: Option<Rc<dyn RuntimeSecretVault>>,
     pub(super) user_path: Option<Rc<dyn RuntimeUserPathService>>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) process: Option<Rc<dyn RuntimeProcessService>>,
