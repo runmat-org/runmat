@@ -162,6 +162,16 @@ pub fn edit(
         {
             super::schematic_edit::part::delete_notes(&project, files, request)
         }
+        // Ports, entries and No-ERC marks are statements of their sheet.
+        "circuit.delete"
+            if !request.selection.is_empty()
+                && request
+                    .selection
+                    .iter()
+                    .all(|id| super::schematic_edit::deletes(id)) =>
+        {
+            super::schematic_edit::run(&project, files, request)
+        }
         c if super::context_edit::COMMANDS.contains(&c) => {
             super::context_edit::run(&project, request)
         }

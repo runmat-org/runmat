@@ -18,6 +18,7 @@
 //! differently named nets is refused with the compiler's message.
 
 pub(super) mod part;
+mod items;
 mod sheet;
 mod wire;
 
@@ -107,6 +108,16 @@ pub(super) const COMMANDS: &[&str] = &[
     "schematic.text",
 ];
 
+/// Whether `circuit.delete` of `id` is a schematic edit (a port, an entry, a No-ERC mark).
+pub(super) fn deletes(id: &str) -> bool {
+    items::is_item(id)
+}
+
+/// The command and values Edit reopens a port, an entry or a No-ERC mark in.
+pub(super) fn item_form(project: &Project, id: &str) -> Result<(&'static str, Value), EditError> {
+    items::form(project, id)
+}
+
 pub(super) fn run(
     project: &Project,
     files: &Files,
@@ -133,6 +144,7 @@ pub(super) fn run(
         "schematic.directive" => sheet::directive(&mut e)?,
         "schematic.place-bus" => sheet::bus(&mut e)?,
         "schematic.place-harness" => sheet::harness(&mut e)?,
+        "circuit.delete" => items::delete(&mut e)?,
         other => return Err(EditError::new(format!("`{other}` isn't a schematic edit"))),
     };
     e.finish(files, summary)

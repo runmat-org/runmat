@@ -98,6 +98,12 @@ pub struct SheetRow {
     pub sheet: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// The ports of the sheet it instantiates, in written order (its symbol's entries).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<String>,
+    /// The pins of this instance marked No-ERC (`R40.1`), by designator and pin name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_erc: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -400,10 +406,21 @@ pub fn build_index(
         .map(|(path, sheet)| {
             let text = path.to_string();
             let parent = text.rsplit_once('/').map(|(p, _)| p.to_owned());
+            let no_erc = netlist
+                .no_erc
+                .iter()
+                .filter_map(|&(c, p)| {
+                    let comp = &netlist.components[c];
+                    (comp.path.parent().as_ref() == Some(path))
+                        .then(|| format!("{}.{}", comp.designator, comp.pins[p].pin))
+                })
+                .collect();
             SheetRow {
                 path: text,
                 sheet: sheet.clone(),
                 parent,
+                ports: netlist.sheet_ports.get(sheet).cloned().unwrap_or_default(),
+                no_erc,
             }
         })
         .collect();

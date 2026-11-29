@@ -828,3 +828,162 @@ fn a_reprinted_net_statement_keeps_its_written_field_order() {
         "{t}"
     );
 }
+
+/// A request on `text` with a selection and the item an Edit reopened (`replace`).
+fn run_on(
+    text: &str,
+    command: &str,
+    values: Value,
+    selection: &[&str],
+    replace: Option<&str>,
+) -> String {
+    let request = EditRequest {
+        replace: replace.map(str::to_owned),
+        command: command.into(),
+        values: values.as_object().cloned().unwrap_or_default(),
+        selection: selection.iter().map(|s| s.to_string()).collect(),
+        options: CompileOptions::default(),
+    };
+    let out = runtime::edit(PATH, text, &files(text), &request)
+        .unwrap_or_else(|e| panic!("{command}: {}\n{text}", e.message));
+    out.files
+        .iter()
+        .find(|f| f.path == PATH)
+        .map(|f| f.text.clone())
+        .unwrap_or_else(|| text.to_owned())
+}
+
+#[test]
+fn an_unbound_entry_shows_on_its_symbol_and_edits_and_deletes_from_its_row() {
+    let mut t = step(
+        &wired_regulator(),
+        "schematic.sheet-symbol",
+        json!({ "name": "led", "sheet": "indicator", "channels": 1 }),
+    );
+    t = step(
+        &t,
+        "schematic.sheet-entry",
+        json!({ "symbol": ["sheet:/led"], "port": "PWR" }),
+    );
+    // Bound to nothing, the entry still shows on the symbol and in the hierarchy row.
+    let entries = |t: &str| -> Vec<String> {
+        index(t)
+            .schematic
+            .sheets
+            .iter()
+            .flat_map(|s| &s.sheet_symbols)
+            .filter(|s| s.path == "/led")
+            .flat_map(|s| s.pins.iter().map(|p| p.name.clone()))
+            .collect()
+    };
+    assert_eq!(entries(&t), ["PWR"], "{t}");
+    let row = index(&t)
+        .hierarchy
+        .into_iter()
+        .find(|r| r.path == "/led")
+        .expect("led");
+    assert_eq!(row.ports, ["PWR"]);
+    // Edit reopens Port on the entry; a new name renames the port in place.
+    let form = runtime::edit_form(
+        PATH,
+        &t,
+        &files(&t),
+        &CompileOptions::default(),
+        "entry:/led/PWR",
+    )
+    .unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(form.command, "schematic.port");
+    assert_eq!(form.values["name"], json!("PWR"));
+    assert_eq!(form.values["direction"], json!("passive"));
+    let mut values = Value::Object(form.values);
+    values["name"] = json!("VCC");
+    t = run_on(&t, "schematic.port", values, &[], Some("entry:/led/PWR"));
+    assert!(
+        t.contains("port VCC : passive") && !t.contains("PWR"),
+        "{t}"
+    );
+    assert_eq!(entries(&t), ["VCC"], "{t}");
+    // Delete takes the port off its sheet.
+    t = run_on(&t, "circuit.delete", json!({}), &["entry:/led/VCC"], None);
+    assert!(!t.contains("port VCC"), "{t}");
+    assert!(entries(&t).is_empty(), "{t}");
+}
+
+#[test]
+fn a_root_port_renames_from_its_row_and_delete_takes_it_with_its_connection() {
+    let mut t = step(
+        &wired_regulator(),
+        "schematic.port",
+        json!({ "name": "OUT", "direction": "output", "on": ["pin:C2.1"] }),
+    );
+    let form = runtime::edit_form(
+        PATH,
+        &t,
+        &files(&t),
+        &CompileOptions::default(),
+        "port://OUT",
+    )
+    .unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(form.command, "schematic.port");
+    assert_eq!(form.values["direction"], json!("output"));
+    let mut values = Value::Object(form.values);
+    values["name"] = json!("VOUT");
+    values["direction"] = json!("power");
+    t = run_on(&t, "schematic.port", values, &[], Some("port://OUT"));
+    assert!(
+        t.contains("port VOUT : power") && t.contains("port.VOUT"),
+        "{t}"
+    );
+    assert!(!t.contains("port OUT") && !t.contains("port.OUT"), "{t}");
+    index(&t);
+    t = run_on(&t, "circuit.delete", json!({}), &["port://VOUT"], None);
+    assert!(!t.contains("port VOUT") && !t.contains("port.VOUT"), "{t}");
+    index(&t);
+}
+
+#[test]
+fn a_no_erc_mark_has_a_row_that_moves_it_and_deletes_it() {
+    let marks = |t: &str| -> Vec<String> {
+        index(t)
+            .hierarchy
+            .into_iter()
+            .find(|r| r.path == "/")
+            .expect("root")
+            .no_erc
+    };
+    let before = marks(&wired_regulator());
+    let mut t = step(
+        &wired_regulator(),
+        "schematic.no-erc",
+        json!({ "pin": ["pin:J1.1"] }),
+    );
+    assert!(
+        marks(&t).contains(&"J1.1".to_owned()) && !before.contains(&"J1.1".to_owned()),
+        "{t}"
+    );
+    let form = runtime::edit_form(
+        PATH,
+        &t,
+        &files(&t),
+        &CompileOptions::default(),
+        "no-erc://J1.1",
+    )
+    .unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(form.command, "schematic.no-erc");
+    assert_eq!(form.values["pin"], json!(["pin:J1.1"]));
+    t = run_on(
+        &t,
+        "schematic.no-erc",
+        json!({ "pin": ["pin:J1.2"] }),
+        &[],
+        Some("no-erc://J1.1"),
+    );
+    let now = marks(&t);
+    assert!(
+        now.contains(&"J1.2".to_owned()) && !now.contains(&"J1.1".to_owned()),
+        "{t}"
+    );
+    assert_eq!(now.len(), before.len() + 1, "{t}");
+    t = run_on(&t, "circuit.delete", json!({}), &["no-erc://J1.2"], None);
+    assert_eq!(marks(&t), before, "{t}");
+}

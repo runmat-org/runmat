@@ -588,6 +588,8 @@ pub(super) fn add(c: &mut Catalog) {
                 K::Dimension,
                 K::Annotation,
                 K::Pad,
+                K::Port,
+                K::NoErc,
             ]))
             .on(&[
                 K::Component,
@@ -605,6 +607,8 @@ pub(super) fn add(c: &mut Catalog) {
                 K::Dimension,
                 K::Annotation,
                 K::Pad,
+                K::Port,
+                K::NoErc,
             ])
             .edit(edit(EditOp::Remove, Section::Components)),
     ]);

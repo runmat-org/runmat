@@ -696,15 +696,14 @@ fn page(
         let child = &sheets[k].0;
         // The child's own ports: each is an entry, whether or not the parent's net reaches a
         // part on this page (power ports fed from a power-flagged net reach none).
-        let child_ports: Vec<String> = nl
+        let ports: &[String] = nl
             .sheet_ports
             .get(&sheets[k].1)
-            .map(|ps| {
-                ps.iter()
-                    .map(|p| crate::elab::port_net_name(child, p))
-                    .collect()
-            })
-            .unwrap_or_default();
+            .map_or(&[][..], Vec::as_slice);
+        let child_ports: Vec<String> = ports
+            .iter()
+            .map(|p| crate::elab::port_net_name(child, p))
+            .collect();
         let crossing: Vec<usize> = (0..nl.nets.len())
             .filter(|n| {
                 let net = &nl.nets[*n];
@@ -716,6 +715,19 @@ fn page(
                     && (on_port || net_sheets[*n].iter().any(|s| !s.starts_with(child)))
             })
             .collect();
+        // A port no net reaches (declared, bound to nothing yet) is still an entry of the
+        // symbol: drawn on its box with no net, so it can be picked and bound.
+        let unbound: Vec<&String> = ports
+            .iter()
+            .zip(&child_ports)
+            .filter(|(_, full)| {
+                !crossing.iter().any(|&n| {
+                    let net = &nl.nets[n];
+                    net.name == **full || net.aliases.contains(*full)
+                })
+            })
+            .map(|(p, _)| p)
+            .collect();
         let sheet_out: Vec<bool> = crossing
             .iter()
             .map(|&n| {
@@ -724,13 +736,16 @@ fn page(
                         && drives(nl.components[*c].pins[*p].kind)
                 })
             })
+            .chain(unbound.iter().map(|_| false))
             .collect();
         let name = child.to_string();
         let mut lay = UnitLayout {
             pins: crossing
                 .iter()
-                .map(|&n| symbol::LayoutPin {
-                    name: local_name(&nl.nets[n], child),
+                .map(|&n| local_name(&nl.nets[n], child))
+                .chain(unbound.iter().map(|p| (*p).clone()))
+                .map(|name| symbol::LayoutPin {
+                    name,
                     pads: Vec::new(),
                     kind: PinType::Passive,
                     side: PinSide::Left,
@@ -749,7 +764,11 @@ fn page(
         cells.push(Cell {
             key: format!("{parent_sheet}/{}", child.leaf()),
             kind: CellKind::Sheet { child: k },
-            nets: crossing.iter().map(|n| Some(*n)).collect(),
+            nets: crossing
+                .iter()
+                .map(|n| Some(*n))
+                .chain(unbound.iter().map(|_| None))
+                .collect(),
             pins: Vec::new(),
             lay,
             designator: name,
