@@ -1032,7 +1032,7 @@ fn edit<'a>(
                     editor_changed = true;
                     continue;
                 }
-                "valuechangingfcn" if frame.kind == AppControlKind::TextEditField => {
+                "valuechangingfcn" if frame.kind.is_edit_field() => {
                     edited.editor_draft_callback = Some(value);
                     continue;
                 }
@@ -1555,7 +1555,7 @@ pub(super) fn callback_matches(key: &str, kind: AppControlKind) -> bool {
     (key.eq_ignore_ascii_case("ButtonPushedFcn") && kind == AppControlKind::PushButton)
         || (key.eq_ignore_ascii_case("ValueChangedFcn")
             && (kind.value().is_some() || kind.is_edit_field()))
-        || (key.eq_ignore_ascii_case("ValueChangingFcn") && kind == AppControlKind::TextEditField)
+        || (key.eq_ignore_ascii_case("ValueChangingFcn") && kind.is_edit_field())
         || (key.eq_ignore_ascii_case("SelectionChangedFcn") && kind.has_tab_header())
 }
 

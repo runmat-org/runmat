@@ -535,18 +535,26 @@ pub(super) async fn handle_selected_input(
                     GraphicsAppEditorOutcome::DraftUnobserved,
                 ));
             }
-            if !matches!(field, EditFieldState::Text(_)) || token.is_none() {
-                return Err(failure(
-                    NAME,
-                    "draft did not select a text changing callback",
-                ));
+            if token.is_none() {
+                return Err(failure(NAME, "draft did not select a changing callback"));
             }
             // Limits govern the committed value. A partial word may be too
             // short to commit, and is still the text the user just entered.
             bounded_line(text)?;
-            let change = activation::Change::ValueChanging(Value::CharArray(
-                runmat_value::CharArray::new_row(text),
-            ));
+            let changing = match &field {
+                EditFieldState::Text(_) => Value::CharArray(runmat_value::CharArray::new_row(text)),
+                // A numeric field reports the number typed so far (a double).
+                // Text that is not yet a number ('-', '1e') runs no callback.
+                EditFieldState::Numeric(_) => match text.trim().parse::<f64>() {
+                    Ok(number) => Value::Num(number),
+                    _ => {
+                        return Ok(GraphicsCallbackResult::AppEditor(
+                            GraphicsAppEditorOutcome::DraftObserved,
+                        ))
+                    }
+                },
+            };
+            let change = activation::Change::ValueChanging(changing);
             let draft = (!final_draft)
                 .then(|| {
                     runtime
@@ -614,7 +622,7 @@ pub(super) async fn handle_selected_input(
             })
         })
         .transpose()?;
-    if matches!(&field, EditFieldState::Text(_)) {
+    {
         let queue = runtime
             .service_ports()
             .graphics_callback_queue()

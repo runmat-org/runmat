@@ -502,14 +502,20 @@ fn selected_edit_fields_commit_only_focused_input_on_the_original_scene() {
         );
         assert!(calls.borrow().is_empty(), "drafts are not committed events");
         assert_eq!(read_value(text.value()), chars("programmatic"));
-        assert!(assign_result(number.value(), "ValueChangingFcn", changing.clone()).is_err());
-        assert!(read(
-            Some(&runtime),
-            &selected(number.value()),
-            Some("ValueChangingFcn"),
-            "test"
-        )
-        .is_err());
+        // R2026a numeric edit fields have ValueChangingFcn too; clear it so
+        // the numeric draft below stays unobserved.
+        assign(number.value(), "ValueChangingFcn", changing.clone());
+        assert_eq!(
+            read(
+                Some(&runtime),
+                &selected(number.value()),
+                Some("ValueChangingFcn"),
+                "test"
+            )
+            .unwrap(),
+            changing
+        );
+        assign(number.value(), "ValueChangingFcn", Value::string(""));
         assign(text.value(), "ValueChangingFcn", changing.clone());
         assert_eq!(
             read(
@@ -805,9 +811,11 @@ fn selected_edit_fields_commit_only_focused_input_on_the_original_scene() {
         let figures = registry().figures.len();
         let first_frames = host.first_app_frames.get();
         assert!(construct(&[Value::string("unsupported")]).is_err());
+        // A numeric field takes ValueChangingFcn (R2026a); an unknown
+        // property still refuses construction without leaving a Figure.
         assert!(construct(&[
             Value::string("numeric"),
-            Value::string("ValueChangingFcn"),
+            Value::string("NotAProperty"),
             changing.clone()
         ])
         .is_err());

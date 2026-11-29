@@ -507,8 +507,7 @@ pub(super) fn action_matches(
                             | GraphicsCallbackKind::AppPanelSizeChanged
                             | GraphicsCallbackKind::AppPanelResize
                     ) && frame.kind.has_panel_body())
-                    || (role == GraphicsCallbackKind::AppEditorDraft
-                        && frame.kind == AppControlKind::TextEditField))
+                    || (role == GraphicsCallbackKind::AppEditorDraft && frame.kind.is_edit_field()))
                 && (!activating
                     || ((frame.takes_input()
                         || matches!(
@@ -1537,8 +1536,7 @@ pub(crate) fn read(
             }
         }
         "valuechangingfcn"
-            if frame.kind == AppControlKind::TextEditField
-                && class != runmat_types::standard::UI_CONTROL =>
+            if frame.kind.is_edit_field() && class != runmat_types::standard::UI_CONTROL =>
         {
             activation::read_action(runtime, action)?
         }

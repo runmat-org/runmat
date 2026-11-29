@@ -1016,8 +1016,9 @@ assert(iscell(info) && info{1} == true && info{2} == false, 'ValueChangedFcn ran
     )
     .await;
     assert!(after_clicks.error.is_none(), "{:?}", after_clicks.error);
-    // A later input or present on this canvas after a pointer callback reports
-    // RunMat:graphics:WebSurfaceRetired (open), so typing runs in its own test.
+    // A later input or present on this canvas after a pointer callback finds
+    // the surface unbound (open: a Closed event for the bound Figure handle
+    // clears the surface binding), so typing runs in its own tests.
 }
 
 /// Typing in a text uieditfield through the browser editor path: the draft
@@ -1085,3 +1086,180 @@ drawnow;
     assert!(after_typing.error.is_none(), "{:?}", after_typing.error);
     shot(&canvas, surface, "uieditfield-after-typing-browser").await;
 }
+
+/// Numeric uieditfield typing through the browser editor path:
+/// ValueChangingFcn receives the number typed so far as a double, and Enter
+/// commits Value.
+#[wasm_bindgen_test(async)]
+async fn numeric_uieditfield_value_changing_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Numeric field', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+nef = uieditfield(fig, 'numeric', 'Position', [260 380 120 22]);
+nef.ValueChangingFcn = @(src, event) set(src, 'UserData', {class(event.Value), event.Value});
+assert(isa(nef.ValueChangingFcn, 'function_handle'), 'numeric ValueChangingFcn reads back');
+set(fig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(
+        &canvas,
+        surface,
+        "numeric-uieditfield-before-typing-browser",
+    )
+    .await;
+    let editor = |kind: &str, text: &str| {
+        serde::Serialize::serialize(
+            &serde_json::json!({"kind": kind, "text": text, "reason": "enter"}),
+            &serde_wasm_bindgen::Serializer::json_compatible(),
+        )
+        .unwrap()
+    };
+    // Figure y 391 is canvas y 89.
+    let epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
+    let focus = runtime
+        .begin_app_graphics_editor(surface, epoch, 320.0, 89.0)
+        .expect("focus the numeric edit field");
+    assert!(
+        !focus.is_null(),
+        "the press lands on the numeric edit field"
+    );
+    let generation = js_sys::Reflect::get(&focus, &JsValue::from_str("generation"))
+        .unwrap()
+        .as_f64()
+        .unwrap() as u32;
+    runtime
+        .handle_app_graphics_editor(surface, epoch, generation, editor("draft", "4"))
+        .await
+        .expect("numeric draft");
+    let status = runtime
+        .handle_app_graphics_editor(surface, epoch, generation, editor("commit", "42"))
+        .await
+        .expect("numeric commit");
+    assert_eq!(status, "committed");
+    let after_numeric = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(nef.Value == 42, 'Enter commits the number');
+info = nef.UserData;
+assert(iscell(info) && strcmp(info{1}, 'double') && info{2} == 42, 'ValueChangingFcn received a double');
+"#,
+    )
+    .await;
+    assert!(after_numeric.error.is_none(), "{:?}", after_numeric.error);
+    // A present after this commit callback finds the surface unbound (the
+    // open Closed-event defect in the sweep test), so no after picture.
+    let _ = canvas;
+}
+
+/// uimenu in a browser figure: the accelerator key runs MenuSelectedFcn with
+/// MenuSelected event data.
+#[wasm_bindgen_test(async)]
+async fn uimenu_accelerator_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Menus', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+fm = uimenu(fig, 'Text', 'File');
+op = uimenu(fm, 'Text', 'Open', 'Accelerator', 'O');
+op.MenuSelectedFcn = @(src, event) set(src, 'UserData', {event.EventName, src.Text});
+sv = uimenu(fm, 'Text', 'Save');
+assert(strcmp(op.Accelerator, 'O'), 'Accelerator reads back');
+set(fig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uimenu-bar-browser").await;
+    let send = |value: JsValue| {
+        let runtime = &runtime;
+        async move {
+            let epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
+            runtime
+                .handle_app_graphics_pointer(surface, epoch, value)
+                .await
+                .expect("menu input")
+        }
+    };
+    send(
+        serde::Serialize::serialize(
+            &serde_json::json!({"kind": "menuAccelerator", "key": "o"}),
+            &serde_wasm_bindgen::Serializer::json_compatible(),
+        )
+        .unwrap(),
+    )
+    .await;
+    let after_key = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+info = op.UserData;
+assert(iscell(info) && strcmp(info{1}, 'MenuSelected') && strcmp(info{2}, 'Open'), 'the accelerator runs MenuSelectedFcn');
+"#,
+    )
+    .await;
+    assert!(after_key.error.is_none(), "{:?}", after_key.error);
+}
+
+/// uibutton and uilabel text markup, button icons and lifecycle in a browser
+/// figure: tex, latex and html Interpreter text and predefined icons paint;
+/// CreateFcn runs at construction; DeleteFcn runs on delete with
+/// BeingDeleted 'on'; a deleted component is no longer valid.
+#[wasm_bindgen_test(async)]
+async fn uibutton_uilabel_markup_icons_and_lifecycle_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Markup', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(&runtime, MARKUP_LIFECYCLE).await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uibutton-uilabel-markup-icons-browser").await;
+    let after = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+delete(tmp);
+drawnow;
+info = fig.UserData;
+assert(iscell(info) && strcmp(info{1}, 'deleted') && info{2}, 'DeleteFcn ran with BeingDeleted on');
+assert(~isvalid(tmp), 'the deleted button is invalid');
+"#,
+    )
+    .await;
+    assert!(after.error.is_none(), "{:?}", after.error);
+}
+
+/// Shared by the browser test and the native probe (`m22.m` in the lane notes).
+const MARKUP_LIFECYCLE: &str = r#"
+b1 = uibutton(fig, 'Text', 'x^2 + \alpha_1', 'Interpreter', 'tex', 'Position', [20 420 160 30]);
+b2 = uibutton(fig, 'Text', '<b>Bold</b> <i>run</i>', 'Interpreter', 'html', 'Position', [200 420 160 30]);
+b3 = uibutton(fig, 'Text', 'Done', 'Icon', 'success', 'Position', [380 420 120 30]);
+b4 = uibutton(fig, 'state', 'Text', 'Warn', 'Icon', 'warning', 'IconAlignment', 'right', 'Position', [380 380 120 30]);
+l1 = uilabel(fig, 'Text', '$\frac{a}{b} + \sqrt{x}$', 'Interpreter', 'latex', 'Position', [20 360 200 40]);
+l2 = uilabel(fig, 'Text', '<font color="red">Red</font> and <u>under</u>', 'Interpreter', 'html', 'Position', [240 360 200 30]);
+l3 = uilabel(fig, 'Text', 'T_{max} = 40^{\circ}C', 'Interpreter', 'tex', 'Position', [20 320 200 30]);
+created = uibutton(fig, 'Text', 'Made', 'Position', [20 280 100 22], 'CreateFcn', @(src, event) set(src, 'UserData', 'created'));
+assert(strcmp(created.UserData, 'created'), 'CreateFcn runs at construction');
+tmp = uibutton(fig, 'Text', 'Temp', 'Position', [140 280 100 22]);
+tmp.DeleteFcn = @(src, event) set(fig, 'UserData', {'deleted', logical(src.BeingDeleted)});
+assert(~tmp.BeingDeleted, 'BeingDeleted is off before delete');
+assert(strcmp(b1.Interpreter, 'tex') && strcmp(l1.Interpreter, 'latex') && strcmp(l2.Interpreter, 'html'), 'Interpreter reads back');
+set(fig, 'Visible', 'on');
+drawnow;
+"#;

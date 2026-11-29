@@ -33,7 +33,7 @@ pub(super) async fn create(
         || container
         || editor)
         || (action.is_some() && !(kind.is_pressable() || kind.has_tab_header() || editor))
-        || (draft_action.is_some() && kind != AppControlKind::TextEditField)
+        || (draft_action.is_some() && !editor)
         || frame.parent_slot.is_some()
         || frame.grid_cell.is_some()
         || !frame.is_valid()
