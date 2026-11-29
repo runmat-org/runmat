@@ -132,6 +132,8 @@ export interface RunMatProgramTaskTerminal {
 
 export interface RunMatWorkerProgramInvocation {
   readonly assignment: RunMatProgramExecutionAssignment;
+  /** Relay getSecret requests to the page's secret handler. Call before run(). */
+  setSecretHandler?(handler: (request: unknown, signal: AbortSignal) => unknown): void;
   run(): Promise<RunMatProgramTaskTerminal>;
   /** Request delivery only. Await run() for the actual retirement terminal. */
   cancel(request: RunMatProgramTaskCancellation): void;

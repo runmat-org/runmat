@@ -901,6 +901,35 @@ export type ClipboardHandler = (
   signal: AbortSignal
 ) => ClipboardResponse | Promise<ClipboardResponse>;
 
+/** One getSecret-family request; crates/runmat-wasm/src/runtime/secret_vault.rs
+ * documents each reply. Metadata is `[key, JSON value]` pairs in key order. */
+export type SecretRequest =
+  | { readonly op: "read"; readonly name: string }
+  | { readonly op: "exists"; readonly name: string }
+  | { readonly op: "list" }
+  | { readonly op: "write"; readonly name: string; readonly value: string; readonly overwrite: boolean }
+  | { readonly op: "remove"; readonly name: string }
+  | { readonly op: "rename"; readonly from: string; readonly to: string }
+  | { readonly op: "readMetadata"; readonly name: string }
+  | { readonly op: "writeMetadata"; readonly name: string; readonly metadata: ReadonlyArray<readonly [string, unknown]> };
+
+export type SecretRefusal = "NotFound" | "AlreadyExists" | "InvalidName" | "ValueTooLarge" | "Unavailable";
+
+export type SecretReply =
+  | { value: string }
+  | { exists: boolean }
+  | { secrets: Array<{ name: string; metadata: Array<[string, unknown]> }> }
+  | { metadata: Array<[string, unknown]> }
+  | { error: SecretRefusal }
+  | Record<string, never>;
+
+/** The page's secret store. A rejected promise is a host failure; a refusal
+ * resolves `{ error }`. Values never appear in RunMat errors or logs. */
+export type SecretHandler = (
+  request: SecretRequest,
+  signal: AbortSignal
+) => SecretReply | Promise<SecretReply>;
+
 export type ExternalWebLaunch = "opened" | "no_browser" | "launch_failed";
 
 /** The owning application accepts or refuses a canonical external URL. */
@@ -1531,6 +1560,7 @@ export interface RunMatSessionHandle {
   setQuestionDialogHandler?(handler: QuestionDialogHandler | null): Promise<void>;
   setInputDialogHandler?(handler: InputDialogHandler | null): Promise<void>;
   setClipboardHandler?(handler: ClipboardHandler | null): Promise<void>;
+  setSecretHandler?(handler: SecretHandler): Promise<void>;
   setExternalWebHandler?(handler: ExternalWebHandler | null): Promise<void>;
   materializeVariable(
     selector: WorkspaceMaterializeSelector,
@@ -1682,6 +1712,7 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
   setQuestionDialogHandler?: (handler: QuestionDialogHandler | null) => void;
   setInputDialogHandler?: (handler: InputDialogHandler | null) => void;
   setClipboardHandler?: (handler: ClipboardHandler | null) => void;
+  setSecretHandler?: (handler: SecretHandler) => void;
   setExternalWebHandler?: (handler: ExternalWebHandler | null) => void;
   materializeVariable?: (
     selector: WorkspaceMaterializeSelectorWire,
@@ -3496,6 +3527,14 @@ class WebRunMatSession implements RunMatSessionHandle {
       throw new Error("The loaded runmat-wasm module does not expose setClipboardHandler.");
     }
     this.native.setClipboardHandler(handler);
+  }
+
+  async setSecretHandler(handler: SecretHandler): Promise<void> {
+    this.ensureActive();
+    if (typeof this.native.setSecretHandler !== "function") {
+      throw new Error("The loaded runmat-wasm module does not expose setSecretHandler.");
+    }
+    this.native.setSecretHandler(handler);
   }
 
   async setExternalWebHandler(handler: ExternalWebHandler | null): Promise<void> {
