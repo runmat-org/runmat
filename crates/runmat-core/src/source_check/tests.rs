@@ -57,6 +57,10 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
             "LLMNC: twenty\n",
         ),
         (
+            "/analyzer/multiline.json",
+            r#"{"baseConfiguration":"factory","checks":{"LLMNC":{"enabled":true,"limit":20,"messageText":"Line is too long.\r\nSplit it."}}}"#,
+        ),
+        (
             "/analyzer/analysis.json",
             r#"{
             // The slash inside the message belongs to the quoted value.
@@ -156,6 +160,11 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(contains(legacyText, 'LLMNC'), legacyText);
         badText = checkcode('support/limits.m', '-string', '-id', '-config=legacy-bad.txt');
         assert(~contains(badText, 'LLMNC'), badText);
+        multiText = checkcode('support/limits.m', '-string', '-config=multiline.json');
+        multiLines = splitlines(string(multiText));
+        first = find(endsWith(multiLines, ': Line is too long.'), 1);
+        assert(~isempty(first) && startsWith(multiLines(first), 'L '), multiText);
+        assert(multiLines(first + 1) == "Split it.", multiText);
         issues = codeIssues('/analyzer', IncludeSubfolders=false, CodeAnalyzerConfiguration='factory');
         assert(isa(issues, 'codeIssues') && isdatetime(issues.Date));
         assert(numel(issues.Files) == 2 && strcmp(issues.CodeAnalyzerConfiguration, 'factory'));

@@ -192,6 +192,25 @@ async fn checkcode_code_issues_live_scripts_and_v73_refusal_in_browser() {
     .await;
     write_browser_file(
         &provider,
+        "/check_long.m",
+        b"value = 1234567890 + 1234567890;\n",
+    )
+    .await;
+    write_browser_file(
+        &provider,
+        "/legacy.txt",
+        b"% RunMat Code Analyzer settings\nLLMNC = 20\n",
+    )
+    .await;
+    write_browser_file(&provider, "/legacy-bad.txt", b"LLMNC: twenty\n").await;
+    write_browser_file(
+        &provider,
+        "/multiline.json",
+        br#"{"baseConfiguration":"factory","checks":{"LLMNC":{"enabled":true,"limit":20,"messageText":"Line is too long.\nSplit it."}}}"#,
+    )
+    .await;
+    write_browser_file(
+        &provider,
         "/check_live.mlx",
         &live_script_package(&[("text", "Measured values"), ("code", "measurement = 17")]),
     )
@@ -241,6 +260,19 @@ async fn checkcode_code_issues_live_scripts_and_v73_refusal_in_browser() {
         % AGROW in parfor: concatenation grows; a sliced output does not.
         pargrown = codeIssues('/check_pargrow.m', CodeAnalyzerConfiguration='factory');
         assert(height(pargrown.Issues) == 1 && pargrown.Issues.CheckID == 'AGROW' && pargrown.Issues.LineStart == 3, 'step 18');
+        % RunMat's .txt settings: CHECKID = on/off/limit. An unreadable
+        % file warns and the factory rules apply.
+        legacy = checkcode('/check_long.m', '-fullpath', '-string', '-id', '-config=/legacy.txt');
+        assert(contains(legacy, 'LLMNC'), legacy);
+        bad = checkcode('/check_long.m', '-fullpath', '-string', '-id', '-config=/legacy-bad.txt');
+        assert(~contains(bad, 'LLMNC'), bad);
+        % A multiline message: continuation lines follow the first line.
+        multi = splitlines(string(checkcode('/check_long.m', '-fullpath', '-string', '-config=/multiline.json')));
+        first = find(endsWith(multi, ': Line is too long.'), 1);
+        assert(~isempty(first) && startsWith(multi(first), 'L 1 (C '), 'step 19');
+        assert(multi(first + 1) == "Split it.", 'step 20');
+        multiIssues = codeIssues('/check_long.m', CodeAnalyzerConfiguration='/multiline.json');
+        assert(multiIssues.Issues.Description(1) == sprintf("Line is too long.\nSplit it."), 'step 21');
         x = 1;
         try
             save('/browser_v73.mat', 'x', '-v7.3');
