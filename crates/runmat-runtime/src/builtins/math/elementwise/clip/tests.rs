@@ -1532,7 +1532,9 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
                 .collect::<Vec<_>>(),
             [Some((0, 1)), None, Some((0, 1)), Some((0, 500_000_000))],
         );
-        assert!(civil(&[2024., 11., 3., 1., 30., 0.], "America/New_York").is_err());
+        // A civil time in the New York fall-back fold takes the earlier
+        // instant (the datetime constructor's fold rule), so it is a valid bound.
+        assert!(civil(&[2024., 11., 3., 1., 30., 0.], "America/New_York").is_ok());
         assert!(civil(&[1970., 1., 1., 0., 0., 0.5, 0.], "UTC").is_err());
         assert!(civil(&[1970., 1., 1., 1e16, 0., 0.], "UTC").is_err());
     }

@@ -113,8 +113,9 @@ fn output_admission_precedes_render_and_file_effects() {
 
 #[test]
 fn print_adds_png_extension_and_writes_png() {
-    let _guard = setup();
+    // Provider lock first, then the plot fixture's global test state.
     let _fs = runmat_filesystem::provider_override_lock();
+    let _guard = setup();
     block_on(plot_builtin(vec![
         Value::Tensor(tensor(&[0.0, 1.0, 2.0, 3.0])),
         Value::Tensor(tensor(&[0.0, 1.0, 4.0, 9.0])),
@@ -270,8 +271,9 @@ fn integer_alias_admission_and_exactness_precede_filesystem_capture() {
 #[cfg(feature = "plot-core")]
 #[test]
 fn pre_cancelled_public_print_preserves_existing_target() {
-    let _guard = setup();
+    // Provider lock first, then the plot fixture's global test state.
     let _fs = runmat_filesystem::provider_override_lock();
+    let _guard = setup();
     block_on(plot_builtin(vec![
         Value::Tensor(tensor(&[0.0, 1.0])),
         Value::Tensor(tensor(&[1.0, 2.0])),

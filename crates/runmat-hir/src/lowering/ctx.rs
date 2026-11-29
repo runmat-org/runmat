@@ -1004,10 +1004,13 @@ impl LoweringCtx {
             // Plain calls resolve constructors before scoped functions and builtins.
             // A constructor's object result remains observed even when its name
             // collides with a catalogued no-auto-output builtin.
-            if self
-                .resolve_imported_constructor_target(name, expr.span())?
-                .is_some()
-                || self.class_id_for_name(name).is_some()
+            // An ambiguous wildcard import is not a constructor here: the
+            // expression lowering reports it for a call (`C()`), and a bare
+            // name (`C;`) is left to ordinary variable resolution.
+            if matches!(
+                self.resolve_imported_constructor_target(name, expr.span()),
+                Ok(Some(_))
+            ) || self.class_id_for_name(name).is_some()
             {
                 return Ok(RequestedOutputCount::One);
             }

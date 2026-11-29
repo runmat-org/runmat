@@ -6568,10 +6568,17 @@ y = x^[1 2; 3 4];\n",
 
         let bytecode = compile(&hir.assembly, &mir, entrypoint).expect("compile");
 
-        assert!(bytecode
-            .instructions
-            .iter()
-            .any(|instr| matches!(instr, Instr::CallSemanticFunctionMulti(_, _, 0))));
+        // A named statement call runs at nargout = 0 on the automatic
+        // statement route; the callee's first output, when it assigns one,
+        // becomes ans.
+        assert!(bytecode.instructions.iter().any(|instr| matches!(
+            instr,
+            Instr::CallAutomaticStatement {
+                identity: runmat_types::CallableIdentity::BoundFunction(_),
+                requested_outputs: 0,
+                ..
+            }
+        )));
     }
 
     #[test]
