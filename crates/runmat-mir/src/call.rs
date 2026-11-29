@@ -154,10 +154,14 @@ impl MirCall {
     /// takes the same rule. Authored arguments, script secrets, executor
     /// intrinsics and bare dynamic names keep their ordinary statement output.
     pub fn suppressed_statement_nargout_zero(&self) -> bool {
-        let MirCallee::Static(callee) = &self.callee else {
-            return false;
+        let bare_dynamic_name = match &self.callee {
+            MirCallee::Static(callee) => {
+                matches!(callee, CallableIdentity::DynamicName(_)) && self.bare_identifier
+            }
+            MirCallee::SuperMethod { .. } => false,
+            MirCallee::SuperConstructor { .. } | MirCallee::Dynamic(_) => return false,
         };
-        !(matches!(callee, CallableIdentity::DynamicName(_)) && self.bare_identifier)
+        !bare_dynamic_name
             && self.authored_arguments.is_none()
             && self.local_script_secret.is_none()
             && self.executor_intrinsic().is_none()
