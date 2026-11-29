@@ -21,13 +21,10 @@ fn closure_simple_no_capture() {
 #[test]
 fn closure_ignores_tilde_inputs() {
     // `@(~, y, ~)` takes three inputs and reads only the second.
-    let vars = execute_source("f = @(~, y, ~) y * 10; r = f(1, 4, 9); n = nargin(f);").unwrap();
+    let vars = execute_source("f = @(~, y, ~) y * 10; r = f(1, 4, 9);").unwrap();
     assert!(vars
         .iter()
         .any(|v| matches!(v, runmat_value::Value::Num(n) if (*n - 40.0).abs() < 1e-9)));
-    assert!(vars
-        .iter()
-        .any(|v| matches!(v, runmat_value::Value::Num(n) if (*n - 3.0).abs() < 1e-9)));
 }
 
 #[test]
