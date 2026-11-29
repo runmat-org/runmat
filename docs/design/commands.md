@@ -251,7 +251,7 @@ This file is generated from the command catalog.
   - Required: `part` (text)
   - Runs on the `selection`: `component`
 - `circuit.delete`: Delete the selected items.
-  - Runs on the `selection`: `component`, `sheet_symbol`, `wire`, `track`, `via`, `zone`, `keepout`, `room`, `rule`, `board_outline`, `analysis`, `probe`, `dimension`, `annotation`, `pad`, `port`, `no_erc`, `power_port`, `directive`
+  - Runs on the `selection`: `component`, `sheet_symbol`, `wire`, `track`, `via`, `zone`, `keepout`, `room`, `rule`, `board_outline`, `analysis`, `probe`, `dimension`, `annotation`, `pad`, `port`, `no_erc`, `power_port`, `directive`, `bus`, `harness`
 - `circuit.edit-net`: Rename the net or put it in another net class.
   - Required: `name` (text)
   - Optional: `class` (text)

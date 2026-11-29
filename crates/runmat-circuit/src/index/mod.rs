@@ -71,6 +71,22 @@ pub struct CircuitIndex {
     /// The wires drawn by hand (their paths recorded in the lock), one row each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hand_wires: Vec<HandWireRow>,
+    /// The buses and harnesses the sheets declare, one row each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buses: Vec<BusRow>,
+}
+
+/// A bus or a harness a sheet declares. `id` is `bus:<sheet>/<name>` or
+/// `harness:<sheet>/<name>`; a bus lists its members, a harness names its interface.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BusRow {
+    pub id: String,
+    pub sheet: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interface: Option<String>,
 }
 
 /// One directive a sheet writes. `id` is `directive:<kind>/<sheet>/<name>`, `kind` one of
@@ -434,6 +450,47 @@ fn variant_fittings(
     out
 }
 
+/// A pin's name on its component: the plain name when it names this pin alone, else qualified
+/// by its unit (`B.IN+`: each unit of a quad amplifier has an `IN+`), so each row names one pin.
+fn unit_pin(c: &crate::elab::CompInst, pin: usize) -> String {
+    let p = &c.pins[pin];
+    let plain = crate::elab::find_pins(&c.pins, &p.pin)
+        .map(|ix| ix.contains(&pin))
+        .unwrap_or(false);
+    if plain || p.gate.is_empty() {
+        p.pin.clone()
+    } else {
+        format!("{}.{}", p.gate, p.pin)
+    }
+}
+
+/// Each sheet's buses (with their members), then its harnesses (with their interface).
+fn bus_rows(design: &Design) -> Vec<BusRow> {
+    let mut rows = Vec::new();
+    for sheet in design.sheets.values() {
+        let s = &sheet.name;
+        for b in &sheet.buses {
+            rows.push(BusRow {
+                id: format!("bus:{s}/{}", b.name),
+                sheet: s.clone(),
+                name: b.name.clone(),
+                members: b.members.clone(),
+                interface: None,
+            });
+        }
+        for h in &sheet.harnesses {
+            rows.push(BusRow {
+                id: format!("harness:{s}/{}", h.name),
+                sheet: s.clone(),
+                name: h.name.clone(),
+                members: Vec::new(),
+                interface: Some(h.interface.clone()),
+            });
+        }
+    }
+    rows
+}
+
 /// Each sheet's directives: its pairs and blankets, then each net statement's class and its
 /// parameters (a power flag is the power port's, not a parameter set).
 fn directive_rows(design: &Design) -> Vec<DirectiveRow> {
@@ -520,7 +577,7 @@ pub fn build_index(
                 .filter_map(|&(c, p)| {
                     let comp = &netlist.components[c];
                     (comp.path.parent().as_ref() == Some(path))
-                        .then(|| format!("{}.{}", comp.designator, comp.pins[p].pin))
+                        .then(|| format!("{}.{}", comp.designator, unit_pin(comp, p)))
                 })
                 .collect();
             let power = netlist
@@ -528,11 +585,11 @@ pub fn build_index(
                 .iter()
                 .filter(|c| c.path.parent().as_ref() == Some(path))
                 .flat_map(|c| {
-                    c.pins.iter().filter_map(move |p| {
+                    c.pins.iter().enumerate().filter_map(move |(i, p)| {
                         let net = &netlist.nets[p.net?];
                         (net.global && crate::schematic::is_rail(&net.name, net.class.as_deref()))
                             .then(|| PowerRow {
-                                pin: format!("{}.{}", c.designator, p.pin),
+                                pin: format!("{}.{}", c.designator, unit_pin(c, i)),
                                 rail: net.name.clone(),
                             })
                     })
@@ -734,6 +791,7 @@ pub fn build_index(
 
     CircuitIndex {
         directives: directive_rows(design),
+        buses: bus_rows(design),
         hand_wires: lock
             .wires
             .iter()

@@ -489,3 +489,118 @@ fn a_test_point_reopens_from_its_pad_in_place_and_delete_takes_it_off_the_board(
     assert!(board.footprint_by_ref("TP1").is_none());
     compiles(&files);
 }
+
+#[test]
+fn a_bus_and_a_harness_are_rows_that_reopen_filled_and_delete_takes_their_line() {
+    let mut files = files();
+    let text = files[CIRCUIT].replace(
+        "    sheet main {",
+        "    interface usb2 = { members = [DP, DN] }\n    sheet main {",
+    );
+    files.insert(CIRCUIT.into(), text);
+    let place = |command: &str, values: Value| EditRequest {
+        command: command.into(),
+        values: values.as_object().cloned().unwrap_or_default(),
+        selection: Vec::new(),
+        options: CompileOptions::default(),
+        replace: None,
+    };
+    run(
+        &mut files,
+        CIRCUIT,
+        place("schematic.place-bus", json!({ "name": "D[0..7]" })),
+    );
+    run(
+        &mut files,
+        CIRCUIT,
+        place(
+            "schematic.place-harness",
+            json!({ "name": "USB", "interface": "usb2" }),
+        ),
+    );
+    compiles(&files);
+    let index = runtime::compile(CIRCUIT, &files[CIRCUIT], &files, &CompileOptions::default())
+        .index
+        .expect("compiles");
+    let ids: Vec<&str> = index.buses.iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "bus:main/AIN",
+            "bus:main/ADC",
+            "bus:main/D",
+            "harness:main/USB"
+        ]
+    );
+
+    // Edit reopens Bus as it was written; Confirm with a new range rewrites it in place.
+    let bus = form(&files, CIRCUIT, "bus:main/D");
+    assert_eq!(bus.command, "schematic.place-bus");
+    assert_eq!(bus.values["name"], json!("D[0..7]"));
+    let mut again = reopened(bus, "bus:main/D");
+    again.values.insert("name".into(), json!("D[0..3]"));
+    run(&mut files, CIRCUIT, again);
+    assert!(
+        files[CIRCUIT].contains("bus D = [D0, D1, D2, D3]"),
+        "{}",
+        files[CIRCUIT]
+    );
+    assert_eq!(files[CIRCUIT].matches("bus D =").count(), 1);
+    let harness = form(&files, CIRCUIT, "harness:main/USB");
+    assert_eq!(harness.command, "schematic.place-harness");
+    assert_eq!(harness.values["interface"], json!("usb2"));
+
+    // Delete takes each declaration out; a bus an instance binds is refused.
+    let delete = |id: &str| EditRequest {
+        command: "circuit.delete".into(),
+        values: Default::default(),
+        selection: vec![id.into()],
+        options: CompileOptions::default(),
+        replace: None,
+    };
+    run(&mut files, CIRCUIT, delete("bus:main/D"));
+    run(&mut files, CIRCUIT, delete("harness:main/USB"));
+    assert!(!files[CIRCUIT].contains("bus D ="), "{}", files[CIRCUIT]);
+    assert!(
+        !files[CIRCUIT].contains("harness USB"),
+        "{}",
+        files[CIRCUIT]
+    );
+    compiles(&files);
+    let refused = runtime::edit(CIRCUIT, &files[CIRCUIT], &files, &delete("bus:main/AIN"))
+        .expect_err("AIN is bound to the channels' IN");
+    assert!(
+        refused.message.contains("bound to ch.IN"),
+        "{}",
+        refused.message
+    );
+}
+
+#[test]
+fn each_power_port_row_names_one_pin_and_reopens_on_it() {
+    let files = files();
+    let index = runtime::compile(CIRCUIT, &files[CIRCUIT], &files, &CompileOptions::default())
+        .index
+        .expect("compiles");
+    // U1 is a quad amplifier: units B, C and D each have an IN+ on GND.
+    let mut ids: Vec<String> = index
+        .hierarchy
+        .iter()
+        .flat_map(|s| {
+            s.power
+                .iter()
+                .map(move |p| format!("power:{}/{}", s.path, p.pin))
+        })
+        .collect();
+    assert!(
+        ids.iter().any(|id| id == "power:/ch[0]/U1.B.IN+"),
+        "{ids:?}"
+    );
+    let all = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), all, "two power rows name the same pin");
+    let reopened = form(&files, CIRCUIT, "power:/ch[0]/U1.C.IN+");
+    assert_eq!(reopened.values["on"], json!(["pin:U1.C.IN+"]));
+    assert_eq!(reopened.values["net"], json!("GND"));
+}

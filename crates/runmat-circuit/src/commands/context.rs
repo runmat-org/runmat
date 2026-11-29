@@ -33,6 +33,8 @@ const EDITABLE: &[SelectKind] = &[
     K::NoErc,
     K::PowerPort,
     K::Directive,
+    K::Bus,
+    K::Harness,
     K::Wire,
     K::Analysis,
     K::Probe,
@@ -481,6 +483,37 @@ pub(super) fn add(catalog: &mut Catalog) {
             ],
             vec![
                 vec![edit_entry("edit-directive", "Edit directive")],
+                vec![c("design.show-source"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        // A bus and a harness: Edit reopens Bus or Harness filled from it.
+        context_menu(
+            K::Bus,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "design.show-source",
+                "design.copy-reference",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-bus", "Edit bus")],
+                vec![c("design.show-source"), c("design.copy-reference")],
+                vec![c("circuit.delete")],
+            ],
+        ),
+        context_menu(
+            K::Harness,
+            CIRCUIT,
+            &[
+                "circuit.edit",
+                "design.show-source",
+                "design.copy-reference",
+                "circuit.delete",
+            ],
+            vec![
+                vec![edit_entry("edit-harness", "Edit harness")],
                 vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("circuit.delete")],
             ],

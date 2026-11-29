@@ -757,6 +757,7 @@ fn deterministic_and_grouped_projection() {
         simulations: Default::default(),
         directives: vec![],
         hand_wires: vec![],
+        buses: vec![],
         board: None,
     };
     assert_eq!(to_json(&wrap(ia.clone())), to_json(&wrap(ib)));
