@@ -242,17 +242,19 @@ const fn documentation(name: &'static str, summary: &'static str) -> BuiltinDocu
     }
 }
 
-const fn setter_documentation(
-    name: &'static str,
-    property: &'static str,
-) -> BuiltinDocumentation {
+const fn setter_documentation(name: &'static str) -> BuiltinDocumentation {
     BuiltinDocumentation {
         authority: BuiltinDocumentationAuthority::Catalog,
         title: Some(name),
         slug: Some(name),
         summary: "Executable set method of a parallel.cluster.Local property.",
         description: "MethodOnly target of the parallel.cluster.Local class: validates and sets the named property on the cluster handle and marks the cluster Modified.",
-        keywords: &["parcluster", property],
+        keywords: &[
+            "parcluster",
+            "NumThreads",
+            "PreferredPoolNumWorkers",
+            "JobStorageLocation",
+        ],
         related: &["parcluster", "saveProfile"],
         example_exemption: Some("MethodOnly cluster member; exercised through the public parcluster example."),
         ..BuiltinDocumentation::EMPTY
@@ -352,7 +354,7 @@ parallel_entry!(
     CLUSTER_SET_NUM_THREADS_CATALOG_ENTRY,
     "__runmat_cluster_set_num_threads",
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_dynamic)),
-    setter_documentation("__runmat_cluster_set_num_threads", "NumThreads"),
+    setter_documentation("__runmat_cluster_set_num_threads"),
     SET_DESCRIPTOR,
     BuiltinContractMaturity::Complete,
     BuiltinAsyncBehavior::NeverSuspends,
@@ -363,10 +365,7 @@ parallel_entry!(
     CLUSTER_SET_PREFERRED_POOL_CATALOG_ENTRY,
     "__runmat_cluster_set_preferred_pool_num_workers",
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_dynamic)),
-    setter_documentation(
-        "__runmat_cluster_set_preferred_pool_num_workers",
-        "PreferredPoolNumWorkers"
-    ),
+    setter_documentation("__runmat_cluster_set_preferred_pool_num_workers"),
     SET_DESCRIPTOR,
     BuiltinContractMaturity::Complete,
     BuiltinAsyncBehavior::NeverSuspends,
@@ -377,10 +376,7 @@ parallel_entry!(
     CLUSTER_SET_JOB_STORAGE_CATALOG_ENTRY,
     "__runmat_cluster_set_job_storage_location",
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_dynamic)),
-    setter_documentation(
-        "__runmat_cluster_set_job_storage_location",
-        "JobStorageLocation"
-    ),
+    setter_documentation("__runmat_cluster_set_job_storage_location"),
     SET_DESCRIPTOR,
     BuiltinContractMaturity::Complete,
     BuiltinAsyncBehavior::NeverSuspends,
