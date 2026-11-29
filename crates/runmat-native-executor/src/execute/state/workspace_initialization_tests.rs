@@ -37,11 +37,13 @@ fn lexical_reads_reuse_unchanged_generations_and_preserve_prior_operands() {
         let (environment, _roots) =
             runmat_runtime::call::lexical::allocate_environment(None).unwrap();
         runmat_runtime::call::lexical::reserve_owned_binding(&environment, BindingId(0)).unwrap();
-        std::rc::Rc::make_mut(&mut state.function).lexical_bindings.push(NativeLexicalBinding {
-            binding: BindingId(0),
-            local: NativeLocalId(0),
-            kind: NativeLexicalBindingKind::Owned,
-        });
+        std::rc::Rc::make_mut(&mut state.function)
+            .lexical_bindings
+            .push(NativeLexicalBinding {
+                binding: BindingId(0),
+                local: NativeLocalId(0),
+                kind: NativeLexicalBindingKind::Owned,
+            });
         state.lexical_environment = Some(environment.clone());
         runmat_runtime::call::lexical::write_owned_binding(
             &environment,
@@ -174,7 +176,9 @@ fn global_deoptimization_refreshes_only_the_alias_not_a_shared_ssa_operand() {
         state.set_local(0, old).unwrap();
         state.values.insert(NativeValueId(1), old);
         let terminator = state.function.blocks[0].terminator.clone();
-        std::rc::Rc::make_mut(&mut state.function).expected_sites.push(terminator.site.clone());
+        std::rc::Rc::make_mut(&mut state.function)
+            .expected_sites
+            .push(terminator.site.clone());
         let resume_request = state
             .resume_request_for_block(state.function.entry)
             .unwrap();
