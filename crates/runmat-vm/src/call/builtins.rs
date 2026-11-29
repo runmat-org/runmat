@@ -2968,7 +2968,7 @@ mod tests {
                 source_display: false,
             })
         );
-        assert_eq!(literal.var_count, 9);
+        assert_eq!(literal.var_count, result_slot + 1);
 
         let mut named = compile_test_source("x = 1;");
         let named_binding = HashMap::from([("x".to_string(), 0)]);
