@@ -42,9 +42,13 @@ fn body_count(body: &FunctionBytecode, side: DeclaredSide) -> f64 {
             ),
             None => signed(body.input_slots.len(), body.varargin_slot.is_some()),
         },
+        // MATLAB's nargout(fun) returns -1 for an anonymous function such as
+        // `@(x) x`, because its body expression may return any number of
+        // outputs (nargout reference page, `nargout(fun)` form:
+        // https://www.mathworks.com/help/matlab/ref/nargout.html).
+        // Only anonymous bodies carry normalized source text.
+        DeclaredSide::Outputs if body.source_text.is_some() => -1.0,
         DeclaredSide::Outputs => {
-            // An anonymous function returns whatever its body expression
-            // returns, through a varargout-style result list.
             let fixed = body
                 .output_slots
                 .iter()
