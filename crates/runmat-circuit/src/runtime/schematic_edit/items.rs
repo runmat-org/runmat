@@ -1,6 +1,7 @@
 //! Schematic items the Outline lists on rows of their own: a sheet's ports (a sheet symbol's
-//! entries, the root's own ports) and its no-ERC marks. Delete takes one out; Edit reopens its
-//! command and Confirm (the request's `replace`) changes it in place.
+//! entries, the root's own ports), its no-ERC marks, its power ports, its directives and its
+//! hand-drawn wires. Delete takes one out; Edit reopens its command and Confirm (the request's
+//! `replace`) changes it in place.
 
 use super::super::edit::EditError;
 use super::wire::place;
@@ -11,7 +12,21 @@ use crate::syntax::{instance_statement, no_erc_statement, port_statement};
 
 /// Whether `id` names a row this module deletes and edits.
 pub(super) fn is_item(id: &str) -> bool {
-    id.starts_with("entry:") || id.starts_with("port:") || id.starts_with("no-erc:")
+    [
+        "entry:",
+        "port:",
+        "no-erc:",
+        "power:",
+        "directive:",
+        "hand-wire:",
+    ]
+    .iter()
+    .any(|p| id.starts_with(p))
+}
+
+/// The pin a power port's row names (`power:/ch[0]/R1.2` is the port on pin `R1.2`).
+pub(super) fn power_row(id: &str) -> Option<String> {
+    page_and_name(id, "power:").map(|(_, pin)| format!("pin:{pin}"))
 }
 
 /// The page path and the name a row id carries: `entry:/ch[0]/EN`, `port://EN` (the root page
@@ -269,9 +284,15 @@ pub(super) fn delete(e: &mut Editor) -> Result<String, EditError> {
             let (sheet, name) = port?;
             delete_port(e, &sheet, &name)?;
             said.push(format!("port {name} of sheet {sheet}"));
+        } else if let Some(pin) = power_row(id) {
+            said.push(super::wire::delete_power_port(e, &pin)?);
+        } else if id.starts_with("directive:") {
+            said.push(super::directive::delete(e, id)?);
+        } else if id.starts_with("hand-wire:") {
+            said.push(super::wire::delete_hand_wire(e, id)?);
         } else {
             return Err(EditError::new(format!(
-                "`{id}` isn't a port or a No-ERC mark"
+                "`{id}` isn't a port, a No-ERC mark, a power port, a directive or a drawn wire"
             )));
         }
     }
@@ -294,6 +315,21 @@ pub(super) fn form(
     id: &str,
 ) -> Result<(&'static str, serde_json::Value), EditError> {
     use serde_json::json;
+    if let Some(pin) = power_row(id) {
+        return Ok((
+            "schematic.power-port",
+            super::wire::power_form(project, &pin)?,
+        ));
+    }
+    if id.starts_with("directive:") {
+        return Ok(("schematic.directive", super::directive::form(project, id)?));
+    }
+    if id.starts_with("hand-wire:") {
+        return Ok((
+            "schematic.place-wire",
+            super::wire::hand_wire_form(project, id)?,
+        ));
+    }
     if let Some((_, pin)) = page_and_name(id, "no-erc:") {
         return Ok(("schematic.no-erc", json!({ "pin": [format!("pin:{pin}")] })));
     }

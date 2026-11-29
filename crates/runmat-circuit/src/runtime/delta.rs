@@ -45,6 +45,8 @@ pub fn index_delta(old: &CircuitIndex, new: &CircuitIndex) -> Value {
         schematic: _,
         board: _,
         simulations: _,
+        directives: _,
+        hand_wires: _,
     } = new;
     let mut fields = Map::new();
     let mut put = |name: &str, changed: bool, value: Value| {
@@ -74,7 +76,9 @@ pub fn index_delta(old: &CircuitIndex, new: &CircuitIndex) -> Value {
         erc,
         review,
         schematic,
-        simulations
+        simulations,
+        directives,
+        hand_wires
     );
     let mut out = Map::new();
     out.insert("fields".into(), Value::Object(fields));

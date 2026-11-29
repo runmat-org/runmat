@@ -64,6 +64,50 @@ pub struct CircuitIndex {
     /// markers and the simulation pane.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub simulations: Vec<SimulationRow>,
+    /// The directives the sheets write: differential pairs, blankets, and each net statement's
+    /// class and parameters, one row each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub directives: Vec<DirectiveRow>,
+    /// The wires drawn by hand (their paths recorded in the lock), one row each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hand_wires: Vec<HandWireRow>,
+}
+
+/// One directive a sheet writes. `id` is `directive:<kind>/<sheet>/<name>`, `kind` one of
+/// `diff_pair`, `blanket`, `net_class` or `parameters`; `name` is the pair's or blanket's name,
+/// or the net's for a class or parameters.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DirectiveRow {
+    pub id: String,
+    pub kind: String,
+    pub sheet: String,
+    pub name: String,
+    /// The nets it covers (a pair's positive first), as the sheet names them.
+    pub nets: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<String>,
+    /// Its parameters as written (`max_length = 50 mm, impedance = 90 ohm`); empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub params: String,
+}
+
+/// A wire drawn by hand between two pins of a sheet. `id` is `hand-wire:<sheet>/<a>/<b>`; `a`
+/// and `b` are the pins as the sheet's `connect` statements name them (`RG.1`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HandWireRow {
+    pub id: String,
+    pub sheet: String,
+    pub a: String,
+    pub b: String,
+    /// The corners it turns at.
+    pub corners: usize,
+}
+
+/// A pin of a sheet instance on a power rail (drawn with a power port): `R1.2` on `GND`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PowerRow {
+    pub pin: String,
+    pub rail: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -104,6 +148,9 @@ pub struct SheetRow {
     /// The pins of this instance marked No-ERC (`R40.1`), by designator and pin name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub no_erc: Vec<String>,
+    /// The pins of this instance on a power rail, each drawn with a power port.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub power: Vec<PowerRow>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -387,12 +434,73 @@ fn variant_fittings(
     out
 }
 
+/// Each sheet's directives: its pairs and blankets, then each net statement's class and its
+/// parameters (a power flag is the power port's, not a parameter set).
+fn directive_rows(design: &Design) -> Vec<DirectiveRow> {
+    let text =
+        |params: &BTreeMap<String, Param>| crate::syntax::params_text(params).unwrap_or_default();
+    let mut rows = Vec::new();
+    for sheet in design.sheets.values() {
+        let s = &sheet.name;
+        for d in &sheet.diff_pairs {
+            rows.push(DirectiveRow {
+                id: format!("directive:diff_pair/{s}/{}", d.name),
+                kind: "diff_pair".into(),
+                sheet: s.clone(),
+                name: d.name.clone(),
+                nets: vec![d.p.clone(), d.n.clone()],
+                class: d.class.clone(),
+                params: String::new(),
+            });
+        }
+        for b in &sheet.blankets {
+            rows.push(DirectiveRow {
+                id: format!("directive:blanket/{s}/{}", b.name),
+                kind: "blanket".into(),
+                sheet: s.clone(),
+                name: b.name.clone(),
+                nets: b.nets.clone(),
+                class: b.class.clone(),
+                params: text(&b.params),
+            });
+        }
+        for n in &sheet.nets {
+            if let Some(class) = &n.class {
+                rows.push(DirectiveRow {
+                    id: format!("directive:net_class/{s}/{}", n.name),
+                    kind: "net_class".into(),
+                    sheet: s.clone(),
+                    name: n.name.clone(),
+                    nets: vec![n.name.clone()],
+                    class: Some(class.clone()),
+                    params: String::new(),
+                });
+            }
+            let mut params = n.params.clone();
+            params.remove("power_flag");
+            if !params.is_empty() {
+                rows.push(DirectiveRow {
+                    id: format!("directive:parameters/{s}/{}", n.name),
+                    kind: "parameters".into(),
+                    sheet: s.clone(),
+                    name: n.name.clone(),
+                    nets: vec![n.name.clone()],
+                    class: None,
+                    params: text(&params),
+                });
+            }
+        }
+    }
+    rows
+}
+
 pub fn build_index(
     design: &Design,
     netlist: &Netlist,
     pool: &Pool,
     erc: &[crate::elab::Diagnostic],
     review: &[ReviewFinding],
+    lock: &crate::ids::LockSection,
 ) -> CircuitIndex {
     let part_of = |c: &crate::elab::CompInst| {
         c.part
@@ -415,12 +523,28 @@ pub fn build_index(
                         .then(|| format!("{}.{}", comp.designator, comp.pins[p].pin))
                 })
                 .collect();
+            let power = netlist
+                .components
+                .iter()
+                .filter(|c| c.path.parent().as_ref() == Some(path))
+                .flat_map(|c| {
+                    c.pins.iter().filter_map(move |p| {
+                        let net = &netlist.nets[p.net?];
+                        (net.global && crate::schematic::is_rail(&net.name, net.class.as_deref()))
+                            .then(|| PowerRow {
+                                pin: format!("{}.{}", c.designator, p.pin),
+                                rail: net.name.clone(),
+                            })
+                    })
+                })
+                .collect();
             SheetRow {
                 path: text,
                 sheet: sheet.clone(),
                 parent,
                 ports: netlist.sheet_ports.get(sheet).cloned().unwrap_or_default(),
                 no_erc,
+                power,
             }
         })
         .collect();
@@ -609,6 +733,18 @@ pub fn build_index(
     review_rows.sort_by(|a, b| (&a.code, &a.items).cmp(&(&b.code, &b.items)));
 
     CircuitIndex {
+        directives: directive_rows(design),
+        hand_wires: lock
+            .wires
+            .iter()
+            .map(|(k, w)| HandWireRow {
+                id: format!("hand-wire:{}/{}/{}", k.sheet, k.a, k.b),
+                sheet: k.sheet.clone(),
+                a: k.a.clone(),
+                b: k.b.clone(),
+                corners: w.points.len(),
+            })
+            .collect(),
         format_version: CIRCUIT_INDEX_FORMAT_VERSION,
         design: design.name.clone(),
         variant: netlist.variant.clone(),

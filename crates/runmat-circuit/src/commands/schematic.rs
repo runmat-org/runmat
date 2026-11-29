@@ -252,7 +252,6 @@ pub(super) fn add(c: &mut Catalog) {
                 .if_filled("bus")
                 .help("The bus member channel 0 takes."),
         ])
-        .when(selected_one(&[K::SheetSymbol]))
         .edit(place("binding", Section::Components)),
         sch(
             "schematic.no-erc",
@@ -590,6 +589,8 @@ pub(super) fn add(c: &mut Catalog) {
                 K::Pad,
                 K::Port,
                 K::NoErc,
+                K::PowerPort,
+                K::Directive,
             ]))
             .on(&[
                 K::Component,
@@ -609,6 +610,8 @@ pub(super) fn add(c: &mut Catalog) {
                 K::Pad,
                 K::Port,
                 K::NoErc,
+                K::PowerPort,
+                K::Directive,
             ])
             .edit(edit(EditOp::Remove, Section::Components)),
     ]);

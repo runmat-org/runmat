@@ -198,6 +198,7 @@ impl Session {
             &project.pool,
             &erc,
             &findings,
+            &project.lock,
         );
         super::values::note_files(&mut index, &inputs);
         self.schematic = Some(SchematicState {

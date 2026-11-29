@@ -61,6 +61,24 @@ pub(super) fn run(project: &Project, request: &EditRequest) -> Result<EditOutput
                         clearance,
                     },
                 );
+                // A fanout that adds nothing says why rather than reporting success.
+                if report.fanned == 0 {
+                    let mut why = Vec::new();
+                    if report.kept > 0 {
+                        why.push(format!("{} pad(s) already have a via", report.kept));
+                    }
+                    if !report.blocked.is_empty() {
+                        why.push(format!("no room for a via at {}", report.blocked.join(", ")));
+                    }
+                    if why.is_empty() {
+                        why.push("no pad is on the nets to fan out".into());
+                    }
+                    return Err(format!(
+                        "nothing to fan out on {}: {}; pick other nets, or turn on Fan out signal pads too",
+                        picked.join(", "),
+                        why.join("; ")
+                    ));
+                }
                 summary = format!(
                     "Fanned out {} pad(s) of {}{}{}",
                     report.fanned,
