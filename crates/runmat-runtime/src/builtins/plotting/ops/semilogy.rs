@@ -1,8 +1,9 @@
 use runmat_builtins::BuiltinErrorDescriptor;
 pub use runmat_builtins::{SEMILOGY_ERROR_LOG_AXIS_FAILED, SEMILOGY_ERROR_PLOT_FAILED};
 use runmat_macros::runtime_builtin;
+use runmat_value::Value;
 
-use super::plot::plot_builtin_with_runtime;
+use super::plot::{line_handles_value, plot_handles_with_runtime};
 use super::state::{current_axes_state, set_log_modes_for_axes, FigureError};
 use crate::builtins::common::spec::{
     BroadcastSemantics, BuiltinFusionSpec, BuiltinGpuSpec, ConstantStrategy, GpuOpKind,
@@ -79,7 +80,7 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
 pub async fn semilogy_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
-) -> crate::BuiltinResult<f64> {
+) -> crate::BuiltinResult<Value> {
     crate::output_count::validate_fixed_outputs(
         &runmat_builtins::SEMILOGY_DESCRIPTOR,
         &runmat_builtins::COORDINATE_ERROR_TOO_MANY_OUTPUTS,
@@ -95,15 +96,15 @@ async fn semilogy_impl(
     runtime: Option<&crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
     work: &super::coordinate_admission::CoordinateWork<'_>,
-) -> crate::BuiltinResult<f64> {
-    let result = plot_builtin_with_runtime(runtime, args)
+) -> crate::BuiltinResult<Value> {
+    let result = plot_handles_with_runtime(runtime, args)
         .await
         .map_err(semilogy_map_plot_error)?;
     work.check()?;
     let axes = current_axes_state();
     set_log_modes_for_axes(axes.handle, axes.active_index, false, true)
         .map_err(semilogy_map_axes_error)?;
-    Ok(result)
+    Ok(line_handles_value(result))
 }
 
 #[cfg(test)]
@@ -115,6 +116,7 @@ mod tests {
             crate::builtins::common::test_support::builtin_arguments(args),
         )
         .await
+        .map(|handles| super::super::plot::first_line_handle(&handles))
     }
     use crate::builtins::plotting::state::current_axes_handle_for_figure;
     use crate::builtins::plotting::tests::{ensure_plot_test_env, lock_plot_registry};

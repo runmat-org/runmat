@@ -995,6 +995,11 @@ impl AppControlKind {
     }
 
     /// Containers without text style that still keep UserData.
+    /// Tab groups and tabs have a Tooltip but no text style.
+    pub fn has_tooltip_only(self) -> bool {
+        matches!(self, Self::TabGroup { .. } | Self::Tab)
+    }
+
     pub fn keeps_container_user_data(self) -> bool {
         matches!(self, Self::GridLayout | Self::TabGroup { .. } | Self::Tab)
     }

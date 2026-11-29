@@ -134,6 +134,7 @@ impl From<AxesMetadata> for SerializedAxesMetadata {
             y_label_style: value.y_label_style.into(),
             z_label_style: value.z_label_style.into(),
             legend_style: value.legend_style.into(),
+            legend_order: value.legend_order,
             world_text_annotations: value
                 .world_text_annotations
                 .into_iter()
@@ -211,6 +212,7 @@ impl From<SerializedAxesMetadata> for AxesMetadata {
             y_label_style: value.y_label_style.into(),
             z_label_style: value.z_label_style.into(),
             legend_style: value.legend_style.into(),
+            legend_order: value.legend_order,
             world_text_annotations: value
                 .world_text_annotations
                 .into_iter()

@@ -2,10 +2,11 @@ use crate::*;
 
 pub(super) const PLOT3_OUTPUT_HANDLE: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "h",
-    ty: BuiltinParamType::NumericScalar,
+    ty: BuiltinParamType::NumericArray,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Handle to the first 3-D line object in the rendered series.",
+    description:
+        "3-D line handle; an n-by-1 column with one handle per created line, in creation order.",
 }];
 
 pub(super) const PLOT3_INPUTS_X_Y_Z: [BuiltinParamDescriptor; 3] = [

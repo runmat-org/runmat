@@ -66,6 +66,20 @@ pub(super) fn project(
         });
     }
 
+    for meta in &mut axes_metadata {
+        meta.legend_order = meta
+            .legend_order
+            .iter()
+            .filter_map(|plot| {
+                remap
+                    .plots
+                    .iter()
+                    .find(|entry| entry.source == *plot)
+                    .map(|entry| entry.destination)
+            })
+            .collect();
+    }
+
     if axes_metadata.is_empty() {
         axes_metadata.push(Figure::initial_axes_metadata(source.kind()));
         axes_grid_cells.push(None);
@@ -271,6 +285,12 @@ fn project_axes_metadata(
             source.legend_style.clone()
         } else {
             Default::default()
+        },
+        // Source plot indices here; remapped once the projected plot list exists.
+        legend_order: if selected(FigureDecoration::Legend) {
+            source.legend_order.clone()
+        } else {
+            Vec::new()
         },
         world_text_annotations: annotations,
     };

@@ -312,6 +312,9 @@ pub struct AxesMetadata {
     pub y_label_style: TextStyle,
     pub z_label_style: TextStyle,
     pub legend_style: LegendStyle,
+    /// Legend entry order as figure plot indices, set by `legend(subset, labels)`.
+    /// Empty means plot order. Plot removal remaps it.
+    pub legend_order: Vec<usize>,
     pub world_text_annotations: Vec<TextAnnotation>,
 }
 
@@ -2754,6 +2757,11 @@ impl Figure {
         }
         self.plots.remove(index);
         let axes = self.plot_axes_indices.remove(index);
+        self.remap_legend_orders(|plot| match plot.cmp(&index) {
+            std::cmp::Ordering::Less => Some(plot),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(plot - 1),
+        });
         self.refresh_prepared_axes_geometry(axes);
         self.geometry_source = None;
         self.dirty = true;
@@ -2764,6 +2772,7 @@ impl Figure {
     pub fn clear(&mut self) {
         self.plots.clear();
         self.plot_axes_indices.clear();
+        self.remap_legend_orders(|_| None);
         self.prepare_geometry_for_cleared_figure();
         self.geometry_source = None;
         self.dirty = true;
@@ -2777,6 +2786,11 @@ impl Figure {
             if ax == axes_index {
                 self.plots.remove(i);
                 self.plot_axes_indices.remove(i);
+                self.remap_legend_orders(|plot| match plot.cmp(&i) {
+                    std::cmp::Ordering::Less => Some(plot),
+                    std::cmp::Ordering::Equal => None,
+                    std::cmp::Ordering::Greater => Some(plot - 1),
+                });
                 self.geometry_source = None;
             } else {
                 i += 1;
@@ -2880,6 +2894,17 @@ impl Figure {
         let mut retained = mapping.plots.iter();
         self.plot_axes_indices
             .retain(|_| retained.next().is_some_and(Option::is_some));
+        let remap = &mapping.plots;
+        for meta in &mut self.axes_metadata {
+            meta.legend_order
+                .retain_mut(|plot| match remap.get(*plot).copied().flatten() {
+                    Some(destination) => {
+                        *plot = destination;
+                        true
+                    }
+                    None => false,
+                });
+        }
         if next != mapping.plots.len() {
             self.geometry_source = None;
             for &axes in targets {
@@ -3356,11 +3381,55 @@ impl Figure {
         )
     }
 
+    /// Figure plot indices in legend order for one axes: the `legend(subset, labels)`
+    /// order first, then every other plot in plot order.
+    pub fn legend_plot_order_for_axes(&self, axes_index: usize) -> Vec<usize> {
+        let order = self
+            .axes_metadata
+            .get(axes_index)
+            .map(|meta| meta.legend_order.as_slice())
+            .unwrap_or(&[]);
+        let mut plots: Vec<usize> = order
+            .iter()
+            .copied()
+            .filter(|plot| *plot < self.plots.len())
+            .collect();
+        plots.extend((0..self.plots.len()).filter(|plot| !order.contains(plot)));
+        plots
+    }
+
+    /// Figure plot indices in legend order across every axes: each axes' plots keep their
+    /// slots in the plot list and take that axes' legend order within them.
+    fn legend_plot_order(&self) -> Vec<usize> {
+        let axes_of = |plot: usize| *self.plot_axes_indices.get(plot).unwrap_or(&0);
+        let mut per_axes: HashMap<usize, std::vec::IntoIter<usize>> = HashMap::new();
+        (0..self.plots.len())
+            .map(|plot| {
+                let axes = axes_of(plot);
+                per_axes
+                    .entry(axes)
+                    .or_insert_with(|| {
+                        self.legend_plot_order_for_axes(axes)
+                            .into_iter()
+                            .filter(|candidate| axes_of(*candidate) == axes)
+                            .collect::<Vec<_>>()
+                            .into_iter()
+                    })
+                    .next()
+                    .unwrap_or(plot)
+            })
+            .collect()
+    }
+
     /// Get legend entries for all labeled plots
     pub fn legend_entries(&self) -> Vec<LegendEntry> {
         let mut entries = Vec::new();
 
-        for plot in &self.plots {
+        for plot in self
+            .legend_plot_order()
+            .into_iter()
+            .map(|plot| &self.plots[plot])
+        {
             if plot.is_hidden_from_legend() {
                 continue;
             }
@@ -3381,7 +3450,8 @@ impl Figure {
 
     pub fn legend_entries_for_axes(&self, axes_index: usize) -> Vec<LegendEntry> {
         let mut entries = Vec::new();
-        for (plot_idx, plot) in self.plots.iter().enumerate() {
+        for plot_idx in self.legend_plot_order_for_axes(axes_index) {
+            let plot = &self.plots[plot_idx];
             let plot_axes = *self.plot_axes_indices.get(plot_idx).unwrap_or(&0);
             if plot_axes != axes_index {
                 continue;
@@ -3585,6 +3655,9 @@ impl Figure {
     }
 
     pub fn set_labels_for_axes(&mut self, axes_index: usize, labels: &[String]) {
+        if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
+            meta.legend_order.clear();
+        }
         let mut idx = 0usize;
         for (plot_idx, plot) in self.plots.iter_mut().enumerate() {
             let plot_axes = *self.plot_axes_indices.get(plot_idx).unwrap_or(&0);
@@ -3647,7 +3720,31 @@ impl Figure {
                 _ => plot.set_label(label),
             }
         }
+        // MATLAB lists the entries in subset order.
+        self.ensure_axes_metadata_capacity(axes_index + 1);
+        let in_axes = |plot: &usize| self.plot_axes_indices.get(*plot) == Some(&axes_index);
+        let mut order: Vec<usize> = Vec::with_capacity(subset.len());
+        for plot in subset.iter().copied().filter(in_axes) {
+            if !order.contains(&plot) {
+                order.push(plot);
+            }
+        }
+        self.axes_metadata[axes_index].legend_order = order;
         self.dirty = true;
+    }
+
+    /// Applies `remap` (old plot index to new, or `None` when removed) to every axes'
+    /// legend order.
+    fn remap_legend_orders(&mut self, remap: impl Fn(usize) -> Option<usize>) {
+        for meta in &mut self.axes_metadata {
+            meta.legend_order.retain_mut(|plot| match remap(*plot) {
+                Some(destination) => {
+                    *plot = destination;
+                    true
+                }
+                None => false,
+            });
+        }
     }
 
     /// Get figure statistics
@@ -4705,12 +4802,31 @@ mod tests {
             figure.add_line_plot(LinePlot::new(vec![0.0, 1.0], vec![k as f64, 1.0]).unwrap());
         }
         figure.set_labels_for_axes_subset(0, &[2, 0], &["third".into(), "first".into()]);
-        let labels: Vec<String> = figure
-            .legend_entries()
+        let labels = |figure: &Figure| -> Vec<String> {
+            figure
+                .legend_entries()
+                .into_iter()
+                .map(|e| e.label)
+                .collect()
+        };
+        // MATLAB lists the entries in subset order.
+        assert_eq!(labels(&figure), vec!["third", "first"]);
+        let per_axes: Vec<String> = figure
+            .legend_entries_for_axes(0)
             .into_iter()
             .map(|e| e.label)
             .collect();
-        assert_eq!(labels, vec!["first", "third"]);
+        assert_eq!(per_axes, vec!["third", "first"]);
+        // Removing a plot before both keeps the order on the shifted indices.
+        figure.remove_plot(1).unwrap();
+        assert_eq!(labels(&figure), vec!["third", "first"]);
+        assert_eq!(figure.axes_metadata(0).unwrap().legend_order, vec![1, 0]);
+        // Removing a listed plot drops it from the order.
+        figure.remove_plot(1).unwrap();
+        assert_eq!(labels(&figure), vec!["first"]);
+        // Labelling every object returns to plot order.
+        figure.set_labels_for_axes(0, &["a".into(), "b".into()]);
+        assert_eq!(labels(&figure), vec!["a", "b"]);
     }
 
     #[test]

@@ -6503,6 +6503,7 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
                 Some(runtime.clone()),
                 args(&[axes.clone(), values]),
             ))
+            .map(|handles| crate::builtins::plotting::plot::first_line_handle(&handles))
             .unwrap() as u64
         };
         let ids = [

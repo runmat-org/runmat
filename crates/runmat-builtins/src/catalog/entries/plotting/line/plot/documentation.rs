@@ -27,7 +27,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
  sections:&[BuiltinDocumentationSection { heading:"Behavior",
   paragraphs:&["`plot(y)` uses `1:n` as the implicit x-axis, matching MATLAB shorthand behavior.",
  "`plot(x, y)` requires the same element count in both inputs. Row and column vectors are both accepted.",
- "Multiple data pairs in one call create multiple line objects and return the handle for the first created series, matching common MATLAB plotting conventions.",
+ "Each column of a matrix argument, and each data group of `plot(x1,y1,x2,y2,...)`, creates one line object. The output holds one handle per line, as an n-by-1 column in creation order, so `h(k)` is the k-th line.",
  "The returned handle works with `get` and `set`, so line color, width, display names, and marker properties can be inspected or updated after plotting.",
  "Plotting is subplot-local. If the active axes come from `subplot`, the line is attached to that subplot rather than globally mutating every axes in the figure.",
  "RunMat treats `plot` as a rendering sink: fusion stops at the builtin, but GPU residency is preserved on the happy path when the shared plotting device is installed."] },
@@ -43,14 +43,14 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
  "Marker-heavy or otherwise unsupported combinations can fall back to host materialization while preserving the same visible result and handle semantics."] },
  BuiltinDocumentationSection { heading:"Execution",
   paragraphs:&["plot is a rendering sink, not an elementwise or reduction fusion primitive. Floating GPU line paths accept single and double data without broadcasting. Native integer coordinate data remain authoritative in line source properties; rendering crosses an explicit floating geometry boundary. Integer resident inputs gather through the existing typed owner because direct WGPU lines are floating-only.",
- "Zero requested outputs still constructs the plot. At most one numeric line handle is published. The first created series supplies that handle; additional series remain accessible through the existing graphics property owners."] }],
+ "Zero requested outputs still constructs the plot. One output returns a scalar handle for a single line and an n-by-1 column of line handles, in creation order, for several lines."] }],
 
  examples:&[BuiltinExample {
  id:"example-1",
   title:"Plot paired x/y data as a basic line chart",
   program:"x = linspace(0, 2*pi, 200);\ny = sin(x);\nh = plot(x, y);",
 
- display_output:Some("% h is a numeric handle for the first line object"),
+ display_output:Some("% h is a numeric handle for the line object"),
 
  compatibility:BuiltinExampleCompatibility::Matlab,
 
@@ -150,7 +150,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
   example_exemption:None,
 
  faqs:&[BuiltinDocumentationFaq {question:"How do I plot multiple series on the same axes?",
- answer:"Call `hold on` between `plot` calls. Each subsequent `plot` adds a new line to the current axes instead of replacing the previous one.\n\n```matlab\nx = linspace(0, 2*pi, 200);\nplot(x, sin(x));\nhold on;\nplot(x, cos(x));\nlegend('sin', 'cos');\n```\n\nYou can also pass multiple x/y pairs in a single `plot` call, e.g. `plot(x, sin(x), x, cos(x))`, though you lose per-series handle control that way."},
+ answer:"Call `hold on` between `plot` calls. Each subsequent `plot` adds a new line to the current axes instead of replacing the previous one.\n\n```matlab\nx = linspace(0, 2*pi, 200);\nplot(x, sin(x));\nhold on;\nplot(x, cos(x));\nlegend('sin', 'cos');\n```\n\nYou can also pass multiple x/y pairs in a single `plot` call, e.g. `plot(x, sin(x), x, cos(x))`; `h = plot(...)` then returns one handle per line, in call order."},
  BuiltinDocumentationFaq {question:"What line styles and markers does plot accept?",
  answer:"Style strings combine a color code, a line style, and a marker in any order. Line styles: `'-'` (solid), `'--'` (dashed), `':'` (dotted), `'-.'` (dash-dot). Markers: `'o'`, `'x'`, `'+'`, `'*'`, `'s'` (square), `'d'` (diamond), `'^'`, `'v'`. Colors: `'r'`, `'g'`, `'b'`, `'k'`, `'m'`, `'c'`, `'y'`. For example, `plot(x, y, 'r--o')` draws a red dashed line with circle markers."},
  BuiltinDocumentationFaq {question:"When should I use plot vs scatter?",

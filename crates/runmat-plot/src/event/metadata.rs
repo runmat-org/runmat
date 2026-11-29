@@ -389,6 +389,9 @@ pub struct SerializedAxesMetadata {
     pub y_label_style: SerializedTextStyle,
     pub z_label_style: SerializedTextStyle,
     pub legend_style: SerializedLegendStyle,
+    /// `legend(subset, labels)` entry order as figure plot indices; empty is plot order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub legend_order: Vec<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub world_text_annotations: Vec<SerializedTextAnnotation>,
 }

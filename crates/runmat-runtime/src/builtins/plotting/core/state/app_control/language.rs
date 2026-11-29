@@ -1234,7 +1234,7 @@ fn edit<'a>(
                 frame.text = label_text::display(value, name)?;
                 edited.label_text = Some(value);
             }
-            "tooltip" if frame.kind.has_text_style() => {
+            "tooltip" if frame.kind.has_text_style() || frame.kind.has_tooltip_only() => {
                 frame.tooltip = label_text::display(value, name)?;
                 edited.label_tooltip = Some(value);
             }

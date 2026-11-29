@@ -1334,6 +1334,7 @@ pub(crate) fn read(
         property @ ("text" | "tooltip" | "userdata")
             if frame.kind.has_styled_text()
                 || (property != "text" && frame.kind.has_text_style())
+                || (property == "tooltip" && frame.kind.has_tooltip_only())
                 || (property == "userdata" && frame.kind.keeps_container_user_data()) =>
         {
             match label_value {

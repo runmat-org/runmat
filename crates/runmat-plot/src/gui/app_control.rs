@@ -365,8 +365,9 @@ pub(crate) fn paint_tree_with_editors(
             if self.track_tooltip && ui.rect_contains_pointer(clipped) {
                 // Paint order selects the topmost control. Disabled controls
                 // can still offer tooltips without a click target.
-                self.tooltip = (frame.kind.has_text_style() && !frame.tooltip.is_empty())
-                    .then_some((clipped, frame.tooltip.as_str()));
+                self.tooltip = ((frame.kind.has_text_style() || frame.kind.has_tooltip_only())
+                    && !frame.tooltip.is_empty())
+                .then_some((clipped, frame.tooltip.as_str()));
             }
             let reports_button_down =
                 frame.classic_input.button_down && !frame.classic_input.hit_test_off;

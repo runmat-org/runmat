@@ -8012,10 +8012,15 @@ pub(crate) fn handle_scalar(value: &Value, builtin: &'static str) -> BuiltinResu
     }
 }
 
+/// Legend `String`: a 1-by-n cell array of character vectors, as MATLAB reads it.
 fn legend_labels_value(labels: Vec<String>) -> Value {
     let count = labels.len();
-    Value::StringArray(
-        StringArray::new(labels, vec![1, count]).expect("legend label shape matches data"),
+    let cells = labels
+        .iter()
+        .map(|label| Value::CharArray(runmat_value::CharArray::new_row(label)))
+        .collect();
+    Value::Cell(
+        runmat_value::CellArray::new(cells, 1, count).expect("legend label shape matches data"),
     )
 }
 
