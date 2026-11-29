@@ -313,14 +313,8 @@ fn save_uses_matfile_settings_and_version_options() {
             s.matlab.general.matfile.SaveFormat.TemporaryValue = "v6";
             save(fullfile(dir, 'setting_v6.mat'), 'x');
             s.matlab.general.matfile.SaveFormat.TemporaryValue = "v7.3";
-            failed = false;
-            try
-                save(fullfile(dir, 'v73.mat'), 'x');
-            catch
-                failed = true;
-            end
-            assert(failed);
-            for name = ["factory", "v6", "plain", "setting_plain", "setting_v6"]
+            save(fullfile(dir, 'setting_v73.mat'), 'x');
+            for name = ["factory", "v6", "plain", "setting_plain", "setting_v6", "setting_v73"]
                 loaded = load(fullfile(dir, name + ".mat"));
                 assert(isequal(loaded.x, x), name);
             end
