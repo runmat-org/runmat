@@ -333,6 +333,9 @@ mod tests {
             assert(strcmp(get(gcf, 'Name'), 'Computer Type Comparison'), 'comparison figure');
             z = bench(0);
             assert(isequal(size(z), [0 6]), 'bench(0)');
+            % An unsuppressed statement call shows the table and sets no ans.
+            text = evalc('bench(0)');
+            assert(contains(text, 'Linux cloud VM') && ~contains(text, 'ans'), text);
             codes = {};
             for bad = {-1, 1.5, [1 2], 'x'}
                 try

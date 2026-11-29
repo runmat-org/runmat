@@ -185,5 +185,5 @@ pub(super) const BENCH: BuiltinCatalogEntry = BuiltinCatalogEntry {
     extensions: &[],
     integer_capabilities: &[],
     integer_audit: None,
-    suppress_auto_output: false,
+    suppress_auto_output: true,
 };
