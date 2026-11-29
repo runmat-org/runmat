@@ -13526,6 +13526,78 @@
       ]
     },
     {
+      "name": "bench",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "bench",
+          "inputs": [],
+          "outputs": []
+        },
+        {
+          "label": "bench(N)",
+          "inputs": [
+            {
+              "name": "N",
+              "ty": "Any",
+              "arity": "Required",
+              "default": "1",
+              "description": "Number of times to run the six tasks; 0 shows only the reference computers."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "t = bench(N)",
+          "inputs": [
+            {
+              "name": "N",
+              "ty": "Any",
+              "arity": "Required",
+              "default": "1",
+              "description": "Number of times to run the six tasks; 0 shows only the reference computers."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "t",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "N-by-6 double matrix of seconds: LU, FFT, ODE, Sparse, 2-D and 3-D."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.BENCH.COUNT",
+          "identifier": "RunMat:bench:InvalidCount",
+          "when": "N is not a nonnegative integer scalar, or exceeds 1000.",
+          "message": "bench: N must be a nonnegative integer scalar"
+        },
+        {
+          "code": "RM.BENCH.INPUTS",
+          "identifier": "RunMat:bench:TooManyInputs",
+          "when": "More than one input is supplied.",
+          "message": "bench accepts at most one input"
+        },
+        {
+          "code": "RM.BENCH.OUTPUTS",
+          "identifier": "RunMat:bench:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "bench returns at most one output"
+        },
+        {
+          "code": "RM.BENCH.CLOCK",
+          "identifier": "RunMat:bench:PhysicalClockUnavailable",
+          "when": "The session has no physical performance clock.",
+          "message": "selected host does not provide physical performance time"
+        }
+      ]
+    },
+    {
       "name": "besselj",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -23523,7 +23595,7 @@
         {
           "id": "cellstr-cell-input",
           "mode": "RunMatOnly",
-          "description": "cellstr with a cell-array input is a RunMat extension",
+          "description": "cellstr with string scalars inside a cell-array input is a RunMat extension",
           "error_identifier": "RunMat:compatibility:CellstrCellInputExtension"
         },
         {
@@ -26412,7 +26484,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Character vector or nonmissing string scalar. Documented numeric formatting remains unsupported."
+              "description": "Character vector, nonmissing string scalar, or numeric or logical array (copied as its `mat2str` text)."
             }
           ],
           "outputs": []
@@ -26464,7 +26536,7 @@
         {
           "code": "RM.CLIPBOARD.ARGUMENT",
           "identifier": "RunMat:clipboard:InvalidArgument",
-          "when": "Action, data, arity, UTF-16 text or output count is invalid.",
+          "when": "Action, data (for example a cell array), arity, UTF-16 text or output count is invalid.",
           "message": "invalid clipboard arguments"
         },
         {
@@ -26484,12 +26556,6 @@
           "identifier": "RunMat:clipboard:InvalidHostResponse",
           "when": "A read receives a write acknowledgement or a write receives text.",
           "message": "clipboard response differs from action"
-        },
-        {
-          "code": "RM.CLIPBOARD.NUMERIC",
-          "identifier": "RunMat:clipboard:NumericFormattingUnavailable",
-          "when": "Numeric copy requires unimplemented pinned clipboard formatting.",
-          "message": "numeric clipboard formatting unavailable"
         },
         {
           "code": "RM.CLIPBOARD.IMPORT",
@@ -37565,6 +37631,171 @@
       ]
     },
     {
+      "name": "createJob",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "job = createJob(cluster)",
+          "inputs": [
+            {
+              "name": "cluster",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A local cluster object that parcluster returned in this session."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "job",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Pending independent job."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.JOB.INVALID_CLUSTER",
+          "identifier": "RunMat:createJob:InvalidCluster",
+          "when": "createJob receives anything other than a local cluster object that parcluster returned in this session.",
+          "message": "a local cluster object is required"
+        },
+        {
+          "code": "RM.JOB.INVALID_JOB",
+          "identifier": "RunMat:createTask:InvalidJob",
+          "when": "createTask, submit, wait or fetchOutputs receives a value that is not a job createJob returned in this session (the identifier names the calling function).",
+          "message": "a job that createJob returned is required"
+        },
+        {
+          "code": "RM.JOB.NOT_PENDING",
+          "identifier": "RunMat:createTask:JobNotPending",
+          "when": "createTask or submit is called on a job that was already submitted (submit reports RunMat:submit:JobNotPending).",
+          "message": "the job is not pending"
+        },
+        {
+          "code": "RM.JOB.NO_TASKS",
+          "identifier": "RunMat:submit:NoTasks",
+          "when": "submit is called on a job without tasks.",
+          "message": "the job has no tasks"
+        },
+        {
+          "code": "RM.JOB.NOT_SUBMITTED",
+          "identifier": "RunMat:wait:JobNotSubmitted",
+          "when": "wait or fetchOutputs is called on a job before submit (fetchOutputs reports RunMat:fetchOutputs:JobNotSubmitted).",
+          "message": "the job was not submitted"
+        },
+        {
+          "code": "RM.JOB.TASK_INPUT",
+          "identifier": "RunMat:createTask:InvalidFunction",
+          "when": "The task function is not a function handle or function name; RunMat:createTask:InvalidOutputCount and RunMat:createTask:InvalidArguments report an output count that is not a nonnegative integer and arguments that are not a cell array.",
+          "message": "invalid task definition"
+        },
+        {
+          "code": "RM.JOB.OUTPUTS",
+          "identifier": "RunMat:submit:TooManyOutputs",
+          "when": "submit is called with an output argument; submit returns none.",
+          "message": "submit does not return an output"
+        }
+      ]
+    },
+    {
+      "name": "createTask",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "task = createTask(job, fcn, N, {x1,...,xn})",
+          "inputs": [
+            {
+              "name": "job",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "An independent job that createJob returned in this session."
+            },
+            {
+              "name": "fcn",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Function handle or function name the task evaluates."
+            },
+            {
+              "name": "N",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Number of outputs the task returns (nonnegative integer)."
+            },
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of input arguments for fcn."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "task",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Task object with ID, Function, NumOutputArguments and InputArguments."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.JOB.INVALID_CLUSTER",
+          "identifier": "RunMat:createJob:InvalidCluster",
+          "when": "createJob receives anything other than a local cluster object that parcluster returned in this session.",
+          "message": "a local cluster object is required"
+        },
+        {
+          "code": "RM.JOB.INVALID_JOB",
+          "identifier": "RunMat:createTask:InvalidJob",
+          "when": "createTask, submit, wait or fetchOutputs receives a value that is not a job createJob returned in this session (the identifier names the calling function).",
+          "message": "a job that createJob returned is required"
+        },
+        {
+          "code": "RM.JOB.NOT_PENDING",
+          "identifier": "RunMat:createTask:JobNotPending",
+          "when": "createTask or submit is called on a job that was already submitted (submit reports RunMat:submit:JobNotPending).",
+          "message": "the job is not pending"
+        },
+        {
+          "code": "RM.JOB.NO_TASKS",
+          "identifier": "RunMat:submit:NoTasks",
+          "when": "submit is called on a job without tasks.",
+          "message": "the job has no tasks"
+        },
+        {
+          "code": "RM.JOB.NOT_SUBMITTED",
+          "identifier": "RunMat:wait:JobNotSubmitted",
+          "when": "wait or fetchOutputs is called on a job before submit (fetchOutputs reports RunMat:fetchOutputs:JobNotSubmitted).",
+          "message": "the job was not submitted"
+        },
+        {
+          "code": "RM.JOB.TASK_INPUT",
+          "identifier": "RunMat:createTask:InvalidFunction",
+          "when": "The task function is not a function handle or function name; RunMat:createTask:InvalidOutputCount and RunMat:createTask:InvalidArguments report an output count that is not a nonnegative integer and arguments that are not a cell array.",
+          "message": "invalid task definition"
+        },
+        {
+          "code": "RM.JOB.OUTPUTS",
+          "identifier": "RunMat:submit:TooManyOutputs",
+          "when": "submit is called with an output argument; submit returns none.",
+          "message": "submit does not return an output"
+        }
+      ]
+    },
+    {
       "name": "cross",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -39812,6 +40043,70 @@
           "backend": "GatherFallback",
           "overload": "Multiple",
           "notes": "Integer matrix elements serialize with their exact values. Resident input is independently gated and gathered through the handle owner."
+        }
+      ]
+    },
+    {
+      "name": "ctc",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "loss = ctc(Y,targets,YMask,targetsMask,Name=Value)",
+          "inputs": [
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Predictions: a formatted or unformatted dlarray, or a numeric array."
+            },
+            {
+              "name": "targets",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Targets the same size as Y."
+            },
+            {
+              "name": "YMask",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Included elements of Y."
+            },
+            {
+              "name": "targetsMask",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Included elements of targets."
+            },
+            {
+              "name": "Name,Value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Name-value options."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "loss",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Scalar loss, or the unreduced loss the size of Y with Reduction=\"none\"."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.DEEP_LEARNING.INVALID_INPUT",
+          "identifier": "RunMat:deepLearning:InvalidInput",
+          "when": "No dlarray operand, mismatched sizes, a missing DataFormat for unformatted data, invalid weights, mask or option, or more than one output.",
+          "message": "invalid prediction, target, weighting, or option input"
         }
       ]
     },
@@ -51055,6 +51350,69 @@
       ]
     },
     {
+      "name": "details",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "details(A)",
+          "inputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Array whose details are displayed."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.DETAILS.ARGUMENTS",
+          "identifier": "RunMat:details:ArgumentCount",
+          "when": "The call does not supply exactly one value.",
+          "message": "details requires exactly one input argument"
+        },
+        {
+          "code": "RM.DETAILS.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:details:TooManyOutputs",
+          "when": "The call requests one or more output values.",
+          "message": "details does not return output arguments"
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "details(A)",
+          "inputs": [
+            {
+              "name": "A",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "Documented",
+              "scalar_double": "NotApplicable",
+              "notes": "Every integer class is formatted from exact authoritative storage, including 64-bit extrema and integer members nested in supported containers."
+            }
+          ],
+          "computation_domain": "Structural",
+          "output_class": "NotApplicable",
+          "overflow": "NotApplicable",
+          "backend": "GatherFallback",
+          "overload": "FunctionSpecific",
+          "notes": "No-output report. Integer arrays print with their class through the ordinary host renderer; resident handles report size and class without a download."
+        }
+      ]
+    },
+    {
       "name": "detectImportOptions",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -52315,6 +52673,48 @@
           "backend": "HostAndGpu",
           "overload": "StructuralParameter",
           "notes": "The positive one-based dimension is decoded exactly before host or provider execution."
+        }
+      ]
+    },
+    {
+      "name": "digitTrain4DArrayData",
+      "output_mode": "ByRequestedOutputCount",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "[XTrain,YTrain,anglesTrain] = digitTrain4DArrayData",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "XTrain",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "28-by-28-by-1-by-5000 images."
+            },
+            {
+              "name": "YTrain",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Categorical labels."
+            },
+            {
+              "name": "anglesTrain",
+              "ty": "Any",
+              "arity": "Optional",
+              "default": null,
+              "description": "Rotation angles in degrees."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.DEEP_LEARNING.SAMPLE_DATA_INVALID_INPUT",
+          "identifier": "RunMat:digitTrain4DArrayData:InvalidInput",
+          "when": "More than three outputs are requested.",
+          "message": "invalid sample data request"
         }
       ]
     },
@@ -133880,6 +134280,84 @@
       ]
     },
     {
+      "name": "getSecret",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "value = getSecret(secretname)",
+          "inputs": [
+            {
+              "name": "secretname",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Case-sensitive secret name as a string scalar or character vector."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "value",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Secret value as a string scalar."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.GETSECRET.NOTFOUND",
+          "identifier": "RunMat:getSecret:NotFound",
+          "when": "No secret has this name.",
+          "message": "getSecret: secret '<name>' does not exist"
+        },
+        {
+          "code": "RM.GETSECRET.UNAVAILABLE",
+          "identifier": "RunMat:getSecret:Unavailable",
+          "when": "The session has no secret vault.",
+          "message": "getSecret: no secret vault is available in this session"
+        }
+      ]
+    },
+    {
+      "name": "getSecretMetadata",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "m = getSecretMetadata(secretname)",
+          "inputs": [
+            {
+              "name": "secretname",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Case-sensitive secret name as a string scalar or character vector."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "metadata",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Dictionary from string to cell."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.GETSECRETMETADATA.NOTFOUND",
+          "identifier": "RunMat:getSecretMetadata:NotFound",
+          "when": "No secret has this name.",
+          "message": "getSecretMetadata: secret '<name>' does not exist"
+        }
+      ]
+    },
+    {
       "name": "getappdata",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -145418,6 +145896,98 @@
       }
     },
     {
+      "name": "huber",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "loss = huber(Y,targets,Name=Value)",
+          "inputs": [
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Predictions: a formatted or unformatted dlarray, or a numeric array."
+            },
+            {
+              "name": "targets",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Targets the same size as Y."
+            },
+            {
+              "name": "Name,Value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Name-value options."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "loss",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Scalar loss, or the unreduced loss the size of Y with Reduction=\"none\"."
+            }
+          ]
+        },
+        {
+          "label": "loss = huber(Y,targets,weights,Name=Value)",
+          "inputs": [
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Predictions: a formatted or unformatted dlarray, or a numeric array."
+            },
+            {
+              "name": "targets",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Targets the same size as Y."
+            },
+            {
+              "name": "weights",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Scalar, full-size, channel or observation weights."
+            },
+            {
+              "name": "Name,Value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Name-value options."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "loss",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Scalar loss, or the unreduced loss the size of Y with Reduction=\"none\"."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.DEEP_LEARNING.INVALID_INPUT",
+          "identifier": "RunMat:deepLearning:InvalidInput",
+          "when": "No dlarray operand, mismatched sizes, a missing DataFormat for unformatted data, invalid weights, mask or option, or more than one output.",
+          "message": "invalid prediction, target, weighting, or option input"
+        }
+      ]
+    },
+    {
       "name": "hypot",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -150125,6 +150695,66 @@
           "identifier": "RunMat:deepLearning:Unsupported",
           "when": "The ONNX model requires an unsupported operator, tensor type, graph topology, or import option.",
           "message": "ONNX import does not support this model or option"
+        }
+      ]
+    },
+    {
+      "name": "importSecrets",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "importSecrets(filename)",
+          "inputs": [
+            {
+              "name": "filename",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Path of a .env file."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "importSecrets(filename, Name=Value)",
+          "inputs": [
+            {
+              "name": "filename",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Path of a .env file."
+            },
+            {
+              "name": "Name=Value",
+              "ty": "PropertyValue",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Overwrite, FileType, Encoding or ExpandVariables."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.IMPORTSECRETS.ALREADYEXISTS",
+          "identifier": "RunMat:importSecrets:AlreadyExists",
+          "when": "A name exists and Overwrite is false.",
+          "message": "importSecrets: secret '<name>' already exists"
+        },
+        {
+          "code": "RM.IMPORTSECRETS.INVALIDFILE",
+          "identifier": "RunMat:importSecrets:InvalidFile",
+          "when": "A line is not KEY=value.",
+          "message": "importSecrets: line <n> is not KEY=value"
+        },
+        {
+          "code": "RM.IMPORTSECRETS.UNSUPPORTEDFILETYPE",
+          "identifier": "RunMat:importSecrets:UnsupportedFileType",
+          "when": "The file is not a .env file.",
+          "message": "importSecrets: only .env files are supported"
         }
       ]
     },
@@ -157018,6 +157648,42 @@
           "backend": "HostOnly",
           "overload": "ScalarOnly",
           "notes": "Integer updates are numeric scalar controls. Negative values and resident controls reject; output is one logical scalar."
+        }
+      ]
+    },
+    {
+      "name": "isSecret",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "tf = isSecret(secretname)",
+          "inputs": [
+            {
+              "name": "secretname",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Case-sensitive secret name as a string scalar or character vector."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "tf",
+              "ty": "LogicalArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Logical scalar."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.ISSECRET.UNAVAILABLE",
+          "identifier": "RunMat:isSecret:Unavailable",
+          "when": "The session has no secret vault.",
+          "message": "isSecret: no secret vault is available in this session"
         }
       ]
     },
@@ -165405,6 +166071,190 @@
       ]
     },
     {
+      "name": "l1loss",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "loss = l1loss(Y,targets,Name=Value)",
+          "inputs": [
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Predictions: a formatted or unformatted dlarray, or a numeric array."
+            },
+            {
+              "name": "targets",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Targets the same size as Y."
+            },
+            {
+              "name": "Name,Value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Name-value options."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "loss",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Scalar loss, or the unreduced loss the size of Y with Reduction=\"none\"."
+            }
+          ]
+        },
+        {
+          "label": "loss = l1loss(Y,targets,weights,Name=Value)",
+          "inputs": [
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Predictions: a formatted or unformatted dlarray, or a numeric array."
+            },
+            {
+              "name": "targets",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Targets the same size as Y."
+            },
+            {
+              "name": "weights",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Scalar, full-size, channel or observation weights."
+            },
+            {
+              "name": "Name,Value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Name-value options."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "loss",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Scalar loss, or the unreduced loss the size of Y with Reduction=\"none\"."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.DEEP_LEARNING.INVALID_INPUT",
+          "identifier": "RunMat:deepLearning:InvalidInput",
+          "when": "No dlarray operand, mismatched sizes, a missing DataFormat for unformatted data, invalid weights, mask or option, or more than one output.",
+          "message": "invalid prediction, target, weighting, or option input"
+        }
+      ]
+    },
+    {
+      "name": "l2loss",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "loss = l2loss(Y,targets,Name=Value)",
+          "inputs": [
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Predictions: a formatted or unformatted dlarray, or a numeric array."
+            },
+            {
+              "name": "targets",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Targets the same size as Y."
+            },
+            {
+              "name": "Name,Value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Name-value options."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "loss",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Scalar loss, or the unreduced loss the size of Y with Reduction=\"none\"."
+            }
+          ]
+        },
+        {
+          "label": "loss = l2loss(Y,targets,weights,Name=Value)",
+          "inputs": [
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Predictions: a formatted or unformatted dlarray, or a numeric array."
+            },
+            {
+              "name": "targets",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Targets the same size as Y."
+            },
+            {
+              "name": "weights",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Scalar, full-size, channel or observation weights."
+            },
+            {
+              "name": "Name,Value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Name-value options."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "loss",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Scalar loss, or the unreduced loss the size of Y with Reduction=\"none\"."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.DEEP_LEARNING.INVALID_INPUT",
+          "identifier": "RunMat:deepLearning:InvalidInput",
+          "when": "No dlarray operand, mismatched sizes, a missing DataFormat for unformatted data, invalid weights, mask or option, or more than one output.",
+          "message": "invalid prediction, target, weighting, or option input"
+        }
+      ]
+    },
+    {
       "name": "lab2rgb",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -171073,6 +171923,39 @@
       ]
     },
     {
+      "name": "listSecrets",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "listSecrets",
+          "inputs": [],
+          "outputs": []
+        },
+        {
+          "label": "t = listSecrets",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "t",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Table with SecretName and SecretMetadata variables."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.LISTSECRETS.UNAVAILABLE",
+          "identifier": "RunMat:listSecrets:Unavailable",
+          "when": "The session has no secret vault.",
+          "message": "listSecrets: no secret vault is available in this session"
+        }
+      ]
+    },
+    {
       "name": "load",
       "output_mode": "ByRequestedOutputCount",
       "completion_policy": "Public",
@@ -172084,10 +172967,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Line handle."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -172112,10 +172995,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Line handle."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -172133,10 +173016,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Line handle."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         }
@@ -191734,6 +192617,84 @@
           "backend": "GatherFallback",
           "overload": "ScalarOnly",
           "notes": "Integer participation is limited to scalar right division. The operation is exact class-preserving element-wise division; integer matrix solves are rejected."
+        }
+      ]
+    },
+    {
+      "name": "mse",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "loss = mse(Y,targets)",
+          "inputs": [
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Predictions: a formatted or unformatted dlarray, or a numeric array."
+            },
+            {
+              "name": "targets",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Targets the same size as Y."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "loss",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Scalar loss, or the unreduced loss the size of Y with Reduction=\"none\"."
+            }
+          ]
+        },
+        {
+          "label": "loss = mse(Y,targets,DataFormat=FMT)",
+          "inputs": [
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Predictions: a formatted or unformatted dlarray, or a numeric array."
+            },
+            {
+              "name": "targets",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Targets the same size as Y."
+            },
+            {
+              "name": "Name,Value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Name-value options."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "loss",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Scalar loss, or the unreduced loss the size of Y with Reduction=\"none\"."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.DEEP_LEARNING.INVALID_INPUT",
+          "identifier": "RunMat:deepLearning:InvalidInput",
+          "when": "No dlarray operand, mismatched sizes, a missing DataFormat for unformatted data, invalid weights, mask or option, or more than one output.",
+          "message": "invalid prediction, target, weighting, or option input"
         }
       ]
     },
@@ -212867,6 +213828,79 @@
       ]
     },
     {
+      "name": "parallel.defaultProfile",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "profile = parallel.defaultProfile",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "profile",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Default profile name (character vector); the previous default when a new one is set."
+            }
+          ]
+        },
+        {
+          "label": "oldProfile = parallel.defaultProfile(newProfile)",
+          "inputs": [
+            {
+              "name": "profile",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Cluster profile name."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "profile",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Default profile name (character vector); the previous default when a new one is set."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.PROFILE.UNKNOWN",
+          "identifier": "RunMat:parallel:defaultProfile:UnknownProfile",
+          "when": "parallel.defaultProfile names a profile that is neither Processes nor saved.",
+          "message": "profile does not exist"
+        },
+        {
+          "code": "RM.PROFILE.STORE",
+          "identifier": "RunMat:parallel:ProfileStoreUnavailable",
+          "when": "The application preference store that holds cluster profiles cannot be read or written.",
+          "message": "cluster profile store failed"
+        },
+        {
+          "code": "RM.PROFILE.INVALID_CLUSTER",
+          "identifier": "RunMat:saveProfile:InvalidCluster",
+          "when": "The first argument is not a local cluster object that parcluster returned in this session (saveAsProfile reports RunMat:saveAsProfile:InvalidCluster).",
+          "message": "a local cluster object is required"
+        },
+        {
+          "code": "RM.PROFILE.INVALID_NAME",
+          "identifier": "RunMat:saveAsProfile:InvalidProfile",
+          "when": "The profile name is not nonempty scalar text.",
+          "message": "profile name must be nonempty scalar text"
+        },
+        {
+          "code": "RM.CLUSTER.NUM_WORKERS",
+          "identifier": "RunMat:parcluster:InvalidNumWorkers",
+          "when": "NumWorkers is set to a value that is not a positive integer scalar, or exceeds the workers the local supervisor can run.",
+          "message": "NumWorkers must be a positive integer no larger than the local capacity"
+        }
+      ]
+    },
+    {
       "name": "parcluster",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -212878,8 +213912,8 @@
               "name": "profile",
               "ty": "StringScalar",
               "arity": "Optional",
-              "default": "'Processes'",
-              "description": "Processes or local, or an explicit remote cluster name in the authenticated project; omission selects Processes."
+              "default": "parallel.defaultProfile",
+              "description": "Processes or local, a profile saved with saveAsProfile, or an explicit remote cluster name in the authenticated project; omission selects the default profile."
             }
           ],
           "outputs": [
@@ -213117,7 +214151,7 @@
               "ty": "Any",
               "arity": "Variadic",
               "default": null,
-              "description": "Optional pool kind, positive count or inclusive range, and pinned local AttachedFiles."
+              "description": "Optional local cluster object (its PreferredPoolNumWorkers sets the default size and each worker starts with its NumThreads), pool kind, positive count or inclusive range, and pinned local AttachedFiles."
             }
           ],
           "outputs": [
@@ -213138,7 +214172,7 @@
               "ty": "Any",
               "arity": "Variadic",
               "default": null,
-              "description": "Optional pool kind, positive count or inclusive range, and pinned local AttachedFiles."
+              "description": "Optional local cluster object (its PreferredPoolNumWorkers sets the default size and each worker starts with its NumThreads), pool kind, positive count or inclusive range, and pinned local AttachedFiles."
             }
           ],
           "outputs": [
@@ -218358,10 +219392,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first line object in the rendered plot series."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -218386,10 +219420,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first line object in the rendered plot series."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -218414,10 +219448,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first line object in the rendered plot series."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -218442,10 +219476,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first line object in the rendered plot series."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -218477,10 +219511,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first line object in the rendered plot series."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -218512,10 +219546,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first line object in the rendered plot series."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -218540,10 +219574,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first line object in the rendered plot series."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -218575,10 +219609,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first line object in the rendered plot series."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -218617,10 +219651,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first line object in the rendered plot series."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -218659,10 +219693,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first line object in the rendered plot series."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -218680,10 +219714,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first line object in the rendered plot series."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -218708,10 +219742,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first line object in the rendered plot series."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         }
@@ -218799,10 +219833,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first 3-D line object in the rendered series."
+              "description": "3-D line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -218841,10 +219875,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first 3-D line object in the rendered series."
+              "description": "3-D line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -218883,10 +219917,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first 3-D line object in the rendered series."
+              "description": "3-D line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -218925,10 +219959,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first 3-D line object in the rendered series."
+              "description": "3-D line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -218974,10 +220008,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first 3-D line object in the rendered series."
+              "description": "3-D line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -219023,10 +220057,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first 3-D line object in the rendered series."
+              "description": "3-D line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -219044,10 +220078,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first 3-D line object in the rendered series."
+              "description": "3-D line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -219072,10 +220106,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the first 3-D line object in the rendered series."
+              "description": "3-D line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         }
@@ -236381,6 +237415,82 @@
       ]
     },
     {
+      "name": "removeSecret",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "removeSecret(secretname)",
+          "inputs": [
+            {
+              "name": "secretname",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Case-sensitive secret name as a string scalar or character vector."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.REMOVESECRET.NOTFOUND",
+          "identifier": "RunMat:removeSecret:NotFound",
+          "when": "No secret has this name.",
+          "message": "removeSecret: secret '<name>' does not exist"
+        }
+      ]
+    },
+    {
+      "name": "removeSecretMetadata",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "removeSecretMetadata(secretname)",
+          "inputs": [
+            {
+              "name": "secretname",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Case-sensitive secret name as a string scalar or character vector."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "removeSecretMetadata(secretname, Keys=keys)",
+          "inputs": [
+            {
+              "name": "secretname",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Case-sensitive secret name as a string scalar or character vector."
+            },
+            {
+              "name": "Keys",
+              "ty": "PropertyValue",
+              "arity": "Optional",
+              "default": null,
+              "description": "Metadata keys to remove."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.REMOVESECRETMETADATA.KEYNOTFOUND",
+          "identifier": "RunMat:removeSecretMetadata:KeyNotFound",
+          "when": "A key in Keys does not exist.",
+          "message": "removeSecretMetadata: metadata key '<key>' does not exist"
+        }
+      ]
+    },
+    {
       "name": "removeSetting",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -236757,6 +237867,47 @@
           "backend": "GatherFallback",
           "overload": "Multiple",
           "notes": "Exact positive indices select vocabulary entries without binary64 collapse; logical masks remain a distinct documented selector form."
+        }
+      ]
+    },
+    {
+      "name": "renameSecret",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "renameSecret(oldname, newname)",
+          "inputs": [
+            {
+              "name": "oldname",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Existing secret name."
+            },
+            {
+              "name": "newname",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "New secret name; must not exist."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.RENAMESECRET.NOTFOUND",
+          "identifier": "RunMat:renameSecret:NotFound",
+          "when": "The old name does not exist.",
+          "message": "renameSecret: secret '<name>' does not exist"
+        },
+        {
+          "code": "RM.RENAMESECRET.ALREADYEXISTS",
+          "identifier": "RunMat:renameSecret:AlreadyExists",
+          "when": "The new name exists.",
+          "message": "renameSecret: secret '<name>' already exists"
         }
       ]
     },
@@ -242568,6 +243719,117 @@
       }
     },
     {
+      "name": "saveAsProfile",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "saveAsProfile(cluster, profile)",
+          "inputs": [
+            {
+              "name": "cluster",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A local cluster object that parcluster returned in this session."
+            },
+            {
+              "name": "profile",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Cluster profile name."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.PROFILE.UNKNOWN",
+          "identifier": "RunMat:parallel:defaultProfile:UnknownProfile",
+          "when": "parallel.defaultProfile names a profile that is neither Processes nor saved.",
+          "message": "profile does not exist"
+        },
+        {
+          "code": "RM.PROFILE.STORE",
+          "identifier": "RunMat:parallel:ProfileStoreUnavailable",
+          "when": "The application preference store that holds cluster profiles cannot be read or written.",
+          "message": "cluster profile store failed"
+        },
+        {
+          "code": "RM.PROFILE.INVALID_CLUSTER",
+          "identifier": "RunMat:saveProfile:InvalidCluster",
+          "when": "The first argument is not a local cluster object that parcluster returned in this session (saveAsProfile reports RunMat:saveAsProfile:InvalidCluster).",
+          "message": "a local cluster object is required"
+        },
+        {
+          "code": "RM.PROFILE.INVALID_NAME",
+          "identifier": "RunMat:saveAsProfile:InvalidProfile",
+          "when": "The profile name is not nonempty scalar text.",
+          "message": "profile name must be nonempty scalar text"
+        },
+        {
+          "code": "RM.CLUSTER.NUM_WORKERS",
+          "identifier": "RunMat:parcluster:InvalidNumWorkers",
+          "when": "NumWorkers is set to a value that is not a positive integer scalar, or exceeds the workers the local supervisor can run.",
+          "message": "NumWorkers must be a positive integer no larger than the local capacity"
+        }
+      ]
+    },
+    {
+      "name": "saveProfile",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "saveProfile(cluster)",
+          "inputs": [
+            {
+              "name": "cluster",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A local cluster object that parcluster returned in this session."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.PROFILE.UNKNOWN",
+          "identifier": "RunMat:parallel:defaultProfile:UnknownProfile",
+          "when": "parallel.defaultProfile names a profile that is neither Processes nor saved.",
+          "message": "profile does not exist"
+        },
+        {
+          "code": "RM.PROFILE.STORE",
+          "identifier": "RunMat:parallel:ProfileStoreUnavailable",
+          "when": "The application preference store that holds cluster profiles cannot be read or written.",
+          "message": "cluster profile store failed"
+        },
+        {
+          "code": "RM.PROFILE.INVALID_CLUSTER",
+          "identifier": "RunMat:saveProfile:InvalidCluster",
+          "when": "The first argument is not a local cluster object that parcluster returned in this session (saveAsProfile reports RunMat:saveAsProfile:InvalidCluster).",
+          "message": "a local cluster object is required"
+        },
+        {
+          "code": "RM.PROFILE.INVALID_NAME",
+          "identifier": "RunMat:saveAsProfile:InvalidProfile",
+          "when": "The profile name is not nonempty scalar text.",
+          "message": "profile name must be nonempty scalar text"
+        },
+        {
+          "code": "RM.CLUSTER.NUM_WORKERS",
+          "identifier": "RunMat:parcluster:InvalidNumWorkers",
+          "when": "NumWorkers is set to a value that is not a positive integer scalar, or exceeds the workers the local supervisor can run.",
+          "message": "NumWorkers must be a positive integer no larger than the local capacity"
+        }
+      ]
+    },
+    {
       "name": "saveas",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -245872,10 +247134,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Line handle."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -245900,10 +247162,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Line handle."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -245921,10 +247183,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Line handle."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         }
@@ -245998,10 +247260,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Line handle."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -246026,10 +247288,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Line handle."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         },
@@ -246047,10 +247309,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Line handle."
+              "description": "Line handle; an n-by-1 column with one handle per created line, in creation order."
             }
           ]
         }
@@ -247818,6 +249080,128 @@
           "identifier": "RunMat:parallel:RuntimeContextUnavailable",
           "when": "No active runtime context is installed for the call.",
           "message": "no active runtime context"
+        }
+      ]
+    },
+    {
+      "name": "setSecret",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "setSecret(secretname)",
+          "inputs": [
+            {
+              "name": "secretname",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Case-sensitive secret name as a string scalar or character vector."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "setSecret(secretname, Overwrite=tf)",
+          "inputs": [
+            {
+              "name": "secretname",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Case-sensitive secret name as a string scalar or character vector."
+            },
+            {
+              "name": "Overwrite",
+              "ty": "PropertyValue",
+              "arity": "Optional",
+              "default": null,
+              "description": "Overwrite=tf replaces an existing secret (default false)."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.SETSECRET.ALREADYEXISTS",
+          "identifier": "RunMat:setSecret:AlreadyExists",
+          "when": "The name exists and Overwrite is false.",
+          "message": "setSecret: secret '<name>' already exists; use Overwrite=true to replace it"
+        },
+        {
+          "code": "RM.SETSECRET.CANCELED",
+          "identifier": "RunMat:setSecret:Canceled",
+          "when": "The user closed the prompt.",
+          "message": "setSecret: the secret prompt was canceled"
+        }
+      ]
+    },
+    {
+      "name": "setSecretMetadata",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "setSecretMetadata(secretname, metadata)",
+          "inputs": [
+            {
+              "name": "secretname",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Case-sensitive secret name as a string scalar or character vector."
+            },
+            {
+              "name": "metadata",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Dictionary from string to cell."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "setSecretMetadata(secretname, metadata, WriteMode=mode)",
+          "inputs": [
+            {
+              "name": "secretname",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Case-sensitive secret name as a string scalar or character vector."
+            },
+            {
+              "name": "metadata",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Dictionary from string to cell."
+            },
+            {
+              "name": "WriteMode",
+              "ty": "PropertyValue",
+              "arity": "Optional",
+              "default": null,
+              "description": "\"add\" (default), \"merge\" or \"replace\"."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.SETSECRETMETADATA.KEYEXISTS",
+          "identifier": "RunMat:setSecretMetadata:KeyExists",
+          "when": "WriteMode is add and a key already exists.",
+          "message": "setSecretMetadata: metadata key '<key>' already exists"
+        },
+        {
+          "code": "RM.SETSECRETMETADATA.UNSUPPORTEDVALUE",
+          "identifier": "RunMat:setSecretMetadata:UnsupportedValue",
+          "when": "A value is not text, double or logical.",
+          "message": "setSecretMetadata: metadata values must be text, double or logical arrays"
         }
       ]
     },
@@ -258212,10 +259596,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the rendered stairs plot."
+              "description": "Stairs handle; an n-by-1 column with one handle per matrix column, in column order."
             }
           ]
         },
@@ -258240,10 +259624,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the rendered stairs plot."
+              "description": "Stairs handle; an n-by-1 column with one handle per matrix column, in column order."
             }
           ]
         },
@@ -258275,10 +259659,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the rendered stairs plot."
+              "description": "Stairs handle; an n-by-1 column with one handle per matrix column, in column order."
             }
           ]
         },
@@ -258310,10 +259694,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the rendered stairs plot."
+              "description": "Stairs handle; an n-by-1 column with one handle per matrix column, in column order."
             }
           ]
         },
@@ -258338,10 +259722,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the rendered stairs plot."
+              "description": "Stairs handle; an n-by-1 column with one handle per matrix column, in column order."
             }
           ]
         },
@@ -258373,10 +259757,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the rendered stairs plot."
+              "description": "Stairs handle; an n-by-1 column with one handle per matrix column, in column order."
             }
           ]
         },
@@ -258415,10 +259799,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the rendered stairs plot."
+              "description": "Stairs handle; an n-by-1 column with one handle per matrix column, in column order."
             }
           ]
         },
@@ -258457,10 +259841,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericScalar",
+              "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Handle to the rendered stairs plot."
+              "description": "Stairs handle; an n-by-1 column with one handle per matrix column, in column order."
             }
           ]
         }
@@ -263092,6 +264476,77 @@
       ]
     },
     {
+      "name": "struct2cell",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "C = struct2cell(S)",
+          "inputs": [
+            {
+              "name": "S",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Structure or structure array of any size."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "C",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cell array of the field values. For p fields and an m-by-n structure array, C is p-by-m-by-n."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.STRUCT2CELL.INVALID_INPUT",
+          "identifier": "RunMat:struct2cell:InvalidInput",
+          "when": "The call does not supply exactly one structure or structure array.",
+          "message": "struct2cell requires one structure or structure array"
+        },
+        {
+          "code": "RM.STRUCT2CELL.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:struct2cell:TooManyOutputs",
+          "when": "The call requests more than one output.",
+          "message": "struct2cell returns one cell array"
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "C = struct2cell(S_with_integer_fields)",
+          "inputs": [
+            {
+              "name": "S field values",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "Documented",
+              "scalar_double": "NotApplicable",
+              "notes": "Integer field values move into cells without conversion or provider access."
+            }
+          ],
+          "computation_domain": "Structural",
+          "output_class": "PreserveInput",
+          "overflow": "NotApplicable",
+          "backend": "HostAndGpu",
+          "overload": "Multiple",
+          "notes": "Only container metadata changes; nested host values and resident handles retain identity."
+        }
+      ]
+    },
+    {
       "name": "struct2table",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -263566,6 +265021,70 @@
           "backend": "GpuRestricted",
           "overload": "Multiple",
           "notes": "Dimensions and subscripts are read from authoritative integer storage, combined with checked column-major index arithmetic, and returned as documented double indices. Resident integer inputs use exact gather fallback and return resident double output when the owner supports upload."
+        }
+      ]
+    },
+    {
+      "name": "submit",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "submit(job)",
+          "inputs": [
+            {
+              "name": "job",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "An independent job that createJob returned in this session."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.JOB.INVALID_CLUSTER",
+          "identifier": "RunMat:createJob:InvalidCluster",
+          "when": "createJob receives anything other than a local cluster object that parcluster returned in this session.",
+          "message": "a local cluster object is required"
+        },
+        {
+          "code": "RM.JOB.INVALID_JOB",
+          "identifier": "RunMat:createTask:InvalidJob",
+          "when": "createTask, submit, wait or fetchOutputs receives a value that is not a job createJob returned in this session (the identifier names the calling function).",
+          "message": "a job that createJob returned is required"
+        },
+        {
+          "code": "RM.JOB.NOT_PENDING",
+          "identifier": "RunMat:createTask:JobNotPending",
+          "when": "createTask or submit is called on a job that was already submitted (submit reports RunMat:submit:JobNotPending).",
+          "message": "the job is not pending"
+        },
+        {
+          "code": "RM.JOB.NO_TASKS",
+          "identifier": "RunMat:submit:NoTasks",
+          "when": "submit is called on a job without tasks.",
+          "message": "the job has no tasks"
+        },
+        {
+          "code": "RM.JOB.NOT_SUBMITTED",
+          "identifier": "RunMat:wait:JobNotSubmitted",
+          "when": "wait or fetchOutputs is called on a job before submit (fetchOutputs reports RunMat:fetchOutputs:JobNotSubmitted).",
+          "message": "the job was not submitted"
+        },
+        {
+          "code": "RM.JOB.TASK_INPUT",
+          "identifier": "RunMat:createTask:InvalidFunction",
+          "when": "The task function is not a function handle or function name; RunMat:createTask:InvalidOutputCount and RunMat:createTask:InvalidArguments report an output count that is not a nonnegative integer and arguments that are not a cell array.",
+          "message": "invalid task definition"
+        },
+        {
+          "code": "RM.JOB.OUTPUTS",
+          "identifier": "RunMat:submit:TooManyOutputs",
+          "when": "submit is called with an output argument; submit returns none.",
+          "message": "submit does not return an output"
         }
       ]
     },
@@ -275054,6 +276573,42 @@
           "backend": "HostOnly",
           "overload": "StructuralParameter",
           "notes": "Construction stores option values as supplied; it does not convert wide integer controls through double. Downstream training has its own supported-option and range checks."
+        }
+      ]
+    },
+    {
+      "name": "trainingProgressMonitor",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "monitor = trainingProgressMonitor(Name=Value)",
+          "inputs": [
+            {
+              "name": "Name,Value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Names and values."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "monitor",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Training progress monitor handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.DEEP_LEARNING.PROGRESS_MONITOR_INVALID_INPUT",
+          "identifier": "RunMat:trainingProgressMonitor:InvalidInput",
+          "when": "A monitor handle, option, metric or information name, or value is invalid.",
+          "message": "invalid training progress monitor argument"
         }
       ]
     },
