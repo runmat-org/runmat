@@ -758,6 +758,7 @@ pub(in crate::builtins::deep_learning) fn replace_layer_connections(
 /// Layer-level edges `(source, destination)` of a LayerGraph or network for
 /// plotting: named ports are dropped, and a graph without a connection
 /// table connects its layers in order.
+#[cfg(feature = "plot-core")]
 pub(in crate::builtins::deep_learning) fn layer_edges(
     source: &Value,
     names: &[String],

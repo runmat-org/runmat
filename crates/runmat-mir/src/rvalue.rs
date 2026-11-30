@@ -117,7 +117,7 @@ impl MirRvalue {
                             })
                         }
                         Some(crate::MirSubscriptStep::Index(indexing)) => {
-                            indexing.kind == runmat_hir::IndexKind::Paren
+                            indexing.kind == runmat_types::IndexKind::Paren
                         }
                         _ => false,
                     }
