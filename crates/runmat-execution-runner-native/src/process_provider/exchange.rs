@@ -193,6 +193,9 @@ async fn read_response(
             WorkerProcessMessage::CollectiveRequest { .. } => {
                 return Err("durable program attempts do not serve worker collectives".into());
             }
+            WorkerProcessMessage::SecretRequest { .. } => {
+                return Err("durable program attempts do not relay secret requests".into());
+            }
             WorkerProcessMessage::InfrastructureFailure { message }
             | WorkerProcessMessage::RetirementUnverified { message } => return Err(message),
         }

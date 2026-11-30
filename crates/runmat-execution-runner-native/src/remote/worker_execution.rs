@@ -272,6 +272,7 @@ pub(super) async fn execute(
                 console_owner,
                 console_sink: None,
                 attachments: None,
+                secret_vault: None,
             },
         )
         .await;
@@ -456,6 +457,7 @@ async fn execute_direct(
             console_owner: None,
             console_sink: None,
             attachments: None,
+            secret_vault: None,
         },
     )
     .await

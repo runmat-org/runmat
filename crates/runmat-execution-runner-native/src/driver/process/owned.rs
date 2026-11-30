@@ -69,6 +69,12 @@ pub(crate) trait OwnedProcessControl:
     ) -> Result<runmat_execution::CollectiveResponse, String> {
         Err("Graph attempt has no admitted collective authority".into())
     }
+    /// The submitting session's secret store, for the worker's getSecret.
+    fn secret_relay(
+        &self,
+    ) -> Option<std::sync::Arc<dyn runmat_runtime::context::SecretVaultRelay>> {
+        None
+    }
 }
 pub(super) struct LocalControl<'a> {
     pub(super) driver: &'a LocalDriver,
@@ -149,6 +155,11 @@ impl OwnedProcessControl for LocalControl<'_> {
         request: runmat_execution::CollectiveRequest,
     ) -> Result<runmat_execution::CollectiveResponse, String> {
         self.driver.collectives.execute(request, self.completion)
+    }
+    fn secret_relay(
+        &self,
+    ) -> Option<std::sync::Arc<dyn runmat_runtime::context::SecretVaultRelay>> {
+        self.completion.secret_relay.clone()
     }
 }
 
@@ -878,6 +889,31 @@ pub(super) async fn run_process(
                             }
                         }
                     }
+                }
+                WorkerProcessMessage::SecretRequest { request } => {
+                    // The session's store answers on a blocking thread; the
+                    // request and reply never enter a log.
+                    let relay = completion.secret_relay();
+                    let operation = tokio::task::spawn_blocking(move || {
+                        use runmat_runtime::context::secret_vault_wire::{parse_request, reply_json};
+                        let reply = match relay {
+                            Some(relay) => parse_request(&request.0).and_then(|request| relay.request(request)),
+                            None => Err(runmat_runtime::context::SecretVaultError::Unavailable),
+                        };
+                        crate::protocol::SecretWire(reply_json(&reply))
+                    });
+                    tokio::pin!(operation);
+                    let reply = loop { tokio::select! {
+                        reply = &mut operation => break reply.map_err(|error| TransferFailure::Infrastructure(error.to_string()))?,
+                        _ = tokio::time::sleep(Duration::from_millis(10)) => {
+                            if completion.is_cancelled() { return Err(TransferFailure::Cancelled); }
+                        }
+                    }};
+                    let payload = serde_json::to_vec(&WorkerDriverMessage::SecretReply { reply })
+                        .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?;
+                    tokio::time::timeout(Duration::from_secs(5), write_payload(&mut writer, &payload, limits)).await
+                        .map_err(|_| TransferFailure::Infrastructure("secret reply delivery exceeded its bound".into()))?
+                        .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?;
                 }
                 WorkerProcessMessage::Console { record } => {
                     let receiver = console_receiver

@@ -58,7 +58,7 @@ pub const GETSECRET_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         semantic_kind: BuiltinSemanticKind::General,
         workspace_effect: None,
         environment_effect: None,
-        effects: READ_EFFECTS,
+        effects: SECRET_VALUE_READ_EFFECTS,
         capabilities: &[],
     },
     placement: BuiltinPlacementContract {

@@ -110,7 +110,16 @@ pub(crate) async fn prepare(
     if backend == PoolBackend::Serial || worker_budget <= 1 {
         return Err(ParallelPlacementRejection::NoWorkerCapacity);
     }
-    if let Some(effect) = unsupported_worker_effect(backend, &executable.contract.effects) {
+    // A local worker process asks its parent for secrets, and the parent
+    // answers from this session's store; a store reachable only from this
+    // thread keeps the region here.
+    let secrets_relayed = runtime
+        .service_ports()
+        .secret_vault()
+        .is_none_or(|vault| vault.relay().is_some());
+    if let Some(effect) =
+        unsupported_worker_effect(backend, &executable.contract.effects, secrets_relayed)
+    {
         return Err(ParallelPlacementRejection::UnsafeEffect(effect));
     }
 
@@ -201,13 +210,27 @@ pub(crate) async fn prepare(
 /// worker program executors: both await the VM region interpreter. This is not
 /// authority for ambient effects (I/O, workspace mutation, callbacks, etc.),
 /// nor proof that an arbitrary remote backend provides the same async contract.
-fn unsupported_worker_effect(backend: PoolBackend, effects: &EffectSet) -> Option<EffectKind> {
+fn unsupported_worker_effect(
+    backend: PoolBackend,
+    effects: &EffectSet,
+    secrets_relayed: bool,
+) -> Option<EffectKind> {
     effects.0.iter().copied().find(|effect| match effect {
         EffectKind::MayThrow | EffectKind::Randomness => false,
         EffectKind::MaySuspend => !matches!(
             backend,
             PoolBackend::LocalProcesses | PoolBackend::BrowserWorkers
         ),
+        // A browser worker reaches the client's secret store through its
+        // host's relay (WorkerProgramInvocation.setSecretHandler); a local
+        // worker process through its parent, which answers from the client's
+        // store. Remote worker sessions have no route to the client's store,
+        // so their regions stay on the client.
+        EffectKind::SecretRead => match backend {
+            PoolBackend::BrowserWorkers => false,
+            PoolBackend::LocalProcesses => !secrets_relayed,
+            _ => true,
+        },
         _ => true,
     })
 }
@@ -245,35 +268,89 @@ mod tests {
                 .collect(),
         );
         assert_eq!(
-            unsupported_worker_effect(PoolBackend::LocalProcesses, &effects),
+            unsupported_worker_effect(PoolBackend::LocalProcesses, &effects, true),
             None
         );
         assert_eq!(
-            unsupported_worker_effect(PoolBackend::BrowserWorkers, &effects),
+            unsupported_worker_effect(PoolBackend::BrowserWorkers, &effects, true),
             None
         );
         assert_eq!(
-            unsupported_worker_effect(PoolBackend::Remote, &effects),
+            unsupported_worker_effect(PoolBackend::Remote, &effects, true),
             Some(EffectKind::MaySuspend)
+        );
+
+        let secret_read = EffectSet(
+            [
+                EffectKind::SecretRead,
+                EffectKind::MaySuspend,
+                EffectKind::MayThrow,
+            ]
+            .into_iter()
+            .collect(),
+        );
+        for backend in [PoolBackend::BrowserWorkers, PoolBackend::LocalProcesses] {
+            assert_eq!(unsupported_worker_effect(backend, &secret_read, true), None);
+        }
+        assert_eq!(
+            unsupported_worker_effect(PoolBackend::LocalProcesses, &secret_read, false),
+            Some(EffectKind::SecretRead)
+        );
+        assert_eq!(
+            unsupported_worker_effect(PoolBackend::Remote, &secret_read, true),
+            Some(EffectKind::SecretRead)
         );
 
         for unsafe_effect in [
             EffectKind::WorkspaceWrite,
+            EffectKind::EnvironmentRead,
             EffectKind::FilesystemRead,
             EffectKind::HostCallback,
             EffectKind::Unknown,
         ] {
             let effects = EffectSet([unsafe_effect].into_iter().collect());
             assert_eq!(
-                unsupported_worker_effect(PoolBackend::LocalProcesses, &effects),
+                unsupported_worker_effect(PoolBackend::LocalProcesses, &effects, true),
                 Some(unsafe_effect)
             );
         }
         let randomness = EffectSet([EffectKind::Randomness].into_iter().collect());
         assert_eq!(
-            unsupported_worker_effect(PoolBackend::Remote, &randomness),
+            unsupported_worker_effect(PoolBackend::Remote, &randomness, true),
             None,
             "randomness admission remains governed by the existing policy"
+        );
+    }
+
+    #[test]
+    fn parfor_get_secret_runs_on_browser_and_local_process_workers() {
+        let ast = runmat_parser::parse(
+            "ok = zeros(1, 2); parfor i = 1:2; ok(i) = getSecret(\"k\") == \"v\"; end",
+        )
+        .expect("parse secret parfor");
+        let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty())
+            .expect("lower secret parfor HIR");
+        let mir =
+            runmat_mir::lowering::lower_assembly(&hir.assembly).expect("lower secret parfor MIR");
+        let analysis = runmat_mir::analysis::analyze_assembly(&mir);
+        let region = analysis
+            .parallel
+            .parfor_regions
+            .first()
+            .expect("classified secret parfor");
+        assert!(region.effects.0.contains(&EffectKind::SecretRead));
+        assert!(!region.effects.0.contains(&EffectKind::EnvironmentRead));
+        assert_eq!(
+            unsupported_worker_effect(PoolBackend::BrowserWorkers, &region.effects, false),
+            None
+        );
+        assert_eq!(
+            unsupported_worker_effect(PoolBackend::LocalProcesses, &region.effects, true),
+            None
+        );
+        assert_eq!(
+            unsupported_worker_effect(PoolBackend::Remote, &region.effects, true),
+            Some(EffectKind::SecretRead)
         );
     }
 
@@ -294,7 +371,7 @@ mod tests {
             .expect("classified numeric parfor");
         assert!(region.effects.0.contains(&EffectKind::MaySuspend));
         assert_eq!(
-            unsupported_worker_effect(PoolBackend::LocalProcesses, &region.effects),
+            unsupported_worker_effect(PoolBackend::LocalProcesses, &region.effects, true),
             None
         );
     }

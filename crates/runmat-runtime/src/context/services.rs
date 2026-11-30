@@ -2302,6 +2302,13 @@ impl RuntimeServicePorts {
         Rc::make_mut(&mut self.shared).fea_run_admission = Some(admission);
         self
     }
+    /// Remove the session secret vault: the getSecret family then reports
+    /// `RunMat:<builtin>:Unavailable`.
+    pub fn without_secret_vault(mut self) -> Self {
+        Rc::make_mut(&mut self.shared).secret_vault = None;
+        self
+    }
+
     /// Omit the physical owned-CPU service. NeverYield embeddings execute
     /// supported kernels inline; cooperative native hosts require a CPU service.
     pub fn without_blocking_cpu(mut self) -> Self {

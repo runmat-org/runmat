@@ -147,7 +147,8 @@ impl BuiltinCatalogEntry {
                 workspace: effects.0.contains(&EffectKind::WorkspaceRead)
                     || effects.0.contains(&EffectKind::WorkspaceWrite),
                 environment: effects.0.contains(&EffectKind::EnvironmentRead)
-                    || effects.0.contains(&EffectKind::EnvironmentWrite),
+                    || effects.0.contains(&EffectKind::EnvironmentWrite)
+                    || effects.0.contains(&EffectKind::SecretRead),
                 filesystem: effects.0.contains(&EffectKind::FilesystemRead)
                     || effects.0.contains(&EffectKind::FilesystemWrite),
                 network: effects.0.contains(&EffectKind::Network),

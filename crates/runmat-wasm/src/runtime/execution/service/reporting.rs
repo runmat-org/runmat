@@ -24,14 +24,11 @@ impl BrowserExecutionService {
                 .unwrap_or_default();
         }
         let proof = BackendReport::for_request(&attempt.request, AttemptReport::Retired);
-        if retirement_certified
-            && attempt.cancellation_requested_at.is_some()
-            && matches!(report.report, AttemptReport::Succeeded { .. })
-        {
+        if retirement_certified && attempt.cancellation_requested_at.is_some() {
             if let AttemptReport::Succeeded { result } = &report.report {
                 report.unsuccessful_resources = result.resources().cloned().map(Box::new);
             }
-            report.report = AttemptReport::Retired;
+            report.report = report.report.after_certified_cancellation();
         }
         let mut actions = state
             .driver
