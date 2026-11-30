@@ -130,6 +130,23 @@ pub(crate) async fn dispatch_explicit_context_open(
     }
 }
 
+/// Read the popup state from the host's acknowledged frame. When the current
+/// scene has no acknowledged frame yet, present it first and read again; the
+/// state is never guessed.
+#[cfg(any(test, feature = "app-ui"))]
+pub(super) async fn presented_popup_readback(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    selection: &GraphicsPropertySelection,
+    name: &'static str,
+) -> BuiltinResult<runmat_plot::plots::app_geometry::ContextPopupReadback> {
+    if let Some(readback) = optional_popup_readback(runtime, work, selection, name)? {
+        return Ok(readback);
+    }
+    crate::builtins::plotting::drawnow::present_without_callbacks(runtime, name).await?;
+    legacy_popup_readback(runtime, work, selection, name)
+}
+
 #[cfg(any(test, feature = "app-ui"))]
 pub(super) fn legacy_popup_readback(
     runtime: &RuntimeContext,
@@ -137,6 +154,21 @@ pub(super) fn legacy_popup_readback(
     selection: &GraphicsPropertySelection,
     name: &'static str,
 ) -> BuiltinResult<runmat_plot::plots::app_geometry::ContextPopupReadback> {
+    optional_popup_readback(runtime, work, selection, name)?.ok_or_else(|| {
+        error(
+            name,
+            "ContextMenu visibility requires an acknowledged selected viewport",
+        )
+    })
+}
+
+#[cfg(any(test, feature = "app-ui"))]
+fn optional_popup_readback(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    selection: &GraphicsPropertySelection,
+    name: &'static str,
+) -> BuiltinResult<Option<runmat_plot::plots::app_geometry::ContextPopupReadback>> {
     work.check()?;
     let presentation = runtime
         .service_ports()
@@ -148,13 +180,10 @@ pub(super) fn legacy_popup_readback(
             selection.figure_receiver(),
             selection.scene_lease(),
             selection.receiver(),
-        )?
-        .ok_or_else(|| {
-            error(
-                name,
-                "ContextMenu visibility requires an acknowledged selected viewport",
-            )
-        })?;
+        )?;
+    let Some(result) = result else {
+        return Ok(None);
+    };
     work.check()?;
     let guard = registry();
     let state = owned_figure(&guard, runtime, selection, name)?;
@@ -168,7 +197,7 @@ pub(super) fn legacy_popup_readback(
             "ContextMenu retired during visibility readback",
         ));
     }
-    Ok(result)
+    Ok(Some(result))
 }
 
 #[cfg(any(test, feature = "app-ui"))]
@@ -205,7 +234,7 @@ pub(super) async fn set_legacy_popup_visibility(
         // completed successor frame. The callback can still settle normally.
         return Ok(());
     }
-    let readback = legacy_popup_readback(runtime, work, selection, name)?;
+    let readback = presented_popup_readback(runtime, work, selection, name).await?;
     let posted = match (visible, readback) {
         (true, ContextPopupReadback::Posted(_)) | (false, ContextPopupReadback::Hidden) => return Ok(()),
         (false, ContextPopupReadback::Posted(posted)) => posted,

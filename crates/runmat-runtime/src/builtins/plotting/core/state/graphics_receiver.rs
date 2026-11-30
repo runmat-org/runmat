@@ -2617,11 +2617,11 @@ mod tests {
                 .is_err(),
                 "an unproved UI interaction cannot take the ordinary event path"
             );
-            let ui_axes = crate::builtins::plotting::uiaxes::uiaxes_builtin(
+            let ui_axes = futures::executor::block_on(crate::builtins::plotting::uiaxes::uiaxes_builtin(
                 Some(runtime.clone()),
                 BuiltinArguments::from_borrowed(std::slice::from_ref(app.value()), Some(&runtime))
                     .unwrap(),
-            )
+            ))
             .unwrap();
             attach(ui_axes.value(), Some(app_open.value())).unwrap();
             let app_axes = select(ui_axes.value());
@@ -3341,14 +3341,14 @@ mod tests {
                 ],
             )
             .unwrap();
-            let mixed_axes = crate::builtins::plotting::uiaxes::uiaxes_builtin(
+            let mixed_axes = futures::executor::block_on(crate::builtins::plotting::uiaxes::uiaxes_builtin(
                 Some(runtime.clone()),
                 BuiltinArguments::from_borrowed(
                     std::slice::from_ref(clear_figure.value()),
                     Some(&runtime),
                 )
                 .unwrap(),
-            )
+            ))
             .unwrap();
             attach(mixed_axes.value(), Some(visible_context.value())).unwrap();
             attach(clear_figure.value(), Some(retained_context.value())).unwrap();

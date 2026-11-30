@@ -8,6 +8,9 @@ use runmat_plot::plots::Figure;
 pub(crate) struct AppAxesPlan {
     pub(crate) parent: Option<SelectedAppFigure>,
     pub(crate) edits: AppAxesEdits,
+    /// Other name/value pairs, set on the new axes in caller order before
+    /// its CreateFcn runs.
+    pub(crate) deferred: Vec<Value>,
 }
 
 #[derive(Default)]
@@ -122,6 +125,7 @@ pub(crate) fn prepare_app_axes(
         ));
     }
     let mut edits = AppAxesEdits::default();
+    let mut deferred = Vec::new();
     for pair in args.chunks_exact(2) {
         let key = ValidatedStyleValue::new(&pair[0], builtin)?
             .text()
@@ -155,15 +159,14 @@ pub(crate) fn prepare_app_axes(
                     builtin,
                 )?);
             }
-            _ => {
-                return Err(plotting_error(
-                    builtin,
-                    format!("uiaxes: unsupported property `{key}`"),
-                ))
-            }
+            _ => deferred.extend([pair[0].clone(), value.clone()]),
         }
     }
-    Ok(AppAxesPlan { parent, edits })
+    Ok(AppAxesPlan {
+        parent,
+        edits,
+        deferred,
+    })
 }
 
 fn require_parent(

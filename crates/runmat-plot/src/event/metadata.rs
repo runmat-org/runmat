@@ -268,6 +268,8 @@ pub struct SerializedAxesMetadata {
     pub next_plot: Option<AxesNextPlot>,
     #[serde(default)]
     pub y_direction: crate::plots::figure::YDirection,
+    #[serde(default, skip_serializing_if = "crate::plots::figure::AxesRulerStyle::is_default")]
+    pub ruler: crate::plots::figure::AxesRulerStyle,
     #[serde(default, skip_serializing_if = "is_cartesian_axes_kind")]
     pub axes_kind: SerializedAxesKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]

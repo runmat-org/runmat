@@ -134,7 +134,7 @@ fn resolve_colororder_target(
     }
 }
 
-fn parse_color_order(value: &Value) -> BuiltinResult<Vec<Vec4>> {
+pub(crate) fn parse_color_order(value: &Value) -> BuiltinResult<Vec<Vec4>> {
     if let Some(text) = value_as_string(value).map_err(|source| {
         crate::builtins::plotting::plotting_error_with_source(
             "colororder",
@@ -269,7 +269,7 @@ fn rgb_triplet(r: f64, g: f64, b: f64) -> BuiltinResult<Vec4> {
     Ok(Vec4::new(r as f32, g as f32, b as f32, 1.0))
 }
 
-fn colors_to_tensor(colors: Vec<Vec4>) -> Value {
+pub(crate) fn colors_to_tensor(colors: Vec<Vec4>) -> Value {
     let rows = colors.len();
     let mut data = Vec::with_capacity(rows * 3);
     for color in &colors {

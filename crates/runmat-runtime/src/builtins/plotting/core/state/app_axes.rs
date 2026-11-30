@@ -373,6 +373,58 @@ pub(crate) fn read_grid_property(
     Ok(value)
 }
 
+/// InnerPosition (or, under PositionConstraint 'innerposition', OuterPosition)
+/// of a UIAxes outside a grid, measured by the host in the axes Units.
+pub(crate) fn read_measured_position(
+    runtime: Option<&RuntimeContext>,
+    selection: &GraphicsPropertySelection,
+    inner: bool,
+    name: &'static str,
+) -> BuiltinResult<Value> {
+    let fail = |detail| grid_axes_error(name, detail);
+    let runtime = runtime.ok_or_else(|| fail("requires the original axes runtime"))?;
+    let work = CoordinateWork::admit(Some(runtime), name)?;
+    let GraphicsReceiverKind::Axes { index, .. } = selection.receiver().kind() else {
+        return Err(fail("requires exact axes"));
+    };
+    let units = {
+        let guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|cause| map_figure_error(name, cause))?;
+        let meta = state.figure.axes_metadata(index).expect("selected axes");
+        runmat_plot::plots::figure::AxesPositionUnits::parse(&meta.units)
+    };
+    work.check()?;
+    let geometry = runtime
+        .service_ports()
+        .require_graphics_presentation(name)
+        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
+        .presented_grid_axes_geometry(
+            runtime,
+            selection.figure_receiver(),
+            selection.scene_lease(),
+            index,
+        )?
+        .ok_or_else(|| fail("axes geometry needs a measured selected viewport"))?;
+    let bounds = if inner {
+        geometry.inner_position
+    } else {
+        geometry.position
+    };
+    let units = units.ok_or_else(|| fail("character units require host control-font metrics"))?;
+    let bounds = runmat_plot::plots::figure::AxesPositionUnits::Pixels
+        .convert(bounds, units, geometry.parent_size)
+        .ok_or_else(|| fail("axes geometry cannot be represented in the requested Units"))?;
+    work.check()?;
+    selection
+        .ensure_current()
+        .map_err(|cause| map_figure_error(name, cause))?;
+    Tensor::new(bounds.to_vec(), vec![1, 4])
+        .map(Value::Tensor)
+        .map_err(|_| fail("axes position could not be materialized"))
+}
+
 pub(crate) fn reaccept_layout(
     runtime: Option<&RuntimeContext>,
     axes: &GraphicsPropertySelection,
@@ -652,6 +704,9 @@ pub(crate) async fn try_delete(
     let GraphicsReceiverKind::Axes { index, .. } = selection.receiver().kind() else {
         return Ok(false);
     };
+    if let Some(runtime) = runtime {
+        super::axes_language::run_lifecycle(runtime, &selection, false, NAME).await?;
+    }
     if !owns_grid_layout(&selection, NAME)? {
         return Ok(false);
     }

@@ -110,6 +110,8 @@ pub(super) struct AxesReceiverEntry {
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
     pub(super) context: super::app_menu::AxesContextState,
+    /// Tag, UserData and the ButtonDownFcn/CreateFcn/DeleteFcn values.
+    pub(super) language: super::axes_language::AxesLanguage,
     app_data: AppData,
     owner: Option<runmat_value::GraphicsReceiverOwner>,
     #[cfg(any(
@@ -140,6 +142,7 @@ impl AxesReceiverEntry {
                 all(feature = "plot-web", target_arch = "wasm32")
             ))]
             context: super::app_menu::AxesContextState::default(),
+            language: Default::default(),
             app_data: AppData::default(),
             owner: Some(owner),
             #[cfg(any(

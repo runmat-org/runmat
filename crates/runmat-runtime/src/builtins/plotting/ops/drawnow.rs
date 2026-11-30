@@ -162,6 +162,33 @@ async fn drawnow_in_context(
     }
 }
 
+/// Present the current scenes without running queued callbacks, so a
+/// property read can observe the host's acknowledged frame.
+pub(crate) async fn present_without_callbacks(
+    runtime: &RuntimeContext,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let service = runtime
+        .service_ports()
+        .require_graphics_presentation(name)
+        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
+        .clone();
+    let request = request_for(DrawNowControl::NoCallbacks);
+    crate::context::await_graphics_completion(
+        runtime,
+        service.prepare_flush_in_context(runtime, request)?,
+        cancelled_flush,
+        || {
+            drawnow_error(
+                &runmat_builtins::DRAWNOW_ERROR_PRESENTATION,
+                "host completion returned no receipt",
+            )
+        },
+    )
+    .await
+    .map(|_| ())
+}
+
 fn request_for(control: DrawNowControl) -> GraphicsFlushRequest {
     match control {
         DrawNowControl::Full => GraphicsFlushRequest {

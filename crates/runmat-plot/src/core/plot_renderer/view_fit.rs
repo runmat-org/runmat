@@ -378,6 +378,11 @@ impl PlotRenderer {
             direction.orient(ndc_bottom, ndc_bottom, ndc_top),
             direction.orient(ndc_top, ndc_bottom, ndc_top),
         );
+        let x_direction = self.overlay_x_direction_for_axes(0);
+        let (ndc_left, ndc_right) = (
+            x_direction.orient(ndc_left, ndc_left, ndc_right),
+            x_direction.orient(ndc_right, ndc_left, ndc_right),
+        );
 
         // data_bounds passed in from caller: (x_min, y_min, x_max, y_max)
         let (x_min, y_min, x_max, y_max) = (0.0_f64, 0.0_f64, 1.0_f64, 1.0_f64);

@@ -403,6 +403,40 @@ fn on_off(value: bool) -> &'static str {
     }
 }
 
+/// `Visible` of a ContextMenu, read from a presented frame. `None` when the
+/// selection is not a ContextMenu.
+#[cfg(any(test, feature = "app-ui"))]
+pub(crate) async fn read_context_visible(
+    runtime: Option<&RuntimeContext>,
+    selection: &GraphicsPropertySelection,
+    name: &'static str,
+) -> BuiltinResult<Option<Value>> {
+    use runmat_plot::plots::app_geometry::ContextPopupReadback;
+    let Some(runtime) = runtime else {
+        return Ok(None);
+    };
+    let work = CoordinateWork::admit(Some(runtime), name)?;
+    let is_context = {
+        let _scope = runtime.enter();
+        let guard = registry();
+        let state = owned_figure(&guard, runtime, selection, name)?;
+        state
+            .app_menus
+            .entry(selection.receiver())
+            .is_some_and(|entry| entry.role == Role::Context)
+    };
+    if !is_context {
+        return Ok(None);
+    }
+    let posted = matches!(
+        context::presented_popup_readback(runtime, &work, selection, name).await?,
+        ContextPopupReadback::Posted(_)
+    );
+    Ok(Some(Value::CharArray(runmat_value::CharArray::new_row(
+        on_off(posted),
+    ))))
+}
+
 pub(crate) fn read(
     runtime: Option<&RuntimeContext>,
     selection: &GraphicsPropertySelection,

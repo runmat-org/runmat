@@ -76,6 +76,7 @@ impl From<AxesMetadata> for SerializedAxesMetadata {
             presentation: value.presentation,
             next_plot: value.next_plot,
             y_direction: value.y_direction,
+            ruler: value.ruler,
             axes_kind: value.axes_kind.into(),
             overlay_parent: value.overlay_parent,
             app_grid_placement: value.app_grid_placement,
@@ -154,6 +155,7 @@ impl From<SerializedAxesMetadata> for AxesMetadata {
                     .then_some(crate::plots::figure::AxesNextPlot::ReplaceChildren)
             }),
             y_direction: value.y_direction,
+            ruler: value.ruler,
             axes_kind: value.axes_kind.into(),
             overlay_parent: value.overlay_parent,
             app_grid_placement: value.app_grid_placement,

@@ -196,6 +196,7 @@ fn project_axes_metadata(
         retired: source.retired,
         colormap_length: source.colormap_length,
         y_direction: source.y_direction,
+        ruler: source.ruler.clone(),
         presentation: source.presentation,
         next_plot: source.next_plot,
         axes_kind: source.axes_kind,

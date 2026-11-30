@@ -1,7 +1,10 @@
 //! Shared readback for Axes properties that live in committed metadata.
 
 use super::*;
-use runmat_plot::plots::figure::{AxesPresentation, YDirection};
+use runmat_plot::plots::figure::{
+    AxesPresentation, AxesRulerStyle, TickDirection, YDirection, DEFAULT_AXES_LINE_WIDTH,
+    DEFAULT_RULER_COLOR,
+};
 use runmat_plot::plots::AxesMetadata;
 
 #[derive(Clone, Copy)]
@@ -36,6 +39,13 @@ pub(crate) enum AxesStoredProperty {
     XTickLabelRotation,
     YTickLabelRotation,
     TickLabelInterpreter,
+    Color,
+    XColor,
+    YColor,
+    XDir,
+    TickDir,
+    LineWidth,
+    PositionConstraint,
 }
 
 #[derive(Clone)]
@@ -124,6 +134,13 @@ impl AxesStoredProperty {
             "xticklabelrotation" => Self::XTickLabelRotation,
             "ticklabelinterpreter" => Self::TickLabelInterpreter,
             "yticklabelrotation" => Self::YTickLabelRotation,
+            "color" => Self::Color,
+            "xcolor" => Self::XColor,
+            "ycolor" => Self::YColor,
+            "xdir" => Self::XDir,
+            "tickdir" => Self::TickDir,
+            "linewidth" => Self::LineWidth,
+            "positionconstraint" => Self::PositionConstraint,
             _ => return None,
         })
     }
@@ -184,8 +201,118 @@ impl AxesStoredProperty {
                     .clone()
                     .unwrap_or_else(|| "tex".to_string()),
             )),
+            Self::Color => match meta.ruler.color {
+                Some([_, _, _, alpha]) if alpha <= 0.0 => text("none"),
+                Some([r, g, b, _]) => rgb([r, g, b]),
+                None => Triple([1.0, 1.0, 1.0]),
+            },
+            Self::XColor => rgb(meta.ruler.x_color.unwrap_or(DEFAULT_RULER_COLOR)),
+            Self::YColor => rgb(meta.ruler.y_color.unwrap_or(DEFAULT_RULER_COLOR)),
+            Self::XDir => text(meta.ruler.x_direction.as_str()),
+            Self::TickDir => text(meta.ruler.tick_dir.unwrap_or_default().as_str()),
+            Self::LineWidth => Number(f64::from(
+                meta.ruler.line_width.unwrap_or(DEFAULT_AXES_LINE_WIDTH),
+            )),
+            Self::PositionConstraint => text(if layout.ruler.inner_constraint {
+                "innerposition"
+            } else {
+                "outerposition"
+            }),
         })
     }
+}
+
+/// Colors read back at single precision, rounded to the stored 1e-4 grid.
+fn rgb(color: [f32; 3]) -> AxesStoredValue<'static> {
+    AxesStoredValue::Triple(color.map(|channel| (f64::from(channel) * 1e4).round() / 1e4))
+}
+
+/// Validate one ruler-style property and return the edit that stores it.
+pub(super) fn ruler_edit(
+    key: &str,
+    value: &Value,
+    input: ValidatedStyleValue<'_>,
+    builtin: &'static str,
+) -> BuiltinResult<Box<dyn FnOnce(&mut AxesRulerStyle)>> {
+    let opts = LineStyleParseOptions::generic(builtin);
+    let color = || -> BuiltinResult<[f32; 3]> {
+        let color = parse_color_value(&opts, value)?;
+        Ok([color.x, color.y, color.z])
+    };
+    let choice = |name: &str, choices: &[&'static str]| -> BuiltinResult<&'static str> {
+        let text = input.text().map(|text| text.trim().to_ascii_lowercase());
+        choices
+            .iter()
+            .copied()
+            .find(|choice| text.as_deref() == Some(*choice))
+            .ok_or_else(|| {
+                plotting_error(
+                    builtin,
+                    format!(
+                        "{builtin}: {name} must be {}",
+                        choices
+                            .iter()
+                            .map(|choice| format!("'{choice}'"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                )
+            })
+    };
+    Ok(match key {
+        "color" => {
+            let none = input
+                .text()
+                .is_some_and(|text| text.trim().eq_ignore_ascii_case("none"));
+            let rgba = if none {
+                [0.0, 0.0, 0.0, 0.0]
+            } else {
+                let [r, g, b] = color()?;
+                [r, g, b, 1.0]
+            };
+            Box::new(move |style| style.color = Some(rgba))
+        }
+        "xcolor" => {
+            let rgb = color()?;
+            Box::new(move |style| style.x_color = Some(rgb))
+        }
+        "ycolor" => {
+            let rgb = color()?;
+            Box::new(move |style| style.y_color = Some(rgb))
+        }
+        "xdir" => {
+            let reverse = choice("XDir", &["normal", "reverse"])? == "reverse";
+            Box::new(move |style| {
+                style.x_direction = if reverse {
+                    YDirection::Reverse
+                } else {
+                    YDirection::Normal
+                }
+            })
+        }
+        "tickdir" => {
+            let direction = TickDirection::parse(choice("TickDir", &["in", "out", "both", "none"])?)
+                .expect("checked TickDir");
+            Box::new(move |style| style.tick_dir = Some(direction))
+        }
+        "linewidth" => {
+            let width = value_as_f64(value)
+                .filter(|width| width.is_finite() && *width > 0.0)
+                .ok_or_else(|| {
+                    plotting_error(
+                        builtin,
+                        format!("{builtin}: LineWidth must be a positive finite scalar"),
+                    )
+                })?;
+            Box::new(move |style| style.line_width = Some(width as f32))
+        }
+        "positionconstraint" => {
+            let inner = choice("PositionConstraint", &["outerposition", "innerposition"])?
+                == "innerposition";
+            Box::new(move |style| style.inner_constraint = inner)
+        }
+        other => unreachable!("not a ruler property: {other}"),
+    })
 }
 
 pub(super) fn view_angles(value: &Value, builtin: &'static str) -> BuiltinResult<[f32; 2]> {
@@ -316,6 +443,23 @@ impl AxesStoredProperty {
             }
             Self::TickLabelInterpreter => {
                 Text(Cow::Owned(tick_label_interpreter_from_value(value, NAME)?))
+            }
+            Self::Color
+            | Self::XColor
+            | Self::YColor
+            | Self::XDir
+            | Self::TickDir
+            | Self::LineWidth
+            | Self::PositionConstraint => {
+                let mut style = AxesRulerStyle::default();
+                ruler_edit(&key.to_ascii_lowercase(), value, input, NAME)?(&mut style);
+                let meta = AxesMetadata {
+                    ruler: style,
+                    ..Default::default()
+                };
+                self.read(&meta, &meta)
+                    .expect("ruler properties always read")
+                    .into_owned()
             }
         })
     }

@@ -24,6 +24,9 @@ mod y_direction;
 #[path = "figure/geometry_source.rs"]
 mod geometry_source;
 pub use y_direction::YDirection;
+#[path = "figure/ruler_style.rs"]
+mod ruler_style;
+pub use ruler_style::{AxesRulerStyle, TickDirection, DEFAULT_AXES_LINE_WIDTH, DEFAULT_RULER_COLOR};
 #[path = "figure/dimensionality.rs"]
 mod dimensionality;
 #[path = "figure/axes_geometry.rs"]
@@ -254,6 +257,8 @@ pub struct AxesMetadata {
     pub retired: bool,
     pub colormap_length: usize,
     pub y_direction: YDirection,
+    /// Background, ruler colors and width, tick direction, XDir, PositionConstraint.
+    pub ruler: AxesRulerStyle,
     pub presentation: AxesPresentation,
     /// Absent on unconfigured ordinary axes; UI axes set their own default.
     pub next_plot: Option<AxesNextPlot>,

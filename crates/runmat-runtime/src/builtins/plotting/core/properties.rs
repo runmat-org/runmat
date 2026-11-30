@@ -2085,6 +2085,28 @@ fn apply_axes_property_with_runtime(
             )
             .map_err(|err| map_figure_error(builtin, err))
         }
+        "color" | "xcolor" | "ycolor" | "xdir" | "tickdir" | "linewidth"
+        | "positionconstraint" => {
+            let edit = axes_stored::ruler_edit(key, value, text_input, builtin)?;
+            super::state::set_ruler_style_for_axes_for_property(
+                authority, handle, axes_index, edit,
+            )
+            .map_err(|err| map_figure_error(builtin, err))
+        }
+        "colororder" => {
+            let colors = crate::builtins::plotting::colororder::parse_color_order(value)?;
+            super::state::set_color_order_for_axes_for_property(
+                authority, handle, axes_index, &colors,
+            )
+            .map_err(|err| map_figure_error(builtin, err))
+        }
+        "toolbar" | "interactions" => Err(plotting_error(
+            builtin,
+            format!(
+                "{builtin}: setting axes {} is not yet in this release",
+                if key == "toolbar" { "Toolbar" } else { "Interactions" }
+            ),
+        )),
         "yaxislocation" => {
             let location = axes_stored::y_axis_location(text_input, builtin)?;
             super::state::set_y_axis_location_for_axes_for_property(

@@ -6173,10 +6173,10 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
             .unwrap(),
             *grid.value()
         );
-        let axes = crate::builtins::plotting::uiaxes::uiaxes_builtin(
+        let axes = futures::executor::block_on(crate::builtins::plotting::uiaxes::uiaxes_builtin(
             Some(runtime.clone()),
             args(std::slice::from_ref(figure.value())),
-        )
+        ))
         .unwrap();
         let original = selected(figure.value());
         assert!(
@@ -6485,10 +6485,10 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         let visible_grid = new_grid("clear_visible_grid");
         let protected_grid = new_grid("clear_protected_grid");
         let new_axes = |parent: &Value| {
-            crate::builtins::plotting::uiaxes::uiaxes_builtin(
+            futures::executor::block_on(crate::builtins::plotting::uiaxes::uiaxes_builtin(
                 Some(runtime.clone()),
                 args(std::slice::from_ref(parent)),
-            )
+            ))
             .unwrap()
         };
         let visible_axes = new_axes(visible_grid.value());
