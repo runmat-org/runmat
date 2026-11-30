@@ -3,8 +3,8 @@ use runmat_value::Value;
 
 use crate::builtins::common::binary::BinaryInputPlan;
 use crate::builtins::common::broadcast::broadcast_shapes;
-use crate::object::dispatch::try_logical_overload;
 use crate::execution::{RootedValue, RootedValueLease, RootedValuesBuilder};
+use crate::object::dispatch::try_logical_overload;
 use crate::BuiltinResult;
 
 use super::{contract, evaluate, operand, provider};

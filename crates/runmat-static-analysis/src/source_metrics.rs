@@ -311,7 +311,10 @@ fn statement<'source>(
         Stmt::Persistent(_, span) => result
             .workspace_declarations
             .push((WorkspaceDeclaration::Persistent, *span)),
-        Stmt::Break(_) | Stmt::Continue(_) | Stmt::Return(_) | Stmt::Import { .. }
+        Stmt::Break(_)
+        | Stmt::Continue(_)
+        | Stmt::Return(_)
+        | Stmt::Import { .. }
         | Stmt::ImportFrom { .. } => {}
     }
 }

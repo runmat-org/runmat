@@ -1,6 +1,5 @@
 use runmat_value::Value;
 
-
 /// cellstr(C) of a categorical or nominal array: each element's category
 /// name as a character vector, '<undefined>' for undefined elements, in the
 /// shape of C (www.mathworks.com/help/matlab/ref/cellstr.html).

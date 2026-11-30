@@ -126252,7 +126252,7 @@
               "ty": "StringScalar",
               "arity": "Required",
               "default": null,
-              "description": "Function name string."
+              "description": "Function name or anonymous function text, as a character vector."
             }
           ]
         }
