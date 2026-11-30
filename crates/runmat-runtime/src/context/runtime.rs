@@ -634,7 +634,7 @@ impl RuntimeContext {
         mut self,
         program: crate::execution::DeferredGraphProgram,
     ) -> Self {
-        self.selected_graph_program = Some(program);
+        self.fields_mut().selected_graph_program = Some(program);
         self
     }
 
@@ -2656,7 +2656,7 @@ impl RuntimeContext {
         )?;
         let mut child =
             self.fork_worker_state(self.services.clone().for_isolated_script_worker(), false)?;
-        child.selected_script_parent = Some(self.local_identity());
+        child.fields_mut().selected_script_parent = Some(self.local_identity());
         Ok(child)
     }
 
