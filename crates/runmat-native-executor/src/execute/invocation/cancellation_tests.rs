@@ -88,10 +88,10 @@ fn invocation(source: &CancellationSource, mut work: PendingProbe) -> NativeInvo
         .runtime
         .clone()
         .with_cancellation_token(source.token());
-    state
-        .function
+    let terminator_site = state.function.blocks[0].terminator.site.clone();
+    std::rc::Rc::make_mut(&mut state.function)
         .expected_sites
-        .push(state.function.blocks[0].terminator.site.clone());
+        .push(terminator_site);
     let runtime = state.runtime.clone();
     if work.terminator_completion {
         let payload =

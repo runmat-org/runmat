@@ -71,6 +71,13 @@ impl<'a> From<&'a PlacementRevision> for PlacementRevisionRef<'a> {
     }
 }
 
+const CACHE_KEY_MEMO_ENTRIES: usize = 16;
+
+std::thread_local! {
+    static CACHE_KEY_MEMO: std::cell::RefCell<Vec<(PlacementSignature, Digest)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Allocation-free signature view for one managed selection. It is not a
 /// second wire schema: its serialized bytes and permit digest must match the
 /// owned portable signature exactly.
@@ -112,8 +119,40 @@ impl PlacementSignatureRef<'_> {
         Ok(())
     }
 
+    /// SHA-256 of the canonical serialized signature. The digest depends only
+    /// on the signature's fields, so a per-thread memo of recent signatures
+    /// returns the same digest without serializing and hashing again.
     pub fn cache_key(self) -> Digest {
-        Digest::sha256_serialized(&self).expect("placement signature view serializes")
+        if let Some(digest) = CACHE_KEY_MEMO.with(|memo| {
+            memo.borrow()
+                .iter()
+                .find(|(signature, _)| self.same_fields(signature))
+                .map(|(_, digest)| *digest)
+        }) {
+            return digest;
+        }
+        let digest = Digest::sha256_serialized(&self).expect("placement signature view serializes");
+        CACHE_KEY_MEMO.with(|memo| {
+            let mut memo = memo.borrow_mut();
+            if memo.len() >= CACHE_KEY_MEMO_ENTRIES {
+                memo.remove(0);
+            }
+            memo.push((self.to_owned(), digest));
+        });
+        digest
+    }
+
+    fn same_fields(self, other: &PlacementSignature) -> bool {
+        self.region == other.region
+            && self.operation == other.operation
+            && self.runtime_facts == other.runtime_facts
+            && self.provider_provenance == other.provider_provenance
+            && self.graph_output_authority == other.graph_output_authority
+            && self.revision.program == other.revision.program.as_ref()
+            && self.revision.catalog == other.revision.catalog
+            && self.revision.compiler == other.revision.compiler
+            && self.revision.authority == other.revision.authority
+            && self.revision.policy == other.revision.policy
     }
 
     pub fn permit_identity(self) -> Result<PlacementPermitIdentity, crate::ContractError> {
@@ -223,6 +262,30 @@ mod borrowed_signature_tests {
             owned.permit_identity().unwrap()
         );
         assert_eq!(borrowed.to_owned(), owned);
+
+        // A repeated key comes from the memo; every field change still keys
+        // the exact serialized bytes of the changed signature.
+        assert_eq!(
+            owned.cache_key(),
+            Digest::sha256_serialized(&owned).unwrap()
+        );
+        let mut changed = owned.clone();
+        changed.runtime_facts = Digest::sha256(b"other-facts");
+        assert_eq!(
+            changed.cache_key(),
+            Digest::sha256_serialized(&changed).unwrap()
+        );
+        assert_ne!(changed.cache_key(), owned.cache_key());
+        changed.provider_provenance = Some(Digest::sha256(b"provider"));
+        assert_eq!(
+            changed.cache_key(),
+            Digest::sha256_serialized(&changed).unwrap()
+        );
+        changed.revision.program = None;
+        assert_eq!(
+            changed.cache_key(),
+            Digest::sha256_serialized(&changed).unwrap()
+        );
 
         let without_program = PlacementSignature {
             region: None,

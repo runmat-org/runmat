@@ -2650,6 +2650,12 @@ fn remap_instr_slots(instr: &mut Instr, slot_remap: &HashMap<usize, usize>) {
             remap_slot(var_index, slot_remap);
             remap_emit_label(label, slot_remap);
         }
+        Instr::PlanRangeLoop { slots, .. } | Instr::NextRangeLoop { slots, .. } => {
+            *slots = slots.map(|mut slot| {
+                remap_slot(&mut slot, slot_remap);
+                slot
+            });
+        }
         _ => {}
     }
 }

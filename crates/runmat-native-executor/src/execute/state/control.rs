@@ -57,6 +57,25 @@ impl HostState {
         );
     }
 
+    /// The next binding of an active loop when its iterator needs no runtime
+    /// call: `Some(None)` ends the loop, `None` means await the iterator.
+    pub fn next_ready_for_iteration(
+        &mut self,
+        header: NativeBlockId,
+    ) -> NativeExecutorResult<Option<Option<runmat_runtime::native::NativeValueRef>>> {
+        let Some(next) = self
+            .active_for_loops
+            .get_mut(&header)
+            .and_then(|active| active.iterator.next_ready())
+        else {
+            return Ok(None);
+        };
+        next.map_err(NativeExecutorError::from)?
+            .map(|value| value.with_owned(|value| self.arena.insert(value, Some(&self.runtime))))
+            .transpose()
+            .map(Some)
+    }
+
     pub fn take_for_loop(&mut self, header: NativeBlockId) -> NativeExecutorResult<ActiveForLoop> {
         self.active_for_loops
             .remove(&header)

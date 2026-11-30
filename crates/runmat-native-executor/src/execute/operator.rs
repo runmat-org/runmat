@@ -69,6 +69,14 @@ fn evaluate_inner(
             state.arena.get(*reference).cloned()
         })
         .collect::<NativeExecutorResult<Vec<_>>>()?;
+    if selected_host_route.is_none() {
+        if let [left, right] = arguments.as_slice() {
+            if let Some(value) = runmat_runtime::scalar_double::binary(operator, left, right) {
+                drop(retained_roots);
+                return state.arena.insert(value, Some(&state.runtime));
+            }
+        }
+    }
     let name = operator
         .overload_name()
         .expect("short-circuit operators do not reach runtime evaluation");

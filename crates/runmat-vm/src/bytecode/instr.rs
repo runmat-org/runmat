@@ -351,6 +351,46 @@ pub enum AuthoredFreeCallOutputs {
     FromSlot(usize),
 }
 
+/// Frame slots a planned range loop reads and writes. `start`, `step` and
+/// `stop` hold the operands; the plan replaces `stop` with colon's planned
+/// last element and writes the element count and the next index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RangeLoopSlots {
+    pub start: usize,
+    pub step: usize,
+    pub stop: usize,
+    pub count: usize,
+    pub index: usize,
+    pub binding: usize,
+    pub entered: usize,
+}
+
+impl RangeLoopSlots {
+    pub fn all(&self) -> [usize; 7] {
+        [
+            self.start,
+            self.step,
+            self.stop,
+            self.count,
+            self.index,
+            self.binding,
+            self.entered,
+        ]
+    }
+
+    pub fn map(self, mut remap: impl FnMut(usize) -> usize) -> Self {
+        Self {
+            start: remap(self.start),
+            step: remap(self.step),
+            stop: remap(self.stop),
+            count: remap(self.count),
+            index: remap(self.index),
+            binding: remap(self.binding),
+            entered: remap(self.entered),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Instr {
     // Constant and variable loads.
@@ -415,6 +455,23 @@ pub enum Instr {
         scale: StochasticSourceOperand,
         randn_args: Vec<StochasticSourceOperand>,
         fallback_pc: usize,
+    },
+
+    // `for` over a range. The plan reads the start, step and stop slots once;
+    // real double scalars take the colon element rule, so the binding equals
+    // the matching column of `start:step:stop` bit for bit. Other operands
+    // (and a range colon rejects) jump to the cursor loop at `generic_pc`.
+    PlanRangeLoop {
+        slots: RangeLoopSlots,
+        generic_pc: usize,
+    },
+    // Bind the next planned element and fall through to the body jump, or
+    // jump to `exit_pc` when the plan is exhausted. A loop the plan sent to
+    // the cursor path jumps to its increment at `generic_pc`.
+    NextRangeLoop {
+        slots: RangeLoopSlots,
+        generic_pc: usize,
+        exit_pc: usize,
     },
 
     // Array construction and direct indexing.
@@ -1387,7 +1444,9 @@ impl Instr {
             Instr::EmitStackTop { .. } => effect(1, 1),
             Instr::EmitVar { .. }
             | Instr::EmitLocalScriptSecretMask
-            | Instr::StochasticEvolution { .. } => effect(0, 0),
+            | Instr::StochasticEvolution { .. }
+            | Instr::PlanRangeLoop { .. }
+            | Instr::NextRangeLoop { .. } => effect(0, 0),
         }
     }
 }

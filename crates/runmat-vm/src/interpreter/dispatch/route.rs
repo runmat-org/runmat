@@ -188,6 +188,8 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::LoadVarForStructAssignment(..)
         | Instr::StoreVar(..)
         | Instr::StochasticEvolution { .. }
+        | Instr::PlanRangeLoop { .. }
+        | Instr::NextRangeLoop { .. }
         | Instr::Jump(..)
         | Instr::Pop
         | Instr::Unpack(..)

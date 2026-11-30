@@ -192,12 +192,11 @@ fn execute_inner(
     if state.skip_optimized_site(request) {
         return Ok(NativeSiteOutcome::continue_execution());
     }
-    let block = state
-        .function
+    let function = std::rc::Rc::clone(&state.function);
+    let block = function
         .blocks
         .iter()
         .find(|block| block.id.0 == request.block)
-        .cloned()
         .ok_or_else(|| {
             NativeExecutorError::Host(format!("native block {} is unavailable", request.block))
         })?;
@@ -253,7 +252,6 @@ fn execute_inner(
             .instructions
             .iter()
             .find(|instruction| site_matches(instruction, request))
-            .cloned()
             .ok_or_else(|| {
                 NativeExecutorError::Host("native instruction site is unavailable".into())
             })?;
@@ -328,7 +326,13 @@ fn execute_inner(
             && state.has_for_loop(block.id)
             && matches!(block.terminator.kind, NativeTerminatorKind::For { .. });
         if !retained_for_iterable {
-            match execute_instruction(state, &instruction) {
+            let executed = match for_range_iterable(block, instruction) {
+                Some((output, body, (start, step, end))) => {
+                    execute_for_range(state, block.id, body, output, start, step, end)
+                }
+                None => execute_instruction(state, instruction),
+            };
+            match executed {
                 Ok(()) => state.finish_contextual_site()?,
                 Err(NativeExecutorError::CallSuspended) => {
                     return super::call_suspension::publish(state, call, request, exit);
@@ -405,6 +409,60 @@ fn runtime_source(
         start: source.span.start,
         end: source.span.end,
     }
+}
+
+type RangeOperands<'a> = (
+    &'a runmat_mir::MirOperand,
+    Option<&'a runmat_mir::MirOperand>,
+    &'a runmat_mir::MirOperand,
+);
+
+/// The `start:step:end` operands when `instruction` evaluates the iterable of
+/// the block's `for` terminator.
+fn for_range_iterable<'a>(
+    block: &'a runmat_native_codegen::NativeBlock,
+    instruction: &'a NativeInstruction,
+) -> Option<(
+    runmat_native_codegen::NativeValueId,
+    runmat_native_codegen::NativeBlockId,
+    RangeOperands<'a>,
+)> {
+    let NativeTerminatorKind::For { iterable, body, .. } = &block.terminator.kind else {
+        return None;
+    };
+    let NativeOperation::Rvalue {
+        value: runmat_mir::MirRvalue::Range { start, step, end },
+        ..
+    } = &instruction.operation
+    else {
+        return None;
+    };
+    match instruction.outputs.as_slice() {
+        [output] if output.value == *iterable => {
+            Some((output.value, body.target, (start, step.as_ref(), end)))
+        }
+        _ => None,
+    }
+}
+
+fn execute_for_range(
+    state: &mut HostState,
+    header: runmat_native_codegen::NativeBlockId,
+    body: runmat_native_codegen::NativeBlockId,
+    output: runmat_native_codegen::NativeValueId,
+    start: &runmat_mir::MirOperand,
+    step: Option<&runmat_mir::MirOperand>,
+    end: &runmat_mir::MirOperand,
+) -> NativeExecutorResult<()> {
+    match super::operand::evaluate_for_range(state, start, step, end)? {
+        super::operand::ForRangeIterable::Progression(iterator) => {
+            state.start_for_loop(header, body, iterator);
+        }
+        super::operand::ForRangeIterable::Value(value) => {
+            state.values.insert(output, value);
+        }
+    }
+    Ok(())
 }
 
 fn execute_instruction(
@@ -739,6 +797,15 @@ fn execute_terminator(
                     return super::call_suspension::begin_for_capture(state, source);
                 }
                 None => {}
+            }
+            // A range element or the end of the loop needs no runtime call:
+            // bind it here instead of suspending for the next column.
+            if let Some(next) = state.next_ready_for_iteration(block)? {
+                if let Some(reference) = next {
+                    state.observe_loop_backedge(terminator.site.point);
+                    return take_edge(state, body, 0, Some((*binding, reference)), None);
+                }
+                return take_edge(state, exit, 1, None, None);
             }
             super::call_suspension::begin_for_next(state, block)
         }

@@ -504,7 +504,7 @@ impl HostState {
             }));
         let source = function.source.0;
         let mut state = Self {
-            function,
+            function: std::rc::Rc::new(function),
             functions,
             runtime,
             inherited_catch,

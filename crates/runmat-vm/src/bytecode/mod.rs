@@ -55,7 +55,7 @@ pub use fusion_stage::{CompiledFusionStageStatement, FusionStageProjection};
 pub use instr::{
     AggregateElementSpec, BytecodeCodistributedOverload, BytecodeCollectiveOp,
     BytecodeDistributedBuildValidation, BytecodeDistributedOp, BytecodeSpmdHeader, EmitLabel,
-    Instr, StackEffect, StochasticSourceOperand,
+    Instr, RangeLoopSlots, StackEffect, StochasticSourceOperand,
 };
 #[cfg(feature = "native-accel")]
 pub(crate) use multi_store::CapturedImageInputs;

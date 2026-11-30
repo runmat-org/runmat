@@ -8,6 +8,11 @@ use std::process::ExitCode;
 const COMMAND_STACK_BYTES: usize = runmat::app::EXECUTION_STACK_BYTES;
 
 fn main() -> ExitCode {
+    #[cfg(all(
+        target_os = "linux",
+        any(feature = "blas-lapack", feature = "blas-only")
+    ))]
+    runmat_process_host::openblas_idle::bound_idle_spin();
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     let (graphics_port, graphics_owner) = runmat::app::native_graphics::main_thread_channel();
     let command = std::thread::Builder::new()

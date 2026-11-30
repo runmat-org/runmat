@@ -191,28 +191,30 @@ impl RuntimeSourceRef {
         // issued. A fork retains that verified digest in its admitted catalog.
         // Overlay imports are checked against it once at admission, not on
         // every bytecode/source lookup (which may occur for every call).
-        let active = crate::context::legacy::active()
-            .filter(|active| active.same_source_projection_owner(runtime));
-        let catalog = active
-            .as_ref()
-            .and_then(crate::context::RuntimeContext::source_catalog_view)
-            .or_else(|| runtime.source_catalog_view());
-        let catalog = catalog.as_ref().map(|catalog| catalog.borrow());
-        let catalog = catalog
-            .as_ref()
-            .map_or(sources.catalog.as_ref(), |view| view.current());
-        if sources
-            .leased_catalog
-            .get(&self.id)
-            .and_then(LeasedSource::live_info)
-            .is_some()
-        {
-            return (!catalog.contains_key(&self.id)).then_some(self.id);
-        }
-        (sources.inherited_authorities.contains(&self.id)
-            && sources.imported_identities.get(&self.id) == Some(&self.content)
-            && catalog.contains_key(&self.id))
-        .then_some(self.id)
+        // Borrow the active invocation in place; the catalog view is read
+        // without copying the whole context for each lookup.
+        crate::context::legacy::read_active(|active| {
+            let active = active.filter(|active| active.same_source_projection_owner(runtime));
+            let catalog = active
+                .and_then(crate::context::RuntimeContext::source_catalog_view)
+                .or_else(|| runtime.source_catalog_view());
+            let catalog = catalog.map(|catalog| catalog.borrow());
+            let catalog = catalog
+                .as_ref()
+                .map_or(sources.catalog.as_ref(), |view| view.current());
+            if sources
+                .leased_catalog
+                .get(&self.id)
+                .and_then(LeasedSource::live_info)
+                .is_some()
+            {
+                return (!catalog.contains_key(&self.id)).then_some(self.id);
+            }
+            (sources.inherited_authorities.contains(&self.id)
+                && sources.imported_identities.get(&self.id) == Some(&self.content)
+                && catalog.contains_key(&self.id))
+            .then_some(self.id)
+        })
     }
 
     pub fn source_id(self) -> SourceId {

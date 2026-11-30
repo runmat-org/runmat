@@ -26,6 +26,26 @@ impl Instr {
                 visit(*source_slot, VmSlotAccess::Other);
                 visit(*destination_slot, VmSlotAccess::Other);
             }
+            Instr::PlanRangeLoop { slots, .. } | Instr::NextRangeLoop { slots, .. } => {
+                for slot in [
+                    slots.start,
+                    slots.step,
+                    slots.stop,
+                    slots.count,
+                    slots.index,
+                ] {
+                    visit(slot, VmSlotAccess::LoadVar);
+                }
+                for slot in [
+                    slots.stop,
+                    slots.count,
+                    slots.index,
+                    slots.binding,
+                    slots.entered,
+                ] {
+                    visit(slot, VmSlotAccess::StoreVar);
+                }
+            }
             Instr::StochasticEvolution {
                 iteration_slot,
                 noise_slot,

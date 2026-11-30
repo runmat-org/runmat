@@ -64,7 +64,7 @@ fn numerical_site_loop_retires_payloads_before_invocation_teardown() {
                 RuntimeServicePorts::default().with_parallel(Rc::new(Parallel(ledger.clone()))),
             );
             let template = observed_state(&Rc::new(Probe::default()));
-            let mut function = template.function.clone();
+            let mut function = (*template.function).clone();
             drop(template);
             // Match ActiveInvocation::enter_once: a raw VTable callback does
             // not itself activate the selected runtime for nested allocations.

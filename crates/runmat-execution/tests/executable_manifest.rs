@@ -203,7 +203,7 @@ fn executable_manifest_round_trips_all_contract_families() {
     // Includes the explicit original dependency inventory in the manifest.
     assert_eq!(
         manifest().cache_key().unwrap().to_string(),
-        "sha256:25e3e3b15dc6572dbc7eaf9476787f7130d459175ade2a21f23bc9cd4441cd9d"
+        "sha256:e27bbdf283355b3095f7f93bec75a0f43d5a277dc506e7d94a6af44f3f23dcb8"
     );
 }
 
