@@ -719,6 +719,39 @@ impl RunMatSession {
         self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
     }
 
+    /// Remove this session's secret store. Cluster runs call this before
+    /// they install the server vault, so a run never reads the runner
+    /// machine's credential store.
+    pub fn clear_secret_vault(&mut self) {
+        let ports = self
+            .runtime_context
+            .service_ports()
+            .clone()
+            .without_secret_vault();
+        self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
+    }
+
+    /// Answer the getSecret family from the RunMat Server account vault at
+    /// `request_url` (see `runmat_runtime::context::ServerAccountSecretVault`).
+    /// Requests run on the session's host driver.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn install_server_secret_vault(
+        &mut self,
+        request_url: &str,
+        authority: runmat_runtime::context::ServerSecretVaultAuthority,
+    ) -> Result<(), runmat_runtime::context::SecretVaultError> {
+        let driver = super::host_driver::host_driver().map_err(|error| {
+            runmat_runtime::context::SecretVaultError::HostFailure(error.to_string())
+        })?;
+        let vault = runmat_runtime::context::ServerAccountSecretVault::new(
+            driver.handle().clone(),
+            request_url,
+            authority,
+        )?;
+        self.install_secret_vault(Rc::new(vault));
+        Ok(())
+    }
+
     /// Select a browser launcher without replacing console, interaction or
     /// graphics. Local file launch still requires a separate filesystem grant.
     pub fn install_external_web_service(

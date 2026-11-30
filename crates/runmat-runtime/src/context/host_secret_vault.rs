@@ -15,10 +15,15 @@ use zeroize::Zeroizing;
 mod memory;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+#[cfg(not(target_arch = "wasm32"))]
+mod server;
+pub mod wire;
 
 pub use memory::MemorySecretVault;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::NativeSecretVault;
+#[cfg(not(target_arch = "wasm32"))]
+pub use server::{ServerAccountSecretVault, ServerSecretVaultAuthority};
 
 const MAX_VALUE_BYTES: usize = 1024 * 1024;
 

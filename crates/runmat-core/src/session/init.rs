@@ -134,6 +134,11 @@ impl RunMatSession {
         )
         .with_search_path(search_path);
         runtime_context.initialize_computational_thread_policy();
+        // A frozen environment session runs a portable program on some host;
+        // it never reads that host machine's credential store. Its host
+        // installs the run's own secret vault, if any.
+        #[cfg(not(target_arch = "wasm32"))]
+        let machine_secret_vault = environment.is_none();
         // A frozen environment replaces ambient variables before any path is derived.
         let startup_environment_path = match environment {
             Some(entries) => {
@@ -217,15 +222,18 @@ impl RunMatSession {
                 directory.settings_file(),
                 driver.handle().clone(),
             )?);
-            // Values in the OS credential store, names and metadata next to
-            // the settings document: one vault for CLI and Desktop sessions.
-            let secrets = std::rc::Rc::new(runmat_runtime::context::NativeSecretVault::new(
-                directory.secrets_index_file(),
-            ));
-            runtime_services
+            let runtime_services = runtime_services
                 .with_preferences(settings.clone())
-                .with_user_path(settings)
-                .with_secret_vault(secrets)
+                .with_user_path(settings);
+            if machine_secret_vault {
+                // Values in the OS credential store, names and metadata next to
+                // the settings document: one vault for CLI and Desktop sessions.
+                runtime_services.with_secret_vault(std::rc::Rc::new(
+                    runmat_runtime::context::NativeSecretVault::new(directory.secrets_index_file()),
+                ))
+            } else {
+                runtime_services
+            }
         } else {
             // The first async hydration returns CapabilityUnavailable before
             // source resolution; no session-memory fallback can hide storage.

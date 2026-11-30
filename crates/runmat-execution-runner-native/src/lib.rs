@@ -101,6 +101,7 @@ mod program_session;
 pub mod parquet_range;
 mod protocol;
 mod remote;
+mod run_secret_vault;
 mod remote_exact_meshing_executor;
 mod runtime_meshing_provider;
 mod service;

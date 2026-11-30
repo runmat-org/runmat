@@ -78,6 +78,7 @@ pub(super) fn execute_host_unit_request_with_graphics<'a>(
         None,
         None,
         None,
+        None,
     ) {
         Ok(execution) => execution,
         Err(error) => Box::pin(std::future::ready(ProgramExecutionResponse::Failure {
@@ -86,6 +87,7 @@ pub(super) fn execute_host_unit_request_with_graphics<'a>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn execute_host_unit_request_with_console<'a>(
     request: HostUnitRequest,
     materialized: Option<&'a MaterializedProject>,
@@ -94,6 +96,7 @@ pub(super) fn execute_host_unit_request_with_console<'a>(
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
     cancellation: Option<Arc<std::sync::atomic::AtomicBool>>,
     attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
+    secret_vault: Option<crate::run_secret_vault::RunSecretVault>,
 ) -> HostResponseFuture<'a> {
     match prepare_host_unit_route(
         request,
@@ -104,6 +107,7 @@ pub(super) fn execute_host_unit_request_with_console<'a>(
         console_host,
         cancellation,
         attachments,
+        secret_vault.as_ref(),
     ) {
         Ok(execution) => execution,
         Err(error) => Box::pin(std::future::ready(ProgramExecutionResponse::Failure {
@@ -123,6 +127,7 @@ fn prepare_host_unit_route<'a>(
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
     cancellation: Option<Arc<std::sync::atomic::AtomicBool>>,
     attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
+    secret_vault: Option<&crate::run_secret_vault::RunSecretVault>,
 ) -> Result<HostResponseFuture<'a>, HostPreparationError> {
     let failure = |message| HostPreparationError { message };
     let runtime_config = match &request {
@@ -314,6 +319,9 @@ fn prepare_host_unit_route<'a>(
         session.install_host_service(host);
     } else {
         session.install_host_service(Rc::new(runmat_runtime::context::NonCapturingPortableHost));
+    }
+    if let Some(vault) = secret_vault {
+        vault.install(&mut session).map_err(failure)?;
     }
     if let Some(config) = &runtime_config {
         session

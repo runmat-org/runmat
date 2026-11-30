@@ -3,6 +3,7 @@ pub mod endpoint;
 pub mod execution;
 pub mod fea;
 pub mod simulation;
+pub mod secret_vault;
 pub mod package_snapshot;
 pub mod snapshot_restore;
 pub mod packages;
