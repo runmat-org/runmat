@@ -52,17 +52,19 @@ pub async fn control_flow_truth_from_value(
     }
 }
 
-/// Branch truth for a value that needs no gather or element scan. Returns
-/// `None` for GPU, dense and real sparse arrays; those take
-/// `control_flow_truth_from_value`. Both use the same scalar rule.
+/// Branch truth for a logical, integer or double scalar, which needs no
+/// gather or element scan. Every other value returns `None` and takes
+/// `control_flow_truth_from_value`, so a value kind that function learns to
+/// accept (character arrays, for example) is never rejected here first.
 pub fn control_flow_truth_from_host_scalar(
     value: &Value,
     label: &str,
 ) -> Option<Result<bool, RuntimeError>> {
     match value {
-        Value::GpuTensor(_) | Value::LogicalArray(_) | Value::Tensor(_) => None,
-        Value::SparseTensor(tensor) if !tensor.is_complex() => None,
-        _ => Some(scalar_truth_from_host_value(value, label)),
+        Value::Bool(_) | Value::Int(_) | Value::Num(_) => {
+            Some(scalar_truth_from_host_value(value, label))
+        }
+        _ => None,
     }
 }
 
@@ -230,7 +232,6 @@ mod tests {
             Value::Num(f64::NAN),
             Value::Int(IntValue::I8(0)),
             Value::Int(IntValue::U16(3)),
-            Value::String("x".into()),
         ] {
             let ready = control_flow_truth_from_host_scalar(&value, "branch")
                 .expect("host scalar completes without a gather");
@@ -244,6 +245,8 @@ mod tests {
         for value in [
             Value::Tensor(Tensor::new_2d(vec![1.0], 1, 1).unwrap()),
             Value::LogicalArray(LogicalArray::new(vec![1], vec![1, 1]).unwrap()),
+            Value::String("x".into()),
+            Value::CharArray(runmat_value::CharArray::new_row("")),
         ] {
             assert!(control_flow_truth_from_host_scalar(&value, "branch").is_none());
         }
