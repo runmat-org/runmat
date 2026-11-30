@@ -680,7 +680,8 @@ pub(super) fn add(catalog: &mut Catalog) {
         // Sheet.
         drw("sheet.add", "Add sheet", "add-sheet", "Add a sheet.")
             .inputs(vec![
-                text("name", "Name", Some("Sheet 2")),
+                // A sheet's name is an identifier (`sheet s2 { … }`); left empty, the next free `s<n>`.
+                text("name", "Name", Some("s2")).optional(),
                 choice(
                     "size",
                     "Size",
