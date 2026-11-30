@@ -141,8 +141,9 @@ pub enum DirectEdit {
         faces: Vec<Reference>,
         with: Reference,
     },
-    /// Delete faces; `heal` extends the neighbours to close the gap, otherwise the body
-    /// becomes a surface body open where the faces were.
+    /// Delete faces; `heal` extends the neighbours to close the gap (where they can't, a patch
+    /// through the gap's rim caps it), otherwise the body becomes a surface body open where the
+    /// faces were.
     DeleteFaces {
         faces: Vec<Reference>,
         #[serde(default = "yes")]
@@ -312,6 +313,9 @@ fn feature_value_mut<'a>(
             _ => return None,
         },
         (F::Revolve(r), "angle") => &mut r.angle,
+        (F::Revolve(r), "second_angle") if r.second_angle.is_some() => {
+            r.second_angle.as_mut().expect("checked")
+        }
         (F::Extrude(e), "second.distance") => match e.second.as_mut()? {
             Extent::Blind { distance } => distance,
             _ => return None,

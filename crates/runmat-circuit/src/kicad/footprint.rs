@@ -79,7 +79,8 @@ pub(crate) fn graphic(node: &SExpr, local: &dyn Fn(Point) -> Point) -> Option<(S
         },
         "fp_text" => Graphic::Text {
             at: local(at_of(node.child("at")).0),
-            text: node.arg(1).unwrap_or("").to_string(),
+            // `${REFERENCE}` is `{reference}` in a RunMat file.
+            text: runmat_language::template::from_exchange(node.arg(1).unwrap_or("")),
             size: node
                 .child("effects")
                 .and_then(|e| e.child("font"))
@@ -608,7 +609,7 @@ pub(crate) fn graphic_node(
             "fp_text",
             vec![
                 SExpr::sym("user"),
-                SExpr::str(text),
+                SExpr::str(&runmat_language::template::to_exchange(text)),
                 SExpr::list(
                     "at",
                     vec![len(local(*at).x), len(-local(*at).y), SExpr::num(*angle)],

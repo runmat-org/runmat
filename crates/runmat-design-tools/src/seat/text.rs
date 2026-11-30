@@ -59,18 +59,14 @@ pub fn without_seat(text: &str, name: &str) -> String {
     out
 }
 
-/// The line that declares occurrence `name` (`use part … as name`), by byte range.
+/// The line that declares occurrence `name` (`instance name : …`), by byte range.
 fn occurrence_line(text: &str, name: &str) -> Option<(usize, usize)> {
     let mut at = 0;
     for line in text.split_inclusive('\n') {
         let body = line.trim_end();
         let trimmed = body.trim_start();
-        if trimmed.starts_with("use ") {
-            let tail = trimmed
-                .strip_suffix('{')
-                .map(str::trim_end)
-                .unwrap_or(trimmed);
-            if tail.ends_with(&format!(" as {name}")) {
+        if let Some(rest) = trimmed.strip_prefix("instance ") {
+            if rest.split_once(':').is_some_and(|(n, _)| n.trim() == name) {
                 return Some((at, at + line.len()));
             }
         }
@@ -109,7 +105,7 @@ fn folder(path: &str) -> &str {
     }
 }
 
-/// `to` (a folder) relative to `from` (a folder), as `use … from` reads it: `./a/b`, `../c`.
+/// `to` (a folder) relative to `from` (a folder), as an import reads it: `./a/b`, `../c`.
 fn relative(from: &str, to: &str) -> String {
     let a: Vec<&str> = from.split('/').filter(|s| !s.is_empty()).collect();
     let b: Vec<&str> = to.split('/').filter(|s| !s.is_empty()).collect();
@@ -139,21 +135,43 @@ pub fn insert_occurrence(
     values: &[(String, String)],
 ) -> String {
     let (from, to) = (folder(assembly), folder(part));
-    let source = if from == to {
-        String::new()
-    } else {
-        format!(" from \"{}\"", relative(from, to))
+    let file = part.rsplit('/').next().unwrap_or(part);
+    let path = match relative(from, to).as_str() {
+        "./" => format!("./{file}"),
+        folder => format!("{folder}/{file}"),
     };
+    let import = format!("import {{ {symbol} }} from \"{path}\"");
+    let text = if text.lines().any(|l| l.trim() == import) {
+        text.to_string()
+    } else {
+        // After the last import, else above the declaration.
+        let mut last_import = None;
+        let mut offset = 0;
+        for line in text.split_inclusive('\n') {
+            if line.starts_with("assembly ") {
+                break;
+            }
+            offset += line.len();
+            if line.starts_with("import ") {
+                last_import = Some(offset);
+            }
+        }
+        match last_import {
+            Some(at) => format!("{}{import}\n{}", &text[..at], &text[at..]),
+            None => {
+                let at = text.find("\nassembly ").map_or(0, |i| i + 1);
+                format!("{}{import}\n\n{}", &text[..at], &text[at..])
+            }
+        }
+    };
+    let text = text.as_str();
     let mut block = format!(
-        "\n    {}\n    use part {symbol}{source} as {name} {{\n        fixed = false\n",
+        "\n    {}\n    instance {name} : {symbol} = {{\n        fixed = false\n",
         marker(name)
     );
     if !values.is_empty() {
         let list: Vec<String> = values.iter().map(|(k, v)| format!("{k} = {v}")).collect();
-        block.push_str(&format!(
-            "        configuration = {{ select = inputs, values = {{ {} }} }}\n",
-            list.join(", ")
-        ));
+        block.push_str(&format!("        inputs = {{ {} }}\n", list.join(", ")));
     }
     block.push_str("    }\n");
     let at = closing(text);
@@ -169,7 +187,7 @@ pub fn free_occurrence(text: &str, name: &str) -> Option<String> {
     if !line.trim_end().ends_with('{') {
         let head = line.trim_end();
         return Some(format!(
-            "{}{head} {{\n{indent}    fixed = false\n{indent}}}\n{}",
+            "{}{head} = {{\n{indent}    fixed = false\n{indent}}}\n{}",
             &text[..start],
             &text[end..]
         ));
@@ -253,7 +271,7 @@ pub fn own_explicit(name: &str, frame: &Frame, flip: bool) -> String {
 /// The component's connector on a frame its part publishes.
 pub fn own_published(name: &str, published: &str, flip: bool) -> String {
     format!(
-        "connector {} = {{ occurrence = {}, anchor = {{ anchor = published, name = {published} }}{} }}",
+        "connector {} = {{ occurrence = {}, anchor = published(name = {published}){} }}",
         own_connector(name),
         occurrence_path(name),
         if flip { ", flip = true" } else { "" }
@@ -310,7 +328,7 @@ pub fn set_placement(
     }
     let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
     let placement = format!(
-        "{indent}    placement = {{ placement = offset, offset = {{ translation = {}, rotation = {{ rotation = axis_angle, axis = {}, angle = {} deg }} }} }}\n",
+        "{indent}    placement = offset(translation = {}, rotation = axis_angle(axis = {}, angle = {} deg))\n",
         mm(translation),
         direction(axis),
         number(angle)
@@ -337,20 +355,20 @@ pub fn set_placement(
 mod tests {
     use super::*;
 
-    const ASM: &str = "runmat 0.7\nstd 1\n\nassembly a {\n    use part plate as plate\n    use part block as block {\n        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 5 mm] } }\n    }\n}\n";
+    const ASM: &str = "import { plate } from \"./plate.part\"\nimport { block } from \"./block.part\"\n\nassembly a {\n    instance plate : plate\n    instance block : block = {\n        placement = offset(translation = [0 mm, 0 mm, 5 mm])\n    }\n}\n";
 
     #[test]
     fn an_occurrence_frees_and_a_new_one_inserts_beside_its_folder() {
         let freed = free_occurrence(ASM, "block").unwrap();
         assert!(
             freed.contains(
-                "    use part block as block {\n        fixed = false\n        placement"
+                "    instance block : block = {\n        fixed = false\n        placement"
             ),
             "{freed}"
         );
         let freed = free_occurrence(ASM, "plate").unwrap();
         assert!(
-            freed.contains("    use part plate as plate {\n        fixed = false\n    }\n"),
+            freed.contains("    instance plate : plate = {\n        fixed = false\n    }\n"),
             "{freed}"
         );
         assert!(free_occurrence(ASM, "none").is_none());
@@ -362,11 +380,12 @@ mod tests {
             "clamp_fl",
             &[("bore".into(), "10.2 mm".into())],
         );
-        assert!(inserted.contains("use part clamp from \"./mech\" as clamp_fl {\n        fixed = false\n        configuration = { select = inputs, values = { bore = 10.2 mm } }\n    }\n}\n"), "{inserted}");
+        assert!(inserted.contains("import { block } from \"./block.part\"\nimport { clamp } from \"./mech/clamp.part\"\n\nassembly a"), "{inserted}");
+        assert!(inserted.contains("instance clamp_fl : clamp = {\n        fixed = false\n        inputs = { bore = 10.2 mm }\n    }\n}\n"), "{inserted}");
         assert_eq!(relative("/d/x", "/d/y/z"), "../y/z");
         assert_eq!(relative("/d/x", "/d"), "..");
         assert_eq!(
-            part_symbol("runmat 0.7\n\npart skid_clamp {\n}\n").as_deref(),
+            part_symbol("part skid_clamp {\n}\n").as_deref(),
             Some("skid_clamp")
         );
     }
@@ -395,6 +414,6 @@ mod tests {
             90.0,
         )
         .unwrap();
-        assert!(placed.contains("        placement = { placement = offset, offset = { translation = [1 mm, 2 mm, 3 mm], rotation = { rotation = axis_angle, axis = [0, 0, 1], angle = 90 deg } } }\n    }"), "{placed}");
+        assert!(placed.contains("        placement = offset(translation = [1 mm, 2 mm, 3 mm], rotation = axis_angle(axis = [0, 0, 1], angle = 90 deg))\n    }"), "{placed}");
     }
 }

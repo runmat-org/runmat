@@ -207,6 +207,21 @@ fn series_weighting_has_one_canonical_spelling() {
 
 #[test]
 fn output_policy_is_closed_and_bounded() {
+    let uncompressed =
+        TRANSIENT_HISTORY_STUDY.replace("compression = lossless", "compression = uncompressed");
+    let program = check(&uncompressed);
+    assert!(program.is_valid(), "{:#?}", program.diagnostics);
+    let old =
+        check(&TRANSIENT_HISTORY_STUDY.replace("compression = lossless", "compression = none"));
+    assert!(!old.is_valid());
+    assert!(
+        old.diagnostics.iter().any(|diagnostic| diagnostic
+            .message
+            .contains("writes `compression = uncompressed` in place of `compression = none`")),
+        "{:#?}",
+        old.diagnostics
+    );
+
     let missing_bound = TRANSIENT_HISTORY_STUDY.replace("maximum_samples = 3", "");
     let program = check(&missing_bound);
     assert!(!program.is_valid());

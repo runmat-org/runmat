@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 /// A 60 x 40 x 10 mm plate: two rounded corners (4 mm), one chamfered corner (2 mm), two 6 mm
 /// through holes, a 5 mm blind hole 6 mm deep with a 118° drill point, and a 16 x 8 mm pocket
 /// 3 mm deep in its top.
-const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {
+const PLATE: &str = "part plate {
     sketch s1 on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [60 mm, 0 mm])
         l2 = line(start = [60 mm, 0 mm], end = [60 mm, 40 mm])
@@ -25,8 +25,8 @@ const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {
         m3 = line(start = [38 mm, 14 mm], end = [22 mm, 14 mm])
         m4 = line(start = [22 mm, 14 mm], end = [22 mm, 6 mm])
     }
-    feature pocket = extrude(profile = sketch.p1, distance = 3 mm, reverse, mode = cut)
-    feature bores = hole(face = feature.body.face.end, at = { a = point(12 mm, 20 mm, 10 mm), b = point(48 mm, 20 mm, 10 mm) }, diameter = 6 mm, through_all)
+    feature pocket = extrude(profile = sketch.p1, distance = 3 mm, reverse = true, mode = cut)
+    feature bores = hole(face = feature.body.face.end, at = { a = point(12 mm, 20 mm, 10 mm), b = point(48 mm, 20 mm, 10 mm) }, diameter = 6 mm, through_all = true)
     feature blind = hole(face = feature.body.face.end, at = { c = point(30 mm, 30 mm, 10 mm) }, diameter = 5 mm, depth = 6 mm, drill_point = 118 deg)
 }
 ";
@@ -57,7 +57,7 @@ fn imported(source: &str, name: &str) -> (String, String) {
     std::fs::write(&file, step).unwrap();
     let path = format!("/p/{name}.part");
     let text = format!(
-        "runmat 0.7\nstd 1\n\npart {name} {{\n    feature step = import(source = \"{}\", digest = sha256_test)\n}}\n",
+        "part {name} {{\n    feature step = import(source = \"{}\", digest = sha256_test)\n}}\n",
         // A Windows temp path has backslashes, which a source string must escape.
         file.display().to_string().replace('\\', "\\\\")
     );
@@ -98,13 +98,16 @@ fn an_imported_plate_becomes_an_extrude_holes_a_pocket_rounds_and_a_chamfer() {
     assert!(new.contains("radius = 4 mm)"), "{new}");
     assert!(new.contains("chamfer(edges = ["), "{new}");
     assert!(new.contains("distance = 2 mm)"), "{new}");
-    assert!(new.contains("diameter = 6 mm, through_all)"), "{new}");
+    assert!(
+        new.contains("diameter = 6 mm, through_all = true)"),
+        "{new}"
+    );
     assert!(
         new.contains("diameter = 5 mm, depth = 6 mm, drill_point = 118 deg)"),
         "{new}"
     );
     assert!(
-        new.contains("distance = 3 mm, reverse, mode = cut)"),
+        new.contains("distance = 3 mm, reverse = true, mode = cut)"),
         "{new}"
     );
     assert!(summary.contains("2 rounded corners"), "{summary}");

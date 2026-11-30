@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 const CTC_03: &str = include_str!("fixtures/step/nist_ctc_03_asme1_ap242-e2.stp");
 
-const CTC_03_PART: &str = "runmat 0.7\nstd 1\n\npart ctc_03 {\n    feature step = import(source = \"ctc_03.stp\", digest = \"unrecorded\")\n}\n";
+const CTC_03_PART: &str = "part ctc_03 {\n    feature step = import(source = \"ctc_03.stp\", digest = \"unrecorded\")\n}\n";
 
 fn call(function: &str, args: &[&str]) -> Value {
     let request = json!({ "fn": function, "args": args });
@@ -112,10 +112,10 @@ fn compile(path: &str, text: &str, files: &Value) -> Value {
 }
 
 /// A 40 x 20 x 10 mm plate.
-const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}\n";
+const PLATE: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}\n";
 
 /// The same plate with its two long top edges rounded at 3 mm: the top face's neighbours are tangent to it.
-const ROUNDED: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature round = fillet(edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end), edges_between(feature.body.face.side(s1.l3), feature.body.face.end)], radius = 3 mm)\n}\n";
+const ROUNDED: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature round = fillet(edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end), edges_between(feature.body.face.side(s1.l3), feature.body.face.end)], radius = 3 mm)\n}\n";
 
 #[test]
 fn offset_face_on_a_native_plate_adds_area_times_distance() {
@@ -168,7 +168,7 @@ fn offset_face_on_a_plate_read_from_step() {
     );
     assert_eq!(out["ok"], true, "{out}");
     let step = out["text"].as_str().unwrap().to_owned();
-    let housing = "runmat 0.7\nstd 1\n\npart housing {\n    feature step = import(source = \"plate.step\", digest = \"unrecorded\")\n}\n";
+    let housing = "part housing {\n    feature step = import(source = \"plate.step\", digest = \"unrecorded\")\n}\n";
     let files = json!({ "/p/plate.step": step, "/p/housing.part": housing });
     let compiled = compile("/p/housing.part", housing, &files);
     let top = faces(&compiled)

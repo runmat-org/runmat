@@ -1,5 +1,5 @@
 //! Circuit param values computed by `.m` functions (report 12 §2.3–2.6, PCB-38):
-//! `component R2 = { part = "R0402", value = feedbackResistor(vout = 3.3 V, r1 = 10 kohm) as ohm }`.
+//! `component R2 : "R0402" = { value = feedbackResistor(vout = 3.3 V, r1 = 10 kohm) as ohm }`.
 //!
 //! The rules are the part dialect's:
 //! - **Resolution:** a bare name is a `.m` file in the circuit's folder (or its `private/`);
@@ -17,7 +17,8 @@
 use super::{modules, Files};
 use crate::ir::{Design, Param, ParamValue, ValueCall};
 use crate::units::RegistryUnits;
-use runmat_design_syntax::m_calls::{call_key, effect_of, parameters_of, PendingCall, TableResult};
+use runmat_language::m_calls::{call_key, effect_of, parameters_of, PendingCall, TableResult};
+use runmat_language::semantic::workspace_path::folder_of;
 use runmat_rules::{parse_quantity, Quantity, SourceKey};
 use std::collections::BTreeMap;
 
@@ -36,14 +37,6 @@ pub struct Outcome {
     pub pending: Vec<PendingCall>,
     /// A call that can't be made or failed: where it is written and why.
     pub errors: Vec<(SourceKey, String)>,
-}
-
-fn folder_of(path: &str) -> &str {
-    match path.rsplit_once('/') {
-        Some(("", _)) if path.starts_with('/') => "/",
-        Some((d, _)) => d,
-        None => "",
-    }
 }
 
 fn join(folder: &str, name: &str) -> String {
@@ -194,7 +187,7 @@ fn fill(doc: &str, param: &mut Param, files: &Files, values: &Values, out: &mut 
     }
 }
 
-/// Fills every computed param of `design` (the circuit `doc`'s, before `use` lines bring other
+/// Fills every computed param of `design` (the circuit `doc`'s, before its imports bring other
 /// circuits in) from `values`, listing the calls still to run and the ones that fail.
 pub fn fill_values(design: &mut Design, doc: &str, files: &Files, values: &Values) -> Outcome {
     let mut out = Outcome::default();
@@ -283,8 +276,8 @@ pub fn note_files(index: &mut crate::index::CircuitIndex, files: &Files) {
 /// waits for, given the results in `values`.
 pub fn pending_values(path: &str, text: &str, files: &Files, values: &Values) -> Vec<PendingCall> {
     let (circuit, circuit_text) = if super::is_layout(path) {
-        let uses = super::head_uses(runmat_design_syntax::Dialect::CircuitLayout, text);
-        let Some(Ok(c)) = super::layout_circuit(path, &uses, files) else {
+        let uses = super::head_uses(runmat_language::Dialect::CircuitLayout, text);
+        let Some(Ok(c)) = super::layout_circuit(path, text, &uses, files) else {
             return Vec::new();
         };
         let Some(t) = files.get(&c) else {

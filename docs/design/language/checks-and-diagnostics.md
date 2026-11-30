@@ -11,7 +11,7 @@ The editor checks a design file on every change, and the agent and the command l
 | Field | Meaning |
 |---|---|
 | `severity` | `error`, `warning` or `info`. An error stops the design from regenerating cleanly. |
-| `code` | A stable code, such as `cad.ref.not_generated` or `cad.asm.mate_conflict`. |
+| `code` | A stable code, such as `cad.ref.not_generated`, `cad.asm.mate_conflict` or `lang.syntax.expected_token`. Every diagnostic in a design file has one. |
 | `message` | What is wrong, naming the item: *`body` ran but no longer makes `body.side(l9)`*. |
 | `cause` | `root` (fix this one) or `cascade` (failed because of a root). |
 | `root` | For a cascade: the root diagnostic it follows from. |
@@ -27,9 +27,6 @@ A broken reference fails its own feature and blocks the features after it that u
 The fillet below names the side face of a sketch line `l9` that the sketch does not have. The check fails at the fillet, and the rest of the part still regenerates.
 
 ```part fails
-runmat 0.7
-std 1
-
 part bracket {
     sketch s1 on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
@@ -40,7 +37,7 @@ part bracket {
     feature body = extrude(profile = sketch.s1, distance = 10 mm)
     feature round = fillet(
         edges = [edges_between(feature.body.face.side(s1.l9), feature.body.face.end)],
-        radius = 1 mm
+        radius = 1 mm,
     )
     output bracket = { body = feature.body.body, part_number = "BR-100" }
 }
@@ -63,9 +60,41 @@ The check reports *`body` ran but no longer makes `body.side(l9)`* as a root cau
 | `cad.fastener.*` | Fastener sets: paths, exceptions, fits and tables |
 | `cad.pmi.*`, `cad.drawing.*` | PMI references and semantics, drawing references, hole tables |
 | `cad.property.*` | Missing or invalid properties |
-| `design.value.*` | Values from `.m` functions: unit mismatches, nondeterminism, failures |
+| `cad.model.*` | A record the model doesn't read: a field it doesn't take (`unknown_field`), a field it needs (`missing_field`), a variant it doesn't have (`unknown_variant`), another invalid value (`invalid`) |
+| `cad.import.*` | Imports in part, assembly and drawing files: a design named in a way the file can't import (`invalid`), two designs of one kind and name in a folder, or folders that import each other (`conflict`) |
+| `cad.value.invalid`, `cad.ref.invalid`, `cad.sketch.invalid`, `cad.asm.instance_form` | A value, reference, sketch item or instance written in a form its field doesn't take |
+| `cad.asm.operation_failed`, `cad.asm.unbuilt`, `cad.drawing.title_block`, `cad.drawing.check_failed` | An assembly feature that didn't apply, a design that draws as its box or not at all, a title block logo that didn't load, a drawing check that didn't run |
+| `lang.syntax.*` | Text that doesn't parse, in every design file: `lexical`, `expected_token`, `expected_identifier`, `expected_string`, `expected_declaration`, `import_kind_word`, `function_prefix`, `import_after_declaration`, `unclosed_block`, `invalid_expression` |
+| `lang.declaration.*` | The file's declaration: missing (`missing`), more than one (`duplicate`), named differently from its file (`name_mismatch`), an entry declared twice (`duplicate_name`) |
+| `lang.import.*` | `use` lines, which `import` replaces (`use_replaced`), an import that writes a kind (`kind_written`), a re-export outside a module (`reexport_outside_module`), an imported name that doesn't resolve (`unresolved`) |
+| `lang.statement.*` | A word that starts no statement here (`unknown`), and statements written in the wrong form: `expected_assignment`, `missing_value`, `not_assignable`, `entry_form`, `assign_relation`, `assign_not_allowed`, `private_not_allowed`, `unexpected_clause`, `unexpected_type` |
+| `lang.scope.*`, `lang.record.duplicate_field` | Scopes: nested where they can't be (`nested`), without a name (`unnamed`), an item outside its scope (`misplaced`), a field the scope already gives (`redundant_field`); a field set twice |
+| `lang.value.*`, `lang.link.*` | Values in the wrong form (`expected_form`, `invalid_form`, `invalid`), a unit for the wrong quantity in a file with no domain code (`unit`), links a file doesn't take or writes wrongly |
+| `design.value.*`, `design.pending` | Values from `.m` functions: unit mismatches, nondeterminism, failures (`failed`); a file waiting for designs or values that haven't loaded yet (`pending`, information) |
+
+Circuit, module and layout files report under `circuit.*`:
+
+| Prefix | Covers |
+|---|---|
+| `circuit.declaration.*` | The file's declarations: invalid, duplicate, or named differently from the file |
+| `circuit.part.invalid`, `circuit.symbol.invalid`, `circuit.footprint.invalid` | Library entries: fields, pins, pads, drills and drawings |
+| `circuit.form.replaced` | A form the language replaced; the message names what to write, and the editor's quick fix rewrites it (`drill = none` → `drill = no_hole`, `package = none` → `wiring = field`) |
+| `circuit.record.*` | Records and lists: invalid, or a field given twice |
+| `circuit.value.*` | Values: an invalid value, an unknown unit (`unknown_unit`), a unit for the wrong quantity (`unit`) |
+| `circuit.simulation.invalid` | Simulation blocks: analyses, sources, probes and measures |
+| `circuit.layout.*`, `circuit.board.*` | Layouts: the declaration, the circuit it imports (`circuit_import`), board items, the stackup (`stackup`) and the design rules (`rules`) |
+| `circuit.library.*`, `circuit.module.no_circuit`, `circuit.file.unreadable`, `circuit.lock.invalid`, `circuit.fabrication.no_board` | Libraries that don't resolve or hold errors, a module checked as a circuit, a file that can't be read, a lock section that doesn't read, fabrication outputs asked of a circuit with no board |
+| ERC and DRC rule names | Each finding carries its rule's name as its code, such as `pin-unconnected` or `multiple-drivers` |
 
 A circuit check reports ERC findings (unconnected pins, outputs driven together, missing power flags), and a board check adds DRC findings, unrouted connections and schematic changes the board has not taken yet. See [Rules and checks](/docs/ecad/circuit/rules-and-checks).
+
+## Quick fixes in the editor
+
+Where a fix is mechanical, the editor offers it on the underlined text, and every design file type offers the same fixes:
+
+- **Units.** A value whose unit measures the wrong quantity offers the same number in each unit the field takes.
+- **Replacements.** A message that says what to write in place of what is written offers that rewrite on the same line. For example, `package = none` reports that a part wired in the field writes `wiring = field` in place of `package = none`, and the fix rewrites the line.
+- **Nearest names.** A misspelled field or name whose message lists the names it takes, or asks *did you mean `width`?*, offers the closest name when it differs by a few letters.
 
 ## Checking from the command line
 

@@ -5,10 +5,7 @@
 use runmat_design_tools::{call, Files};
 use serde_json::{json, Value};
 
-const PLATE: &str = r#"runmat 0.7
-std 1
-
-part plate {
+const PLATE: &str = r#"part plate {
     input width : length = 80 mm
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])
@@ -18,35 +15,33 @@ part plate {
     }
     feature body = extrude(profile = sketch.s, distance = 10 mm)
     output plate = { body = feature.body.body, part_number = "PL-80" }
-    configuration wide = { width = 120 mm }
-    configuration narrow = { width = 40 mm }
+    configuration wide = { inputs = { width = 120 mm } }
+    configuration narrow = { inputs = { width = 40 mm } }
 }
 "#;
 
-const PAIR: &str = r#"runmat 0.7
-std 1
+const PAIR: &str = r#"import { plate } from "."
 
 assembly pair {
-    use part plate as lower
-    use part plate as upper {
-        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 10 mm] } }
+    instance lower : plate
+    instance upper : plate = {
+        placement = offset(translation = [0 mm, 0 mm, 10 mm])
     }
 }
 "#;
 
 /// An assembly whose configurations move a plate (an input override), suppress one, and
 /// place a part configuration.
-const STACK: &str = r#"runmat 0.7
-std 1
+const STACK: &str = r#"import { plate } from "."
 
 assembly stack {
     input gap : length = 10 mm
-    use part plate as lower
-    use part plate as upper {
-        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, input.gap] } }
+    instance lower : plate
+    instance upper : plate = {
+        placement = offset(translation = [0 mm, 0 mm, input.gap])
         configuration = { select = named, name = wide }
     }
-    configuration tall = { overrides = { gap = 30 mm } }
+    configuration tall = { inputs = { gap = 30 mm } }
     configuration single = { suppress = ["upper"] }
 }
 "#;

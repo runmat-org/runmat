@@ -8,7 +8,7 @@ const BRACKET: &str = include_str!("../../../tests/corpus/documents/bracket.part
 const PART: &str = "/p/bracket.part";
 const PATH: &str = "/p/bracket.drawing";
 
-const EMPTY: &str = "runmat 0.7\nstd 1\n\ndrawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n}\n";
+const EMPTY: &str = "drawing bracket {\n    format a3 = { size = iso(name = A3), title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n    }\n}\n";
 
 struct Bench {
     files: Files,
@@ -153,7 +153,7 @@ fn a_drawing_is_built_by_hand_from_an_empty_sheet() {
         b.text
     );
     assert!(
-        b.text.contains("scale = [4, 1]") && b.text.contains("radius = 6 mm"),
+        b.text.contains("scale = 4/1") && b.text.contains("radius = 6 mm"),
         "{}",
         b.text
     );
@@ -277,7 +277,7 @@ fn a_drawing_is_built_by_hand_from_an_empty_sheet() {
         "datum A = { on = feature.body.face.side(s1.l1) }",
         "tolerance position1",
         "modifier = mmc",
-        "datum = A,",
+        "datum = A",
         "ra = 0.0008 mm",
         "size size1",
         "location distance1",
@@ -486,7 +486,7 @@ fn items_move_align_relabel_and_delete_with_what_is_drawn_from_them() {
         &["table:revisions"],
     );
     assert_eq!(b.document().tables[0].at, Some([0.0, 0.0]));
-    assert!(b.text.contains("at = [0, 0]"), "{}", b.text);
+    assert!(b.text.contains("at = [0, 0] mm"), "{}", b.text);
     let placed = b.compiled()["projection"]["data"]["layouts"]
         .as_object()
         .unwrap()
@@ -588,7 +588,7 @@ fn sheet_picks_parse_as_the_desktop_names_them() {
 #[test]
 fn standard_three_view_leaves_no_layout_findings() {
     // The Desktop's UI flows draw this 80 x 50 x 10 mm plate.
-    const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch sketch1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature extrude1 = extrude(profile = sketch.sketch1, distance = 10 mm)\n}\n";
+    const PLATE: &str = "part plate {\n    sketch sketch1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature extrude1 = extrude(profile = sketch.sketch1, distance = 10 mm)\n}\n";
     for (model, scale, projection) in [
         ("plate.part", "1:2", "third"),
         ("bracket.part", "1:2", "third"),
@@ -616,7 +616,7 @@ fn standard_three_view_leaves_no_layout_findings() {
             "{model} {scale}: right's scale"
         );
         let out = b.compiled();
-        let sheet = &out["projection"]["data"]["layouts"]["1"];
+        let sheet = &out["projection"]["data"]["layouts"]["s1"];
         assert_eq!(
             sheet["findings"],
             json!([]),
@@ -624,4 +624,50 @@ fn standard_three_view_leaves_no_layout_findings() {
             b.text
         );
     }
+}
+
+/// A projected view placed by a click looks the way it lies from its parent, whatever the
+/// Direction field held: left of the front view is a left view, below it a bottom view. A
+/// Limit tolerance writes its deviations as Bilateral does.
+#[test]
+fn a_placed_projected_view_looks_the_way_it_lies_from_its_parent() {
+    use runmat_cad::drawing::{ProjectDirection, ViewKind};
+    let mut b = Bench::new();
+    b.run(
+        "drawing.standard-3",
+        json!({ "model": "bracket.part", "projection": "third" }),
+        &[],
+    );
+    let f = b.document().view("front").unwrap().at;
+    let at = |dx: f64, dy: f64| json!([format!("point:{},{}", f[0] + dx, f[1] + dy)]);
+    b.run(
+        "drawing.projected",
+        json!({ "parent": ["view:front"], "direction": "up", "at": at(-120.0, 5.0) }),
+        &[],
+    );
+    b.run(
+        "drawing.projected",
+        json!({ "parent": ["view:front"], "direction": "right", "at": at(4.0, -90.0) }),
+        &[],
+    );
+    let d = b.document();
+    let directions: Vec<ProjectDirection> = d
+        .views
+        .iter()
+        .filter_map(|v| match &v.kind {
+            ViewKind::Projected { from, direction } if from == "front" => Some(*direction),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        directions.contains(&ProjectDirection::Left)
+            && directions.contains(&ProjectDirection::Down),
+        "{directions:?}\n{}",
+        b.text
+    );
+    b.run(
+        "drawing.smart-dimension",
+        json!({ "items": [edge("front", LEFT), edge("front", RIGHT)], "tolerance": "limit", "plus": 0.2, "minus": 0.1 }),
+        &[],
+    );
 }

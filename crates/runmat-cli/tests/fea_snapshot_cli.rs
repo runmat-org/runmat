@@ -17,7 +17,33 @@ mod local_offline;
 #[path = "support/fea_admission.rs"]
 mod fea_admission;
 
+const MATERIALS: &str = r#"material steel = {
+    mass_density = 7850 kg/m^3
+    elastic = {
+        youngs_modulus = 200 GPa
+        poisson_ratio = 0.3
+    }
+    thermal = {
+        reference_temperature = 293.15 K
+        modulus_temperature_coefficient = 0 K^-1
+        conductivity = 45 W/m/K
+        specific_heat = 500 J/kg/K
+        expansion_coefficient = 0.000012 K^-1
+    }
+}
+
+material air = {
+    mass_density = 1.2 kg/m^3
+    acoustic = {
+        speed_of_sound = 343 m/s
+        damping_ratio = 0.0
+    }
+}
+"#;
+
 const GEOMETRY: &str = r#"
+import { steel, air } from "./materials.module"
+
 geometry part {
     file = "./box.brep"
     units = m
@@ -30,27 +56,6 @@ mesh volume on geometry.part {
         order = linear
         target_size = 10 m
         maximum_deviation = 0.1 m
-    }
-}
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
-    }
-    thermal {
-        reference_temperature = 293.15 K
-        modulus_temperature_coefficient = 0 K^-1
-        conductivity = 45 W/m/K
-        specific_heat = 500 J/kg/K
-        expansion_coefficient = 0.000012 K^-1
-    }
-}
-material air {
-    mass_density = 1.2 kg/m^3
-    acoustic {
-        speed_of_sound = 343 m/s
-        damping_ratio = 0.0
     }
 }
 "#;
@@ -223,6 +228,7 @@ fn project(study: &str) -> TempDir {
         project.path().join("box.brep"),
     )
     .unwrap();
+    fs::write(project.path().join("materials.module"), MATERIALS).unwrap();
     fs::write(
         project.path().join("main.fea"),
         format!("{GEOMETRY}{study}"),

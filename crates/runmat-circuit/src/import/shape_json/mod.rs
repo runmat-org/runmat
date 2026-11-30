@@ -300,13 +300,10 @@ pub fn import(files: &BTreeMap<String, String>, target_stem: &str) -> Result<Imp
         );
     }
     if let Some(b) = board {
-        let uses = [runmat_design_syntax::document::UseItem {
-            symbol: Some(("circuit".into(), name.clone())),
-            from: String::new(),
-            alias: None,
-            revision: None,
-            span: Default::default(),
-        }];
+        let uses = [crate::syntax::board::circuit_import(
+            &format!("{target_stem}.circuit"),
+            &name,
+        )];
         out.insert(
             format!("{target_stem}{LAYOUT_SUFFIX}"),
             crate::syntax::board::print_board(&b.board, &uses),

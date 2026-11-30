@@ -17,7 +17,7 @@ use super::mate::quantity;
 use super::place::direction;
 use super::{model, parse_pick, Compiled};
 use crate::features::picks_of;
-use crate::runtime::{regenerate_part, resolve_path, Files};
+use crate::runtime::{regenerate_part_in_files, resolve_path, Files};
 use runmat_cad::assembly::model::{
     AssemblyDocument, DefinitionRef, MirrorHand, OccurrenceMirror, OccurrenceSource, PlaneSpec,
 };
@@ -64,7 +64,7 @@ fn rotation(compiled: &Compiled, uuid: &str) -> Option<[f64; 9]> {
 /// The centre of a part definition's bounds, in its own coordinates (mm).
 fn centre_mm(document: &AssemblyDocument, files: &Files, file: &str) -> Option<V3> {
     let path = resolve_path(&document.path.0, file, files);
-    let part = regenerate_part(&path, files.get(&path)?).ok()?;
+    let part = regenerate_part_in_files(&path, files.get(&path)?, files).ok()?;
     let bounds = serde_json::to_value(&part.display).ok()?["bounds"].clone();
     let c = |k: usize| Some((bounds["min"][k].as_f64()? + bounds["max"][k].as_f64()?) * 500.0);
     Some([c(0)?, c(1)?, c(2)?])

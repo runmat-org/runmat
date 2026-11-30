@@ -8817,12 +8817,11 @@ dependencies = [
  "hex",
  "runmat-analysis-core",
  "runmat-analysis-fea",
- "runmat-design-syntax",
  "runmat-geometry-core",
  "runmat-geometry-fixtures",
+ "runmat-language",
  "runmat-meshing-core",
  "runmat-types",
- "schemars",
  "serde",
  "serde_json",
  "sha2 0.11.0",
@@ -8946,8 +8945,8 @@ dependencies = [
  "hex",
  "runmat-constraint",
  "runmat-design-commands",
- "runmat-design-syntax",
  "runmat-geometry-kernel",
+ "runmat-language",
  "runmat-rules",
  "runmat-types",
  "schemars",
@@ -8964,7 +8963,7 @@ dependencies = [
  "hex",
  "runmat-cad",
  "runmat-circuit",
- "runmat-design-syntax",
+ "runmat-language",
  "runmat-types",
  "serde",
  "serde_json",
@@ -8988,7 +8987,7 @@ version = "0.7.2"
 dependencies = [
  "gerber_parser",
  "runmat-design-commands",
- "runmat-design-syntax",
+ "runmat-language",
  "runmat-rules",
  "runmat-types",
  "serde",
@@ -9180,18 +9179,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "runmat-design-syntax"
-version = "0.7.2"
-dependencies = [
- "hex",
- "runmat-types",
- "serde",
- "serde_json",
- "serde_path_to_error",
- "sha2 0.11.0",
-]
-
-[[package]]
 name = "runmat-design-tools"
 version = "0.7.2"
 dependencies = [
@@ -9208,8 +9195,8 @@ dependencies = [
  "runmat-circuit-spice",
  "runmat-core",
  "runmat-design-commands",
- "runmat-design-syntax",
  "runmat-geometry-io",
+ "runmat-language",
  "runmat-plot",
  "runmat-rules",
  "runmat-value",
@@ -9626,11 +9613,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "runmat-language"
+version = "0.7.2"
+dependencies = [
+ "hex",
+ "runmat-types",
+ "schemars",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "sha2 0.11.0",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "runmat-lexer"
 version = "0.7.2"
 dependencies = [
  "logos",
- "runmat-design-syntax",
+ "runmat-language",
  "runmat-types",
  "serde",
 ]
@@ -9678,10 +9679,10 @@ dependencies = [
  "runmat-cad",
  "runmat-circuit",
  "runmat-config",
- "runmat-design-syntax",
  "runmat-design-tools",
  "runmat-filesystem",
  "runmat-hir",
+ "runmat-language",
  "runmat-lexer",
  "runmat-mir",
  "runmat-package",
@@ -10040,7 +10041,7 @@ dependencies = [
 name = "runmat-parser"
 version = "0.7.2"
 dependencies = [
- "runmat-design-syntax",
+ "runmat-language",
  "runmat-lexer",
  "runmat-types",
  "serde",
@@ -10204,6 +10205,7 @@ dependencies = [
  "runmat-analysis-language",
  "runmat-async",
  "runmat-builtins",
+ "runmat-cad",
  "runmat-cad-wasm",
  "runmat-canonical-codec",
  "runmat-clarabel",
@@ -10219,6 +10221,7 @@ dependencies = [
  "runmat-geometry-io",
  "runmat-geometry-ops",
  "runmat-java",
+ "runmat-language",
  "runmat-macros",
  "runmat-meshing-core",
  "runmat-mex",

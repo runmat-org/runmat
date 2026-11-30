@@ -15,6 +15,7 @@ RunMat stores every mechanical and electrical design as a text file. A part, an 
 | `.drawing` | `drawing <name> { … }` | Sheet formats, sheets, views of a part or an assembly, annotations and tables. |
 | `.circuit` | `circuit <name> { … }` | A schematic: sheets, ports, components, nets, buses, net classes, variants and simulation sections. |
 | `.circuit.layout` | `layout <name> { … }` | The board for one circuit: outline, stackup, footprints, tracks, vias, pours, rules and fabrication settings. |
+| `.module` | `footprint`, `symbol` and `part` entries | Shared declarations other files import, such as a circuit library's footprints, symbols and parts. Entries written `private` stay in the module. See [Folders, modules and imports](/docs/design-language/modules). |
 | `.fea` | studies | Simulation studies. The [FEA docs](/docs/simulation) describe them. |
 
 The file kinds connect in one direction:
@@ -39,9 +40,6 @@ flowchart TB
 This part is a plate with three inputs. Every value carries its unit, and the feature names the sketch it extrudes.
 
 ```part
-runmat 0.7
-std 1
-
 // A flat plate. Change the inputs to resize it.
 part plate {
     input width : length = 80 mm
@@ -60,16 +58,29 @@ part plate {
 }
 ```
 
-## The header
+## The RunMat version
 
-Every design file starts with two lines:
+A design file has no version header. The project states the RunMat version it needs once, in `runmat.toml`:
 
-| Line | Meaning |
-|---|---|
-| `runmat 0.7` | The language version the file is written in. |
-| `std 1` | The vocabulary version: the feature, mate, sketch and circuit words the file uses. A new word in a later vocabulary never changes the meaning of a file written against an earlier one. |
+```toml
+[package]
+runmat-version = "0.7.4"
+```
 
-Comments start with `//` and run to the end of the line. Blank lines and indentation carry no meaning; the formatter writes four spaces per level.
+When the installed RunMat doesn't meet that requirement, the project reports it once when it opens. A file outside a project is read by the installed RunMat. Files written for 0.7.2 and earlier start with `runmat 0.7` and `std 1`; RunMat reports those lines as errors, and [Converting to 0.7.4](/docs/design-language/converting-to-074) explains how to convert the files.
+
+Comments start with `//` and run to the end of the line. Blank lines and indentation carry no meaning; the formatter (`runmat fmt`) writes four spaces per level and keeps comments and blank lines between statements where they are written.
+
+A doc comment starts with `///` and documents the statement on the next line. Consecutive `///` lines form one comment. The editor shows it when you hover over the name or a reference to it, beside the name in completion, and in the outline:
+
+```part
+part bracket {
+    /// The width across the flange, set by the mounting rail.
+    input width : length = 80 mm
+}
+```
+
+A blank line or a plain `//` line between a doc comment and its statement detaches the comment, and it then documents nothing.
 
 ## Statements
 
@@ -87,8 +98,8 @@ These statement forms are shared by every design file kind:
 |---|---|---|
 | `input <name> : <kind> = <default>` | A parameter that configurations, runs and sweeps may set. | [Values and units](/docs/design-language/values-and-units) |
 | `let <name> = <value>` | A private named value. | [Values and units](/docs/design-language/values-and-units) |
-| `use <kind> <name> [from <folder>] [as <alias>]` | Brings a design from another folder or package into scope. | [Folders, modules and use](/docs/design-language/modules) |
-| `publish <name> = <value>` | A value, region or frame other files may read. | [Outputs, regions and published values](/docs/mcad/part/regions-and-publish) |
+| `import { <name> [as <alias>] } from "<path>" [@ "<pin>"]`, `import * as <alias> from "<folder>"` | Brings designs and materials from another file or folder into scope. | [Folders, modules and imports](/docs/design-language/modules) |
+| `export <name> = <value>` | A value, region or frame other files may read. | [Outputs, regions and published values](/docs/mcad/part/regions-and-publish) |
 | `link <kind> <item> to "<target>"` | A traceable link to another file: `derived_from`, `verifies`, `supersedes`, `supplier_doc`. | [Outputs, regions and published values](/docs/mcad/part/regions-and-publish#links) |
 | `constrain <relation>` | A sketch constraint. | [Sketches and constraints](/docs/mcad/part/sketches) |
 
@@ -102,7 +113,7 @@ Values are numbers with units (`80 mm`, `30 deg`, `10 kohm ± 1 %`), strings, wo
 
 ## Folders are modules
 
-A folder is the unit of scope. Every design in a folder can name every other design in it with no import: an assembly writes `use part bracket as left` for the `bracket` part anywhere in its folder. Designs in other folders and `+package` folders come in with `use … from`. See [Folders, modules and use](/docs/design-language/modules).
+A design file imports every design it names: an assembly writes `import { bracket } from "./bracket.part"` at the top and `instance left : bracket` to place it. A path may name the file or the folder that holds the design. See [Folders, modules and imports](/docs/design-language/modules).
 
 ## Checking a design
 

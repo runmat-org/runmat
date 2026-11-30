@@ -8,8 +8,8 @@ use crate::{
 use runmat_analysis_core::{
     AuthoredInputDefinition, AuthoredInputType, AuthoredInputValue, AuthoredMaterialRef,
 };
-use runmat_design_syntax::{FeaBinaryOperator, FeaUnaryOperator};
 use runmat_geometry_core::{GeometryRegionRef, GeometryRegionRole};
+use runmat_language::{FeaBinaryOperator, FeaUnaryOperator};
 
 pub(super) fn lower_definitions(
     bound: &BoundFeaProgram,

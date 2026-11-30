@@ -3,11 +3,25 @@ use runmat_analysis_core::{AuthoredOutputDisplay, DisplayRange, DisplayUnitSourc
 use runmat_analysis_language::*;
 use support::{source_module, TestHost};
 
+const COPPER: &str = "material copper = {
+    mass_density = 8960 kg/m^3
+    thermal = {
+        reference_temperature = 293.15 K
+        modulus_temperature_coefficient = 0 K^-1
+        conductivity = 400 W/m/K
+        specific_heat = 385 J/kg/K
+        expansion_coefficient = 0.0000165 K^-1
+    }
+}
+";
+
 /// A thermal study of a copper block whose model writes its reference temperature as
 /// `reference`, with `display` statements appended to the study.
 fn check(reference: &str, display: &str) -> CheckedFeaProgram {
     let source = format!(
         r#"
+import {{ copper }} from "./materials.module"
+
 geometry part {{
     construct {{
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -19,16 +33,6 @@ geometry part {{
 }}
 mesh part on geometry.part {{
     tetrahedra {{ order = linear; target_size = 0.5 m; maximum_deviation = 0.01 m }}
-}}
-material copper {{
-    mass_density = 8960 kg/m^3
-    thermal {{
-        reference_temperature = 293.15 K
-        modulus_temperature_coefficient = 0 K^-1
-        conductivity = 400 W/m/K
-        specific_heat = 385 J/kg/K
-        expansion_coefficient = 0.0000165 K^-1
-    }}
 }}
 model physics {{
     thermal {{ reference_temperature = {reference} }}
@@ -48,7 +52,7 @@ study response {{
 }}
 "#
     );
-    FeaCompiler::new(&TestHost::default()).check(CheckRequest {
+    FeaCompiler::new(&TestHost::default().with_materials(COPPER)).check(CheckRequest {
         modules: ModuleGraphRequest {
             source_root: LogicalSourcePath::new("project").unwrap(),
             root: source_module("project/main.fea", &source, 1),

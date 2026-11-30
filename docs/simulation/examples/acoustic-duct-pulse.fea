@@ -1,3 +1,5 @@
+import { air } from "./acoustic-duct-pulse.materials.module"
+
 geometry duct {
     file = "./geometry/duct.step"
     units = mm
@@ -11,14 +13,6 @@ mesh duct on geometry.duct {
         order = quadratic
         target_size = 25 mm
         maximum_deviation = 1 mm
-    }
-}
-
-material air {
-    mass_density = 1.2 kg/m^3
-    acoustic {
-        speed_of_sound = 343 m/s
-        damping_ratio = 0.0
     }
 }
 

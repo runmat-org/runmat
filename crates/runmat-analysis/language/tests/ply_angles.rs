@@ -5,6 +5,8 @@ use support::{source_module, TestHost};
 
 /// Plies written on one line, with a zero and a nonzero angle, as the models docs show them.
 const SOURCE: &str = r#"
+import { steel } from "./materials.module"
+
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -12,10 +14,6 @@ geometry part {
     }
     region body : solid { select result; expect exactly_one }
     region skin : face { select result; expect exactly_one }
-}
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic { youngs_modulus = 200 GPa; poisson_ratio = 0.3 }
 }
 model structure {
     assign material.steel to geometry.part.region.body
@@ -43,12 +41,13 @@ model structure {
 
 #[test]
 fn zero_and_signed_ply_angles_check_and_lower_to_radians() {
-    let program = FeaCompiler::new(&TestHost::default()).check(CheckRequest {
-        modules: ModuleGraphRequest {
-            source_root: LogicalSourcePath::new("project").unwrap(),
-            root: source_module("project/main.fea", SOURCE, 1),
-        },
-    });
+    let program =
+        FeaCompiler::new(&TestHost::default().with_materials(support::STEEL)).check(CheckRequest {
+            modules: ModuleGraphRequest {
+                source_root: LogicalSourcePath::new("project").unwrap(),
+                root: source_module("project/main.fea", SOURCE, 1),
+            },
+        });
     assert!(program.is_valid(), "{:#?}", program.diagnostics);
     let model = program.models.values().next().unwrap();
     let layup = model.layups.first().expect("layup");
@@ -68,12 +67,13 @@ fn zero_and_signed_ply_angles_check_and_lower_to_radians() {
 #[test]
 fn bare_ply_angle_asks_for_an_angle_unit() {
     let source = SOURCE.replace("angle = 45 deg", "angle = 45");
-    let program = FeaCompiler::new(&TestHost::default()).check(CheckRequest {
-        modules: ModuleGraphRequest {
-            source_root: LogicalSourcePath::new("project").unwrap(),
-            root: source_module("project/main.fea", &source, 1),
-        },
-    });
+    let program =
+        FeaCompiler::new(&TestHost::default().with_materials(support::STEEL)).check(CheckRequest {
+            modules: ModuleGraphRequest {
+                source_root: LogicalSourcePath::new("project").unwrap(),
+                root: source_module("project/main.fea", &source, 1),
+            },
+        });
     assert!(!program.is_valid());
     assert!(
         program

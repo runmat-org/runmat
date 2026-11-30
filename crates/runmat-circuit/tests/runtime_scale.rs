@@ -28,6 +28,7 @@ fn project() -> (Files, usize) {
 
 fn request(command: &str, values: serde_json::Value, selection: &[String]) -> EditRequest {
     EditRequest {
+        replace: None,
         command: command.into(),
         values: values.as_object().cloned().unwrap_or_default(),
         selection: selection.to_vec(),

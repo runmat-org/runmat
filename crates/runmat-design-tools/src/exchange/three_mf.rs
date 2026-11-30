@@ -6,7 +6,7 @@
 
 use super::mesh::Scene3d;
 use crate::formats::three_mf::{self, BaseMaterial, Component, Content, Item, Model, Object};
-use runmat_cad::appearance::{material_appearance, srgb_hex};
+use runmat_cad::appearance::srgb_hex;
 use sha2::{Digest, Sha256};
 
 /// A name-based UUID (RFC 4122 layout, version 5 bits) of `seed`.
@@ -33,22 +33,25 @@ fn to_mm(t: &[f64; 12]) -> three_mf::Transform {
 }
 
 pub fn scene_model(scene: &Scene3d, path: &str, title: &str) -> Model {
-    let mut names: Vec<Option<String>> = Vec::new();
+    // One base material per material and color: an occurrence can draw its part's material in
+    // another color.
+    let mut names: Vec<(Option<String>, [f32; 4])> = Vec::new();
     for b in scene.shapes.iter().flat_map(|s| &s.bodies) {
-        if !names.contains(&b.material) {
-            names.push(b.material.clone());
+        let key = (b.material.clone(), b.color);
+        if !names.contains(&key) {
+            names.push(key);
         }
     }
     let group = 1u32;
     let materials = names
         .iter()
-        .map(|m| BaseMaterial {
+        .map(|(m, color)| BaseMaterial {
             name: m
                 .as_deref()
                 .map(|m| m.strip_prefix("material.").unwrap_or(m))
                 .unwrap_or("default")
                 .to_owned(),
-            color: srgb_hex(material_appearance(m.as_deref()).1),
+            color: srgb_hex(*color),
         })
         .collect();
     let mut objects = Vec::new();
@@ -60,7 +63,10 @@ pub fn scene_model(scene: &Scene3d, path: &str, title: &str) -> Model {
             if b.triangles.is_empty() {
                 continue;
             }
-            let pindex = names.iter().position(|n| *n == b.material).unwrap_or(0) as u32;
+            let pindex = names
+                .iter()
+                .position(|(m, c)| *m == b.material && *c == b.color)
+                .unwrap_or(0) as u32;
             objects.push(Object {
                 id: next,
                 name: Some(b.name.clone()),

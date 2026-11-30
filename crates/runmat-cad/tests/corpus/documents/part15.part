@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 part duct {
     sketch c on origin.zx {
         floor = line(start = [0 mm, 0 mm], end = [30 mm, 0 mm])

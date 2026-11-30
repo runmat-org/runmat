@@ -84,8 +84,8 @@ Evidence kind: PublicationIntegrity. Criterion: Classify standalone thermal oper
 | thermal_transient | tet10 | public_study | OPEN |  |
 | thermal_steady | tet4 | native_process | OPEN |  |
 | thermal_steady | tet10 | native_process | OPEN |  |
-| thermal_transient | tet4 | native_process | PARTIAL | `runmat-execution-runner-native[lib]::analysis_kernel::thermal::tests::native_thermal_serial_transport_import_and_terminal_state_round_trip` (crates/runmat-execution-runner-native/src/analysis_kernel/thermal/tests.rs:76) - Both-order serial native artifact import and semantic terminal state roundtrip; no producer-death, remote, partitioned or GPU credit. |
-| thermal_transient | tet10 | native_process | PARTIAL | `runmat-execution-runner-native[lib]::analysis_kernel::thermal::tests::native_thermal_serial_transport_import_and_terminal_state_round_trip` (crates/runmat-execution-runner-native/src/analysis_kernel/thermal/tests.rs:76) - Both-order serial native artifact import and semantic terminal state roundtrip; no producer-death, remote, partitioned or GPU credit. |
+| thermal_transient | tet4 | native_process | PARTIAL | `runmat-execution-runner-native[lib]::analysis_kernel::thermal::tests::native_thermal_serial_transport_import_and_terminal_state_round_trip` (crates/runmat-execution-runner-native/src/analysis_kernel/thermal/tests.rs:77) - Both-order serial native artifact import and semantic terminal state roundtrip; no producer-death, remote, partitioned or GPU credit. |
+| thermal_transient | tet10 | native_process | PARTIAL | `runmat-execution-runner-native[lib]::analysis_kernel::thermal::tests::native_thermal_serial_transport_import_and_terminal_state_round_trip` (crates/runmat-execution-runner-native/src/analysis_kernel/thermal/tests.rs:77) - Both-order serial native artifact import and semantic terminal state roundtrip; no producer-death, remote, partitioned or GPU credit. |
 | thermal_steady | tet4 | durable | OPEN |  |
 | thermal_steady | tet10 | durable | OPEN |  |
 | thermal_transient | tet4 | durable | OPEN |  |

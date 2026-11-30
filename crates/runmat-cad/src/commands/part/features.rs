@@ -185,7 +185,8 @@ pub(super) fn features() -> Vec<CommandDescriptor> {
             .kw(&["bevel"])
             .inputs(vec![
                 choice("type", "Type", &[("distance_angle", "Distance and angle"), ("distance_distance", "Two distances"), ("equal", "Equal distance"), ("vertex", "Vertex")]),
-                picks("edges", "Edges, faces or features", &[K::Edge, K::Face, K::Feature, K::Vertex]),
+                picks("edges", "Edges, faces or features", &[K::Edge, K::Face, K::Feature]).shown("type", &["distance_angle", "distance_distance", "equal"]),
+                picks("vertices", "Vertices", &[K::Vertex]).shown("type", &["vertex"]),
                 length("distance", "Distance", 1.0).drag(Manipulator::Arrow),
                 length("distance2", "Second distance", 1.0).shown("type", &["distance_distance", "vertex"]),
                 angle("angle", "Angle", 45.0).shown("type", &["distance_angle"]),
@@ -372,7 +373,14 @@ pub(super) fn features() -> Vec<CommandDescriptor> {
             .kw(&["datum axis"])
             .inputs(vec![
                 choice("type", "Type", &[("edge", "Line or edge"), ("two_planes", "Two planes"), ("two_points", "Two points"), ("cylinder", "Cylindrical face"), ("point_face", "Point and face")]),
-                picks("references", "References", &[K::Edge, K::Plane, K::Face, K::Vertex, K::Point]),
+                // One pick field per type, each taking only what that type uses, so the canvas
+                // never offers a pick the axis then rejects.
+                pick("edge", "Edge", &[K::Edge]).shown("type", &["edge"]),
+                picks("planes", "Planes", &[K::Plane, K::Face]).max(2.0).shown("type", &["two_planes"]),
+                picks("points", "Points", &[K::Vertex, K::Point]).max(2.0).shown("type", &["two_points"]),
+                pick("face", "Cylindrical face", &[K::Face]).shown("type", &["cylinder"]),
+                pick("point", "Point", &[K::Vertex, K::Point]).shown("type", &["point_face"]),
+                pick("plane", "Plane", &[K::Plane, K::Face]).shown("type", &["point_face"]),
             ])
             .preview()
             .edit(add_feature("axis")),
@@ -381,7 +389,11 @@ pub(super) fn features() -> Vec<CommandDescriptor> {
             .kw(&["datum point"])
             .inputs(vec![
                 choice("type", "Type", &[("coordinates", "Coordinates"), ("center", "Arc center"), ("face_center", "Face center"), ("intersection", "Intersection"), ("along_curve", "Along curve")]),
-                picks("references", "References", &[K::Edge, K::Face, K::Vertex, K::Curve]).shown("type", &["center", "face_center", "intersection", "along_curve"]),
+                pick("edge", "Circular edge", &[K::Edge]).shown("type", &["center"]),
+                pick("face", "Face", &[K::Face]).shown("type", &["face_center"]),
+                pick("axis", "Axis or edge", &[K::Axis, K::Edge]).shown("type", &["intersection"]),
+                pick("plane", "Plane or face", &[K::Plane, K::Face]).shown("type", &["intersection"]),
+                pick("curve", "Edge or curve", &[K::Edge, K::Curve]).shown("type", &["along_curve"]),
                 offset("x", "X", 0.0).shown("type", &["coordinates"]),
                 offset("y", "Y", 0.0).shown("type", &["coordinates"]),
                 offset("z", "Z", 0.0).shown("type", &["coordinates"]),

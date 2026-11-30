@@ -7,6 +7,8 @@ use crate::value::ValueExpr;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod text_layout;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sketch {
     pub plane: PlaneRef,
@@ -97,13 +99,15 @@ pub enum SketchGeometry {
         center: PointExpr,
         radius: ValueExpr,
     },
-    /// An interpolating cubic through `points` in order. Its points are `start` (the first),
-    /// `p1` … `p<n-2>` and `end` (the last); a closed spline runs back to `start` and has no
-    /// `end` (its last point is `p<n-1>`).
+    /// A curve shaped by `points` in order, as `fit` says: by default the interpolating cubic
+    /// through them. Its points are `start` (the first), `p1` … `p<n-2>` and `end` (the last);
+    /// a closed spline runs back to `start` and has no `end` (its last point is `p<n-1>`).
     Spline {
         points: Vec<PointExpr>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         closed: bool,
+        #[serde(default, skip_serializing_if = "SplineFit::is_through")]
+        fit: SplineFit,
     },
     /// An ellipse about `center` with semi-axes `major` and `minor`, its major axis turned
     /// `angle` counter-clockwise from the sketch's x axis (0 when not written). With `start` and
@@ -135,7 +139,55 @@ pub enum SketchGeometry {
         font: TextFont,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stroke: Option<ValueExpr>,
+        /// The sketch curve the baseline follows: the text starts at the curve point nearest
+        /// `at` and runs in the curve's direction, standing on its left; `angle` is not used.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        along: Option<SketchEntityId>,
     },
+}
+
+/// How a spline's points shape it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "fit")]
+pub enum SplineFit {
+    /// The interpolating cubic through every point.
+    #[default]
+    Through,
+    /// The points are the control polygon of a uniform B-spline of `degree` (lowered to what
+    /// the points allow). Open, it starts at the first point and ends at the last, tangent to
+    /// the polygon there, and is pulled toward the points between; closed, it is the periodic
+    /// curve of the polygon. With degree one less than the number of points it is one Bezier
+    /// span (a style spline).
+    Control { degree: u32 },
+    /// Three points, `start`, `p1` (the shoulder) and `end`: the conic from start to end,
+    /// tangent there to the lines toward the shoulder. `rho`, between 0 and 1, places its
+    /// middle point on the line from the chord's midpoint to the shoulder: 0.5 is a parabola,
+    /// less an elliptical arc, more a hyperbolic arc.
+    Conic { rho: f64 },
+}
+
+impl SplineFit {
+    pub fn is_through(&self) -> bool {
+        matches!(self, SplineFit::Through)
+    }
+
+    /// The curve through (or shaped by) the solved `points` as a kernel segment kind, or
+    /// `None` when the points don't make one.
+    pub fn segment_kind(
+        &self,
+        points: &[[f64; 2]],
+        closed: bool,
+    ) -> Option<runmat_geometry_kernel::op::SegmentKind> {
+        use runmat_geometry_kernel::{control, interpolate};
+        match self {
+            SplineFit::Through => interpolate::interpolate(points, closed),
+            SplineFit::Control { degree } => control::control_polygon(points, *degree, closed),
+            SplineFit::Conic { rho } => match points {
+                [a, c, b] if !closed => control::conic(*a, *c, *b, *rho),
+                _ => None,
+            },
+        }
+    }
 }
 
 /// The typeface sketch text is set in. Only the single-line font exists today; the name is
@@ -200,10 +252,12 @@ impl SketchGeometry {
                 (PointRole::End, end),
             ],
             SketchGeometry::Circle { center, .. } => vec![(PointRole::Center, center)],
-            SketchGeometry::Spline { points, closed } => Self::spline_roles(points.len(), *closed)
-                .into_iter()
-                .zip(points)
-                .collect(),
+            SketchGeometry::Spline { points, closed, .. } => {
+                Self::spline_roles(points.len(), *closed)
+                    .into_iter()
+                    .zip(points)
+                    .collect()
+            }
             SketchGeometry::Ellipse {
                 center, start, end, ..
             } => {
@@ -573,35 +627,32 @@ impl SolvedSketch {
         self.points.get(&(entity.clone(), role)).copied()
     }
 
-    /// Sketch text's outline as closed loops of lines and arcs (outers counter-clockwise, holes
-    /// clockwise), each tagged with the text's id; empty when the text has nothing to draw.
-    pub fn text_loops(
+    /// A solved spline as a kernel segment, its ends where the curve starts and ends (for a
+    /// control polygon not always on its points); `None` when its points don't solve or don't
+    /// make a curve.
+    pub fn spline_segment(
         &self,
         entity: &SketchEntityId,
-        text: &str,
-    ) -> Vec<Vec<runmat_geometry_kernel::op::ProfileSegment>> {
-        use runmat_types::font::{layout, Anchor, CAP};
-        let (Some(at), Some(t)) = (self.point(entity, PointRole::At), self.texts.get(entity))
-        else {
-            return Vec::new();
-        };
-        if t.height.is_nan() || t.height <= 0.0 {
-            return Vec::new();
-        }
-        let u = t.height / CAP;
-        let (s, c) = t.angle.sin_cos();
-        let strokes: Vec<Vec<[f64; 2]>> = layout(text, Anchor::BaselineLeft)
+        count: usize,
+        closed: bool,
+        fit: &SplineFit,
+    ) -> Option<runmat_geometry_kernel::op::ProfileSegment> {
+        use runmat_geometry_kernel::op::{ProfileSegment, SegmentKind};
+        let points: Vec<[f64; 2]> = SketchGeometry::spline_roles(count, closed)
             .into_iter()
-            .map(|pl| {
-                pl.into_iter()
-                    .map(|(gx, gy)| {
-                        let (x, y) = (gx * u, gy * u);
-                        [at[0] + x * c - y * s, at[1] + x * s + y * c]
-                    })
-                    .collect()
-            })
-            .collect();
-        runmat_geometry_kernel::stroke::stroke_outline(&strokes, t.stroke / 2.0, entity)
+            .map(|r| self.point(entity, r))
+            .collect::<Option<_>>()?;
+        let kind = fit.segment_kind(&points, closed)?;
+        let SegmentKind::Spline { poles, .. } = &kind else {
+            return None;
+        };
+        let (start, end) = (*poles.first()?, *poles.last()?);
+        Some(ProfileSegment {
+            curve: entity.clone(),
+            kind,
+            start,
+            end,
+        })
     }
 
     /// A solved ellipse as a kernel segment: the whole ellipse from the end of its major axis,

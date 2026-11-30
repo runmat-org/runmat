@@ -4,6 +4,7 @@
 use crate::{kind_of, text_of, Files, ToolError};
 use runmat_circuit::runtime::design_and_pool;
 use runmat_circuit_spice::{report, study};
+use runmat_language::semantic::workspace_path;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -91,7 +92,7 @@ pub fn simulate(input: &SimulateInput, files: &Files) -> Result<SimulateOutput, 
         files
             .get(lib)
             .or_else(|| files.get(&format!("{dir}/{lib}")))
-            .or_else(|| files.get(&runmat_circuit::runtime::resolve_path(&input.path, lib)))
+            .or_else(|| files.get(&workspace_path::resolve_path(&input.path, lib)))
             .cloned()
     };
     let limit = match &input.limit_ops {

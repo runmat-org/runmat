@@ -119,8 +119,8 @@ pub(super) fn replace(value: &mut Value, target: &Target, at: &str, uses: &mut V
 }
 
 /// Errors (not their cascades) of the part's rebuild, as `feature: message`.
-fn errors(path: &str, text: &str) -> Vec<String> {
-    let Ok(part) = crate::runtime::regenerate_part(path, text) else {
+fn errors(path: &str, text: &str, files: &crate::runtime::Files) -> Vec<String> {
+    let Ok(part) = crate::runtime::regenerate_part_in_files(path, text, files) else {
         return vec!["the part no longer parses".into()];
     };
     part.result
@@ -148,6 +148,7 @@ fn shown(pick: &str) -> String {
 pub(in crate::edit) fn replace_reference(
     path: &str,
     text: &str,
+    files: &crate::runtime::Files,
     request: &EditRequest,
     picks: &Picks,
 ) -> Result<(SourceChange, String), EditFailure> {
@@ -198,7 +199,7 @@ pub(in crate::edit) fn replace_reference(
         .filter(|(f, _)| only_in.as_ref().is_none_or(|id| id == f))
         .collect();
 
-    let before = errors(path, text);
+    let before = errors(path, text, files);
     let change = edit_part(text, path, |document| {
         for (id, _) in &changed {
             let feature = document
@@ -239,7 +240,7 @@ pub(in crate::edit) fn replace_reference(
     if !kept.is_empty() {
         summary.push_str(&format!(". Still on {}: {}", shown(&old), list(&kept)));
     }
-    let broke: Vec<String> = errors(path, &change.source)
+    let broke: Vec<String> = errors(path, &change.source, files)
         .into_iter()
         .filter(|e| !before.contains(e))
         .collect();
@@ -261,7 +262,7 @@ mod tests {
 
     /// A plate, a sketch and a boss on its top face, a chamfer on a top edge, a second sketch
     /// on the origin plane, and a cube made after everything else.
-    const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    sketch s2 on feature.body.face.end {\n        m1 = line(start = [5 mm, 5 mm], end = [10 mm, 5 mm])\n        m2 = line(start = [10 mm, 5 mm], end = [10 mm, 10 mm])\n        m3 = line(start = [10 mm, 10 mm], end = [5 mm, 10 mm])\n        m4 = line(start = [5 mm, 10 mm], end = [5 mm, 5 mm])\n    }\n    feature boss = extrude(profile = sketch.s2, distance = 2 mm, mode = add)\n    feature break = chamfer(edges = [edges_between(feature.body.face.end, feature.body.face.side(s1.l3))], distance = 1 mm)\n    sketch s3 on origin.xy {\n        c1 = line(start = [15 mm, 5 mm], end = [20 mm, 5 mm])\n        c2 = line(start = [20 mm, 5 mm], end = [20 mm, 10 mm])\n        c3 = line(start = [20 mm, 10 mm], end = [15 mm, 10 mm])\n        c4 = line(start = [15 mm, 10 mm], end = [15 mm, 5 mm])\n    }\n    sketch s4 on origin.xy {\n        k1 = line(start = [60 mm, 0 mm], end = [65 mm, 0 mm])\n        k2 = line(start = [65 mm, 0 mm], end = [65 mm, 5 mm])\n        k3 = line(start = [65 mm, 5 mm], end = [60 mm, 5 mm])\n        k4 = line(start = [60 mm, 5 mm], end = [60 mm, 0 mm])\n    }\n    feature cube = extrude(profile = sketch.s4, distance = 5 mm, mode = new)\n}\n";
+    const PLATE: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    sketch s2 on feature.body.face.end {\n        m1 = line(start = [5 mm, 5 mm], end = [10 mm, 5 mm])\n        m2 = line(start = [10 mm, 5 mm], end = [10 mm, 10 mm])\n        m3 = line(start = [10 mm, 10 mm], end = [5 mm, 10 mm])\n        m4 = line(start = [5 mm, 10 mm], end = [5 mm, 5 mm])\n    }\n    feature boss = extrude(profile = sketch.s2, distance = 2 mm, mode = add)\n    feature break = chamfer(edges = [edges_between(feature.body.face.end, feature.body.face.side(s1.l3))], distance = 1 mm)\n    sketch s3 on origin.xy {\n        c1 = line(start = [15 mm, 5 mm], end = [20 mm, 5 mm])\n        c2 = line(start = [20 mm, 5 mm], end = [20 mm, 10 mm])\n        c3 = line(start = [20 mm, 10 mm], end = [15 mm, 10 mm])\n        c4 = line(start = [15 mm, 10 mm], end = [15 mm, 5 mm])\n    }\n    sketch s4 on origin.xy {\n        k1 = line(start = [60 mm, 0 mm], end = [65 mm, 0 mm])\n        k2 = line(start = [65 mm, 0 mm], end = [65 mm, 5 mm])\n        k3 = line(start = [65 mm, 5 mm], end = [60 mm, 5 mm])\n        k4 = line(start = [60 mm, 5 mm], end = [60 mm, 0 mm])\n    }\n    feature cube = extrude(profile = sketch.s4, distance = 5 mm, mode = new)\n}\n";
 
     fn run(values: Value) -> Value {
         let request = json!({ "command": "manage.replace-reference", "values": values });

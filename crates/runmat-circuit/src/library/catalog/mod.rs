@@ -105,11 +105,15 @@ fn entity_name(part: &PartRecord) -> String {
     format!("catalog:{}", part.mpn)
 }
 
-/// The `package` of a part with no footprint (`package = none`): a device wired in the field,
-/// such as a breaker, a receptacle or a light fixture, drawn on a schematic-only design.
+/// The `package` the model holds for a part with no footprint (written `wiring = field`): a
+/// device wired in the field, such as a breaker, a receptacle or a light fixture, drawn on a
+/// schematic-only design.
 pub const NO_PACKAGE: &str = "none";
 
-/// Whether `part` has no footprint (`package = none`). Its pins take no pads; it has an empty
+/// The `wiring` word of a part with no footprint (`wiring = field`).
+pub const FIELD_WIRING: &str = "field";
+
+/// Whether `part` has no footprint (`wiring = field`). Its pins take no pads; it has an empty
 /// package, so it shows on schematics, netlists and the BOM, and a board has nothing to place.
 pub fn has_no_package(part: &PartRecord) -> bool {
     part.footprint.is_none() && part.package == NO_PACKAGE

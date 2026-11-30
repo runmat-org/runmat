@@ -1,7 +1,7 @@
 use crate::runtime::compile_part;
 use serde_json::{json, Value};
 
-pub(super) const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 5 mm)\n}\n";
+pub(super) const PLATE: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 5 mm)\n}\n";
 
 pub(super) fn run(text: &str, command: &str, values: Value) -> Value {
     let request = json!({ "command": command, "values": values }).to_string();
@@ -236,8 +236,32 @@ fn relations_and_dimensions_take_canvas_picks() {
     assert_eq!(bad["ok"], false);
 }
 
+/// A dimension placed without a value keeps the size the sketch has now, as the editor shows
+/// it before a value is typed.
+#[test]
+fn a_dimension_without_a_value_keeps_the_current_size() {
+    let dimension = |entities: Value| {
+        added(
+            PLATE,
+            &applied(
+                PLATE,
+                "sketch.dimension",
+                json!({ "sketch": "s1", "entities": entities }),
+            ),
+        )
+    };
+    assert_eq!(
+        dimension(json!(["sketch.s1.l2"])),
+        vec!["        constrain length(l2) = 20 mm"]
+    );
+    assert_eq!(
+        dimension(json!(["sketch.s1.l1", "sketch.s1.l3"])),
+        vec!["        constrain distance(l1, l3) = 20 mm"]
+    );
+}
+
 /// A plate with a line across it (l5, x = 20) and a circle on the right edge (c1).
-const CROSSED: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n        l5 = line(start = [20 mm, -10 mm], end = [20 mm, 30 mm])\n        c1 = circle(center = [40 mm, 10 mm], radius = 5 mm)\n    }\n}\n";
+const CROSSED: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n        l5 = line(start = [20 mm, -10 mm], end = [20 mm, 30 mm])\n        c1 = circle(center = [40 mm, 10 mm], radius = 5 mm)\n    }\n}\n";
 
 #[test]
 fn trim_removes_the_piece_around_the_click() {
@@ -478,7 +502,7 @@ fn split_construction_and_auto_constrain() {
 }
 
 /// A plate with a mirror line (l5, x = 20), a line on l1's line (l6), two circles and a point.
-const RELATED: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n        l5 = line(start = [20 mm, -10 mm], end = [20 mm, 30 mm])\n        l6 = line(start = [50 mm, 1 mm], end = [60 mm, 1 mm])\n        c1 = circle(center = [10 mm, 10 mm], radius = 3 mm)\n        c2 = circle(center = [11 mm, 10 mm], radius = 4 mm)\n        p1 = point(at = [18 mm, 2 mm])\n    }\n}\n";
+const RELATED: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n        l5 = line(start = [20 mm, -10 mm], end = [20 mm, 30 mm])\n        l6 = line(start = [50 mm, 1 mm], end = [60 mm, 1 mm])\n        c1 = circle(center = [10 mm, 10 mm], radius = 3 mm)\n        c2 = circle(center = [11 mm, 10 mm], radius = 4 mm)\n        p1 = point(at = [18 mm, 2 mm])\n    }\n}\n";
 
 #[test]
 fn every_relation_the_menu_offers_is_written_and_solved() {
@@ -620,7 +644,7 @@ fn a_spline_runs_through_the_picked_points_and_closes_on_request() {
             .any(|l| l.contains("spline(") && l.contains("closed")),
         "{new:?}"
     );
-    // One point, or a type the sketch model lacks, says why.
+    // One point, or an equation curve the sketch model lacks, says why.
     let short = run(
         PLATE,
         "sketch.spline",
@@ -630,13 +654,13 @@ fn a_spline_runs_through_the_picked_points_and_closes_on_request() {
     let control = run(
         PLATE,
         "sketch.spline",
-        json!({ "sketch": "s1", "type": "control_points" }),
+        json!({ "sketch": "s1", "type": "equation", "x": "t", "y": "sin(t)" }),
     );
     assert!(
         control["message"]
             .as_str()
             .unwrap()
-            .contains("control-point splines"),
+            .contains("equation curves"),
         "{control}"
     );
 }
@@ -701,14 +725,15 @@ fn construction_toggles_the_selected_curve() {
         out["files"][0]["text"]
             .as_str()
             .unwrap()
-            .contains("end = [40 mm, 0 mm], construction)"),
+            .contains("end = [40 mm, 0 mm], construction = true)"),
         "{out}"
     );
 }
 
 /// A point field takes a point of the model as well as a sketch point: the origin from the
 /// Outline, a click on the sketch plane (`point(x mm, y mm, z mm)`) or a vertex. Each lands
-/// where it sits seen straight onto the sketch plane.
+/// where it sits seen straight onto the sketch plane; a tool that keeps the point shares the
+/// sketch's origin point.
 #[test]
 fn a_point_field_takes_the_origin_a_clicked_point_or_a_vertex() {
     let text = applied(
@@ -736,8 +761,9 @@ fn a_point_field_takes_the_origin_a_clicked_point_or_a_vertex() {
         "sketch.text",
         json!({ "sketch": "s1", "text": "AB", "height": 5, "at": ["origin:point"] }),
     );
+    // The origin is the sketch's fixed origin point, which the text shares.
     assert!(
-        text.contains("text(text = \"AB\", at = [0 mm, 0 mm]"),
+        text.contains("text(text = \"AB\", at = p1.at") && text.contains("fix(p1.at)"),
         "{text}"
     );
     // On Front (x along the model's z, y along its x), a clicked point reads in the sketch's axes.

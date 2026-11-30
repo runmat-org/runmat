@@ -4,6 +4,7 @@
 //! report their front ends and ERC.
 
 use super::*;
+use runmat_language::semantic::workspace_path;
 
 /// Runs the dialect's compiler: its problems in this file and its projection.
 pub(super) fn compile(
@@ -32,7 +33,7 @@ pub(super) fn compile(
             files,
             text,
         ),
-        Dialect::Circuit | Dialect::CircuitLayout => {
+        Dialect::Circuit | Dialect::CircuitLayout | Dialect::Module => {
             let options = runmat_circuit::runtime::CompileOptions {
                 values: values.clone(),
                 ..Default::default()
@@ -243,13 +244,13 @@ fn site_span(site: &runmat_cad::diagnostics::Site, table: &SymbolTable) -> Optio
         .map(|s| s.name_span)
 }
 
-fn model_problems(diagnostics: &[runmat_design_syntax::FeaSyntaxDiagnostic]) -> Vec<Problem> {
+fn model_problems(diagnostics: &[runmat_language::FeaSyntaxDiagnostic]) -> Vec<Problem> {
     diagnostics
         .iter()
         .map(|d| Problem {
             span: d.span,
             severity: DiagnosticSeverity::ERROR,
-            code: Some("design.model".into()),
+            code: Some(d.stable_code().to_string()),
             message: d.message.clone(),
         })
         .collect()
@@ -267,7 +268,7 @@ fn cad_front_end<T>(
     let syntax = parse_source(Dialect::for_path(path).unwrap_or(Dialect::Assembly), text);
     let source = syntax.source();
     for node in syntax.syntax().descendants() {
-        if node.kind() != runmat_design_syntax::tree::NodeKind::StringLiteral {
+        if node.kind() != runmat_language::tree::NodeKind::StringLiteral {
             continue;
         }
         let span = node.trimmed_span();
@@ -281,7 +282,7 @@ fn cad_front_end<T>(
         if !(inner.ends_with(".part") || inner.ends_with(".assembly")) {
             continue;
         }
-        let resolved = runmat_circuit::runtime::resolve_path(path, inner);
+        let resolved = workspace_path::resolve_path(path, inner);
         if !files.contains_key(&resolved)
             && !files
                 .keys()
@@ -314,7 +315,8 @@ fn assembly_problems(path: &str, text: &str, files: &DesignFiles) -> Vec<Problem
     };
     out.diagnostics
         .into_iter()
-        .filter(|d| d.code.is_some())
+        // The compiler's own diagnostics carry an id; the runtime's front-end problems don't.
+        .filter(|d| d.id.is_some())
         .map(|d| Problem {
             span: d
                 .range

@@ -13,6 +13,7 @@ pub enum UnitExpressionError {
     ExponentOverflow,
     TrailingOperator,
     InvalidScale,
+    UnbalancedParenthesis,
 }
 
 impl fmt::Display for UnitExpressionError {
@@ -30,6 +31,9 @@ impl fmt::Display for UnitExpressionError {
             Self::TrailingOperator => formatter.write_str("unit expression ends with an operator"),
             Self::InvalidScale => {
                 formatter.write_str("unit conversion scale must be finite and positive")
+            }
+            Self::UnbalancedParenthesis => {
+                formatter.write_str("unit expression has an unbalanced parenthesis")
             }
         }
     }
@@ -99,82 +103,21 @@ fn parse_with(
             offset_bits: 0.0_f64.to_bits(),
         });
     }
-    let bytes = compact.as_bytes();
-    let mut cursor = 0usize;
-    let mut divide = false;
-    let mut dimension = PhysicalDimension::DIMENSIONLESS;
-    let mut scale = 1.0f64;
-    let mut affine = false;
-    let mut angle_power = 0_i8;
-    let mut terms = 0usize;
-    while cursor < bytes.len() {
-        let start = cursor;
-        while cursor < bytes.len() && is_unit_character(bytes[cursor]) {
-            cursor += 1;
-        }
-        if cursor == start {
-            return Err(UnitExpressionError::ExpectedUnit);
-        }
-        let symbol = &compact[start..cursor];
-        let unit =
-            unit(symbol).ok_or_else(|| UnitExpressionError::UnknownUnit(symbol.to_string()))?;
-        let mut exponent = 1i8;
-        if bytes.get(cursor) == Some(&b'^') {
-            cursor += 1;
-            let exponent_start = cursor;
-            if matches!(bytes.get(cursor), Some(b'+') | Some(b'-')) {
-                cursor += 1;
-            }
-            while cursor < bytes.len() && bytes[cursor].is_ascii_digit() {
-                cursor += 1;
-            }
-            if cursor == exponent_start
-                || (cursor == exponent_start + 1 && matches!(bytes[exponent_start], b'+' | b'-'))
-            {
-                return Err(UnitExpressionError::ExpectedExponent);
-            }
-            let value = &compact[exponent_start..cursor];
-            exponent = value
-                .parse::<i8>()
-                .map_err(|_| UnitExpressionError::InvalidExponent(value.to_string()))?;
-        }
-        if divide {
-            exponent = exponent
-                .checked_neg()
-                .ok_or(UnitExpressionError::ExponentOverflow)?;
-        }
-        if unit.offset() != 0.0 && (terms != 0 || exponent != 1 || cursor < bytes.len()) {
-            return Err(UnitExpressionError::AffineComposition);
-        }
-        dimension = dimension
-            .multiply(
-                unit.dimension
-                    .power(exponent)
-                    .ok_or(UnitExpressionError::ExponentOverflow)?,
-            )
-            .ok_or(UnitExpressionError::ExponentOverflow)?;
-        angle_power = angle_power
-            .checked_add(
-                unit.angle_power()
-                    .checked_mul(exponent)
-                    .ok_or(UnitExpressionError::ExponentOverflow)?,
-            )
-            .ok_or(UnitExpressionError::ExponentOverflow)?;
-        scale *= unit.scale().powi(i32::from(exponent));
-        affine |= unit.offset() != 0.0;
-        terms += 1;
-        if cursor == bytes.len() {
-            break;
-        }
-        match bytes[cursor] {
-            b'*' => divide = false,
-            b'/' => divide = true,
-            _ => return Err(UnitExpressionError::ExpectedUnit),
-        }
-        cursor += 1;
-        if cursor == bytes.len() {
-            return Err(UnitExpressionError::TrailingOperator);
-        }
+    let mut reader = UnitReader {
+        bytes: compact.as_bytes(),
+        source: &compact,
+        cursor: 0,
+        unit: &unit,
+    };
+    let Product {
+        dimension,
+        angle_power,
+        scale,
+        affine,
+    } = reader.product(0)?;
+    if reader.cursor < reader.bytes.len() {
+        // Only a `)` without its `(` stops the outermost product early.
+        return Err(UnitExpressionError::UnbalancedParenthesis);
     }
     if !scale.is_finite() || scale <= 0.0 {
         return Err(UnitExpressionError::InvalidScale);
@@ -190,6 +133,148 @@ fn parse_with(
         }
         .to_bits(),
     })
+}
+
+/// A unit expression's value so far: the product of its terms.
+struct Product {
+    dimension: PhysicalDimension,
+    angle_power: i8,
+    scale: f64,
+    affine: bool,
+}
+
+impl Product {
+    const ONE: Product = Product {
+        dimension: PhysicalDimension::DIMENSIONLESS,
+        angle_power: 0,
+        scale: 1.0,
+        affine: false,
+    };
+
+    /// This product times `factor` raised to `exponent`.
+    fn times(self, factor: Product, exponent: i8) -> Result<Product, UnitExpressionError> {
+        let overflow = UnitExpressionError::ExponentOverflow;
+        Ok(Product {
+            dimension: self
+                .dimension
+                .multiply(factor.dimension.power(exponent).ok_or(overflow.clone())?)
+                .ok_or(overflow.clone())?,
+            angle_power: self
+                .angle_power
+                .checked_add(
+                    factor
+                        .angle_power
+                        .checked_mul(exponent)
+                        .ok_or(overflow.clone())?,
+                )
+                .ok_or(overflow)?,
+            scale: self.scale * factor.scale.powi(i32::from(exponent)),
+            affine: self.affine || factor.affine,
+        })
+    }
+}
+
+/// Reads `term (('*' | '/') term)*`, where a term is a symbol or a parenthesized product,
+/// either one optionally raised to an integer power: `W/(m*K)`, `kg/m^3`, `(m/s)^2`. Division
+/// applies to the next term only, so `W/m/K` and `W/(m*K)` are the same unit.
+struct UnitReader<'a, F> {
+    bytes: &'a [u8],
+    source: &'a str,
+    cursor: usize,
+    unit: &'a F,
+}
+
+impl<F: Fn(&str) -> Option<UnitDefinition>> UnitReader<'_, F> {
+    fn product(&mut self, depth: usize) -> Result<Product, UnitExpressionError> {
+        let mut value = Product::ONE;
+        let mut divide = false;
+        let mut terms = 0usize;
+        loop {
+            let (factor, mut exponent, symbol_offset) = self.term(depth)?;
+            if divide {
+                exponent = exponent
+                    .checked_neg()
+                    .ok_or(UnitExpressionError::ExponentOverflow)?;
+            }
+            // An affine unit (`degC`) stands alone: nothing multiplies, divides or raises it.
+            if symbol_offset
+                && (depth != 0 || terms != 0 || exponent != 1 || self.cursor < self.bytes.len())
+            {
+                return Err(UnitExpressionError::AffineComposition);
+            }
+            value = value.times(factor, exponent)?;
+            terms += 1;
+            match self.bytes.get(self.cursor) {
+                None => return Ok(value),
+                Some(b')') => return Ok(value),
+                Some(b'*') => divide = false,
+                Some(b'/') => divide = true,
+                Some(_) => return Err(UnitExpressionError::ExpectedUnit),
+            }
+            self.cursor += 1;
+            if self.cursor == self.bytes.len() {
+                return Err(UnitExpressionError::TrailingOperator);
+            }
+        }
+    }
+
+    /// One term and its exponent; the flag says it is a symbol with an offset (`degC`).
+    fn term(&mut self, depth: usize) -> Result<(Product, i8, bool), UnitExpressionError> {
+        let (factor, affine_symbol) = if self.bytes.get(self.cursor) == Some(&b'(') {
+            self.cursor += 1;
+            let inner = self.product(depth + 1)?;
+            if self.bytes.get(self.cursor) != Some(&b')') {
+                return Err(UnitExpressionError::UnbalancedParenthesis);
+            }
+            self.cursor += 1;
+            (inner, false)
+        } else {
+            let start = self.cursor;
+            while self.cursor < self.bytes.len() && is_unit_character(self.bytes[self.cursor]) {
+                self.cursor += 1;
+            }
+            if self.cursor == start {
+                return Err(UnitExpressionError::ExpectedUnit);
+            }
+            let symbol = &self.source[start..self.cursor];
+            let unit = (self.unit)(symbol)
+                .ok_or_else(|| UnitExpressionError::UnknownUnit(symbol.to_string()))?;
+            let affine = unit.offset() != 0.0;
+            (
+                Product {
+                    dimension: unit.dimension,
+                    angle_power: unit.angle_power(),
+                    scale: unit.scale(),
+                    affine,
+                },
+                affine,
+            )
+        };
+        Ok((factor, self.exponent()?, affine_symbol))
+    }
+
+    fn exponent(&mut self) -> Result<i8, UnitExpressionError> {
+        if self.bytes.get(self.cursor) != Some(&b'^') {
+            return Ok(1);
+        }
+        self.cursor += 1;
+        let start = self.cursor;
+        if matches!(self.bytes.get(self.cursor), Some(b'+') | Some(b'-')) {
+            self.cursor += 1;
+        }
+        while self.cursor < self.bytes.len() && self.bytes[self.cursor].is_ascii_digit() {
+            self.cursor += 1;
+        }
+        if self.cursor == start
+            || (self.cursor == start + 1 && matches!(self.bytes[start], b'+' | b'-'))
+        {
+            return Err(UnitExpressionError::ExpectedExponent);
+        }
+        let value = &self.source[start..self.cursor];
+        value
+            .parse::<i8>()
+            .map_err(|_| UnitExpressionError::InvalidExponent(value.to_string()))
+    }
 }
 
 fn is_unit_character(value: u8) -> bool {
@@ -337,6 +422,47 @@ mod tests {
         assert_eq!(parse_unit_expression("kA").unwrap().scale(), 1e3);
         assert_eq!(parse_unit_expression("mT").unwrap().scale(), 1e-3);
         assert_eq!(parse_unit_expression("MHz").unwrap().scale(), 1e6);
+    }
+
+    #[test]
+    fn parenthesized_groups_read_as_one_term() {
+        let grouped = parse_unit_expression("W/(m*K)").unwrap();
+        let chained = parse_unit_expression("W/m/K").unwrap();
+        assert_eq!(grouped, chained);
+        assert_eq!(
+            parse_unit_expression("J/(kg*K)").unwrap(),
+            parse_unit_expression("J/kg/K").unwrap()
+        );
+        assert_eq!(
+            parse_unit_expression("W / (m^2 * K)").unwrap(),
+            parse_unit_expression("W/m^2/K").unwrap()
+        );
+        assert_eq!(
+            parse_unit_expression("(m/s)^2").unwrap(),
+            parse_unit_expression("m^2/s^2").unwrap()
+        );
+        assert_eq!(
+            parse_unit_expression("kg/(m*(s^2))").unwrap(),
+            parse_unit_expression("Pa").unwrap()
+        );
+        assert_eq!(parse_unit_expression("W/(mm*K)").unwrap().scale(), 1e3);
+        assert_eq!(
+            parse_unit_expression("W/(m*K"),
+            Err(UnitExpressionError::UnbalancedParenthesis)
+        );
+        assert_eq!(
+            parse_unit_expression("W/m)"),
+            Err(UnitExpressionError::UnbalancedParenthesis)
+        );
+        assert_eq!(
+            parse_unit_expression("W/()"),
+            Err(UnitExpressionError::ExpectedUnit)
+        );
+        assert_eq!(
+            parse_unit_expression("(degC)"),
+            Err(UnitExpressionError::AffineComposition)
+        );
+        assert!(parse_unit_expression("degC").is_ok());
     }
 
     #[test]

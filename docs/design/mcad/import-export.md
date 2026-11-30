@@ -41,7 +41,7 @@ sketch outline on origin.xy {
 }
 feature base = extrude(profile = sketch.outline, distance = 10 mm)
 feature corner_round = fillet(edges = [edges_between(feature.base.face.side(outline.l1), feature.base.face.side(outline.l2)), edges_between(feature.base.face.side(outline.l2), feature.base.face.side(outline.l3))], radius = 4 mm)
-feature holes = hole(face = feature.base.face.end, at = { h1 = point(12 mm, 20 mm, 10 mm), h2 = point(48 mm, 20 mm, 10 mm) }, diameter = 6 mm, through_all)
+feature holes = hole(face = feature.base.face.end, at = { h1 = point(12 mm, 20 mm, 10 mm), h2 = point(48 mm, 20 mm, 10 mm) }, diameter = 6 mm, through_all = true)
 ```
 
 Before it writes anything, the command rebuilds the features and compares the result with the import. The volumes must agree within the tolerance times the body's surface area, and each imported face needs a rebuilt face of the same kind whose centroid lies within the tolerance and whose area agrees within the tolerance times the face's perimeter. References to the imported body, such as an output's `body`, move to `feature.base.body`.

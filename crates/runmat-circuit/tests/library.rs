@@ -4,7 +4,7 @@ use runmat_circuit::runtime::{self, CompileOptions, EditRequest, Files};
 use runmat_circuit::syntax::{parse_circuit, print_circuit};
 use serde_json::{json, Value};
 
-const CIRCUIT: &str = "runmat 0.7\nstd 1\n\ncircuit board {\n    root = main\n\n    sheet main {\n        instance empty = { sheet = empty }\n        component R1 = { part = \"R0402-10K\" }\n        net GND = { global = true }\n        connect = [net.GND, \"R1.2\"]\n    }\n\n    sheet empty {\n    }\n}\n";
+const CIRCUIT: &str = "circuit board {\n    root = main\n\n    sheet main {\n        instance empty = { sheet = empty }\n        component R1 : \"R0402-10K\"\n        net GND = { global = true }\n        connect [net.GND, R1.\"2\"]\n    }\n\n    sheet empty {\n    }\n}\n";
 
 fn buck() -> Value {
     json!({
@@ -33,6 +33,7 @@ fn buck() -> Value {
 fn place(text: &str, values: Value, selection: &[&str]) -> Result<String, String> {
     let files: Files = [("/p/board.circuit".to_string(), text.to_string())].into();
     let request = EditRequest {
+        replace: None,
         command: "library.place".into(),
         values: values.as_object().cloned().unwrap(),
         selection: selection.iter().map(|s| s.to_string()).collect(),
@@ -47,7 +48,12 @@ fn place(text: &str, values: Value, selection: &[&str]) -> Result<String, String
 fn placing_a_catalog_part_embeds_it_and_adds_the_next_designator() {
     let text = place(CIRCUIT, json!({ "part": buck() }), &[]).unwrap();
     assert!(text.contains("part \"BUCK-60V-3A-QFN\" = {"), "{text}");
-    assert!(text.contains("        component R1 = { part = \"R0402-10K\" }\n        component U1 = { part = \"BUCK-60V-3A-QFN\" }\n"), "{text}");
+    assert!(
+        text.contains(
+            "        component R1 : \"R0402-10K\"\n        component U1 : \"BUCK-60V-3A-QFN\"\n"
+        ),
+        "{text}"
+    );
     // The edited file reads, prints back the same, and elaborates the part on its package.
     let design = parse_circuit("board.circuit", &text).design.expect("reads");
     let printed = print_circuit(&design).unwrap();
@@ -76,7 +82,7 @@ fn placing_a_catalog_part_embeds_it_and_adds_the_next_designator() {
     // A second placement reuses the declaration.
     let again = place(&text, json!({ "part": buck() }), &[]).unwrap();
     assert_eq!(again.matches("part \"BUCK-60V-3A-QFN\" = {").count(), 1);
-    assert!(again.contains("component U2 = { part = \"BUCK-60V-3A-QFN\" }"));
+    assert!(again.contains("component U2 : \"BUCK-60V-3A-QFN\""));
 }
 
 #[test]
@@ -86,7 +92,7 @@ fn a_built_in_part_is_placed_without_a_declaration_on_the_selected_empty_sheet()
     let text = place(CIRCUIT, json!({ "part": resistor }), &["sheet:/empty"]).unwrap();
     assert!(!text.contains("part \"R0402-10K\" = "), "{text}");
     assert!(
-        text.contains("    sheet empty {\n        component R2 = { part = \"R0402-10K\" }\n    }"),
+        text.contains("    sheet empty {\n        component R2 : \"R0402-10K\"\n    }"),
         "{text}"
     );
 }
@@ -101,7 +107,7 @@ fn a_bad_record_or_a_taken_designator_is_refused() {
     let taken = place(CIRCUIT, json!({ "part": buck(), "designator": "R1" }), &[]).unwrap_err();
     assert!(taken.contains("R1 is already"), "{taken}");
     let named = place(CIRCUIT, json!({ "part": buck(), "designator": "U9" }), &[]).unwrap();
-    assert!(named.contains("component U9 = "));
+    assert!(named.contains("component U9 : "));
 }
 
 #[test]

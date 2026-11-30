@@ -7,10 +7,10 @@ use crate::runtime::{compile_json, Files};
 use serde_json::{json, Value};
 
 /// A 40 x 20 plate, 10 mm thick, and a second sketch on the YZ plane.
-const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    sketch s2 on origin.yz {\n        c = circle(center = [10 mm, 5 mm], radius = 2 mm)\n    }\n}\n";
+const PLATE: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    sketch s2 on origin.yz {\n        c = circle(center = [10 mm, 5 mm], radius = 2 mm)\n    }\n}\n";
 
 /// The same outline as a sketch only, for a base flange.
-const SKETCH: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n}\n";
+const SKETCH: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n}\n";
 
 const END: &str = "feature.body.face.end";
 const START: &str = "feature.body.face.start";
@@ -120,9 +120,47 @@ fn loft_and_sweep_options_the_model_does_not_keep_are_refused_by_name() {
     }
     for values in [
         json!({ "profile": ["sketch:s2"], "path": ["sketch:s1"], "twist": "turns", "twist_turns": 1 }),
-        json!({ "profile": ["sketch:s2"], "path": ["sketch:s1"], "guides": [SIDE1] }),
         json!({ "profile": ["sketch:s2"], "path": ["sketch:s1"], "end_tangency": "normal" }),
     ] {
         assert!(refused("part.sweep", values).contains("isn't in the part model yet"));
     }
+}
+
+#[test]
+fn a_sweep_with_a_guide_grows_the_profile_along_the_path() {
+    let base = "part plate {\n    sketch ring on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 2 mm)\n    }\n    sketch run on origin.yz {\n        l = line(start = [0 mm, 0 mm], end = [0 mm, 30 mm])\n    }\n    sketch flare on origin.yz {\n        g = line(start = [5 mm, 0 mm], end = [10 mm, 30 mm])\n    }\n}\n";
+    let t = written_in(
+        base,
+        "part.sweep",
+        json!({ "profile": ["sketch:ring"], "path": ["sketch:run"], "guides": ["sketch:flare"], "op": "new" }),
+    );
+    assert!(t.contains("guides = [sketch.flare]"), "{t}");
+    assert_eq!(errors(&t), Vec::<String>::new());
+}
+
+#[test]
+fn revolve_turns_mid_plane_and_in_two_directions() {
+    let base = json!({ "profile": ["sketch:s2"], "axis": ["origin:z"], "op": "new", "angle": 90 });
+    let mut mid = base.clone();
+    mid["type"] = json!("mid");
+    let t = written_in(PLATE, "part.revolve", mid);
+    assert!(t.contains("symmetric = true"), "{t}");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+    let mut two = base;
+    two["type"] = json!("two");
+    two["angle2"] = json!(30);
+    let t = written_in(PLATE, "part.revolve", two);
+    assert!(t.contains("second_angle = 30 deg"), "{t}");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
+}
+
+#[test]
+fn a_plane_normal_to_a_curve_goes_through_the_picked_point() {
+    let t = written_in(
+        PLATE,
+        "part.plane",
+        json!({ "type": "normal_to_curve", "curve": [format!("edges_between({SIDE1}, {END})")], "at": ["sketch.s1.l1.end"] }),
+    );
+    assert!(t.contains("normal_to_curve(") && t.contains("at = "), "{t}");
+    assert!(errors(&t).is_empty(), "{:?}", errors(&t));
 }

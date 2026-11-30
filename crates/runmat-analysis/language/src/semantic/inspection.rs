@@ -3,9 +3,7 @@ use crate::{
     FeaDiagnosticPhase, GeometryInspection, GeometryInspectionRequest, GeometryInspectionSource,
     LogicalSourcePath,
 };
-use runmat_design_syntax::{
-    FeaDeclarationKind, FeaExpressionKind, FeaModuleItem, FeaStatementKind,
-};
+use runmat_language::{FeaDeclarationKind, FeaExpressionKind, FeaModuleItem, FeaStatementKind};
 use runmat_types::Span;
 use std::collections::BTreeMap;
 
@@ -34,7 +32,8 @@ pub fn inspect_geometry_declarations<H: GeometryInspectionSource + ?Sized>(
             if declaration.kind != FeaDeclarationKind::Geometry {
                 continue;
             }
-            let Some((relative_path, source_units, span)) = imported_geometry_source(declaration)
+            let Some((relative_path, source_units, span)) =
+                imported_geometry_source(syntax, declaration)
             else {
                 continue;
             };
@@ -93,8 +92,11 @@ pub fn inspect_geometry_declarations<H: GeometryInspectionSource + ?Sized>(
     inspections
 }
 
+/// The file an imported geometry reads (its `file =` path, or the path of the design its
+/// `design =` names), the authored length unit, and the span of the field.
 fn imported_geometry_source(
-    declaration: &runmat_design_syntax::FeaDeclaration,
+    syntax: &runmat_language::FeaSyntaxModule,
+    declaration: &runmat_language::FeaDeclaration,
 ) -> Option<(String, Option<runmat_geometry_core::LengthUnit>, Span)> {
     // Omitted `units` asks the host for the file's own declared length unit.
     let authored_units = declaration.body.statements.iter().any(|statement| {
@@ -130,18 +132,8 @@ fn imported_geometry_source(
     if authored_units && units.is_none() {
         return None;
     }
-    declaration.body.statements.iter().find_map(|statement| {
-        let FeaStatementKind::Assignment { target, value, .. } = &statement.kind else {
-            return None;
-        };
-        if target.segments.len() != 1 || target.segments[0].text != "file" {
-            return None;
-        }
-        let FeaExpressionKind::String(path) = &value.kind else {
-            return None;
-        };
-        Some((path.clone(), units, value.span))
-    })
+    let file = syntax.geometry_file(declaration)?;
+    Some((file.path, units, file.span))
 }
 
 fn location(path: &LogicalSourcePath, span: Span) -> FeaDiagnosticLocation {

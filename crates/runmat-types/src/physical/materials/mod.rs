@@ -11,6 +11,7 @@
 
 pub mod catalog;
 pub mod citations;
+pub mod properties;
 mod validate;
 #[cfg(test)]
 mod tests;

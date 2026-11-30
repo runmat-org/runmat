@@ -6,11 +6,12 @@ use crate::runtime::Files;
 use runmat_cad::regen::kernel::TessellationOptions;
 use serde_json::{json, Map};
 
-const HUB: &str = "runmat 0.7\nstd 1\n\npart hub {\n    sketch s1 on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 8 mm)\n}\n";
+const HUB: &str = "part hub {\n    sketch s1 on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 8 mm)\n}\n";
 
-const STATION: &str = "runmat 0.7\nstd 1\n\nassembly station {\n    use part hub as hub\n}\n";
+const STATION: &str =
+    "import { hub } from \".\"\n\nassembly station {\n    instance hub : hub\n}\n";
 
-const DRONE: &str = "runmat 0.7\nstd 1\n\nassembly drone {\n    use assembly station as left\n    use assembly station as right {\n        placement = { placement = offset, offset = { translation = [100 mm, 0 mm, 0 mm] } }\n    }\n}\n";
+const DRONE: &str = "import { station } from \".\"\n\nassembly drone {\n    instance left : station\n    instance right : station = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
 
 fn files() -> Files {
     [

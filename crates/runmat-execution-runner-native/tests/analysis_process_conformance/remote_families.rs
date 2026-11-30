@@ -28,7 +28,60 @@ use runmat_runtime::analysis::{FeaRootSelector, ResolvedFeaRoot};
 
 const BOX_BREP: &[u8] = include_bytes!("../../../runmat-geometry/io/tests/fixtures/box.brep");
 
+/// Each family's `.module`, written beside its study.
+const MODULES: &[(&str, &str)] = &[
+    (
+        "thermal.module",
+        r#"material conductor = {
+ mass_density = 2 kg/m^3
+ thermal = { reference_temperature = 300 K, modulus_temperature_coefficient = 0 K^-1
+  conductivity = 3 W/m/K, specific_heat = 4 J/kg/K, expansion_coefficient = 0 K^-1 }
+}
+"#,
+    ),
+    (
+        "electrical.module",
+        r#"material dielectric = {
+ electrical = { reference_temperature = 293.15 K, conductivity = 3 A/V/m
+  resistive_heating_coefficient = 0 K^-1, relative_permittivity = 4, relative_permeability = 1 }
+}
+"#,
+    ),
+    (
+        "magnetic.module",
+        r#"material vacuum = {
+ electrical = { reference_temperature = 293.15 K, conductivity = 0 A/V/m
+  resistive_heating_coefficient = 0 K^-1, relative_permittivity = 1, relative_permeability = 1 }
+}
+"#,
+    ),
+    (
+        "maxwell.module",
+        r#"material conductor = {
+ electrical = { reference_temperature = 293.15 K, conductivity = 3 A/V/m
+  resistive_heating_coefficient = 0 K^-1, relative_permittivity = 4, relative_permeability = 1 }
+}
+"#,
+    ),
+    (
+        "acoustic.module",
+        r#"material fluid = { mass_density = 3 kg/m^3, acoustic = { speed_of_sound = 2 m/s, damping_ratio = 0 } }
+"#,
+    ),
+    (
+        "fluid.module",
+        r#"material liquid = { mass_density = 1 kg/m^3, fluid = { law = incompressible_newtonian, dynamic_viscosity = 1 Pa*s } }
+"#,
+    ),
+    (
+        "small-strain-j2.materials.module",
+        include_str!("../../../../docs/simulation/examples/small-strain-j2.materials.module"),
+    ),
+];
+
 const THERMAL: &str = r#"
+import { conductor } from "./thermal.module"
+
 geometry part {
  file = "./box.brep"; units = m
  region body : solid { select id "solid_000001"; expect exactly_one }
@@ -36,11 +89,6 @@ geometry part {
  region hot : face { select id "face_000002"; expect exactly_one }
 }
 mesh volume on geometry.part { tetrahedra { order = linear; target_size = 1.5 m; maximum_deviation = 0.02 m } }
-material conductor {
- mass_density = 2 kg/m^3
- thermal { reference_temperature = 300 K; modulus_temperature_coefficient = 0 K^-1
-  conductivity = 3 W/m/K; specific_heat = 4 J/kg/K; expansion_coefficient = 0 K^-1 }
-}
 model bar {
  thermal { reference_temperature = 300 K }
  assign material.conductor to geometry.part.region.body
@@ -55,6 +103,8 @@ study response {
 "#;
 
 const ELECTRICAL: &str = r#"
+import { dielectric } from "./electrical.module"
+
 geometry part {
  file = "./box.brep"; units = m
  region body : solid { select id "solid_000001"; expect exactly_one }
@@ -62,10 +112,6 @@ geometry part {
  region high : face { select id "face_000002"; expect exactly_one }
 }
 mesh volume on geometry.part { tetrahedra { order = linear; target_size = 1.5 m; maximum_deviation = 0.02 m } }
-material dielectric {
- electrical { reference_temperature = 293.15 K; conductivity = 3 A/V/m
-  resistive_heating_coefficient = 0 K^-1; relative_permittivity = 4; relative_permeability = 1 }
-}
 model electric {
  electromagnetic { equation = steady_conduction }
  assign material.dielectric to geometry.part.region.body
@@ -80,16 +126,14 @@ study response {
 "#;
 
 const MAGNETIC: &str = r#"
+import { vacuum } from "./magnetic.module"
+
 geometry part {
  construct { feature body = box(width = 1 m, depth = 1 m, height = 1 m); result = feature.body }
  region bulk : solid { select result; expect exactly_one }
  region exterior : face { select result; expect one_or_more }
 }
 mesh volume on geometry.part { tetrahedra { order = linear; target_size = 0.5 m; maximum_deviation = 0.02 m } }
-material vacuum {
- electrical { reference_temperature = 293.15 K; conductivity = 0 A/V/m
-  resistive_heating_coefficient = 0 K^-1; relative_permittivity = 1; relative_permeability = 1 }
-}
 model coil {
  electromagnetic { equation = magnetostatics }
  assign material.vacuum to geometry.part.region.bulk
@@ -106,16 +150,14 @@ study response {
 "#;
 
 const MAXWELL: &str = r#"
+import { conductor } from "./maxwell.module"
+
 geometry part {
  construct { feature body = box(width = 1 m, depth = 1 m, height = 1 m); result = feature.body }
  region bulk : solid { select result; expect exactly_one }
  region exterior : face { select result; expect one_or_more }
 }
 mesh volume on geometry.part { tetrahedra { order = linear; target_size = 0.5 m; maximum_deviation = 0.02 m } }
-material conductor {
- electrical { reference_temperature = 293.15 K; conductivity = 3 A/V/m
-  resistive_heating_coefficient = 0 K^-1; relative_permittivity = 4; relative_permeability = 1 }
-}
 model field {
  electromagnetic { equation = harmonic_maxwell; reference_frequency = 159154.94309189534 Hz }
  assign material.conductor to geometry.part.region.bulk
@@ -139,6 +181,8 @@ study response {
 "#;
 
 const ACOUSTIC: &str = r#"
+import { fluid } from "./acoustic.module"
+
 geometry part {
  file = "./box.brep"; units = m
  region body : solid { select id "solid_000001"; expect exactly_one }
@@ -146,7 +190,6 @@ geometry part {
  region outlet : face { select id "face_000002"; expect exactly_one }
 }
 mesh volume on geometry.part { tetrahedra { order = linear; target_size = 1.5 m; maximum_deviation = 0.02 m } }
-material fluid { mass_density = 3 kg/m^3; acoustic { speed_of_sound = 2 m/s; damping_ratio = 0 } }
 model duct {
  assign material.fluid to geometry.part.region.body
  load termination { acoustic.impedance { target = geometry.part.region.outlet; impedance = 6 Pa*s/m } }
@@ -167,6 +210,8 @@ study response {
 "#;
 
 const FLUID: &str = r#"
+import { liquid } from "./fluid.module"
+
 geometry part {
  file = "./box.brep"; units = m
  region bulk : cell { select result; expect exactly_one }
@@ -178,7 +223,6 @@ geometry part {
  region wall6 : face { select id "face_000006"; expect exactly_one }
 }
 mesh volume on geometry.part { tetrahedra { order = linear; target_size = 1.5 m; maximum_deviation = 0.02 m } }
-material liquid { mass_density = 1 kg/m^3; fluid { law = incompressible_newtonian; dynamic_viscosity = 1 Pa*s } }
 model flow {
  assign material.liquid to geometry.part.region.bulk
  constraint lid { fluid.velocity { target = geometry.part.region.lid; value = [0.001 m/s, 0 m/s, 0 m/s] } }
@@ -305,6 +349,9 @@ async fn run_family(family: &'static str, source: &str, nodes: u32) -> RemoteFam
     )
     .unwrap();
     std::fs::write(root.join("src/box.brep"), BOX_BREP).unwrap();
+    for (name, text) in MODULES {
+        std::fs::write(root.join("src").join(name), text).unwrap();
+    }
     let path = root.join("src/main.fea");
     std::fs::write(&path, source).unwrap();
     let project =

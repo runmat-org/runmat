@@ -228,9 +228,10 @@ fn sweep(values: &Values, picks: &Picks, profile: Value) -> Result<Value, EditFa
         }
         _ => true,
     };
-    if !picks_of(values, "guides").is_empty() {
-        return Err(not_yet("a sweep with guide curves"));
-    }
+    let guides = picks_of(values, "guides")
+        .iter()
+        .map(|g| Ok(json!({ "sketch": picks.sketch(g)? })))
+        .collect::<Result<Vec<Value>, EditFailure>>()?;
     if text(values, "twist", "none") != "none" {
         return Err(not_yet("a twisted sweep"));
     }
@@ -248,33 +249,38 @@ fn sweep(values: &Values, picks: &Picks, profile: Value) -> Result<Value, EditFa
         "path": self::profile(values, "path", picks)?,
         "mode": mode(values, picks)?,
         "follow_path": follow_path,
+        "guides": guides,
     }))
 }
 
 fn revolve(values: &Values, picks: &Picks, profile: Value) -> Result<Value, EditFailure> {
-    match text(values, "type", "one") {
-        "one" => {}
-        other => {
-            return Err(model(format!(
-                "a {} revolve isn't in the part model yet; revolve one way",
-                if other == "mid" {
-                    "mid-plane"
-                } else {
-                    "two-direction"
-                }
-            )))
-        }
-    }
     if flag(values, "thin") {
         return Err(model("a thin revolve isn't in the part model yet"));
     }
-    Ok(json!({
+    let mut kind = json!({
         "feature": "revolve",
         "profile": profile,
         "axis": picks.axis(&one(values, "axis", "the axis to revolve about")?)?,
         "angle": value(values, "angle", "deg")?,
         "mode": mode(values, picks)?,
-    }))
+    });
+    match text(values, "type", "one") {
+        "mid" => kind["symmetric"] = json!(true),
+        "two" => {
+            let sum = ["angle", "angle2"]
+                .iter()
+                .filter_map(|f| values.get(*f).and_then(Value::as_f64))
+                .sum::<f64>();
+            if sum > 360.0 {
+                return Err(model(format!(
+                    "the two directions turn {sum} deg together; keep it to 360 deg"
+                )));
+            }
+            kind["second_angle"] = value(values, "angle2", "deg")?;
+        }
+        _ => {}
+    }
+    Ok(kind)
 }
 
 /// One extrude direction's end, with the geometry it names.
@@ -443,10 +449,19 @@ fn fillet(values: &Values, picks: &Picks) -> Result<Value, EditFailure> {
         kind => {
             let (vertices, edges): (Vec<String>, Vec<String>) =
                 all.into_iter().partition(|p| p.starts_with("vertex_of("));
+            // A variable fillet's form shows only its radii; the first is the base radius.
+            let radius = match (kind, values.get("radius"), values.get("radii")) {
+                ("variable", None, Some(Value::Array(rs))) if !rs.is_empty() => {
+                    let mut m = Map::new();
+                    m.insert("r".into(), rs[0].clone());
+                    value(&m, "r", "mm")?
+                }
+                _ => value(values, "radius", "mm")?,
+            };
             let mut out = json!({
                 "feature": "fillet",
                 "edges": picks.references(&edges)?,
-                "radius": value(values, "radius", "mm")?,
+                "radius": radius,
                 "profile": profile,
                 "propagate": flag_or(values, "tangent_propagation", true),
             });
@@ -651,15 +666,36 @@ pub fn feature_kind(
             )
         }
         "part.fillet" => ("fillet", fillet(values, picks)?),
-        "part.chamfer" => (
-            "chamfer",
-            json!({
-                "feature": "chamfer",
-                "edges": picks.references(&some(values, "edges", "the edges to bevel")?)?,
-                "form": chamfer_form(values)?,
-                "flip": flag(values, "flip"),
-            }),
-        ),
+        "part.chamfer" => {
+            // A vertex chamfer takes vertices (its own field); the other types take edges, faces
+            // or features. A pick of the other kind is refused before the chamfer is written.
+            let edges = if text(values, "type", "distance_angle") == "vertex" {
+                some(values, "vertices", "the vertices to bevel")?
+                    .iter()
+                    .map(|p| picks.reference_of(p, &["vertex"], "a vertex"))
+                    .collect::<Result<Vec<_>, _>>()?
+            } else {
+                some(values, "edges", "the edges to bevel")?
+                    .iter()
+                    .map(|p| {
+                        picks.reference_of(
+                            p,
+                            &["edge", "face", "body"],
+                            "edges, faces or a feature (set Type to Vertex to bevel a vertex)",
+                        )
+                    })
+                    .collect::<Result<Vec<_>, _>>()?
+            };
+            (
+                "chamfer",
+                json!({
+                    "feature": "chamfer",
+                    "edges": edges,
+                    "form": chamfer_form(values)?,
+                    "flip": flag(values, "flip"),
+                }),
+            )
+        }
         "part.shell" => {
             let open = picks_of(values, "open_faces");
             let body = match picks_of(values, "body").first() {
@@ -792,6 +828,13 @@ pub fn feature_kind(
                 "mid" => {
                     json!({ "plane": "mid", "a": picks.plane(&one(values, "base", "the first plane")?)?, "b": picks.plane(&one(values, "other", "the second plane")?)? })
                 }
+                "normal_to_curve" => {
+                    let mut def = json!({ "plane": "normal_to_curve", "curve": details::curve(&one(values, "curve", "the curve")?, picks)? });
+                    if let Some(at) = picks_of(values, "at").first() {
+                        def["at"] = picks.point(at)?;
+                    }
+                    def
+                }
                 "tangent_to_face" => {
                     json!({ "plane": "tangent_to_face", "face": picks.reference(&one(values, "face", "the surface")?)?, "at": picks.point(&one(values, "at", "the point")?)? })
                 }
@@ -834,7 +877,11 @@ pub fn feature_kind(
         }
         "sheet-metal.flat-pattern" => (
             "flat",
-            json!({ "feature": "sheet_metal", "sheet_metal": "flat_pattern", "fixed_face": crate::sheet_profile::flat_fixed_face(picks)? }),
+            json!({ "feature": "sheet_metal", "sheet_metal": "flat_pattern", "fixed_face": match picks_of(values, "fixed_face").first() {
+                // The face picked stays still; with none, the base's plate or first flat.
+                Some(face) => picks.reference(face)?,
+                None => crate::sheet_profile::flat_fixed_face(picks)?,
+            } }),
         ),
         "sheet-metal.edge-flange" => (
             "flange",
@@ -964,7 +1011,7 @@ mod tests {
     use serde_json::{json, Value};
 
     /// A 40 x 20 plate, 10 mm thick, from sketch s1.
-    const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}\n";
+    const PLATE: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}\n";
 
     const END: &str = "feature.body.face.end";
     const TOP_EDGE: &str = "edges_between(feature.body.face.side(s1.l1), feature.body.face.end)";
@@ -1140,7 +1187,7 @@ mod tests {
     /// A lofted surface through two sketches, thickened: the features the canvas writes.
     #[test]
     fn a_lofted_surface_from_two_sketches_thickens_into_a_solid() {
-        let two = "runmat 0.7\nstd 1\n\npart skin {\n    sketch a on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature up = plane.offset(base = origin.xy, distance = 20 mm)\n    sketch b on plane.up {\n        c = circle(center = [0 mm, 0 mm], radius = 6 mm)\n    }\n}\n";
+        let two = "part skin {\n    sketch a on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature up = plane.offset(base = origin.xy, distance = 20 mm)\n    sketch b on plane.up {\n        c = circle(center = [0 mm, 0 mm], radius = 6 mm)\n    }\n}\n";
         let edit = |text: &str, command: &str, values: Value| -> String {
             let request = json!({ "command": command, "values": values });
             let out: Value = serde_json::from_str(&edit_json(
@@ -1263,7 +1310,7 @@ mod tests {
 
     #[test]
     fn what_the_model_lacks_is_said_plainly() {
-        let request = json!({ "command": "part.revolve", "values": { "profile": ["feature:s1"], "axis": ["origin:y"], "type": "mid", "angle": 90 } });
+        let request = json!({ "command": "part.revolve", "values": { "profile": ["feature:s1"], "axis": ["origin:y"], "angle": 90, "thin": true } });
         let out: Value = serde_json::from_str(&edit_json(
             "/p/plate.part",
             PLATE,
@@ -1273,7 +1320,7 @@ mod tests {
         .unwrap();
         assert_eq!(out["ok"], false);
         assert!(
-            out["message"].as_str().unwrap().contains("mid-plane"),
+            out["message"].as_str().unwrap().contains("thin revolve"),
             "{out}"
         );
         let request =

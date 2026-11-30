@@ -6,6 +6,9 @@
 // Reference (normal incidence, Z = rho c): Z1 = 1.2 * 343 = 411.6 Pa*s/m, Z2 = 2.4 * 686 =
 // 1646.4 Pa*s/m, m = Z2 / Z1 = 4. The transmitted power fraction is 4 m / (1 + m)^2 = 0.64, so
 // TL = 10 log10((1 + m)^2 / (4 m)) = 1.938 dB at every frequency.
+
+import { air, dense_gas } from "./acoustic-interface-transmission-loss.materials.module"
+
 geometry stack {
     file = "./geometry/stacked-blocks.step"
     units = mm
@@ -21,22 +24,6 @@ mesh stack on geometry.stack {
         order = quadratic
         target_size = 5 mm
         maximum_deviation = 0.1 mm
-    }
-}
-
-material air {
-    mass_density = 1.2 kg/m^3
-    acoustic {
-        speed_of_sound = 343 m/s
-        damping_ratio = 0.0
-    }
-}
-
-material dense_gas {
-    mass_density = 2.4 kg/m^3
-    acoustic {
-        speed_of_sound = 686 m/s
-        damping_ratio = 0.0
     }
 }
 

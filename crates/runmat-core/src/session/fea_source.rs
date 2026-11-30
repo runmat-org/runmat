@@ -197,7 +197,7 @@ impl RunMatSession {
                 runmat_runtime::analysis::physical_source_path(&source_root, &request.logical_path)
                     .map_err(|error| error.to_string())?;
             if design_source::is_design_geometry(request.logical_path.as_str()) {
-                // An evaluation failure is reported at the geometry's `file =` by the check.
+                // An evaluation failure is reported at the geometry's `design =` by the check.
                 match design_source::read_design_geometry_async(&physical_path).await {
                     Ok(bytes) => prepared.add_geometry(request.logical_path, bytes)?,
                     Err(error) => prepared.add_geometry_failure(request.logical_path, error),

@@ -1,5 +1,7 @@
 // Engineering physics belongs in the importing study.
 
+import { solid } from "./small-strain-j2.materials.module"
+
 geometry part {
  file = "./geometry/box.brep"; units = m
  region bulk : solid { select id "persistent-entity:sha256:eb1929ea502ba35824eceb7a1aa23719ab7fa023c89662b8de06cc458560a3f0"; expect exactly_one }
@@ -10,11 +12,6 @@ geometry part {
 }
 mesh volume on geometry.part {
  tetrahedra { order = linear; target_size = 1.5 m; maximum_deviation = 0.02 m }
-}
-material solid {
- mass_density = 1 kg/m^3
- elastic { youngs_modulus = 1000 Pa; poisson_ratio = 0.25 }
- plastic { law = "j2_isotropic_linear_hardening"; yield_stress = 5 Pa; isotropic_hardening_modulus = 30 Pa }
 }
 model pull {
  assign material.solid to geometry.part.region.bulk

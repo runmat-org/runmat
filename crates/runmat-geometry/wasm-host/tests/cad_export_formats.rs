@@ -9,10 +9,7 @@ use runmat_geometry_core::{
 };
 use serde_json::{json, Value};
 
-const PLATE: &str = r#"runmat 0.7
-std 1
-
-part plate {
+const PLATE: &str = r#"part plate {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         l2 = line(start = l1.end, end = [80 mm, 50 mm])

@@ -63,9 +63,10 @@ export const REGISTRIES = [
     },
     {
         id: "material members",
-        source: "crates/runmat-analysis/language/src/semantic/material/mod.rs",
-        from: /const ASSIGNMENTS: &\[&str\]/, to: /let mut seen = BTreeSet::new\(\);/,
-        pattern: STRING,
+        // The one material property registry: groups, then each property's name.
+        source: "crates/runmat-types/src/physical/materials/properties.rs",
+        from: /pub const MATERIAL_GROUPS: &\[\(&str, &str\)\]/, to: /\/\/\/ The property `name` in `group`/,
+        pattern: /(?:^\s+\(|\bp\(\s*(?:[A-Z]+|None),)\s*"([a-z_0-9]+)"/gm,
         docs: ["language/reference/declarations.md", "language/reference/fluid-materials.md"],
     },
 ];

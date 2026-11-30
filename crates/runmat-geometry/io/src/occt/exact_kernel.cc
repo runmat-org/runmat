@@ -1933,7 +1933,8 @@ Tracked do_boundary(const Exec& x, const KInstr& in) {
 // ---- extend sheet edges
 
 // op 37: ints [slot, operand, n, then per edge: edge, extension label], reals [distance]. Each
-// straight boundary edge of a planar face grows a strip of the face's plane outward across it;
+// boundary edge of a planar face grows a strip of the face's plane outward across it (a curved
+// edge, a band offset along the plane: exact_extend.cc);
 // the strip shares the edge and holds no origin of its own, so the output's same-domain merge
 // makes it part of the face. Its new boundary edges take the edge's extension label.
 Tracked do_extend(const Exec& x, const KInstr& in) {
@@ -1960,10 +1961,16 @@ Tracked do_extend(const Exec& x, const KInstr& in) {
     TopoDS_Edge eo;
     for (TopExp_Explorer ex(f, TopAbs_EDGE); ex.More(); ex.Next())
       if (ex.Current().IsSame(e)) eo = TopoDS::Edge(ex.Current());
-    if (BRepAdaptor_Curve(eo).GetType() != GeomAbs_Line) unsupported("extending curved edges");
     gp_Dir nrm = surf.Plane().Axis().Direction();
     if (!surf.Plane().Direct()) nrm.Reverse();
     if (f.Orientation() == TopAbs_REVERSED) nrm.Reverse();
+    if (BRepAdaptor_Curve(eo).GetType() != GeomAbs_Line) {
+      // A curved edge grows a band (a ring, for a closed edge) of the plane (exact_extend.cc).
+      std::vector<TopoDS_Shape> made;
+      bb.Add(sh, curved_extension_strip(f, eo, nrm, dist, made));
+      for (const TopoDS_Shape& g : made) add_origins(out.edges, g, label(l));
+      continue;
+    }
     TopoDS_Vertex va, vc;
     TopExp::Vertices(eo, va, vc, Standard_True);
     const gp_Vec along(BRep_Tool::Pnt(va), BRep_Tool::Pnt(vc));

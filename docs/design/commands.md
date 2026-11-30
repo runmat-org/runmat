@@ -176,6 +176,14 @@ This file is generated from the command catalog.
 - `board.dimension`: Add a board dimension annotation.
   - Required: `layer` (text)
   - Optional: `points` (picks: point); `items` (picks: pad or track or via or component)
+- `board.edit-track`: Change the track's width or move it to another copper layer.
+  - Required: `width` (number in mm, default 0.25)
+  - Optional: `layer` (text)
+- `board.edit-via`: Change the via's pad diameter or drill.
+  - Required: `diameter` (number in mm, default 0.6); `drill` (number in mm, default 0.3)
+- `board.edit-zone`: Change the pour's net, layer, clearance, pad connection or priority.
+  - Required: `clearance` (number in mm, default 0.25); `connect` (one of `relief`, `relief_tht`, `solid`, `none`, default `relief`); `priority` (whole number, default 0)
+  - Optional: `net` (text); `layer` (text)
 - `board.export`: Export the board and its components as a STEP model for mechanical design.
   - Optional: `copper` (true or false, default false); `mask` (true or false, default true)
 - `board.fab-outputs`: Make the fabrication and assembly files for the board.
@@ -184,12 +192,13 @@ This file is generated from the command catalog.
   - Required: `component` (picks: component); `via` (text)
   - Optional: `nets` (picks: net); `signals` (true or false, default false)
 - `board.fill`: Draw a solid copper fill.
-  - Required: `points` (picks: point); `layer` (text)
-  - Optional: `net` (pick: net)
+  - Required: `points` (picks: point)
+  - Optional: `net` (pick: net); `layer` (text)
 - `board.flip`: Move components to the other side of the board, mirrored where they stand.
   - Required: `components` (picks: component)
 - `board.keepout`: Draw an area where copper, vias or components may not go.
-  - Required: `points` (picks: point); `applies` (one of `all`, `copper`, `tracks`, `vias`, `components`, default `all`); `layer` (text)
+  - Required: `points` (picks: point)
+  - Optional: `tracks` (true or false, default true); `vias` (true or false, default true); `pads` (true or false, default true); `pours` (true or false, default true); `components` (true or false, default true); `layer` (text)
 - `board.layer-stack`: Edit the stackup, with the impedance calculator and thermal properties.
   - Required: `layers` (whole number, default 4); `material` (text); `thickness` (number in mm, default 1.6)
   - Optional: `target_z` (number in ohm, default 50)
@@ -198,19 +207,22 @@ This file is generated from the command catalog.
 - `board.move`: Move components or copper; tracks follow where they can.
   - Required: `items` (picks: component or track or via or pour); `dx` (number in mm, default 0); `dy` (number in mm, default 0); `rotation` (number in deg, default 0)
 - `board.outline`: Draw the board outline, or take it from an enclosure part.
-  - Required: `source` (one of `draw`, `enclosure`, default `draw`); `points` (picks: point) when `source` is draw; `part` (text) when `source` is enclosure; `face` (pick: face) when `source` is enclosure
+  - Required: `source` (one of `draw`, `enclosure`, default `draw`); `points` (picks: point) when `source` is draw; `face` (pick: face) when `source` is enclosure
+  - Optional: `part` (text) when `source` is enclosure
 - `board.place`: Place components from the schematic, all at once or one at a time.
   - Required: `mode` (one of `from_schematic`, `single`, default `from_schematic`); `components` (picks: component) when `mode` is single; `side` (one of `top`, `bottom`, default `top`)
 - `board.place-via`: Place a via.
-  - Required: `points` (picks: point); `size` (text); `span` (one of `through`, `blind`, `buried`, `micro`, default `through`)
-  - Optional: `net` (pick: net)
+  - Required: `points` (picks: point); `span` (one of `through`, `blind`, `buried`, `micro`, default `through`)
+  - Optional: `size` (text); `net` (pick: net)
 - `board.pour`: Draw a copper pour, repour, shelve or split a plane.
-  - Required: `action` (one of `draw`, `repour`, `shelve`, `split_plane`, default `draw`); `net` (pick: net) when `action` is draw or split_plane; `points` (picks: point) when `action` is draw; `layer` (text) when `action` is draw or split_plane; `clearance` (number in mm, default 0.25) when `action` is draw; `connect` (one of `relief`, `relief-tht`, `solid`, `none`, default `relief`) when `action` is draw; `priority` (whole number, default 0) when `action` is draw
+  - Required: `action` (one of `draw`, `repour`, `shelve`, `split_plane`, default `draw`); `net` (pick: net) when `action` is draw or split_plane; `points` (picks: point) when `action` is draw or split_plane; `clearance` (number in mm, default 0.25) when `action` is draw or split_plane; `connect` (one of `relief`, `relief-tht`, `solid`, `none`, default `relief`) when `action` is draw; `priority` (whole number, default 0) when `action` is draw
+  - Optional: `layer` (text) when `action` is draw or split_plane
 - `board.room`: Define a room that keeps a group of components together.
   - Required: `name` (text); `components` (picks: component)
   - Optional: `points` (picks: point); `keep_inside` (true or false, default true)
 - `board.route`: Route a track interactively; walkaround now, push and shove later behind the same button.
-  - Required: `net` (pick: net or pad or track or via); `points` (picks: point); `width` (number in mm, default 0.15); `via` (text); `layer` (text); `mode` (one of `walkaround`, `ignore`, `stop`, default `walkaround`); `corner` (one of `45`, `90`, `arc45`, `any`, default `45`)
+  - Required: `net` (pick: net or pad or track or via); `points` (picks: point); `mode` (one of `walkaround`, `ignore`, `stop`, default `walkaround`); `corner` (one of `45`, `90`, `arc45`, `any`, default `45`)
+  - Optional: `width` (number in mm); `via` (text); `layer` (text)
 - `board.route-net`: Route the net's open connections with the interactive router.
   - Runs on the `selection`: `net`
 - `board.rules`: Add or edit a design rule: clearance, width, via, pair, length, impedance, plane, mask or silk.
@@ -239,7 +251,10 @@ This file is generated from the command catalog.
   - Required: `part` (text)
   - Runs on the `selection`: `component`
 - `circuit.delete`: Delete the selected items.
-  - Runs on the `selection`: `component`, `wire`, `track`, `via`, `zone`, `keepout`, `room`, `rule`
+  - Runs on the `selection`: `component`, `sheet_symbol`, `wire`, `track`, `via`, `zone`, `keepout`, `room`, `rule`, `board_outline`, `analysis`, `probe`, `dimension`, `annotation`, `pad`, `port`, `no_erc`, `power_port`, `directive`, `bus`, `harness`, `net_label`
+- `circuit.edit-net`: Rename the net or put it in another net class.
+  - Required: `name` (text)
+  - Optional: `class` (text)
 - `circuit.edit-value`: Set the component's value with its unit and tolerance.
   - Required: `value` (text)
   - Runs on the `selection`: `component`
@@ -359,8 +374,8 @@ This file is generated from the command catalog.
   - Optional: `aligned` (true or false, default false); `at` (pick: point)
   - Runs on the `selection`: `view`
 - `drawing.smart-dimension`: Dimension edges, points or circles.
-  - Required: `items` (picks: edge); `measure` (one of `auto`, `linear`, `angular`, `radius`, `diameter`, default `auto`); `tolerance` (one of `none`, `symmetric`, `bilateral`, `fit`, default `none`)
-  - Optional: `plus` (number in mm, default 0.1); `minus` (number in mm, default 0.1); `fit` (text); `at` (pick: point)
+  - Required: `items` (picks: edge); `measure` (one of `auto`, `linear`, `angular`, `radius`, `diameter`, default `auto`); `tolerance` (one of `none`, `symmetric`, `bilateral`, `limit`, `fit`, default `none`)
+  - Optional: `plus` (number in mm, default 0.1) when `tolerance` is symmetric or bilateral or limit; `minus` (number in mm, default 0.1) when `tolerance` is bilateral or limit; `fit` (text) when `tolerance` is fit; `at` (pick: point)
 - `drawing.standard`: Choose the drafting standard.
   - Required: `standard` (one of `iso`, `asme`, default `iso`)
 - `drawing.standard-3`: Place front, top and right views of a model.
@@ -435,8 +450,8 @@ This file is generated from the command catalog.
 ## `library.` commands (`.circuit`, `.circuit.layout`)
 
 - `library.place`: Search the library and manufacturer parts, and place one on the sheet.
-  - Required: `query` (text)
-  - Optional: `in_stock` (true or false, default true); `designator` (text)
+  - Required: `part` (part record from the Library search: `mpn`, `manufacturer`, `package`, pins)
+  - Optional: `designator` (text)
 
 ## `manage.` commands (`.part`)
 
@@ -455,7 +470,7 @@ This file is generated from the command catalog.
   - Required: `format` (one of `step_ap242`, `iges`, `stl`, `3mf`, `gltf`, `dxf_face`, default `step_ap242`); `face` (pick: face) when `format` is dxf_face; `resolution` (one of `fine`, `standard`, `coarse`, default `fine`) when `format` is stl or 3mf or gltf
   - Optional: `pmi` (true or false, default true) when `format` is step_ap242
 - `manage.material`: Assign a material to the part or a body.
-  - Required: `material` (one of `material.aluminum_6061_t6`, `material.aluminum_7075_t6`, `material.aluminum_2024_t3`, `material.steel_1018`, `material.steel_4140`, `material.stainless_304`, `material.stainless_316`, `material.titanium_ti_6al_4v`, `material.copper_c110`, `material.brass_c360`, `material.abs`, `material.nylon_pa12`, `material.glass_filled_nylon`, `material.pom_acetal`, `material.peek`, `material.polycarbonate`, `material.acrylic`, `material.carbon_fiber`, `material.fr4`, `material.silicone_rubber`, `material.oak`, `material.concrete`, `material.douglas_fir_lumber`, `material.osb`, `material.gypsum_board`, `material.xps_foam`, default `material.aluminum_6061_t6`)
+  - Required: `material` (one of `material.aluminum_6061_t6`, `material.aluminum_7075_t6`, `material.aluminum_2024_t3`, `material.steel_1018`, `material.steel_4140`, `material.s235`, `material.stainless_304`, `material.stainless_316`, `material.titanium_ti_6al_4v`, `material.copper_c110`, `material.brass_c360`, `material.abs`, `material.nylon_pa12`, `material.glass_filled_nylon`, `material.pom_acetal`, `material.peek`, `material.polycarbonate`, `material.acrylic`, `material.carbon_fiber`, `material.fr4`, `material.silicone_rubber`, `material.oak`, `material.concrete`, `material.douglas_fir_lumber`, `material.osb`, `material.gypsum_board`, `material.xps_foam`, default `material.aluminum_6061_t6`)
   - Optional: `bodies` (picks: body or part)
   - Runs on the `selection`: `body`, `part`
 - `manage.recognize-features`: Turn an imported body into a sketch, extrude, cuts, holes, rounds and chamfers.
@@ -509,7 +524,7 @@ This file is generated from the command catalog.
 ## `part.` commands (`.part`)
 
 - `part.axis`: Add a reference axis.
-  - Required: `type` (one of `edge`, `two_planes`, `two_points`, `cylinder`, `point_face`, default `edge`); `references` (picks: edge or plane or face or vertex or point)
+  - Required: `type` (one of `edge`, `two_planes`, `two_points`, `cylinder`, `point_face`, default `edge`); `edge` (pick: edge) when `type` is edge; `planes` (picks: plane or face) when `type` is two_planes; `points` (picks: vertex or point) when `type` is two_points; `face` (pick: face) when `type` is cylinder; `point` (pick: vertex or point) when `type` is point_face; `plane` (pick: plane or face) when `type` is point_face
 - `part.body-combine`: Merge touching bodies into one.
   - Required: `bodies` (picks: body)
 - `part.body-delete`: Delete bodies, or keep only the chosen ones.
@@ -533,7 +548,7 @@ This file is generated from the command catalog.
   - Required: `direction1` (picks: sketch or curve or edge); `op` (one of `add`, `remove`, `intersect`, `new`, default `add`)
   - Optional: `direction2` (picks: sketch or curve or edge); `merge` (pick: body) when `op` is add or remove or intersect
 - `part.chamfer`: Bevel edges, faces, a feature's edges or vertices by distance and angle or two distances.
-  - Required: `type` (one of `distance_angle`, `distance_distance`, `equal`, `vertex`, default `distance_angle`); `edges` (picks: edge or face or feature or vertex); `distance` (number in mm, default 1); `distance2` (number in mm, default 1) when `type` is distance_distance or vertex; `angle` (number in deg, default 45) when `type` is distance_angle
+  - Required: `type` (one of `distance_angle`, `distance_distance`, `equal`, `vertex`, default `distance_angle`); `edges` (picks: edge or face or feature) when `type` is distance_angle or distance_distance or equal; `vertices` (picks: vertex) when `type` is vertex; `distance` (number in mm, default 1); `distance2` (number in mm, default 1) when `type` is distance_distance or vertex; `angle` (number in deg, default 45) when `type` is distance_angle
   - Optional: `flip` (true or false, default false)
 - `part.coordinate-system`: Add a coordinate system from an origin and axes, or on a planar face.
   - Required: `type` (one of `axes`, `face`, default `axes`); `origin` (pick: vertex or point) when `type` is axes; `z` (pick: edge or axis) when `type` is axes; `face` (pick: face) when `type` is face
@@ -551,7 +566,7 @@ This file is generated from the command catalog.
   - Required: `points` (picks: vertex or point or sketch point)
   - Optional: `closed` (true or false, default false)
 - `part.delete`: Delete the item, after showing what depends on it.
-  - Runs on the `selection`: `feature`, `sketch`, `sketch_entity`, `sketch_point`, `region`, `representation`, `input`, `plane`, `mate_connector`, `annotation`, `view`
+  - Runs on the `selection`: `feature`, `sketch`, `sketch_entity`, `sketch_point`, `region`, `representation`, `input`, `plane`, `mate_connector`, `annotation`, `view`, `part`
 - `part.draft`: Taper faces for molding by neutral plane, parting line or step.
   - Required: `type` (one of `neutral_plane`, `parting_line`, `step`, default `neutral_plane`); `faces` (picks: face); `neutral` (pick: plane or face) when `type` is neutral_plane; `parting` (picks: edge or curve) when `type` is parting_line or step; `angle` (number in deg, default 1)
   - Optional: `pull` (pick: plane or face) when `type` is parting_line or step; `flip` (true or false, default false)
@@ -596,7 +611,7 @@ This file is generated from the command catalog.
   - Required: `type` (one of `offset`, `angle`, `three_point`, `mid`, `normal_to_curve`, `tangent_to_face`, default `offset`); `base` (pick: plane or face) when `type` is offset or angle or mid; `distance` (number in mm, default 10) when `type` is offset; `count` (whole number, default 1) when `type` is offset; `axis` (pick: axis or edge) when `type` is angle; `angle` (number in deg, default 45) when `type` is angle; `points` (picks: vertex or point or sketch point) when `type` is three_point; `other` (pick: plane or face) when `type` is mid; `curve` (pick: curve or edge) when `type` is normal_to_curve; `at` (pick: vertex or point) when `type` is normal_to_curve; `face` (pick: face) when `type` is tangent_to_face
   - Optional: `flip` (true or false, default false)
 - `part.point`: Add a reference point.
-  - Required: `type` (one of `coordinates`, `center`, `face_center`, `intersection`, `along_curve`, default `coordinates`); `references` (picks: edge or face or vertex or curve) when `type` is center or face_center or intersection or along_curve; `x` (number in mm, default 0) when `type` is coordinates; `y` (number in mm, default 0) when `type` is coordinates; `z` (number in mm, default 0) when `type` is coordinates; `parameter` (number, default 0.5) when `type` is along_curve
+  - Required: `type` (one of `coordinates`, `center`, `face_center`, `intersection`, `along_curve`, default `coordinates`); `edge` (pick: edge) when `type` is center; `face` (pick: face) when `type` is face_center; `axis` (pick: axis or edge) when `type` is intersection; `plane` (pick: plane or face) when `type` is intersection; `curve` (pick: edge or curve) when `type` is along_curve; `x` (number in mm, default 0) when `type` is coordinates; `y` (number in mm, default 0) when `type` is coordinates; `z` (number in mm, default 0) when `type` is coordinates; `parameter` (number, default 0.5) when `type` is along_curve
 - `part.rename`: Rename the item; references follow.
   - Required: `name` (text)
   - Runs on the `selection`: `feature`, `sketch`, `body`, `region`, `input`, `plane`, `mate_connector`
@@ -644,6 +659,9 @@ This file is generated from the command catalog.
 - `schematic.disconnect`: Take a pin off its net: its wire to the rest of the net goes.
   - Required: `pin` (pick: pin)
   - Runs on the `selection`: `pin`
+- `schematic.edit-sheet-symbol`: Rename the sheet symbol, point it at another sheet or change its channels.
+  - Required: `name` (text); `channels` (whole number, default 1)
+  - Optional: `sheet` (text)
 - `schematic.export-pdf`: Export every schematic page, each with its title block, as one PDF.
 - `schematic.move`: Move selected items; wires stay connected.
   - Required: `items` (picks: component or wire or port or sheet symbol); `dx` (number in mm, default 0); `dy` (number in mm, default 0); `rotation` (number in deg, default 0)
@@ -661,7 +679,8 @@ This file is generated from the command catalog.
   - Required: `name` (text)
   - Optional: `from` (pick: pin or wire or net or port); `to` (pick: pin or wire or net or port)
 - `schematic.place-harness`: Draw a harness that carries an interface (USB, SPI).
-  - Required: `name` (text); `interface` (text); `from` (pick: pin or wire or net or port); `to` (pick: pin or wire or net or port)
+  - Required: `name` (text); `interface` (text)
+  - Optional: `from` (pick: pin or wire or net or port); `to` (pick: pin or wire or net or port)
 - `schematic.place-part`: Place a part from the pool.
   - Required: `part` (text); `designator` (text); `rotation` (number in deg, default 0)
   - Optional: `value` (text); `at` (pick: point); `mirror` (true or false, default false)
@@ -679,9 +698,11 @@ This file is generated from the command catalog.
 - `schematic.repeat-channel`: Repeat a sheet as channels with their own designators.
   - Required: `symbol` (pick: sheet symbol); `channels` (whole number, default 4)
   - Optional: `designators` (text)
+  - Runs on the `selection`: `sheet_symbol`
 - `schematic.sheet-entry`: Add an entry to a sheet symbol for a port of its sheet.
   - Required: `symbol` (pick: sheet symbol); `port` (text)
   - Optional: `to` (pick: pin or wire or net); `bus` (text); `offset` (whole number, default 0) when `bus` is set
+  - Runs on the `selection`: `sheet_symbol`
 - `schematic.sheet-symbol`: Place a child sheet in the hierarchy.
   - Required: `name` (text); `sheet` (text); `channels` (whole number, default 1)
 - `schematic.text`: Place a note on the sheet.
@@ -714,6 +735,7 @@ This file is generated from the command catalog.
 - `sheet-metal.edge-flange`: Add a flange along edges.
   - Required: `edges` (picks: edge); `length` (number in mm, default 10); `angle` (number in deg, default 90); `position` (one of `inside`, `outside`, `bend_outside`, default `inside`); `radius` (number in mm, default 1); `relief` (one of `rectangular`, `obround`, `tear`, default `rectangular`)
 - `sheet-metal.flat-pattern`: Show the flat pattern with bend lines, for drawings and DXF.
+  - Optional: `fixed_face` (pick: face)
 - `sheet-metal.fold`: Fold unfolded bends back.
   - Optional: `bends` (picks: face)
 - `sheet-metal.form-tool`: Stamp a form (louver, dimple, bead) into a face.
@@ -755,6 +777,7 @@ This file is generated from the command catalog.
 - `simulate.monte-carlo`: Add a Monte Carlo over the section's tolerances that reruns another analysis of the section.
   - Required: `kind` (one of `monte_carlo`, default `monte_carlo`); `of` (text); `runs` (whole number, default 1000); `seed` (whole number, default 1)
   - Optional: `name` (text)
+  - Runs on the `selection`: `analysis`
 - `simulate.noise`: Add a noise sweep: the output noise density at a net and the noise referred to an input source.
   - Required: `output` (text); `input` (text); `start` (number in Hz, default 10); `stop` (number in Hz, default 1000000); `points` (whole number, default 20)
   - Optional: `name` (text)
@@ -762,6 +785,7 @@ This file is generated from the command catalog.
   - Optional: `name` (text)
 - `simulate.probe`: Probe a net's voltage or the current into a pin: click it on the schematic, or pick it.
   - Required: `at` (pick: net or pin)
+  - Runs on the `selection`: `probe`
 - `simulate.probe-net`: Plot the net's voltage when the simulation section runs.
   - Runs on the `selection`: `net`
 - `simulate.probe-pin`: Plot the current into the pin when the simulation section runs.
@@ -769,7 +793,7 @@ This file is generated from the command catalog.
 - `simulate.publish`: Publish a region, frame, value or path for assemblies and studies to use.
   - Required: `name` (text); `target` (one of `region`, `frame`, `value`, `path`, default `region`); `item` (pick: region or mate connector or input) when `target` is region or frame or value; `edges` (picks: edge) when `target` is path
 - `simulate.region`: Name faces, edges or bodies so studies can load and fix them.
-  - Required: `name` (text); `kind` (one of `face`, `edge`, `body`, `vertex`, default `face`); `select` (picks: face or edge or body or vertex); `expect` (one of `at_least_one`, `exactly_one`, `any`, default `at_least_one`)
+  - Required: `name` (text); `kind` (one of `face`, `edge`, `body`, `vertex`, default `face`); `select` (picks: face or edge or body or vertex); `expect` (one of `one_or_more`, `exactly_one`, `any`, default `one_or_more`)
 - `simulate.representation`: Add an analysis representation for meshing: defeatured, mid-surface or beam. Full draws the design itself.
   - Required: `kind` (one of `full`, `defeatured`, `midsurface`, `beam`, default `full`); `name` (text) when `kind` is defeatured or midsurface or beam; `max_fillet` (number in mm, default 2) when `kind` is defeatured; `max_hole` (number in mm, default 3) when `kind` is defeatured; `max_chamfer` (number in mm, default 1) when `kind` is defeatured
   - Optional: `body` (pick: body) when `kind` is midsurface or beam; `keep_regions` (true or false, default true) when `kind` is defeatured
@@ -779,6 +803,7 @@ This file is generated from the command catalog.
 - `simulate.temperature`: Add a temperature sweep that reruns another analysis of the section at each temperature.
   - Required: `of` (text); `values` (text)
   - Optional: `name` (text)
+  - Runs on the `selection`: `analysis`
 - `simulate.transient`: Add a transient (over time) to the simulation section.
   - Required: `stop` (number in s, default 0.001); `step` (number in s, default 0.000001)
   - Optional: `name` (text)
@@ -786,8 +811,8 @@ This file is generated from the command catalog.
 ## `sketch.` commands (`.part`, `.assembly`)
 
 - `sketch.arc`: Draw an arc by center, tangent to an end or through three points.
-  - Required: `type` (one of `center`, `tangent`, `three_point`, default `center`); `start` (pick: sketch point or vertex or point); `end` (pick: sketch point or vertex or point); `center` (pick: sketch point or vertex or point) when `type` is center
-  - Optional: `radius` (number in mm, default 10)
+  - Required: `type` (one of `center`, `tangent`, `three_point`, default `center`); `start` (pick: sketch point or vertex or point); `end` (pick: sketch point or vertex or point); `center` (pick: sketch point or vertex or point) when `type` is center; `through` (pick: sketch point or vertex or point) when `type` is three_point
+  - Optional: `radius` (number in mm, default 10) when `type` is center or tangent
 - `sketch.auto-constrain`: Suggest relations and dimensions; accept them one at a time.
   - Required: `tolerance` (number in mm, default 0.01)
   - Optional: `entities` (picks: sketch entity)
@@ -797,7 +822,7 @@ This file is generated from the command catalog.
   - Required: `for` (one of `extrude`, `revolve`, `sweep_path`, `loft_profile`, default `extrude`)
   - Runs on the `selection`: `sketch`
 - `sketch.circle`: Draw a circle by center or through three points.
-  - Required: `type` (one of `center`, `three_point`, default `center`); `center` (pick: sketch point or vertex or point) when `type` is center; `radius` (number in mm, default 10) when `type` is center; `points` (picks: sketch point or vertex) when `type` is three_point
+  - Required: `type` (one of `center`, `three_point`, default `center`); `center` (pick: sketch point or vertex or point) when `type` is center; `radius` (number in mm, default 10) when `type` is center; `points` (picks: sketch point or vertex or point) when `type` is three_point
 - `sketch.constraint`: Add a geometric relation between sketch entities.
   - Required: `relation` (one of `coincident`, `horizontal`, `vertical`, `parallel`, `perpendicular`, `tangent`, `equal`, `concentric`, `midpoint`, `symmetric`, `collinear`, `coradial`, `fix`, default `coincident`); `entities` (picks: sketch entity or sketch point or edge)
   - Runs on the `selection`: `sketch_entity`, `sketch_point`
@@ -832,10 +857,10 @@ This file is generated from the command catalog.
   - Required: `type` (one of `corner`, `center`, `three_point`, `parallelogram`, default `corner`); `first` (pick: sketch point or vertex or point); `second` (pick: sketch point or vertex or point); `third` (pick: sketch point or vertex or point) when `type` is three_point or parallelogram
   - Optional: `construction_diagonals` (true or false, default false)
 - `sketch.slot`: Draw a straight, center-point or arc slot.
-  - Required: `type` (one of `straight`, `center`, `arc`, default `straight`); `start` (pick: sketch point or vertex or point); `end` (pick: sketch point or vertex or point); `width` (number in mm, default 6)
+  - Required: `type` (one of `straight`, `center`, `arc`, default `straight`); `center` (pick: sketch point or vertex or point) when `type` is arc; `start` (pick: sketch point or vertex or point); `end` (pick: sketch point or vertex or point); `width` (number in mm, default 6)
   - Optional: `dimension` (true or false, default true)
 - `sketch.spline`: Draw a spline through points, by control points, from an equation or as a style spline.
-  - Required: `type` (one of `through_points`, `control_points`, `equation`, `style`, default `through_points`); `points` (picks: sketch point or vertex) when `type` is through_points or control_points or style; `degree` (whole number, default 3) when `type` is control_points or style; `x` (text) when `type` is equation; `y` (text) when `type` is equation
+  - Required: `type` (one of `through_points`, `control_points`, `equation`, `style`, default `through_points`); `points` (picks: sketch point or vertex or point) when `type` is through_points or control_points or style; `degree` (whole number, default 3) when `type` is control_points; `x` (text) when `type` is equation; `y` (text) when `type` is equation
   - Optional: `closed` (true or false, default false)
 - `sketch.split`: Split an entity at a point.
   - Required: `entity` (pick: sketch entity); `at` (pick: sketch point or vertex or point)
@@ -848,7 +873,7 @@ This file is generated from the command catalog.
 - `sketch.trim`: Trim entities by power trim, to a corner, inside or outside.
   - Required: `type` (one of `power`, `corner`, `inside`, `outside`, default `power`); `entities` (picks: sketch entity); `boundaries` (picks: sketch entity) when `type` is inside or outside
 - `sketch.use-edges`: Bring model edges into the sketch by projection, intersection, silhouette or offset.
-  - Required: `type` (one of `project`, `intersection`, `silhouette`, `offset_on_surface`, default `project`); `items` (picks: edge or face or body); `distance` (number in mm, default 1) when `type` is offset_on_surface
+  - Required: `type` (one of `project`, `intersection`, `silhouette`, `offset_on_surface`, default `project`); `items` (picks: edge or face or body) when `type` is project or offset_on_surface; `faces` (picks: face or body) when `type` is intersection or silhouette; `distance` (number in mm, default 1) when `type` is offset_on_surface
 
 ## `study.` commands (`.part`, `.assembly`, `.circuit`, `.circuit.layout`)
 

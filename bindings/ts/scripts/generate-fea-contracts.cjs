@@ -25,7 +25,7 @@ const rustFeaSourceReportPath = path.resolve(
 );
 const rustFeaDiagnosticPath = path.resolve(
   repoRoot,
-  "crates/runmat-analysis/language/src/diagnostic.rs"
+  "crates/runmat-language/src/semantic/diagnostic.rs"
 );
 const rustCoreExecutionPolicyPath = path.resolve(
   repoRoot,

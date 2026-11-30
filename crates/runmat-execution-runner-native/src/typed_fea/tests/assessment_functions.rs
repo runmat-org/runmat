@@ -7,7 +7,7 @@ use runmat_execution::Digest;
 use runmat_execution_artifact::ProgramExecutionResponse;
 
 const SOURCE: &str = r#"
-import function verify from "./verify.m"
+import { verify } from "./verify.m"
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -27,7 +27,7 @@ study response {
     output peak = max(magnitude(analysis.solve.field.node.displacement), over = geometry.part.region.body)
     assessment deflection {
         value = output.peak
-        function = function.verify
+        function = verify
         parameters = [1 mm]
         evidence = authored_samples
     }

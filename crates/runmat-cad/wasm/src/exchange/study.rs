@@ -35,7 +35,7 @@ pub fn study_geometry(
     let step = if path.ends_with(".assembly") {
         super::assembly_step_in(path, text, files, configuration)?
     } else if path.ends_with(".part") {
-        super::part_study_step_in(path, text, configuration)?
+        super::part_study_step_in(path, text, files, configuration)?
     } else {
         return Err(format!("`{path}` is not a .part or .assembly file"));
     };
@@ -209,11 +209,13 @@ mod tests {
         let mut files = Files::new();
         files.insert(
             "/p/sim/study.assembly".into(),
-            "runmat 0.7\nstd 1\n\nassembly study {\n    use part arm from \"../mech/arm\" as arm\n}\n".into(),
+            "import { arm } from \"../mech/arm\"\n\nassembly study {\n    instance arm : arm\n}\n"
+                .into(),
         );
         files.insert(
             "/p/mech/arm/arm.part".into(),
-            "runmat 0.7\nstd 1\n\npart arm {\n    feature s = import(source = \"./arm.step\", digest = arm_step)\n}\n".into(),
+            "part arm {\n    feature s = import(source = \"./arm.step\", digest = arm_step)\n}\n"
+                .into(),
         );
         files.insert("/p/mech/arm/arm.step".into(), "ISO-10303-21;".into());
         files.insert("/p/mech/other/other.part".into(), "runmat 0.7\n".into());
@@ -230,10 +232,7 @@ mod tests {
         assert!(!closure.contains(&"/p/mech/other/other.part".to_owned()));
         let before = source_closure_digest("/p/sim/study.assembly", &files);
         // Unrelated files leave the identity alone; a dependency's edit changes it.
-        files.insert(
-            "/p/mech/other/other.part".into(),
-            "runmat 0.7\n// edited\n".into(),
-        );
+        files.insert("/p/mech/other/other.part".into(), "// edited\n".into());
         assert_eq!(
             before,
             source_closure_digest("/p/sim/study.assembly", &files)
@@ -257,12 +256,12 @@ mod tests {
     #[test]
     fn a_part_whose_feature_fails_is_refused_with_that_error() {
         let mut files = Files::new();
-        let part = "runmat 0.7\nstd 1\n\npart skid {\n    feature rail = extrude(profile = sketch.missing, distance = 3 mm)\n}\n";
+        let part = "part skid {\n    feature rail = extrude(profile = sketch.missing, distance = 3 mm)\n}\n";
         files.insert("/p/mech/skid.part".into(), part.into());
         let error = study_geometry("/p/mech/skid.part", &files, None)
             .expect_err("a failed feature refuses the study geometry");
         assert!(
-            error.starts_with("`skid.part` doesn't regenerate (line 5): "),
+            error.starts_with("`skid.part` doesn't regenerate (line 2): "),
             "{error}"
         );
         assert!(error.contains("missing"), "{error}");

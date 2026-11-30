@@ -18,7 +18,7 @@ crate-type = ["rlib"]
 runmat-cad = { path = "..", version = "=0.7.2" }
 # Circuit boards placed in assemblies draw their 3D board model (`board_display`).
 runmat-circuit = { path = "../../runmat-circuit", version = "=0.7.2" }
-runmat-design-syntax = { workspace = true }
+runmat-language = { workspace = true }
 runmat-types = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

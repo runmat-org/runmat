@@ -5,11 +5,12 @@
 //!
 //! - **Wire** (`schematic.place-wire`): two picks (pins, or a wire to continue from) join one
 //!   net. The pick already on a net takes the other end in its `connect` statement; two free
-//!   pins get a new `connect = [A, B]`. The drawing routes the wire with its corners and
+//!   pins get a new `connect [A, B]`. The drawing routes the wire with its corners and
 //!   junction dots, and re-routes it when a symbol moves.
 //! - **Disconnect** (`schematic.disconnect`): takes a pin out of its `connect` statements.
-//! - **Net label, power port, port** ([`wire`]): a name on a pin or wire names the net; a power
-//!   port joins a global rail; a port joins the sheet to its parent.
+//! - **Net label** ([`label`]): a name on a pin or wire names the net.
+//! - **Power port, port** ([`wire`]): a power port joins a global rail; a port joins the sheet
+//!   to its parent.
 //! - **Sheet symbol, sheet entry, repeat channel, no-ERC, directive, bus, harness** ([`sheet`]).
 //! - **Place part, paste** ([`part`]): a component and its place in the lock.
 //!
@@ -17,7 +18,10 @@
 //! included. The edited source is compiled before it's returned, so a wire that would join two
 //! differently named nets is refused with the compiler's message.
 
-mod part;
+mod directive;
+pub(super) mod part;
+mod items;
+mod label;
 mod sheet;
 mod wire;
 
@@ -29,10 +33,10 @@ use crate::ir::{Connection, Endpoint, SheetDef};
 use crate::item_ref::ItemRef;
 use crate::syntax::board_edit::SourceChange;
 use crate::syntax::{connection_statement, endpoint, parse_circuit, words};
-use runmat_design_syntax::ast::{Headed, Item, Statement};
-use runmat_design_syntax::edit::{apply_edits, TextEdit};
-use runmat_design_syntax::json::INDENT;
-use runmat_design_syntax::{parse_source, Dialect};
+use runmat_language::ast::{Headed, Item, Statement};
+use runmat_language::edit::{apply_edits, TextEdit};
+use runmat_language::json::INDENT;
+use runmat_language::{parse_source, Dialect};
 use runmat_types::Span;
 use serde_json::Value;
 
@@ -97,6 +101,7 @@ pub(super) const COMMANDS: &[&str] = &[
     "schematic.sheet-symbol",
     "schematic.sheet-entry",
     "schematic.repeat-channel",
+    "schematic.edit-sheet-symbol",
     "schematic.no-erc",
     "schematic.directive",
     "schematic.place-bus",
@@ -105,6 +110,18 @@ pub(super) const COMMANDS: &[&str] = &[
     "schematic.paste",
     "schematic.text",
 ];
+
+/// Whether `circuit.delete` of `id` is a schematic edit (a port, an entry, a No-ERC mark, a
+/// power port, a directive, a drawn wire).
+pub(super) fn deletes(id: &str) -> bool {
+    items::is_item(id)
+}
+
+/// The command and values Edit reopens a port, an entry, a No-ERC mark, a power port, a
+/// directive or a drawn wire in.
+pub(super) fn item_form(project: &Project, id: &str) -> Result<(&'static str, Value), EditError> {
+    items::form(project, id)
+}
 
 pub(super) fn run(
     project: &Project,
@@ -115,22 +132,24 @@ pub(super) fn run(
         "schematic.place-part" => return part::place_part(project, files, request),
         "schematic.paste" => return part::paste(project, files, request),
         "schematic.text" => return part::place_text(project, files, request),
+        "schematic.edit-sheet-symbol" => return sheet::edit_sheet_symbol(project, request),
         _ => {}
     }
     let mut e = Editor::new(project, request);
     let summary = match request.command.as_str() {
         "schematic.place-wire" => wire::place_wire(&mut e)?,
         "schematic.disconnect" => wire::disconnect(&mut e)?,
-        "schematic.net-label" => wire::net_label(&mut e)?,
+        "schematic.net-label" => label::net_label(&mut e)?,
         "schematic.power-port" => wire::power_port(&mut e)?,
         "schematic.port" => wire::port(&mut e)?,
         "schematic.sheet-symbol" => sheet::sheet_symbol(&mut e)?,
         "schematic.sheet-entry" => sheet::sheet_entry(&mut e)?,
         "schematic.repeat-channel" => sheet::repeat_channel(&mut e)?,
         "schematic.no-erc" => sheet::no_erc(&mut e)?,
-        "schematic.directive" => sheet::directive(&mut e)?,
+        "schematic.directive" => directive::directive(&mut e)?,
         "schematic.place-bus" => sheet::bus(&mut e)?,
         "schematic.place-harness" => sheet::harness(&mut e)?,
+        "circuit.delete" => items::delete(&mut e)?,
         other => return Err(EditError::new(format!("`{other}` isn't a schematic edit"))),
     };
     e.finish(files, summary)
@@ -262,6 +281,9 @@ pub(super) struct Editor<'a> {
     pub edits: Vec<TextEdit>,
     /// A hand-drawn wire's path, recorded in the lock with the edit.
     pub wire: Option<WireRequest>,
+    /// Hand-drawn wires whose recorded paths go (Delete on a wire's row, or an Edit that moves
+    /// its ends).
+    pub drop_wires: Vec<WireKey>,
 }
 
 impl<'a> Editor<'a> {
@@ -271,6 +293,7 @@ impl<'a> Editor<'a> {
             request,
             edits: Vec::new(),
             wire: None,
+            drop_wires: Vec::new(),
         }
     }
 
@@ -400,13 +423,23 @@ impl<'a> Editor<'a> {
         sheet_def_of(self.project, instance)
     }
 
-    /// The sheet `name` as this file declares it (sheets brought in by `use` are read-only here).
+    /// The sheet `name` as this file declares it (sheets brought in by an import are read-only here).
     pub fn own_sheet(&self, name: &str) -> Result<&'a SheetDef, EditError> {
         self.project.own.sheets.get(name).ok_or_else(|| {
             EditError::new(format!(
                 "sheet `{name}` comes from another file; open that file to edit it"
             ))
         })
+    }
+
+    /// The written field order of `word name` on sheet `sheet` in this file
+    /// ([`crate::ir::Written`]), so a statement an edit reprints keeps the author's order.
+    pub fn written_order(&self, word: &str, sheet: &str, name: &str) -> Vec<String> {
+        self.project
+            .own
+            .written
+            .order(&crate::ir::Written::key(word, Some(sheet), name))
+            .to_vec()
     }
 
     pub fn block(&self, name: &str) -> Result<SheetBlock, EditError> {
@@ -572,7 +605,7 @@ impl<'a> Editor<'a> {
     fn finish(self, files: &Files, summary: String) -> Result<EditOutput, EditError> {
         let project = self.project;
         let path = &project.circuit_path;
-        if self.edits.is_empty() && self.wire.is_none() {
+        if self.edits.is_empty() && self.wire.is_none() && self.drop_wires.is_empty() {
             return Ok(EditOutput {
                 report: None,
                 files: Vec::new(),
@@ -612,7 +645,7 @@ impl<'a> Editor<'a> {
                 },
             ));
         }
-        if let Some(lock) = hand_wires(&next, self.wire) {
+        if let Some(lock) = hand_wires(&next, self.wire, &self.drop_wires) {
             out.extend(lock_change(&next, &lock, true));
         }
         Ok(EditOutput {
@@ -623,12 +656,17 @@ impl<'a> Editor<'a> {
     }
 }
 
-/// The lock with `wire` recorded and every hand-drawn wire whose pins left one net dropped,
-/// when either changes it. Recording a wire records every symbol's place too: the waypoints
-/// are in the frame the recorded places fix.
-fn hand_wires(next: &Project, wire: Option<WireRequest>) -> Option<crate::ids::LockSection> {
+/// The lock with `wire` recorded, the wires in `drop` and every hand-drawn wire whose pins left
+/// one net dropped, when any of them changes it. Recording a wire records every symbol's place
+/// too: the waypoints are in the frame the recorded places fix.
+fn hand_wires(
+    next: &Project,
+    wire: Option<WireRequest>,
+    drop: &[WireKey],
+) -> Option<crate::ids::LockSection> {
     let mut lock = next.lock.clone();
-    let stale = crate::schematic::hand::stale(&next.netlist, &lock.wires);
+    let mut stale = crate::schematic::hand::stale(&next.netlist, &lock.wires);
+    stale.extend(drop.iter().filter(|k| lock.wires.contains_key(k)).cloned());
     for k in &stale {
         lock.wires.remove(k);
     }

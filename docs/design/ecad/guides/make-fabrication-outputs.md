@@ -34,47 +34,42 @@ Each output has its own settings in the panel:
 The board keeps the settings you generate with, so the next export from the Desktop, the agent or the command line makes the same files. The circuit and the board's `fabrication` line:
 
 ```circuit file=baro.circuit
-runmat 0.7
-std 1
-
 circuit baro {
     root = main
     net_class power = { track_width = "0.40 mm", clearance = "0.20 mm" }
 
     sheet main {
-        component J1 = { part = "CONN-SH-4P" }
-        component U1 = { part = "LDO-3V3-SOT23" }
-        component C1 = { part = "C0805-1U" }
-        component C2 = { part = "C0402-1U" }
-        component R1 = { part = "R0402-4K7" }
-        component R2 = { part = "R0402-4K7" }
-        component R3 = { part = "R0402-1K" }
-        component D1 = { part = "LED0603-G" }
-        component U2 = { part = "BARO-LGA8" }
-        component C3 = { part = "C0402-1U" }
+        component J1 : "CONN-SH-4P"
+        component U1 : "LDO-3V3-SOT23"
+        component C1 : "C0805-1U"
+        component C2 : "C0402-1U"
+        component R1 : "R0402-4K7"
+        component R2 : "R0402-4K7"
+        component R3 : "R0402-1K"
+        component D1 : "LED0603-G"
+        component U2 : "BARO-LGA8"
+        component C3 : "C0402-1U"
         net GND = { class = power, global = true, power_flag = true }
         net VIN = { class = power, power_flag = true }
         net "+3V3" = { class = power, global = true }
-        connect = [net.VIN, "J1.1", U1.VIN, U1.EN, "C1.1"]
-        connect = [net.SDA, "J1.2", "R1.2", U2.SDA]
-        connect = [net.SCL, "J1.3", "R2.2", U2.SCL]
-        connect = [net.GND, "J1.4", U1.GND, "C1.2", "C2.2", D1.K, U2.GND, U2.SDO, "C3.2"]
-        connect = ["net.+3V3", U1.VOUT, "C2.1", "R1.1", "R2.1", "R3.1", U2.VDD, U2.VDDIO, U2.CSB, "C3.1"]
-        connect = [net.LED, "R3.2", D1.A]
+        connect [net.VIN, J1."1", U1.VIN, U1.EN, C1."1"]
+        connect [net.SDA, J1."2", R1."2", U2.SDA]
+        connect [net.SCL, J1."3", R2."2", U2.SCL]
+        connect [net.GND, J1."4", U1.GND, C1."2", C2."2", D1.K, U2.GND, U2.SDO, C3."2"]
+        connect [net."+3V3", U1.VOUT, C2."1", R1."1", R2."1", R3."1", U2.VDD, U2.VDDIO, U2.CSB, C3."1"]
+        connect [net.LED, R3."2", D1.A]
         no_erc = [U1.NC]
     }
 }
 ```
 
 ```circuit.layout file=baro.circuit.layout
-runmat 0.7
-std 1
-
-use circuit baro
+import { baro } from "./baro.circuit"
 
 layout baro {
-    outline = [[0, 0], [20, 0], [20, 15], [0, 15]]
-    limits = { clearance = 0.15, track = 0.15, via_diameter = 0.45, drill = 0.2, annular = 0.1, hole_to_hole = 0.25, copper_to_edge = 0.3, silk_to_pad = 0.1, microvia_drill = 0.1 }
+    circuit = baro
+    outline = [[0, 0], [20, 0], [20, 15], [0, 15]] mm
+    limits = { clearance = 0.15 mm, track = 0.15 mm, via_diameter = 0.45 mm, drill = 0.2 mm, annular = 0.1 mm, hole_to_hole = 0.25 mm, copper_to_edge = 0.3 mm, silk_to_pad = 0.1 mm, microvia_drill = 0.1 mm }
     fabrication = { preset = fab_house, outputs = [gerber, drill, drill_map, drawing, ipc356], folder = "fab/baro-A", zip = true, gerber = { units = mm, decimals = 6 }, revision = "A" }
 }
 ```

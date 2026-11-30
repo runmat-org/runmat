@@ -65,8 +65,12 @@ pub(super) fn authoring_doc(name: &str) -> Option<AuthoringDoc> {
             "Use `linear` for Tet4 elements or `quadratic` for Tet10 elements with midside nodes.",
         ),
         "file" => (
-            "Project-relative source file for this declaration.",
-            "Paths resolve from the module containing the declaration and remain part of the checked source graph.",
+            "Project-relative CAD exchange file (STEP, IGES or BREP) for this declaration.",
+            "Paths resolve from the module containing the declaration and remain part of the checked source graph. A RunMat MCAD part or assembly is imported and named with `design` instead.",
+        ),
+        "design" => (
+            "RunMat MCAD part or assembly that this geometry reads.",
+            "Names a design imported from a `.part` or `.assembly` file: `import { arm } from \"./arm.part\"` with `design = arm`. The design carries its own units, so the geometry writes no `units`.",
         ),
         "units" => (
             "Length unit used to interpret unitless coordinates in imported geometry.",

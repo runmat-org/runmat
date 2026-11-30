@@ -49,7 +49,7 @@ fn base() -> PartDocument {
         "front_top",
         TopoKind::Edge,
         vec![Reference::edges_between(front(), top())],
-        Cardinality::AtLeastOne,
+        Cardinality::OneOrMore,
     ));
     d
 }
@@ -232,7 +232,7 @@ fn c05_slot_splits_top_into_pieces_reported_as_ambiguity() {
         "top_all",
         TopoKind::Face,
         vec![top()],
-        Cardinality::AtLeastOne,
+        Cardinality::OneOrMore,
     ));
     slot(&mut d, 35.0, 45.0, 4.0, None);
     let r = env.regen(&d);
@@ -348,7 +348,7 @@ fn c08_slot_inserted_after_fillet_splits_blend_into_pieces() {
         "blend",
         TopoKind::Face,
         vec![blend],
-        Cardinality::AtLeastOne,
+        Cardinality::OneOrMore,
     ));
     let r = env.regen(&d);
     assert!(region_ok(&r, "blend"));
@@ -1086,7 +1086,7 @@ fn c27_pattern_count_increase_keeps_instances() {
         "w2_all",
         TopoKind::Face,
         vec![wall(2, None)],
-        Cardinality::AtLeastOne,
+        Cardinality::OneOrMore,
     ));
     let r1 = env.regen(&d);
     assert_clean(&r1);
@@ -1533,7 +1533,7 @@ fn c41_sketch_on_face_follows_and_hole_by_sketch_point() {
         "hb",
         TopoKind::Face,
         vec![bottom],
-        Cardinality::AtLeastOne,
+        Cardinality::OneOrMore,
     ));
     let r1 = env.regen(&d);
     assert_clean(&r1);

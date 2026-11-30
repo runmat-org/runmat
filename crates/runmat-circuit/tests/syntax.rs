@@ -208,12 +208,9 @@ fn round_trip(design: &Design) -> String {
 fn designs_round_trip_through_text() {
     let text = round_trip(&sensor_node());
     assert!(text.contains("circuit \"sensor-node\" {"), "{text}");
+    assert!(text.contains("        component U1 : TPS62130"), "{text}");
     assert!(
-        text.contains("        component U1 = { part = TPS62130 }"),
-        "{text}"
-    );
-    assert!(
-        text.contains("        connect = [U1.VIN, net.VIN]") || text.contains("connect = ["),
+        text.contains("        connect [U1.VIN, net.VIN]") || text.contains("connect ["),
         "{text}"
     );
     round_trip(&large_design(&LargeParams::default()));
@@ -304,7 +301,7 @@ fn parameters_tolerances_and_variants_read_back_exactly() {
 
 #[test]
 fn hand_written_circuits_read_with_any_known_unit_and_keep_source_keys() {
-    let text = "circuit c {\n    sheet main {\n        component R1 = { part = \"R0402\", value = 10 kohm ± 5 % }\n        net GND = { global = true }\n        connect = [\"R1.1\", net.GND]\n    }\n}\n";
+    let text = "circuit c {\n    sheet main {\n        component R1 : \"R0402\" = { value = 10 kohm ± 5 % }\n        net GND = { global = true }\n        connect [R1.\"1\", net.GND]\n    }\n}\n";
     let parsed = parse_circuit("c.circuit", text);
     assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
     let design = parsed.design.unwrap();
@@ -317,7 +314,7 @@ fn hand_written_circuits_read_with_any_known_unit_and_keep_source_keys() {
     let key = &component.source;
     assert_eq!(
         &text[key.start as usize..key.end as usize],
-        "component R1 = { part = \"R0402\", value = 10 kohm ± 5 % }"
+        "component R1 : \"R0402\" = { value = 10 kohm ± 5 % }"
     );
     assert_eq!(main.connections[0].ends[0], Endpoint::pin("R1", "1"));
     assert!(main.nets[0].global);
@@ -346,17 +343,20 @@ fn misplaced_statements_are_diagnosed() {
 
 #[test]
 fn use_lines_read_print_and_resolve() {
-    let power = "runmat 0.7\nstd 1\n\ncircuit power {\n    net_class rail = { trace_width = 0.5 mm }\n    interface usb2 = { members = [DP, DN] }\n    sheet buck {\n        port VIN : power\n        instance ldo = { sheet = ldo }\n    }\n    sheet ldo {\n        port VIN : power\n    }\n}\n";
-    let main = "runmat 0.7\nstd 1\n\nuse sheet buck from \"./power\" as reg\nuse interface usb2 from \"./power\"\nuse library passives from \"lib/passives\" @ \"R3\"\nuse \"lib/connectors\" as conn\n\ncircuit ctl {\n    sheet main {\n        instance r = { sheet = reg }\n    }\n}\n";
+    let power = "circuit power {\n    net_class rail = { trace_width = 0.5 mm }\n    interface usb2 = { members = [DP, DN] }\n    sheet buck {\n        port VIN : power\n        instance ldo = { sheet = ldo }\n    }\n    sheet ldo {\n        port VIN : power\n    }\n}\n";
+    let main = "import { buck as reg, usb2 } from \"./power\"\nimport * as passives from \"lib/passives\" @ \"R3\"\nimport * as conn from \"lib/connectors\"\n\ncircuit ctl {\n    sheet main {\n        instance r = { sheet = reg }\n    }\n}\n";
     let parsed = parse_circuit("ctl.circuit", main);
     assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
     let mut design = parsed.design.unwrap();
     assert_eq!(design.uses.len(), 4);
     assert_eq!(design.uses[0].local_name(), Some("reg"));
     assert_eq!(design.uses[2].revision.as_deref(), Some("R3"));
-    // The use lines print back and read the same.
+    // The imports print back and read the same.
     let printed = print_circuit(&design).unwrap();
-    assert!(printed.contains("use sheet buck from \"./power\" as reg\n"));
+    assert!(
+        printed.starts_with("import { buck as reg, usb2 } from \"./power\"\n"),
+        "{printed}"
+    );
     assert_eq!(
         parse_circuit("ctl.circuit", &printed).design.unwrap(),
         design
@@ -372,18 +372,18 @@ fn use_lines_read_print_and_resolve() {
     assert!(design.sheets.contains_key("reg") && design.sheets.contains_key("ldo"));
     assert!(design.interfaces.contains_key("usb2"));
     assert!(!design.net_classes.contains_key("rail"));
-    // Errors: an unknown kind, a name used twice, a folder without a name, a missing file.
+    // Errors: a `use` line, a name imported twice, a whole circuit file under a namespace, a
+    // missing file.
     for (line, message) in [
-        ("use part R1 from \"./x\"", "not one of them"),
         (
-            "use sheet a from \"./x\"\nuse sheet a from \"./y\"",
-            "already used",
+            "use sheet a from \"./x\"",
+            "write `import { a } from \"./x\"`",
         ),
-        ("use \"lib/x\"", "under a name"),
         (
-            "use circuit p from \"./p.circuit\"",
-            "name the design: write `use circuit p as …`",
+            "import { a } from \"./x\"\nimport { a } from \"./y\"",
+            "already imported",
         ),
+        ("import * as p from \"./p.circuit\"", "imported by name"),
     ] {
         let p = parse_circuit("ctl.circuit", &format!("{line}\ncircuit ctl {{\n}}\n"));
         assert!(
@@ -392,12 +392,80 @@ fn use_lines_read_print_and_resolve() {
             p.diagnostics
         );
     }
-    let mut missing = parse_circuit("ctl.circuit", "use circuit p\ncircuit ctl {\n}\n")
-        .design
-        .unwrap();
+    let mut missing = parse_circuit(
+        "ctl.circuit",
+        "import { p } from \"./p.circuit\"\ncircuit ctl {\n}\n",
+    )
+    .design
+    .unwrap();
     assert!(runmat_circuit::syntax::resolve_uses(
         &mut missing,
         &|_: &runmat_circuit::ir::CircuitUse| Err("unread".into())
     )
     .is_err());
+}
+
+/// A parsed file prints as written: each record's fields in the author's order and the
+/// defaults the author wrote (`root = main`). The order is not part of the design.
+#[test]
+fn printing_keeps_written_field_order_and_written_defaults() {
+    let text = "circuit board {
+    root = main
+    net_class power = { track_width = \"0.40 mm\", clearance = \"0.20 mm\" }
+
+    sheet main {
+        component R1 : \"R0402-10K\" = { note = \"pull-up\", classes = [power] }
+        net VIN = { note = \"rail\", class = power }
+    }
+}
+";
+    let parsed = parse_circuit("board.circuit", text);
+    assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
+    let design = parsed.design.unwrap();
+    assert_eq!(print_circuit(&design).unwrap(), text);
+    // The printer's own order for a design built in code.
+    let mut built = design.clone();
+    built.written = Default::default();
+    assert_eq!(built, design);
+    let printed = print_circuit(&built).unwrap();
+    assert!(!printed.contains("root = main"), "{printed}");
+    assert!(
+        printed
+            .contains("net_class power = { clearance = \"0.20 mm\", track_width = \"0.40 mm\" }"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_simulation_source_prints_the_defaults_and_order_it_was_written_with() {
+    let text = "circuit rc {
+    sheet main {
+        component R1 : \"R0402-1K\"
+        connect [net.IN, R1.\"1\"]
+        connect [net.GND, R1.\"2\"]
+    }
+
+    simulation step {
+        sheet = main
+        source VIN = { dc = 0 V, p = net.IN, n = net.GND, pulse = { to = 1 V, rise = 1 ns } }
+        source VS = { p = net.IN, sin = { amplitude = 1 V, freq = 1 kHz, offset = 0 V } }
+        analysis t : tran = { stop = 8 us, step = 10 ns }
+    }
+}
+";
+    let parsed = parse_circuit("rc.circuit", text);
+    assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
+    let design = parsed.design.unwrap();
+    assert_eq!(print_circuit(&design).unwrap(), text);
+    // Built in code, a source prints its fields in the printer's order and leaves defaults out.
+    let mut sim = design.simulations.values().next().unwrap().clone();
+    for s in sim.sources.values_mut() {
+        s.written = Default::default();
+    }
+    let lines = runmat_circuit::syntax::simulation_print::lines(&sim).join("\n");
+    assert!(
+        lines.contains("pulse = { from = 0 V, to = 1 V, delay = 0 s, rise = 1 ns, fall = 1 ns }")
+            && !lines.contains("dc ="),
+        "{lines}"
+    );
 }

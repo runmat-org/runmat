@@ -4,16 +4,13 @@ keywords: [PCB layout, board file, stackup, rigid flex, footprints, tracks, vias
 ---
 # Board layout
 
-A `.circuit.layout` file is the board for one circuit. Every item is one statement, and every statement but the stackup and package blocks is one line, so a board with ten thousand tracks diffs line by line in review. Lengths are millimeters, exact to the nanometer; any length may carry a unit (`50 mil`). Angles are degrees.
+A `.circuit.layout` file is the board for one circuit. Each net's copper is one `route` that holds its tracks and vias, one per line. Every other item is one statement, and every statement but the stackup, route and package blocks is one line, so a board with ten thousand tracks diffs line by line in review. Every length carries its unit and is exact to the nanometer (`0.25 mm`, `50 mil`, `[10.5, 20] mm`), and every angle carries an angle unit (`90 deg`). The printer writes millimeters and degrees, and an edit keeps a value written in another unit as written.
 
 ## A board file
 
 The board names its circuit, which sits beside it, then declares its outline and limits. The editor and the agent add the rest as the board is laid out.
 
 ```circuit file=sensor.circuit
-runmat 0.7
-std 1
-
 // A 3.3 V rail from a 5 V input, a power LED, and an RC filter ahead of an ADC input.
 circuit sensor {
     root = main
@@ -21,25 +18,25 @@ circuit sensor {
     variant lite = { overrides = { D1 = not_fitted } }
 
     sheet main {
-        component U1 = { part = "LDO-3V3-SOT23" }
-        component C1 = { part = "C0805-10U" }
-        component C2 = { part = "C0402-1U" }
-        component D1 = { part = "LED0603-G" }
-        component R1 = { part = "R0402-1K" }
-        component R2 = { part = "R0402-10K" }
-        component C3 = { part = "C0402-100N" }
-        component P1 = { part = "PAD-WIRE-20AWG" }
-        component P2 = { part = "PAD-WIRE-20AWG" }
-        component P3 = { part = "PAD-WIRE-20AWG" }
+        component U1 : "LDO-3V3-SOT23"
+        component C1 : "C0805-10U"
+        component C2 : "C0402-1U"
+        component D1 : "LED0603-G"
+        component R1 : "R0402-1K"
+        component R2 : "R0402-10K"
+        component C3 : "C0402-100N"
+        component P1 : "PAD-WIRE-20AWG"
+        component P2 : "PAD-WIRE-20AWG"
+        component P3 : "PAD-WIRE-20AWG"
         net GND = { class = power, global = true, power_flag = true }
         net VIN = { class = power, power_flag = true }
         net "+3V3" = { class = power, global = true }
-        connect = [net.VIN, "P1.1", U1.VIN, U1.EN, "C1.1"]
-        connect = [net.GND, "P2.1", U1.GND, "C1.2", "C2.2", D1.K, "C3.2"]
-        connect = ["net.+3V3", U1.VOUT, "C2.1", "R1.1"]
-        connect = [net.LED, "R1.2", D1.A]
-        connect = [net.SENSE, "P3.1", "R2.1"]
-        connect = [net.ADC, "R2.2", "C3.1"]
+        connect [net.VIN, P1."1", U1.VIN, U1.EN, C1."1"]
+        connect [net.GND, P2."1", U1.GND, C1."2", C2."2", D1.K, C3."2"]
+        connect [net."+3V3", U1.VOUT, C2."1", R1."1"]
+        connect [net.LED, R1."2", D1.A]
+        connect [net.SENSE, P3."1", R2."1"]
+        connect [net.ADC, R2."2", C3."1"]
         no_erc = [U1.NC]
     }
 
@@ -49,8 +46,8 @@ circuit sensor {
         source VS = { p = net.SENSE, ac = 1 V, pulse = { from = 0 V, to = 1 V, delay = 1 ms, rise = 1 us, fall = 1 us, width = 20 ms, period = 40 ms } }
         tolerance resistors = { match = "R*", value = 1 % }
         tolerance capacitors = { match = "C*", value = 10 % }
-        analysis step = tran { stop = 10 ms, step = 10 us }
-        analysis response = ac { from = 1 Hz, to = 100 kHz, points = 50 }
+        analysis step : tran = { stop = 10 ms, step = 10 us }
+        analysis response : ac = { from = 1 Hz, to = 100 kHz, points = 50 }
         probe = [net.SENSE, net.ADC]
         measure corner = { of = response, bandwidth = net.ADC, spec = { min = 140 Hz, max = 180 Hz } }
         measure rise = { of = step, rise_time = net.ADC, from = 1 ms, to = 10 ms, spec = { max = 3 ms } }
@@ -60,14 +57,12 @@ circuit sensor {
 ```
 
 ```circuit.layout file=sensor.circuit.layout
-runmat 0.7
-std 1
-
-use circuit sensor
+import { sensor } from "./sensor.circuit"
 
 layout sensor {
-    outline = [[0, 0], [40, 0], [40, 25], [0, 25]]
-    limits = { clearance = 0.15, track = 0.15, via_diameter = 0.45, drill = 0.2, annular = 0.1, hole_to_hole = 0.25, copper_to_edge = 0.3, silk_to_pad = 0.1, microvia_drill = 0.1 }
+    circuit = sensor
+    outline = [[0, 0], [40, 0], [40, 25], [0, 25]] mm
+    limits = { clearance = 0.15 mm, track = 0.15 mm, via_diameter = 0.45 mm, drill = 0.2 mm, annular = 0.1 mm, hole_to_hole = 0.25 mm, copper_to_edge = 0.3 mm, silk_to_pad = 0.1 mm, microvia_drill = 0.1 mm }
     net_class power = { track_width = 0.4 mm, clearance = 0.2 mm }
 }
 ```
@@ -77,37 +72,48 @@ layout sensor {
 ```circuit.layout fragment
 stackup main {
     finish = ENIG
-    layer "F.Cu" = { kind = copper, thickness = 0.035, weight = 1, material = copper }
-    layer core = { kind = core, thickness = 1.51, material = fr4 }
-    layer "B.Cu" = { kind = copper, thickness = 0.035, weight = 1, material = copper }
+    layer "F.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
+    layer core = { kind = core, thickness = 1.51 mm, material = fr4 }
+    layer "B.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
 }
-outline = [[0, 0], [100, 0], [100, 80], [0, 80]]
-cutout = [[40, 30], [40, 50], [60, 50], [60, 30]]
+outline = [[0, 0], [100, 0], [100, 80], [0, 80]] mm
+cutout = [[40, 30], [40, 50], [60, 50], [60, 30]] mm
 net_class power = { track_width = 0.5 mm, clearance = 0.2 mm }
 rule hv = { between = [":net-class(hv)", "*"], clearance = 0.8 mm, priority = 2 }
 rule hv_lv = { between = [":net-class(hv)", ":net-class(lv)"], clearance = 1.5 mm }
 net GND : power
 net SW
-room ch0 = { outline = [[0, 0], [20, 0], [20, 20], [0, 20]], members = [R1, C1] }
-footprint R1 = { package = R0402, at = [10.5, 20], rotation = 90, side = bottom, locked = true, pads = { "1" = GND, "2" = SW } }
-fiducial FID1 = { at = [3, 3], diameter = 1, opening = 2 }
-track GND = { layer = F.Cu, width = 0.25, from = [10, 20], to = [30, 20] }
-arc SW = { layer = F.Cu, width = 0.25, from = [0, 0], mid = [1, 1], to = [2, 0] }
-via GND = { at = [5, 5], size = 0.6, drill = 0.3 }
-pour GND = { name = gnd, layers = [F.Cu, B.Cu], outline = [[0, 0], [100, 0], [100, 80]], priority = 1 }
-text "REV A" = { layer = F.SilkS, at = [90, 5], size = 1, thickness = 0.15 }
+room ch0 = { outline = [[0, 0], [20, 0], [20, 20], [0, 20]] mm, members = [R1, C1] }
+footprint R1 = { package = R0402, at = [10.5, 20] mm, rotation = 90 deg, side = bottom, locked = true, pads = { "1" = GND, "2" = SW } }
+fiducial FID1 = { at = [3, 3] mm, diameter = 1 mm, opening = 2 mm }
+route GND = {
+    tracks = [
+        { layer = F.Cu, width = 0.25 mm, from = [10, 20] mm, to = [30, 20] mm },
+    ]
+    vias = [
+        { at = [5, 5] mm, size = 0.6 mm, drill = 0.3 mm },
+    ]
+}
+route SW = {
+    tracks = [
+        { layer = F.Cu, width = 0.25 mm, from = [0, 0] mm, mid = [1, 1] mm, to = [2, 0] mm },
+    ]
+}
+pour GND = { name = gnd, layers = [F.Cu, B.Cu], outline = [[0, 0], [100, 0], [100, 80]] mm, priority = 1 }
+text "REV A" = { layer = F.SilkS, at = [90, 5] mm, size = 1 mm, thickness = 0.15 mm }
 package R0402 = {
     pads = [
-        { number = "1", shape = roundrect, size = [0.5, 0.6], at = [-0.5, 0], layers = smd },
-        { number = "2", shape = roundrect, size = [0.5, 0.6], at = [0.5, 0], layers = smd }
-    ],
-    courtyard = rect([-1, -0.5], [1, 0.5])
+        { number = "1", shape = roundrect, size = [0.5, 0.6] mm, at = [-0.5, 0] mm, layers = smd },
+        { number = "2", shape = roundrect, size = [0.5, 0.6] mm, at = [0.5, 0] mm, layers = smd },
+    ]
+    courtyard = rect([-1, -0.5] mm, [1, 0.5] mm)
 }
 ```
 
 | Statement | Declares |
 |---|---|
-| `use circuit <name>` | the circuit the board belongs to (at file level), declared by a `.circuit` file in the same folder; add `from "./<folder>"` for another folder |
+| `import { <name> } from "./<name>.circuit"` | the circuit the board belongs to (at file level): the file that declares it, or a folder holding that file |
+| `circuit = <name>` | the first statement of the layout block: the imported name of the circuit the board lays out. A name no import gives is an error. |
 | `stackup <name> { finish, layer … }` | the layer stack: copper, prepreg, core and mask layers with thickness, copper weight and material (`fr4`, or a record with `dk`, `df`, thermal conductivity, density and heat capacity) |
 | `region <name> = { stackup, outline, bends }` | a rigid-flex region with its own stackup and bend lines |
 | `outline`, `cutout` | the board edge and holes in it, as point rings |
@@ -120,8 +126,7 @@ package R0402 = {
 | `room <name> = { outline, members }` | a placement area for a group, such as one channel |
 | `footprint <designator> = { package, at, rotation, side, locked, pads, value, properties }` | a placed component; `pads` maps each pad to its net |
 | `package <name> = { pads, courtyard, silk, fab, body }` | a footprint's package, defined once in the file so the board is self-contained; the same record as a library's `footprint <name> = { … }` |
-| `track`, `arc` | copper segments on a layer, named by net |
-| `via <net> = { at, size, drill, layers }` | a via; `layers` makes it blind or buried |
+| `route <net> = { tracks, vias }` | the net's copper, one route per net: `tracks` is a list of `{ layer, width, from, to }` segments, and a track with `mid` is an arc through that point; `vias` is a list of `{ at, size, drill, layers }`, where `layers` makes a via blind or buried. Copper with no net goes in one `route = { … }`. |
 | `pour <net> = { name, layers, outline, priority }` | a copper zone, filled around everything else |
 | `keepout <name> = { outline, layers, tracks, vias, pours }` | an area that forbids what it lists |
 | `fiducial`, `text`, `graphic`, `dimension` | fiducials, silkscreen and fabrication-layer text, lines and dimensions |
@@ -132,7 +137,7 @@ package R0402 = {
 `limits = { capability = <set> }` loads a named set of fabricator minimums. A value written beside `capability` overrides the set's value for that key, and every other key takes the set's value:
 
 ```circuit.layout fragment
-limits = { capability = advanced, copper_to_edge = 0.4 }
+limits = { capability = advanced, copper_to_edge = 0.4 mm }
 ```
 
 | Set | Track and space | Via diameter | Drill | Annular ring | Hole to hole | Copper to edge | Silk to pad | Microvia drill |

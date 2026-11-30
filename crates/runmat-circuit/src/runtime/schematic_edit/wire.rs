@@ -3,7 +3,7 @@
 
 use super::super::edit::EditError;
 use super::{Editor, End};
-use crate::ids::{NamePath, WireMode};
+use crate::ids::{NamePath, WireKey, WireMode};
 use crate::ir::{Endpoint, NetDecl, Param, ParamValue, PortDecl, PortDir, PortKind, SheetDef};
 use crate::schematic::hand::pin_ref;
 use crate::syntax::{net_statement, port_statement};
@@ -94,7 +94,7 @@ fn net_name(e: &Editor, end: &End) -> String {
         .unwrap_or_default()
 }
 
-fn describe(e: &Editor, end: &End) -> String {
+pub(super) fn describe(e: &Editor, end: &End) -> String {
     match end {
         End::Pin { comp, pin } => {
             let c = &e.project.netlist.components[*comp];
@@ -107,7 +107,12 @@ fn describe(e: &Editor, end: &End) -> String {
 /// Adds `adds` to `end`'s group: into the first statement that reaches its net; for an end on
 /// no net yet, into the statement that already holds one of the names in `adds`; else as a new
 /// `connect` statement with the end.
-fn attach(e: &mut Editor, at: &Place, end: &End, mut adds: Vec<Endpoint>) -> Result<(), EditError> {
+pub(super) fn attach(
+    e: &mut Editor,
+    at: &Place,
+    end: &End,
+    mut adds: Vec<Endpoint>,
+) -> Result<(), EditError> {
     let mut statements = e
         .net_of(end)
         .map(|n| e.statements_of(at.sheet, &at.instance, n))
@@ -130,7 +135,7 @@ fn attach(e: &mut Editor, at: &Place, end: &End, mut adds: Vec<Endpoint>) -> Res
             if ends.contains(&add) {
                 continue;
             }
-            // Names go first, as a sheet writes them (`connect = [net.VIN, U1.VIN, …]`).
+            // Names go first, as a sheet writes them (`connect [net.VIN, U1.VIN, …]`).
             if matches!(add, Endpoint::Net(_) | Endpoint::Port(_)) {
                 ends.insert(names, add);
                 names += 1;
@@ -150,7 +155,7 @@ fn attach(e: &mut Editor, at: &Place, end: &End, mut adds: Vec<Endpoint>) -> Res
 
 fn new_connection(e: &mut Editor, at: &Place, ends: Vec<Endpoint>) -> Result<(), EditError> {
     let texts: Result<Vec<String>, EditError> = ends.iter().map(Editor::endpoint_text).collect();
-    let statement = format!("connect = [{}]", texts?.join(", "));
+    let statement = format!("connect [{}]", texts?.join(", "));
     let block = e.block(&at.sheet.name)?;
     e.insert(
         &block,
@@ -197,6 +202,16 @@ pub(super) fn place_wire(e: &mut Editor) -> Result<String, EditError> {
                 points,
                 mode,
             });
+        }
+    }
+    // Edit on a drawn wire's row: its record goes unless this wire replaces it (same two pins).
+    if let Some(old) = e.request.replace.as_deref().and_then(hand_wire_row) {
+        let same = e
+            .wire
+            .as_ref()
+            .is_some_and(|w| WireKey::new(&w.sheet, &w.a, &w.b) == old);
+        if !same {
+            e.drop_wires.push(old);
         }
     }
     let (na, nb) = (e.net_of(&a), e.net_of(&b));
@@ -306,7 +321,7 @@ pub(super) fn disconnect(e: &mut Editor) -> Result<String, EditError> {
 /// Gives the net of `end` the name `name`: a wire already named elsewhere on the sheet joins it;
 /// a group with a name is renamed (its `net` declaration keeps the old name as `renamed_from`);
 /// an unnamed group takes the name.
-fn name_net(e: &mut Editor, at: &Place, end: &End, name: &str) -> Result<(), EditError> {
+pub(super) fn name_net(e: &mut Editor, at: &Place, end: &End, name: &str) -> Result<(), EditError> {
     let new = Endpoint::Net(name.to_owned());
     let current = e.net_of(end);
     let statements = current
@@ -355,28 +370,17 @@ fn name_net(e: &mut Editor, at: &Place, end: &End, name: &str) -> Result<(), Edi
             renamed_from: Some(old.clone()),
             ..decl.clone()
         };
-        let text = net_statement(&renamed).map_err(|e| EditError::new(e.0))?;
+        let order = e.written_order("net", &at.sheet.name, &old);
+        let text = net_statement(&renamed, &order).map_err(|e| EditError::new(e.0))?;
         e.replace(decl.source.start as usize, decl.source.end as usize, text);
     }
     Ok(())
 }
 
-/// `schematic.net-label`: names the picked wire's or pin's net.
-pub(super) fn net_label(e: &mut Editor) -> Result<String, EditError> {
-    let name = e
-        .value_str("name")
-        .ok_or_else(|| EditError::new("type the net's name"))?;
-    let on = e
-        .pick("on", 0)
-        .ok_or_else(|| EditError::new("click the wire or pin the label names"))?;
-    let end = e.resolve(&on)?;
-    let at = place(e, &[&end])?;
-    name_net(e, &at, &end, &name)?;
-    Ok(format!("Labelled {} {name}", describe(e, &end)))
-}
-
 /// `schematic.power-port`: joins the picked pin or wire to a global rail, declaring the rail
-/// on this sheet when no sheet does.
+/// on this sheet when no sheet does. A pin or wire whose net has another name here is refused,
+/// as a wire between two named nets is. Under Edit (the request's `replace` names a power
+/// port's row) the port moves: its old pin leaves its rail, and the picked one joins the new.
 pub(super) fn power_port(e: &mut Editor) -> Result<String, EditError> {
     let rail = e
         .value_str("net")
@@ -386,6 +390,24 @@ pub(super) fn power_port(e: &mut Editor) -> Result<String, EditError> {
         .ok_or_else(|| EditError::new("click the pin or wire the power port goes on"))?;
     let end = e.resolve(&on)?;
     let at = place(e, &[&end])?;
+    let replaced = match e
+        .request
+        .replace
+        .as_deref()
+        .and_then(super::items::power_row)
+    {
+        Some(pin) => Some(e.resolve(&pin)?),
+        None => None,
+    };
+    let net = e.net_of(&end);
+    if replaced.as_ref() != Some(&end) {
+        if let Some(name) = net.and_then(|n| name_on(e, &at, n)).filter(|n| *n != rail) {
+            return Err(EditError::new(format!(
+                "{} is on {name}; a power port would join {name} and {rail}. Rename one with a net label to join them",
+                describe(e, &end)
+            )));
+        }
+    }
     // A rail that enters the board (at a connector) is marked driven with a power flag.
     let flag = e.request.values.get("power_flag").and_then(|v| v.as_bool()) == Some(true);
     let with_flag = |mut d: NetDecl| {
@@ -402,12 +424,12 @@ pub(super) fn power_port(e: &mut Editor) -> Result<String, EditError> {
         }
         d
     };
-    let own = e
-        .project
-        .own
-        .sheets
-        .values()
-        .find_map(|s| s.nets.iter().find(|n| n.name == rail && n.global));
+    let own = e.project.own.sheets.values().find_map(|s| {
+        s.nets
+            .iter()
+            .find(|n| n.name == rail && n.global)
+            .map(|n| (s.name.as_str(), n))
+    });
     let declared = e
         .project
         .design
@@ -415,15 +437,21 @@ pub(super) fn power_port(e: &mut Editor) -> Result<String, EditError> {
         .values()
         .any(|s| s.nets.iter().any(|n| n.name == rail && n.global));
     let flagged = |d: &NetDecl| d.params.contains_key("power_flag");
-    if let Some(decl) = own.filter(|d| flag && !flagged(d)) {
-        let text = net_statement(&with_flag(decl.clone())).map_err(|e| EditError::new(e.0))?;
+    if let Some((sheet, decl)) = own.filter(|(_, d)| flag && !flagged(d)) {
+        let order = e.written_order("net", sheet, &decl.name);
+        let text =
+            net_statement(&with_flag(decl.clone()), &order).map_err(|e| EditError::new(e.0))?;
         e.replace(decl.source.start as usize, decl.source.end as usize, text);
     } else if !declared {
         if let Some(local) = at.sheet.nets.iter().find(|n| n.name == rail) {
-            let text = net_statement(&with_flag(NetDecl {
-                global: true,
-                ..local.clone()
-            }))
+            let order = e.written_order("net", &at.sheet.name, &local.name);
+            let text = net_statement(
+                &with_flag(NetDecl {
+                    global: true,
+                    ..local.clone()
+                }),
+                &order,
+            )
             .map_err(|e| EditError::new(e.0))?;
             e.replace(local.source.start as usize, local.source.end as usize, text);
         } else {
@@ -435,13 +463,126 @@ pub(super) fn power_port(e: &mut Editor) -> Result<String, EditError> {
                 renamed_from: None,
                 source: Default::default(),
             });
-            let text = net_statement(&decl).map_err(|e| EditError::new(e.0))?;
+            let text = net_statement(&decl, &[]).map_err(|e| EditError::new(e.0))?;
             let block = e.block(&at.sheet.name)?;
             e.insert(&block, &["net", "component", "port"], &text);
         }
     }
+    if let Some(old) = replaced {
+        let old_rail = e
+            .net_of(&old)
+            .ok_or_else(|| EditError::new(format!("{} is on no rail", describe(e, &old))))?;
+        if old == end && e.project.netlist.nets[old_rail].name == rail {
+            return Ok(format!("{} stays on {rail}", describe(e, &end)));
+        }
+        let old_at = place(e, &[&old])?;
+        if old_at.sheet.name == at.sheet.name {
+            rerail(e, &at, Some((&old, old_rail)), Some((&end, &rail)))?;
+        } else {
+            rerail(e, &old_at, Some((&old, old_rail)), None)?;
+            rerail(e, &at, None, Some((&end, &rail)))?;
+        }
+        return Ok(format!("Put {} on {rail}", describe(e, &end)));
+    }
     attach(e, &at, &end, vec![Endpoint::Net(rail.clone())])?;
     Ok(format!("Put {} on {rail}", describe(e, &end)))
+}
+
+/// Whether `ep`, written in a sheet drawn at `instance`, names pin `pin` of component `comp`.
+fn names_pin(e: &Editor, instance: &NamePath, ep: &Endpoint, comp: usize, pin: usize) -> bool {
+    let c = &e.project.netlist.components[comp];
+    matches!(ep, Endpoint::Pin { component, pin: name }
+        if instance.child(component.as_str()) == c.path
+            && crate::elab::find_pins(&c.pins, name).is_ok_and(|ix| ix.contains(&pin)))
+}
+
+/// The statements of `at`'s sheet with `old` (a pin) taken off its rail (net `old.1`) and `new`
+/// (a pin or wire) put on rail `new.1`, each statement rewritten once.
+fn rerail(
+    e: &mut Editor,
+    at: &Place,
+    old: Option<(&End, usize)>,
+    new: Option<(&End, &str)>,
+) -> Result<(), EditError> {
+    let sheet = at.sheet;
+    let mut ends: Vec<Vec<Endpoint>> = sheet.connections.iter().map(|c| c.ends.clone()).collect();
+    if let Some((end, net)) = old {
+        let End::Pin { comp, pin } = *end else {
+            return Err(EditError::new("a power port's row names a pin"));
+        };
+        let mut took = false;
+        for group in &mut ends {
+            let on_rail = group
+                .iter()
+                .any(|x| matches!(x, Endpoint::Net(_)) && e.reaches(&at.instance, x, net));
+            if on_rail {
+                let before = group.len();
+                group.retain(|x| !names_pin(e, &at.instance, x, comp, pin));
+                took |= group.len() != before;
+            }
+        }
+        if !took {
+            return Err(EditError::new(format!(
+                "{} reaches {} through another net, not a power port of its own; disconnect it instead",
+                describe(e, end),
+                e.project.netlist.nets[net].name
+            )));
+        }
+    }
+    let mut fresh = None;
+    if let Some((end, rail)) = new {
+        let ep = endpoint_of(e, at, end)?;
+        let named = Endpoint::Net(rail.to_owned());
+        match ends.iter_mut().find(|group| group.contains(&named)) {
+            Some(group) if group.contains(&ep) => {}
+            Some(group) => group.push(ep),
+            None => fresh = Some(vec![named, ep]),
+        }
+    }
+    for (c, group) in sheet.connections.iter().zip(ends) {
+        if group != c.ends {
+            e.rewrite_connection(c, group)?;
+        }
+    }
+    if let Some(group) = fresh {
+        new_connection(e, at, group)?;
+    }
+    Ok(())
+}
+
+/// `circuit.delete` on a power port's row: its pin leaves the rail.
+pub(super) fn delete_power_port(e: &mut Editor, pin: &str) -> Result<String, EditError> {
+    let end = e.resolve(pin)?;
+    let net = e
+        .net_of(&end)
+        .ok_or_else(|| EditError::new(format!("{} is on no rail", describe(e, &end))))?;
+    let at = place(e, &[&end])?;
+    rerail(e, &at, Some((&end, net)), None)?;
+    Ok(format!(
+        "the power port on {} ({})",
+        describe(e, &end),
+        e.project.netlist.nets[net].name
+    ))
+}
+
+/// The values Edit reopens a power port's row in: its rail, its pin and the rail's power flag.
+pub(super) fn power_form(
+    project: &super::Project,
+    pin: &str,
+) -> Result<serde_json::Value, EditError> {
+    let request = super::super::edit::EditRequest::default();
+    let e = Editor::new(project, &request);
+    let end = e.resolve(pin)?;
+    let net = e
+        .net_of(&end)
+        .ok_or_else(|| EditError::new(format!("{pin} is on no rail")))?;
+    let rail = project.netlist.nets[net].name.clone();
+    let flag = project.design.sheets.values().any(|s| {
+        s.nets
+            .iter()
+            .any(|n| n.name == rail && n.params.contains_key("power_flag"))
+    });
+    Ok(serde_json::json!({ "net": rail, "on": [pin], "power_flag": flag }))
 }
 
 fn direction(word: &str) -> PortDir {
@@ -482,6 +623,17 @@ pub(super) fn port(e: &mut Editor) -> Result<String, EditError> {
         .value_str("name")
         .ok_or_else(|| EditError::new("type the port's name"))?;
     let dir = direction(e.value_str("direction").as_deref().unwrap_or("passive"));
+    // Edit on a port or an entry (its Outline row) renames it and sets its direction in place.
+    if let Some(row) = e
+        .request
+        .replace
+        .clone()
+        .and_then(|id| super::items::port_row(e, &id))
+    {
+        let (sheet, old) = row?;
+        super::items::rename_port(e, &sheet, &old, &name, Some(dir), None)?;
+        return Ok(format!("Port {name} of sheet {sheet}"));
+    }
     match e.pick("on", 0) {
         Some(on) => {
             let end = e.resolve(&on)?;
@@ -491,12 +643,94 @@ pub(super) fn port(e: &mut Editor) -> Result<String, EditError> {
             Ok(format!("Port {name} on {}", describe(e, &end)))
         }
         None => {
-            let sheet_name = e
-                .value_str("sheet")
-                .unwrap_or_else(|| e.project.design.root.clone());
+            // The page in view (`sheet:/ch[0]`) names the sheet its instance draws.
+            let sheet_name = super::target_sheet(e.project, e.request)?;
             let sheet = e.own_sheet(&sheet_name)?;
             declare_port(e, sheet, &name, dir)?;
             Ok(format!("Port {name} on sheet {sheet_name}"))
         }
     }
+}
+
+/// The lock key a drawn wire's row names (`hand-wire:channel/RF.1/RG.1`).
+pub(super) fn hand_wire_row(id: &str) -> Option<WireKey> {
+    let (sheet, rest) = id.strip_prefix("hand-wire:")?.split_once('/')?;
+    let (a, b) = rest.split_once('/')?;
+    Some(WireKey::new(sheet, a, b))
+}
+
+fn recorded<'p>(
+    project: &'p super::Project,
+    id: &str,
+) -> Result<(WireKey, &'p crate::ids::SchWire), EditError> {
+    let key =
+        hand_wire_row(id).ok_or_else(|| EditError::new(format!("`{id}` isn't a drawn wire")))?;
+    let wire = project.lock.wires.get(&key).ok_or_else(|| {
+        EditError::new(format!(
+            "no wire from {} to {} is drawn on sheet {}",
+            key.a, key.b, key.sheet
+        ))
+    })?;
+    Ok((key, wire))
+}
+
+/// `circuit.delete` on a drawn wire's row: its recorded path goes. Its pins stay on their net
+/// (the sheet's `connect` statements join them); the schematic draws the wire again on its own.
+pub(super) fn delete_hand_wire(e: &mut Editor, id: &str) -> Result<String, EditError> {
+    let (key, _) = recorded(e.project, id)?;
+    let said = format!("the drawn path of the wire from {} to {}", key.a, key.b);
+    e.drop_wires.push(key);
+    Ok(said)
+}
+
+/// The values Edit reopens a drawn wire's row in: its pins (in the sheet's first instance), its
+/// corners in page millimetres (y up) and its mode.
+pub(super) fn hand_wire_form(
+    project: &super::Project,
+    id: &str,
+) -> Result<serde_json::Value, EditError> {
+    let (key, wire) = recorded(project, id)?;
+    let nl = &project.netlist;
+    let mut paths: Vec<&NamePath> = nl
+        .sheets
+        .iter()
+        .filter(|(_, s)| *s == key.sheet)
+        .map(|(p, _)| p)
+        .collect();
+    paths.sort_by(|a, b| a.natural_cmp(b));
+    let instance = paths
+        .first()
+        .ok_or_else(|| EditError::new(format!("sheet {} isn't drawn", key.sheet)))?;
+    let pin = |name: &str| -> Result<String, EditError> {
+        nl.components
+            .iter()
+            .filter(|c| c.path.parent().as_ref() == Some(*instance))
+            .find_map(|c| {
+                // The lock's name with the designator for the local name (`U.A.IN+` → `U1.A.IN+`).
+                (0..c.pins.len())
+                    .find(|&p| pin_ref(c, p) == name)
+                    .map(|_| format!("pin:{}{}", c.designator, &name[c.path.leaf().len()..]))
+            })
+            .ok_or_else(|| EditError::new(format!("{name} isn't a pin of sheet {}", key.sheet)))
+    };
+    let drawn = crate::schematic::layout(nl);
+    let height = drawn
+        .sheets
+        .iter()
+        .find(|p| p.sheet == key.sheet && p.page == 1)
+        .map(|p| p.height_mm)
+        .unwrap_or(0.0);
+    let path: Vec<String> = wire
+        .points
+        .iter()
+        .map(|&(x, y)| {
+            crate::item_ref::ItemRef::point(x as f64 / 1.0e6, height - y as f64 / 1.0e6).to_string()
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "from": [pin(&key.a)?],
+        "to": [pin(&key.b)?],
+        "path": path,
+        "mode": wire.mode.word(),
+    }))
 }

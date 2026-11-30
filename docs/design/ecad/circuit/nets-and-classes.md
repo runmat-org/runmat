@@ -6,17 +6,19 @@ keywords: [nets, connect, net class, power flag, global net, bus, harness, inter
 
 ## Connections
 
-`connect = [<endpoints>]` joins every endpoint it lists into one net. A `net.<name>` endpoint in the list names the net.
+`connect [<endpoints>]` joins every endpoint it lists into one net. A `net.<name>` endpoint in the list names the net.
 
 | Endpoint | Names |
 |---|---|
 | `U1.VIN` | a pin by name |
-| `"C1.1"` | a pin by number |
-| `net.GND`, `"net.+3V3"` | a net; quote a name with characters outside letters, digits and `_` |
+| `C1."1"` | a pin by number |
+| `net.GND`, `net."+3V3"` | a net |
 | `port.IN` | a port of the sheet |
 | `bus.D.D0` | a member of a bus |
 | `harness.USB.DP` | a member of a harness |
 | `instance.pwr.VIN` | a port of a placed block |
+
+Every endpoint is a reference. A segment that is not an identifier, such as a pin number or a name with characters outside letters, digits and `_`, is quoted on its own: `C1."1"`, `net."+3V3"`, `U1."A.IN+"`.
 
 ## Net settings
 

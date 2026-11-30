@@ -99,7 +99,18 @@ pub fn pull_direction(display: &PartDisplay, pick: &str) -> Result<[f64; 3], Str
         "origin:right" | "origin.yz" | "origin:x" | "origin.x" => Some([1.0, 0.0, 0.0]),
         _ => None,
     };
-    named.or_else(|| face_normal(display, pick)).ok_or_else(|| {
+    if let Some(n) = named.or_else(|| face_normal(display, pick)) {
+        return Ok(n);
+    }
+    let is_face = display
+        .bodies
+        .iter()
+        .flat_map(|b| &b.faces)
+        .any(|f| f.reference.as_deref() == Some(pick));
+    Err(if is_face {
+        // A closed curved face (a full cylinder) has no one normal to pull along.
+        format!("`{pick}` has no single normal to pull along; pick a planar face, an origin plane or an origin axis")
+    } else {
         format!("`{pick}` isn't an origin plane, an origin axis or a face of the part")
     })
 }

@@ -113,7 +113,57 @@ pub(crate) fn placed_points(
             ))
         })?;
         let (x, y) = plane.sketch_mm(at);
-        out.insert(key.to_owned(), json!({ "x": x, "y": y }));
+        out.insert(key.to_owned(), placed(pick, x, y));
+    }
+    // A 3-point circle's or a spline's points, each a pick of its own; and where the origin sits
+    // when a relation or dimension picks it (`origin_at`, read by `snaps::with_origin`).
+    let mut place = |pick: &str| -> Result<Option<(f64, f64)>, EditFailure> {
+        let Some(at) = free_point(pick).or_else(|| vertex(pick)) else {
+            return Ok(None);
+        };
+        if known.is_none() {
+            known = frame.take().and_then(|f| f());
+        }
+        let plane = known.ok_or_else(|| {
+            super::model(format!(
+                "sketch {id} isn't drawn, so `{pick}` can't be placed on its plane"
+            ))
+        })?;
+        Ok(Some(plane.sketch_mm(at)))
+    };
+    if let Some(Value::Array(items)) = values.get("points") {
+        let mut placed_items = Vec::with_capacity(items.len());
+        for item in items {
+            placed_items.push(match item.as_str() {
+                Some(pick) if !pick.starts_with("sketch.") => match place(pick)? {
+                    Some((x, y)) => placed(pick, x, y),
+                    None => item.clone(),
+                },
+                _ => item.clone(),
+            });
+        }
+        out.insert("points".into(), Value::Array(placed_items));
+    }
+    let origin_picked = values
+        .get("entities")
+        .and_then(Value::as_array)
+        .is_some_and(|a| {
+            a.iter()
+                .any(|v| matches!(v.as_str(), Some("origin:point" | "origin.point")))
+        });
+    if origin_picked {
+        if let Some((x, y)) = place("origin:point")? {
+            out.insert("origin_at".into(), json!({ "x": x, "y": y }));
+        }
     }
     Ok(out)
+}
+
+/// A placed point's value; the origin keeps its flag, so the tool shares the sketch's origin point.
+fn placed(pick: &str, x: f64, y: f64) -> Value {
+    if matches!(pick, "origin:point" | "origin.point") {
+        json!({ "x": x, "y": y, "origin": true })
+    } else {
+        json!({ "x": x, "y": y })
+    }
 }

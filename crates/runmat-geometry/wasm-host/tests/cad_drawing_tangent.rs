@@ -161,7 +161,7 @@ fn a_filleted_plates_hole_rims_draw_as_closed_ellipses_in_an_isometric_view() {
         assert!(lines(&data["hlr"][view], "tangent").is_empty(), "{view}");
     }
     // On the sheet: the iso view's tangent lines, narrow (ISO 128-2 type 01.1).
-    let prims = data["layouts"]["1"]["primitives"].as_array().unwrap();
+    let prims = data["layouts"]["s1"]["primitives"].as_array().unwrap();
     let thin: Vec<&Value> = prims
         .iter()
         .filter(|p| p["id"] == "view:iso" && p["style"] == "tangent")
@@ -230,7 +230,7 @@ fn crosses(a: [f64; 2], b: [f64; 2], g: [f64; 4]) -> bool {
 fn a_dimension_placed_across_a_view_keeps_its_figure_off_the_models_lines() {
     let out = compile(PART, DRAWING);
     let data = &out["projection"]["data"];
-    let prims = data["layouts"]["1"]["primitives"].as_array().unwrap();
+    let prims = data["layouts"]["s1"]["primitives"].as_array().unwrap();
     let figure = prims
         .iter()
         .find(|p| p["id"] == "annotation:height" && p["style"] == "dimtext")

@@ -290,8 +290,8 @@ mod tests {
         );
     }
 
-    const PART: &str = "runmat 0.7\nstd 1\n\npart bracket {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}\n";
-    const DRAWING: &str = "runmat 0.7\nstd 1\n\ndrawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = { part = bracket }, at = [100, 100], display = visible_lines)\n    view top = projected(from = front, direction = up, sheet = \"1\", model = { part = bracket }, at = [100, 200], display = visible_lines)\n}\n";
+    const PART: &str = "part bracket {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}\n";
+    const DRAWING: &str = "import { bracket } from \".\"\n\ndrawing bracket {\n    format a3 = { size = iso(name = A3), title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view front = standard(orientation = front, model = bracket, at = [100, 100] mm, display = visible_lines)\n        view top = projected(from = front, direction = up, model = bracket, at = [100, 200] mm, display = visible_lines)\n    }\n}\n";
 
     fn compile(stage: Stage, text: &str) -> Value {
         let files: Files = [("/p/bracket.part".to_string(), PART.to_string())].into();
@@ -315,7 +315,7 @@ mod tests {
         assert_eq!(sheet["projection"]["data"]["pending"], true);
         assert!(drawn(&sheet).is_empty(), "the sheet stage projects nothing");
         assert!(
-            sheet["projection"]["data"]["layouts"]["1"]["primitives"]
+            sheet["projection"]["data"]["layouts"]["s1"]["primitives"]
                 .as_array()
                 .is_some_and(|p| !p.is_empty()),
             "the sheet is laid out"
@@ -344,13 +344,13 @@ mod tests {
         );
 
         // A later stage brings every view the cache holds, and moving a view keeps its lines.
-        let moved = DRAWING.replace("at = [100, 200]", "at = [120, 210]");
+        let moved = DRAWING.replace("at = [100, 200] mm", "at = [120, 210] mm");
         let again = compile(Stage::Views(BTreeSet::new()), &moved);
         assert_eq!(drawn(&again), ["front", "top"]);
     }
 
     const BRACKET: &str = include_str!("../../../tests/corpus/documents/bracket.part");
-    const NOTED: &str = "runmat 0.7\nstd 1\n\ndrawing bracket {\n    format a3 = {\n        size = { size = iso, name = A3 },\n        title_block = [\n            { label = \"Part number\", source = { source = property, name = part_number } },\n            { label = \"Material\", source = { source = property, name = material } }\n        ]\n    }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = { part = bracket }, at = [100, 100], display = hidden_lines)\n    view top = projected(from = front, direction = up, sheet = \"1\", model = { part = bracket }, at = [100, 200], display = hidden_lines)\n    annotation thick = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)\n    annotation length = dimension(style = linear, references = [feature.body.face.side(s1.l1), feature.body.face.side(s1.l3)], view = top)\n    annotation notes = note(text = \"MATERIAL: {material}. MARK {part_number}.\", view = top, at = [30, 40])\n}\n";
+    const NOTED: &str = "import { bracket } from \".\"\n\ndrawing bracket {\n    format a3 = {\n        size = iso(name = A3)\n        title_block = [\n            { label = \"Part number\", source = property(name = part_number) },\n            { label = \"Material\", source = property(name = material) },\n        ]\n    }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view front = standard(orientation = front, model = bracket, at = [100, 100] mm, display = hidden_lines)\n        view top = projected(from = front, direction = up, model = bracket, at = [100, 200] mm, display = hidden_lines)\n    }\n\n    annotation thick = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)\n    annotation length = dimension(style = linear, references = [feature.body.face.side(s1.l1), feature.body.face.side(s1.l3)], view = top)\n    annotation notes = note(text = \"MATERIAL: {material}. MARK {part_number}.\", view = top, at = [30, 40] mm)\n}\n";
 
     fn compile_noted(stage: Stage) -> Value {
         let files: Files = [("/p/bracket.part".to_string(), BRACKET.to_string())].into();
@@ -361,7 +361,7 @@ mod tests {
     }
 
     fn cells(out: &Value) -> Vec<Value> {
-        out["projection"]["data"]["title_layouts"]["1"]["cells"]
+        out["projection"]["data"]["title_layouts"]["s1"]["cells"]
             .as_array()
             .unwrap()
             .iter()
@@ -370,7 +370,7 @@ mod tests {
     }
 
     fn prims<'a>(out: &'a Value, id: &str) -> Vec<&'a Value> {
-        out["projection"]["data"]["layouts"]["1"]["primitives"]
+        out["projection"]["data"]["layouts"]["s1"]["primitives"]
             .as_array()
             .unwrap()
             .iter()
@@ -379,7 +379,7 @@ mod tests {
     }
 
     fn dimensions(out: &Value) -> Vec<String> {
-        let mut ids: Vec<String> = out["projection"]["data"]["layouts"]["1"]["dimensions"]
+        let mut ids: Vec<String> = out["projection"]["data"]["layouts"]["s1"]["dimensions"]
             .as_array()
             .unwrap()
             .iter()
@@ -433,7 +433,7 @@ mod tests {
             );
         }
         assert!(dimensions(&sheet).is_empty());
-        let placed = &sheet["projection"]["data"]["layouts"]["1"]["placed"];
+        let placed = &sheet["projection"]["data"]["layouts"]["s1"]["placed"];
         assert!(
             placed.get("annotation:thick").is_none() && placed.get("annotation:notes").is_some(),
             "{placed}"

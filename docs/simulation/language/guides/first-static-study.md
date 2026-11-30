@@ -60,19 +60,26 @@ mesh bracket on geometry.bracket {
 
 ## Define and assign material behavior
 
-The steel declaration supplies elasticity and mass density. Separate assignments cover both solid
-occurrences, not their faces. The fixed constraints and force target face regions. This distinction
-lets the compiler prove complete constitutive coverage and correct boundary dimensionality; the
-second support also prevents the disconnected right occurrence from retaining rigid-body modes.
+The steel supplies elasticity and mass density. Materials live in a `.module` file beside the
+study:
 
-```fea
-material steel {
+```module file=materials.module
+material steel = {
     mass_density = 7850 kg/m^3
-    elastic {
+    elastic = {
         youngs_modulus = 200 GPa
         poisson_ratio = 0.3
     }
 }
+```
+
+The study imports `steel` and assigns it. Separate assignments cover both solid occurrences, not
+their faces. The fixed constraints and force target face regions. This distinction lets the
+compiler prove complete constitutive coverage and correct boundary dimensionality; the second
+support also prevents the disconnected right occurrence from retaining rigid-body modes.
+
+```fea
+import { steel } from "./materials.module"
 
 model loaded_bracket {
     assign material.steel to geometry.bracket.region.left_body

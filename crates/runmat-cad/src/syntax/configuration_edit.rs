@@ -139,7 +139,7 @@ pub fn add_configuration(
     path: &str,
     name: &str,
 ) -> Result<SourceChange, EditFailure> {
-    if !runmat_design_syntax::json::is_identifier(name) || name == "default" {
+    if !runmat_language::json::is_identifier(name) || name == "default" {
         return Err(model(format!(
             "`{name}` can't name a configuration: use letters, digits and `_`, not `default`"
         )));

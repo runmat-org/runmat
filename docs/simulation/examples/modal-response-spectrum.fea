@@ -1,5 +1,7 @@
 // Engineering physics belongs in the importing study.
 
+import { steel } from "./modal-response-spectrum.materials.module"
+
 geometry bracket {
     file = "./geometry/box.brep"
     units = m
@@ -13,14 +15,6 @@ mesh bracket on geometry.bracket {
         order = linear
         target_size = 0.75 m
         maximum_deviation = 0.05 m
-    }
-}
-
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
     }
 }
 
@@ -38,7 +32,7 @@ model launch_bracket {
         modal_combination = cqc
         directional_combination = srss
         minimum_cumulative_mass_ratio = 0.9
-        truncation_correction = none
+        truncation_correction = off
         rigid_response = disabled
     }
 }

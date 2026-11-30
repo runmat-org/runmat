@@ -8,9 +8,7 @@
 //! while the live file changes. A pin the store doesn't hold stays unloaded, and resolution
 //! reports the revision missing.
 
-use super::{
-    assembly_part_entry, bbox, part_cache, resolve_path, Diagnostic, Files, ASSEMBLY_TESSELLATION,
-};
+use super::{assembly_part_entry, bbox, part_cache, resolve_path, Diagnostic, Files};
 use runmat_cad::assembly::model::{AssemblyDocument, DefinitionKind, DefinitionRef};
 use runmat_cad::assembly::resolve::source_key;
 use runmat_cad::assembly::source::{ConfiguredSummary, DefinitionSummary, MemorySource};
@@ -89,7 +87,7 @@ impl PinnedLoads {
                 let Some(text) = store.text(&revision) else {
                     continue;
                 };
-                load_revision(def, &key, &file, text, &revision, scope, sink);
+                load_revision(def, &key, &file, text, &revision, (scope, files), sink);
             }
             sink.source
                 .releases
@@ -105,7 +103,7 @@ fn load_revision(
     file: &str,
     text: &str,
     revision: &RevisionId,
-    scope: &runmat_cad::modules::ModuleScope,
+    (scope, files): (&runmat_cad::modules::ModuleScope, &Files),
     sink: &mut Sink,
 ) {
     let held = source_key(key, Some(revision));
@@ -120,10 +118,10 @@ fn load_revision(
                 .push(failed(file, key, revision, "has errors")),
         },
         DefinitionKind::Part => {
-            let cache_key = part_cache::assembly_key(&held, text, &ASSEMBLY_TESSELLATION);
+            let cache_key = super::assembly_part_key(&held, text, files);
             sink.digests
                 .insert(held.clone(), part_cache::digest(&cache_key));
-            match assembly_part_entry(key, text, cache_key) {
+            match assembly_part_entry(key, text, files, cache_key) {
                 Ok(part) => {
                     let (summary, configured) = part_summary(def, &part, &held, text);
                     sink.source
@@ -153,6 +151,7 @@ fn load_revision(
 
 fn failed(file: &str, key: &str, revision: &RevisionId, why: &str) -> Diagnostic {
     Diagnostic {
+        code: "cad.xref.revision_missing".into(),
         path: file.to_owned(),
         start: 0,
         end: 0,
@@ -170,6 +169,7 @@ pub(super) fn part_summary(
     text: &str,
 ) -> (DefinitionSummary, ConfiguredSummary) {
     let mut summary = DefinitionSummary::new(def.clone());
+    summary.material_looks = part.document.material_looks.clone();
     // The analysis representations the part declares: a component can take each kind.
     summary.representations = part
         .document
@@ -194,6 +194,13 @@ pub(super) fn part_summary(
         .inputs
         .iter()
         .map(|i| (i.name.clone(), i.kind.clone()))
+        .collect();
+    summary.private_inputs = part
+        .document
+        .inputs
+        .iter()
+        .filter(|i| i.private)
+        .map(|i| i.name.clone())
         .collect();
     if let Some(output) = part.document.parts.first() {
         summary.material = output.material.clone();

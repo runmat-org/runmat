@@ -7,16 +7,13 @@ use serde_json::{json, Value};
 const PATH: &str = "/p/reg.circuit";
 const LOCK: &str = "/p/reg.circuit.lock";
 
-const BLANK: &str = r#"runmat 0.7
-std 1
-
-circuit reg {
+const BLANK: &str = r#"circuit reg {
     root = main
 
     sheet main {
-        component U1 = { part = "LDO-3V3-SOT23" }
-        component C1 = { part = "C0603-1U-50V" }
-        connect = [U1.VIN, "C1.1"]
+        component U1 : "LDO-3V3-SOT23"
+        component C1 : "C0603-1U-50V"
+        connect [U1.VIN, C1."1"]
     }
 }
 "#;
@@ -40,6 +37,7 @@ impl Project {
 
     fn step(&self, command: &str, values: Value) -> Project {
         let request = EditRequest {
+            replace: None,
             command: command.into(),
             values: values.as_object().cloned().unwrap_or_default(),
             selection: Vec::new(),
@@ -85,7 +83,7 @@ fn a_note_is_placed_where_clicked_and_moves_like_a_symbol() {
         "schematic.text",
         json!({ "text": "5 V in from the connector", "at": "point:50.8,101.6" }),
     );
-    assert!(p.circuit.contains("        connect = [U1.VIN, \"C1.1\"]\n        text note1 = \"5 V in from the connector\"\n"), "{}", p.circuit);
+    assert!(p.circuit.contains("        connect [U1.VIN, C1.\"1\"]\n        text note1 = \"5 V in from the connector\"\n"), "{}", p.circuit);
     let texts = p.texts();
     assert_eq!(texts.len(), 1);
     let (name, words, x, y) = &texts[0];
@@ -123,8 +121,8 @@ fn a_note_is_placed_where_clicked_and_moves_like_a_symbol() {
 #[test]
 fn a_text_statement_reads_back_and_a_malformed_one_is_refused() {
     let text = BLANK.replace(
-        "connect = [U1.VIN, \"C1.1\"]",
-        "connect = [U1.VIN, \"C1.1\"]\n        text title = \"Regulator\"",
+        "connect [U1.VIN, C1.\"1\"]",
+        "connect [U1.VIN, C1.\"1\"]\n        text title = \"Regulator\"",
     );
     let p = Project {
         circuit: text.clone(),
@@ -132,8 +130,8 @@ fn a_text_statement_reads_back_and_a_malformed_one_is_refused() {
     };
     assert_eq!(p.texts()[0].1, "Regulator");
     let bad = BLANK.replace(
-        "connect = [U1.VIN, \"C1.1\"]",
-        "connect = [U1.VIN, \"C1.1\"]\n        text title = 3",
+        "connect [U1.VIN, C1.\"1\"]",
+        "connect [U1.VIN, C1.\"1\"]\n        text title = 3",
     );
     let out = runtime::compile(
         PATH,

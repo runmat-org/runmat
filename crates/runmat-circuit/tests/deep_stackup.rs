@@ -13,36 +13,32 @@ const CIRCUIT: &str = "/p/deep.circuit";
 const LAYOUT: &str = "/p/deep.circuit.layout";
 const COPPER: u32 = 40;
 
-const CIRCUIT_TEXT: &str = r#"runmat 0.7
-std 1
-
-// Two headers joined through the inner layers of a 40-layer board.
+const CIRCUIT_TEXT: &str = r#"// Two headers joined through the inner layers of a 40-layer board.
 circuit deep {
     root = main
 
     sheet main {
-        component J1 = { part = "HDR-2x05" }
-        component J2 = { part = "HDR-2x05" }
-        connect = [net.A, "J1.1", "J2.1"]
-        connect = [net.B, "J1.2", "J2.2"]
-        no_erc = ["J1.3", "J1.4", "J1.5", "J1.6", "J1.7", "J1.8", "J1.9", "J1.10", "J2.3", "J2.4", "J2.5", "J2.6", "J2.7", "J2.8", "J2.9", "J2.10"]
+        component J1 : "HDR-2x05"
+        component J2 : "HDR-2x05"
+        connect [net.A, J1."1", J2."1"]
+        connect [net.B, J1."2", J2."2"]
+        no_erc = [J1."3", J1."4", J1."5", J1."6", J1."7", J1."8", J1."9", J1."10", J2."3", J2."4", J2."5", J2."6", J2."7", J2."8", J2."9", J2."10"]
     }
 }
 "#;
 
-const LAYOUT_TEXT: &str = r#"runmat 0.7
-std 1
-
-use circuit deep
+const LAYOUT_TEXT: &str = r#"import { deep } from "./deep.circuit"
 
 layout deep {
-    outline = [[0, 0], [40, 0], [40, 20], [0, 20]]
-    limits = { clearance = 0.15, track = 0.15, via_diameter = 0.45, drill = 0.2, annular = 0.1, hole_to_hole = 0.25, copper_to_edge = 0.3, silk_to_pad = 0.1, microvia_drill = 0.1 }
+    circuit = deep
+    outline = [[0, 0], [40, 0], [40, 20], [0, 20]] mm
+    limits = { clearance = 0.15 mm, track = 0.15 mm, via_diameter = 0.45 mm, drill = 0.2 mm, annular = 0.1 mm, hole_to_hole = 0.25 mm, copper_to_edge = 0.3 mm, silk_to_pad = 0.1 mm, microvia_drill = 0.1 mm }
 }
 "#;
 
 fn request(command: &str, values: Value, selection: &[&str]) -> EditRequest {
     EditRequest {
+        replace: None,
         command: command.into(),
         values: values.as_object().cloned().unwrap_or_default(),
         selection: selection.iter().map(|s| s.to_string()).collect(),
@@ -312,5 +308,33 @@ fn kicad_export_refuses_a_board_deeper_than_kicad_holds() {
     assert!(
         text.contains("\"In30.Cu\"") && text.contains("(31 \"B.Cu\" signal)"),
         "KiCad's full 32-layer table"
+    );
+}
+
+#[test]
+fn a_layout_names_its_circuit_by_an_imported_name() {
+    let mut files = Files::new();
+    files.insert(CIRCUIT.into(), CIRCUIT_TEXT.into());
+    let messages = |layout: &str, files: &Files| -> Vec<String> {
+        runtime::compile(LAYOUT, layout, files, &CompileOptions::default())
+            .diagnostics
+            .iter()
+            .map(|d| d.message.clone())
+            .collect()
+    };
+    // The field names the import; without it the layout has no circuit.
+    let unnamed = LAYOUT_TEXT.replace("    circuit = deep\n", "");
+    assert!(messages(&unnamed, &files)
+        .iter()
+        .any(|m| m.starts_with("a layout imports its schematic and names it")));
+    // A name no import gives is an error on the field.
+    let wrong = LAYOUT_TEXT.replace("circuit = deep", "circuit = other");
+    assert!(parse_board(LAYOUT, &wrong).diagnostics.iter().any(|d| d.message
+        == "`other` is not imported; import the circuit first: `import { other } from \"./other.circuit\"`"));
+    // The written layout compiles.
+    assert!(
+        runtime::compile(LAYOUT, LAYOUT_TEXT, &files, &CompileOptions::default())
+            .index
+            .is_some()
     );
 }

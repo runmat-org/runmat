@@ -1110,29 +1110,27 @@ fn written_number(name: &str) -> Option<(String, u32)> {
 /// (R, C, U), `{n}` its number on the sheet and `{i}` the channel, from 1. `{prefix}{n}0{i}`
 /// names R1 in channel 2 R102; `{prefix}{n}_{i}` names it R1_2.
 pub fn channel_designator(template: &str, prefix: &str, n: u32, channel: u32) -> String {
-    template
-        .replace("{prefix}", prefix)
-        .replace("{n}", &n.to_string())
-        .replace("{i}", &channel.to_string())
+    runmat_language::template::fill(template, |field| match field {
+        "prefix" => Some(prefix.to_owned()),
+        "n" => Some(n.to_string()),
+        "i" => Some(channel.to_string()),
+        _ => None,
+    })
 }
 
 /// Why `template` can't name channel parts: it needs `{n}` and `{i}` (or parts would share a
 /// name), and only the three fields.
 pub fn check_channel_designators(template: &str) -> Result<(), String> {
-    let mut rest = template;
-    while let Some(open) = rest.find('{') {
-        let close = rest[open..]
-            .find('}')
-            .ok_or_else(|| format!("`{template}` has a `{{` with no `}}`"))?;
-        let field = &rest[open + 1..open + close];
-        if !["prefix", "n", "i"].contains(&field) {
-            return Err(format!(
-                "`{{{field}}}` isn't a designator field; use {{prefix}}, {{n}} and {{i}}"
-            ));
-        }
-        rest = &rest[open + close + 1..];
+    if template.matches('{').count() != template.matches('}').count() {
+        return Err(format!("`{template}` has a `{{` with no `}}`"));
     }
-    if !template.contains("{n}") || !template.contains("{i}") {
+    let fields = runmat_language::template::fields(template);
+    if let Some(field) = fields.iter().find(|f| !["prefix", "n", "i"].contains(f)) {
+        return Err(format!(
+            "`{{{field}}}` isn't a designator field; use {{prefix}}, {{n}} and {{i}}"
+        ));
+    }
+    if !fields.contains(&"n") || !fields.contains(&"i") {
         return Err(format!("`{template}` needs {{n}} (the part's number) and {{i}} (the channel), such as {{prefix}}{{n}}0{{i}}"));
     }
     Ok(())

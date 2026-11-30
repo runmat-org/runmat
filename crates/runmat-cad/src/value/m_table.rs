@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-pub use runmat_design_syntax::m_calls::{call_key, PendingCall, TableResult, PENDING};
+pub use runmat_language::m_calls::{call_key, PendingCall, TableResult, PENDING};
 
 /// Answers `.m` calls from evaluated results and records the calls it can't answer.
 pub struct TableRunner {

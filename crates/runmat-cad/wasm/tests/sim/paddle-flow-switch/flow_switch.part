@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // A paddle flow switch in a 2-inch tee: a schedule 40 steel run (52.5 mm bore, 60.3 mm outside,
 // 240 mm long) with a 1-inch switch boss on top (27 mm bore, 42 mm outside, 70 mm tall), the
 // oil in the tee, and a 0.5 mm stainless spring-steel paddle (EN 1.4310, spring hard), 24 mm
@@ -12,6 +9,9 @@ std 1
 // F = Cd 0.5 rho U^2 A = 2 x 0.5 x 861 x 1 x 864e-6 = 0.74 N on its 864 mm^2 in the run, about
 // 64 mm below the clamp. Change `paddle`, `paddle_width` or `paddle_length` and re-run.
 // The run's axis is x; the boss's axis is z; the origin is where they cross.
+
+import { stainless_1_4310, steel_a106b } from "./materials.module"
+
 part flow_switch {
     input run_bore : length = 52.5 mm
     input run_outside : length = 60.3 mm
@@ -35,7 +35,11 @@ part flow_switch {
     sketch boss_s on origin.xy {
         bore = circle(center = [0 mm, 0 mm], radius = input.boss_bore / 2)
     }
-    feature boss_oil = extrude(profile = sketch.boss_s, distance = input.boss_height, mode = add(targets = [feature.oil.body]))
+    feature boss_oil = extrude(
+        profile = sketch.boss_s,
+        distance = input.boss_height,
+        mode = add(targets = [feature.oil.body]),
+    )
 
     // The tee: the run's and the boss's outsides, less the oil.
     sketch tee_s on plane.inlet_plane {
@@ -45,7 +49,11 @@ part flow_switch {
     sketch boss_out_s on origin.xy {
         outside = circle(center = [0 mm, 0 mm], radius = input.boss_outside / 2)
     }
-    feature boss = extrude(profile = sketch.boss_out_s, distance = input.boss_height, mode = add(targets = [feature.tee.body]))
+    feature boss = extrude(
+        profile = sketch.boss_out_s,
+        distance = input.boss_height,
+        mode = add(targets = [feature.tee.body]),
+    )
     feature bored = boolean.subtract(target = feature.tee.body, tools = [feature.oil.body], keep_tools = true)
 
     // The paddle, clamped at the top of the boss, and the oil round it.
@@ -59,12 +67,26 @@ part flow_switch {
     feature paddle = extrude(profile = sketch.paddle_s, distance = input.paddle)
     feature wetted = boolean.subtract(target = feature.oil.body, tools = [feature.paddle.body], keep_tools = true)
 
-    region inlet : face = { select = [feature.oil.face.start], expect = exactly_one, body = feature.oil.body, label = "Inlet" }
-    region outlet : face = { select = [feature.oil.face.end], expect = exactly_one, body = feature.oil.body, label = "Outlet" }
+    region inlet : face = {
+        select = [feature.oil.face.start]
+        expect = exactly_one
+        label = Inlet
+        body = feature.oil.body
+    }
+    region outlet : face = {
+        select = [feature.oil.face.end]
+        expect = exactly_one
+        label = Outlet
+        body = feature.oil.body
+    }
     region pipe_wall : face = {
-        select = [feature.oil.face.side(run_s.bore), feature.boss_oil.face.side(boss_s.bore), feature.boss_oil.face.end],
-        expect = at_least_one,
-        body = feature.oil.body,
+        select = [
+            feature.oil.face.side(run_s.bore),
+            feature.boss_oil.face.side(boss_s.bore),
+            feature.boss_oil.face.end,
+        ]
+        expect = one_or_more
+        body = feature.oil.body
         label = "Pipe wall"
     }
     region paddle_wetted : face = {
@@ -73,10 +95,10 @@ part flow_switch {
             feature.paddle.face.end,
             feature.paddle.face.side(paddle_s.tip),
             feature.paddle.face.side(paddle_s.right),
-            feature.paddle.face.side(paddle_s.left)
-        ],
-        expect = at_least_one,
-        body = feature.oil.body,
+            feature.paddle.face.side(paddle_s.left),
+        ]
+        expect = one_or_more
+        body = feature.oil.body
         label = "Paddle wetted"
     }
     region paddle_surface : face = {
@@ -85,18 +107,40 @@ part flow_switch {
             feature.paddle.face.end,
             feature.paddle.face.side(paddle_s.tip),
             feature.paddle.face.side(paddle_s.right),
-            feature.paddle.face.side(paddle_s.left)
-        ],
-        expect = at_least_one,
-        body = feature.paddle.body,
+            feature.paddle.face.side(paddle_s.left),
+        ]
+        expect = one_or_more
+        body = feature.paddle.body
         label = "Paddle surface"
     }
-    region paddle_root : face = { select = [feature.paddle.face.side(paddle_s.root)], expect = exactly_one, body = feature.paddle.body, label = "Paddle root" }
+    region paddle_root : face = {
+        select = [feature.paddle.face.side(paddle_s.root)]
+        expect = exactly_one
+        label = "Paddle root"
+        body = feature.paddle.body
+    }
 
     // The run's two pipe ends, where the line holds the tee.
-    region tee_ends : face = { select = [feature.tee.face.start, feature.tee.face.end], expect = at_least_one, body = feature.tee.body, label = "Tee ends" }
+    region tee_ends : face = {
+        select = [feature.tee.face.start, feature.tee.face.end]
+        expect = one_or_more
+        label = "Tee ends"
+        body = feature.tee.body
+    }
 
-    output tee = { body = feature.tee.body, label = "Tee", part_number = "FS-50-T", material = "steel_a106b", color = "#7C828859" }
-    output oil = { body = feature.oil.body, label = "Oil", color = "#D08A1E40" }
-    output paddle = { body = feature.paddle.body, label = "Paddle", part_number = "FS-50-P", material = "stainless_1_4310", color = "#D9DDE1" }
+    output tee = {
+        body = feature.tee.body
+        part_number = "FS-50-T"
+        material = steel_a106b
+        color = "#7C828859"
+        label = Tee
+    }
+    output oil = { body = feature.oil.body, color = "#D08A1E40", label = Oil }
+    output paddle = {
+        body = feature.paddle.body
+        part_number = "FS-50-P"
+        material = stainless_1_4310
+        color = "#D9DDE1"
+        label = Paddle
+    }
 }

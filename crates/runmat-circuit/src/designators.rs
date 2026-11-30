@@ -26,12 +26,14 @@ const BOX_HEIGHT: f64 = 0.78;
 /// Clearance between the designator and the part's body (mm).
 const GAP_MM: f64 = 0.2;
 
-/// Whether the package names its part on the silkscreen already (`${REFERENCE}`, `%R` or the
+/// Whether the package names its part on the silkscreen already (`{reference}`, `%R` or the
 /// reference itself).
 pub fn names_itself(f: &Footprint) -> bool {
     f.package.silk.iter().any(|g| {
         matches!(g, Graphic::Text { text, .. }
-            if text.contains("${REFERENCE}") || text.contains("%R") || *text == f.reference)
+            if runmat_language::template::fields(text).contains(&"reference")
+                || text.contains("%R")
+                || *text == f.reference)
     })
 }
 

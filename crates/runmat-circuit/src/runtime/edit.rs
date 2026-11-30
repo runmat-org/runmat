@@ -30,6 +30,24 @@ pub struct EditRequest {
     pub selection: Vec<String>,
     #[serde(default)]
     pub options: CompileOptions,
+    /// The item an Edit reopened this command on (`track:17`, `component:U4`): Confirm changes
+    /// that item in place. The command acts on it as on a selection of that one item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replace: Option<String>,
+}
+
+impl EditRequest {
+    /// The request as the commands read it: an edit reopened on an item acts on that item.
+    pub(super) fn reopened(&self) -> std::borrow::Cow<'_, EditRequest> {
+        match &self.replace {
+            Some(id) if self.selection.as_slice() != [id.clone()] => {
+                let mut request = self.clone();
+                request.selection = vec![id.clone()];
+                std::borrow::Cow::Owned(request)
+            }
+            _ => std::borrow::Cow::Borrowed(self),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -85,6 +103,9 @@ pub(super) fn needs_project(command: &str) -> bool {
             | "board.diff-pair"
             | "board.tune-length"
             | "board.tune-group"
+            | "board.edit-track"
+            | "board.edit-zone"
+            | "board.edit-via"
     )
 }
 
@@ -95,6 +116,8 @@ pub fn edit(
     files: &Files,
     request: &EditRequest,
 ) -> Result<EditOutput, EditError> {
+    let reopened = request.reopened();
+    let request = &*reopened;
     let project = load(path, text, files, &request.options).map_err(|diagnostics| EditError {
         message: format!(
             "the circuit has {} error(s), so the edit wasn't made",
@@ -129,6 +152,27 @@ pub fn edit(
         "library.place" => super::library_edit::place(&project, request),
         "circuit.set-property" => super::set_property::run(&project, request),
         "study.new" => super::board_study::run(&project, files, request),
+        "circuit.edit-net" | "board.edit-track" | "board.edit-zone" | "board.edit-via" => {
+            super::context_edit::edit_properties(path, text, files, request)
+        }
+        // Notes are lines of their sheet: deleting them is a schematic edit.
+        "circuit.delete"
+            if !request.selection.is_empty()
+                && request.selection.iter().all(|id| id.starts_with("text:")) =>
+        {
+            super::schematic_edit::part::delete_notes(&project, files, request)
+        }
+        // Ports, entries, No-ERC marks, power ports and directives are statements of their
+        // sheet; a drawn wire's path is a record of the lock.
+        "circuit.delete"
+            if !request.selection.is_empty()
+                && request
+                    .selection
+                    .iter()
+                    .all(|id| super::schematic_edit::deletes(id)) =>
+        {
+            super::schematic_edit::run(&project, files, request)
+        }
         c if super::context_edit::COMMANDS.contains(&c) => {
             super::context_edit::run(&project, request)
         }
@@ -687,6 +731,12 @@ pub(super) fn board_edit(
                     Side::Bottom
                 },
                 diameter: mm_value(values, "diameter").unwrap_or(crate::geom::mm(1.0)),
+                // Edit on a test point's pad (`pad:TP1.1`) puts the new one in its place.
+                replaces: request
+                    .replace
+                    .as_deref()
+                    .and_then(|id| id.strip_prefix("pad:"))
+                    .map(|pad| pad.rsplit_once('.').map_or(pad, |(r, _)| r).to_owned()),
             })
         }
         "board.place" => super::placement::place(board, sites, request),
@@ -694,8 +744,25 @@ pub(super) fn board_edit(
         "board.rules" => super::rule_edit::rule(board, request),
         "board.route" | "board.place-via" | "board.pour" | "board.keepout" | "board.room"
         | "board.dimension" | "board.outline" | "board.fill" => {
-            crate::drawn::drawn_edit(board, command, values, &request.selection)
-                .map_err(EditError::new)
+            let mut edit = crate::drawn::drawn_edit(board, command, values, &request.selection)
+                .map_err(EditError::new)?;
+            // Edit on a room renames it in place when its name changes.
+            let reopened = |prefix: &str| {
+                request
+                    .replace
+                    .as_deref()
+                    .and_then(|id| id.strip_prefix(prefix))
+                    .map(str::to_owned)
+            };
+            let reopened_id = |prefix: &str| reopened(prefix).and_then(|n| n.parse::<u64>().ok());
+            match &mut edit {
+                BoardEdit::Room { replaces, .. } => *replaces = reopened("room:"),
+                // Edit on a keepout or a dimension redraws it in place.
+                BoardEdit::Keepout { replaces, .. } => *replaces = reopened_id("keepout:"),
+                BoardEdit::Dimension { replaces, .. } => *replaces = reopened_id("dimension:"),
+                _ => {}
+            }
+            Ok(edit)
         }
         other => {
             UNHANDLED.with(|u| u.set(true));

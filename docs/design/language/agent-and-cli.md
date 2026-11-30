@@ -30,11 +30,23 @@ An agent works in three steps: read with `design.inspect` and `design.check`, ch
 
 ```sh
 runmat check <file> [--json] [--no-simulate] [--interference] [--root <dir>]
+runmat fmt <file or folder>... [--check] [--root <dir>]
 runmat design export <file> --format <format> [options]
 runmat design run <file> <command> [--values <json>] [--select <outline id>]... [--dry-run] [--json]
 ```
 
-`check` is described in [Checks and diagnostics](/docs/design-language/checks-and-diagnostics#checking-from-the-command-line). `export` writes files to `--out` (the current folder by default) and lists them on stdout:
+`check` is described in [Checks and diagnostics](/docs/design-language/checks-and-diagnostics#checking-from-the-command-line).
+
+`fmt` rewrites `.part`, `.assembly`, `.drawing`, `.circuit`, `.module` and `.circuit.layout` files in their canonical form, the form the Desktop's structured edits and the editor's Format Document write. Comments, `///` doc comments and blank lines between statements stay where they are written. A folder is formatted with every design file under it. With `--check`, `fmt` writes nothing, lists the files that are not formatted, and exits with status 1 when there are any, so a CI job can require formatted files:
+
+```sh
+runmat fmt designs/
+runmat fmt --check .
+```
+
+A file with errors is not formatted: `fmt` prints its diagnostics with their codes, leaves the file as it is, and exits with status 1.
+
+`export` writes files to `--out` (the current folder by default) and lists them on stdout:
 
 | Format | Writes |
 |---|---|

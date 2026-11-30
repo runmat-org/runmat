@@ -71,45 +71,53 @@ fn check_planning(order: ElementOrder, consumer: Consumer) {
         }
     };
     let (document, topology, _) = runmat_geometry_fixtures::exact_tetrahedron();
-    let host = TestHost::default().with_geometry_inspection(
-        "project/geometry/tetrahedron.step",
-        GeometryInspection {
-            preview_extent_m: None,
-            preview_measure: None,
-            unit_evidence: Default::default(),
-            shared_faces: Default::default(),
-            content_digest: SourceDigest(*document.source.content_digest.bytes()),
-            topology_digest: SourceDigest([19; 32]),
-            capabilities: vec![
-                GeometryInspectionCapability::Topology,
-                GeometryInspectionCapability::PersistentIds,
-                GeometryInspectionCapability::AuthoredNames,
-            ],
-            exchange: None,
-            resolved_units: None,
-            // The fixture STEP authors these names; check resolves `select name` only from them.
-            authored_names: BTreeMap::from([
-                (
-                    "solid".to_string(),
-                    vec!["body".to_string(), "bulk".to_string()],
-                ),
-                (
-                    "face".to_string(),
-                    [
-                        "support",
-                        "load_face",
-                        "hot",
-                        "left",
-                        "right",
-                        "bottom_y",
-                        "bottom_z",
-                    ]
-                    .map(str::to_string)
-                    .to_vec(),
-                ),
-            ]),
-        },
-    );
+    let host = TestHost::default()
+        .with_module(
+            "project/thermal-prestress.materials.module",
+            include_str!(
+                "../../../../../docs/simulation/examples/thermal-prestress.materials.module"
+            ),
+            0x4d,
+        )
+        .with_geometry_inspection(
+            "project/geometry/tetrahedron.step",
+            GeometryInspection {
+                preview_extent_m: None,
+                preview_measure: None,
+                unit_evidence: Default::default(),
+                shared_faces: Default::default(),
+                content_digest: SourceDigest(*document.source.content_digest.bytes()),
+                topology_digest: SourceDigest([19; 32]),
+                capabilities: vec![
+                    GeometryInspectionCapability::Topology,
+                    GeometryInspectionCapability::PersistentIds,
+                    GeometryInspectionCapability::AuthoredNames,
+                ],
+                exchange: None,
+                resolved_units: None,
+                // The fixture STEP authors these names; check resolves `select name` only from them.
+                authored_names: BTreeMap::from([
+                    (
+                        "solid".to_string(),
+                        vec!["body".to_string(), "bulk".to_string()],
+                    ),
+                    (
+                        "face".to_string(),
+                        [
+                            "support",
+                            "load_face",
+                            "hot",
+                            "left",
+                            "right",
+                            "bottom_y",
+                            "bottom_z",
+                        ]
+                        .map(str::to_string)
+                        .to_vec(),
+                    ),
+                ]),
+            },
+        );
     let checked = FeaCompiler::new(&host).check(CheckRequest {
         modules: ModuleGraphRequest {
             source_root: LogicalSourcePath::new("project").unwrap(),

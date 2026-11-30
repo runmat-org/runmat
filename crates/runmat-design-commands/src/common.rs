@@ -47,7 +47,10 @@ pub fn common() -> Catalog {
         .desc("Show the grid and set its spacing.")
         .inputs(vec![
             flag("show", "Show the grid", true),
-            length("spacing", "Spacing", 10.0),
+            qty("spacing", "Spacing", "length", None)
+                .optional()
+                .positive()
+                .help("Empty: the editor's grid. On a schematic or board, clicked points snap to it."),
         ])
         .edit(view_action("grid")),
         cmd(

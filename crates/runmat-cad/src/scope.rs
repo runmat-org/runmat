@@ -382,12 +382,21 @@ impl ProjectScope {
         out
     }
 
-    /// `use` cycles between folders (the Go rule), each reported once from its least folder.
+    /// Import cycles between folders (the Go rule), each reported once from its least folder.
+    /// A file importing from its own folder (`import { block } from "."`) is no cycle.
     pub fn use_cycles(&self) -> Vec<ScopeProblem> {
         let edges: BTreeMap<&str, BTreeSet<&str>> = self
             .folders
             .iter()
-            .map(|(k, f)| (k.as_str(), f.uses.iter().map(|u| u.from.as_str()).collect()))
+            .map(|(k, f)| {
+                let targets = f
+                    .uses
+                    .iter()
+                    .map(|u| u.from.as_str())
+                    .filter(|t| t != k)
+                    .collect();
+                (k.as_str(), targets)
+            })
             .collect();
         let mut out = Vec::new();
         let mut reported: BTreeSet<Vec<String>> = BTreeSet::new();

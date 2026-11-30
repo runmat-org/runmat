@@ -16,8 +16,8 @@
 //!   form's Name.
 
 use super::{flag, model, number, one, picks_of, text, value, EditFailure, Picks, Values};
-use runmat_design_syntax::ast::Statement;
-use runmat_design_syntax::{parse_source, Dialect};
+use runmat_language::ast::Statement;
+use runmat_language::{parse_source, Dialect};
 use serde_json::{json, Value};
 
 /// Samples along an equation curve.
@@ -70,7 +70,7 @@ fn expression(values: &Values, field: &str) -> Result<Value, EditFailure> {
         ))
     };
     let source = format!(
-        "runmat 0.7\nstd 1\n\npart probe {{\n    let probe = {}\n}}\n",
+        "part probe {{\n    let probe = {}\n}}\n",
         with_input(written)
     );
     let syntax = parse_source(Dialect::Part, source);
@@ -259,7 +259,7 @@ mod tests {
     use serde_json::{json, Value};
 
     /// A 40 x 20 x 10 plate with a 6 mm bore.
-    const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n        c1 = circle(center = [20 mm, 10 mm], radius = 3 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}\n";
+    const PLATE: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n        c1 = circle(center = [20 mm, 10 mm], radius = 3 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}\n";
 
     const TOP: &str = "feature.body.face.end";
     const BORE: &str = "feature.body.face.side(s1.c1)";
@@ -326,7 +326,7 @@ mod tests {
         assert!(
             t.contains("feature helix1 = curve.helix(")
                 && t.contains("pitch = 2 mm")
-                && t.contains("left_hand,")
+                && t.contains("left_hand = true,")
                 && t.contains("taper = 0.5 mm"),
             "{t}"
         );
@@ -416,7 +416,7 @@ mod tests {
             t.contains("feature bore = mate_connector(")
                 && t.contains("on = center")
                 && t.contains("rotation = 30 deg")
-                && t.contains(", flip)"),
+                && t.contains("flip = true,"),
             "{t}"
         );
         let (t, _) = added("part.mate-connector", json!({ "name": "", "on": [E1] }));

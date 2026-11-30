@@ -21,12 +21,12 @@ use crate::model::datum::{AxisRef, PlaneRef, PointRef};
 use crate::refs::reference::XrefContext;
 use crate::refs::Reference;
 use crate::value::{BinaryOp, DynamicCall, ValueExpr, ValueXref};
-use runmat_design_syntax::ast::{self, Argument, Expr};
-use runmat_design_syntax::document::EntryForms;
-use runmat_design_syntax::json::{
+use runmat_language::ast::{self, Argument, Expr};
+use runmat_language::document::EntryForms;
+use runmat_language::json::{
     format_f64, is_bare_key, is_bare_word, is_identifier, quote, Json, LowerError, ValueSyntax,
 };
-use runmat_design_syntax::lexical::FeaTokenKind;
+use runmat_language::lexical::FeaTokenKind;
 
 /// File kinds whose published values a value can read (`part.bracket.mass`).
 pub const PUBLISHING_KINDS: &[&str] = &["part", "assembly", "circuit", "drawing"];
@@ -52,8 +52,10 @@ impl ValueSyntax for CadValues {
             Expr::Reference(_) | Expr::Call(_) => {
                 if let Some(reference) = refs::lower_reference(expr) {
                     return Some(reference.and_then(|reference| {
-                        Json::from_serialize(&reference)
-                            .map_err(|error| LowerError::new(expr.span(), error.to_string()))
+                        Json::from_serialize(&reference).map_err(|error| {
+                            LowerError::new(expr.span(), error.to_string())
+                                .coded("cad.value.invalid")
+                        })
                     }));
                 }
                 if let Some(datum) = refs::lower_datum(expr, &lower_value) {
@@ -64,8 +66,9 @@ impl ValueSyntax for CadValues {
             _ => lower_value(expr),
         };
         Some(value.and_then(|value| {
-            Json::from_serialize(&value)
-                .map_err(|error| LowerError::new(expr.span(), error.to_string()))
+            Json::from_serialize(&value).map_err(|error| {
+                LowerError::new(expr.span(), error.to_string()).coded("cad.value.invalid")
+            })
         }))
     }
 
@@ -94,18 +97,39 @@ impl ValueSyntax for CadValues {
         super::forms::tag_field(scope, key)
     }
 
+    fn wrapped_variant(&self, key: &str, variant: &str) -> bool {
+        super::forms::wrapped_variant(key, variant)
+    }
+
+    fn call_variant(&self, key: &str) -> bool {
+        super::forms::call_variant(key)
+    }
+
     fn lower_keyed(&self, key: &str, expr: &Expr) -> Option<Result<Json, LowerError>> {
+        if key == MATERIAL_FIELD {
+            return lower_material(expr);
+        }
+        if IMPORTED_NAME_FIELDS.contains(&key) {
+            return lower_namespaced(expr);
+        }
         if !PLANE_FIELDS.contains(&key) {
             return None;
         }
         let reference = refs::lower_reference(expr)?;
         Some(reference.and_then(|face| {
-            Json::from_serialize(&PlaneRef::Face { face })
-                .map_err(|error| LowerError::new(expr.span(), error.to_string()))
+            Json::from_serialize(&PlaneRef::Face { face }).map_err(|error| {
+                LowerError::new(expr.span(), error.to_string()).coded("cad.value.invalid")
+            })
         }))
     }
 
     fn print_keyed(&self, key: &str, value: &Json) -> Option<String> {
+        if key == MATERIAL_FIELD {
+            return print_material(value).or_else(|| print_namespaced(value));
+        }
+        if IMPORTED_NAME_FIELDS.contains(&key) {
+            return print_namespaced(value);
+        }
         if !PLANE_FIELDS.contains(&key) {
             return None;
         }
@@ -136,12 +160,28 @@ impl ValueSyntax for DocumentValues<'_> {
     fn tag_field(&self, scope: Option<&str>, key: &str) -> Option<&'static str> {
         CadValues.tag_field(scope, key)
     }
+    fn wrapped_variant(&self, key: &str, variant: &str) -> bool {
+        CadValues.wrapped_variant(key, variant)
+    }
+    fn call_variant(&self, key: &str) -> bool {
+        CadValues.call_variant(key)
+    }
     fn lower_keyed(&self, key: &str, expr: &Expr) -> Option<Result<Json, LowerError>> {
         CadValues.lower_keyed(key, expr)
     }
     fn print_keyed(&self, key: &str, value: &Json) -> Option<String> {
+        if let Some(text) = imported_design(key, value, self) {
+            return Some(text);
+        }
+        // A written definition record (a mirror's opposite hand) names its design by the local
+        // name its import gives: `{ kind = part, name = rib }`.
+        if key == "definition" {
+            if let Some(text) = imported_definition(value, self) {
+                return Some(text);
+            }
+        }
         if let Some(symbolic) = crate::modules::unbound(key, value, self.path) {
-            return Some(runmat_design_syntax::json::print_json(&symbolic, self, 1));
+            return Some(runmat_language::json::print_json(&symbolic, self, 1));
         }
         CadValues.print_keyed(key, value)
     }
@@ -151,6 +191,46 @@ impl ValueSyntax for DocumentValues<'_> {
     fn document_path(&self) -> Option<&str> {
         Some(self.path)
     }
+}
+
+/// The field naming a material: the reference `material.pex`, which the model keeps as the
+/// text `"material.pex"`.
+const MATERIAL_FIELD: &str = "material";
+
+/// Fields other than `material` whose value names a declaration a module exports: a sheet-metal
+/// gauge table or bend table or rule (`gauges = shop.gauges`).
+const IMPORTED_NAME_FIELDS: &[&str] = &["gauges", "bend_table"];
+
+fn lower_material(expr: &Expr) -> Option<Result<Json, LowerError>> {
+    let Expr::Reference(reference) = expr else {
+        return None;
+    };
+    match reference.segments().as_slice() {
+        [kind, name] if kind == "material" => Some(Ok(Json::String(format!("material.{name}")))),
+        _ => lower_namespaced(expr),
+    }
+}
+
+/// A name a namespace import brings in (`shop.oak` of `import * as shop`), kept as the text
+/// `"shop.oak"`: the model finds it by that local name, as it finds a named import's `oak`.
+fn lower_namespaced(expr: &Expr) -> Option<Result<Json, LowerError>> {
+    let Expr::Reference(reference) = expr else {
+        return None;
+    };
+    match reference.segments().as_slice() {
+        [namespace, name] => Some(Ok(Json::String(format!("{namespace}.{name}")))),
+        _ => None,
+    }
+}
+
+fn print_namespaced(value: &Json) -> Option<String> {
+    let (namespace, name) = value.as_str()?.split_once('.')?;
+    (is_identifier(namespace) && is_identifier(name)).then(|| format!("{namespace}.{name}"))
+}
+
+fn print_material(value: &Json) -> Option<String> {
+    let name = value.as_str()?.strip_prefix("material.")?;
+    is_identifier(name).then(|| format!("material.{name}"))
 }
 
 /// Fields that hold only planes, so a face reference there is the plane of that face
@@ -168,7 +248,7 @@ fn is_volatile(application: &ast::PrefixApplication) -> bool {
 }
 
 fn error(expr: &Expr, message: impl Into<String>) -> LowerError {
-    LowerError::new(expr.span(), message)
+    LowerError::new(expr.span(), message).coded("cad.value.invalid")
 }
 
 fn number(expr: &Expr, text: &str) -> Result<f64, LowerError> {
@@ -420,7 +500,7 @@ fn print_at(expr: &ValueExpr, context: u8) -> Option<String> {
 fn unit_ok(unit: &str) -> bool {
     // The unit must read back as the same compact text.
     let source = format!("part p {{\n    x = 1 {unit}\n}}\n");
-    let syntax = runmat_design_syntax::parse_source(runmat_design_syntax::Dialect::Part, &source);
+    let syntax = runmat_language::parse_source(runmat_language::Dialect::Part, &source);
     if !syntax.diagnostics.is_empty() {
         return false;
     }
@@ -428,7 +508,7 @@ fn unit_ok(unit: &str) -> bool {
         .syntax()
         .descendants()
         .into_iter()
-        .find(|node| node.kind() == runmat_design_syntax::tree::NodeKind::Unit)
+        .find(|node| node.kind() == runmat_language::tree::NodeKind::Unit)
         .map(|node| ast::compact_text(&node));
     found.as_deref() == Some(unit)
 }
@@ -448,6 +528,8 @@ fn print_bare(expr: &ValueExpr) -> Option<String> {
             format_f64(*value)
         }
         ValueExpr::Input { name } if is_bare_key(&name.0) => format!("input.{}", name.0),
+        // A constant imported from a module prints as its import names it.
+        ValueExpr::Let { name } if crate::value::bare_lets::contains(&name.0) => name.0.clone(),
         ValueExpr::Let { name } if is_bare_key(&name.0) => format!("let.{}", name.0),
         ValueExpr::Input { .. } | ValueExpr::Let { .. } => return None,
         ValueExpr::Neg { operand } => match operand.as_ref() {
@@ -544,4 +626,91 @@ fn print_bare(expr: &ValueExpr) -> Option<String> {
             format!("{kind}.{stem}.{}{pin}", xref.name.0)
         }
     })
+}
+
+/// A definition record (`{ kind, file, part? }`) as `{ kind = part, name = <local> }`, its
+/// design imported at the head of the file.
+fn imported_definition(value: &Json, values: &DocumentValues<'_>) -> Option<String> {
+    let Json::Object(entries) = value else {
+        return None;
+    };
+    let file = entries
+        .iter()
+        .find(|(k, _)| k == "file")
+        .and_then(|(_, v)| v.as_str())?;
+    crate::modules::kind_of_file(file)?;
+    let name = match entries.iter().find(|(k, _)| k == "part").map(|(_, v)| v) {
+        Some(Json::String(part)) => part.clone(),
+        Some(_) => return None,
+        None => crate::modules::stem_name(file),
+    };
+    let from = crate::modules::import_path(values.path, file);
+    let local = runmat_language::document::import_name(&name, &from, None);
+    let mut fields: Vec<(String, Json)> = Vec::new();
+    for (k, v) in entries {
+        match k.as_str() {
+            "file" => fields.push(("name".into(), Json::String(local.clone()))),
+            "part" => {}
+            _ => fields.push((k.clone(), v.clone())),
+        }
+    }
+    Some(runmat_language::json::print_json(
+        &Json::Object(fields),
+        values,
+        1,
+    ))
+}
+
+/// A design a value names by file (a view's `model`, a fastener `family`, an interface frame),
+/// printed by the local name its import gives (`runmat_language::document::import_name`):
+/// `model = arm`, `family = hi_lok`, `{ frame = interface, part = skeleton, name = … }`.
+fn imported_design(key: &str, value: &Json, values: &DocumentValues<'_>) -> Option<String> {
+    let Json::Object(entries) = value else {
+        return None;
+    };
+    let file = entries
+        .iter()
+        .find(|(k, _)| k == "file")
+        .and_then(|(_, v)| v.as_str())?;
+    let kind = crate::modules::kind_of_file(file)?;
+    let symbolic = crate::modules::unbound(key, value, values.path)?;
+    let from = crate::modules::import_path(values.path, file);
+    let interface = entries
+        .iter()
+        .any(|(k, v)| k == "frame" && v.as_str() == Some("interface"));
+    if interface {
+        let Json::Object(mut fields) = symbolic else {
+            return None;
+        };
+        let name = fields
+            .iter()
+            .find(|(k, _)| k == "part")
+            .and_then(|(_, v)| v.as_str())?
+            .to_string();
+        let local = runmat_language::document::import_name(&name, &from, None);
+        fields.retain(|(k, _)| k != "from");
+        for (k, v) in fields.iter_mut() {
+            if k == "part" {
+                *v = Json::String(local.clone());
+            }
+        }
+        return Some(runmat_language::json::print_json(
+            &Json::Object(fields),
+            values,
+            1,
+        ));
+    }
+    let name = match key {
+        "model" => symbolic.get(kind)?.as_str()?.to_string(),
+        "family" => symbolic.get("name")?.as_str()?.to_string(),
+        _ => return None,
+    };
+    // A model or family with settings beyond the design has no name form.
+    if entries
+        .iter()
+        .any(|(k, _)| !["file", "kind", "part"].contains(&k.as_str()))
+    {
+        return None;
+    }
+    Some(runmat_language::document::import_name(&name, &from, None))
 }

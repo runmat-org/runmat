@@ -1,5 +1,4 @@
-runmat 0.7
-std 1
+import { aluminum } from "../materials.module"
 
 part bracket {
     input width : length = 80 mm
@@ -17,8 +16,8 @@ part bracket {
         edges = [edges_between(feature.body.face.end, feature.body.face.side(s1.l1))],
         distance = 2 mm,
         angle = 30 deg,
-        flip
+        flip = true,
     )
 
-    output bracket = { body = feature.body.body, part_number = "BR-100", material = "material.aluminum" }
+    output bracket = { body = feature.body.body, part_number = "BR-100", material = material.aluminum }
 }

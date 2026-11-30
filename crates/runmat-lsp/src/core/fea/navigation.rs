@@ -1,8 +1,6 @@
 use lsp_types::{Location, Position, Range, SignatureHelp, SignatureInformation, Url};
-use runmat_analysis_language::{
-    CheckedCallableSignature, CheckedFeaCallable, FeaSymbolKey, FeaSymbolKind, FeaSymbolOrigin,
-    LogicalSourcePath,
-};
+use runmat_analysis_language::{CheckedCallableSignature, CheckedFeaCallable};
+use runmat_language::semantic::{FeaSymbolKey, FeaSymbolKind, FeaSymbolOrigin, LogicalSourcePath};
 use runmat_lexer::fea::{FeaToken, FeaTokenKind};
 use runmat_parser::fea::FeaSyntaxModule;
 use runmat_types::Span;
@@ -23,6 +21,27 @@ impl FeaDocumentAnalysis {
             return Some(Location {
                 uri: self.logical_uri(&target_module)?,
                 range: span_range(target_source, facts.declaration_span),
+            });
+        }
+        if target.kind == FeaSymbolKind::Design {
+            // The part or assembly declaration in the design file, else the file's start.
+            let design = self.program.bound.graph.designs.get(&target_module);
+            let range = design
+                .and_then(|design| {
+                    let (_, span) = design.declared.as_ref()?;
+                    let text = String::from_utf8_lossy(&design.source.source);
+                    Some(span_range(&text, *span))
+                })
+                .unwrap_or_default();
+            return Some(Location {
+                uri: self.logical_uri(&target_module)?,
+                range,
+            });
+        }
+        if let Some(range) = self.shared_declaration_range(&target_module, &target.name) {
+            return Some(Location {
+                uri: self.logical_uri(&target_module)?,
+                range,
             });
         }
         let target_symbol = self
@@ -189,6 +208,23 @@ impl FeaDocumentAnalysis {
         let physical_path =
             runmat_runtime::analysis::physical_source_path(&self.source_root, path).ok()?;
         crate::core::workspace::path_to_uri(&physical_path)
+    }
+
+    /// The range of `name` where `.module` file `path` declares it (a material a study
+    /// imports), else the file's start; `None` when `path` is not a module the study reads.
+    pub(super) fn shared_declaration_range(
+        &self,
+        path: &LogicalSourcePath,
+        name: &str,
+    ) -> Option<Range> {
+        let file = self.program.bound.graph.shared.get(path)?;
+        let text = String::from_utf8_lossy(&file.source);
+        Some(
+            runmat_language::shared::read_module(&text)
+                .declaration(name)
+                .map(|declaration| span_range(&text, declaration.name_span))
+                .unwrap_or_default(),
+        )
     }
 
     fn logical_span(&self, path: &LogicalSourcePath, span: Span) -> Option<Range> {

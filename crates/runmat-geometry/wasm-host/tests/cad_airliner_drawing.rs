@@ -55,25 +55,28 @@ mod aircraft_text;
 const PEAK_BYTES: usize = 402_653_184;
 
 /// The general arrangement: side elevation, plan and front view of the whole aircraft at 1:200.
-const GA: &str = r#"runmat 0.7
-std 1
+const GA: &str = r#"import { airliner } from ".."
 
 drawing airliner {
     format a2 = {
-        size = { size = iso, name = A2 },
+        size = iso(name = A2)
         title_block = [
-            { label = "Title", source = { source = literal, text = "General arrangement" } },
-            { label = "Scale", source = { source = scale } }
+            { label = "Title", source = literal(text = "General arrangement") },
+            { label = "Scale", source = scale() },
         ]
     }
 
-    sheet "1" = { format = a2, scale = [1, 200], projection = third_angle }
+    sheet s1 {
+        format = a2
+        scale = 1/200
+        projection = third_angle
 
-    view front = standard(orientation = front, sheet = "1", model = { assembly = airliner, from = ".." }, at = [150, 105], display = visible_lines)
-    view top = projected(from = front, direction = up, sheet = "1", model = { assembly = airliner, from = ".." }, at = [150, 280], display = visible_lines)
-    view right = projected(from = front, direction = right, sheet = "1", model = { assembly = airliner, from = ".." }, at = [390, 105], display = visible_lines)
+        view front = standard(orientation = front, model = airliner, at = [150, 105] mm, display = visible_lines)
+        view top = projected(from = front, direction = up, model = airliner, at = [150, 280] mm, display = visible_lines)
+        view right = projected(from = front, direction = right, model = airliner, at = [390, 105] mm, display = visible_lines)
 
-    table parts = bom(view = front, sheet = "1", at = [330, 230])
+        table parts = bom(view = front, at = [330, 230] mm)
+    }
 }
 "#;
 

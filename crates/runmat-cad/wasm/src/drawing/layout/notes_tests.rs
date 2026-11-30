@@ -20,6 +20,7 @@ fn compile(name: &str, drawing: &str) -> Value {
         (path.clone(), drawing.to_owned()),
     ]
     .into();
+    let files = crate::test_materials::with(files);
     let out: Value =
         serde_json::from_str(&crate::drawing::compile_json(&path, drawing, &files)).unwrap();
     let errors: Vec<&Value> = out["diagnostics"]
@@ -68,7 +69,7 @@ fn words(t: &str) -> Vec<String> {
 #[test]
 fn an_agent_s_long_notes_wrap_and_keep_clear_of_the_title_block_the_border_and_each_other() {
     let out = compile("l_bracket", AGENT);
-    let layout = sheet(&out, "1");
+    let layout = sheet(&out, "s1");
     let p = prims(&layout);
     let title = title_box(&p);
     let frame = super::border::frame_box([420.0, 297.0], true);
@@ -137,7 +138,7 @@ fn an_agent_s_long_notes_wrap_and_keep_clear_of_the_title_block_the_border_and_e
 #[test]
 fn the_general_notes_list_numbers_each_note_with_a_hanging_indent_above_the_title_block() {
     let out = compile("l_bracket_notes", LISTED);
-    let layout = sheet(&out, "1");
+    let layout = sheet(&out, "s1");
     assert_eq!(
         layout["findings"],
         serde_json::json!([]),
@@ -223,12 +224,14 @@ fn note_text_is_set_in_capitals_and_units_after_a_number_keep_their_case() {
 #[test]
 fn a_note_wraps_to_its_width_and_breaks_where_the_text_says() {
     let drawing = |args: &str| {
-        let d = format!("runmat 0.7\nstd 1\n\ndrawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, title_block = [] }}\n    sheet \"1\" = {{ format = a3, scale = [1, 2], projection = third_angle }}\n    view top = standard(orientation = top, sheet = \"1\", model = {{ part = ring }}, at = [200, 150], display = visible_lines)\n    annotation n = note({args}, view = top)\n}}\n");
-        lines_of(&prims(&sheet(&compile_ring(&d), "1")), "annotation:n")
+        let d = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = iso(name = A3), title_block = [] }}\n\n    sheet s1 {{\n        format = a3\n        scale = 1/2\n        projection = third_angle\n\n        view top = standard(orientation = top, model = ring, at = [200, 150] mm, display = visible_lines)\n    }}\n\n    annotation n = note({args}, view = top)\n}}\n");
+        lines_of(&prims(&sheet(&compile_ring(&d), "s1")), "annotation:n")
     };
     let long =
         "DEBURR ALL HOLES BOTH SIDES AND BREAK EVERY SHARP EDGE 0.2 TO 0.5 MM BEFORE ANODIZING";
-    let lines = drawing(&format!("text = \"{long}\", width = 60 mm, at = [30, 270]"));
+    let lines = drawing(&format!(
+        "text = \"{long}\", width = 60 mm, at = [30, 270] mm"
+    ));
     assert!(lines.len() >= 3, "{lines:?}");
     assert!(
         lines
@@ -242,7 +245,9 @@ fn a_note_wraps_to_its_width_and_breaks_where_the_text_says() {
     );
     assert_eq!(lines[0].1, 30.0, "a note with room stays where it was put");
     // A width in inches.
-    let inches = drawing(&format!("text = \"{long}\", width = 2 in, at = [30, 270]"));
+    let inches = drawing(&format!(
+        "text = \"{long}\", width = 2 in, at = [30, 270] mm"
+    ));
     assert!(
         inches
             .iter()
@@ -250,7 +255,7 @@ fn a_note_wraps_to_its_width_and_breaks_where_the_text_says() {
         "{inches:?}"
     );
     // `\n` breaks a line; every line is the standard's height.
-    let broken = drawing("text = \"6X ⌀5.5 THRU\\nM5 CLEARANCE\", at = [30, 270]");
+    let broken = drawing("text = \"6X ⌀5.5 THRU\\nM5 CLEARANCE\", at = [30, 270] mm");
     assert_eq!(
         broken.iter().map(|l| l.0.as_str()).collect::<Vec<_>>(),
         ["6X ⌀5.5 THRU", "M5 CLEARANCE"]
@@ -265,7 +270,7 @@ fn a_note_wraps_to_its_width_and_breaks_where_the_text_says() {
 #[test]
 fn a_note_put_past_the_sheet_edge_moves_onto_the_sheet_and_says_so() {
     let moved = |at: &str| {
-        let layout = sheet(&ring_drawing(at), "1");
+        let layout = sheet(&ring_drawing(at), "s1");
         let found = layout["findings"]
             .as_array()
             .unwrap()
@@ -283,16 +288,20 @@ fn a_note_put_past_the_sheet_edge_moves_onto_the_sheet_and_says_so() {
             b.inside(&super::border::frame_box([420.0, 297.0], true)),
         )
     };
-    assert_eq!(moved("[320, 120]"), (0, true), "a note on free sheet");
-    assert_eq!(moved("[-60, 40]"), (1, true), "a note at a negative x");
-    assert_eq!(moved("[300, 500]"), (1, true), "a note above the A3 sheet");
+    assert_eq!(moved("[320, 120] mm"), (0, true), "a note on free sheet");
+    assert_eq!(moved("[-60, 40] mm"), (1, true), "a note at a negative x");
+    assert_eq!(
+        moved("[300, 500] mm"),
+        (1, true),
+        "a note above the A3 sheet"
+    );
 }
 
 #[test]
 fn a_note_with_no_room_on_the_sheet_is_reported_with_what_to_change() {
     let huge = "WORD ".repeat(1500);
-    let d = format!("runmat 0.7\nstd 1\n\ndrawing ring {{\n    format a4 = {{ size = {{ size = iso, name = A4 }}, title_block = [] }}\n    sheet \"1\" = {{ format = a4, scale = [1, 4], projection = third_angle }}\n    view top = standard(orientation = top, sheet = \"1\", model = {{ part = ring }}, at = [100, 150], display = visible_lines)\n    annotation big = note(text = \"{huge}\", view = top)\n}}\n");
-    let layout = sheet(&compile_ring(&d), "1");
+    let d = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a4 = {{ size = iso(name = A4), title_block = [] }}\n\n    sheet s1 {{\n        format = a4\n        scale = 1/4\n        projection = third_angle\n\n        view top = standard(orientation = top, model = ring, at = [100, 150] mm, display = visible_lines)\n    }}\n\n    annotation big = note(text = \"{huge}\", view = top)\n}}\n");
+    let layout = sheet(&compile_ring(&d), "s1");
     let f: Vec<&Value> = layout["findings"]
         .as_array()
         .unwrap()

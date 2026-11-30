@@ -124,14 +124,16 @@ mesh bar on geometry.bar {
 
 A thermal stress analysis needs the elastic constants and the expansion coefficient. The `reference_temperature` is the stress-free temperature, and `modulus_temperature_coefficient = 0 K^-1` keeps E constant over the 80 K rise. The conductivity and specific heat serve heat-conduction steps and are unused when the temperature is prescribed.
 
-```fea source=thermal-stress-static.fea
-material steel {
+The material is declared in `thermal-stress-static.materials.module`, beside the study, and the study imports it with `import { steel } from "./thermal-stress-static.materials.module"`:
+
+```module file=thermal-stress-static.materials.module
+material steel = {
     mass_density = 7850 kg/m^3
-    elastic {
+    elastic = {
         youngs_modulus = 200 GPa
         poisson_ratio = 0.3
     }
-    thermal {
+    thermal = {
         reference_temperature = 293.15 K
         modulus_temperature_coefficient = 0 K^-1
         conductivity = 45 W/m/K

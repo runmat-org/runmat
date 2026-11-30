@@ -8,8 +8,8 @@ use runmat_analysis_core::{
     AuthoredInitialConditionTarget, CoordinateFrame, Displacement, ElectricPotential,
     MagneticVectorPotential, PhysicalQuantityKind, PhysicalSignal, Pressure, Temperature, Velocity,
 };
-use runmat_design_syntax::FeaAssignmentRelation;
-use runmat_design_syntax::FeaModelDefinitionKind;
+use runmat_language::FeaAssignmentRelation;
+use runmat_language::FeaModelDefinitionKind;
 use std::collections::BTreeSet;
 
 mod values;

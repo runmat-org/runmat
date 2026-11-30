@@ -193,11 +193,11 @@ geometry bracket {
 //   boundary: Authored `units = m` over a STEP file declaring millimetres resolves to metres and reports a located units-override warning; the check stays valid.
 #[test]
 fn select_name_resolves_only_names_authored_in_the_cad_file() {
-    let source = r#"geometry bracket { file = "./bracket.step"; units = m
+    let source = r#"import { steel } from "./materials.module"
+geometry bracket { file = "./bracket.step"; units = m
         region body : solid { select name "body"; expect exactly_one }
         region pad : face { select name "pad"; expect exactly_one }
     }
-material steel { mass_density = 7850 kg/m^3 }
 model loaded_bracket { assign material.steel to geometry.bracket.region.body }
 "#;
     let inspection = GeometryInspection {
@@ -219,7 +219,9 @@ model loaded_bracket { assign material.steel to geometry.bracket.region.body }
         resolved_units: None,
         unit_evidence: Default::default(),
     };
-    let host = TestHost::default().with_geometry_inspection("project/bracket.step", inspection);
+    let host = TestHost::default()
+        .with_materials("material steel = { mass_density = 7850 kg/m^3 }\n")
+        .with_geometry_inspection("project/bracket.step", inspection);
     let checked = FeaCompiler::new(&host).check(CheckRequest {
         modules: ModuleGraphRequest {
             source_root: LogicalSourcePath::new("project").unwrap(),

@@ -2,6 +2,9 @@
 // startup transient has diffused away, the developed pressure gradient is exactly
 // -dp/dx = 12 mu U(t) / h^2 + (6/5) rho a: viscous resistance plus the momentum the
 // accelerating parabolic profile carries (Womersley/Stokes-type unsteady channel flow).
+
+import { oil } from "./fluid-channel-startup.materials.module"
+
 geometry channel {
     file = "./geometry/plane-channel.step"
     units = m
@@ -19,14 +22,6 @@ mesh channel on geometry.channel {
         order = linear
         target_size = 0.01 m
         maximum_deviation = 0.001 m
-    }
-}
-
-material oil {
-    mass_density = 1000 kg/m^3
-    fluid {
-        law = incompressible_newtonian
-        dynamic_viscosity = 1 Pa*s
     }
 }
 

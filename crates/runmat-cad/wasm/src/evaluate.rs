@@ -229,7 +229,10 @@ pub fn clearance_in(
                 // Every body of the part, less compressible fill (batts, loose fill).
                 let mut fill = std::collections::BTreeSet::new();
                 for (m, o) in document.materials.iter().zip(&result.materials) {
-                    if runmat_cad::model::materials::is_compressible_fill(&m.material.0) {
+                    if runmat_cad::model::materials::is_compressible_fill(
+                        &m.material.0,
+                        &document.material_looks,
+                    ) {
                         fill.extend(runmat_cad::appearance::assigned_bodies(&result, o));
                     }
                 }

@@ -1,8 +1,12 @@
 //! Board commands (§9.2) and the 3D tab (§9.3).
 
 use super::CIRCUIT;
+
 use runmat_design_commands::*;
 use SelectKind as K;
+
+/// The enclosure part Outline (From = Enclosure part) reads when its Part field is empty.
+pub const ENCLOSURE_PART: &str = "enclosure.part";
 
 fn brd(id: &str, label: &str, icon: &str, desc: &str) -> CommandDescriptor {
     cmd(id, label, icon, CIRCUIT)
@@ -55,7 +59,13 @@ fn points(label: &str, help: &str) -> Field {
 }
 
 pub(super) fn add(c: &mut Catalog) {
-    let layer = || text("layer", "Layer", Some("Top"));
+    // The copper layer an item goes on: the board's layers to choose from; the editor starts it
+    // on the active layer.
+    let layer = || {
+        suggested_text("layer", "Layer", Some("F.Cu"), Suggest::Layers)
+            .optional()
+            .help("Empty: the top layer. The editor starts it on the active layer.")
+    };
     c.add_commands(vec![
         brd("board.select", "Select", "select", "Select items on the board.").edit(view_action("select")),
         brd("board.move", "Move", "move", "Move components or copper; tracks follow where they can.")
@@ -86,8 +96,13 @@ pub(super) fn add(c: &mut Catalog) {
             .inputs(vec![
                 pick("net", "Net", &[K::Net, K::Pad, K::Track, K::Via]),
                 points("Points", "Click the start, then each corner."),
-                qty("width", "Width", "length", Some(0.15)).min(0.0),
-                text("via", "Via", Some("0.3/0.6")),
+                qty("width", "Width", "length", None)
+                    .optional()
+                    .positive()
+                    .help("Empty: the net's width on this layer from its net class."),
+                text("via", "Via", Some("0.3/0.6"))
+                    .optional()
+                    .help("Empty: the via the net's class sets."),
                 layer(),
                 choice("mode", "Mode", &[("walkaround", "Walkaround"), ("ignore", "Ignore obstacles"), ("stop", "Stop at obstacle")]),
                 choice("corner", "Corners", &[("45", "45 degrees"), ("90", "90 degrees"), ("arc45", "45 degrees with arcs"), ("any", "Any angle")]),
@@ -97,9 +112,9 @@ pub(super) fn add(c: &mut Catalog) {
         brd("board.diff-pair", "Diff pair", "diff-pair", "Route a differential pair together, at its gap from pad to pad.")
             .inputs(vec![
                 pick("pair", "Pair", &[K::Net]),
-                qty("width", "Width", "length", None).optional().help("Empty: the pair's width on this layer from its net class (its impedance target), else 0.12 mm."),
-                qty("gap", "Gap", "length", None).optional().help("Empty: the pair's gap on this layer from its net class, else 0.15 mm."),
-                layer().optional().help("Empty: the top layer."),
+                qty("width", "Width", "length", None).optional().help("Empty: the pair's width on this layer from its net class (its impedance target), else 0.12 mm or the board's minimum track width, whichever is wider."),
+                qty("gap", "Gap", "length", None).optional().help("Empty: the pair's gap on this layer from its net class, else 0.15 mm or the board's minimum clearance, whichever is wider."),
+                layer(),
             ])
             .preview()
             .edit(add_to("track_pair", Section::Copper)),
@@ -124,7 +139,7 @@ pub(super) fn add(c: &mut Catalog) {
             .preview()
             .edit(edit(EditOp::Edit, Section::Copper).item("tuning")),
         brd("board.place-via", "Via", "via", "Place a via.")
-            .inputs(vec![points("Location", "Click where the via goes."), text("size", "Size", Some("0.3/0.6")), pick("net", "Net", &[K::Net]).optional(), choice("span", "Span", &[("through", "Through"), ("blind", "Blind"), ("buried", "Buried"), ("micro", "Microvia")])])
+            .inputs(vec![points("Location", "Click where the via goes; each click places one."), text("size", "Size", Some("0.3/0.6")).optional().help("Empty: the via the net's class sets."), pick("net", "Net", &[K::Net]).optional().help("Empty: the net of the copper under the via."), choice("span", "Span", &[("through", "Through"), ("blind", "Blind"), ("buried", "Buried"), ("micro", "Microvia")])])
             .preview()
             .edit(add_to("via", Section::Copper)),
         brd("board.stitch", "Stitch/shield", "stitch", "Stitch a pour with vias, or shield a net with a row of them.")
@@ -151,9 +166,9 @@ pub(super) fn add(c: &mut Catalog) {
             .inputs(vec![
                 radio("action", "Action", &[("draw", "Draw pour"), ("repour", "Repour all"), ("shelve", "Shelve"), ("split_plane", "Split plane")]),
                 pick("net", "Net", &[K::Net]).shown("action", &["draw", "split_plane"]),
-                points("Outline", "Click the pour's corners.").shown("action", &["draw"]),
+                points("Outline", "Click the pour's corners, or the corners of the plane region to split off.").shown("action", &["draw", "split_plane"]),
                 layer().shown("action", &["draw", "split_plane"]),
-                qty("clearance", "Clearance", "length", Some(0.25)).shown("action", &["draw"]),
+                qty("clearance", "Clearance", "length", Some(0.25)).shown("action", &["draw", "split_plane"]),
                 choice("connect", "Pad connection", &[("relief", "Thermal relief"), ("relief-tht", "Thermal relief on through-hole pads, SMD solid"), ("solid", "Solid"), ("none", "None")]).shown("action", &["draw"]),
                 count("priority", "Priority", 0, 0).shown("action", &["draw"]).help("Where pours overlap, the higher priority fills first."),
             ])
@@ -163,7 +178,15 @@ pub(super) fn add(c: &mut Catalog) {
             .inputs(vec![points("Outline", "Click the fill's corners."), pick("net", "Net", &[K::Net]).optional(), layer()])
             .edit(add_to("fill", Section::Copper)),
         brd("board.keepout", "Keepout", "keepout", "Draw an area where copper, vias or components may not go.")
-            .inputs(vec![points("Outline", "Click the keepout's corners."), choice("applies", "Keep out", &[("all", "Everything"), ("copper", "Copper"), ("tracks", "Tracks"), ("vias", "Vias"), ("components", "Components")]), layer()])
+            .inputs(vec![
+                points("Outline", "Click the keepout's corners."),
+                flag("tracks", "Keep out tracks", true),
+                flag("vias", "Keep out vias", true),
+                flag("pads", "Keep out pads", true),
+                flag("pours", "Keep out pours", true),
+                flag("components", "Keep out components", true),
+                layer(),
+            ])
             .edit(add_to("keepout", Section::Copper)),
         brd("board.dimension", "Dimension", "dimension", "Add a board dimension annotation.")
             .inputs(vec![points("Points", "Click the two ends, then where the dimension line goes.").optional(), picks("items", "Between", &[K::Pad, K::Track, K::Via, K::Component]).optional(), text("layer", "Layer", Some("Mech1"))])
@@ -204,7 +227,7 @@ pub(super) fn add(c: &mut Catalog) {
         cmd("board.outline", "Outline", "outline", CIRCUIT)
             .desc("Draw the board outline, or take it from an enclosure part.")
             .kw(&["board shape", "edge cuts"])
-            .inputs(vec![radio("source", "From", &[("draw", "Draw"), ("enclosure", "Enclosure part")]), points("Outline", "Click the board's corners.").shown("source", &["draw"]), text("part", "Part", Some("enclosure.part")).shown("source", &["enclosure"]), pick("face", "Face", &[K::Face]).shown("source", &["enclosure"])])
+            .inputs(vec![radio("source", "From", &[("draw", "Draw"), ("enclosure", "Enclosure part")]), points("Outline", "Click the board's corners.").shown("source", &["draw"]), text("part", "Part", Some(ENCLOSURE_PART)).optional().help("Empty: enclosure.part beside the circuit.").shown("source", &["enclosure"]), pick("face", "Face", &[K::Face]).shown("source", &["enclosure"])])
             .edit(add_to("outline", Section::Outline)),
         brd("board.panelize", "Panelize", "panel", "Step the board into a manufacturing panel.")
             .inputs(vec![count("columns", "Columns", 2, 1), count("rows", "Rows", 2, 1), qty("spacing", "Spacing", "length", Some(2.0)), choice("break", "Breakaway", &[("tabs", "Tabs with mouse bites"), ("v_score", "V-score")])])
@@ -354,20 +377,7 @@ pub(super) fn tab() -> DomainTab {
                         ],
                     ),
                     c("board.fill"),
-                    variants(
-                        "board.keepout.menu",
-                        "Keepout",
-                        "keepout",
-                        "board.keepout",
-                        "applies",
-                        &[
-                            ("all", "Keepout"),
-                            ("copper", "Copper keepout"),
-                            ("tracks", "Track keepout"),
-                            ("vias", "Via keepout"),
-                            ("components", "Component keepout"),
-                        ],
-                    ),
+                    c("board.keepout"),
                 ],
             ),
             group("annotate", "Annotate", vec![c("board.dimension")]),
@@ -380,7 +390,18 @@ pub(super) fn tab() -> DomainTab {
                 "rules",
                 "Rules",
                 vec![
-                    c("board.drc"),
+                    // DRC runs at once: the menu's entries check the whole board or the selection.
+                    variants(
+                        "board.drc.menu",
+                        "DRC",
+                        "drc",
+                        "board.drc",
+                        "scope",
+                        &[
+                            ("all", "Check whole board"),
+                            ("selection", "Check selection"),
+                        ],
+                    ),
                     variants(
                         "board.rules.menu",
                         "Rules",

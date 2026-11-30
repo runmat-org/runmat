@@ -276,6 +276,7 @@ fn board_display_of(inputs: &BoardInputs) -> Result<PartDisplay, String> {
             triangle_count: body.triangle_count as u32,
             color: Some(body.color.map(|c| c as f32)),
             material: None,
+            section: Default::default(),
             flat_pattern: false,
             bend_lines: Vec::new(),
         })
@@ -436,7 +437,7 @@ mod tests {
     #[test]
     fn a_board_prototype_a_caller_holds_is_not_sent_again() {
         use crate::runtime::compile_json_known;
-        let rig = "runmat 0.7\nstd 1\n\nassembly rig {\n    use circuit daq as daq\n}\n";
+        let rig = "import { daq } from \".\"\n\nassembly rig {\n    instance daq : daq\n}\n";
         let mut files = daq_files();
         files.insert("/p/rig.assembly".into(), rig.into());
         let board =
@@ -517,9 +518,9 @@ mod tests {
             Some("DQ-100")
         );
         // The assembly's parts list reads them.
-        let text = "runmat 0.7\nstd 1\n\nassembly box {\n    use circuit daq as board\n}\n";
+        let text = "import { daq } from \".\"\n\nassembly box {\n    instance board : daq\n}\n";
         files.insert("/p/box.assembly".into(), text.into());
-        let drawing = "runmat 0.7\nstd 1\n\ndrawing box {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view iso = standard(orientation = isometric, sheet = \"1\", model = { assembly = box }, at = [150, 150], display = visible_lines)\n    table parts = bom(view = iso, sheet = \"1\")\n}\n";
+        let drawing = "import { box } from \".\"\n\ndrawing box {\n    format a3 = { size = iso(name = A3), title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view iso = standard(orientation = isometric, model = box, at = [150, 150] mm, display = visible_lines)\n\n        table parts = bom(view = iso)\n    }\n}\n";
         let out: serde_json::Value = serde_json::from_str(&crate::drawing::compile_json(
             "/p/box.drawing",
             drawing,
@@ -541,7 +542,7 @@ mod tests {
     #[test]
     fn an_assembly_places_a_circuit_board_as_a_drawn_prototype() {
         let mut files = daq_files();
-        let text = "runmat 0.7\nstd 1\n\nassembly box {\n    use circuit daq as board {\n        placement = { placement = offset, offset = { translation = [15 mm, 10 mm, 10.5 mm] } }\n    }\n}\n";
+        let text = "import { daq } from \".\"\n\nassembly box {\n    instance board : daq = {\n        placement = offset(translation = [15 mm, 10 mm, 10.5 mm])\n    }\n}\n";
         files.insert("/p/box.assembly".into(), text.into());
         let deps = crate::runtime::dependencies("/p/daq.circuit", &files["/p/daq.circuit"]);
         assert!(
@@ -559,7 +560,7 @@ mod tests {
         assert!((display["occurrences"][0]["transform"][9].as_f64().unwrap() - 0.015).abs() < 1e-6);
     }
 
-    const BOX: &str = "runmat 0.7\nstd 1\n\nassembly box {\n    use circuit daq as board {\n        placement = { placement = offset, offset = { translation = [15 mm, 10 mm, 10.5 mm] } }\n    }\n}\n";
+    const BOX: &str = "import { daq } from \".\"\n\nassembly box {\n    instance board : daq = {\n        placement = offset(translation = [15 mm, 10 mm, 10.5 mm])\n    }\n}\n";
 
     /// The board's warning, its index row's `problem` and its prototype, for the box assembly.
     fn unbuilt(files: &Files) -> (Vec<String>, serde_json::Value, serde_json::Value) {

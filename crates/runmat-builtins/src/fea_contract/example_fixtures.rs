@@ -294,8 +294,21 @@ pub const BOX_BREP: &str = concat!(
     "+1 0 *\n",
 );
 
+/// The steel the box study imports.
+pub const BOX_MATERIALS_MODULE: &str = concat!(
+    "material steel = {\n",
+    "    mass_density = 7850 kg/m^3\n",
+    "    elastic = {\n",
+    "        youngs_modulus = 200 GPa\n",
+    "        poisson_ratio = 0.3\n",
+    "    }\n",
+    "}\n",
+);
+
 /// The scripted study below, authored in the `.fea` language.
 pub const BOX_STATIC_FEA: &str = concat!(
+    "import { steel } from \"./materials.module\"\n",
+    "\n",
     "geometry box {\n",
     "    file = \"./box.brep\"\n",
     "    units = m\n",
@@ -309,14 +322,6 @@ pub const BOX_STATIC_FEA: &str = concat!(
     "        order = linear\n",
     "        target_size = 0.5 m\n",
     "        maximum_deviation = 0.05 m\n",
-    "    }\n",
-    "}\n",
-    "\n",
-    "material steel {\n",
-    "    mass_density = 7850 kg/m^3\n",
-    "    elastic {\n",
-    "        youngs_modulus = 200 GPa\n",
-    "        poisson_ratio = 0.3\n",
     "    }\n",
     "}\n",
     "\n",
@@ -356,6 +361,10 @@ pub const BOX_STUDY: BuiltinExampleFixture =
             BuiltinFilesystemEntry::File {
                 relative_path: "box_static.fea",
                 content: BuiltinFixtureContent::Utf8(BOX_STATIC_FEA),
+            },
+            BuiltinFilesystemEntry::File {
+                relative_path: "materials.module",
+                content: BuiltinFixtureContent::Utf8(BOX_MATERIALS_MODULE),
             },
         ],
     });

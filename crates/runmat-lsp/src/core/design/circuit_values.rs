@@ -1,5 +1,5 @@
 //! Hover for a circuit component whose params are computed by `.m` functions (PCB-38):
-//! `component RS = { part = "R0402-10K", value = rcResistor(fc = 160 Hz, c = 100 nF) as ohm }`.
+//! `component RS : "R0402-10K" = { value = rcResistor(fc = 160 Hz, c = 100 nF) as ohm }`.
 //!
 //! The editor doesn't run the call, so the hover reads it from the circuit source: the
 //! function, the `.m` file it resolves to, and the result when the projection has it.

@@ -26,9 +26,7 @@ fn a_connector_on_a_face_is_published_from_its_part_and_placed_on_it() {
     let face = c.face("block", top);
     let text = connector(RIG, json!({ "name": "mount", "on": [face] }));
     assert!(
-        text.contains(
-            "connector mount = { occurrence = [{ name = block }], anchor = { anchor = published"
-        ),
+        text.contains("connector mount = { occurrence = [{ name = block }], anchor = published("),
         "{text}"
     );
     let c = compile(&text);
@@ -130,7 +128,7 @@ fn publish_names_a_connector_or_a_component_and_changes_in_place() {
         json!({ "command": "assembly.publish", "values": { "name": "seat", "item": ["connector:mount"] } }),
     );
     assert!(
-        text.contains("publish seat = { target = { publishes = connector, connector = mount } }"),
+        text.contains("export seat = { target = { publishes = connector, connector = mount } }"),
         "{text}"
     );
     let index = compile(&text).index;
@@ -141,7 +139,7 @@ fn publish_names_a_connector_or_a_component_and_changes_in_place() {
         &text,
         json!({ "command": "assembly.publish", "values": { "name": "seat", "item": [block] } }),
     );
-    assert_eq!(text.matches("publish seat").count(), 1, "{text}");
+    assert_eq!(text.matches("export seat").count(), 1, "{text}");
     assert!(text.contains("publishes = occurrence"), "{text}");
     // The connector can go now that nothing publishes it; the publish goes by its row.
     let text = run(
@@ -152,7 +150,7 @@ fn publish_names_a_connector_or_a_component_and_changes_in_place() {
         &text,
         json!({ "command": "assembly.delete", "selection": ["publish:seat"] }),
     );
-    assert!(!text.contains("publish seat"), "{text}");
+    assert!(!text.contains("export seat"), "{text}");
 }
 
 #[test]

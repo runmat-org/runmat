@@ -117,11 +117,18 @@ pub struct FeatureDef {
     #[serde(default)]
     pub slots: Vec<String>,
     pub features: Vec<Feature>,
+    /// The module an imported definition comes from (`import { boss } from "./shop.module"`).
+    /// The parse reads it from the module under its local name, so an instance finds it as it
+    /// finds one written in the part; the printer leaves it out, since the import line is the
+    /// source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import: Option<String>,
 }
 
 /// One use of a library feature or part.
 ///
-/// `def` names a `feature_def` in this file (`feature_def.boss`), one in a library file
+/// `def` names a `feature_def` in this file or one it imports from a module
+/// (`feature_def.boss`, written `boss(…)`), one in a library file
 /// (`library/fixtures.part#feature_def.slot`), or a whole library part (`library/pin.part`),
 /// whose `input`s are the parameters and whose features add a body. The host reads library
 /// files into [`crate::model::PartDocument::feature_defs`] under the full `def` before

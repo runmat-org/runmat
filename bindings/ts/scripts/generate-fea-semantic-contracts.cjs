@@ -14,6 +14,7 @@ const scanRoots = [
   "crates/runmat-fea-source/src",
   "crates/runmat-analysis/core/src",
   "crates/runmat-analysis/language/src",
+  "crates/runmat-language/src/semantic",
   "crates/runmat-geometry/core/src",
   "crates/runmat-meshing/core/src",
   "crates/runmat-runtime/src/analysis/source",

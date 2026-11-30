@@ -44,6 +44,7 @@ impl Build {
         selection: &[&str],
     ) -> String {
         let request = EditRequest {
+            replace: None,
             command: command.into(),
             values: values.as_object().cloned().unwrap_or_default(),
             selection: selection.iter().map(|s| s.to_string()).collect(),

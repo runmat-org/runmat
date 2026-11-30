@@ -17,16 +17,57 @@
 //! one-to-one rewrite, so the long form reads too.
 
 use super::{occurrence, sketch};
-use runmat_design_syntax::ast;
-use runmat_design_syntax::document::{BlockEntry, EntryForms};
-use runmat_design_syntax::json::{Json, LowerError, ValueSyntax};
+use runmat_language::ast;
+use runmat_language::document::{BlockEntry, EntryForms};
+use runmat_language::json::{Json, LowerError, ValueSyntax};
 use std::collections::BTreeSet;
 
 /// Fields that hold internally tagged values whose tag key is the field's name, anywhere in
 /// the CAD models: `mode = cut`, `extent = blind(distance = 10 mm)`.
 const TAG_FIELDS: &[&str] = &[
-    "extent", "mode", "layout", "seeds", "profile", "end", "relief", "rule", "motion", "hand",
+    "extent",
+    "mode",
+    "layout",
+    "seeds",
+    "profile",
+    "end",
+    "relief",
+    "rule",
+    "motion",
+    "hand",
+    "placement",
+    "rotation",
+    "anchor",
+    "action",
+    "context",
+    "domain",
+    "grip",
+    "spacing",
+    "when",
+    "column",
 ];
+
+/// Variants that keep their fields in one record named after the variant, written with that
+/// record's fields as arguments: `placement = offset(translation = …)` for
+/// `{"placement": "offset", "offset": {"translation": …}}`.
+const WRAPPED_VARIANTS: &[(&str, &str)] = &[("placement", "offset")];
+
+pub fn wrapped_variant(key: &str, variant: &str) -> bool {
+    WRAPPED_VARIANTS.contains(&(key, variant))
+}
+
+/// Fields that hold tagged values (tag key = the field's name) in some models and plain
+/// values in others: a sheet format's `size = iso(name = A3)` and a fastener's `size = "M6"`, a
+/// title-block cell's `source = property(name = material)` and a mirror's `source` design, an
+/// occurrence point's `at = station(…)` and a point's `at = [x, y]`. Their variants are always
+/// calls, one with no fields included (`source = scale()`), so a bare word stays a word.
+const CALL_VARIANT_FIELDS: &[&str] = &[
+    "plane", "at", "select", "size", "source", "datum", "tag", "instance", "curve",
+];
+
+pub fn call_variant(key: &str) -> bool {
+    CALL_VARIANT_FIELDS.contains(&key)
+}
 
 /// Fields of one entry kind's arguments that hold tagged values under another key.
 const SCOPED_TAG_FIELDS: &[(&str, &str, &str)] = &[
@@ -389,7 +430,7 @@ impl EntryForms for CadForms {
     }
 
     fn record_forms(&self, word: &str, tagged: bool) -> bool {
-        // The call form and the `use` statement are the final forms.
+        // The call form and the `instance` statement are the final forms.
         !tagged && word != "occurrence"
     }
 
@@ -398,19 +439,27 @@ impl EntryForms for CadForms {
         block: &ast::BlockStatement,
         hook: &dyn ValueSyntax,
     ) -> Option<Result<BlockEntry, LowerError>> {
-        use runmat_design_syntax::ast::Headed;
+        use runmat_language::ast::Headed;
         match block.keyword().as_str() {
             "sketch" => Some(sketch::lower(block, hook)),
             _ => None,
         }
     }
 
-    fn lower_use(
+    fn lower_value(
         &self,
-        declaration: &ast::UseDeclaration,
+        value: &ast::ValueStatement,
         hook: &dyn ValueSyntax,
     ) -> Option<Result<BlockEntry, LowerError>> {
-        Some(occurrence::lower(declaration, hook))
+        (value.keyword() == "instance").then(|| occurrence::lower(value, hook))
+    }
+
+    fn resolve_imports(
+        &self,
+        json: &mut Json,
+        imports: &[runmat_language::document::UseItem],
+    ) -> Vec<(String, String)> {
+        super::imports::resolve(json, imports)
     }
 
     fn print_statement(
@@ -439,7 +488,7 @@ fn print_occurrence_pattern(
     fields: &[(String, Json)],
     hook: &dyn ValueSyntax,
 ) -> Option<String> {
-    use runmat_design_syntax::json::{is_bare_word, is_identifier, print_arguments};
+    use runmat_language::json::{is_bare_word, is_identifier, print_arguments};
     let (tag, layout) = tagged(get(fields, "layout")?, "layout")?;
     if !is_identifier(tag) || !is_bare_word(name) {
         return None;
@@ -468,7 +517,7 @@ fn print_occurrence_pattern(
 /// these tables).
 pub mod words {
     /// What each CAD statement word does, for hovers and the language docs. Words every design
-    /// dialect shares are in [`runmat_design_syntax::dialect::word_summary`].
+    /// dialect shares are in [`runmat_language::dialect::word_summary`].
     pub const SUMMARIES: &[(&str, &str)] = &[
         ("sketch", "A 2D sketch on a plane or planar face: entities, constraints and dimensions."),
         ("feature", "A modeling step: `feature <name> = <operation>(…)`; later steps read its faces as `feature.<name>.face.…`."),

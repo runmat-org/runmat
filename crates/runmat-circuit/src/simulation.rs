@@ -4,17 +4,17 @@
 //! simulation front_end {
 //!     sheet = channel
 //!     source VIN = { p = net.IN, pulse = { from = 0 V, to = 1 V, delay = 1 us, rise = 10 ns, width = 1 ms } }
-//!     source V5 = { p = "net.+5V", dc = 5 V }
+//!     source V5 = { p = net."+5V", dc = 5 V }
 //!     model OPA171 = { opamp = { a0 = 1000000, gbw = 3 MHz, sr = 1500000 }, pins = ["IN+", "IN-", OUT, "V+", "V-"] }
 //!     tolerance resistors = { match = "R*", value = 1 % }
-//!     analysis step = tran { stop = 50 us, step = 50 ns }
-//!     analysis response = ac { from = 10 Hz, to = 100 MHz, points = 50 }
-//!     analysis spread = monte_carlo { of = response, runs = 1000, seed = 1 }
-//!     analysis hiss = noise { output = net.AIN, input = VIN, from = 10 Hz, to = 10 MHz, points = 20 }
-//!     analysis hot = temperature { of = response, values = [-40 degC, 25 degC, 85 degC] }
+//!     analysis step : tran = { stop = 50 us, step = 50 ns }
+//!     analysis response : ac = { from = 10 Hz, to = 100 MHz, points = 50 }
+//!     analysis spread : monte_carlo = { of = response, runs = 1000, seed = 1 }
+//!     analysis hiss : noise = { output = net.AIN, input = VIN, from = 10 Hz, to = 10 MHz, points = 20 }
+//!     analysis hot : temperature = { of = response, values = [-40 degC, 25 degC, 85 degC] }
 //!     probe = [net.IN, net.AMP, net.AIN, RO.2]
 //!     measure f3db = { of = response, bandwidth = net.AIN }
-//!     measure peak_current = { of = step, max = "RO.2" }
+//!     measure peak_current = { of = step, max = RO."2" }
 //!     measure en = { of = hiss, output_noise = net.AIN }
 //! }
 //! ```
@@ -103,6 +103,15 @@ pub struct SimSource {
     pub dc: f64,
     pub ac: f64,
     pub wave: Option<SimWave>,
+    /// How the source was written: its field order (under [`SimSource::WRITTEN`]) and the
+    /// defaults it wrote (`n = GND`, `dc = 0 V`, `ac = 0 V`, `current = false`). It carries no
+    /// meaning.
+    pub written: crate::ir::Written,
+}
+
+impl SimSource {
+    /// The key of a source's own field order in [`SimSource::written`].
+    pub const WRITTEN: &'static str = "source";
 }
 
 #[derive(Clone, Debug, PartialEq)]

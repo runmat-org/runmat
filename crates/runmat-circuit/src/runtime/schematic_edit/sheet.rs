@@ -1,19 +1,12 @@
-//! Hierarchy and directives: sheet symbols, sheet entries, repeated channels, no-ERC marks,
-//! net classes and differential pairs on nets, buses and harnesses.
+//! Hierarchy: sheet symbols, sheet entries, repeated channels, no-ERC marks, buses and
+//! harnesses. Directives are in [`super::directive`].
 
 use super::super::edit::EditError;
-use super::wire::{declare_port, endpoint_of, place, written_name};
+use super::wire::{declare_port, endpoint_of, place};
 use super::{Editor, End};
 use crate::ids::NamePath;
-use crate::ir::{
-    Binding, BlanketDecl, BusDecl, DiffPairDecl, HarnessDecl, NetDecl, PortDir, SheetDef,
-    SheetInstance,
-};
-use crate::item_ref::ItemRef;
-use crate::syntax::{
-    blanket_statement, bus_statement, diff_pair_statement, harness_statement, instance_statement,
-    net_statement, no_erc_statement,
-};
+use crate::ir::{Binding, BusDecl, HarnessDecl, PortDir, SheetDef, SheetInstance};
+use crate::syntax::{bus_statement, harness_statement, instance_statement, no_erc_statement};
 
 /// A sheet instance path from a pick (`sheet:/pwr`, `sheet:/ch[0]`, `sheet:/ch[0]#2`).
 fn instance_path(id: &str) -> NamePath {
@@ -26,13 +19,14 @@ fn instance_name(path: &NamePath) -> String {
     leaf.split('[').next().unwrap_or(leaf).to_owned()
 }
 
-/// The sheet the command works on: the `parent` field, a picked page, else the root sheet.
+/// The sheet the command works on: the `parent` field, a picked page, else the root sheet. A
+/// selected page the design no longer has (a sheet symbol just deleted) is passed over.
 fn page_sheet<'a>(e: &Editor<'a>) -> Result<&'a SheetDef, EditError> {
     let page = e.value_str("parent").or_else(|| {
         e.request
             .selection
             .iter()
-            .find(|s| super::is_sheet(s))
+            .find(|s| super::is_sheet(s) && e.sheet_def_of(&instance_path(s)).is_ok())
             .cloned()
     });
     let name = match page {
@@ -141,7 +135,17 @@ pub(super) fn sheet_entry(e: &mut Editor) -> Result<String, EditError> {
         .ok_or_else(|| EditError::new("name the entry's port"))?;
     let (parent, instance, path) = picked_instance(e)?;
     let child = e.own_sheet(&instance.sheet)?;
-    let added = declare_port(e, child, &port, PortDir::Passive)?;
+    // Edit on an entry (its Outline row) renames its port in place and binds it anew.
+    let replaced = e
+        .request
+        .replace
+        .clone()
+        .and_then(|id| super::items::port_row(e, &id))
+        .transpose()?;
+    let added = match &replaced {
+        Some(_) => false,
+        None => declare_port(e, child, &port, PortDir::Passive)?,
+    };
     let binding = match (e.pick("to", 0), e.value_str("bus")) {
         (Some(_), Some(_)) => {
             return Err(EditError::new(
@@ -173,6 +177,22 @@ pub(super) fn sheet_entry(e: &mut Editor) -> Result<String, EditError> {
         }
         (None, None) => None,
     };
+    if let Some((sheet, old)) = replaced {
+        if sheet != child.name {
+            return Err(EditError::new(format!(
+                "entry {old} is a port of sheet {sheet}; pick a symbol of that sheet"
+            )));
+        }
+        super::items::rename_port(
+            e,
+            &sheet,
+            &old,
+            &port,
+            None,
+            binding.map(|b| (instance.name.as_str(), b)),
+        )?;
+        return Ok(format!("Entry {old} of {} is now {port}", instance.name));
+    }
     let Some(binding) = binding else {
         return Ok(if added {
             format!("Added entry {port} (a port of sheet {})", child.name)
@@ -249,6 +269,30 @@ pub(super) fn no_erc(e: &mut Editor) -> Result<String, EditError> {
     let at = place(e, &[&end])?;
     let ep = e.pin_endpoint(comp, pin);
     let designator = e.project.netlist.components[comp].designator.clone();
+    // Edit on a mark (its Outline row) moves it to the picked pin.
+    if let Some(old) = e
+        .request
+        .replace
+        .as_deref()
+        .and_then(super::items::no_erc_row)
+    {
+        let (sheet, old_ep, _) = super::items::marked_pin(e, &old)?;
+        if sheet.name != at.sheet.name {
+            return Err(EditError::new(format!(
+                "pick a pin on sheet {}, where the mark is",
+                sheet.name
+            )));
+        }
+        let mut ends: Vec<_> = sheet
+            .no_erc
+            .iter()
+            .filter(|x| **x != old_ep && **x != ep)
+            .cloned()
+            .collect();
+        ends.push(ep);
+        super::items::write_no_erc(e, sheet, &ends)?;
+        return Ok(format!("Moved the No-ERC mark to {designator}"));
+    }
     if at.sheet.no_erc.contains(&ep) || e.project.netlist.no_erc.contains(&(comp, pin)) {
         return Ok(format!("{designator} pin is already marked"));
     }
@@ -277,232 +321,6 @@ pub(super) fn no_erc(e: &mut Editor) -> Result<String, EditError> {
         }
     }
     Ok(format!("Marked {designator} No-ERC"))
-}
-
-/// The picked nets, each with the sheet that writes it and its written name.
-fn picked_nets<'a>(e: &Editor<'a>) -> Result<Vec<(&'a SheetDef, String)>, EditError> {
-    let mut ids = e.value_strs("nets");
-    if ids.is_empty() {
-        ids = e
-            .request
-            .selection
-            .iter()
-            .filter(|s| ItemRef::parse(s).is_some_and(|r| r.net().is_some()))
-            .cloned()
-            .collect();
-    }
-    if ids.is_empty() {
-        return Err(EditError::new("pick the nets"));
-    }
-    ids.iter()
-        .map(|id| {
-            let end = e.resolve(id)?;
-            let n = e
-                .net_of(&end)
-                .ok_or_else(|| EditError::new(format!("{id} is on no net")))?;
-            let at = place(e, &[&end])?;
-            let name = written_name(e, &at.instance, n).ok_or_else(|| {
-                EditError::new(format!(
-                    "{} has no name of its own; name it with a net label first",
-                    e.project.netlist.nets[n].name
-                ))
-            })?;
-            // A global rail is declared on whichever sheet declares it.
-            let sheet = match e
-                .project
-                .own
-                .sheets
-                .values()
-                .find(|s| s.nets.iter().any(|d| d.name == name))
-            {
-                Some(s) if e.project.netlist.nets[n].global => s,
-                _ => at.sheet,
-            };
-            Ok((sheet, name))
-        })
-        .collect()
-}
-
-/// `schematic.directive`: a net class or parameters on the picked nets, a differential pair of
-/// two, or a blanket over them all.
-pub(super) fn directive(e: &mut Editor) -> Result<String, EditError> {
-    let kind = e.value_str("type").unwrap_or_else(|| "net_class".into());
-    let nets = picked_nets(e)?;
-    match kind.as_str() {
-        "net_class" => {
-            let class = e.value_str("value").ok_or_else(|| EditError::new("name the net class"))?;
-            if !e.project.design.net_classes.contains_key(&class) {
-                let known: Vec<&str> = e.project.design.net_classes.keys().map(String::as_str).collect();
-                return Err(EditError::new(format!("the circuit has no net class `{class}` (it has {})", if known.is_empty() { "none".to_owned() } else { known.join(", ") })));
-            }
-            for (sheet, name) in &nets {
-                update_net(e, sheet, name, |d| d.class = Some(class.clone()))?;
-            }
-            Ok(format!("{} net(s) in class {class}", nets.len()))
-        }
-        "parameters" => {
-            let value = e.value_str("value").ok_or_else(|| EditError::new("write the parameters, such as `max_length = 50 mm`"))?;
-            let params = net_parameters(&value)?;
-            let keys: Vec<String> = params.keys().cloned().collect();
-            for (sheet, name) in &nets {
-                update_net(e, sheet, name, |d| d.params.extend(params.clone()))?;
-            }
-            Ok(format!("{} on {} net(s)", keys.join(", "), nets.len()))
-        }
-        "diff_pair" => {
-            let [(sheet, p), (other, n)] = nets.as_slice() else {
-                return Err(EditError::new("a differential pair takes two nets, positive first"));
-            };
-            if sheet.name != other.name {
-                return Err(EditError::new("a differential pair's nets are on one sheet"));
-            }
-            let name = e.value_str("value").filter(|v| !v.contains(' ')).unwrap_or_else(|| pair_name(p, n));
-            let pair = DiffPairDecl { name: name.clone(), p: p.clone(), n: n.clone(), class: None, source: Default::default() };
-            let text = diff_pair_statement(&pair).map_err(|e| EditError::new(e.0))?;
-            let block = e.block(&sheet.name)?;
-            e.insert(&block, &["diff_pair", "no_erc", "connect", "net"], &text);
-            Ok(format!("Paired {p} and {n} as {name}"))
-        }
-        "blanket" => {
-            let value = e.value_str("value").ok_or_else(|| EditError::new("write the class (`power`) or entries such as `class = power, max_length = 50 mm`"))?;
-            let Some((sheet, _)) = nets.first() else { return Err(EditError::new("pick the nets the blanket covers")) };
-            if let Some((other, _)) = nets.iter().find(|(s, _)| s.name != sheet.name) {
-                return Err(EditError::new(format!("a blanket's nets are on one sheet (`{}` and `{}`)", sheet.name, other.name)));
-            }
-            let (class, params) = blanket_entries(&value)?;
-            if let Some(class) = &class {
-                if !e.project.design.net_classes.contains_key(class) {
-                    let known: Vec<&str> = e.project.design.net_classes.keys().map(String::as_str).collect();
-                    return Err(EditError::new(format!("the circuit has no net class `{class}` (it has {})", if known.is_empty() { "none".to_owned() } else { known.join(", ") })));
-                }
-            }
-            let name = (1..).map(|i| format!("blanket{i}")).find(|n| !sheet.blankets.iter().any(|b| &b.name == n)).unwrap_or_default();
-            let mut covered: Vec<String> = nets.iter().map(|(_, n)| n.clone()).collect();
-            covered.dedup();
-            let count = covered.len();
-            let blanket = BlanketDecl { name: name.clone(), nets: covered, class, params, source: Default::default() };
-            let text = blanket_statement(&blanket).map_err(|e| EditError::new(e.0))?;
-            let block = e.block(&sheet.name)?;
-            e.insert(&block, &["blanket", "diff_pair", "no_erc", "connect", "net"], &text);
-            Ok(format!("Blanket {name} over {count} net(s)"))
-        }
-        other => Err(EditError::new(format!("the `{other}` directive isn't one of net class, parameters, differential pair or blanket"))),
-    }
-}
-
-/// A blanket's value: a class name alone (`power`), or entries (`class = power, max_length =
-/// 50 mm`) read by the `.circuit` parser itself.
-fn blanket_entries(
-    value: &str,
-) -> Result<
-    (
-        Option<String>,
-        std::collections::BTreeMap<String, crate::ir::Param>,
-    ),
-    EditError,
-> {
-    let value = value.trim();
-    if !value.contains('=') {
-        return Ok((Some(value.to_owned()), Default::default()));
-    }
-    let probe = format!("runmat 0.7\nstd 1\n\ncircuit probe {{\n    root = s\n\n    sheet s {{\n        blanket b = {{ nets = [N], {value} }}\n    }}\n}}\n");
-    let read = crate::syntax::parse_circuit("blanket", &probe);
-    let bad = || {
-        EditError::new(format!(
-            "`{value}` isn't a blanket's entries; write `class = power, max_length = 50 mm`"
-        ))
-    };
-    if !read.diagnostics.is_empty() {
-        return Err(bad());
-    }
-    let design = read.design.ok_or_else(bad)?;
-    let b = design
-        .sheets
-        .get("s")
-        .and_then(|s| s.blankets.first())
-        .ok_or_else(bad)?;
-    if b.nets != ["N"] {
-        return Err(EditError::new(
-            "pick the nets on the canvas; the value holds the class and parameters",
-        ));
-    }
-    Ok((b.class.clone(), b.params.clone()))
-}
-
-/// Rewrites net `name`'s declaration on `sheet` (or adds one) after `change`.
-fn update_net(
-    e: &mut Editor,
-    sheet: &SheetDef,
-    name: &str,
-    change: impl FnOnce(&mut NetDecl),
-) -> Result<(), EditError> {
-    let decl = sheet.nets.iter().find(|d| d.name == name);
-    let mut next = decl.cloned().unwrap_or(NetDecl {
-        name: name.to_owned(),
-        class: None,
-        global: false,
-        params: Default::default(),
-        renamed_from: None,
-        source: Default::default(),
-    });
-    change(&mut next);
-    let text = net_statement(&next).map_err(|e| EditError::new(e.0))?;
-    match decl {
-        Some(d) => e.replace(d.source.start as usize, d.source.end as usize, text),
-        None => {
-            let block = e.block(&sheet.name)?;
-            e.insert(&block, &["net", "component", "port"], &text);
-        }
-    }
-    Ok(())
-}
-
-/// A parameter set as a net statement's entries take it (`max_length = 50 mm, impedance =
-/// 90 ohm`), read by the `.circuit` parser itself so the directive writes only what reads back.
-fn net_parameters(
-    value: &str,
-) -> Result<std::collections::BTreeMap<String, crate::ir::Param>, EditError> {
-    const RESERVED: [&str; 3] = ["class", "global", "renamed_from"];
-    let probe = format!("runmat 0.7\nstd 1\n\ncircuit probe {{\n    root = s\n\n    sheet s {{\n        net N = {{ {value} }}\n    }}\n}}\n");
-    let read = crate::syntax::parse_circuit("parameters", &probe);
-    let bad = || {
-        EditError::new(format!("`{value}` isn't a parameter list; write entries such as `max_length = 50 mm, impedance = 90 ohm`"))
-    };
-    let design = read.design.ok_or_else(bad)?;
-    let decl = design
-        .sheets
-        .get("s")
-        .and_then(|s| s.nets.first())
-        .ok_or_else(bad)?;
-    if let Some(k) = RESERVED.iter().find(|k| {
-        value
-            .split(',')
-            .any(|entry| entry.split('=').next().map(str::trim) == Some(**k))
-    }) {
-        return Err(EditError::new(format!(
-            "`{k}` isn't a parameter; use the net class directive or a net label"
-        )));
-    }
-    if decl.params.is_empty() {
-        return Err(bad());
-    }
-    Ok(decl.params.clone())
-}
-
-/// `USB_P` and `USB_N` pair as `USB`.
-fn pair_name(p: &str, n: &str) -> String {
-    let common: String = p
-        .chars()
-        .zip(n.chars())
-        .take_while(|(a, b)| a == b)
-        .map(|(a, _)| a)
-        .collect();
-    let common = common.trim_end_matches(['_', '-']).to_owned();
-    if common.is_empty() {
-        format!("{p}_{n}")
-    } else {
-        common
-    }
 }
 
 /// `D[0..7]` → (`D`, `D0` … `D7`); `DATA` alone names a bus of no members yet.
@@ -550,8 +368,14 @@ pub(super) fn bus(e: &mut Editor) -> Result<String, EditError> {
         .value_str("name")
         .ok_or_else(|| EditError::new("name the bus, as D[0..7]"))?;
     let (name, members) = expand_bus(&written)?;
-    let sheet = page_sheet(e)?;
-    if sheet.buses.iter().any(|b| b.name == name) {
+    let sheet = edited_sheet(e)?;
+    // Under Edit (the request's `replace` names the bus's row) the bus is written again in place.
+    let replaced = replaced_decl(e, "bus")?;
+    if sheet
+        .buses
+        .iter()
+        .any(|b| b.name == name && Some(&b.source) != replaced.as_ref())
+    {
         return Err(EditError::new(format!(
             "sheet `{}` already has bus {name}",
             sheet.name
@@ -564,9 +388,160 @@ pub(super) fn bus(e: &mut Editor) -> Result<String, EditError> {
         source: Default::default(),
     })
     .map_err(|e| EditError::new(e.0))?;
-    let block = e.block(&sheet.name)?;
-    e.insert(&block, &["bus", "net", "component", "port"], &text);
+    write_decl(
+        e,
+        &sheet.name,
+        replaced,
+        &["bus", "net", "component", "port"],
+        &text,
+    )?;
     Ok(format!("Bus {name} with {count} member(s)"))
+}
+
+/// The sheet a bus or harness goes on: under Edit, the sheet of the row it changes.
+fn edited_sheet<'a>(e: &Editor<'a>) -> Result<&'a SheetDef, EditError> {
+    match e.request.replace.as_deref().and_then(bus_row) {
+        Some((_, sheet, _)) => e.own_sheet(sheet),
+        None => page_sheet(e),
+    }
+}
+
+/// The sheet, kind (`bus` or `harness`) and name a bus or harness row names
+/// (`bus:main/D`, `harness:main/USB`).
+pub(super) fn bus_row(id: &str) -> Option<(&str, &str, &str)> {
+    let (kind, rest) = id.split_once(':')?;
+    if kind != "bus" && kind != "harness" {
+        return None;
+    }
+    let (sheet, name) = rest.split_once('/')?;
+    (!name.is_empty()).then_some((kind, sheet, name))
+}
+
+/// The statement a `replace` row of `kind` names, when the request edits one: its source span.
+fn replaced_decl(e: &Editor, kind: &str) -> Result<Option<runmat_rules::SourceKey>, EditError> {
+    let Some((k, sheet_name, name)) = e.request.replace.as_deref().and_then(bus_row) else {
+        return Ok(None);
+    };
+    if k != kind {
+        return Ok(None);
+    }
+    decl_source(e, k, sheet_name, name).map(Some)
+}
+
+fn decl_source(
+    e: &Editor,
+    kind: &str,
+    sheet_name: &str,
+    name: &str,
+) -> Result<runmat_rules::SourceKey, EditError> {
+    let sheet = e.own_sheet(sheet_name)?;
+    let found = if kind == "bus" {
+        sheet
+            .buses
+            .iter()
+            .find(|b| b.name == name)
+            .map(|b| b.source.clone())
+    } else {
+        sheet
+            .harnesses
+            .iter()
+            .find(|h| h.name == name)
+            .map(|h| h.source.clone())
+    };
+    found.ok_or_else(|| EditError::new(format!("sheet {sheet_name} has no {kind} `{name}`")))
+}
+
+/// Writes a declaration: in place of the one `replaced` names, else after `after` in the sheet.
+fn write_decl(
+    e: &mut Editor,
+    sheet_name: &str,
+    replaced: Option<runmat_rules::SourceKey>,
+    after: &[&str],
+    text: &str,
+) -> Result<(), EditError> {
+    match replaced {
+        Some(old) => e.replace(old.start as usize, old.end as usize, text.trim().to_owned()),
+        None => {
+            let block = e.block(sheet_name)?;
+            e.insert(&block, after, text);
+        }
+    }
+    Ok(())
+}
+
+/// `circuit.delete` on a bus or harness row: its declaration goes. The nets that used its
+/// members keep their names.
+pub(super) fn delete_bus(
+    e: &mut Editor,
+    kind: &str,
+    sheet_name: &str,
+    name: &str,
+) -> Result<String, EditError> {
+    let source = decl_source(e, kind, sheet_name, name)?;
+    if kind == "bus" {
+        let sheet = e.own_sheet(sheet_name)?;
+        let bound = sheet.instances.iter().find_map(|i| {
+            i.bindings.iter().find_map(|(port, b)| {
+                matches!(b, Binding::BusIndexed { bus, .. } if bus == name)
+                    .then(|| format!("{}.{port}", i.name))
+            })
+        });
+        if let Some(at) = bound {
+            return Err(EditError::new(format!(
+                "bus {name} is bound to {at}; bind that port to something else first"
+            )));
+        }
+    }
+    e.remove_statement(source.start as usize, source.end as usize);
+    Ok(format!("{kind} {name}"))
+}
+
+/// The values Edit reopens a bus (`D[0..7]`) or a harness (its name and interface) in.
+pub(super) fn bus_form(
+    project: &crate::runtime::Project,
+    kind: &str,
+    sheet_name: &str,
+    name: &str,
+) -> Result<(&'static str, serde_json::Value), EditError> {
+    use serde_json::json;
+    let sheet = project
+        .design
+        .sheets
+        .get(sheet_name)
+        .ok_or_else(|| EditError::new(format!("the circuit has no sheet `{sheet_name}`")))?;
+    if kind == "harness" {
+        let h = sheet
+            .harnesses
+            .iter()
+            .find(|h| h.name == name)
+            .ok_or_else(|| EditError::new(format!("sheet {sheet_name} has no harness `{name}`")))?;
+        return Ok((
+            "schematic.place-harness",
+            json!({ "name": h.name, "interface": h.interface }),
+        ));
+    }
+    let b = sheet
+        .buses
+        .iter()
+        .find(|b| b.name == name)
+        .ok_or_else(|| EditError::new(format!("sheet {sheet_name} has no bus `{name}`")))?;
+    Ok(("schematic.place-bus", json!({ "name": bus_written(b) })))
+}
+
+/// A bus as Bus writes it: `D[first..last]` from its first and last members (`D0` … `D7`),
+/// else its name alone when they aren't numbered.
+fn bus_written(b: &BusDecl) -> String {
+    let index = |m: &String| {
+        m.strip_prefix(b.name.as_str())
+            .and_then(|i| i.parse::<u32>().ok())
+    };
+    match (
+        b.members.first().and_then(index),
+        b.members.last().and_then(index),
+    ) {
+        (Some(first), Some(last)) => format!("{}[{first}..{last}]", b.name),
+        _ => b.name.clone(),
+    }
 }
 
 /// `schematic.place-harness`: declares a harness of one of the circuit's interfaces.
@@ -582,8 +557,13 @@ pub(super) fn harness(e: &mut Editor) -> Result<String, EditError> {
             "the circuit declares no interface `{interface}`"
         )));
     }
-    let sheet = page_sheet(e)?;
-    if sheet.harnesses.iter().any(|h| h.name == name) {
+    let sheet = edited_sheet(e)?;
+    let replaced = replaced_decl(e, "harness")?;
+    if sheet
+        .harnesses
+        .iter()
+        .any(|h| h.name == name && Some(&h.source) != replaced.as_ref())
+    {
         return Err(EditError::new(format!(
             "sheet `{}` already has harness {name}",
             sheet.name
@@ -595,11 +575,114 @@ pub(super) fn harness(e: &mut Editor) -> Result<String, EditError> {
         source: Default::default(),
     })
     .map_err(|e| EditError::new(e.0))?;
-    let block = e.block(&sheet.name)?;
-    e.insert(
-        &block,
+    write_decl(
+        e,
+        &sheet.name,
+        replaced,
         &["harness", "bus", "net", "component", "port"],
         &text,
-    );
+    )?;
     Ok(format!("Harness {name} ({interface})"))
+}
+
+/// `schematic.edit-sheet-symbol`: the selected sheet symbol's instance name, sheet and channels,
+/// as Sheet symbol placed them. An empty field keeps what the symbol has. A new name keeps the old
+/// one in `renamed_from`, so the board keeps the channel's parts, and the sheet's connections to
+/// the symbol's entries follow it. A sheet the file doesn't have is added empty, as Sheet symbol
+/// adds it.
+pub(in crate::runtime) fn edit_sheet_symbol(
+    project: &crate::runtime::Project,
+    request: &crate::runtime::edit::EditRequest,
+) -> Result<crate::runtime::edit::EditOutput, EditError> {
+    let e = Editor::new(project, request);
+    let (parent, instance, _) = picked_instance(&e)?;
+    let name = e.value_str("name").unwrap_or_else(|| instance.name.clone());
+    let child = e
+        .value_str("sheet")
+        .unwrap_or_else(|| instance.sheet.clone());
+    let channels = e
+        .value_u32("channels")
+        .unwrap_or_else(|| instance.repeat.unwrap_or(1))
+        .max(1);
+    if name != instance.name
+        && (parent.instances.iter().any(|i| i.name == name)
+            || parent.components.iter().any(|c| c.name == name))
+    {
+        return Err(EditError::new(format!(
+            "sheet `{}` already has `{name}`",
+            parent.name
+        )));
+    }
+    if child == parent.name {
+        return Err(EditError::new("a sheet can't hold an instance of itself"));
+    }
+    let mut own = project.own.clone();
+    if !project.design.sheets.contains_key(&child) {
+        own.sheets.insert(
+            child.clone(),
+            SheetDef {
+                name: child.clone(),
+                ..SheetDef::default()
+            },
+        );
+    }
+    let def = own
+        .sheets
+        .get_mut(&parent.name)
+        .expect("the file's own sheet");
+    let at = def
+        .instances
+        .iter()
+        .position(|i| i.name == instance.name)
+        .expect("found above");
+    let edited = SheetInstance {
+        name: name.clone(),
+        sheet: child.clone(),
+        repeat: (channels > 1).then_some(channels),
+        designators: if channels > 1 {
+            instance.designators.clone()
+        } else {
+            None
+        },
+        renamed_from: if name == instance.name {
+            instance.renamed_from.clone()
+        } else {
+            Some(
+                instance
+                    .renamed_from
+                    .clone()
+                    .unwrap_or_else(|| instance.name.clone()),
+            )
+        },
+        ..instance.clone()
+    };
+    if edited == *instance {
+        return Ok(crate::runtime::edit::EditOutput {
+            report: None,
+            summary: format!("{} unchanged", instance.name),
+            files: Vec::new(),
+        });
+    }
+    if name != instance.name {
+        for connection in &mut def.connections {
+            for end in &mut connection.ends {
+                if let crate::ir::Endpoint::InstancePort { instance: of, .. } = end {
+                    if *of == instance.name {
+                        *of = name.clone();
+                    }
+                }
+            }
+        }
+    }
+    def.instances[at] = edited;
+    let repeats = if channels > 1 {
+        format!(", {channels} channels")
+    } else {
+        String::new()
+    };
+    crate::runtime::set_property::circuit_change(
+        project,
+        &own,
+        format!("sheet symbol {name} ({child}{repeats})"),
+    )
 }

@@ -299,9 +299,7 @@ fn environment_requirements_hold(
         valid = false;
     }
     for requirement in requirements {
-        let Some(required) =
-            super::values::typed_quantity(requirement, PhysicalDimension::TEMPERATURE)
-        else {
+        let Some(required) = typed_quantity(requirement, PhysicalDimension::TEMPERATURE) else {
             error(
                 declaration,
                 "operating temperature requires a temperature quantity",
@@ -447,4 +445,29 @@ fn associations(
             },
         })
         .collect()
+}
+
+fn typed_quantity(value: &crate::CheckedExpression, dimension: PhysicalDimension) -> Option<f64> {
+    value
+        .value_type
+        .is_quantity(dimension.into())
+        .then(|| canonical_scalar(value))?
+}
+
+fn canonical_scalar(value: &crate::CheckedExpression) -> Option<f64> {
+    match &value.kind {
+        CheckedExpressionKind::Number(source) => source.parse().ok(),
+        CheckedExpressionKind::CadParameterValue(source) => Some(source.value_si()),
+        CheckedExpressionKind::Quantity { value, unit, .. } => {
+            unit.to_canonical(canonical_scalar(value)?).ok()
+        }
+        CheckedExpressionKind::Unary { operator, operand } => {
+            let value = canonical_scalar(operand)?;
+            Some(match operator {
+                runmat_language::FeaUnaryOperator::Positive => value,
+                runmat_language::FeaUnaryOperator::Negative => -value,
+            })
+        }
+        _ => None,
+    }
 }

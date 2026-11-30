@@ -193,10 +193,10 @@ study static {
 fn source_overlay_checks_unsaved_root_without_mutating_the_filesystem() {
     let _filesystem = runmat_filesystem::provider_override_lock();
     let temporary = tempdir().unwrap();
-    let imported = temporary.path().join("materials.fea");
-    let imported_source = r#"material steel {
+    let imported = temporary.path().join("materials.module");
+    let imported_source = r#"material steel = {
     mass_density = 7850 kg/m^3
-    elastic {
+    elastic = {
         youngs_modulus = 200 GPa
         poisson_ratio = 0.3
     }
@@ -207,7 +207,7 @@ fn source_overlay_checks_unsaved_root_without_mutating_the_filesystem() {
     let path = temporary.path().join("main.fea");
     fs::write(&path, "this saved source is intentionally invalid\n").unwrap();
     let source = r#"
-import material steel from "./materials.fea"
+import { steel } from "./materials.module"
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -282,8 +282,8 @@ fn prepared_source_reports_exact_deduplicated_runmat_function_requests() {
     let temporary = tempdir().unwrap();
     let path = temporary.path().join("main.fea");
     fs::write(&path, "this saved source is intentionally invalid\n").unwrap();
-    let source = b"import function impactPulse from \"./signals.m\"\n\
-import function impactPulse from \"./signals.m\"\n";
+    let source = b"import { impactPulse } from \"./signals.m\"\n\
+import { impactPulse } from \"./signals.m\"\n";
 
     let prepared =
         prepare_fea_sources_in_root(temporary.path(), &path, &[(path.clone(), source.to_vec())])
@@ -320,7 +320,7 @@ fn prepared_dependency_closure_keeps_unavailable_import_targets() {
     let temporary = tempdir().unwrap();
     let path = temporary.path().join("main.fea");
     let prepared = prepare_fea_sources_in_root(temporary.path(), &path, &[(
-        path.clone(), b"import model supports from \"./missing.fea\"\nmodel assembly { include model.supports }\n".to_vec(),
+        path.clone(), b"import { supports } from \"./missing.fea\"\nmodel assembly { include model.supports }\n".to_vec(),
     )]).unwrap();
     assert!(prepared
         .source_dependencies()
@@ -343,7 +343,7 @@ fn source_check_status_distinguishes_invalid_and_incomplete_facts() {
     assert_eq!(invalid_report.status, super::FeaCheckStatus::Invalid);
     assert!(!invalid_report.diagnostics.is_empty());
 
-    let source = b"import function impactPulse from \"./signals.m\"\n";
+    let source = b"import { impactPulse } from \"./signals.m\"\n";
     let incomplete =
         prepare_fea_sources_in_root(temporary.path(), &path, &[(path.clone(), source.to_vec())])
             .unwrap()
@@ -521,7 +521,7 @@ fn immutable_snapshot_discovers_modules_and_geometry_before_checking() {
     let root_path = LogicalSourcePath::new("main.fea").unwrap();
     let root = super::FeaSourceSnapshotBuilder::source_module(
         root_path,
-        br#"import material steel from "./materials.fea"
+        br#"import { steel } from "./materials.module"
 geometry bracket {
     file = "./geometry/box.brep"
     units = m
@@ -532,14 +532,14 @@ geometry bracket {
 
     assert_eq!(
         builder.missing_module_paths().unwrap(),
-        vec![LogicalSourcePath::new("materials.fea").unwrap()]
+        vec![LogicalSourcePath::new("materials.module").unwrap()]
     );
     builder
         .add_module(super::FeaSourceSnapshotBuilder::source_module(
-            LogicalSourcePath::new("materials.fea").unwrap(),
-            br#"material steel {
+            LogicalSourcePath::new("materials.module").unwrap(),
+            br#"material steel = {
     mass_density = 7850 kg/m^3
-    elastic {
+    elastic = {
         youngs_modulus = 200 GPa
         poisson_ratio = 0.3
     }
@@ -593,7 +593,7 @@ fn filesystem_host_confines_imports_to_the_declared_root() {
     let path = source_root.join("main.fea");
     fs::write(
         &path,
-        "import model escaped from \"../outside.fea\"\nmodel local {}\n",
+        "import { escaped } from \"../outside.fea\"\nmodel local {}\n",
     )
     .unwrap();
 
@@ -737,6 +737,7 @@ fn checked_study_realizes_shared_case_membership_without_duplicate_actions() {
     let _filesystem = runmat_filesystem::provider_override_lock();
     let temporary = tempdir().unwrap();
     let source = r#"
+import { steel } from "./materials.module"
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -760,13 +761,6 @@ mesh volume on geometry.part {
         order = linear
         target_size = 0.1 m
         maximum_deviation = 0.01 m
-    }
-}
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
     }
 }
 model structure {
@@ -806,6 +800,11 @@ study static {
 "#;
     let path = temporary.path().join("main.fea");
     fs::write(&path, source).unwrap();
+    fs::write(
+        temporary.path().join("materials.module"),
+        "material steel = {\n    mass_density = 7850 kg/m^3\n    elastic = { youngs_modulus = 200 GPa, poisson_ratio = 0.3 }\n}\n",
+    )
+    .unwrap();
     let program = check_fea_path_in_root(temporary.path(), &path).unwrap();
     assert!(program.is_valid(), "{:#?}", program.diagnostics);
 
@@ -1196,4 +1195,79 @@ study static {
         mismatch,
         runmat_analysis_fea::study::AnalysisStudyCompilationError::GeometryMeshMismatch
     ));
+}
+
+#[test]
+fn immutable_snapshot_reads_an_imported_design_and_inspects_its_path() {
+    let _filesystem = runmat_filesystem::provider_override_lock();
+    let temporary = tempdir().unwrap();
+    let root = super::FeaSourceSnapshotBuilder::source_module(
+        LogicalSourcePath::new("simulation/main.fea").unwrap(),
+        br#"import { bracket } from "../parts/bracket.part"
+
+geometry bracket {
+    design = bracket
+}
+"#,
+    );
+    let mut builder = super::FeaSourceSnapshotBuilder::new(temporary.path(), root).unwrap();
+    let design = LogicalSourcePath::new("parts/bracket.part").unwrap();
+    // The graph reads the part for the name it declares.
+    assert_eq!(
+        builder.missing_module_paths().unwrap(),
+        vec![design.clone()]
+    );
+    builder
+        .add_module(super::FeaSourceSnapshotBuilder::source_module(
+            design.clone(),
+            b"part bracket {\n}\n".to_vec(),
+        ))
+        .unwrap();
+    assert!(builder.missing_module_paths().unwrap().is_empty());
+    let prepared = builder.prepare().unwrap();
+    let requests = prepared.requests(Vec::new(), Vec::new()).unwrap();
+    // The geometry is inspected at the design's path, as `file = "../parts/bracket.part"` was.
+    assert_eq!(requests.geometry.len(), 1);
+    assert_eq!(requests.geometry[0].logical_path, design);
+    assert_eq!(requests.geometry[0].source_units, None);
+    assert!(prepared.source_dependencies().unwrap().contains(&design));
+}
+
+/// A material lives in a `.module` the study imports. The module's bytes are study source: a
+/// changed material changes the checked revision and the module's digest.
+#[test]
+fn a_changed_module_material_changes_the_checked_revision() {
+    let _filesystem = runmat_filesystem::provider_override_lock();
+    let temporary = tempdir().unwrap();
+    let path = temporary.path().join("main.fea");
+    fs::write(&path, "import { steel } from \"./materials.module\"\n").unwrap();
+    let module = temporary.path().join("materials.module");
+    let check = |modulus: &str| {
+        fs::write(
+            &module,
+            format!(
+                "material steel = {{ mass_density = 7850 kg/m^3, elastic = {{ youngs_modulus = {modulus}, poisson_ratio = 0.3 }} }}\n"
+            ),
+        )
+        .unwrap();
+        let checked = prepare_fea_path_in_root(temporary.path(), &path)
+            .unwrap()
+            .check(Vec::new(), Vec::new())
+            .unwrap();
+        assert!(
+            checked.program.is_valid(),
+            "{:#?}",
+            checked.program.bound.graph.diagnostics
+        );
+        let digest = checked.program.bound.graph.source_digests()
+            [&LogicalSourcePath::new("materials.module").unwrap()];
+        (checked.check_result().revision, digest)
+    };
+    let (first, first_digest) = check("200 GPa");
+    let (same, same_digest) = check("200 GPa");
+    let (changed, changed_digest) = check("210 GPa");
+    assert_eq!(first, same);
+    assert_eq!(first_digest, same_digest);
+    assert_ne!(first, changed);
+    assert_ne!(first_digest, changed_digest);
 }

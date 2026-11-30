@@ -82,7 +82,7 @@ Evidence kind: ExecutionEquivalence. Criterion: Add resource-aware scoped shared
 | linear_structural | canonical_mixed_topology | native_process | OPEN |  |
 | linear_structural | canonical_mixed_topology | durable | OPEN |  |
 | linear_structural | canonical_mixed_topology | remote_execution | OPEN |  |
-| linear_structural | canonical_mixed_topology | parallel_cpu | PARTIAL | `runmat-analysis-fea[lib]::tests::admitted_parallel_solid_recovery_matches_serial_static_fields_exactly` (crates/runmat-analysis/fea/src/tests.rs:5000) - Admitted parallel solid recovery matches the serial static fields exactly; assembly and solve parallelism and accelerator or remote placement are not covered. |
+| linear_structural | canonical_mixed_topology | parallel_cpu | PARTIAL | `runmat-analysis-fea[lib]::tests::admitted_parallel_solid_recovery_matches_serial_static_fields_exactly` (crates/runmat-analysis/fea/src/tests.rs:4998) - Admitted parallel solid recovery matches the serial static fields exactly; assembly and solve parallelism and accelerator or remote placement are not covered. |
 | linear_structural | canonical_mixed_topology | domain_decomposed | OPEN |  |
 | linear_structural | canonical_mixed_topology | claimed_accelerator | OPEN |  |
 

@@ -6,12 +6,23 @@ use runmat_design_tools::{call, dependencies, dependency_closure, dependency_fil
 use serde_json::{json, Value};
 
 const BRACKET: &str = include_str!("../../runmat-cad/tests/corpus/documents/bracket.part");
+/// The corpus's `materials.module`, which the bracket imports its aluminum from.
+const MATERIALS: &str = include_str!("../../runmat-cad/tests/corpus/materials.module");
 const IO_CIRCUIT: &str = include_str!("../../runmat-circuit/tests/projects/io/io.circuit");
 const IO_LAYOUT: &str = include_str!("../../runmat-circuit/tests/projects/io/io.circuit.layout");
 const IO_LOCK: &str = include_str!("../../runmat-circuit/tests/projects/io/io.circuit.lock");
 
+/// The bracket in `/p` beside its materials module (the corpus keeps the module a folder up).
+fn bracket() -> String {
+    BRACKET.replace("\"../materials.module\"", "\"./materials.module\"")
+}
+
 fn part_files() -> Files {
-    [("/p/bracket.part".to_owned(), BRACKET.to_owned())].into()
+    [
+        ("/p/bracket.part".to_owned(), bracket()),
+        ("/p/materials.module".to_owned(), MATERIALS.to_owned()),
+    ]
+    .into()
 }
 
 fn io_files(start: &str) -> Files {
@@ -37,6 +48,29 @@ fn ok(name: &str, input: Value, files: &Files) -> Value {
     }
 }
 
+/// design.check regenerates a part in the workspace's files: a depth imported from a module
+/// resolves, as it does in the Desktop, and the part checks clean.
+#[test]
+fn check_reads_a_parts_module_imports_from_the_workspace() {
+    let plate = "import { wall_t } from \"./shop.module\"\n\npart plate {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature body = extrude(profile = sketch.s, distance = wall_t)\n}\n";
+    let files: Files = [
+        ("/p/plate.part".to_owned(), plate.to_owned()),
+        (
+            "/p/shop.module".to_owned(),
+            "input wall_t : length = 3 mm\n".to_owned(),
+        ),
+    ]
+    .into();
+    let out = ok("design.check", json!({ "path": "/p/plate.part" }), &files);
+    assert_eq!(out["errors"], 0, "{out:#}");
+    assert!(
+        out["features"]
+            .as_array()
+            .is_some_and(|f| f.iter().any(|f| f["id"] == "body")),
+        "{out:#}"
+    );
+}
+
 #[test]
 fn check_reports_the_root_cause_with_the_features_it_failed_and_where() {
     let out = ok(
@@ -60,11 +94,12 @@ fn check_reports_the_root_cause_with_the_features_it_failed_and_where() {
     );
     let range = &root["range"];
     let line = range["line"].as_u64().unwrap() as usize;
-    let text = BRACKET.lines().nth(line - 1).unwrap();
+    let source = bracket();
+    let text = source.lines().nth(line - 1).unwrap();
     assert!(
         text.contains("round_missing")
             || text.contains("s1.l9")
-            || BRACKET
+            || source
                 .lines()
                 .nth(line)
                 .is_some_and(|l| l.contains("s1.l9")),
@@ -84,12 +119,12 @@ fn check_reports_the_root_cause_with_the_features_it_failed_and_where() {
 fn syntax_errors_come_back_as_diagnostics_at_their_line() {
     let files: Files = [(
         "/p/x.part".to_owned(),
-        "runmat 0.7\nstd 1\n\npart x {\n  feature ±\n}\n".to_owned(),
+        "part x {\n  feature ±\n}\n".to_owned(),
     )]
     .into();
     let out = ok("design.check", json!({ "path": "/p/x.part" }), &files);
     assert_eq!(out["ok"], false);
-    assert_eq!(out["diagnostics"][0]["range"]["line"], 5, "{out:#}");
+    assert_eq!(out["diagnostics"][0]["range"]["line"], 2, "{out:#}");
 }
 
 #[test]
@@ -134,12 +169,21 @@ fn inspect_finds_faces_by_name_and_mass_properties() {
 /// part and the material it looked for. Its geometry is still measured.
 #[test]
 fn inspect_reports_an_unknown_materials_mass_as_unknown() {
-    let unknown = BRACKET.replace(
-        "material = \"material.aluminum\"",
-        "material = \"material.unobtainium\"",
-    );
-    assert_ne!(unknown, BRACKET);
-    let files: Files = [("/p/bracket.part".to_owned(), unknown.clone())].into();
+    let unknown = bracket()
+        .replace(
+            "material = material.aluminum",
+            "material = material.unobtainium",
+        )
+        .replace("import { aluminum }", "import { unobtainium }");
+    assert_ne!(unknown, bracket());
+    let files: Files = [
+        ("/p/bracket.part".to_owned(), unknown.clone()),
+        (
+            "/p/materials.module".to_owned(),
+            "material unobtainium = {}\n".to_owned(),
+        ),
+    ]
+    .into();
     let out = ok(
         "design.inspect",
         json!({ "path": "/p/bracket.part", "sections": ["mass"] }),
@@ -150,7 +194,7 @@ fn inspect_reports_an_unknown_materials_mass_as_unknown() {
         assert!(mass[unknown_field].is_null(), "{unknown_field}: {mass:#}");
     }
     let reason = mass["unknown"].as_str().unwrap();
-    assert!(reason.contains("`material.unobtainium`"), "{reason}");
+    assert!(reason.contains("material `unobtainium`"), "{reason}");
     assert!(mass["volume_mm3"].as_f64().unwrap() > 30_000.0, "{mass:#}");
     assert!(
         mass["principal_axes"][0]["moment_kg_mm2"].is_null(),
@@ -158,7 +202,7 @@ fn inspect_reports_an_unknown_materials_mass_as_unknown() {
     );
     let notes = out["notes"].to_string();
     assert!(
-        notes.contains("/p/bracket.part: mass unknown: no density is known for material `material.unobtainium`"),
+        notes.contains("/p/bracket.part: mass unknown: material `unobtainium` (/p/materials.module) has no `mass_density`"),
         "{notes}"
     );
     // A `density` given to the call is used as written.
@@ -173,8 +217,8 @@ fn inspect_reports_an_unknown_materials_mass_as_unknown() {
         "{out:#}"
     );
     // With no material at all, the reason says so.
-    let bare = BRACKET.replace(", material = \"material.aluminum\"", "");
-    assert_ne!(bare, BRACKET);
+    let bare = bracket().replace(", material = material.aluminum", "");
+    assert_ne!(bare, bracket());
     let files: Files = [("/p/bracket.part".to_owned(), bare)].into();
     let out = ok(
         "design.inspect",
@@ -254,7 +298,7 @@ fn export_set_regenerates_with_input_values_for_one_export() {
 #[test]
 fn propose_edit_stages_text_with_the_dimension_diff_and_a_patch_that_keeps_and_undoes_it() {
     let files = part_files();
-    let next = BRACKET.replace(
+    let next = bracket().replace(
         "input width : length = 80 mm",
         "input width : length = 90 mm",
     );
@@ -273,8 +317,8 @@ fn propose_edit_stages_text_with_the_dimension_diff_and_a_patch_that_keeps_and_u
     assert_eq!(keep["tool"], "runmat.apply_patch");
     let edit = &keep["arguments"]["edits"][0];
     let old = edit["oldText"].as_str().unwrap();
-    assert_eq!(BRACKET.matches(old).count(), 1);
-    let kept = BRACKET.replacen(old, edit["newText"].as_str().unwrap(), 1);
+    assert_eq!(bracket().matches(old).count(), 1);
+    let kept = bracket().replacen(old, edit["newText"].as_str().unwrap(), 1);
     assert_eq!(kept, next);
     let undo = &out["undo"][0]["arguments"]["edits"][0];
     let back = kept.replacen(
@@ -282,7 +326,7 @@ fn propose_edit_stages_text_with_the_dimension_diff_and_a_patch_that_keeps_and_u
         undo["newText"].as_str().unwrap(),
         1,
     );
-    assert_eq!(back, BRACKET);
+    assert_eq!(back, bracket());
 }
 
 #[test]
@@ -295,7 +339,7 @@ fn propose_edit_runs_catalog_commands_and_rejects_unknown_ones() {
     );
     assert_eq!(out["files"][0]["path"], "/p/bracket.part");
     let after = out["files"][0]["text"].as_str().unwrap();
-    assert_ne!(after, BRACKET);
+    assert_ne!(after, bracket());
     // Suppressing the broken fillet clears the error.
     assert_eq!(out["ok"], true, "{:#}", out["diagnostics"]);
     let err = call(
@@ -530,38 +574,43 @@ fn render_draws_a_part_view_to_a_png() {
 /// `dependencies` lists the folder for a host to read, and `dependency_files` names the file.
 #[test]
 fn a_folder_dependency_resolves_to_the_file_declaring_the_symbol() {
-    let part = |name: &str| BRACKET.replace("bracket", name);
-    let drawing = r#"runmat 0.7
-std 1
+    let part = |name: &str| bracket().replace("bracket", name);
+    let drawing = r#"import { bracket } from "."
 
 drawing sheet {
     format a3 = {
-        size = { size = iso, name = A3 },
-        title_block = [{ label = Sheet, source = { source = sheet_number } }]
+        size = iso(name = A3)
+        title_block = [{ label = Sheet, source = sheet_number() }]
     }
 
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
+    sheet s1 {
+        format = a3
+        scale = 1/1
+        projection = third_angle
 
-    view front = standard(
-        orientation = front,
-        sheet = "1",
-        model = { part = bracket },
-        at = [130, 120],
-        display = hidden_lines
-    )
+        view front = standard(
+            orientation = front,
+            model = bracket,
+            at = [130, 120] mm,
+            display = hidden_lines,
+        )
+    }
 }
 "#;
     assert!(
-        BRACKET.contains("part bracket"),
+        bracket().contains("part bracket"),
         "the corpus part declares `part bracket`"
     );
     let all: Files = [
         ("/p/d/sheet.drawing".to_owned(), drawing.to_owned()),
         ("/p/d/bracket_v2.part".to_owned(), part("bracket")),
         ("/p/d/other.part".to_owned(), part("other")),
-        // The layout's circuit, in a file not named for it.
+        // The layout's circuit, in a file not named for it, imported from the folder.
         ("/b/main.circuit".to_owned(), IO_CIRCUIT.to_owned()),
-        ("/b/io.circuit.layout".to_owned(), IO_LAYOUT.to_owned()),
+        (
+            "/b/io.circuit.layout".to_owned(),
+            IO_LAYOUT.replacen("from \"./io.circuit\"", "from \".\"", 1),
+        ),
     ]
     .into();
     let project: Vec<String> = all.keys().cloned().collect();
@@ -597,15 +646,12 @@ drawing sheet {
         dependency_files("/p/d/sheet.drawing", drawing, &files),
         ["/p/d/bracket_v2.part"]
     );
-    let board = dependency_files("/b/io.circuit.layout", IO_LAYOUT, &all);
+    let board = dependency_files("/b/io.circuit.layout", &all["/b/io.circuit.layout"], &all);
     assert!(board.contains(&"/b/main.circuit".to_owned()), "{board:?}");
     assert!(board.iter().all(|p| !p.ends_with('/')), "{board:?}");
 }
 
-const TUBE: &str = r#"runmat 0.7
-std 1
-
-part tube {
+const TUBE: &str = r#"part tube {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])
         l2 = line(start = l1.end, end = [10 mm, 10 mm])
@@ -641,7 +687,7 @@ fn propose_edit_creates_a_new_part_and_an_assembly_that_places_it() {
     // Kept, the tube is a file an assembly can place.
     let mut kept = files.clone();
     kept.insert("/p/tube.part".into(), TUBE.into());
-    let assembly = "runmat 0.7\nstd 1\n\nassembly skid {\n    use part tube as left\n    use part tube as right {\n        placement = { placement = offset, offset = { translation = [40 mm, 0 mm, 0 mm] } }\n    }\n}\n";
+    let assembly = "import { tube } from \".\"\n\nassembly skid {\n    instance left : tube\n    instance right : tube = {\n        placement = offset(translation = [40 mm, 0 mm, 0 mm])\n    }\n}\n";
     let out = ok(
         "design.propose_edit",
         json!({ "path": "/p/skid.assembly", "text": assembly }),
@@ -689,13 +735,18 @@ fn a_call_as_json_answers_data_or_a_coded_error() {
 
 #[test]
 fn an_assembly_reports_interference_by_name_and_mass_from_its_materials() {
-    let plate = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body, material = \"material.aluminum_6061\" }\n}\n";
+    let plate = "import { aluminum_6061 } from \"./materials.module\"\n\npart plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body, material = material.aluminum_6061 }\n}\n";
     // The upper plate sinks 5 mm into the lower one.
-    let pair = "runmat 0.7\nstd 1\n\nassembly pair {\n    use part plate as lower\n    use part plate as upper {\n        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 5 mm] } }\n    }\n}\n";
-    let files: Files = [("/p/plate.part", plate), ("/p/pair.assembly", pair)]
-        .into_iter()
-        .map(|(k, v)| (k.to_owned(), v.to_owned()))
-        .collect();
+    let pair = "import { plate } from \".\"\n\nassembly pair {\n    instance lower : plate\n    instance upper : plate = {\n        placement = offset(translation = [0 mm, 0 mm, 5 mm])\n    }\n}\n";
+    let materials = "material aluminum_6061 = {\n    mass_density = 2700 kg/m^3\n}\n";
+    let files: Files = [
+        ("/p/plate.part", plate),
+        ("/p/pair.assembly", pair),
+        ("/p/materials.module", materials),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    .collect();
     let out = ok(
         "design.inspect",
         json!({ "path": "/p/pair.assembly", "sections": ["interference", "mass"] }),
@@ -728,9 +779,9 @@ fn an_assembly_reports_interference_by_name_and_mass_from_its_materials() {
 
 #[test]
 fn an_interference_check_limited_to_a_change_checks_only_its_pairs() {
-    let plate = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body, material = \"material.aluminum_6061\" }\n}\n";
+    let plate = "import { aluminum_6061 } from \"./materials.module\"\n\npart plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body, material = material.aluminum_6061 }\n}\n";
     // lower and upper already overlap; the change adds `skid`, 500 mm away from both.
-    let trio = "runmat 0.7\nstd 1\n\nassembly trio {\n    use part plate as lower\n    use part plate as upper {\n        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 5 mm] } }\n    }\n    use part plate as skid {\n        placement = { placement = offset, offset = { translation = [500 mm, 0 mm, 0 mm] } }\n    }\n}\n";
+    let trio = "import { plate } from \".\"\n\nassembly trio {\n    instance lower : plate\n    instance upper : plate = {\n        placement = offset(translation = [0 mm, 0 mm, 5 mm])\n    }\n    instance skid : plate = {\n        placement = offset(translation = [500 mm, 0 mm, 0 mm])\n    }\n}\n";
     let files: Files = [("/p/plate.part", plate), ("/p/trio.assembly", trio)]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
@@ -819,8 +870,8 @@ fn assert_plate_overlap(interference: &Value) {
 
 #[test]
 fn the_surface_section_finds_the_face_and_normal_under_a_point() {
-    let plate = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body }\n}\n";
-    let lifted = "runmat 0.7\nstd 1\n\nassembly lifted {\n    use part plate as base {\n        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 100 mm] } }\n    }\n}\n";
+    let plate = "part plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body }\n}\n";
+    let lifted = "import { plate } from \".\"\n\nassembly lifted {\n    instance base : plate = {\n        placement = offset(translation = [0 mm, 0 mm, 100 mm])\n    }\n}\n";
     let files: Files = [("/p/plate.part", plate), ("/p/lifted.assembly", lifted)]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
@@ -893,8 +944,8 @@ fn the_surface_section_finds_the_face_and_normal_under_a_point() {
 /// origin lands on the point, its X toward the given axis (a quarter turn about Z from its start).
 #[test]
 fn a_flat_connector_seats_a_fastened_part_at_a_point_and_axis() {
-    let plate = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body }\n}\n";
-    let rig = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part plate as base\n    use part plate as foot {\n        fixed = false\n    }\n    connector mount = { occurrence = [{ name = base }], at = [40 mm, 25 mm, 0 mm], z = [0, 0, 1], x = [0, 1, 0] }\n    connector top = { occurrence = [{ name = foot }] }\n    mate seat = { kind = { mate = fasten }, a = mount, b = top }\n}\n";
+    let plate = "part plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body }\n}\n";
+    let rig = "import { plate } from \".\"\n\nassembly rig {\n    instance base : plate\n    instance foot : plate = {\n        fixed = false\n    }\n    connector mount = { occurrence = [{ name = base }], at = [40 mm, 25 mm, 0 mm], z = [0, 0, 1], x = [0, 1, 0] }\n    connector top = { occurrence = [{ name = foot }] }\n    mate seat = { kind = { mate = fasten }, a = mount, b = top }\n}\n";
     let files: Files = [("/p/plate.part", plate), ("/p/rig.assembly", rig)]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v.to_owned()))

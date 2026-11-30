@@ -208,12 +208,12 @@ mod tests {
     simulation front_end {
         sheet = channel
         source VIN = { p = net.IN, ac = 1 V, pulse = { from = 0.25 V, to = 1.75 V, delay = 2 us, rise = 10 ns } }
-        source V5 = { p = "net.+5V", dc = 5 V }
-        source V3 = { p = "net.+3V3", dc = 3.3 V }
+        source V5 = { p = net."+5V", dc = 5 V }
+        source V3 = { p = net."+3V3", dc = 3.3 V }
         source VR = { p = net.VREF, dc = 4.096 V }
         model OPA171 = { opamp = { a0 = 1000000, gbw = 3 MHz, sr = 1500000, rout = 10 ohm, vdrop = 0.02 V }, pins = ["IN+", "IN-", OUT, "V+", "V-"] }
-        analysis response = ac { from = 100 Hz, to = 100 MHz, points = 20 }
-        analysis spread = monte_carlo { of = response, runs = 200, seed = 7 }
+        analysis response : ac = { from = 100 Hz, to = 100 MHz, points = 20 }
+        analysis spread : monte_carlo = { of = response, runs = 200, seed = 7 }
         probe = [net.IN, net.AIN]
         measure f3db = { of = response, bandwidth = net.AIN }
         measure f3db_spread = { of = spread, bandwidth = net.AIN }

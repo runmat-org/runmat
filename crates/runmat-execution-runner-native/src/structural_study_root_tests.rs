@@ -57,6 +57,7 @@ fn typed_study_root_round_trips_exact_analysis_definition() {
     assert_eq!(std::ptr::from_ref(owned.as_ref()), allocation);
 
     let temporary = tempfile::tempdir().unwrap();
+    std::fs::write(temporary.path().join("materials.module"), MATERIALS).unwrap();
     let path = temporary.path().join("main.fea");
     std::fs::write(&path, SOURCE).unwrap();
     let checked =
@@ -254,6 +255,7 @@ async fn typed_sweep_root_executes_geometry_mesh_compilation_and_solve_over_quic
         "[package]\nname = \"typed-study-root\"\n[sources]\nroots = [\"src\"]\n",
     )
     .unwrap();
+    std::fs::write(source_root.join("materials.module"), MATERIALS).unwrap();
     let path = source_root.join("main.fea");
     std::fs::write(&path, SOURCE).unwrap();
     let project = runmat_package::build_frozen_project(
@@ -680,7 +682,18 @@ fn contract_geometry_provider_profile() -> runmat_analysis_execution::GeometryPr
     }
 }
 
+const MATERIALS: &str = r#"material steel = {
+    mass_density = 7850 kg/m^3
+    elastic = {
+        youngs_modulus = 200 GPa
+        poisson_ratio = 0.3
+    }
+}
+"#;
+
 const SOURCE: &str = r#"
+import { steel } from "./materials.module"
+
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -700,13 +713,6 @@ mesh volume on geometry.part {
         order = linear
         target_size = 10 m
         maximum_deviation = 0.1 m
-    }
-}
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
     }
 }
 model structure {

@@ -1,18 +1,17 @@
-runmat 0.7
-std 1
+import { S235 } from "./materials.module"
 
 part features {
     feature bolt = hole(
         face = feature.body.face.end,
         at = { b = point(40 mm, 25 mm, input.thickness) },
-        through_all,
+        through_all = true,
         spec = { standard = iso, size = M6 },
-        series = { end = { hole = tapped, modelled = true } }
+        series = { end = { hole = tapped, modelled = true } },
     )
     feature row = pattern(
         features = [h],
         layout = linear(direction = origin.x, spacing = 15 mm, count = 4),
-        skip = [{ instance = linear, step = 2 }]
+        skip = [{ instance = linear, step = 2 }],
     )
     feature lf = loft(profiles = [sketch.s_l0, sketch.s_l1, sketch.s_l2])
     sketch s1 on origin.xy {
@@ -27,33 +26,33 @@ part features {
         constrain vertical(l4)
         constrain length(l1) = input.width
     }
-    feature boss = extrude(profile = sketch.s2, up_to_next, mode = add)
+    feature boss = extrude(profile = sketch.s2, up_to_next = true, mode = add)
     feature skin = surface.sweep(profile = sketch.c, path = sketch.p)
-    feature sw = sweep(profile = sketch.s_swp, path = sketch.s_path, suppressed)
-    feature groove = revolve(profile = sketch.s_gr, axis = axis.gaxis, angle = 360 deg, mode = cut, suppressed)
+    feature sw = sweep(profile = sketch.s_swp, path = sketch.s_path, suppressed = true)
+    feature groove = revolve(profile = sketch.s_gr, axis = axis.gaxis, angle = 360 deg, mode = cut, suppressed = true)
     feature body = extrude(
         profile = sketch.s1,
-        distance = { form = published, file = "interfaces/skeleton.part", name = pitch }
+        distance = { form = published, file = "interfaces/skeleton.part", name = pitch },
     )
     feature r_bad = fillet(
         edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)],
-        radius = let.twice
+        radius = let.twice,
     )
     feature base = sheet_metal.base_flange(
         profile = sketch.s_chain,
         depth = 40 mm,
-        rules = { thickness = 2 mm, bend_radius = 3 mm, rule = k_factor(k = 0.44) }
+        rules = { thickness = 2 mm, bend_radius = 3 mm, rule = k_factor(k = 0.44) },
     )
-    feature cut = extrude(profile = sketch.s_cut, through_all, mode = cut, suppressed)
+    feature cut = extrude(profile = sketch.s_cut, through_all = true, mode = cut, suppressed = true)
     feature members = weldment.structural_member(
         groups = [
             {
-                sketch = layout,
-                segments = [bottom, right, top, left],
-                profile = rect_tube(width = 20 mm, height = 20 mm, wall = 2 mm),
+                sketch = layout
+                segments = [bottom, right, top, left]
+                profile = rect_tube(width = 20 mm, height = 20 mm, wall = 2 mm)
                 material = S235
-            }
-        ]
+            },
+        ],
     )
     sketch pts on feature.body.face.end {
         p1 = point(at = [6 mm, 6 mm])
@@ -62,32 +61,32 @@ part features {
     }
     feature m6_thread = thread(
         face = feature.tap.face.wall(m6),
-        spec = { designation = M6x1, pitch = 1 mm, depth = 0.54 mm, class = "6H" }
+        spec = { designation = M6x1, pitch = 1 mm, depth = 0.54 mm, class = "6H" },
     )
     feature drop = body_op.delete(bodies = [feature.halve.body.body(side = negative)])
     feature mc = mate_connector(
         placement = { on = frame, frame = { frame = on_face, face = feature.body.face.end } },
-        offset = [0 mm, 0 mm, 2 mm]
+        offset = [0 mm, 0 mm, 2 mm],
     )
     feature step = import(source = "supplier/housing.step", digest = d2)
     feature h = hole(
         face = feature.body.face.end,
         at = { p = sketch.marks.p.at },
         diameter = 6 mm,
-        depth = 3 mm
+        depth = 3 mm,
     )
     feature copies = pattern(
         bodies = [feature.body.body],
-        layout = table(rows = [{ key = aft, dx = 0 mm, dy = 100 mm, dz = 0 mm }])
+        layout = table(rows = [{ key = aft, dx = 0 mm, dy = 100 mm, dz = 0 mm }]),
     )
     feature patch = surface.planar(profile = sketch.s)
     feature sheet = surface.planar(profile = sketch.s_sheet)
     feature lp1 = plane.offset(base = origin.xy, distance = 20 mm + input.lz)
     feature ch = chamfer(
         edges = [
-            edges_between(feature.r1.face.blend(between = [feature.body.face.side(s1.l1), feature.body.face.end]), feature.body.face.end)
+            edges_between(feature.r1.face.blend(between = [feature.body.face.side(s1.l1), feature.body.face.end]), feature.body.face.end),
         ],
-        distance = 0.5 mm
+        distance = 0.5 mm,
     )
     feature logo = emboss(profile = sketch.s_logo, face = feature.body.face.end, height = 1 mm)
     sketch s on origin.xy {
@@ -103,12 +102,12 @@ part features {
     feature pull = direct.move_faces(
         faces = [feature.body.face.end],
         motion = offset(distance = 5 mm),
-        keep = [{ keep = parallel, a = feature.body.face.end, b = feature.body.face.start }]
+        keep = [{ keep = parallel, a = feature.body.face.end, b = feature.body.face.start }],
     )
     feature skin_1 = surface.loft(profiles = [sketch.a, sketch.b])
     feature pat = pattern(features = [pocket], layout = sketch(sketch = pts))
-    feature mir = mirror(features = [pk2], plane = plane.mp, suppressed)
-    feature trim = extrude(profile = sketch.s_trim, through_all, mode = cut)
+    feature mir = mirror(features = [pk2], plane = plane.mp, suppressed = true)
+    feature trim = extrude(profile = sketch.s_trim, through_all = true, mode = cut)
     sketch s_pk on plane.top_plane {
         c1 = circle(center = [40 mm, 25 mm], radius = input.pr)
     }
@@ -117,26 +116,26 @@ part features {
     feature p = hole(
         face = feature.body.face.end,
         at = { p = point(40 mm, 25 mm, input.thickness) },
-        through_all,
+        through_all = true,
         form = pipe_tap,
-        spec = { standard = npt, size = "1/8" }
+        spec = { standard = npt, size = "1/8" },
     )
     feature cb = hole(
         face = feature.body.face.end,
         at = { c = point(40 mm, 25 mm, input.thickness) },
-        through_all,
+        through_all = true,
         form = counterbore,
-        spec = { standard = iso, size = M6 }
+        spec = { standard = iso, size = M6 },
     )
-    feature pocket = extrude(profile = sketch.sp, distance = input.pd, reverse, mode = cut)
-    feature pk2 = extrude(profile = sketch.s_pk2, distance = input.md, reverse, mode = cut)
+    feature pocket = extrude(profile = sketch.sp, distance = input.pd, reverse = true, mode = cut)
+    feature pk2 = extrude(profile = sketch.s_pk2, distance = input.md, reverse = true, mode = cut)
     feature x = extrude(profile = sketch.open, distance = 1 mm)
     feature nub = extrude(profile = sketch.s_nub, distance = 4 mm)
-    feature low = extrude(profile = sketch.s_low, distance = 10 mm, reverse)
+    feature low = extrude(profile = sketch.s_low, distance = 10 mm, reverse = true)
     feature roof = extrude(profile = sketch.s_roof, distance = 50 mm)
     feature boss_renamed = extrude(profile = sketch.s_boss, distance = input.h, mode = add)
-    feature pocket_renamed = extrude(profile = sketch.s_pk, distance = input.pd, reverse, mode = cut)
-    feature spin = revolve(profile = sketch.s_rev, axis = origin.z, angle = input.ang, suppressed)
+    feature pocket_renamed = extrude(profile = sketch.s_pk, distance = input.pd, reverse = true, mode = cut)
+    feature spin = revolve(profile = sketch.s_rev, axis = origin.z, angle = input.ang, suppressed = true)
     sketch s_rev on origin.xy {
         r1 = line(start = [0 mm, 60 mm], end = [10 mm, 60 mm])
         r2 = line(start = [10 mm, 60 mm], end = [10 mm, 70 mm])
@@ -173,7 +172,7 @@ part features {
         k3 = line(start = [60 mm, 60 mm], end = [50 mm, 60 mm])
         k4 = line(start = [50 mm, 60 mm], end = [50 mm, -10 mm])
     }
-    feature hex = extrude(profile = sketch.s_hex, distance = 20 mm, reverse, mode = cut, suppressed)
+    feature hex = extrude(profile = sketch.s_hex, distance = 20 mm, reverse = true, mode = cut, suppressed = true)
     sketch layout on origin.xy {
         bottom = line(start = [0 mm, 0 mm], end = [200 mm, 0 mm])
         right = line(start = [200 mm, 0 mm], end = [200 mm, 100 mm])
@@ -192,12 +191,12 @@ part features {
         face = feature.body.face.end,
         at = { s = point(40 mm, 25 mm, input.thickness) },
         diameter = 6 mm,
-        through_all,
-        form = slot(length = 20 mm)
+        through_all = true,
+        form = slot(length = 20 mm),
     )
     feature post = extrude(profile = sketch.s_post, distance = 20 mm, mode = add)
     feature notch = extrude(profile = sketch.s_notch, distance = 12 mm, mode = cut)
-    feature halve = split(body = feature.body.body, tool = plane.cutp, suppressed)
+    feature halve = split(body = feature.body.body, tool = plane.cutp, suppressed = true)
     sketch s_logo on feature.body.face.end {
         g1 = line(start = [10 mm, 10 mm], end = [20 mm, 10 mm])
         g2 = line(start = [20 mm, 10 mm], end = [20 mm, 15 mm])
@@ -211,23 +210,23 @@ part features {
         diameter = 6 mm,
         depth = 8 mm,
         form = countersink(diameter = input.csd, angle = input.csa),
-        suppressed
+        suppressed = true,
     )
     feature vc = chamfer(
         edges = [
-            vertex_of(feature.body.face.end, feature.body.face.side(s1.l1), feature.body.face.side(s1.l2))
+            vertex_of(feature.body.face.end, feature.body.face.side(s1.l1), feature.body.face.side(s1.l2)),
         ],
         distances = [input.vd, input.vd, input.vd],
-        suppressed
+        suppressed = true,
     )
-    feature bad = extrude(profile = sketch.s2, distance = 4 mm, symmetric, second = blind(distance = 1 mm))
+    feature bad = extrude(profile = sketch.s2, distance = 4 mm, symmetric = true, second = blind(distance = 1 mm))
     feature shrink = mold.shrink(bodies = [feature.body.body], x = 0.005, y = 0.005, z = 0.005)
     feature ring = pattern(
         features = [pin],
         layout = circular(axis = axis.cax, count = input.n, angle = 360 deg),
-        suppressed
+        suppressed = true,
     )
-    feature uni = boolean.union(target = feature.body.body, tools = [feature.tool.body], suppressed)
+    feature uni = boolean.union(target = feature.body.body, tools = [feature.tool.body], suppressed = true)
     sketch s_cut on origin.xy {
         c1 = line(start = [20 mm, 20 mm], end = [40 mm, 20 mm])
         c2 = line(start = [40 mm, 20 mm], end = [40 mm, 30 mm])
@@ -249,12 +248,12 @@ part features {
         faces = [feature.body.face.side(s1.l1), feature.body.face.side(s1.l3)],
         neutral = origin.xy,
         angle = input.da,
-        suppressed
+        suppressed = true,
     )
     feature fr = full_round(
         first = [feature.rib.face.side(s.l1)],
         center = [feature.rib.face.end],
-        second = [feature.rib.face.side(s.l3)]
+        second = [feature.rib.face.side(s.l3)],
     )
     feature pat_1 = pattern(
         features = [pocket],
@@ -262,14 +261,14 @@ part features {
             boundary = sketch.fill,
             spacing = 10 mm,
             margin = 1 mm,
-            seed = point(6 mm, 6 mm, input.thickness)
-        )
+            seed = point(6 mm, 6 mm, input.thickness),
+        ),
     )
     feature tap = hole(
         face = feature.body.face.end,
         at = { m6 = point(40 mm, 25 mm, 10 mm) },
         diameter = 5 mm,
-        through_all
+        through_all = true,
     )
     sketch s_chain on origin.zx {
         up = line(start = [0 mm, 30 mm], end = [0 mm, 0 mm])
@@ -280,18 +279,15 @@ part features {
         edges = [edges_between(feature.body.face.end, feature.body.face.side(s1.l1))],
         distance = 2 mm,
         angle = 30 deg,
-        flip
+        flip = true,
     )
     feature pat_2 = pattern(
         features = [pocket],
         layout = curve(
-            curve = {
-                curve = edge,
-                edge = edges_between(feature.body.face.end, feature.body.face.side(s1.l1))
-            },
+            curve = edge(edge = edges_between(feature.body.face.end, feature.body.face.side(s1.l1))),
             count = 3,
-            spacing = 30 mm
-        )
+            spacing = 30 mm,
+        ),
     )
     feature body_1 = loft(profiles = [sketch.s0, sketch.s1])
     feature sw_renamed = sweep(profile = sketch.s_swp, path = sketch.s_path)
@@ -300,7 +296,7 @@ part features {
     feature cutp = plane.offset(base = origin.yz, distance = input.sx)
     feature lvl = plane.offset(base = origin.xy, distance = input.level)
     feature top_plane = plane.offset(base = origin.xy, distance = input.thickness)
-    feature aux = plane.offset(base = origin.xy, distance = 1 mm, suppressed)
+    feature aux = plane.offset(base = origin.xy, distance = 1 mm, suppressed = true)
     feature swp = plane.offset(base = origin.xy, distance = 20 mm)
     feature lp0 = plane.offset(base = origin.xy, distance = 20 mm)
     feature mid = plane.offset(base = origin.yz, distance = 40 mm)
@@ -330,28 +326,28 @@ part features {
     feature rib = extrude(profile = sketch.s, distance = 20 mm)
     feature ear = extrude(profile = sketch.s2, distance = 10 mm)
     feature tab = extrude(profile = sketch.s2, distance = 10 mm)
-    feature ghost = extrude(profile = sketch.s1, distance = 5 mm, suppressed)
-    feature tab2 = extrude(profile = sketch.s2, distance = 20 mm, reverse)
+    feature ghost = extrude(profile = sketch.s1, distance = 5 mm, suppressed = true)
+    feature tab2 = extrude(profile = sketch.s2, distance = 20 mm, reverse = true)
     feature pocket_tool = extrude(profile = sketch.s2, distance = 30 mm)
-    feature pocket_1 = extrude(profile = sketch.s_p, distance = 8 mm, reverse, mode = cut)
-    feature slot_1 = extrude(profile = sketch.s_slot, distance = 4 mm, reverse, mode = cut)
+    feature pocket_1 = extrude(profile = sketch.s_p, distance = 8 mm, reverse = true, mode = cut)
+    feature slot_1 = extrude(profile = sketch.s_slot, distance = 4 mm, reverse = true, mode = cut)
     feature spin_renamed = revolve(profile = sketch.s_rev, axis = origin.z, angle = input.ang)
-    feature pocket_2 = extrude(profile = sketch.s_pocket, distance = 4 mm, reverse, mode = cut)
+    feature pocket_2 = extrude(profile = sketch.s_pocket, distance = 4 mm, reverse = true, mode = cut)
     feature round = fillet(edges = [feature.missing.face.end], radius = 2 mm)
-    feature hex_renamed = extrude(profile = sketch.s_hex, distance = 20 mm, reverse, mode = cut)
+    feature hex_renamed = extrude(profile = sketch.s_hex, distance = 20 mm, reverse = true, mode = cut)
     feature flat = sheet_metal.flat_pattern(fixed_face = feature.base.face.sheet(base, ordinal = 0))
     feature halve_renamed = split(body = feature.body.body, tool = plane.cutp)
-    feature sh = shell(body = feature.body.body, thickness = 2 mm, outward)
+    feature sh = shell(body = feature.body.body, thickness = 2 mm, outward = true)
     feature holes = hole(
         face = feature.tab.face.end,
         at = {
-            a = point(105 mm, 10 mm, 10 mm),
-            b = point(115 mm, 10 mm, 10 mm),
-            c = point(105 mm, 40 mm, 10 mm),
+            a = point(105 mm, 10 mm, 10 mm)
+            b = point(115 mm, 10 mm, 10 mm)
+            c = point(105 mm, 40 mm, 10 mm)
             d = point(115 mm, 40 mm, 10 mm)
         },
         diameter = 4 mm,
-        through_all
+        through_all = true,
     )
     feature mp = plane.angle(base = origin.yz, axis = origin.z, angle = -45 deg)
     feature groove_renamed = revolve(profile = sketch.s_gr, axis = axis.gaxis, angle = 360 deg, mode = cut)
@@ -367,7 +363,7 @@ part features {
     feature uni_renamed = boolean.union(target = feature.body.body, tools = [feature.tool.body])
     feature post_1 = extrude(
         profile = sketch.s2,
-        extent = offset_from_face(face = feature.body.face.end, offset = 2 mm)
+        extent = offset_from_face(face = feature.body.face.end, offset = 2 mm),
     )
     feature trim_renamed = surface.cut_with_surface(body = feature.body.body, surface = feature.sheet.body, keep = negative)
     feature shift = body_op.translate(bodies = [feature.body.body], dx = 5 mm, dy = 0 mm, dz = 0 mm)
@@ -376,14 +372,14 @@ part features {
         body = feature.body.body,
         open_faces = [feature.body.face.end],
         thickness = input.wall,
-        outward,
-        suppressed
+        outward = true,
+        suppressed = true,
     )
     feature osh_renamed = shell(
         body = feature.body.body,
         open_faces = [feature.body.face.end],
         thickness = input.wall,
-        outward
+        outward = true,
     )
     sketch s_pocket on feature.body.face.end {
         p1 = line(start = [20 mm, 10 mm], end = [40 mm, 10 mm])
@@ -394,55 +390,55 @@ part features {
     feature rnd = fillet(
         edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)],
         radius = input.fr,
-        suppressed
+        suppressed = true,
     )
     feature rnd_renamed = fillet(
         edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)],
-        radius = input.fr
+        radius = input.fr,
     )
     feature r_ok = fillet(
         edges = [edges_between(feature.body.face.side(s1.l3), feature.body.face.end)],
-        radius = 1 mm
+        radius = 1 mm,
     )
     feature bring = pattern(
         bodies = [feature.nub.body],
         layout = circular(axis = axis.cax, count = input.n, angle = 360 deg),
-        suppressed
+        suppressed = true,
     )
     feature round_body = fillet(
         edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)],
-        radius = 1 mm
+        radius = 1 mm,
     )
     feature after = chamfer(
         edges = [edges_between(feature.round_spin.face.blend, feature.body.face.end)],
-        distance = 0.5 mm
+        distance = 0.5 mm,
     )
     feature round_missing = fillet(
         edges = [edges_between(feature.body.face.side(s1.l9), feature.body.face.end)],
-        radius = 1 mm
+        radius = 1 mm,
     )
     feature bring_renamed = pattern(
         bodies = [feature.nub.body],
-        layout = circular(axis = axis.cax, count = input.n, angle = 360 deg)
+        layout = circular(axis = axis.cax, count = input.n, angle = 360 deg),
     )
     feature round_spin = fillet(
         edges = [edges_between(feature.spin.face.side(s_rev.r1), feature.spin.face.start)],
-        radius = 1 mm
+        radius = 1 mm,
     )
     feature chf = chamfer(
         edges = [edges_between(feature.body.face.side(s1.l2), feature.body.face.end)],
         distance = input.cd,
-        suppressed
+        suppressed = true,
     )
     feature gaxis = axis.through(a = point(40 mm, 25 mm, 0 mm), b = point(40 mm, 25 mm, 10 mm))
     feature chf_renamed = chamfer(
         edges = [edges_between(feature.body.face.side(s1.l2), feature.body.face.end)],
-        distance = input.cd
+        distance = input.cd,
     )
     feature boss_1 = extrude(
         profile = sketch.s2,
         up_to = feature.roof.face.side(s_roof.under),
-        mode = add(targets = [feature.body.body])
+        mode = add(targets = [feature.body.body]),
     )
     sketch marks on feature.body.face.end {
         p = point(at = [30 mm, 20 mm])
@@ -450,7 +446,7 @@ part features {
     feature dr_renamed = draft(
         faces = [feature.body.face.side(s1.l1), feature.body.face.side(s1.l3)],
         neutral = origin.xy,
-        angle = input.da
+        angle = input.da,
     )
     feature row_1 = pattern(
         features = [h],
@@ -460,8 +456,8 @@ part features {
             first_count = 3,
             second = origin.y,
             second_spacing = 8 mm,
-            second_count = 2
-        )
+            second_count = 2,
+        ),
     )
     sketch s1_2 on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])
@@ -475,7 +471,7 @@ part features {
         face = feature.body.face.end,
         at = { a = point(20 mm, 25 mm, input.thickness) },
         diameter = input.hd,
-        depth = input.hdep
+        depth = input.hdep,
     )
     sketch a on origin.xy {
         edge = line(start = [0 mm, 0 mm], end = [30 mm, 0 mm])
@@ -485,41 +481,41 @@ part features {
     feature vr = fillet(
         edges = [edges_between(feature.body.face.end, feature.body.face.side(s1.l1))],
         radius = 2 mm,
-        variable = [{ at = 0, radius = 2 mm }, { at = 1, radius = 4 mm }]
+        variable = [{ at = 0, radius = 2 mm }, { at = 1, radius = 4 mm }],
     )
     feature pat_3 = pattern(
         features = [pocket],
         layout = variable(
             instances = [
                 { key = b, dx = 20 mm, dy = 0 mm, dz = 0 mm, values = { pd = 4 mm } },
-                { key = c, dx = 40 mm, dy = 0 mm, dz = 0 mm, values = { pd = 6 mm } }
-            ]
-        )
+                { key = c, dx = 40 mm, dy = 0 mm, dz = 0 mm, values = { pd = 6 mm } },
+            ],
+        ),
     )
     feature cb_renamed = hole(
         face = feature.body.face.end,
         at = { a = point(50 mm, 25 mm, input.thickness) },
         diameter = 6 mm,
         depth = 8 mm,
-        form = counterbore(diameter = input.cbd, depth = input.cbh)
+        form = counterbore(diameter = input.cbd, depth = input.cbh),
     )
     feature cs_renamed = hole(
         face = feature.body.face.end,
         at = { a = point(60 mm, 25 mm, input.thickness) },
         diameter = 6 mm,
         depth = 8 mm,
-        form = countersink(diameter = input.csd, angle = input.csa)
+        form = countersink(diameter = input.csd, angle = input.csa),
     )
     feature pull_1 = direct.move_faces(
         faces = [feature.body.face.end],
         motion = rotate(axis = origin.x, angle = 5 deg),
-        keep = [{ keep = parallel, a = feature.body.face.end, b = feature.body.face.start }]
+        keep = [{ keep = parallel, a = feature.body.face.end, b = feature.body.face.start }],
     )
     feature vc_renamed = chamfer(
         edges = [
-            vertex_of(feature.body.face.end, feature.body.face.side(s1.l1), feature.body.face.side(s1.l2))
+            vertex_of(feature.body.face.end, feature.body.face.side(s1.l1), feature.body.face.side(s1.l2)),
         ],
-        distances = [input.vd, input.vd, input.vd]
+        distances = [input.vd, input.vd, input.vd],
     )
     sketch s_hex on plane.top_plane {
         h1 = line(start = [40 mm + 1 * input.hr, 25 mm + 0 * input.hr], end = [40 mm + 0.5000000000000001 * input.hr, 25 mm + 0.8660254037844386 * input.hr])
@@ -534,16 +530,16 @@ part features {
             feature.patch.edge.boundary(s.h1),
             feature.patch.edge.boundary(s.h2),
             feature.patch.edge.boundary(s.h3),
-            feature.patch.edge.boundary(s.h4)
-        ]
+            feature.patch.edge.boundary(s.h4),
+        ],
     )
     feature plug = surface.fill(
         boundary = [
             { edge = feature.patch.edge.boundary(s.h1) },
             { edge = feature.patch.edge.boundary(s.h2) },
             { edge = feature.patch.edge.boundary(s.h3) },
-            { edge = feature.patch.edge.boundary(s.h4) }
-        ]
+            { edge = feature.patch.edge.boundary(s.h4) },
+        ],
     )
     feature heal = direct.delete_faces(
         faces = [
@@ -551,8 +547,8 @@ part features {
             feature.pocket.face.side(s_pocket.p2),
             feature.pocket.face.side(s_pocket.p3),
             feature.pocket.face.side(s_pocket.p4),
-            feature.pocket.face.end
-        ]
+            feature.pocket.face.end,
+        ],
     )
     sketch s_boss_2 on plane.top_plane {
         ar = arc(center = [40 mm + input.len, 25 mm], start = [40 mm + input.len, 25 mm - input.rad], end = [40 mm + input.len, 25 mm + input.rad])
@@ -659,7 +655,7 @@ part features {
             feature.body.face.side(s.l1),
             feature.body.face.side(s.l2),
             feature.body.face.side(s.l3),
-            feature.body.face.side(s.l4)
+            feature.body.face.side(s.l4),
         ],
         neutral = origin.xy,
         angle = 4 deg,
@@ -668,9 +664,9 @@ part features {
                 edges_between(feature.body.face.end, feature.body.face.side(s.l1)),
                 edges_between(feature.body.face.end, feature.body.face.side(s.l2)),
                 edges_between(feature.body.face.end, feature.body.face.side(s.l3)),
-                edges_between(feature.body.face.end, feature.body.face.side(s.l4))
-            ]
-        )
+                edges_between(feature.body.face.end, feature.body.face.side(s.l4)),
+            ],
+        ),
     )
     sketch s_gr on plane.gplane {
         l1 = line(start = [input.thickness - input.gdep, 40 mm + input.gi], end = [input.thickness + 2 mm, 40 mm + input.gi])

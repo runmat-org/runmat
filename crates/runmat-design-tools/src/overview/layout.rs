@@ -1,5 +1,5 @@
 //! The project's layout, for `design.overview`: its top-level folders, whether they follow the
-//! standard layout, and its library `.circuit` files.
+//! standard layout, and its library `.module` files.
 //!
 //! The standard layout is `mechanical/<subsystem>/`, `electrical/<board>/` (each `.circuit`
 //! beside its `.circuit.layout`), `electrical/library/` (`footprints/`, `parts/`),
@@ -27,7 +27,7 @@ pub struct ProjectLayout {
     pub folders: Vec<String>,
     /// Whether every top-level folder is one of the standard layout's.
     pub standard: bool,
-    /// The library `.circuit` files (no `circuit` block) among the supplied files.
+    /// The library `.module` files among the supplied files.
     pub libraries: Vec<String>,
     /// Where new files go, in one line.
     pub guidance: String,
@@ -73,14 +73,8 @@ pub fn layout(path: &str, files: &Files) -> ProjectLayout {
                 folders.insert(top.to_owned());
             }
         }
-        if p.to_ascii_lowercase().ends_with(".circuit") && !libraries.iter().any(|l| l == p) {
-            let text = files.get(p).map(String::as_str).unwrap_or("");
-            if runmat_circuit::syntax::parse_circuit(p, text)
-                .design
-                .is_some_and(|d| d.library)
-            {
-                libraries.push(p.to_owned());
-            }
+        if runmat_circuit::runtime::is_module(p) && !libraries.iter().any(|l| l == p) {
+            libraries.push(p.to_owned());
         }
     }
     let folders: Vec<String> = folders.into_iter().collect();
@@ -89,7 +83,7 @@ pub fn layout(path: &str, files: &Files) -> ProjectLayout {
         .all(|f| STANDARD_FOLDERS.contains(&f.as_str()));
     let guidance = if standard {
         format!(
-            "Standard layout: mechanical/<subsystem>/, electrical/<board>/ (each .circuit beside its .circuit.layout), electrical/library/ (footprints/, parts/), simulation/, drawings/. Custom footprints go in {FOOTPRINT_LIBRARY}/<name>.circuit."
+            "Standard layout: mechanical/<subsystem>/, electrical/<board>/ (each .circuit beside its .circuit.layout), electrical/library/ (footprints/, parts/), simulation/, drawings/. Custom footprints go in {FOOTPRINT_LIBRARY}/<name>.module."
         )
     } else {
         format!("This project keeps its own folders ({}); add new files where it already puts files of that kind.", folders.join(", "))
@@ -110,14 +104,8 @@ mod tests {
     #[test]
     fn a_standard_project_reports_its_folders_and_libraries() {
         let files: Files = [
-            (
-                "/w/drone/electrical/fc/fc.circuit",
-                "runmat 0.7\nstd 1\n\ncircuit fc {\n}\n",
-            ),
-            (
-                "/w/drone/electrical/library/parts.circuit",
-                "runmat 0.7\nstd 1\n",
-            ),
+            ("/w/drone/electrical/fc/fc.circuit", "circuit fc {\n}\n"),
+            ("/w/drone/electrical/library/parts.module", "// parts\n"),
             ("/w/drone/mechanical/frame/frame.part", ""),
         ]
         .into_iter()
@@ -127,10 +115,10 @@ mod tests {
         assert_eq!(l.root, "/w/drone");
         assert_eq!(l.folders, ["electrical", "mechanical"]);
         assert!(l.standard);
-        assert_eq!(l.libraries, ["/w/drone/electrical/library/parts.circuit"]);
+        assert_eq!(l.libraries, ["/w/drone/electrical/library/parts.module"]);
         assert!(l
             .guidance
-            .contains("electrical/library/footprints/<name>.circuit"));
+            .contains("electrical/library/footprints/<name>.module"));
         let mut own = files.clone();
         own.insert("/w/drone/hw/board.circuit".into(), String::new());
         own.insert("/w/drone/runmat.toml".into(), String::new());

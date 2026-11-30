@@ -11,8 +11,8 @@ pub use ast::{
     Attr, BinOp, ClassMember, ClassNamedDecl, ClassParentSyntax, ClassPropertyDecl, Expr,
     FunctionArgDim, FunctionArgSizeSpec, FunctionArgValidationDecl, FunctionArgValidatorDecl,
     FunctionArgumentBlock, FunctionArgumentDeclaration, FunctionArgumentsBlockKind,
-    FunctionInputDeclaration, FunctionInputDeclarations, LValue, MultiAssignTarget, Program,
-    ScriptSection, SpmdHeader, Stmt, UnOp,
+    FunctionInputDeclaration, FunctionInputDeclarations, ImportFromName, ImportFromNames, LValue,
+    MultiAssignTarget, Program, ScriptSection, SpmdHeader, Stmt, UnOp,
 };
 pub use error::SyntaxError;
 pub use options::{CompatMode, ParseProfile, ParserOptions};

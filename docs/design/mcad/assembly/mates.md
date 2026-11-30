@@ -11,9 +11,6 @@ An assembly places designs as occurrences and positions them with placements and
 The base plate is fixed where it is placed. The arm floats, and a revolute mate turns it about the pivot by the `opening` input.
 
 ```part file=plate.part
-runmat 0.7
-std 1
-
 part plate {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
@@ -27,9 +24,6 @@ part plate {
 ```
 
 ```part file=arm.part
-runmat 0.7
-std 1
-
 part arm {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, -5 mm], end = [100 mm, -5 mm])
@@ -43,16 +37,16 @@ part arm {
 ```
 
 ```assembly file=hinge.assembly
-runmat 0.7
-std 1
+import { plate } from "./plate.part"
+import { arm } from "./arm.part"
 
 assembly hinge {
     input opening : angle = 30 deg
 
-    use part plate as base
-    use part arm as arm {
+    instance base : plate
+    instance arm : arm = {
         fixed = false
-        placement = { placement = offset, offset = { translation = [40 mm, 25 mm, 10 mm] } }
+        placement = offset(translation = [40 mm, 25 mm, 10 mm])
     }
 
     connector pivot = { occurrence = [{ name = base }], at = [40 mm, 25 mm, 10 mm] }
@@ -64,13 +58,14 @@ assembly hinge {
 
 ## Occurrences
 
-`use part <design> as <occurrence> { … }` (or `use assembly …`) places a design. The design is found by name through the folder scope; see [Folders, modules and use](/docs/design-language/modules). The block holds the occurrence's fields:
+`instance <occurrence> : <design> = { … }` places a part or assembly that an import at the top of the file gives; see [Folders, modules and imports](/docs/design-language/modules). The record holds the occurrence's fields:
 
 | Field | Meaning |
 |---|---|
 | `placement` | Where it goes: `{ placement = offset, offset = { translation = [x, y, z], rotation = … } }`, or `{ placement = attach, own = …, to = …, offset = …, flip = true }` to put one of its frames on a frame of the assembly or of an interface part. With no placement it sits at the assembly origin. |
 | `fixed` | `true` (the default): the placement is final. `false`: the placement is a starting pose and mates move it. |
-| `configuration` | `{ select = named, name = long }`, or input values: `{ select = inputs, values = { length = input.length } }`, optionally on a `base` configuration. Values may read the assembly's own inputs and lets. |
+| `configuration` | A named configuration: `named(name = long)`. |
+| `inputs` | Input values: `inputs = { length = input.length }`. Values may read the assembly's own inputs and lets. An instance writes `inputs` or `configuration`, not both; values on top of a named configuration go in `configuration = inputs(values = { … }, base = long)`. |
 | `flexible` | A sub-assembly whose own occurrences join this assembly's mate solve, so a linkage inside it can move. |
 | `when` | A condition on the assembly's options; alternatives of one occurrence share a name. |
 | `required` | Some alternative of this name must be present in every legal configuration. |
@@ -104,7 +99,7 @@ Publishing frames from the parts (`mate_connector` features) keeps an assembly's
 | Field | What it does |
 |---|---|
 | **Name** | The connector's name. Leave it empty for the next free name (`block_c1`). An existing connector's name changes that connector. |
-| **On** | A face, edge, vertex or datum of a component, or a point or line of the assembly's sketch. A face, edge or vertex is published from its part file (`publish mate_face1 = …`), the same entry a mate writes, so the connector follows that face when the part changes. When you edit a connector, leave **On** empty to keep what it stands on. |
+| **On** | A face, edge, vertex or datum of a component, or a point or line of the assembly's sketch. A face, edge or vertex is published from its part file (`export mate_face1 = …`), the same entry a mate writes, so the connector follows that face when the part changes. When you edit a connector, leave **On** empty to keep what it stands on. |
 | **Flip Z** | Turns the connector so its Z points the other way. |
 | **Offset X**, **Offset Y**, **Offset Z** | Moves the connector along the axes of what it stands on (a face's normal is its Z), before the flip. |
 | **Rotate about Z** | Turns the connector about that Z. |
@@ -115,7 +110,7 @@ The command writes, for example:
 connector mount = { occurrence = [{ name = block }], anchor = { anchor = published, name = mate_face1 }, offset = { translation = [0 mm, 0 mm, 5 mm], rotation = { rotation = axis_angle, axis = [0, 0, 1], angle = 90 deg } }, flip = true }
 ```
 
-The Outline lists the connectors under **Mate connectors**, each with its component, what it stands on and the mates that use it. A connector that doesn't resolve, for example because its part no longer publishes the face, shows an error with the reason. The view draws each connector as three axes where the solve left it. To edit a connector, right-click its row and choose **Mate connector**; the form starts from its values. **Delete** removes a connector unless a mate or a `publish` uses it; delete those first. Mates take a connector as a pick (`connector:<name>`).
+The Outline lists the connectors under **Mate connectors**, each with its component, what it stands on and the mates that use it. A connector that doesn't resolve, for example because its part no longer publishes the face, shows an error with the reason. The view draws each connector as three axes where the solve left it. To edit a connector, right-click its row and choose **Mate connector**; the form starts from its values. **Delete** removes a connector unless a mate or a `export` uses it; delete those first. Mates take a connector as a pick (`connector:<name>`).
 
 ### Publishing from an assembly
 
@@ -188,7 +183,7 @@ Width's connectors come in pairs, each pair on one component. A pair's mid-plane
 
 A universal joint without its joint point couples only the turns, so give each shaft its own bearing (a `revolute` or `hinge`) with the two axes meeting at the joint. The output shaft then turns by the joint's law: for an input turned θ and shafts at angle β, the output turns φ with tan φ = tan θ / cos β. Start the two arms (the connectors' X axes) square to each other.
 
-A path mate and a cam read a path the part publishes: an edge region or a set of edges, such as `publish rail = region(region = rail)`. In a part, the Publish command's Path target publishes picked edges this way. The edges join end to end into one path; a cam's profile goes once round the cam's axis.
+A path mate and a cam read a path the part publishes: an edge region or a set of edges, such as `export rail = region(region = rail)`. In a part, the Publish command's Path target publishes picked edges this way. The edges join end to end into one path; a cam's profile goes once round the cam's axis.
 
 ```assembly fragment
 mate drive = { kind = { mate = revolute, angle = { target = exact, value = 90 deg } }, a = base_pin, b = pinion_eye }

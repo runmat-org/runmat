@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 part p {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])
@@ -14,9 +11,9 @@ part p {
             feature.body.face.side(s.l1),
             feature.body.face.side(s.l2),
             feature.body.face.side(s.l3),
-            feature.body.face.side(s.l4)
+            feature.body.face.side(s.l4),
         ],
         neutral = origin.xy,
-        angle = 4 deg
+        angle = 4 deg,
     )
 }

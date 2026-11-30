@@ -332,11 +332,18 @@ pub struct DefinitionSummary {
     /// Typed inputs a configuration may set.
     #[serde(default)]
     pub inputs: Vec<(InputName, QuantityKindId)>,
+    /// Inputs the definition writes `private`: they aren't part of its interface, so an
+    /// occurrence or configuration can't set them.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub private_inputs: BTreeSet<InputName>,
     /// Representations the definition declares beyond the always-available ones.
     #[serde(default)]
     pub representations: BTreeSet<Representation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<MaterialRef>,
+    /// The `color` and `section_lining` of the materials the definition imports.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub material_looks: crate::appearance::Looks,
     #[serde(default)]
     pub properties: Vec<Property>,
     /// Content digest of the definition source (joins artifact keys).
@@ -367,8 +374,10 @@ impl DefinitionSummary {
             configurations: Vec::new(),
             configuration_part_numbers: BTreeMap::new(),
             inputs: Vec::new(),
+            private_inputs: BTreeSet::new(),
             representations: BTreeSet::new(),
             material: None,
+            material_looks: Default::default(),
             properties: Vec::new(),
             digest: String::new(),
             outputs: Vec::new(),
@@ -633,6 +642,12 @@ impl DesignSource for MemorySource {
                 .inputs
                 .iter()
                 .map(|i| (i.name.clone(), i.kind.clone()))
+                .collect();
+            s.private_inputs = doc
+                .inputs
+                .iter()
+                .filter(|i| i.private)
+                .map(|i| i.name.clone())
                 .collect();
             s.properties = doc.properties.clone();
             return Ok(Arc::new(s));

@@ -18,7 +18,7 @@ pub fn export_json(path: &str, text: &str, files: &Files, request: &str) -> Stri
         "3mf" => ExportFormat::ThreeMf,
         "gltf" => ExportFormat::Gltf,
         "usd" => ExportFormat::Usd,
-        "dxf_face" => return face_export(path, text, values),
+        "dxf_face" => return face_export(path, text, files, values),
         _ => return runmat_cad_wasm::exchange::export::export_json(path, text, files, request),
     };
     let configuration = values["configuration"]
@@ -66,7 +66,7 @@ pub fn resolution(name: &str) -> Result<TessellationOptions, String> {
     })
 }
 
-fn face_export(path: &str, text: &str, values: &Value) -> String {
+fn face_export(path: &str, text: &str, files: &Files, values: &Value) -> String {
     let pick = match &values["face"] {
         Value::Array(a) => a.first().and_then(Value::as_str),
         v => v.as_str(),
@@ -77,7 +77,7 @@ fn face_export(path: &str, text: &str, values: &Value) -> String {
     let configuration = values["configuration"]
         .as_str()
         .filter(|c| !c.is_empty() && *c != "default");
-    match super::face_dxf::face_dxf(path, text, pick, configuration) {
+    match super::face_dxf::face_dxf(path, text, files, pick, configuration) {
         Ok(dxf) => json!({ "ok": true, "name": format!("{}-face.dxf", stem(path)), "mime": "image/vnd.dxf", "text": dxf }).to_string(),
         Err(e) => json!({ "ok": false, "message": e.message }).to_string(),
     }

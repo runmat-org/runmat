@@ -186,10 +186,20 @@ impl Field {
         }
         self
     }
+    /// A quantity that must be more than zero (a radius, a width).
+    pub fn positive(mut self) -> Self {
+        if let FieldKind::Quantity { min, positive, .. } = &mut self.kind {
+            *min = Some(0.0);
+            *positive = true;
+        }
+        self
+    }
     pub fn max(mut self, value: f64) -> Self {
         match &mut self.kind {
             FieldKind::Quantity { max, .. } => *max = Some(value),
             FieldKind::Count { max, .. } => *max = Some(value as i64),
+            // A selection takes at most this many picks.
+            FieldKind::Selection { max, .. } => *max = Some(value as u32),
             _ => {}
         }
         self
@@ -253,6 +263,7 @@ pub fn qty(id: &str, label: &str, quantity: &str, default: Option<f64>) -> Field
             min: None,
             max: None,
             step: None,
+            positive: false,
         },
     )
 }
@@ -400,6 +411,11 @@ pub fn suggested_text(id: &str, label: &str, placeholder: Option<&str>, source: 
             suggest: Some(source),
         },
     )
+}
+
+/// A part chosen with the Library search inline (see [`FieldKind::Part`]).
+pub fn catalog_part(id: &str, label: &str) -> Field {
+    field(id, label, FieldKind::Part)
 }
 
 pub fn list(id: &str, label: &str, item: Field) -> Field {

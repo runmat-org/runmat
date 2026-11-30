@@ -4,7 +4,10 @@ use super::*;
 
 /// The material library as choices: `material.<name>` and its label.
 fn material_library() -> Vec<(&'static str, &'static str)> {
-    crate::model::materials::LIBRARY.to_vec()
+    crate::model::materials::LIBRARY
+        .iter()
+        .map(|m| (m.name, m.label))
+        .collect()
 }
 
 pub(super) fn manage() -> Vec<CommandDescriptor> {
@@ -243,15 +246,34 @@ pub(super) fn manage() -> Vec<CommandDescriptor> {
 
 /// Right-click actions on tree nodes (§6.4): edit, edit sketch, suppress, roll back, rename,
 /// reorder, show references, delete.
+/// What Edit reopens: features (a datum feature picks as its plane, axis, point or connector),
+/// 3D annotations and views, and the part's named items.
+const EDITABLE: &[SelectKind] = &[
+    K::Feature,
+    K::Sketch,
+    K::Annotation,
+    K::Plane,
+    K::Axis,
+    K::Point,
+    K::MateConnector,
+    K::Representation,
+    K::Publish,
+    K::Configuration,
+    K::Part,
+    K::View,
+];
+
 pub(super) fn tree_actions() -> Vec<CommandDescriptor> {
     let f = &[K::Feature, K::Sketch];
     vec![
-        // The canvas runs it: Properties opens on the feature with its inputs editable, and
-        // each change there is a `part.set-property` edit.
+        // The canvas runs it: the command that made the feature reopens, filled from it, and
+        // Confirm changes the feature in place. A feature no command's form can show (a
+        // sketch) opens in Properties, where each change is a `part.set-property` edit.
+        // A 3D annotation reopens its Annotate command the same way.
         cmd("part.edit-feature", "Edit feature", "edit", P)
-            .desc("Open the feature's inputs in Properties.")
-            .when(selected_one(f))
-            .on(f)
+            .desc("Reopen the command that made the feature, filled with its inputs.")
+            .when(selected_one(EDITABLE))
+            .on(EDITABLE)
             .edit(view_action("edit_feature")),
         cmd("part.edit-sketch", "Edit sketch", "sketch", P)
             .desc("Open the sketch for editing.")
@@ -279,7 +301,7 @@ pub(super) fn tree_actions() -> Vec<CommandDescriptor> {
             .edit(edit(EditOp::Rollback, Section::Features).item("end")),
         cmd("part.rename", "Rename", "rename", P)
             .desc("Rename the item; references follow.")
-            .inputs(vec![text("name", "Name", None)])
+            .inputs(vec![text("name", "Name", Some("bracket"))])
             .when(selected_one(&[
                 K::Feature,
                 K::Sketch,
@@ -331,6 +353,7 @@ pub(super) fn tree_actions() -> Vec<CommandDescriptor> {
                 K::MateConnector,
                 K::Annotation,
                 K::View,
+                K::Part,
             ]))
             .on(&[
                 K::Feature,
@@ -344,6 +367,7 @@ pub(super) fn tree_actions() -> Vec<CommandDescriptor> {
                 K::MateConnector,
                 K::Annotation,
                 K::View,
+                K::Part,
             ])
             .edit(edit(EditOp::Remove, Section::Features)),
     ]

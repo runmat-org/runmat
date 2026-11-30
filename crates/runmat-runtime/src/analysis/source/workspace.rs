@@ -131,7 +131,7 @@ impl FeaWorkspaceCandidate {
                     std::path::Path::new(file.path.as_str())
                         .extension()
                         .and_then(|extension| extension.to_str()),
-                    Some("fea" | "m" | "toml")
+                    Some("fea" | "module" | "m" | "toml")
                 );
                 if is_source {
                     Some((source.checked_add(file.bytes.len())?, geometry))
@@ -231,8 +231,8 @@ mod tests {
     }
     fn capture() -> FeaWorkspaceSnapshot {
         FeaWorkspaceSnapshot { source_root: PathBuf::from("/project"), files: vec![
-        FeaWorkspaceFile { path: path("main.fea"), version: "v1".into(), bytes: b"import material steel from \"./materials.fea\"\n".to_vec() },
-        FeaWorkspaceFile { path: path("materials.fea"), version: "v2".into(), bytes: b"material steel {\n elastic { youngs_modulus = 200 GPa\n poisson_ratio = 0.3 }\n}\n".to_vec() },
+        FeaWorkspaceFile { path: path("main.fea"), version: "v1".into(), bytes: b"import { steel } from \"./materials.module\"\n".to_vec() },
+        FeaWorkspaceFile { path: path("materials.module"), version: "v2".into(), bytes: b"material steel = {\n elastic = { youngs_modulus = 200 GPa\n poisson_ratio = 0.3 }\n}\n".to_vec() },
     ] }
     }
     #[test]
@@ -240,12 +240,15 @@ mod tests {
         let candidate = FeaWorkspaceCandidate::new(
             capture(),
             vec![FeaWorkspaceEdit::Remove {
-                path: path("materials.fea"),
+                path: path("materials.module"),
             }],
         )
         .unwrap();
-        assert!(candidate.read(&path("materials.fea")).is_none());
-        assert_eq!(candidate.base_version(&path("materials.fea")), Some("v2"));
+        assert!(candidate.read(&path("materials.module")).is_none());
+        assert_eq!(
+            candidate.base_version(&path("materials.module")),
+            Some("v2")
+        );
         let checked = candidate
             .prepare(&path("main.fea"))
             .unwrap()
@@ -262,12 +265,12 @@ mod tests {
             capture(),
             vec![
                 FeaWorkspaceEdit::Rename {
-                    from: path("materials.fea"),
-                    to: path("shared.fea"),
+                    from: path("materials.module"),
+                    to: path("shared.module"),
                 },
                 FeaWorkspaceEdit::Write {
                     path: path("main.fea"),
-                    bytes: b"import material steel from \"./shared.fea\"\n".to_vec(),
+                    bytes: b"import { steel } from \"./shared.module\"\n".to_vec(),
                 },
             ],
         )
@@ -283,7 +286,7 @@ mod tests {
             "{:?}",
             checked.check_result().diagnostics
         );
-        assert!(candidate.read(&path("materials.fea")).is_none());
+        assert!(candidate.read(&path("materials.module")).is_none());
     }
     #[test]
     fn capture_order_is_irrelevant_but_dependency_bytes_are_bound() {
@@ -299,8 +302,8 @@ mod tests {
         let second = FeaWorkspaceCandidate::new(
             capture(),
             vec![FeaWorkspaceEdit::Write {
-                path: path("materials.fea"),
-                bytes: b"material steel { nonsense }".to_vec(),
+                path: path("materials.module"),
+                bytes: b"material steel = { nonsense }".to_vec(),
             }],
         )
         .unwrap();
@@ -346,11 +349,11 @@ mod tests {
     fn deleted_and_overwritten_base_versions_remain_in_the_attestation_identity() {
         for edit in [
             FeaWorkspaceEdit::Remove {
-                path: path("materials.fea"),
+                path: path("materials.module"),
             },
             FeaWorkspaceEdit::Write {
-                path: path("materials.fea"),
-                bytes: b"material steel {}".to_vec(),
+                path: path("materials.module"),
+                bytes: b"material steel = {}".to_vec(),
             },
         ] {
             let first = FeaWorkspaceCandidate::new(capture(), vec![edit.clone()]).unwrap();

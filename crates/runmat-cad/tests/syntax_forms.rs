@@ -42,8 +42,18 @@ fn corpus() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/corpus")
 }
 
+/// The corpus's material, imported from its `materials.module`, as every round trip prints it.
+fn materials() -> Vec<runmat_cad::scope::UseDecl> {
+    vec![runmat_cad::scope::UseDecl {
+        symbol: Some((String::new(), "S235".into())),
+        from: "./materials.module".into(),
+        alias: None,
+        revision: None,
+    }]
+}
+
 fn round_trip(document: &PartDocument) -> String {
-    let text = print_part(document, &[]).unwrap();
+    let text = print_part(document, &materials()).unwrap();
     let parsed = parse_part(&document.path.0, &text);
     assert!(
         parsed.diagnostics.is_empty(),
@@ -52,7 +62,7 @@ fn round_trip(document: &PartDocument) -> String {
     );
     assert_eq!(parsed.document.as_ref(), Some(document), "{text}");
     assert_eq!(
-        print_part(parsed.document.as_ref().unwrap(), &[]).unwrap(),
+        print_part(parsed.document.as_ref().unwrap(), &materials()).unwrap(),
         text
     );
     text
@@ -66,7 +76,7 @@ fn corpus_features() -> Vec<Feature> {
     assert!(parsed.is_valid(), "{:#?}", parsed.diagnostics);
     let document = parsed.document.unwrap();
     // The corpus file is in the printed form.
-    assert_eq!(print_part(&document, &[]).unwrap(), text);
+    assert_eq!(print_part(&document, &parsed.uses).unwrap(), text);
     let mut features = document.features;
     // Kinds the harvest did not reach.
     features.push(Feature::new(
@@ -175,7 +185,7 @@ fn hand_written_features_read_their_readable_forms() {
         l2 = line(start = l1.end, end = [80 mm, 50 mm])
         l3 = line(start = l2.end, end = [0 mm, 50 mm])
         l4 = line(start = l3.end, end = l1.start)
-        c1 = circle(center = [40 mm, 25 mm], radius = 5 mm, construction)
+        c1 = circle(center = [40 mm, 25 mm], radius = 5 mm, construction = true)
         a1 = arc(center = [0 mm, 0 mm], start = [1 mm, 0 mm], end = [0 mm, 1 mm])
         p1 = point(at = [3 mm, 4 mm])
         constrain horizontal(l1)
@@ -194,8 +204,8 @@ fn hand_written_features_read_their_readable_forms() {
         }
     }
     feature body = extrude(profile = sketch.s1, distance = input.t)
-    feature both = extrude(profile = sketch.s1, distance = 4 mm, symmetric, mode = add)
-    feature cut = extrude(profile = sketch.s1, through_all, mode = cut, reverse)
+    feature both = extrude(profile = sketch.s1, distance = 4 mm, symmetric = true, mode = add)
+    feature cut = extrude(profile = sketch.s1, through_all = true, mode = cut, reverse = true)
     feature mid = plane.offset(base = origin.xy, distance = 20 mm)
     feature edge = chamfer(edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)], distance = 1 mm, angle = 45 deg)
     feature h = hole(face = feature.body.face.end, at = { a = point(10 mm, 10 mm, 8 mm), "b 2" = sketch.s1.p1.at }, diameter = 4 mm, depth = 6 mm, form = counterbore(diameter = 8 mm, depth = 2 mm))
@@ -267,7 +277,10 @@ fn hand_written_features_read_their_readable_forms() {
             "feature body = extrude(profile = sketch.s1, distance = input.t)",
             "feature body = extrude(profile = { sketch = s1 }, extent = blind(distance = input.t))",
         )
-        .replace("mode = cut, reverse)", "mode = cut(), reverse = true)");
+        .replace(
+            "mode = cut, reverse = true)",
+            "mode = cut(), reverse = true)",
+        );
     let long = parse_part("p.part", &long);
     assert!(long.diagnostics.is_empty(), "{:#?}", long.diagnostics);
     assert_eq!(long.document.as_ref(), Some(&d));
@@ -277,7 +290,7 @@ fn hand_written_features_read_their_readable_forms() {
 fn conflicting_short_forms_are_diagnosed() {
     for (body, message) in [
         (
-            "extrude(profile = sketch.s, distance = 1 mm, through_all)",
+            "extrude(profile = sketch.s, distance = 1 mm, through_all = true)",
             "do not go together",
         ),
         (
@@ -300,15 +313,19 @@ fn conflicting_short_forms_are_diagnosed() {
 }
 
 #[test]
-fn occurrences_are_use_statements_with_overrides() {
-    let text = r#"assembly rig {
-    use part bracket from "./parts" as left {
+fn occurrences_are_instances_of_imported_designs() {
+    let text = r#"import { bracket } from "./parts"
+import { plate } from "./parts" @ "R3"
+import { gearbox } from "./gearbox.assembly"
+
+assembly rig {
+    instance left : bracket = {
         configuration = { select = named, name = light }
         fixed = false
         suppressed = true
     }
-    use part plate from "./parts" @ "R3" as right
-    use assembly gearbox as gb
+    instance right : plate
+    instance gb : gearbox
 }
 "#;
     let parsed = parse_rig(text);
@@ -322,12 +339,15 @@ fn occurrences_are_use_statements_with_overrides() {
     );
     assert!(d.occurrences[0].source.definition.part.is_none());
     let printed = runmat_cad::syntax::print_assembly(&d, &[]).unwrap();
+    // A model prints each design's import by its file.
     assert!(
-        printed.contains("    use part bracket from \"./parts\" as left {\n"),
+        printed.contains("import { bracket } from \"./parts/bracket.part\"\n")
+            && printed.contains("    instance left : bracket = {\n"),
         "{printed}"
     );
     assert!(
-        printed.contains("    use part plate from \"./parts\" @ \"R3\" as right\n"),
+        printed.contains("import { plate } from \"./parts/bracket.part\" @ \"R3\"\n")
+            && printed.contains("    instance right : plate\n"),
         "{printed}"
     );
     let back = parse_rig(&printed);
@@ -335,13 +355,14 @@ fn occurrences_are_use_statements_with_overrides() {
     assert!(back.spans.spans.contains_key("occurrence.left"));
 }
 
-/// A fastener rule's family names its design as an occurrence does (`{ kind = part, name,
-/// from }`), resolves to the declaring file, and prints back by name.
+/// A fastener rule's family names an imported design (`family = hi_lok`), resolves to the
+/// declaring file, and prints back by its local name with the import.
 #[test]
 fn a_fastener_family_names_its_design() {
     let source = std::fs::read_to_string(corpus().join("documents/synth2.assembly")).unwrap();
+    let import = "import { hi_lok } from \"../library/fasteners/hi-lok.part\"\n";
     assert!(
-        source.contains("family = { kind = part, name = hi_lok, from = \"../library/fasteners\" }"),
+        source.contains(import) && source.contains("family = hi_lok,"),
         "{source}"
     );
     let model: serde_json::Value = serde_json::from_str(
@@ -357,8 +378,7 @@ fn a_fastener_family_names_its_design() {
     );
     let printed = syntax::print_assembly(&document, &parsed.uses).unwrap();
     assert!(
-        printed
-            .contains("family = { kind = part, name = hi_lok, from = \"../library/fasteners\" }"),
+        printed.contains(import) && printed.contains("family = hi_lok,"),
         "{printed}"
     );
 }
@@ -437,7 +457,7 @@ fn record_forms_of_call_form_entries_are_refused() {
         ),
         (
             "p.part",
-            "part p {\n    feature cut = extrude(profile = sketch.s1, through_all, mode = { mode = cut })\n}\n",
+            "part p {\n    feature cut = extrude(profile = sketch.s1, through_all = true, mode = { mode = cut })\n}\n",
         ),
         (
             "rig.assembly",
@@ -445,11 +465,11 @@ fn record_forms_of_call_form_entries_are_refused() {
         ),
         (
             "rig.assembly",
-            "assembly rig {\n    use part clip from \"c.part\" as clip\n    pattern clips = { seeds = [clip], layout = { layout = linear, direction = [1, 0, 0], spacing = 10 mm, count = 2 } }\n}\n",
+            "import { clip } from \"c.part\"\n\nassembly rig {\n    instance clip : clip\n    pattern clips = { seeds = [clip], layout = { layout = linear, direction = [1, 0, 0], spacing = 10 mm, count = 2 } }\n}\n",
         ),
         (
             "rig.assembly",
-            "assembly rig {\n    use part b from \"b.part\" as left {\n        overrides = []\n    }\n}\n",
+            "import { b } from \"b.part\"\n\nassembly rig {\n    instance left : b = {\n        overrides = []\n    }\n}\n",
         ),
     ] {
         let diagnostics = if path.ends_with(".part") {
@@ -461,10 +481,7 @@ fn record_forms_of_call_form_entries_are_refused() {
     }
 }
 
-const PLATE: &str = r#"runmat 0.7
-std 1
-
-// A plate.
+const PLATE: &str = r#"// A plate.
 part plate {
     input width : length = 80 mm // from the enclosure
 
@@ -568,53 +585,11 @@ fn edits_on_the_surface_forms_change_only_what_they_must() {
 }
 
 #[test]
-fn the_version_header_is_rewritten_whole() {
-    use syntax::edit;
-    let change = edit::edit_part(PLATE, "plate.part", |d| {
-        d.header.language = "0.8".into();
-        d.header.std = "2".into();
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(
-        change.source,
-        PLATE.replacen("runmat 0.7\nstd 1\n", "runmat 0.8\nstd 2\n", 1)
-    );
-    edited(&change);
-    // A file without a header keeps having none until the header changes.
-    let bare = PLATE.replacen("runmat 0.7\nstd 1\n\n", "", 1);
-    let change = edit::set_feature_param(
-        &bare,
-        "plate.part",
-        "round",
-        "radius",
-        serde_json::to_value(mm(3.0)).unwrap(),
-    )
-    .unwrap();
-    assert!(
-        change.source.starts_with("// A plate."),
-        "{}",
-        change.source
-    );
-    let change = edit::edit_part(&bare, "plate.part", |d| {
-        d.header.std = "2".into();
-        Ok(())
-    })
-    .unwrap();
-    assert!(
-        change
-            .source
-            .starts_with("runmat 0.7\nstd 2\n\n// A plate."),
-        "{}",
-        change.source
-    );
-    edited(&change);
-}
-
-#[test]
 fn occurrence_patterns_read_and_print_in_their_call_form() {
-    let text = r#"assembly rig {
-    use part clip from "./parts" as clip
+    let text = r#"import { clip } from "./parts"
+
+assembly rig {
+    instance clip : clip
     pattern clips = linear(seeds = [clip], direction = [0, 1, 0], spacing = 750 mm, count = 4)
     pattern ring = circular(seeds = [clip], axis_point = [0 mm, 0 mm, 0 mm], axis = [0, 0, 1], count = 6, angle = 360 deg, skip = [{ instance = circular, step = 2 }])
     pattern old = linear(count = 2, spacing = 10 mm, direction = [1, 0, 0], seeds = [clip])
@@ -646,30 +621,25 @@ fn occurrence_patterns_read_and_print_in_their_call_form() {
     assert_eq!(back.document.as_ref(), Some(&d), "{printed}");
 }
 
-const OVERRIDES: &str = r#"assembly rig {
-    use assembly wing @ "R3" as port {
+const OVERRIDES: &str = r#"import { wing } from "./wing.assembly" @ "R3"
+import { spar } from "./parts/spar_b.part" @ "B"
+
+assembly rig {
+    instance port : wing = {
         fixed = false
         // The heavy clip on the third rib.
-        override "rib@ribs[3]/clip" {
-            configuration = { select = named, name = heavy }
-            input.thickness = 2 mm
-        }
-        override spar {
-            replace = part(spar, from = "./parts", revision = "B")
-        }
-        override "rib@ribs[7]" {
-            suppressed = true
-        }
-        override "box@grid[1,2]/lid" {
-            representation = envelope
-            flexible = true
+        overrides = {
+            "rib@ribs[3]/clip" = { configuration = { select = named, name = heavy }, inputs = { thickness = 2 mm } }
+            spar = { replace = spar }
+            "rib@ribs[7]" = { suppressed = true }
+            "box@grid[1,2]/lid" = { representation = envelope, flexible = true }
         }
     }
 }
 "#;
 
 #[test]
-fn occurrence_overrides_read_and_print_as_override_blocks() {
+fn occurrence_overrides_read_and_print_as_an_overrides_record() {
     use runmat_cad::assembly::{OverrideKind, RelPath};
     let parsed = parse_rig(OVERRIDES);
     assert!(parsed.is_valid(), "{:#?}", parsed.diagnostics);
@@ -698,26 +668,25 @@ fn occurrence_overrides_read_and_print_as_override_blocks() {
     assert_eq!(o.overrides[4].target.to_string(), "box@grid[1,2]/lid");
     let printed = runmat_cad::syntax::print_assembly(&d, &[]).unwrap();
     for line in [
-        "        override \"rib@ribs[3]/clip\" {\n",
-        "            input.thickness = 2 mm\n",
-        "        override spar {\n            replace = part(spar, from = \"./parts\", revision = \"B\")\n        }\n",
-        "        override \"rib@ribs[7]\" {\n            suppressed = true\n        }\n",
+        "            \"rib@ribs[3]/clip\" = { configuration = ",
+        "inputs = { thickness = 2 mm } }\n",
+        "            spar = { replace = spar }\n",
+        "import { spar } from \"./parts/spar_b.part\" @ \"B\"\n",
+        "            \"rib@ribs[7]\" = { suppressed = true }\n",
     ] {
         assert!(printed.contains(line), "{line}\n---\n{printed}");
     }
-    assert!(!printed.contains("overrides ="), "{printed}");
     let back = parse_rig(&printed);
     assert_eq!(back.document.as_ref(), Some(&d), "{printed}");
     for bad in [
-        "override \"rib@ribs[x]\" {\n            suppressed = true\n        }",
-        "override spar {\n            colour = red\n        }",
-        "override spar {\n        }",
-        "override spar {\n            replace = part(spar)\n        }",
+        "\"rib@ribs[x]\" = { suppressed = true }",
+        "spar = { colour = red }",
+        "spar = { }",
+        "spar = { replace = part(spar) }",
+        "spar = { replace = galley }",
+        "spar = { replace = \"./parts/spar_b.part\" }",
     ] {
-        let text = OVERRIDES.replace(
-            "override \"rib@ribs[7]\" {\n            suppressed = true\n        }",
-            bad,
-        );
+        let text = OVERRIDES.replace("\"rib@ribs[7]\" = { suppressed = true }", bad);
         assert!(!parse_rig(&text).diagnostics.is_empty(), "{bad}");
     }
 }
@@ -742,8 +711,8 @@ fn an_override_edit_keeps_the_comments_of_the_occurrence() {
     assert_eq!(
         change.source,
         OVERRIDES.replace(
-            "override \"rib@ribs[7]\" {\n            suppressed = true",
-            "override \"rib@ribs[7]\" {\n            suppressed = false"
+            "\"rib@ribs[7]\" = { suppressed = true }",
+            "\"rib@ribs[7]\" = { suppressed = false }"
         )
     );
 }
@@ -832,40 +801,7 @@ fn adding_or_removing_a_sketch_line_changes_only_that_line() {
     edited(&change);
 }
 
-#[test]
-fn a_version_header_below_leading_comments_is_edited_in_place() {
-    use syntax::edit;
-    let commented = format!("// Copyright line.\n// Second line.\n\n{PLATE}");
-    assert!(parse_part("plate.part", &commented).is_valid());
-    let change = edit::edit_part(&commented, "plate.part", |d| {
-        d.header.std = "2".into();
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(
-        change.source,
-        commented.replacen("std 1\n", "std 2\n", 1),
-        "{}",
-        change.source
-    );
-    assert_eq!(change.source.matches("runmat 0.7").count(), 1);
-    edited(&change);
-    // An edit that leaves the header alone does not touch it.
-    let change = edit::set_feature_param(
-        &commented,
-        "plate.part",
-        "round",
-        "radius",
-        serde_json::to_value(mm(3.0)).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        change.source,
-        commented.replace("radius = 2 mm", "radius = 3 mm")
-    );
-}
-
-const TWO_PLATES: &str = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part plate as a\n    use part plate as b {\n        placement = { placement = offset, offset = { translation = [100 mm, 0 mm, 0 mm] } }\n    }\n}\n";
+const TWO_PLATES: &str = "import { plate } from \"./plate.part\"\n\nassembly rig {\n    instance a : plate\n    instance b : plate = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
 
 #[test]
 fn removing_or_suppressing_an_occurrence_with_a_body_changes_only_that_occurrence() {
@@ -887,7 +823,7 @@ fn removing_or_suppressing_an_occurrence_with_a_body_changes_only_that_occurrenc
     assert!(!change.reprinted, "{}", change.source);
     assert_eq!(
         change.source,
-        "runmat 0.7\nstd 1\n\nassembly rig {\n    use part plate as a\n}\n"
+        "import { plate } from \"./plate.part\"\n\nassembly rig {\n    instance a : plate\n}\n"
     );
     // Suppress `b`: only its block changes.
     let mut d = original.clone();
@@ -908,9 +844,13 @@ fn removing_or_suppressing_an_occurrence_with_a_body_changes_only_that_occurrenc
     )
     .expect("an edit");
     assert!(!change.reprinted, "{}", change.source);
-    assert!(change.source.starts_with(
-        "runmat 0.7\nstd 1\n\nassembly rig {\n    use part plate as a\n    use part plate as b {\n"
-    ));
+    assert!(
+        change.source.starts_with(
+            "import { plate } from \"./plate.part\"\n\nassembly rig {\n    instance a : plate\n    instance b : plate = {\n"
+        ),
+        "{}",
+        change.source
+    );
     assert!(
         change.source.contains("suppressed = true"),
         "{}",
@@ -1023,10 +963,44 @@ fn pattern_and_mirror_images_of_made_names_have_a_text_form() {
 #[test]
 fn a_word_the_language_also_uses_names_a_sketch() {
     // `section` is also a keyword of the language; as a sketch's name it reads like any other.
-    let text = "runmat 0.7\nstd 1\n\npart rail {\n    sketch section on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 3 mm)\n    }\n    feature body = extrude(profile = sketch.section, distance = 180 mm)\n}\n";
+    let text = "part rail {\n    sketch section on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 3 mm)\n    }\n    feature body = extrude(profile = sketch.section, distance = 180 mm)\n}\n";
     let parsed = parse_part("rail.part", text);
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
     let document = parsed.document.expect("the part");
     let ids: Vec<&str> = document.features.iter().map(|f| f.id.0.as_str()).collect();
     assert_eq!(ids, ["section", "body"]);
+}
+
+#[test]
+fn a_private_input_reads_and_prints_back() {
+    let text =
+        "part p {\n    private input wall : length = 2 mm\n    input width : length = 40 mm\n}\n";
+    let parsed = parse_part("p.part", text);
+    let doc = parsed
+        .document
+        .unwrap_or_else(|| panic!("{:?}", parsed.diagnostics));
+    assert!(doc.inputs[0].private);
+    assert!(!doc.inputs[1].private);
+    assert_eq!(print_part(&doc, &[]).unwrap(), text);
+    // `private` goes only before an input, and only before a declaration.
+    for (text, message) in [
+        (
+            "part p {\n    private let w = 2 mm\n}\n",
+            "`let` can't be `private` in a part",
+        ),
+        (
+            "part p {\n    private constrain 1 = 1\n}\n",
+            "`private` goes before a declaration",
+        ),
+    ] {
+        let parsed = parse_part("p.part", text);
+        assert!(
+            parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.message.starts_with(message)),
+            "{text}: {:?}",
+            parsed.diagnostics
+        );
+    }
 }

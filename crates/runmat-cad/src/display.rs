@@ -28,6 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub mod references;
 pub mod regions;
+mod unique;
 pub mod wire;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -106,10 +107,17 @@ pub struct BodyDisplay {
     /// absent: the part's appearance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[f32; 4]>,
-    /// The body's material (`material.douglas_fir_lumber`): its output's, a `material = { body,
-    /// material }` statement's, else the part's. A section view hatches the cut by it.
+    /// The body's material (`material.douglas_fir_lumber`): its output's, an `assign <material> to <body>`
+    /// relation's, else the part's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<String>,
+    /// The `section_lining` of the body's material, from its declaration: a section view hatches
+    /// the cut with it.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::model::materials::SectionSymbol::is_general"
+    )]
+    pub section: crate::model::materials::SectionSymbol,
     /// The sheet metal's flat pattern (`sheet_metal.flat_pattern`), kept apart from the model: the
     /// folded model hides it, its bounds leave it out and an assembly never draws it; the flat
     /// pattern drawing and an on-demand show draw it.
@@ -400,17 +408,21 @@ fn union(a: Option<Bounds>, lo: [f64; 3], hi: [f64; 3]) -> Bounds {
 fn body_display(
     index: u32,
     mesh: &BodyMesh,
-    body_names: &BTreeSet<EntityName>,
-    face_names: &[BTreeSet<EntityName>],
+    names: &crate::refs::naming::BodyNames,
     topology: &crate::refs::history::Topology,
     regions: &BTreeMap<&EntityName, Vec<String>>,
     table: &NameTable,
+    unique: &BTreeMap<(u32, u32), String>,
 ) -> BodyDisplay {
+    let (body_names, face_names) = (&names.body, names.faces.as_slice());
+    // A face whose name other faces share draws with the piece reference that picks it alone.
     let face_ref: Vec<Option<String>> = (0..mesh.faces.len())
         .map(|i| {
-            face_names
-                .get(i)
-                .and_then(|names| names.iter().find_map(|n| reference_text(TopoKind::Face, n)))
+            unique.get(&(index, i as u32)).cloned().or_else(|| {
+                face_names
+                    .get(i)
+                    .and_then(|names| names.iter().find_map(|n| reference_text(TopoKind::Face, n)))
+            })
         })
         .collect();
     let faces = mesh
@@ -532,6 +544,7 @@ fn body_display(
         triangle_count: mesh.triangle_count() as u32,
         color: None,
         material: None,
+        section: Default::default(),
         flat_pattern: false,
         bend_lines: Vec::new(),
     }
@@ -612,6 +625,7 @@ pub fn part_display(
                 .push(region.as_str().to_string());
         }
     }
+    let unique = unique::unique_face_references(result);
     // The flat pattern's bounds count only when nothing folded draws.
     let mut flat_bounds = None;
     for (i, body) in result.state.bodies.iter().enumerate() {
@@ -629,11 +643,11 @@ pub fn part_display(
                 let mut display = body_display(
                     i as u32,
                     &mesh,
-                    &body.names.body,
-                    &body.names.faces,
+                    &body.names,
                     &body.topology,
                     &regions,
                     &result.state.names,
+                    &unique,
                 );
                 display.flat_pattern = flat_pattern;
                 display.bend_lines = flat_pattern_bend_lines(result, i);
@@ -679,6 +693,12 @@ pub struct Prototype {
     pub material: Option<String>,
     /// The color its occurrences draw in: the material's appearance ([`crate::appearance`]).
     pub appearance: [f32; 4],
+    /// The material's section lining, for a body that names no material of its own.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::model::materials::SectionSymbol::is_general"
+    )]
+    pub section: crate::model::materials::SectionSymbol,
     #[serde(flatten)]
     pub shape: PrototypeShape,
 }
@@ -747,7 +767,12 @@ pub fn prototype_key<T>(
     node: &crate::assembly::resolve::OccNode,
     operated: &BTreeMap<u32, T>,
 ) -> (String, String) {
-    let (file, configuration) = configuration_key(node);
+    let (file, mut configuration) = configuration_key(node);
+    // Occurrences of one part that take different material declarations (an override, or the
+    // same name from another module) draw in different looks: each takes its own prototype.
+    if let Some(declaration) = &node.material_declaration {
+        configuration = format!("{configuration}#material:{}", declaration.key());
+    }
     if node.representation == crate::assembly::model::Representation::Envelope {
         (file, format!("{configuration}#envelope"))
     } else if operated.contains_key(&(id as u32)) {
@@ -817,16 +842,15 @@ pub fn assembly_display_operated(
                     },
                     None => PrototypeShape::Empty,
                 };
-                let mut appearance = crate::appearance::material_appearance(
-                    node.material.as_ref().map(|m| m.0.as_str()),
-                )
-                .1;
+                let look = resolved.material_look(node);
+                let mut appearance = crate::appearance::declared_appearance(look);
                 appearance[3] = ENVELOPE_ALPHA;
                 out.prototypes.push(Prototype {
                     file,
                     configuration,
                     material: node.material.as_ref().map(|m| m.0.clone()),
                     appearance,
+                    section: look.map(|l| l.section).unwrap_or_default(),
                     shape,
                 });
                 let p = (out.prototypes.len() - 1) as u32;
@@ -875,24 +899,26 @@ pub fn assembly_display_operated(
                     PrototypeShape::Mesh { part } => part.appearance,
                     _ => None,
                 };
-                let part_material = source
+                let part_declaration = source
                     .definition(&node.definition, node.revision.as_ref())
                     .ok()
-                    .and_then(|s| s.material.clone());
-                let appearance = match own {
-                    Some(c) if node.material == part_material => c,
-                    _ => {
-                        crate::appearance::material_appearance(
-                            node.material.as_ref().map(|m| m.0.as_str()),
+                    .and_then(|s| {
+                        crate::appearance::material_declaration(
+                            s.material.as_ref().map(|m| m.0.as_str()),
+                            &s.material_looks,
                         )
-                        .1
-                    }
+                    });
+                let look = resolved.material_look(node);
+                let appearance = match own {
+                    Some(c) if node.material_declaration == part_declaration => c,
+                    _ => crate::appearance::declared_appearance(look),
                 };
                 out.prototypes.push(Prototype {
                     file,
                     configuration,
                     material: node.material.as_ref().map(|m| m.0.clone()),
                     appearance,
+                    section: look.map(|l| l.section).unwrap_or_default(),
                     shape,
                 });
                 let p = (out.prototypes.len() - 1) as u32;
@@ -950,27 +976,11 @@ fn spline_samples(
     id: &crate::ids::SketchEntityId,
     count: usize,
     closed: bool,
+    fit: &crate::model::sketch::SplineFit,
     solved: &crate::model::sketch::SolvedSketch,
 ) -> Vec<[f32; 2]> {
-    let points: Option<Vec<[f64; 2]>> = SketchGeometry::spline_roles(count, closed)
-        .into_iter()
-        .map(|r| solved.point(id, r))
-        .collect();
-    let Some(points) = points else {
+    let Some(segment) = solved.spline_segment(id, count, closed, fit) else {
         return Vec::new();
-    };
-    let Some(kind) = runmat_geometry_kernel::interpolate::interpolate(&points, closed) else {
-        return Vec::new();
-    };
-    let segment = runmat_geometry_kernel::op::ProfileSegment {
-        curve: id.clone(),
-        kind,
-        start: points[0],
-        end: if closed {
-            points[0]
-        } else {
-            points[points.len() - 1]
-        },
     };
     segment
         .polyline(16 * count.max(2))
@@ -1051,9 +1061,11 @@ pub fn one_sketch_display(
                 })
                 .collect();
             let samples = match &entity.geometry {
-                SketchGeometry::Spline { points, closed } => {
-                    spline_samples(&entity.id, points.len(), *closed, solved)
-                }
+                SketchGeometry::Spline {
+                    points,
+                    closed,
+                    fit,
+                } => spline_samples(&entity.id, points.len(), *closed, fit, solved),
                 SketchGeometry::Ellipse { start, .. } => solved
                     .ellipse_segment(&entity.id, start.is_some())
                     .map(|s| {
@@ -1077,8 +1089,11 @@ pub fn one_sketch_display(
                     .get(&entity.id)
                     .map(|e| [e.major as f32, e.minor as f32, e.angle as f32]),
                 outlines: match &entity.geometry {
-                    SketchGeometry::Text { text, .. } => {
-                        text_rings(&solved.text_loops(&entity.id, text))
+                    SketchGeometry::Text { text, along, .. } => {
+                        let curve = along
+                            .as_ref()
+                            .and_then(|c| crate::regen::engine::curve_segment(sketch, solved, c));
+                        text_rings(&solved.text_loops(&entity.id, text, curve.as_ref()))
                     }
                     _ => Vec::new(),
                 },

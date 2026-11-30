@@ -1,5 +1,4 @@
-runmat 0.7
-std 1
+import { aluminum } from "../materials.module"
 
 part bracket {
     input width : length = 80 mm
@@ -15,9 +14,9 @@ part bracket {
     feature body = extrude(profile = sketch.s1, distance = input.thickness)
     feature round = fillet(
         edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)],
-        radius = 1 mm
+        radius = 1 mm,
     )
     feature p = pattern(features = [round], layout = linear(direction = origin.x, spacing = 5 mm, count = 2))
 
-    output bracket = { body = feature.body.body, part_number = "BR-100", material = "material.aluminum" }
+    output bracket = { body = feature.body.body, part_number = "BR-100", material = material.aluminum }
 }

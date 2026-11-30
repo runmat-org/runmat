@@ -112,9 +112,18 @@ pub(super) fn run(project: &Project, request: &EditRequest) -> Result<EditOutput
                 String::new()
             }
         );
+        // Say why nothing fits: no site at all (a pour's layers whose fills don't overlap, a
+        // net with no pour of the shield net beside it), or sites that all fail DRC.
+        if tried == 0 {
+            return Err(if mode == "shield" {
+                format!("no site {what} lies in a {shield_net} pour at this pitch and via size")
+            } else {
+                format!("no site {what} lies in the pour's fill on every one of its layers at this pitch and via size")
+            });
+        }
         if placed == 0 {
             return Err(format!(
-                "no via {what} passes DRC at this pitch and via size"
+                "none of the {tried} via site(s) {what} passes DRC at this pitch and via size"
             ));
         }
         Ok(())

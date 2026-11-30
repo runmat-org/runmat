@@ -1,0 +1,9 @@
+material water = {
+    mass_density = 998 kg/m^3
+    fluid = { law = incompressible_newtonian, dynamic_viscosity = 0.001 Pa*s }
+}
+
+material rubber = {
+    mass_density = 1100 kg/m^3
+    elastic = { youngs_modulus = 5 MPa, poisson_ratio = 0.45 }
+}

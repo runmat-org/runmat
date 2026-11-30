@@ -29,6 +29,7 @@ pub(super) fn sections_that_cut_nothing(
                 .get(&format!("view.{}#offset", v.name))
                 .or_else(|| spans.spans.get(&format!("view.{}", v.name)));
             Some(Diagnostic {
+                code: "cad.drawing.view".into(),
                 path: path.to_owned(),
                 start: span.map_or(0, |s| s.start as usize),
                 end: span.map_or(0, |s| s.end as usize),

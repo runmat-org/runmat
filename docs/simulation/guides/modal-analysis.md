@@ -119,10 +119,12 @@ geometry fork {
 
 Frequencies depend on the ratio of stiffness to mass, so the density enters $\mathbf M$ and matters as much as Young's modulus.
 
-```fea source=tuning-fork-modal.fea
-material steel {
+The material is declared in `tuning-fork-modal.materials.module`, beside the study, and the study imports it with `import { steel } from "./tuning-fork-modal.materials.module"`:
+
+```module file=tuning-fork-modal.materials.module
+material steel = {
     mass_density = 7850 kg/m^3
-    elastic {
+    elastic = {
         youngs_modulus = 200 GPa
         poisson_ratio = 0.3
     }

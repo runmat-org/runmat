@@ -13,7 +13,7 @@ pub fn summary(word: &str) -> Option<&'static str> {
         "interface" => "A named group of ports a sheet exposes.",
         "variant" => "A build variant: components fitted or left out.",
         "port" => "A connection point a sheet exposes, with its direction.",
-        "component" => "A placed part: its catalog part, value and parameters.",
+        "component" => "A placed part: its library entry after `:`, then its value and parameters.",
         "net" => "A connection between pins.",
         "bus" => "A group of nets carried together.",
         "harness" => "A cable or wiring harness between connectors.",
@@ -25,7 +25,7 @@ pub fn summary(word: &str) -> Option<&'static str> {
         "text" => "A note on a sheet or board.",
         "simulation" => "A circuit simulation: sources, models, analyses and measures.",
         "source" => "A stimulus source in a simulation.",
-        "model" => "A device model a simulation uses.",
+        "spice_model" => "A SPICE device model a simulation uses.",
         "tolerance" => "Component tolerances a Monte Carlo analysis varies.",
         "analysis" => {
             "One simulation analysis: op, dc, ac, tran, noise, monte_carlo or temperature."
@@ -55,6 +55,7 @@ pub fn summary(word: &str) -> Option<&'static str> {
         "rule" => "A design rule: clearance, width or via size between items.",
         "room" => "An area components of a class stay inside.",
         "fiducial" => "A fiducial mark for assembly machines.",
+        "route" => "A net's copper: its tracks and vias.",
         "track" => "A copper track on one layer.",
         "arc" => "A curved copper track.",
         "via" => "A plated hole joining layers.",

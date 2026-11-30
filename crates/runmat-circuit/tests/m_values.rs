@@ -5,7 +5,7 @@
 use runmat_circuit::runtime::values::{fill_values, PENDING_VALUES};
 use runmat_circuit::runtime::{self, CompileOptions, Files, Session};
 use runmat_circuit::syntax::{parse_circuit, print_circuit};
-use runmat_design_syntax::m_calls::TableResult;
+use runmat_language::m_calls::TableResult;
 use serde_json::Value;
 
 const CIRCUIT: &str = "/p/io.circuit";
@@ -15,8 +15,8 @@ const CALL: &str = "rcResistor(fc = 160 Hz, c = 100 nF) as ohm";
 
 fn files(function: &str) -> Files {
     let circuit = include_str!("projects/io/io.circuit").replacen(
-        "component RS = { part = \"R0402-10K\" }",
-        &format!("component RS = {{ part = \"R0402-10K\", value = {CALL} }}"),
+        "component RS : \"R0402-10K\"",
+        &format!("component RS : \"R0402-10K\" = {{ value = {CALL} }}"),
         1,
     );
     assert!(circuit.contains(CALL), "the fixture has component RS");

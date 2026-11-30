@@ -112,7 +112,7 @@ fn the_framed_compile_sends_mesh_arrays_as_bytes_that_read_back_exactly() {
 #[test]
 fn stored_part_entries_seed_the_host_and_its_probe_finds_nothing_missing() {
     use runmat_cad_wasm::runtime::part_cache;
-    let rig = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part bracket as a\n}\n";
+    let rig = "import { bracket } from \".\"\n\nassembly rig {\n    instance a : bracket\n}\n";
     let files =
         serde_json::json!({ "/p/bracket.part": BRACKET, "/p/rig.assembly": rig }).to_string();
     let compile =

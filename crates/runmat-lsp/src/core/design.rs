@@ -2,7 +2,7 @@
 //! `.circuit.layout`, served on the same path as `.fea`.
 //!
 //! - Highlighting: lexer tokens take the classes of the dialect's generated TextMate grammar
-//!   (`runmat_design_syntax::textmate_grammar`), the one grammar docs, the site and Desktop use;
+//!   (`runmat_language::textmate_grammar`), the one grammar docs, the site and Desktop use;
 //!   declared names carry the `declaration` modifier and uses of them read as variables.
 //! - Diagnostics: the real compilers. A part regenerates on the reference kernel and its
 //!   regeneration diagnostics land on the text they are about; assemblies and drawings report
@@ -14,6 +14,7 @@
 //! - Completion, definition, references, rename and document symbols from the file's symbol
 //!   table ([`symbols`]); formatting with the shared design formatter.
 
+use runmat_language::semantic::workspace_path;
 use std::collections::BTreeMap;
 
 use lsp_types::{
@@ -21,7 +22,7 @@ use lsp_types::{
     HoverContents, Location, MarkupContent, MarkupKind, NumberOrString, Position, Range,
     SemanticToken, SemanticTokens, SymbolKind, TextEdit, Url, WorkspaceEdit,
 };
-use runmat_design_syntax::{parse_source, Dialect, FeaFormatOptions, SourceSyntax};
+use runmat_language::{parse_source, Dialect, SourceSyntax};
 use runmat_types::Span;
 use serde_json::Value;
 
@@ -32,6 +33,7 @@ mod calls;
 mod circuit_values;
 mod compile;
 mod help;
+mod material_complete;
 mod modules;
 mod pending;
 pub mod symbols;
@@ -70,7 +72,7 @@ pub fn is_design_uri(uri: &Url) -> bool {
 /// circuit's used circuits, lock and layout, an assembly's parts, a drawing's models.
 pub fn design_dependencies(dialect: Dialect, path: &str, text: &str) -> Vec<String> {
     match dialect {
-        Dialect::Circuit | Dialect::CircuitLayout => {
+        Dialect::Circuit | Dialect::CircuitLayout | Dialect::Module => {
             runmat_circuit::runtime::dependencies(path, text)
         }
         // The folders it names designs through (`<folder>/`, listed by the host) and the
@@ -108,6 +110,8 @@ pub struct DesignDocumentAnalysis {
     uses: std::collections::BTreeMap<usize, modules::Resolved>,
     /// The files the host supplied: the folders this file can name designs in.
     files: DesignFiles,
+    /// The `///` doc comments and the statements they document.
+    docs: Vec<runmat_language::doc_comment::DocComment>,
 }
 
 impl DesignDocumentAnalysis {
@@ -130,7 +134,7 @@ impl DesignDocumentAnalysis {
             .map(|d| Problem {
                 span: d.span,
                 severity: DiagnosticSeverity::ERROR,
-                code: Some("design.syntax".into()),
+                code: Some(d.stable_code().to_string()),
                 message: d.message.clone(),
             })
             .collect();
@@ -140,6 +144,20 @@ impl DesignDocumentAnalysis {
             let (more, compiled) = compile(dialect, &path, text, files, values, &symbols);
             problems.extend(more);
             projection = compiled;
+            if dialect == Dialect::Module {
+                let errors = runmat_design_tools::module::diagnostics(&path, text, files)
+                    .into_iter()
+                    .map(|d| (DiagnosticSeverity::ERROR, d));
+                let warnings = runmat_design_tools::module::warnings(text)
+                    .into_iter()
+                    .map(|d| (DiagnosticSeverity::WARNING, d));
+                problems.extend(errors.chain(warnings).map(|(severity, d)| Problem {
+                    span: d.span,
+                    severity,
+                    code: Some(d.stable_code().to_string()),
+                    message: d.message,
+                }));
+            }
         }
         DesignDocumentAnalysis {
             dialect,
@@ -150,7 +168,29 @@ impl DesignDocumentAnalysis {
             projection,
             uses,
             files: files.clone(),
+            docs: runmat_language::doc_comment::doc_comments(text),
         }
+    }
+
+    /// The `///` doc comment written above symbol `symbol`'s statement (a modifier such as
+    /// `private` or `export` may start the statement's line).
+    fn doc_of(&self, symbol: usize) -> Option<&str> {
+        let start = self.symbols.symbols[symbol].span.start;
+        let source = self.source();
+        self.docs
+            .iter()
+            .find(|doc| {
+                doc.target <= start
+                    && source
+                        .get(doc.target..start)
+                        .is_some_and(|between| !between.contains('\n'))
+            })
+            .map(|doc| doc.text.as_str())
+    }
+
+    /// The first line of a symbol's doc comment, for the outline and completion details.
+    fn doc_summary(&self, symbol: usize) -> Option<&str> {
+        self.doc_of(symbol).and_then(|doc| doc.lines().next())
     }
 
     #[cfg_attr(not(feature = "wasm"), allow(dead_code))] // the browser server's exports
@@ -216,9 +256,40 @@ impl DesignDocumentAnalysis {
             .collect()
     }
 
-    /// Quick fixes for the problems in `range`: units of the expected kind for a wrong unit.
+    /// Quick fixes for the problems in `range`: units of the expected kind for a wrong unit,
+    /// the replacement a message states, the nearest name a message suggests, and a declaration
+    /// in the project's `materials.module` for an undeclared material, a local name for an
+    /// import that repeats one, and an export for an import of a private name.
     pub fn code_actions(&self, range: Range) -> Vec<lsp_types::CodeActionOrCommand> {
-        super::unit_fixes::unit_code_actions(&self.uri, self.source(), &self.diagnostics(), range)
+        let diagnostics = self.diagnostics();
+        let mut actions =
+            super::unit_fixes::unit_code_actions(&self.uri, self.source(), &diagnostics, range);
+        actions.extend(super::suggestion_fixes::suggestion_code_actions(
+            &self.uri,
+            self.source(),
+            &diagnostics,
+            range,
+        ));
+        actions.extend(super::import_fixes::import_code_actions(
+            &self.uri,
+            self.source(),
+            &diagnostics,
+            range,
+        ));
+        actions.extend(super::import_fixes::export_code_actions(
+            &self.uri,
+            &self.files,
+            &diagnostics,
+            range,
+        ));
+        actions.extend(super::material_fixes::material_code_actions(
+            &self.uri,
+            self.source(),
+            &self.files,
+            &diagnostics,
+            range,
+        ));
+        actions
     }
 
     /// Tokens with the grammar's classes, before any compile: the first paint.
@@ -232,11 +303,16 @@ impl DesignDocumentAnalysis {
         encode(self.source(), classify(&self.syntax, Some(&self.symbols)))
     }
 
+    /// The canonical formatter's edit (`runmat fmt`): the file's printed form with its
+    /// comments kept. A file with errors is left as it is.
     pub fn formatting_edits(&self) -> Vec<TextEdit> {
         let source = self.source();
-        let formatted =
-            runmat_design_syntax::format_source(self.dialect, source, FeaFormatOptions::default());
-        if !formatted.diagnostics.is_empty() || formatted.source == source {
+        let path = self.uri.path();
+        let Ok(formatted) = runmat_design_tools::format::format_design(path, source, &self.files)
+        else {
+            return Vec::new();
+        };
+        if formatted == source {
             return Vec::new();
         }
         vec![TextEdit {
@@ -244,7 +320,7 @@ impl DesignDocumentAnalysis {
                 Position::new(0, 0),
                 offset_to_position(source, source.len()),
             ),
-            new_text: formatted.source,
+            new_text: formatted,
         }]
     }
 
@@ -290,7 +366,10 @@ impl DesignDocumentAnalysis {
                     #[allow(deprecated)]
                     DocumentSymbol {
                         name: s.name.clone(),
-                        detail: Some(s.kind.clone()),
+                        detail: Some(match analysis.doc_summary(i) {
+                            Some(doc) => format!("{} · {doc}", s.kind),
+                            None => s.kind.clone(),
+                        }),
                         kind: symbol_kind(&s.kind),
                         tags: None,
                         deprecated: None,
@@ -316,7 +395,8 @@ impl DesignDocumentAnalysis {
     }
 
     /// Renames the design under the cursor in every file the host supplied: its declaration
-    /// and each `use` line that resolves to it.
+    /// and each `use` or `import` line that resolves to it. An import without an alias gains
+    /// one, so the importing file's references keep their local name.
     fn rename_design(
         &self,
         offset: usize,
@@ -338,12 +418,15 @@ impl DesignDocumentAnalysis {
             uri.set_path(&at);
             let edits = spans
                 .into_iter()
-                .map(|(start, end)| TextEdit {
+                .map(|r| TextEdit {
                     range: Range::new(
-                        offset_to_position(text, start),
-                        offset_to_position(text, end),
+                        offset_to_position(text, r.start),
+                        offset_to_position(text, r.end),
                     ),
-                    new_text: new_name.to_string(),
+                    new_text: match r.keeps_local {
+                        Some(local) => format!("{new_name} as {local}"),
+                        None => new_name.to_string(),
+                    },
                 })
                 .collect();
             changes.insert(uri, edits);
@@ -363,6 +446,11 @@ impl DesignDocumentAnalysis {
         let offset = position_to_offset(self.source(), position);
         if let Some(location) = self.use_target(offset) {
             return Some(location);
+        }
+        if let Some((r, _)) = self.material_reference(offset) {
+            let mut uri = self.uri.clone();
+            uri.set_path(&r.file);
+            return Some(Location::new(uri, r.at.unwrap_or_default()));
         }
         // A design named by symbol (anywhere on its `use` line): its declaration, in whichever
         // file of its folder holds it.
@@ -389,6 +477,31 @@ impl DesignDocumentAnalysis {
         Some(Location::new(self.uri.clone(), self.range(s.name_span)))
     }
 
+    /// A `material.<name>` reference under the cursor whose name a module import gives: the
+    /// material it resolved to and the name's byte range.
+    fn material_reference(&self, offset: usize) -> Option<(&modules::Resolved, (usize, usize))> {
+        let source = self.source();
+        let is_word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+        let bytes = source.as_bytes();
+        let mut start = offset.min(bytes.len());
+        while start > 0 && is_word(bytes[start - 1]) {
+            start -= 1;
+        }
+        let mut end = offset.min(bytes.len());
+        while end < bytes.len() && is_word(bytes[end]) {
+            end += 1;
+        }
+        if start == end || !source[..start].ends_with("material.") {
+            return None;
+        }
+        let name = &source[start..end];
+        let (_, r) = self
+            .uses
+            .iter()
+            .find(|(i, r)| r.kind == "material" && self.symbols.symbols[**i].name == name)?;
+        Some((r, (start, end)))
+    }
+
     /// A `use … from "<path>"` string under the cursor: the file it names.
     fn use_target(&self, offset: usize) -> Option<Location> {
         let s = self.symbols.symbols.iter().find(|s| {
@@ -406,8 +519,8 @@ impl DesignDocumentAnalysis {
     }
 
     fn file_location(&self, written: &str) -> Option<Location> {
-        let mut target = runmat_circuit::runtime::resolve_path(self.uri.path(), written);
-        // `use circuit io from "./io"` and other extension-free paths name the kind's file.
+        let mut target = workspace_path::resolve_path(self.uri.path(), written);
+        // A path with no design extension (a folder) names no file.
         Dialect::for_path(&target)?;
         if !target.starts_with('/') {
             target = format!("/{target}");
@@ -512,6 +625,25 @@ impl DesignDocumentAnalysis {
             }
             text
         };
+        if let Some((r, (start, end))) = self.material_reference(offset) {
+            let mut text = format!(
+                "```{}\nmaterial {}\n```\n\n{}",
+                fence(self.dialect),
+                r.name,
+                r.origin()
+            );
+            if !r.detail.is_empty() {
+                text.push_str("\n\n");
+                text.push_str(&r.detail.join("\n"));
+            }
+            return Some(Hover {
+                contents: HoverContents::Markup(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: text,
+                }),
+                range: Some(self.range(Span { start, end })),
+            });
+        }
         let Some((symbol, span)) = self.symbol_at(position) else {
             let (text, (start, end)) = self.word_hover(offset)?;
             return Some(Hover {
@@ -536,12 +668,19 @@ impl DesignDocumentAnalysis {
             head.to_string()
         };
         let mut text = format!("```{}\n{}\n```", fence(self.dialect), head);
+        if let Some(doc) = self.doc_of(symbol) {
+            text.push_str("\n\n");
+            text.push_str(doc);
+        }
         let mut facts = self.facts(symbol);
         if self.dialect == Dialect::Circuit && s.kind == "component" {
             facts.extend(self.computed_facts(symbol));
         }
         if let Some(r) = self.uses.get(&symbol) {
             facts.insert(0, r.origin());
+            if !r.detail.is_empty() {
+                facts.insert(1, r.detail.join("\n"));
+            }
         }
         if !facts.is_empty() {
             text.push_str("\n\n");
@@ -666,12 +805,12 @@ impl DesignDocumentAnalysis {
                             ));
                         }
                     }
-                    "publish" => {
+                    "export" => {
                         if let Some(row) = named("publishes", "name") {
                             out.push(if row["ok"].as_bool() == Some(false) {
-                                "**Publish**, doesn't resolve".into()
+                                "**Export**, doesn't resolve".into()
                             } else {
-                                "**Publish**, resolves".into()
+                                "**Export**, resolves".into()
                             });
                         }
                     }
@@ -690,7 +829,7 @@ impl DesignDocumentAnalysis {
                     _ => {}
                 }
             }
-            Dialect::Circuit | Dialect::CircuitLayout => {
+            Dialect::Circuit | Dialect::CircuitLayout | Dialect::Module => {
                 let components = projection["components"]
                     .as_array()
                     .cloned()
@@ -841,6 +980,11 @@ impl DesignDocumentAnalysis {
         if let Some(items) = self.call_completions(offset, before) {
             return items;
         }
+        if self.dialect == Dialect::Module && assigned_field(before).is_none() {
+            if let Some(items) = material_completions(source, offset) {
+                return items;
+            }
+        }
         let scope = self.symbols.scope_at(offset);
         if let Some(path) = dotted_prefix(before) {
             return self.member_completions(&path, scope);
@@ -863,6 +1007,9 @@ impl DesignDocumentAnalysis {
         }
         if let Some(field) = assigned_field(before) {
             items.extend(self.value_completions(field));
+        } else if self.dialect == Dialect::Circuit && component_type_slot(before) {
+            // `component U1 : ` takes a library entry as its type.
+            items.extend(self.value_completions("device"));
         }
         let mut words: Vec<(&String, &TokenClass)> = vocabulary.words.iter().collect();
         words.sort_by_key(|(word, _)| *word);
@@ -876,8 +1023,11 @@ impl DesignDocumentAnalysis {
             }),
             ..CompletionItem::default()
         }));
-        let circuit = matches!(self.dialect, Dialect::Circuit | Dialect::CircuitLayout);
-        for s in &self.symbols.symbols {
+        let circuit = matches!(
+            self.dialect,
+            Dialect::Circuit | Dialect::CircuitLayout | Dialect::Module
+        );
+        for (index, s) in self.symbols.symbols.iter().enumerate() {
             let label = if circuit {
                 s.name.clone()
             } else {
@@ -893,6 +1043,12 @@ impl DesignDocumentAnalysis {
                 label,
                 detail: Some(s.kind.clone()),
                 kind: Some(completion_kind(&s.kind)),
+                documentation: self.doc_of(index).map(|doc| {
+                    lsp_types::Documentation::MarkupContent(MarkupContent {
+                        kind: MarkupKind::Markdown,
+                        value: doc.to_string(),
+                    })
+                }),
                 ..CompletionItem::default()
             });
         }
@@ -922,6 +1078,12 @@ impl DesignDocumentAnalysis {
                         label: s.name.clone(),
                         detail: Some(s.kind.clone()),
                         kind: Some(completion_kind(&s.kind)),
+                        documentation: self.doc_of(i).map(|doc| {
+                            lsp_types::Documentation::MarkupContent(MarkupContent {
+                                kind: MarkupKind::Markdown,
+                                value: doc.to_string(),
+                            })
+                        }),
                         ..CompletionItem::default()
                     }
                 })
@@ -1030,7 +1192,7 @@ impl DesignDocumentAnalysis {
         (!pins.is_empty()).then_some(pins)
     }
 
-    /// Values for `<field> = `: parts for `part`, packages for `package`, nets for `class`'s
+    /// Values for `<field> = `: library parts for `device` (and a component's type), packages for `package`, nets for `class`'s
     /// kin, sheets for `sheet`.
     fn value_completions(&self, field: &str) -> Vec<CompletionItem> {
         let item = |label: String, detail: &str, kind: CompletionItemKind| CompletionItem {
@@ -1045,7 +1207,7 @@ impl DesignDocumentAnalysis {
                 .unwrap_or_else(runmat_circuit::fixture::standard_pool)
         };
         match (self.dialect, field) {
-            (Dialect::Circuit, "part") => {
+            (Dialect::Circuit, "device") => {
                 let pool = pool();
                 pool.parts
                     .values()
@@ -1141,6 +1303,7 @@ fn fence(dialect: Dialect) -> &'static str {
         Dialect::Drawing => "runmat-drawing",
         Dialect::Circuit => "runmat-circuit",
         Dialect::CircuitLayout => "runmat-circuit-layout",
+        Dialect::Module => "runmat-module",
         // `.fea` files open in the `.m` language (`file-language.ts`).
         Dialect::Fea => "runmat",
     }
@@ -1148,7 +1311,7 @@ fn fence(dialect: Dialect) -> &'static str {
 
 fn source_label(dialect: Dialect) -> &'static str {
     match dialect {
-        Dialect::Circuit | Dialect::CircuitLayout => "runmat-circuit",
+        Dialect::Circuit | Dialect::CircuitLayout | Dialect::Module => "runmat-circuit",
         _ => "runmat-cad",
     }
 }
@@ -1164,7 +1327,7 @@ fn symbol_kind(kind: &str) -> SymbolKind {
         "net_class" | "component_class" | "material" => SymbolKind::STRUCT,
         "component" | "footprint" | "instance" | "occurrence" => SymbolKind::OBJECT,
         "configuration" | "variant" => SymbolKind::ENUM,
-        "publish" | "output" => SymbolKind::INTERFACE,
+        "export" | "output" => SymbolKind::INTERFACE,
         _ => SymbolKind::CONSTANT,
     }
 }
@@ -1303,5 +1466,82 @@ fn encode(source: &str, tokens: Vec<(Span, TokenClass)>) -> SemanticTokens {
     SemanticTokens {
         result_id: None,
         data,
+    }
+}
+
+/// The cursor sits in a component's type slot: `component U1 : ` or `component U1 : "LDO`.
+fn component_type_slot(before: &str) -> bool {
+    let line = before.trim_start();
+    let Some(rest) = line.strip_prefix("component ") else {
+        return false;
+    };
+    let Some((name, ty)) = rest.split_once(':') else {
+        return false;
+    };
+    !name.trim().is_empty() && !name.contains('=') && !ty.contains('=')
+}
+
+/// Inside a module's `material … = { … }`: its fields and groups, or inside a group record the
+/// group's properties, from the property registry.
+fn material_completions(source: &str, offset: usize) -> Option<Vec<CompletionItem>> {
+    use runmat_types::physical::materials::properties::{
+        group_properties, MATERIAL_FIELDS, MATERIAL_GROUPS,
+    };
+    let module = runmat_language::shared::read_module(source);
+    let decl = module.declarations.iter().find(|d| {
+        d.kind == runmat_language::shared::SharedKind::Material
+            && d.span.start <= offset
+            && offset <= d.span.end
+    })?;
+    // The record keys open at the cursor: `material oak = {` opens "", `elastic = {` its group.
+    let mut open: Vec<String> = Vec::new();
+    let text = source.get(decl.span.start..offset)?;
+    let mut last_key = String::new();
+    let mut word = String::new();
+    for c in text.chars() {
+        if c.is_alphanumeric() || c == '_' {
+            word.push(c);
+            continue;
+        }
+        if !word.is_empty() {
+            last_key = std::mem::take(&mut word);
+        }
+        match c {
+            '{' => open.push(std::mem::take(&mut last_key)),
+            '}' => {
+                open.pop();
+            }
+            _ => {}
+        }
+    }
+    let item = |label: &str, detail: &str, kind| CompletionItem {
+        label: label.to_string(),
+        detail: Some(detail.to_string()),
+        kind: Some(kind),
+        ..CompletionItem::default()
+    };
+    match open.as_slice() {
+        [_] => {
+            let mut items: Vec<CompletionItem> = group_properties(None)
+                .map(|p| item(p.name, p.summary, CompletionItemKind::PROPERTY))
+                .collect();
+            items.extend(
+                MATERIAL_GROUPS
+                    .iter()
+                    .map(|(g, d)| item(g, d, CompletionItemKind::MODULE)),
+            );
+            items.extend(
+                MATERIAL_FIELDS
+                    .iter()
+                    .map(|(f, d)| item(f, d, CompletionItemKind::FIELD)),
+            );
+            Some(items)
+        }
+        [_, group] => Some(
+            group_properties(Some(group.as_str()))
+                .map(|p| item(p.name, p.summary, CompletionItemKind::PROPERTY))
+                .collect(),
+        ),
+        _ => None,
     }
 }

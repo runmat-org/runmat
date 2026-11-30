@@ -211,7 +211,7 @@ fn read_value(text: &str) -> Result<crate::ir::Param, EditError> {
 /// units the way the file's do: `mass = 0.35 g` is grams.
 fn read_param(name: &str, text: &str) -> Option<crate::ir::Param> {
     let source = format!(
-        "runmat 0.7\nstd 1\n\ncircuit probe {{\n    root = main\n    sheet main {{\n        component X1 = {{ part = \"P\", {name} = {text} }}\n    }}\n}}\n"
+        "circuit probe {{\n    root = main\n    sheet main {{\n        component X1 : \"P\" = {{ {name} = {text} }}\n    }}\n}}\n"
     );
     let parsed = parse_circuit("/value.circuit", &source);
     if !parsed.diagnostics.is_empty() {
@@ -356,23 +356,7 @@ fn component_field(
             if new == designator {
                 return Ok(nothing(designator));
             }
-            if !new.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-                || !new.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-            {
-                return Err(EditError::new(format!(
-                    "`{new}` isn't a designator; use letters then a number, such as C25"
-                )));
-            }
-            if project
-                .netlist
-                .components
-                .iter()
-                .any(|c| c.designator == new)
-                || def.components.iter().any(|c| c.name == new)
-            {
-                return Err(EditError::new(format!("{new} is already in the design")));
-            }
-            rename_component(def, at, &local, &new);
+            rename_checked(project, def, at, &local, &new)?;
             format!("renamed {designator} to {new}")
         }
         "value" => {
@@ -431,6 +415,35 @@ fn component_field(
 
 /// Renames component `at` of `def` from `old` to `new`, keeping the name the board knows in
 /// `renamed_from`, and moves the sheet's connections to the new name.
+/// Renames the component at `at` of `def` (written as `local`) to `new`, refusing a name that
+/// isn't a designator or that the design has already.
+pub(super) fn rename_checked(
+    project: &Project,
+    def: &mut crate::ir::SheetDef,
+    at: usize,
+    local: &str,
+    new: &str,
+) -> Result<(), EditError> {
+    if !new.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        || !new.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return Err(EditError::new(format!(
+            "`{new}` isn't a designator; use letters then a number, such as C25"
+        )));
+    }
+    if project
+        .netlist
+        .components
+        .iter()
+        .any(|c| c.designator == new)
+        || def.components.iter().any(|c| c.name == new)
+    {
+        return Err(EditError::new(format!("{new} is already in the design")));
+    }
+    rename_component(def, at, local, new);
+    Ok(())
+}
+
 fn rename_component(def: &mut crate::ir::SheetDef, at: usize, old: &str, new: &str) {
     let component: &mut ComponentDecl = &mut def.components[at];
     component.renamed_from = Some(

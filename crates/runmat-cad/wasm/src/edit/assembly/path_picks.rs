@@ -102,9 +102,9 @@ mod tests {
     use crate::runtime::{compile_assembly, Files};
     use serde_json::{json, Value};
 
-    const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output plate = { body = feature.body.body }\n}\n";
-    const PIN: &str = "runmat 0.7\nstd 1\n\npart pin {\n    sketch s1 on origin.xy {\n        c1 = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 30 mm)\n    output pin = { body = feature.body.body }\n}\n";
-    const RIG: &str = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part plate as plate\n    use part pin as pin {\n        placement = { placement = offset, offset = { translation = [20 mm, 10 mm, 10 mm] } }\n    }\n}\n";
+    const PLATE: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output plate = { body = feature.body.body }\n}\n";
+    const PIN: &str = "part pin {\n    sketch s1 on origin.xy {\n        c1 = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 30 mm)\n    output pin = { body = feature.body.body }\n}\n";
+    const RIG: &str = "import { plate, pin } from \".\"\n\nassembly rig {\n    instance plate : plate\n    instance pin : pin = {\n        placement = offset(translation = [20 mm, 10 mm, 10 mm])\n    }\n}\n";
 
     fn files() -> Files {
         [("/p/plate.part", PLATE), ("/p/pin.part", PIN)]
@@ -185,7 +185,7 @@ mod tests {
             .find(|f| f["path"] == "/p/plate.part")
             .unwrap_or_else(|| panic!("the plate isn't written: {out}"));
         let part = part["text"].as_str().unwrap();
-        assert!(part.contains("publish path1 = "), "{part}");
+        assert!(part.contains("export path1 = "), "{part}");
         let rig = changed
             .iter()
             .find(|f| f["path"] == "/p/rig.assembly")

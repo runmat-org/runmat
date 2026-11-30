@@ -445,7 +445,7 @@ fn reject_unsupported_settings(
             );
             continue;
         };
-        if *relation != runmat_design_syntax::FeaAssignmentRelation::Equal {
+        if *relation != runmat_language::FeaAssignmentRelation::Equal {
             diagnostic(
                 declaration,
                 statement.span,
@@ -787,8 +787,8 @@ fn scalar(value: &CheckedExpression) -> Option<f64> {
         CheckedExpressionKind::Unary { operator, operand } => {
             let scalar = scalar(operand)?;
             Some(match operator {
-                runmat_design_syntax::FeaUnaryOperator::Positive => scalar,
-                runmat_design_syntax::FeaUnaryOperator::Negative => -scalar,
+                runmat_language::FeaUnaryOperator::Positive => scalar,
+                runmat_language::FeaUnaryOperator::Negative => -scalar,
             })
         }
         _ => None,

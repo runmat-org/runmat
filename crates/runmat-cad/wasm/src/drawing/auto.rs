@@ -19,7 +19,8 @@ use crate::edit::model;
 use crate::runtime::{compile_part, resolve_path, Files};
 use runmat_cad::syntax::edit::{EditFailure, SourceChange};
 use runmat_cad::syntax::parse_drawing_in;
-use runmat_design_syntax::edit::TextEdit;
+use runmat_language::edit::TextEdit;
+use runmat_language::semantic::workspace_path;
 use runmat_types::Span;
 use serde_json::{Map, Value};
 
@@ -137,15 +138,12 @@ pub fn auto(
     let top = [front[0], front[1] + z / 2.0 + gap + y / 2.0];
     let right = [front[0] + x / 2.0 + gap + y / 2.0, front[1]];
     let section = [right[0] + x / 2.0 - y / 2.0, top[1]];
-    // The view names the part by symbol, in the drawing's folder or through `from`.
-    let file = match runmat_cad::modules::module_text(path, &at) {
-        None => format!(
-            "model = {{ part = {} }}",
-            runmat_cad::modules::stem_name(&at)
-        ),
+    // The view names the part by symbol, with its file when it is in another folder.
+    let file = match runmat_cad::modules::file_text(path, &at) {
+        None => format!("model = {{ part = {} }}", workspace_path::stem_name(&at)),
         Some(from) => format!(
             "model = {{ part = {}, from = \"{from}\" }}",
-            runmat_cad::modules::stem_name(&at)
+            workspace_path::stem_name(&at)
         ),
     };
     let scope = crate::runtime::module_scope(path, text, files);
@@ -172,21 +170,23 @@ pub fn auto(
     let sheet = document
         .and_then(|d| d.sheets.first())
         .map(|s| s.name.clone())
-        .unwrap_or_else(|| "1".into());
+        .unwrap_or_else(|| "s1".into());
+    // Views go inside their sheet (`sheet s1 { … }`); annotations after it.
+    let mut views: Vec<String> = Vec::new();
     let mut lines: Vec<String> = Vec::new();
+    let new_sheet = document.is_none_or(|d| d.sheets.is_empty());
     if document.is_none_or(|d| d.sheets.is_empty()) {
-        lines.push("    format a3 = {\n        size = { size = iso, name = A3 },\n        title_block = [\n            { label = \"Part number\", source = { source = property, name = part_number } },\n            { label = \"Material\", source = { source = property, name = material } },\n            { label = \"Scale\", source = { source = scale } },\n            { label = \"Sheet\", source = { source = sheet_number } }\n        ]\n    }\n".into());
-        lines.push(format!("    sheet \"{sheet}\" = {{ format = a3, scale = [{sn}, {sd}], projection = third_angle }}\n"));
+        lines.push("    format a3 = {\n        size = iso(name = A3),\n        title_block = [\n            { label = \"Part number\", source = property(name = part_number) },\n            { label = \"Material\", source = property(name = material) },\n            { label = \"Scale\", source = scale() },\n            { label = \"Sheet\", source = sheet_number() }\n        ]\n    }\n".into());
     }
     let (vf, vt, vr) = (fresh("front"), fresh("top"), fresh("right"));
-    let p = |v: [f64; 2]| format!("[{}, {}]", v[0].round(), v[1].round());
-    lines.push(format!("    view {vf} = standard(orientation = front, sheet = \"{sheet}\", {file}, at = {}, display = hidden_lines)", p(front)));
-    lines.push(format!("    view {vt} = projected(from = {vf}, direction = up, sheet = \"{sheet}\", {file}, at = {}, display = hidden_lines)", p(top)));
-    lines.push(format!("    view {vr} = projected(from = {vf}, direction = right, sheet = \"{sheet}\", {file}, at = {}, display = hidden_lines)", p(right)));
+    let p = |v: [f64; 2]| format!("[{}, {}] mm", v[0].round(), v[1].round());
+    views.push(format!("        view {vf} = standard(orientation = front, {file}, at = {}, display = hidden_lines)", p(front)));
+    views.push(format!("        view {vt} = projected(from = {vf}, direction = up, {file}, at = {}, display = hidden_lines)", p(top)));
+    views.push(format!("        view {vr} = projected(from = {vf}, direction = right, {file}, at = {}, display = hidden_lines)", p(right)));
     let holes = holes(&display);
     if let Some(first) = holes.first() {
         let va = fresh("a_a");
-        lines.push(format!("    view {va} = section(from = {vt}, plane = {first}, label = A, sheet = \"{sheet}\", {file}, at = {}, display = hidden_lines)", p(section)));
+        views.push(format!("        view {va} = section(from = {vt}, plane = {first}, label = A, {file}, at = {}, display = hidden_lines)", p(section)));
     }
     let mut dims = 0;
     for (axis, view, name) in [
@@ -208,9 +208,16 @@ pub fn auto(
             fresh(&format!("hole{}", i + 1))
         ));
     }
+    let views = views.join("\n");
+    if new_sheet {
+        lines.insert(
+            1,
+            format!("    sheet {sheet} {{\n        format = a3\n        scale = {sn}/{sd}\n        projection = third_angle\n\n{views}\n    }}\n"),
+        );
+    }
     let body = lines.join("\n");
     let (new, edit) = match document {
-        Some(_) => {
+        Some(_) if new_sheet => {
             let close = text
                 .rfind('}')
                 .ok_or_else(|| model("the drawing has no closing brace"))?;
@@ -228,11 +235,37 @@ pub fn auto(
                 ),
             )
         }
+        Some(_) => {
+            let close = text
+                .rfind('}')
+                .ok_or_else(|| model("the drawing has no closing brace"))?;
+            // The first sheet's closing brace: its block ends the statement.
+            let sheet_close = parsed
+                .syntax
+                .spans
+                .get(&format!("sheet.{sheet}"))
+                .map(|span| span.end.saturating_sub(1))
+                .filter(|at| text.as_bytes().get(*at) == Some(&b'}'))
+                .ok_or_else(|| model("the drawing's first sheet has no block"))?;
+            let at_sheet = format!("\n{views}\n    ");
+            let insert = format!("\n{body}\n");
+            let mut new = text.to_owned();
+            new.insert_str(close, &insert);
+            new.insert_str(sheet_close, &at_sheet);
+            let replaced = format!("{at_sheet}{}{insert}", &text[sheet_close..close]);
+            (
+                new,
+                TextEdit::replace(
+                    Span {
+                        start: sheet_close,
+                        end: close,
+                    },
+                    replaced,
+                ),
+            )
+        }
         None if text.trim().is_empty() => {
-            let new = format!(
-                "runmat 0.7\nstd 1\n\ndrawing {} {{\n{body}\n}}\n",
-                stem(path)
-            );
+            let new = format!("drawing {} {{\n{body}\n}}\n", stem(path));
             (
                 new.clone(),
                 TextEdit::replace(

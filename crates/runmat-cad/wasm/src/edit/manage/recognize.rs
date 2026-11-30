@@ -26,7 +26,7 @@ use runmat_cad::evaluate::{AnalysisRequest, AnalysisResult};
 use runmat_cad::model::FeatureKind;
 use runmat_cad::refs::history::{EdgeCurve, SurfaceKind, Topology};
 use runmat_cad::syntax::edit::{edit_part, EditFailure, SourceChange};
-use runmat_design_syntax::edit::TextEdit;
+use runmat_language::edit::TextEdit;
 use runmat_types::Span;
 use serde_json::Value;
 use std::fmt::Write as _;
@@ -226,7 +226,7 @@ fn write(plan: &Plan, names: &mut Names) -> Written {
         } else {
             p.level - plan.lo
         };
-        let reverse = if p.from_top { ", reverse" } else { "" };
+        let reverse = if p.from_top { ", reverse = true" } else { "" };
         let _ = writeln!(out, "    feature {cut} = extrude(profile = sketch.{id}, distance = {}{reverse}, mode = cut)", mm(depth));
         counts.push(format!("a pocket {} deep", mm(depth)));
     }
@@ -268,7 +268,7 @@ fn write(plan: &Plan, names: &mut Names) -> Written {
         let id = names.fresh("holes");
         let face = if h.from_top { "end" } else { "start" };
         let end = match h.depth {
-            None => "through_all".to_owned(),
+            None => "through_all = true".to_owned(),
             Some(d) => format!("depth = {}", mm(d)),
         };
         let point = h.point_angle.map_or(String::new(), |a| {
@@ -481,6 +481,7 @@ fn syntax(diagnostics: Vec<crate::runtime::Diagnostic>) -> EditFailure {
 pub(in crate::edit) fn recognize_features(
     path: &str,
     text: &str,
+    files: &crate::runtime::Files,
     request: &EditRequest,
     picks: &Picks,
 ) -> Result<(SourceChange, String), EditFailure> {
@@ -513,7 +514,7 @@ pub(in crate::edit) fn recognize_features(
         [] => return Err(model("pick the imported body to recognize")),
         many => return Err(model(format!("pick one body, not {}", many.len()))),
     };
-    let part = crate::runtime::regenerate_part(path, text).map_err(syntax)?;
+    let part = crate::runtime::regenerate_part_in_files(path, text, files).map_err(syntax)?;
     // The body, and the import that made it.
     let (index, reference) = if let Some(at) = pick.strip_prefix("body:") {
         let i: usize = at
@@ -613,7 +614,7 @@ pub(in crate::edit) fn recognize_features(
     .source;
 
     // The rebuilt body must be the import, within the tolerance.
-    let rebuilt = crate::runtime::regenerate_part(path, &moved).map_err(syntax)?;
+    let rebuilt = crate::runtime::regenerate_part_in_files(path, &moved, files).map_err(syntax)?;
     let errors: Vec<String> = rebuilt
         .result
         .diagnostics

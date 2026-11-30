@@ -1,3 +1,5 @@
+import { steel } from "./materials.module"
+
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -20,14 +22,6 @@ mesh volume on geometry.part {
         order = linear
         target_size = 10 m
         maximum_deviation = 0.1 m
-    }
-}
-
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
     }
 }
 

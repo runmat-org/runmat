@@ -307,6 +307,14 @@ impl<'a> Ctx<'a> {
         &self.data["document"]
     }
 
+    /// The sheet's number: its position in the drawing, as the title block prints it.
+    pub fn sheet_number(&self) -> String {
+        self.doc()["sheets"]
+            .as_array()
+            .and_then(|sheets| sheets.iter().position(|s| s["name"] == self.sheet.as_str()))
+            .map_or_else(|| self.sheet.clone(), |index| (index + 1).to_string())
+    }
+
     pub fn push(&mut self, prims: Vec<Prim>) {
         self.out.primitives.extend(prims);
     }

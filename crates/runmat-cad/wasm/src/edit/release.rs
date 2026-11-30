@@ -8,7 +8,7 @@ use crate::xref_repairs::FileEdit;
 use runmat_cad::ids::RevisionId;
 use runmat_cad::refs::release_store::{store_path, ReleaseStore};
 use runmat_cad::syntax::edit::{EditFailure, SourceChange};
-use runmat_design_syntax::edit::TextEdit;
+use runmat_language::edit::TextEdit;
 use runmat_types::Span;
 
 /// Releases `file` (a workspace path) at `text`: the store's change and the new revision.

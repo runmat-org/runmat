@@ -33,6 +33,8 @@ fn revolve_doc() -> PartDocument {
             axis: AxisRef::origin(OriginAxis::Z),
             angle: ValueExpr::deg(360.0),
             mode: BodyMode::New,
+            symmetric: false,
+            second_angle: None,
         }),
     ));
     // Depends on the failed revolve.
@@ -126,6 +128,7 @@ fn g02_value_failure_cascades_to_readers_only() {
     d.lets.push(LetDecl {
         name: "twice".into(),
         kind: None,
+        import: None,
         value: ValueExpr::binary(
             runmat_cad::value::BinaryOp::Mul,
             ValueExpr::number(2.0),

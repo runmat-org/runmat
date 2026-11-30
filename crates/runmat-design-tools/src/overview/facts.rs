@@ -92,6 +92,7 @@ pub(super) fn state(
         DesignKind::Circuit | DesignKind::Layout => {
             circuit(kind, path, files, &checked, &mut out, ran)
         }
+        DesignKind::Module => module(&checked, &mut out),
     };
     let counts = counts(kind, path, files, &checked);
     Ok(State {
@@ -275,6 +276,24 @@ fn circuit(
         about.push_str("; with a board");
     }
     about
+}
+
+/// A module: what it declares, and whether it reads.
+fn module(c: &CheckOutput, out: &mut Vec<Fact>) -> String {
+    regeneration(c, "Check", out);
+    let held: Vec<String> = c
+        .counts
+        .iter()
+        .filter_map(|(k, n)| {
+            let word = k.strip_suffix(" declarations")?;
+            Some(format!("{n} {word}"))
+        })
+        .collect();
+    if held.is_empty() {
+        "Module: no shared declarations".into()
+    } else {
+        format!("Module: {}", held.join(", "))
+    }
 }
 
 fn noun(kind: DesignKind) -> &'static str {

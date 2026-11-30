@@ -1142,7 +1142,14 @@ fn a_face_extrudes_as_a_prism_of_its_boundary() {
         1e-9
     ));
     // The text form reads back.
-    let src = runmat_cad::syntax::print_part(&d, &[]).unwrap();
+    // The block's aluminum comes from the project's `materials.module`.
+    let aluminum = runmat_cad::scope::UseDecl {
+        symbol: Some((String::new(), "aluminum".into())),
+        from: "./materials.module".into(),
+        alias: None,
+        revision: None,
+    };
+    let src = runmat_cad::syntax::print_part(&d, &[aluminum]).unwrap();
     assert!(src.contains("profile = feature.boss.face.end"), "{src}");
     let back = runmat_cad::syntax::parse_part(d.path.as_str(), &src);
     assert_eq!(

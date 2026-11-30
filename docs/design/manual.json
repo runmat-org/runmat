@@ -134,8 +134,8 @@
     {
       "id": "language-modules",
       "route": "/docs/design-language/modules",
-      "title": "Folders, modules and use",
-      "summary": "In RunMat, a folder is a module. Designs in one folder name each other with no import; `use` brings in designs from other folders and +package folders. Resolution rules, aliases, pins and errors.",
+      "title": "Folders, modules and imports",
+      "summary": "In RunMat, a design file names every other design it uses through an import at the top of the file. Import forms, folders and +package folders, aliases, pins and errors.",
       "keywords": [
         "modules",
         "folders",
@@ -303,6 +303,32 @@
         {
           "title": "ECAD file reference",
           "href": "/docs/ecad/files"
+        }
+      ]
+    },
+    {
+      "id": "language-converting",
+      "route": "/docs/design-language/converting-to-074",
+      "title": "Converting design files to 0.7.4",
+      "summary": "RunMat 0.7.4 reads one syntax across every design file type. The converter rewrites 0.7.2 files, Markdown code blocks and embedded sources, and keeps each design's meaning.",
+      "keywords": [
+        "convert",
+        "conversion",
+        "0.7.4",
+        "migration",
+        "syntax",
+        "version header",
+        "export",
+        "camera"
+      ],
+      "group": "Design language",
+      "order": 8,
+      "narrative": "docs/design/language/converting-to-074.md",
+      "examples": [],
+      "related_topics": [
+        {
+          "title": "The design language",
+          "href": "/docs/design-language"
         }
       ]
     },

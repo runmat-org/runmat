@@ -172,10 +172,25 @@ fn output_bodies<'a>(
         .collect()
 }
 
+/// The densities the module materials a part file imports give, by material name
+/// ([`runmat_cad::modules::shared`]); empty when the file reads on its own.
+use runmat_cad::model::materials::Declared;
+
+fn declared(file: &str, files: &Files) -> Declared {
+    let Some(text) = files.get(file) else {
+        return Declared::new();
+    };
+    let scope = crate::runtime::module_scope(file, text, files);
+    let parsed: runmat_cad::syntax::Parsed<PartDocument> =
+        runmat_cad::syntax::grammar_parse_in(&runmat_cad::syntax::PART, file, text, &scope);
+    runmat_cad::modules::shared::densities(&parsed.materials)
+}
+
 fn integrate(
     document: &PartDocument,
     result: &RegenResult,
     kernel: &dyn crate::kernel::DesignKernel,
+    declared: &Declared,
 ) -> Result<Integrated, String> {
     let bodies = output_bodies(document, result, kernel);
     if bodies.is_empty() {
@@ -199,7 +214,7 @@ fn integrate(
             .map(|m| m.as_str().to_owned()),
         density: output
             .ok_or_else(|| "it has no output".to_owned())
-            .and_then(part_density),
+            .and_then(|o| part_density(o, declared)),
     })
 }
 
@@ -305,11 +320,20 @@ fn no_density(path: &str, reason: &str) -> String {
 pub fn part_mass(
     path: &str,
     text: &str,
+    files: &Files,
     configuration: Option<&str>,
 ) -> Result<MassReport, String> {
-    let part = regenerate_part_in(path, text, configuration, &TessellationOptions::default())
-        .map_err(|d| d.first().map(|d| d.message.clone()).unwrap_or_default())?;
-    let integrated = integrate(&part.document, &part.result, part.kernel.as_ref())?;
+    let part =
+        crate::runtime::regenerate_part_configured_in_files(path, text, files, configuration)
+            .map_err(|d| d.first().map(|d| d.message.clone()).unwrap_or_default())?;
+    let mut with_self = files.clone();
+    with_self.insert(path.to_owned(), text.to_owned());
+    let integrated = integrate(
+        &part.document,
+        &part.result,
+        part.kernel.as_ref(),
+        &declared(path, &with_self),
+    )?;
     let mut report = MassReport::default();
     let configuration = configuration.unwrap_or("default").to_owned();
     let mut masses = Vec::new();
@@ -327,6 +351,39 @@ pub fn part_mass(
     ));
     report.finish(&masses);
     Ok(report)
+}
+
+/// The volume (m³) of every solid body the part makes, whichever output it belongs to: the
+/// display's bodies without a flat pattern, a sheet or a surface (a laminar edge). A part with
+/// several outputs (cells, pads and a plate) counts all of them, where [`part_mass`] reports
+/// the first output.
+pub fn solid_volume(path: &str, text: &str) -> Result<f64, String> {
+    let part = regenerate_part_in(path, text, None, &TessellationOptions::default())
+        .map_err(|d| d.first().map(|d| d.message.clone()).unwrap_or_default())?;
+    let display = part_display(
+        &part.result,
+        part.kernel.as_ref(),
+        &TessellationOptions::default(),
+    );
+    let bodies: Vec<_> = display
+        .bodies
+        .iter()
+        .filter(|b| !b.flat_pattern)
+        .filter_map(|b| part.result.state.bodies.get(b.index as usize))
+        .filter(|s| !s.topology.edges.iter().any(|e| e.laminar))
+        .map(|s| &s.handle)
+        .collect();
+    if bodies.is_empty() {
+        return Err("it has no solid body".into());
+    }
+    match part
+        .kernel
+        .analyze(&AnalysisRequest::MassProperties { density: 1.0 }, &bodies)
+    {
+        Ok(AnalysisResult::MassProperties(m)) => Ok(m.volume),
+        Ok(other) => Err(format!("the kernel answered {other:?}")),
+        Err(e) => Err(format!("the kernel could not integrate it: {e:?}")),
+    }
 }
 
 /// What a board's row names as its material: its mass is the layout's, item by item.
@@ -384,7 +441,12 @@ pub fn fill_part_masses(
                 };
                 let configured = document.in_configuration(node.configuration.name.as_ref());
                 let (result, kernel) = regenerate_configured(document, &node.configuration);
-                let Ok(found) = integrate(&configured, &result, kernel.as_ref()) else {
+                let Ok(found) = integrate(
+                    &configured,
+                    &result,
+                    kernel.as_ref(),
+                    &declared(&file, files),
+                ) else {
                     continue;
                 };
                 if let Some(k) = content {
@@ -474,13 +536,22 @@ pub fn assembly_mass(
             };
             let configured = document.in_configuration(node.configuration.name.as_ref());
             let (result, kernel) = regenerate_configured(document, &node.configuration);
-            let found = integrate(&configured, &result, kernel.as_ref());
+            let found = integrate(
+                &configured,
+                &result,
+                kernel.as_ref(),
+                &declared(&file, files),
+            );
             if let (Some(k), Ok(part)) = (content, &found) {
                 kept::put(k, part.clone());
             }
             found
         });
-        match entry {
+        let overridden = entry.as_ref().ok().and_then(|part| {
+            occurrence_material(node, part, resolution.documents.get(&file), files)
+        });
+        let entry = overridden.map(Ok).unwrap_or_else(|| entry.clone());
+        match &entry {
             Err(e) => report.problems.push(format!("{occurrence}: {e}")),
             Ok(part) => {
                 report.parts.push(share(
@@ -504,6 +575,52 @@ pub fn assembly_mass(
     }
     report.finish(&placed_masses);
     Ok(report)
+}
+
+/// `part` weighed in the material its occurrence `node` takes, when that is another
+/// declaration than the part's own (an assembly's material override, or the same name from
+/// another module): the declaration's `mass_density`, unless the part states its own `density`
+/// property. `None` when the occurrence keeps the part's material.
+fn occurrence_material(
+    node: &runmat_cad::assembly::resolve::OccNode,
+    part: &Integrated,
+    document: Option<&PartDocument>,
+    files: &Files,
+) -> Option<Integrated> {
+    let declaration = node.material_declaration.as_ref()?;
+    let own = document.and_then(|d| {
+        runmat_cad::appearance::material_declaration(
+            d.parts
+                .first()
+                .and_then(|o| o.material.as_ref())
+                .map(|m| m.0.as_str()),
+            &d.material_looks,
+        )
+    });
+    if own.as_ref() == Some(declaration) || matches!(part.density, Ok((_, DensitySource::Property)))
+    {
+        return None;
+    }
+    let density = match files.get(&declaration.module) {
+        Some(text) => {
+            let scope = crate::runtime::module_scope(&declaration.module, text, files);
+            runmat_language::shared::resolve::material(
+                &scope,
+                &declaration.module,
+                &declaration.name,
+            )
+            .and_then(|m| m.quantity(None, "mass_density"))
+            .map(|d| (d, DensitySource::Material))
+        }
+        None => Err(format!(
+            "material {declaration}: its module isn't in the workspace"
+        )),
+    };
+    Some(Integrated {
+        unit: part.unit.clone(),
+        material: node.material.as_ref().map(|m| m.as_str().to_owned()),
+        density,
+    })
 }
 
 #[cfg(test)]
@@ -549,17 +666,66 @@ mod tests {
         assert_eq!(r.inertia[1][1], 1.0);
     }
 
-    const BLOCK: &str = "runmat 0.7\nstd 1\n\npart block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = \"material.steel\" }\n}\n";
+    const BLOCK: &str = "import { steel } from \"./materials.module\"\n\npart block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = material.steel }\n}\n";
+
+    #[test]
+    fn a_module_material_gives_the_density_and_nothing_else_does() {
+        let mut files = crate::test_materials::files();
+        files.insert(
+            "/p/lib/shop.module".into(),
+            "material steel = { mass_density = 7.8 g/cm^3 }\nmaterial foam = { color = \"#ffffff\" }\nprivate material scrap = { mass_density = 1 kg/m^3 }\n".into(),
+        );
+        // The block without its own import of the project's steel.
+        let body = BLOCK.split_once("\n\n").unwrap().1;
+        let text = format!("import {{ steel }} from \"./lib/shop.module\"\n\n{body}");
+        let report = part_mass("/p/block.part", &text, &files, None).unwrap();
+        let one = report.total.clone().expect("the module gives a density");
+        assert!((one.mass - 0.078).abs() < 1e-6, "{one:?}");
+        // A module material without `mass_density` has no mass: the name table is not read.
+        let foam = text.replace("{ steel }", "{ foam as steel }");
+        let report = part_mass("/p/block.part", &foam, &files, None).unwrap();
+        assert_eq!(report.total, None);
+        assert!(
+            report.problems[0]
+                .contains("material `foam` (/p/lib/shop.module) has no `mass_density`"),
+            "{:?}",
+            report.problems
+        );
+        // A private material can't be imported.
+        let scope = crate::runtime::module_scope("/p/block.part", &text, &files);
+        let private = text.replace("{ steel }", "{ scrap as steel }");
+        let parsed: runmat_cad::syntax::Parsed<PartDocument> = runmat_cad::syntax::grammar_parse_in(
+            &runmat_cad::syntax::PART,
+            "/p/block.part",
+            &private,
+            &scope,
+        );
+        assert!(
+            parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("`scrap` is private")
+                    && d.stable_code() == "cad.import.invalid"),
+            "{:?}",
+            parsed.diagnostics
+        );
+    }
 
     #[test]
     fn a_steel_block_and_two_placed_copies() {
-        let part = part_mass("/p/block.part", BLOCK, None).unwrap();
+        let part = part_mass(
+            "/p/block.part",
+            BLOCK,
+            &crate::test_materials::files(),
+            None,
+        )
+        .unwrap();
         assert!(part.complete(), "{:?}", part.problems);
         // 100 × 10 × 10 mm of steel: 1e-5 m³ at 7850 kg/m³.
         let one = part.total.clone().expect("steel has a density");
         assert!((one.mass - 0.0785).abs() < 1e-3, "{one:?}");
-        let assembly = "runmat 0.7\nstd 1\n\nassembly pair {\n    use part block as a\n    use part block as b {\n        placement = { placement = offset, offset = { translation = [0 mm, 100 mm, 0 mm] } }\n    }\n}\n";
-        let mut files = Files::new();
+        let assembly = "import { block } from \".\"\n\nassembly pair {\n    instance a : block\n    instance b : block = {\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n}\n";
+        let mut files = crate::test_materials::files();
         files.insert("/p/block.part".into(), BLOCK.into());
         let report = assembly_mass("/p/pair.assembly", assembly, &files, None).unwrap();
         assert_eq!(report.parts.len(), 2, "{report:?}");
@@ -572,10 +738,110 @@ mod tests {
         );
     }
 
+    /// Two modules that declare `steel` differently: the project's (7850 kg/m³, no color) and a
+    /// shop's (1000 kg/m³, red). Each part and occurrence keeps the declaration its file names.
+    #[test]
+    fn one_name_from_two_modules_keeps_each_declaration_per_occurrence() {
+        let mut files = crate::test_materials::files();
+        files.insert(
+            "/p/lib/shop.module".into(),
+            "material steel = { mass_density = 1000 kg/m^3, color = \"#ff0000\" }\n".into(),
+        );
+        files.insert("/p/block.part".into(), BLOCK.into());
+        let shop_block = BLOCK
+            .replace("\"./materials.module\"", "\"./lib/shop.module\"")
+            .replace("part block", "part shop_block")
+            .replace("output block", "output shop_block");
+        files.insert("/p/shop_block.part".into(), shop_block);
+        let assembly = "import { block, shop_block } from \".\"\nimport { steel } from \"./lib/shop.module\"\n\nassembly pair {\n    instance a : block\n    instance b : shop_block = {\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n    instance c : block = {\n        placement = offset(translation = [0 mm, 200 mm, 0 mm])\n        material = material.steel\n    }\n}\n";
+        let resolution =
+            crate::runtime::resolve_assembly_in("/p/pair.assembly", assembly, &files, None)
+                .expect("it resolves");
+        let declared: Vec<_> = resolution
+            .resolved
+            .nodes
+            .iter()
+            .skip(1)
+            .map(|n| n.material_declaration.clone().map(|d| d.module))
+            .collect();
+        assert_eq!(
+            declared,
+            [
+                Some("/p/materials.module".to_owned()),
+                Some("/p/lib/shop.module".to_owned()),
+                Some("/p/lib/shop.module".to_owned()),
+            ]
+        );
+        // 1e-5 m³ each: a at 7850 kg/m³, b and c at the shop's 1000 kg/m³ (c's occurrence names
+        // the shop's steel, which the assembly imports).
+        let report = assembly_mass("/p/pair.assembly", assembly, &files, None).unwrap();
+        let masses: Vec<f64> = report.parts.iter().map(|p| p.mass.unwrap()).collect();
+        assert!((masses[0] - 0.0785).abs() < 1e-6, "{masses:?}");
+        assert!((masses[1] - 0.01).abs() < 1e-6, "{masses:?}");
+        assert!((masses[2] - 0.01).abs() < 1e-6, "{masses:?}");
+        // The display draws a in the CAD grey and b and c in the shop's red: three prototypes,
+        // since c is the block in another declaration's look.
+        let (_, display, _) =
+            crate::runtime::compile_assembly("/p/pair.assembly", assembly, &files).unwrap();
+        let looks: Vec<Vec<f64>> = display["prototypes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| serde_json::from_value(p["appearance"].clone()).unwrap())
+            .collect();
+        assert_eq!(looks.len(), 3, "{looks:?}");
+        let grey = runmat_cad::appearance::CAD_FACE_RGBA
+            .map(f64::from)
+            .to_vec();
+        assert_eq!(looks[0], grey);
+        assert_eq!(looks[1], [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(looks[2], [1.0, 0.0, 0.0, 1.0]);
+    }
+
+    /// A part that imports `steel` from two modules names two declarations under one name: the
+    /// later import is reported, with the alias its quick fix writes.
+    #[test]
+    fn a_part_importing_one_name_from_two_modules_is_told_to_alias_one() {
+        let mut files = crate::test_materials::files();
+        files.insert(
+            "/p/lib/shop.module".into(),
+            "material steel = { mass_density = 1000 kg/m^3 }\n".into(),
+        );
+        let text = format!("import {{ steel }} from \"./lib/shop.module\"\n{BLOCK}");
+        let scope = crate::runtime::module_scope("/p/block.part", &text, &files);
+        let parsed: runmat_cad::syntax::Parsed<PartDocument> = runmat_cad::syntax::grammar_parse_in(
+            &runmat_cad::syntax::PART,
+            "/p/block.part",
+            &text,
+            &scope,
+        );
+        let duplicate = parsed
+            .diagnostics
+            .iter()
+            .find(|d| d.stable_code() == runmat_cad::syntax::DUPLICATE_IMPORT)
+            .expect("the second import is reported");
+        assert!(
+            duplicate
+                .message
+                .contains("\"./lib/shop.module\" and from \"./materials.module\"")
+                && duplicate
+                    .message
+                    .contains("import { steel as steel_materials } from \"./materials.module\""),
+            "{}",
+            duplicate.message
+        );
+    }
+
     #[test]
     fn a_part_without_a_material_has_an_unknown_mass() {
-        let text = BLOCK.replace(", material = \"material.steel\"", "");
-        let report = part_mass("/p/block.part", &text, None).unwrap();
+        let text = BLOCK.replace(", material = material.steel", "");
+        let report = part_mass(
+            "/p/block.part",
+            &text,
+            &crate::test_materials::files(),
+            None,
+        )
+        .unwrap();
         assert!(!report.complete());
         assert_eq!(
             report.problems,
@@ -591,12 +857,20 @@ mod tests {
 
     #[test]
     fn an_unknown_material_names_itself_and_leaves_the_mass_unknown() {
-        let text = BLOCK.replace("material.steel", "material.unobtainium");
-        let report = part_mass("/p/block.part", &text, None).unwrap();
+        let text = BLOCK
+            .replace("material.steel", "material.unobtainium")
+            .replace("{ steel }", "{ unobtainium }");
+        let report = part_mass(
+            "/p/block.part",
+            &text,
+            &crate::test_materials::files(),
+            None,
+        )
+        .unwrap();
         assert_eq!(report.total, None, "no steel density is assumed");
         assert_eq!(
             report.problems,
-            ["/p/block.part: mass unknown: no density is known for material `material.unobtainium`; pick a library material or give the part a `density` property"]
+            ["/p/block.part: mass unknown: material `unobtainium` (/p/materials.module) has no `mass_density`"]
         );
         let row = &report.parts[0];
         assert_eq!(row.material.as_deref(), Some("material.unobtainium"));
@@ -605,35 +879,42 @@ mod tests {
             .mass_unknown
             .as_deref()
             .unwrap()
-            .contains("material.unobtainium"));
+            .contains("material `unobtainium`"));
         // A `density` property on the same part gives it a mass.
         let stated = text.replace(
-            "material = \"material.unobtainium\" }",
-            "material = \"material.unobtainium\", properties = [{ name = density, value = { type = quantity, value = 2000 kg/m^3 } }] }",
+            "material = material.unobtainium }",
+            "material = material.unobtainium, properties = [{ name = density, value = { type = quantity, value = 2000 kg/m^3 } }] }",
         );
-        let report = part_mass("/p/block.part", &stated, None).unwrap();
+        let report = part_mass(
+            "/p/block.part",
+            &stated,
+            &crate::test_materials::files(),
+            None,
+        )
+        .unwrap();
         assert!(report.complete(), "{:?}", report.problems);
         assert!((report.total.unwrap().mass - 0.02).abs() < 1e-9);
     }
 
     #[test]
     fn one_unknown_part_leaves_the_assembly_total_unknown() {
-        let mut files = Files::new();
+        let mut files = crate::test_materials::files();
         files.insert("/p/block.part".into(), BLOCK.into());
         files.insert(
             "/p/odd.part".into(),
             BLOCK
                 .replace("block", "odd")
-                .replace("material.steel", "material.unobtainium"),
+                .replace("material.steel", "material.unobtainium")
+                .replace("{ steel }", "{ unobtainium }"),
         );
-        let text = "runmat 0.7\nstd 1\n\nassembly pair {\n    use part block as a\n    use part odd as b {\n        placement = { placement = offset, offset = { translation = [0 mm, 100 mm, 0 mm] } }\n    }\n}\n";
+        let text = "import { block, odd } from \".\"\n\nassembly pair {\n    instance a : block\n    instance b : odd = {\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n}\n";
         let report = assembly_mass("/p/pair.assembly", text, &files, None).unwrap();
         assert_eq!(report.parts.len(), 2, "{report:?}");
         // The steel copy's mass is not passed off as the assembly's.
         assert_eq!(report.total, None);
         let reason = report.unknown.as_deref().unwrap();
         assert!(
-            reason.contains("b: mass unknown") && reason.contains("material.unobtainium"),
+            reason.contains("b: mass unknown") && reason.contains("material `unobtainium`"),
             "{reason}"
         );
         assert!(report.parts[0].mass.is_some() && report.parts[1].mass.is_none());
@@ -644,7 +925,7 @@ mod tests {
     fn a_board_occurrence_weighs_its_stackup_and_components() {
         // The daq board, 90 x 60 mm, placed 10 mm up: its laminate alone is about 90 x 60 x 1.6 mm
         // of FR-4 (about 16 g), and its components add to that.
-        let mut files = Files::new();
+        let mut files = crate::test_materials::files();
         let daq = format!(
             "{}/../../runmat-circuit/tests/projects/daq",
             env!("CARGO_MANIFEST_DIR")
@@ -655,7 +936,7 @@ mod tests {
                 std::fs::read_to_string(format!("{daq}/{name}")).unwrap(),
             );
         }
-        let text = "runmat 0.7\nstd 1\n\nassembly box {\n    use circuit daq as board {\n        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 10 mm] } }\n    }\n}\n";
+        let text = "import { daq } from \".\"\n\nassembly box {\n    instance board : daq = {\n        placement = offset(translation = [0 mm, 0 mm, 10 mm])\n    }\n}\n";
         files.insert("/p/box.assembly".into(), text.into());
         let report = assembly_mass("/p/box.assembly", text, &files, None).unwrap();
         assert!(report.complete(), "{:?}", report.problems);

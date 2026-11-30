@@ -14,9 +14,9 @@ use crate::runtime::compile_part;
 use runmat_cad::model::{FeatureKind, PartDocument};
 use runmat_cad::syntax::edit::EditFailure;
 use runmat_cad::syntax::value::CadValues;
-use runmat_design_syntax::ast::Statement;
-use runmat_design_syntax::json::ValueSyntax;
-use runmat_design_syntax::{parse_source, Dialect};
+use runmat_language::ast::Statement;
+use runmat_language::json::ValueSyntax;
+use runmat_language::{parse_source, Dialect};
 use serde_json::{json, Value};
 use std::cell::OnceCell;
 
@@ -32,7 +32,7 @@ fn model(message: impl Into<String>) -> EditFailure {
 
 /// One expression's model value, as the part grammar lowers it.
 pub fn lower_text(text: &str) -> Result<Value, EditFailure> {
-    let source = format!("runmat 0.7\nstd 1\n\npart probe {{\n    let probe = {text}\n}}\n");
+    let source = format!("part probe {{\n    let probe = {text}\n}}\n");
     let syntax = parse_source(Dialect::Part, source);
     if !syntax.diagnostics.is_empty() {
         return Err(model(format!("`{text}` isn't a reference")));
@@ -67,12 +67,20 @@ pub fn topo(reference: &Value) -> &'static str {
     }
 }
 
+/// "a face", "an edge": a topology kind with its article, for messages.
+pub fn a_kind(kind: &str) -> String {
+    match kind {
+        "edge" => "an edge".to_owned(),
+        other => format!("a {other}"),
+    }
+}
+
 /// What a part's picks resolve against: its document, and (when a pick names a body by its
 /// index) its display.
 pub struct Picks<'a> {
     pub document: &'a PartDocument,
     path: &'a str,
-    text: &'a str,
+    pub(crate) text: &'a str,
     display: OnceCell<Value>,
 }
 
@@ -102,6 +110,14 @@ impl<'a> Picks<'a> {
             .as_array()
             .map(Vec::as_slice)
             .unwrap_or_default()
+    }
+
+    /// Sketch `id` as the regenerated part draws it, solved (points in metres).
+    pub(crate) fn sketch_display(&self, id: &str) -> Option<&Value> {
+        self.display()["sketches"]
+            .as_array()?
+            .iter()
+            .find(|s| s["id"].as_str() == Some(id))
     }
 
     /// Sketch `id`'s plane as the regenerated part draws it.
@@ -197,6 +213,23 @@ impl<'a> Picks<'a> {
         picks.iter().map(|p| self.reference(p)).collect()
     }
 
+    /// A reference of one of `kinds` (`face`, `edge`, `vertex`, `body`): any other kind is
+    /// refused before the edit is written, with `what` naming what the field wants.
+    pub fn reference_of(
+        &self,
+        pick: &str,
+        kinds: &[&str],
+        what: &str,
+    ) -> Result<Value, EditFailure> {
+        let v = self.reference(pick)?;
+        let kind = topo(&v);
+        if kinds.contains(&kind) {
+            Ok(v)
+        } else {
+            Err(model(format!("`{pick}` is {}; pick {what}", a_kind(kind))))
+        }
+    }
+
     /// A plane: a datum plane, or a planar face.
     pub fn plane(&self, pick: &str) -> Result<Value, EditFailure> {
         let not_a_plane = || {
@@ -209,6 +242,9 @@ impl<'a> Picks<'a> {
             return Ok(v);
         }
         if v.get("ref").is_some() {
+            if matches!(topo(&v), "edge" | "vertex") {
+                return Err(not_a_plane());
+            }
             return Ok(json!({ "on": "face", "face": v }));
         }
         Err(not_a_plane())
@@ -273,7 +309,7 @@ impl<'a> Picks<'a> {
         if v.get("point").is_some() {
             return Ok(v);
         }
-        if v.get("ref").is_some() {
+        if v.get("ref").is_some() && topo(&v) == "vertex" {
             return Ok(json!({ "point": "vertex", "vertex": v }));
         }
         Err(model(format!("`{pick}` isn't a point or a vertex")))

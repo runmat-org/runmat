@@ -86,8 +86,10 @@ impl StudyGeometryProvider for Stub {
     }
 }
 
-const MISSING_PART_STUDY: &str = r#"geometry skid {
-    file = "./does_not_exist.part"
+const MISSING_PART_STUDY: &str = r#"import { does_not_exist } from "./does_not_exist.part"
+
+geometry skid {
+    design = does_not_exist
     region body : solid { select name "landing_skid"; expect exactly_one }
 }
 "#;
@@ -156,10 +158,21 @@ fn without_a_kernel_or_provider_the_reason_is_given_before_any_read() {
 fn a_part_study_checks_valid_on_an_installed_study_geometry_provider() {
     let _guard = runmat_filesystem::provider_override_lock();
     let step = include_bytes!("../../../../docs/simulation/examples/geometry/square-plate.step");
-    let study = include_str!("../../../../docs/simulation/examples/square-plate.fea")
-        .replace("./geometry/square-plate.step", "./plate.part");
-    let files: [(&str, &[u8]); 3] = [
+    // The plate study, reading the part in place of the STEP file; the part carries its units.
+    let study = format!(
+        "import {{ plate }} from \"./plate.part\"\n\n{}",
+        include_str!("../../../../docs/simulation/examples/square-plate.fea").replace(
+            "    file = \"./geometry/square-plate.step\"\n    units = mm\n",
+            "    design = plate\n"
+        )
+    );
+    assert!(study.contains("design = plate"));
+    let files: [(&str, &[u8]); 4] = [
         ("/project/plate.fea", study.as_bytes()),
+        (
+            "/project/square-plate.materials.module",
+            include_bytes!("../../../../docs/simulation/examples/square-plate.materials.module"),
+        ),
         (
             "/project/plate.part",
             b"runmat 0.7\nstd 1\n\npart plate {\n    feature s = import(source = \"./plate.step\", digest = plate_step)\n}\n",
@@ -309,7 +322,7 @@ impl FsProvider for FailingReads {
     }
 }
 
-const READ_ERROR_STUDY: &str = r#"import material steel from "./materials.fea"
+const READ_ERROR_STUDY: &str = r#"import { steel } from "./materials.module"
 
 geometry plate {
     file = "./plate.step"
@@ -317,18 +330,21 @@ geometry plate {
 }
 "#;
 
-/// Checks `READ_ERROR_STUDY` with reads of `materials.fea` and `plate.step` failing with
+/// Checks `READ_ERROR_STUDY` with reads of `materials.module` and `plate.step` failing with
 /// `kind`, and returns each diagnostic's code, message and the study text it points at.
 fn check_with_failing_reads(kind: std::io::ErrorKind) -> Vec<(String, String, Option<String>)> {
     let study = "/project/simulation/study.fea";
     let provider = Arc::new(FailingReads {
         inner: project(&[
             (study, READ_ERROR_STUDY.as_bytes()),
-            ("/project/simulation/materials.fea", b"material steel {}\n"),
+            (
+                "/project/simulation/materials.module",
+                b"material steel = {}\n",
+            ),
             ("/project/simulation/plate.step", b"ISO-10303-21;\n"),
         ]),
         failures: vec![
-            ("/project/simulation/materials.fea", kind),
+            ("/project/simulation/materials.module", kind),
             ("/project/simulation/plate.step", kind),
         ],
     });
@@ -364,12 +380,12 @@ fn a_failed_read_reports_the_provider_error_where_the_file_is_named() {
     assert_eq!(code, "fea.host.module_unavailable");
     assert_eq!(
         message,
-        "cannot read FEA module `materials.fea`: the project service timed out"
+        "cannot read FEA module `materials.module`: the project service timed out"
     );
     assert!(
         location
             .as_deref()
-            .is_some_and(|text| text.contains("./materials.fea")),
+            .is_some_and(|text| text.contains("./materials.module")),
         "{diagnostics:#?}"
     );
     let (code, message, location) = at("cannot read geometry");
@@ -398,7 +414,7 @@ fn a_missing_file_still_reads_as_absent() {
     let _guard = runmat_filesystem::provider_override_lock();
     let diagnostics = check_with_failing_reads(std::io::ErrorKind::NotFound);
     for absent in [
-        "FEA module `materials.fea` is absent from the immutable source snapshot",
+        "FEA module `materials.module` is absent from the immutable source snapshot",
         "geometry `plate.step` is absent from the immutable source snapshot",
     ] {
         assert!(

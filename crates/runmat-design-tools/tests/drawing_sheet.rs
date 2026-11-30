@@ -36,8 +36,8 @@ fn ok(name: &str, input: Value, files: &Files) -> Value {
 #[test]
 fn design_check_reports_what_check_drawing_finds() {
     let overprinted = DRAWING.replace(
-        "view side = projected(from = front, direction = right, sheet = \"1\", model = { part = bracket }, at = [205, 185]",
-        "view side = projected(from = front, direction = right, sheet = \"1\", model = { part = bracket }, at = [110, 185]",
+        "view side = projected(from = front, direction = right, model = bracket, at = [205, 185] mm",
+        "view side = projected(from = front, direction = right, model = bracket, at = [110, 185] mm",
     );
     for drawing in [DRAWING.to_string(), overprinted] {
         let files = files(&drawing);

@@ -56,7 +56,7 @@ impl RenameKind {
 /// Words a name can't take: the reference heads and the literals.
 const RESERVED: &[&str] = &[
     "feature", "sketch", "plane", "axis", "point", "origin", "input", "let", "region", "publish",
-    "part", "material", "true", "false", "none", "std", "runmat",
+    "part", "material", "true", "false", "std", "runmat",
 ];
 
 /// Path heads that name a feature in a value reference (`sketch.s1.l1.end`).
@@ -270,9 +270,9 @@ fn renamed(
                         }
                     }
                     "configurations" => {
-                        // A configuration sets an input under the input's name.
+                        // A configuration sets an input under the input's name, in `inputs`.
                         for configuration in v.as_array_mut().into_iter().flatten() {
-                            if let Some(map) = configuration.as_object_mut() {
+                            if let Some(Value::Object(map)) = configuration.get_mut("inputs") {
                                 rename_key(map, from, to);
                             }
                             rename_input_json(configuration, from, to);

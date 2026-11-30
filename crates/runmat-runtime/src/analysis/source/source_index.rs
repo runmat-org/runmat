@@ -40,6 +40,27 @@ impl CheckedFeaSource {
                 );
             }
         }
+        // A material a study imports from a `.module` is indexed where the module declares it.
+        for (module_path, symbol) in self.program.materials.keys() {
+            let Some(declaration) = runmat_analysis_language::module_material_declaration(
+                &self.program.bound,
+                module_path,
+                &symbol.name,
+            ) else {
+                continue;
+            };
+            let span = declaration.span;
+            entries.push(FeaSourceIndexEntry {
+                identity: FeaSourceIdentity::Declaration {
+                    module_path: module_path.clone(),
+                    symbol: symbol.clone(),
+                },
+                location: FeaDiagnosticLocation {
+                    path: module_path.clone(),
+                    span,
+                },
+            });
+        }
         for facts in self.program.bound.functions.values() {
             entries.push(FeaSourceIndexEntry {
                 identity: FeaSourceIdentity::Function {

@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 const PATH: &str = "/p/box.part";
 
 /// Two bodies: a 40 x 20 x 10 mm block and a 10 mm cube beside it.
-const TWO: &str = "runmat 0.7\nstd 1\n\npart box {\n    input width : length = 40 mm\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n        l2 = line(start = [input.width, 0 mm], end = [input.width, 20 mm])\n        l3 = line(start = [input.width, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature base = extrude(profile = sketch.s1, distance = 10 mm)\n    sketch s2 on origin.xy {\n        m1 = line(start = [60 mm, 0 mm], end = [70 mm, 0 mm])\n        m2 = line(start = [70 mm, 0 mm], end = [70 mm, 10 mm])\n        m3 = line(start = [70 mm, 10 mm], end = [60 mm, 10 mm])\n        m4 = line(start = [60 mm, 10 mm], end = [60 mm, 0 mm])\n    }\n    feature lid = extrude(profile = sketch.s2, distance = 10 mm, mode = new)\n}\n";
+const TWO: &str = "part box {\n    input width : length = 40 mm\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n        l2 = line(start = [input.width, 0 mm], end = [input.width, 20 mm])\n        l3 = line(start = [input.width, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature base = extrude(profile = sketch.s1, distance = 10 mm)\n    sketch s2 on origin.xy {\n        m1 = line(start = [60 mm, 0 mm], end = [70 mm, 0 mm])\n        m2 = line(start = [70 mm, 0 mm], end = [70 mm, 10 mm])\n        m3 = line(start = [70 mm, 10 mm], end = [60 mm, 10 mm])\n        m4 = line(start = [60 mm, 10 mm], end = [60 mm, 0 mm])\n    }\n    feature lid = extrude(profile = sketch.s2, distance = 10 mm, mode = new)\n}\n";
 
 /// One body.
 fn one() -> String {
@@ -46,43 +46,113 @@ fn index(path: &str, text: &str, files: &Files) -> Value {
         .unwrap_or_else(|| compiled["projection"]["data"].clone())
 }
 
+/// The files an edit writes, by path.
+fn written(out: &Value) -> Files {
+    out["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["path"].as_str().unwrap().to_owned(),
+                f["text"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
 #[test]
 fn a_library_material_lands_on_the_part_or_a_body() {
-    let text = applied(
+    let out = run_in(
+        PATH,
         &one(),
+        &Files::new(),
         json!({ "command": "manage.material", "values": { "material": "material.steel_1018" } }),
     );
+    assert_eq!(out["ok"], true, "{out}");
+    // The part sets and imports the material; the project's module, created beside the part,
+    // declares it with the library density.
+    let files = written(&out);
+    let text = &files[PATH];
     assert!(
-        text.contains(
-            "output box = { body = feature.base.body, material = \"material.steel_1018\" }"
-        ),
+        text.starts_with("import { steel_1018 } from \"./materials.module\"\npart box {")
+            && text.contains(
+                "output box = { body = feature.base.body, material = material.steel_1018 }"
+            ),
         "{text}"
     );
     assert_eq!(
-        index(PATH, &text, &Files::new())["parts"][0]["material"],
-        "material.steel_1018"
+        files["/p/materials.module"],
+        "/// Steel 1018\nmaterial steel_1018 = { mass_density = 7850 kg/m^3, color = \"#9ea3ab\", section_lining = steel }\n"
     );
-    // Again: the output's material changes in place.
-    let again = applied(
-        &text,
+    let compiled = index(PATH, text, &files);
+    assert_eq!(compiled["parts"][0]["material"], "material.steel_1018");
+    // Again, with the module held: the output's material changes in place, the module gains the
+    // new declaration and the import gains the name.
+    let module = Files::from([(
+        "/p/materials.module".to_owned(),
+        files["/p/materials.module"].clone(),
+    )]);
+    let again = run_in(
+        PATH,
+        text,
+        &module,
         json!({ "command": "manage.material", "values": { "material": "material.abs" } }),
     );
+    let again = written(&again);
     assert!(
-        again.contains("material = \"material.abs\"") && !again.contains("steel"),
-        "{again}"
+        again[PATH].contains("import { steel_1018, abs } from \"./materials.module\"")
+            && again[PATH].contains("material = material.abs"),
+        "{}",
+        again[PATH]
     );
+    assert!(again["/p/materials.module"].ends_with(
+        "}\n\n/// ABS\nmaterial abs = { mass_density = 1050 kg/m^3, color = \"#e6e6e0\" }\n"
+    ));
+    index(PATH, &again[PATH], &again);
+    // A material the part imports already: only the part changes.
+    let imported = format!("import {{ abs }} from \"./materials.module\"\n{}", one());
+    let held = Files::from([(
+        "/p/materials.module".to_owned(),
+        again["/p/materials.module"].clone(),
+    )]);
+    let same = run_in(
+        PATH,
+        &imported,
+        &held,
+        json!({ "command": "manage.material", "values": { "material": "material.abs" } }),
+    );
+    assert_eq!(same["files"].as_array().unwrap().len(), 1, "{same}");
+    // A module above the part's folder that declares the material already: only the import.
+    let nested = "/p/mech/box.part";
+    let above = run_in(
+        nested,
+        &one(),
+        &held,
+        json!({ "command": "manage.material", "values": { "material": "material.abs" } }),
+    );
+    let above = written(&above);
+    assert_eq!(above.len(), 1, "{above:?}");
+    assert!(above[nested].starts_with("import { abs } from \"../materials.module\"\n"));
+    index(nested, &above[nested], &{
+        let mut all = held.clone();
+        all.insert(nested.to_owned(), above[nested].clone());
+        all
+    });
     // Two bodies, one picked: a material line for that body.
-    let lid = applied(
+    let lid = run_in(
+        PATH,
         TWO,
+        &Files::new(),
         json!({ "command": "manage.material", "values": { "material": "material.aluminum_6061_t6", "bodies": ["body:1"] } }),
     );
+    let lid = written(&lid);
     assert!(
-        lid.contains(
-            "material = { body = feature.lid.body, material = \"material.aluminum_6061_t6\" }"
-        ),
-        "{lid}"
+        lid[PATH].contains("assign material.aluminum_6061_t6 to feature.lid.body"),
+        "{}",
+        lid[PATH]
     );
-    index(PATH, &lid, &Files::new());
+    index(PATH, &lid[PATH], &lid);
     assert!(refused(
         &one(),
         json!({ "command": "manage.material", "values": { "material": "unobtainium" } })
@@ -228,8 +298,8 @@ fn split_to_files_writes_one_part_per_body_and_an_assembly() {
     }
     let assembly = all["/p/box_assembly.assembly"].clone();
     assert!(
-        assembly.contains("use part box_base as base")
-            && assembly.contains("use part box_lid as lid"),
+        assembly.contains("instance base : box_base")
+            && assembly.contains("instance lid : box_lid"),
         "{assembly}"
     );
     let i = index("/p/box_assembly.assembly", &assembly, &all);

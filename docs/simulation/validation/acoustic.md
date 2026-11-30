@@ -80,7 +80,7 @@ Tests: `transmission_loss_of_a_layer_matches_the_plane_wave_reference`.
 
 **Tolerance.** Kernel: power residual below 1e-8; finest-mesh pressure error below 0.004 of the incident amplitude and velocity error below 0.01. Public example: within 0.1 dB of 1.938 dB.
 
-**Result.** Failed in the evidence run of 2026-11-08: `two_fluid_interface_example_publishes_the_plane_wave_transmission_loss`.
+**Result.** Passed (2 tests) in the evidence run of 2026-11-19.
 
 Tests: `two_fluid_interface_pressure_mean_velocity_and_power_refine`, `two_fluid_interface_example_publishes_the_plane_wave_transmission_loss`.
 

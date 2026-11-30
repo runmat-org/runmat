@@ -1,6 +1,6 @@
 //! Parts from the canvas: place one, and paste copies.
 //!
-//! - **Place part** (`schematic.place-part`): adds `component <designator> = { part = "<mpn>" }`
+//! - **Place part** (`schematic.place-part`): adds `component <designator> : "<mpn>"`
 //!   to the sheet, with the value when one is given, and records the symbol's place, quarter
 //!   turn and mirror in the lock. A part record (a library search hit) is embedded in the file
 //!   first, as `library.place` does. The designator is the next free one of the part's prefix
@@ -21,8 +21,8 @@ use crate::item_ref::ItemRef;
 use crate::library::catalog::{prefix_for, PartRecord};
 use crate::syntax::board_edit::SourceChange;
 use crate::syntax::{parse_circuit, part_decl, words};
-use runmat_design_syntax::edit::{apply_edits, TextEdit};
-use runmat_design_syntax::json::{quote, INDENT};
+use runmat_language::edit::{apply_edits, TextEdit};
+use runmat_language::json::{quote, INDENT};
 use runmat_types::Span;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -128,8 +128,8 @@ fn sheet_text(project: &Project, name: &str) -> Result<SheetText, EditError> {
 }
 
 fn parse_last_part(text: &str) -> Option<usize> {
-    use runmat_design_syntax::ast::{Headed, Item, Statement};
-    use runmat_design_syntax::{parse_source, Dialect};
+    use runmat_language::ast::{Headed, Item, Statement};
+    use runmat_language::{parse_source, Dialect};
     let syntax = parse_source(Dialect::Circuit, text);
     for item in syntax.file().items() {
         let Item::Declaration(d) = item else { continue };
@@ -382,7 +382,7 @@ pub(super) fn place_part(
     } else {
         asked.to_owned()
     };
-    let mut fields = vec![format!("part = {}", quote(&mpn))];
+    let mut fields = Vec::new();
     if let Some(value) = v
         .get("value")
         .and_then(Value::as_str)
@@ -391,11 +391,12 @@ pub(super) fn place_part(
     {
         fields.push(format!("value = {value}"));
     }
-    let line = format!(
-        "{} {designator} = {{ {} }}",
-        words::COMPONENT,
-        fields.join(", ")
-    );
+    let typed = format!("{} {designator} : {}", words::COMPONENT, quote(&mpn));
+    let line = if fields.is_empty() {
+        typed
+    } else {
+        format!("{typed} = {{ {} }}", fields.join(", "))
+    };
     edits.push(component_edit(text, &sheet, &line));
     let placed = point(v.get("at")).map(|(x, y)| Placed {
         at: At::PageMm(x, y),
@@ -435,6 +436,30 @@ pub(super) fn place_text(
         .filter(|s| !s.is_empty())
         .ok_or_else(|| EditError::new("type the text to place"))?;
     let text = &project.circuit_text;
+    // Edit on a note (its Outline row) rewrites its text in place, under its name and place.
+    if let Some(id) = request
+        .replace
+        .as_deref()
+        .filter(|id| id.starts_with("text:"))
+    {
+        let (sheet_name, name, at) = note_statement(project, id)?;
+        let line = format!("{} {name} = {}", words::TEXT, quote(words_in));
+        let edit = TextEdit::replace(
+            Span {
+                start: at.start,
+                end: at.end,
+            },
+            line,
+        );
+        return finish(
+            project,
+            files,
+            request,
+            vec![edit],
+            Vec::new(),
+            format!("changed {name} on sheet {sheet_name}"),
+        );
+    }
     let sheet_name = super::target_sheet(project, request)?;
     let sheet = project.own.sheets.get(&sheet_name).ok_or_else(|| {
         EditError::new(format!(
@@ -494,6 +519,95 @@ pub(super) fn place_text(
         vec![edit],
         places,
         format!("placed {name} on sheet {sheet_name}"),
+    )
+}
+
+/// The note a selection id names: its sheet, its name and its statement. The Outline names a
+/// note by the page it is on (`text:/ch[0]/note1`, `text://note1` on the root page), the canvas
+/// by its sheet (`text:main/note1`).
+fn note_statement(project: &Project, id: &str) -> Result<(String, String, super::At), EditError> {
+    let bad = || EditError::new(format!("`{id}` isn't a note"));
+    let (page, name) = id
+        .strip_prefix("text:")
+        .and_then(|rest| rest.rsplit_once('/'))
+        .ok_or_else(bad)?;
+    let sheet_name = if page.is_empty() || page.starts_with('/') {
+        super::sheet_def_of(
+            project,
+            &crate::ids::NamePath::parse(if page.is_empty() { "/" } else { page }),
+        )?
+    } else {
+        page.to_owned()
+    };
+    if !project.own.sheets.contains_key(&sheet_name) {
+        return Err(EditError::new(format!(
+            "sheet `{sheet_name}` comes from another file; open that file to edit it"
+        )));
+    }
+    let text = &project.circuit_text;
+    let at = super::blocks(text)
+        .and_then(|b| b.sheets.into_iter().find(|s| s.name == sheet_name))
+        .and_then(|block| {
+            block.statements.into_iter().find(|s| {
+                s.word == words::TEXT
+                    && text[s.start..s.end][words::TEXT.len()..]
+                        .trim_start()
+                        .strip_prefix(name)
+                        .is_some_and(|rest| {
+                            rest.starts_with(|c: char| c.is_whitespace() || c == '=')
+                        })
+            })
+        })
+        .ok_or_else(|| EditError::new(format!("sheet `{sheet_name}` has no note `{name}`")))?;
+    Ok((sheet_name, name.to_owned(), at))
+}
+
+/// What a note says, for Edit's form.
+pub(in super::super) fn note_text(project: &Project, id: &str) -> Result<String, EditError> {
+    let (sheet, name, _) = note_statement(project, id)?;
+    project
+        .own
+        .sheets
+        .get(&sheet)
+        .and_then(|s| s.texts.iter().find(|t| t.name == name))
+        .map(|t| t.text.clone())
+        .ok_or_else(|| EditError::new(format!("sheet `{sheet}` has no note `{name}`")))
+}
+
+/// `circuit.delete` on notes: their statements go, with their lines.
+pub(in super::super) fn delete_notes(
+    project: &Project,
+    files: &Files,
+    request: &EditRequest,
+) -> Result<EditOutput, EditError> {
+    let text = &project.circuit_text;
+    let mut edits = Vec::new();
+    let mut names = Vec::new();
+    for id in &request.selection {
+        let (_, name, at) = note_statement(project, id)?;
+        let from = super::line_start(text, at.start);
+        let only = text[from..at.start].trim().is_empty();
+        let to = if only && text[at.end..].starts_with('\n') {
+            at.end + 1
+        } else {
+            at.end
+        };
+        edits.push(TextEdit::replace(
+            Span {
+                start: if only { from } else { at.start },
+                end: to,
+            },
+            String::new(),
+        ));
+        names.push(name);
+    }
+    finish(
+        project,
+        files,
+        request,
+        edits,
+        Vec::new(),
+        format!("deleted {}", names.join(", ")),
     )
 }
 
@@ -684,8 +798,8 @@ fn group_wires(
                 names.insert(name.clone());
                 let decl = crate::syntax::endpoint(&Endpoint::net(&name))
                     .map_err(|e| EditError::new(e.0))?;
-                // A name the endpoint quotes (`"net.+3V3_2"`) is quoted where it is declared too.
-                let declared = if decl.starts_with('"') {
+                // A name the endpoint quotes (`net."+3V3_2"`) is quoted where it is declared too.
+                let declared = if decl.ends_with('"') {
                     quote(&name)
                 } else {
                     name.clone()
@@ -696,7 +810,7 @@ fn group_wires(
             for &(ci, pi) in &pins {
                 ends.push(end(ci, pi, &copies[&ci])?);
             }
-            out.push((sheet.to_owned(), format!("connect = [{}]", ends.join(", "))));
+            out.push((sheet.to_owned(), format!("connect [{}]", ends.join(", "))));
         }
     }
     Ok(out)

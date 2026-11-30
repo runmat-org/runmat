@@ -549,7 +549,7 @@ pub fn place(
             .map(|n| format!(" ({n})"))
             .unwrap_or_default();
         let views = short.join(", ");
-        ctx.finding("sheet_full", &ctx.sheet.clone(), format!("Sheet {} is too full for its views: use a larger sheet{larger}, or move {views} to a second sheet", ctx.sheet));
+        ctx.finding("sheet_full", &ctx.sheet.clone(), format!("Sheet {} is too full for its views: use a larger sheet{larger}, or move {views} to a second sheet", ctx.sheet_number()));
     }
 }
 

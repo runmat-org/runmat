@@ -6,10 +6,15 @@ keywords: [part output, part number, material, regions, representation, defeatur
 
 A part's feature history makes geometry. The statements on this page say what that geometry is to the rest of the project: which body is the part and what it is made of, which faces carry names, which values other files may read, and what the manufacturing tolerances are. This bracket uses each of them.
 
-```part
-runmat 0.7
-std 1
+The part's material is declared in the project's `materials.module`, which the part imports:
 
+```module file=materials.module
+/// Aluminum 6061
+material aluminum_6061 = { mass_density = 2700 kg/m^3 }
+```
+
+```part file=bracket.part
+import { aluminum_6061 } from "./materials.module"
 part bracket {
     input width : length = 80 mm
     input depth : length = 50 mm
@@ -22,15 +27,15 @@ part bracket {
         l4 = line(start = [0 mm, input.depth], end = [0 mm, 0 mm])
     }
     feature body = extrude(profile = sketch.s1, distance = input.thickness)
-    feature mount = hole(face = feature.body.face.end, at = { a = point(15 mm, 25 mm, 10 mm), b = point(65 mm, 25 mm, 10 mm) }, diameter = 6.6 mm, through_all)
+    feature mount = hole(face = feature.body.face.end, at = { a = point(15 mm, 25 mm, 10 mm), b = point(65 mm, 25 mm, 10 mm) }, diameter = 6.6 mm, through_all = true)
     feature round = fillet(edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)], radius = 1.5 mm)
 
-    output bracket = { body = feature.body.body, part_number = "BR-100", material = "material.aluminum_6061" }
+    output bracket = { body = feature.body.body, part_number = "BR-100", material = material.aluminum_6061 }
 
     region top : face = { select = [feature.body.face.end], expect = exactly_one }
-    region mounting : face = { select = [feature.mount.face.wall(a), feature.mount.face.wall(b)], expect = at_least_one, label = "Mounting bores" }
-    publish top = region(region = top)
-    publish thickness = value(input = thickness)
+    region mounting : face = { select = [feature.mount.face.wall(a), feature.mount.face.wall(b)], expect = one_or_more, label = "Mounting bores" }
+    export top = region(region = top)
+    export thickness = value(input = thickness)
 
     datum A = { on = feature.body.face.start }
     datum B = { on = feature.body.face.side(s1.l1) }
@@ -40,7 +45,7 @@ part bracket {
     location bore_to_edge = { from = feature.body.face.side(s1.l4), to = feature.mount.face.wall(a), distance = 15 mm ± 0.1 mm }
     finish seat = { on = [feature.body.face.start], ra = 1.6 um }
 
-    configuration long = { width = 120 mm, part_number = "BR-120" }
+    configuration long = { inputs = { width = 120 mm }, part_number = "BR-120" }
     configuration plain = { suppress = [feature.round], part_number = "BR-100-P" }
     configuration thick = { features = { body = { distance = 12 mm } }, part_number = "BR-100-T" }
 
@@ -61,7 +66,7 @@ part bracket {
 | `label` | The product name in a STEP export, when it differs from the output's name. A study selects the body by it. |
 | `properties` | Typed properties, such as `density = 1450 kg/m^3` for a body whose material the density table does not know. |
 
-`material = { body = feature.<name>.body, material = "material.<name>" }` sets the material of one body; bodies with no assignment take their output's material. Mass properties match the material name's words against a table of common alloys, plastics and composites (`aluminum_6061`, `steel_300m`, `carbon_prepreg`, `nylon`); a `density` property on the output overrides the table.
+`assign material.<name> to feature.<name>.body` sets the material of one body; bodies with no assignment take their output's material. Mass properties match the material name's words against a table of common alloys, plastics and composites (`aluminum_6061`, `steel_300m`, `carbon_prepreg`, `nylon`); a `density` property on the output overrides the table.
 
 ## Regions
 
@@ -72,8 +77,10 @@ To add a region in the editor, run **Simulate › Region**. Give it a name, choo
 A study reads the part's face regions by name. With the `top` region above, this study geometry selects the face:
 
 ```fea fragment
+import { bracket } from "./bracket.part"
+
 geometry bracket {
-    file = "./bracket.part"
+    design = bracket
     region top : face { select name "top"; expect exactly_one }
 }
 ```
@@ -106,15 +113,15 @@ A study reads a part in its full representation. A `.fea` geometry cannot yet se
 
 ## Published values
 
-`publish` makes an item readable from other files by a stable name:
+`export` makes an item readable from other files by a stable name:
 
 | Form | Publishes | Read elsewhere as |
 |---|---|---|
-| `publish top = region(region = top)` | a region | an assembly's attachment, a drawing's references |
-| `publish thickness = value(input = thickness)` | an input's value, with its unit | `part.bracket.publish.thickness` |
-| `publish half = let(name = half)` | a let's value | `part.bracket.publish.half` |
+| `export top = region(region = top)` | a region | an assembly's attachment, a drawing's references |
+| `export thickness = value(input = thickness)` | an input's value, with its unit | `part.bracket.publish.thickness` |
+| `export half = let(name = half)` | a let's value | `part.bracket.publish.half` |
 
-A skeleton part publishes the frames and values a whole assembly is laid out from; parts and assemblies read them, and a change to the skeleton flows to every reader. Across project partitions a read is pinned to a released revision (`use part skeleton from "//wing/skeleton" @ "R3" as sk`).
+A skeleton part publishes the frames and values a whole assembly is laid out from; parts and assemblies read them, and a change to the skeleton flows to every reader. Across project partitions a read is pinned to a released revision (`import { skeleton } from "//wing/skeleton/skeleton.part" @ "R3"`).
 
 ## PMI
 
@@ -138,9 +145,6 @@ The check resolves every attachment against the regenerated part and checks the 
 A part shows its PMI in the 3D model, with notes and weld symbols beside it (model-based definition). Each annotation is an `annotation` statement in the drawing's annotation form, placed in the model instead of on a sheet. A datum symbol, GD&T frame, dimension, finish or coating names the PMI item it shows, so the part keeps one declaration that its drawings, its model view and STEP AP242 all read. Annotations attach to the part's face and edge names and follow the geometry through every rebuild; one whose reference stops resolving is an error on the annotation.
 
 ```runmat
-runmat 0.7
-std 1
-
 part plate {
     sketch s1 on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
@@ -149,7 +153,7 @@ part plate {
         l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])
     }
     feature body = extrude(profile = sketch.s1, distance = 10 mm)
-    feature h = hole(face = feature.body.face.end, at = { a = point(60 mm, 20 mm, 10 mm) }, diameter = 8 mm, through_all)
+    feature h = hole(face = feature.body.face.end, at = { a = point(60 mm, 20 mm, 10 mm) }, diameter = 8 mm, through_all = true)
 
     datum A = { on = feature.body.face.start }
     datum B = { on = feature.body.face.side(s1.l4) }
@@ -165,7 +169,7 @@ part plate {
     annotation weld1 = weld(on = edges_between(feature.body.face.side(s1.l1), feature.body.face.end), symbol = "fillet", size = 5 mm, side = both, tail = "GMAW")
     annotation note1 = note(text = "Break sharp edges", leader = feature.body.face.side(s1.l1))
 
-    view front_pmi = { from = [0, -1, 0], up = [0, 0, 1] }
+    camera front_pmi = { from = [0, -1, 0], up = [0, 0, 1] }
 }
 ```
 
@@ -181,7 +185,7 @@ part plate {
 
 Every annotation takes `view`, the annotation view it is filed under, and `at`, its label's offset from the point it is attached to in millimetres along the part's axes. Without `at`, the label sits off the part, away from its center.
 
-An annotation view (`view <name> = { from, up }`) is a saved view direction: `from` points from the model toward the eye, `up` stays upright, and `default = true` opens the part on it. Selecting a view in the Outline turns the model to it and shows only its annotations.
+An annotation view (`camera <name> = { from, up }`) is a saved view direction: `from` points from the model toward the eye, `up` stays upright, and `default = true` opens the part on it. Selecting a view in the Outline turns the model to it and shows only its annotations.
 
 ### Annotate commands
 

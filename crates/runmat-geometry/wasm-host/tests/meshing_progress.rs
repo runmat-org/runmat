@@ -13,10 +13,7 @@ use runmat_execution::{Digest, ProgramEnvironment, ProgramRevision};
 use runmat_execution_artifact::{LogicalObject, ObjectNamespace};
 
 /// A twelve-sided prism: 14 faces, so the browser executor meshes two face partitions.
-const PRISM: &str = r#"runmat 0.7
-std 1
-
-part prism {
+const PRISM: &str = r#"part prism {
     sketch s on origin.xy {
         l1 = line(start = [40 mm, 0 mm], end = [34.64 mm, 20 mm])
         l2 = line(start = l1.end, end = [20 mm, 34.64 mm])

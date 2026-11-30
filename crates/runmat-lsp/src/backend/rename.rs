@@ -68,7 +68,7 @@ pub(super) async fn rename(
     };
     match target {
         RenameTarget::Fea(target) => {
-            let valid = if target.key.kind == runmat_analysis_language::FeaSymbolKind::Function {
+            let valid = if target.key.kind == runmat_language::semantic::FeaSymbolKind::Function {
                 valid_runmat_identifier(&params.new_name) && valid_fea_identifier(&params.new_name)
             } else {
                 valid_fea_identifier(&params.new_name)
@@ -147,7 +147,7 @@ async fn rename_fea(
     if !import_paths.is_empty() && !valid_fea_identifier(new_name) {
         return Ok(None);
     }
-    if target.key.kind == runmat_analysis_language::FeaSymbolKind::Function {
+    if target.key.kind == runmat_language::semantic::FeaSymbolKind::Function {
         let definitions = function_definitions(server, &target.key.name).await;
         if definitions.len() != 1 || definitions[0].uri != target.definition_uri {
             return Ok(None);
@@ -159,7 +159,8 @@ async fn rename_fea(
     if locations.is_empty() {
         return Ok(None);
     }
-    let source_file_rename = (target.key.kind == runmat_analysis_language::FeaSymbolKind::Function)
+    let source_file_rename = (target.key.kind
+        == runmat_language::semantic::FeaSymbolKind::Function)
         .then(|| file_rename(&target.definition_uri, &target.key.name, new_name))
         .flatten();
     Ok(Some(
@@ -244,8 +245,8 @@ async fn rename_runmat(
         .map_err(RpcError::invalid_params)?;
     let target = FeaRenameTarget {
         definition_uri: definition_uri.clone(),
-        key: runmat_analysis_language::FeaSymbolKey {
-            kind: runmat_analysis_language::FeaSymbolKind::Function,
+        key: runmat_language::semantic::FeaSymbolKey {
+            kind: runmat_language::semantic::FeaSymbolKind::Function,
             name: old_name.to_string(),
         },
         range: tower_lsp::lsp_types::Range::default(),

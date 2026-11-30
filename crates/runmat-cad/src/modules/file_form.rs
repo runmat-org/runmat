@@ -1,13 +1,17 @@
+//! Designs named by file, and names imported without their kind.
+//!
 //! A `from` that names one design file: `model = { part = l_bracket, from = "../l_bracket.part" }`
-//! or `use part bracket from "../parts/bracket.part" as b`.
+//! or `import { bracket as b } from "../parts/bracket.part"`. An import names a design without
+//! its kind (`import { bracket } from "../parts"`); [`ModuleScope::kind_of`] finds it.
 //!
 //! The file form and the folder form resolve through the same scope: the file must be a design
 //! file in the workspace, and the named design must be one the file declares. When the reference
 //! leaves the name out (`model = { from = "../l_bracket.part" }`), the file's own design is used.
 //! A path that names neither a design file nor a folder of designs suggests the nearest real one.
 
-use super::{folder_of, join, kind_of_file, normalize, ModuleScope};
+use super::{folder_of, is_file_path, join, kind_of_file, normalize, ModuleScope};
 use crate::scope::edit_distance;
+use std::collections::BTreeSet;
 
 /// `"a"` or `"an"` before `word`.
 fn article(word: &str) -> &'static str {
@@ -41,6 +45,58 @@ fn without_extension(target: &str) -> &str {
 }
 
 impl ModuleScope {
+    /// The kind of the design `name` that `from` holds, seen from the file `doc`: an import
+    /// names a design without its kind (`import { arm } from "./arm.part"`), and each name keeps
+    /// the kind it is declared with.
+    pub fn kind_of(&self, doc: &str, name: &str, from: Option<&str>) -> Result<String, String> {
+        let folder = folder_of(doc).to_string();
+        let kinds: BTreeSet<String> = match from {
+            Some(f) if is_file_path(f) => {
+                let file = self.path_of(&folder, f)?;
+                self.declared
+                    .get(&file)
+                    .into_iter()
+                    .flatten()
+                    .filter(|(_, n)| n == name)
+                    .map(|(k, _)| k.clone())
+                    .collect()
+            }
+            _ => {
+                let target = match from {
+                    None => folder.clone(),
+                    Some(f) => self.module_folder(&folder, f)?,
+                };
+                // A folder that is not in the workspace says so (and names the nearest one).
+                let row = self.scope.folders.get(&target);
+                if let (None, Some(f)) = (row, from) {
+                    return Err(self.missing(&folder, f, &target));
+                }
+                // A file never imports its own design: `import { ring } from "."` in
+                // `ring.drawing` names the folder's `part ring`.
+                row.into_iter()
+                    .flat_map(|row| row.declarations.iter())
+                    .filter(|((_, n), files)| n == name && files.iter().any(|f| f.0 != doc))
+                    .map(|((k, _), _)| k.clone())
+                    .collect()
+            }
+        };
+        // Nothing places or draws a drawing, so a part or assembly beside a drawing of the
+        // same name (`bracket.part`, `bracket.drawing`) is the design the name means.
+        let mut kinds = kinds;
+        if kinds.len() > 1 {
+            kinds.remove("drawing");
+        }
+        let place = from.map_or("this folder".to_string(), |f| format!("`{f}`"));
+        match kinds.len() {
+            1 => Ok(kinds.into_iter().next().unwrap_or_default()),
+            0 => Err(format!("no design `{name}` in {place}")),
+            _ => Err(format!(
+                "`{name}` in {place} names more than one design: {}",
+                kinds.into_iter().collect::<Vec<_>>().join(", ")
+            )),
+        }
+    }
+
     /// The workspace path a `from` path names, seen from `folder`: `//` is the project root, a
     /// leading `/` the workspace root, anything else is relative to `folder`.
     pub(super) fn path_of(&self, folder: &str, from: &str) -> Result<String, String> {
