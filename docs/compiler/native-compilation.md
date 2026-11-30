@@ -229,7 +229,7 @@ naive calendar parsing does not consult current time. Context-free Rust helper
 calls cannot request current/relative time or timezone conversion.
 
 This is partial selected-service implementation, not native capability closure.
-Selected WorkspaceRead/Write, EnvironmentRead/Write, FilesystemRead/Write,
+Selected WorkspaceRead/Write, EnvironmentRead/Write, SecretRead, FilesystemRead/Write,
 Network, UserInterface, Randomness and HostCallback effects, plus hosted dynamic
 dispatch, are not yet admitted by this receiver. Selected programs using such
 operations now fail closed instead of reaching ambient behavior (for example,

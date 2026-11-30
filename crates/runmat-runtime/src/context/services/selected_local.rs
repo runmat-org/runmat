@@ -304,6 +304,7 @@ impl RuntimeSelectedLocalServices {
                 EffectKind::WorkspaceWrite,
                 EffectKind::EnvironmentRead,
                 EffectKind::EnvironmentWrite,
+                EffectKind::SecretRead,
                 EffectKind::FilesystemRead,
                 EffectKind::FilesystemWrite,
                 EffectKind::Randomness,

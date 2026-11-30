@@ -130,6 +130,7 @@ pub(super) fn admit(
                 | runmat_types::EffectKind::WorkspaceWrite
                 | runmat_types::EffectKind::EnvironmentRead
                 | runmat_types::EffectKind::EnvironmentWrite
+                | runmat_types::EffectKind::SecretRead
                 | runmat_types::EffectKind::FilesystemRead
                 | runmat_types::EffectKind::FilesystemWrite
                 | runmat_types::EffectKind::Randomness,

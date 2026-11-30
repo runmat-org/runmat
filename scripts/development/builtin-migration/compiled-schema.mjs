@@ -8,7 +8,7 @@ import { validateBuiltinExampleFixture, validateBuiltinExampleRequirements } fro
 const NUMERIC_CLASSES = ["Double", "Single", "Int8", "UInt8", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64"];
 const CAPABILITIES = ["HostRuntime", "Filesystem", "Network", "UserInterface", "Accelerator", "NativeCode", "ForeignRuntime", "ParallelRuntime", "DistributedRuntime"];
 const ASYNC_BEHAVIORS = ["NeverSuspends", "MaySuspend", "MaySuspendLocally", "RequiresAsyncRuntime"];
-const EFFECTS = ["WorkspaceRead", "WorkspaceWrite", "EnvironmentRead", "EnvironmentWrite", "FilesystemRead", "FilesystemWrite", "Network", "UserInterface", "Randomness", "Clock", "HostCallback", "MaySuspend", "MayThrow", "Unknown"];
+const EFFECTS = ["WorkspaceRead", "WorkspaceWrite", "EnvironmentRead", "EnvironmentWrite", "SecretRead", "FilesystemRead", "FilesystemWrite", "Network", "UserInterface", "Randomness", "Clock", "HostCallback", "MaySuspend", "MayThrow", "Unknown"];
 
 export function catalogEntry(value) {
   exact(value, ["audience", "identity", "category", "documentation", "descriptor", "contract", "placement", "link", "bindings", "extensions", "integer_capabilities", "integer_audit", "suppress_auto_output"], "compiled catalog entry");

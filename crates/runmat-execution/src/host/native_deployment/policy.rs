@@ -67,6 +67,7 @@ impl NativeDeploymentServiceKind {
                 | EffectKind::WorkspaceWrite
                 | EffectKind::EnvironmentRead
                 | EffectKind::EnvironmentWrite
+                | EffectKind::SecretRead
                 | EffectKind::FilesystemRead
                 | EffectKind::FilesystemWrite
                 | EffectKind::Randomness,
@@ -94,8 +95,11 @@ impl NativeDeploymentServiceKind {
                 | EffectKind::FilesystemWrite
                 | EffectKind::Randomness,
             ) => true,
+            // A secret read is answered by the host's secret handler, never
+            // by a virtual input payload.
             Self::Effect(
-                EffectKind::WorkspaceRead
+                EffectKind::SecretRead
+                | EffectKind::WorkspaceRead
                 | EffectKind::WorkspaceWrite
                 | EffectKind::Network
                 | EffectKind::UserInterface

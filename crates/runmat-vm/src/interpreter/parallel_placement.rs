@@ -208,6 +208,11 @@ fn unsupported_worker_effect(backend: PoolBackend, effects: &EffectSet) -> Optio
             backend,
             PoolBackend::LocalProcesses | PoolBackend::BrowserWorkers
         ),
+        // A browser worker reaches the client's secret store through its
+        // host's relay (WorkerProgramInvocation.setSecretHandler). Local
+        // process and remote worker sessions run with a frozen environment
+        // and no vault, so their regions stay on the client.
+        EffectKind::SecretRead => backend != PoolBackend::BrowserWorkers,
         _ => true,
     })
 }
@@ -257,8 +262,29 @@ mod tests {
             Some(EffectKind::MaySuspend)
         );
 
+        let secret_read = EffectSet(
+            [
+                EffectKind::SecretRead,
+                EffectKind::MaySuspend,
+                EffectKind::MayThrow,
+            ]
+            .into_iter()
+            .collect(),
+        );
+        assert_eq!(
+            unsupported_worker_effect(PoolBackend::BrowserWorkers, &secret_read),
+            None
+        );
+        for backend in [PoolBackend::LocalProcesses, PoolBackend::Remote] {
+            assert_eq!(
+                unsupported_worker_effect(backend, &secret_read),
+                Some(EffectKind::SecretRead)
+            );
+        }
+
         for unsafe_effect in [
             EffectKind::WorkspaceWrite,
+            EffectKind::EnvironmentRead,
             EffectKind::FilesystemRead,
             EffectKind::HostCallback,
             EffectKind::Unknown,
@@ -274,6 +300,34 @@ mod tests {
             unsupported_worker_effect(PoolBackend::Remote, &randomness),
             None,
             "randomness admission remains governed by the existing policy"
+        );
+    }
+
+    #[test]
+    fn parfor_get_secret_runs_on_browser_workers_only() {
+        let ast = runmat_parser::parse(
+            "ok = zeros(1, 2); parfor i = 1:2; ok(i) = getSecret(\"k\") == \"v\"; end",
+        )
+        .expect("parse secret parfor");
+        let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty())
+            .expect("lower secret parfor HIR");
+        let mir =
+            runmat_mir::lowering::lower_assembly(&hir.assembly).expect("lower secret parfor MIR");
+        let analysis = runmat_mir::analysis::analyze_assembly(&mir);
+        let region = analysis
+            .parallel
+            .parfor_regions
+            .first()
+            .expect("classified secret parfor");
+        assert!(region.effects.0.contains(&EffectKind::SecretRead));
+        assert!(!region.effects.0.contains(&EffectKind::EnvironmentRead));
+        assert_eq!(
+            unsupported_worker_effect(PoolBackend::BrowserWorkers, &region.effects),
+            None
+        );
+        assert_eq!(
+            unsupported_worker_effect(PoolBackend::LocalProcesses, &region.effects),
+            Some(EffectKind::SecretRead)
         );
     }
 
