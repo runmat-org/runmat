@@ -21,10 +21,10 @@ pub use base::{
     BaseWorkspaceCommit, BaseWorkspaceError, BaseWorkspaceOwner, BaseWorkspaceProjection,
     BaseWorkspaceProjectionService, BaseWorkspaceReconciliation, BaseWorkspaceService,
     BaseWorkspaceSnapshot, PreparedWorkspaceCompletion, WorkspaceChange, WorkspaceChangeKind,
-    WorkspaceDelta, WorkspaceProjectionPublication, WorkspacePublicationBatch,
-    WorkspacePublicationMutation, WorkspacePublicationObserver, WorkspacePublicationOrigin,
-    WorkspacePublicationProtocol, WorkspacePublicationStamp, WorkspacePublicationToken,
-    WorkspaceRevision,
+    WorkspaceDelta, WorkspaceEffectStamp, WorkspaceProjectionPublication,
+    WorkspacePublicationBatch, WorkspacePublicationMutation, WorkspacePublicationObserver,
+    WorkspacePublicationOrigin, WorkspacePublicationProtocol, WorkspacePublicationStamp,
+    WorkspacePublicationToken, WorkspaceRevision,
 };
 pub use bindings::GlobalBindingTarget;
 pub use checked::{

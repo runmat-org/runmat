@@ -11531,6 +11531,128 @@ fn dynamic_workspace_evalin_base_and_assignin_update_base_workspace() {
     assert_eq!(value.to_string(), "15");
 }
 
+fn read_base_expression(session: &mut RunMatSession, expression: &str) -> String {
+    execute_text_request(session, expression)
+        .expect("read workspace")
+        .flow
+        .durable_workspace_value()
+        .expect("base workspace value should be readable")
+        .to_string()
+}
+
+#[test]
+fn assignin_from_callback_inside_loop_is_seen_by_later_iterations() {
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let source = r#"
+        x = 1;
+        acc = 0;
+        seen = 0;
+        v = rand(1, 8);
+        for k = 1:3
+            x = x + 1;
+            y = v .* 2 + k;
+            feval(@(value) assignin('base', 'x', value * 10), x);
+            feval(@(value) assignin('base', 'seen', value), k);
+            acc = acc + seen;
+        end
+    "#;
+    execute_text_request(&mut session, source).expect("exec succeeds");
+    assert_eq!(read_base_expression(&mut session, "x"), "2110");
+    assert_eq!(read_base_expression(&mut session, "acc"), "6");
+}
+
+/// The statement right after `assignin('base', ...)` must read the new value,
+/// whichever frame made the call: the script itself, a callback, or a
+/// function. Each loop adds 1, 2 and 3, so a read that lags one statement
+/// gives 3 (or 0) instead of 6.
+#[test]
+fn assignin_base_is_seen_by_the_very_next_statement() {
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let source = r#"
+        q = 0; direct = 0;
+        for k = 1:3
+            assignin('base', 'q', k);
+            direct = direct + q;
+        end
+        q = 0; callback = 0;
+        for k = 1:3
+            feval(@(v) assignin('base', 'q', v), k);
+            callback = callback + q;
+        end
+        q = 0; handle = 0; f = @(v) assignin('base', 'q', v);
+        for k = 1:3
+            f(k);
+            handle = handle + q;
+        end
+        q = 0; fromfn = 0;
+        for k = 1:3
+            set_base_q(k);
+            fromfn = fromfn + q;
+        end
+        q = 0; caller = 0;
+        for k = 1:3
+            set_caller_q(k);
+            caller = caller + q;
+        end
+        q = 0; viaevalin = 0;
+        for k = 1:3
+            evalin('base', sprintf('q = %d;', k));
+            viaevalin = viaevalin + q;
+        end
+        function set_base_q(v)
+            assignin('base', 'q', v);
+        end
+        function set_caller_q(v)
+            assignin('caller', 'q', v);
+        end
+    "#;
+    execute_text_request(&mut session, source).expect("exec succeeds");
+    for name in [
+        "direct",
+        "callback",
+        "handle",
+        "fromfn",
+        "caller",
+        "viaevalin",
+    ] {
+        assert_eq!(read_base_expression(&mut session, name), "6", "{name}");
+    }
+}
+
+#[test]
+fn assignin_base_from_timer_callback_is_seen_after_wait() {
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let source = r#"
+        q = 0; s = 0;
+        for k = 1:3
+            t = timer('TimerFcn', @(~, ~) assignin('base', 'q', k), 'StartDelay', 0);
+            start(t);
+            wait(t);
+            s = s + q;
+            delete(t);
+        end
+    "#;
+    execute_text_request(&mut session, source).expect("exec succeeds");
+    assert_eq!(read_base_expression(&mut session, "s"), "6");
+}
+
+#[test]
+fn evalin_base_from_builtin_inside_loop_is_seen_by_the_next_statement() {
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let source = r#"
+        z = 0;
+        t = 0;
+        for k = 1:4
+            w = k + 1;
+            evalin('base', 'z = z + w;');
+            t = t + z;
+        end
+    "#;
+    execute_text_request(&mut session, source).expect("exec succeeds");
+    assert_eq!(read_base_expression(&mut session, "z"), "14");
+    assert_eq!(read_base_expression(&mut session, "t"), "30");
+}
+
 #[test]
 fn dynamic_workspace_assignin_session_delta_preserves_all_integer_classes() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");

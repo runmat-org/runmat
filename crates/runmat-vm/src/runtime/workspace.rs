@@ -1243,6 +1243,32 @@ fn capture_workspace_target_for_owner(
     ))
 }
 
+/// Synchronize the selected VM frame with its delegate after an effect wrote
+/// that workspace through another service. `assignin('base', ...)` publishes
+/// through the canonical base projection, not through the base VM frame, and
+/// the VM's own dynamic-workspace route has no post-call checkpoint. Without
+/// this, the base frame's interpreter would read the previous value until some
+/// later builtin's checkpoint reconciled it. No VM frame (a native host) means
+/// nothing mirrors the workspace, so there is nothing to synchronize.
+pub(crate) fn synchronize_workspace_target_in_context(
+    context: &runmat_runtime::context::RuntimeContext,
+    target: WorkspaceTarget,
+) -> Result<(), runmat_runtime::RuntimeError> {
+    let owner = WorkspaceOwner::Runtime(context.local_identity());
+    let Some(frame) = target_frame_id(owner, target) else {
+        return Ok(());
+    };
+    // Never call the service while holding the workspace stack borrow.
+    let service = with_frame_by_id(owner, frame, |frame| {
+        frame.service.as_ref().and_then(std::rc::Weak::upgrade)
+    })
+    .flatten();
+    match service {
+        Some(service) => service.ensure_effect_authority_with_context(context),
+        None => Ok(()),
+    }
+}
+
 /// A context-bound lookup must not treat an unrelated ambient VM frame as the
 /// selected workspace target. Native execution normally has no VM frame.
 pub(crate) fn has_workspace_target_in_context(
