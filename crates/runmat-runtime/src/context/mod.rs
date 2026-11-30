@@ -333,6 +333,7 @@ pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection
 pub use host_secret_vault::wire as secret_vault_wire;
 #[cfg(not(target_arch = "wasm32"))]
 pub use host_secret_vault::NativeSecretVault;
+pub use host_secret_vault::SecretVaultRelay;
 pub use host_secret_vault::{
     MemorySecretVault, RuntimeSecretVault, SecretListing, SecretMetadata, SecretName, SecretValue,
     SecretVaultError, SecretVaultReply, SecretVaultRequest,

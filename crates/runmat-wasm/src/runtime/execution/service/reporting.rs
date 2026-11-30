@@ -28,7 +28,7 @@ impl BrowserExecutionService {
             if let AttemptReport::Succeeded { result } = &report.report {
                 report.unsuccessful_resources = result.resources().cloned().map(Box::new);
             }
-            report.report = certified_cancellation_report(report.report);
+            report.report = report.report.after_certified_cancellation();
         }
         let mut actions = state
             .driver
@@ -58,73 +58,3 @@ impl BrowserExecutionService {
     }
 }
 
-/// The report for a cancelled attempt whose worker certified its retirement.
-/// The certified terminal proves the worker is idle whatever the program's
-/// outcome was, so success and failure both become `Retired`. A failure report
-/// here would make the scheduler hold the attempt as unverified and mark its
-/// worker lost, and later work queued for that pool would never start.
-fn certified_cancellation_report(report: AttemptReport) -> AttemptReport {
-    match report {
-        AttemptReport::Succeeded { .. }
-        | AttemptReport::RuntimeFailed { .. }
-        | AttemptReport::Failed { .. } => AttemptReport::Retired,
-        other => other,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn certified_cancelled_failures_retire_their_worker() {
-        let failed = AttemptReport::Failed {
-            kind: runmat_execution_runner::AttemptFailureKind::Execution,
-            message: "Index out of bounds".into(),
-        };
-        assert!(matches!(
-            certified_cancellation_report(failed),
-            AttemptReport::Retired
-        ));
-        assert!(matches!(
-            certified_cancellation_report(AttemptReport::Started),
-            AttemptReport::Started
-        ));
-        let lost = AttemptReport::Lost {
-            message: "worker crashed".into(),
-        };
-        assert!(matches!(
-            certified_cancellation_report(lost),
-            AttemptReport::Lost { .. }
-        ));
-    }
-
-    /// Work queued behind lost workers fails with the newest loss cause
-    /// instead of waiting for a worker that never returns.
-    #[test]
-    fn stranded_work_fails_with_the_newest_worker_loss() {
-        let lost = |at: u64, diagnostic: &str| runmat_execution_runner::task::AttemptRetirementUnverified {
-            observed_at_driver_millis: at,
-            diagnostic: diagnostic.into(),
-            failure: None,
-            failure_kind: None,
-            resources: None,
-            execution: None,
-            console: None,
-            console_scopes: Vec::new(),
-            delegated_console_root: None,
-            retired_at_driver_millis: None,
-        };
-        let records = [lost(5, "first worker exit"), lost(9, "second worker exit")];
-        match super::super::lost_pool_error(records.iter()) {
-            runmat_runtime::execution::ExecutionServiceError::WorkerLost(message) => {
-                assert!(message.ends_with("second worker exit"), "{message}");
-            }
-            other => panic!("unexpected stranded-work error {other:?}"),
-        }
-        assert!(matches!(
-            super::super::lost_pool_error(std::iter::empty()),
-            runmat_runtime::execution::ExecutionServiceError::WorkerLost(_)
-        ));
-    }
-}

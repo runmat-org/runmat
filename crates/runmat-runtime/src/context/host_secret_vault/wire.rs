@@ -94,6 +94,13 @@ pub fn parse_reply(
             Some("InvalidName") => SecretVaultError::InvalidName,
             Some("ValueTooLarge") => SecretVaultError::ValueTooLarge,
             Some("Unavailable") => SecretVaultError::Unavailable,
+            Some("HostFailure") => SecretVaultError::HostFailure(
+                reply
+                    .get("detail")
+                    .and_then(Json::as_str)
+                    .unwrap_or("the store gave no detail")
+                    .to_owned(),
+            ),
             _ => SecretVaultError::InvalidResponse,
         });
     }
@@ -136,6 +143,69 @@ pub fn parse_reply(
         | SecretVaultRequest::Remove(_)
         | SecretVaultRequest::Rename { .. }
         | SecretVaultRequest::WriteMetadata { .. } => Ok(SecretVaultReply::Done),
+    }
+}
+
+/// Decode a request in the [`request_json`] form. A relaying host (a local
+/// worker's parent process) uses this to answer from its own store.
+pub fn parse_request(request: &Json) -> Result<SecretVaultRequest, SecretVaultError> {
+    let name = |key: &str| {
+        request
+            .get(key)
+            .and_then(Json::as_str)
+            .ok_or(SecretVaultError::InvalidName)
+            .and_then(SecretName::parse)
+    };
+    match request.get("op").and_then(Json::as_str) {
+        Some("read") => Ok(SecretVaultRequest::Read(name("name")?)),
+        Some("exists") => Ok(SecretVaultRequest::Exists(name("name")?)),
+        Some("list") => Ok(SecretVaultRequest::List),
+        Some("write") => Ok(SecretVaultRequest::Write {
+            name: name("name")?,
+            value: SecretValue::new(
+                request
+                    .get("value")
+                    .and_then(Json::as_str)
+                    .ok_or(SecretVaultError::InvalidResponse)?
+                    .to_owned(),
+            )?,
+            overwrite: request
+                .get("overwrite")
+                .and_then(Json::as_bool)
+                .ok_or(SecretVaultError::InvalidResponse)?,
+        }),
+        Some("remove") => Ok(SecretVaultRequest::Remove(name("name")?)),
+        Some("rename") => Ok(SecretVaultRequest::Rename {
+            from: name("from")?,
+            to: name("to")?,
+        }),
+        Some("readMetadata") => Ok(SecretVaultRequest::ReadMetadata(name("name")?)),
+        Some("writeMetadata") => Ok(SecretVaultRequest::WriteMetadata {
+            name: name("name")?,
+            metadata: parse_metadata(request.get("metadata"))?,
+        }),
+        _ => Err(SecretVaultError::InvalidResponse),
+    }
+}
+
+/// The JSON reply that [`parse_reply`] decodes, including `{error: kind}`
+/// refusals. A host failure keeps its store description as `detail`.
+pub fn reply_json(reply: &Result<SecretVaultReply, SecretVaultError>) -> Json {
+    match reply {
+        Ok(SecretVaultReply::Value(value)) => json!({"value": value.expose()}),
+        Ok(SecretVaultReply::Exists(exists)) => json!({"exists": exists}),
+        Ok(SecretVaultReply::List(listing)) => json!({
+            "secrets": listing
+                .iter()
+                .map(|entry| json!({"name": entry.name.as_str(), "metadata": metadata_json(&entry.metadata)}))
+                .collect::<Vec<_>>(),
+        }),
+        Ok(SecretVaultReply::Metadata(metadata)) => json!({"metadata": metadata_json(metadata)}),
+        Ok(SecretVaultReply::Done) => json!({}),
+        Err(SecretVaultError::HostFailure(detail)) => {
+            json!({"error": "HostFailure", "detail": detail})
+        }
+        Err(error) => json!({"error": error.kind()}),
     }
 }
 
@@ -194,6 +264,45 @@ pub fn server_error_code(body: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relayed_requests_and_replies_decode_to_the_same_values() {
+        let name = SecretName::parse("Team/Api").unwrap();
+        let requests = [
+            SecretVaultRequest::Read(name.clone()),
+            SecretVaultRequest::List,
+            SecretVaultRequest::Write {
+                name: name.clone(),
+                value: SecretValue::new("v-1".into()).unwrap(),
+                overwrite: true,
+            },
+            SecretVaultRequest::Rename {
+                from: name.clone(),
+                to: SecretName::parse("Team/Other").unwrap(),
+            },
+        ];
+        for request in &requests {
+            let relayed = parse_request(&request_json(request)).unwrap();
+            assert_eq!(request_json(&relayed), request_json(request));
+        }
+        let read = SecretVaultRequest::Read(name);
+        let reply = reply_json(&Ok(SecretVaultReply::Value(
+            SecretValue::new("v-1".into()).unwrap(),
+        )));
+        match parse_reply(&read, &reply).unwrap() {
+            SecretVaultReply::Value(value) => assert_eq!(value.expose(), "v-1"),
+            other => panic!("unexpected reply {other:?}"),
+        }
+        for error in [
+            SecretVaultError::NotFound,
+            SecretVaultError::Unavailable,
+            SecretVaultError::HostFailure("keychain locked".into()),
+        ] {
+            let reply = reply_json(&Err(error.clone()));
+            assert_eq!(parse_reply(&read, &reply).unwrap_err(), error);
+        }
+        assert!(parse_request(&json!({"op": "drop"})).is_err());
+    }
 
     #[test]
     fn requests_and_replies_round_trip_through_json() {

@@ -743,6 +743,10 @@ async fn execute_host_selected_graph_request(
     } else {
         session.install_host_service(Rc::new(runmat_runtime::context::NonCapturingPortableHost));
     }
+    // A local worker process reads secrets from its parent session's store.
+    if let Some(vault) = crate::worker::secret::current() {
+        session.install_secret_vault(vault);
+    }
     let runtime =
         session.execution_runtime_context(admitted.request().recipe.program_revision.clone());
     let runtime = if let Some(cancellation) = cancellation {

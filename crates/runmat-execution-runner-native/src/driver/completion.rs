@@ -51,6 +51,9 @@ pub(crate) struct GraphAttemptAuthority {
 pub(crate) struct TaskCompletion {
     pub(super) fea_provider: crate::fea_proxy::Provider,
     pub(super) fea_parent: Result<Option<crate::fea_delegation::Source>, String>,
+    /// The submitting session's secret store; local workers' getSecret
+    /// requests are answered from it.
+    pub(super) secret_relay: Option<Arc<dyn runmat_runtime::context::SecretVaultRelay>>,
     value: Mutex<Option<PersistedCompletion>>,
     terminal_wake: Arc<tokio::sync::Notify>,
     progress: Mutex<VecDeque<crate::protocol::ProgramProgress>>,
@@ -75,6 +78,12 @@ impl TaskCompletion {
         Self {
             fea_provider: crate::fea_proxy::capture(),
             fea_parent: crate::fea_delegation::capture(),
+            secret_relay: runmat_runtime::context::legacy::active().and_then(|runtime| {
+                runtime
+                    .service_ports()
+                    .secret_vault()
+                    .and_then(|vault| vault.relay())
+            }),
             value: Mutex::new(None),
             terminal_wake: Arc::new(tokio::sync::Notify::new()),
             progress: Mutex::new(VecDeque::new()),

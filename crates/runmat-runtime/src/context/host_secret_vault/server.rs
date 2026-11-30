@@ -28,6 +28,7 @@ pub enum ServerSecretVaultAuthority {
     Driver(Zeroizing<String>),
 }
 
+#[derive(Clone)]
 pub struct ServerAccountSecretVault {
     driver: tokio::runtime::Handle,
     client: Arc<reqwest::Client>,
@@ -157,6 +158,22 @@ impl RuntimeSecretVault for ServerAccountSecretVault {
                 SecretVaultError::HostFailure("the RunMat Server request stopped".into())
             })?
         })
+    }
+
+    fn relay(&self) -> Option<Arc<dyn SecretVaultRelay>> {
+        Some(Arc::new(self.clone()))
+    }
+}
+
+impl SecretVaultRelay for ServerAccountSecretVault {
+    fn request(&self, request: SecretVaultRequest) -> Result<SecretVaultReply, SecretVaultError> {
+        // The request runs on the session's host driver; this thread only waits.
+        let task = self
+            .driver
+            .spawn(send(Arc::clone(&self.client), self.url.clone(), request));
+        futures::executor::block_on(task).map_err(|_| {
+            SecretVaultError::HostFailure("the RunMat Server request stopped".into())
+        })?
     }
 }
 
