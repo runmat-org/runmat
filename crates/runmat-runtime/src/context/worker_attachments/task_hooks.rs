@@ -232,11 +232,17 @@ impl SelectedAttachedTaskHook {
         &'a self,
         runtime: &RuntimeContext,
     ) -> Result<&'a CapturedTaskHookSource, String> {
+        // An AttachedFiles hook needs the materialized attachment root. A
+        // search-path hook travels in the inventory itself, which can be the
+        // certified empty inventory of a job without AttachedFiles.
+        let current = if self.search_path {
+            runtime.worker_attachment_inventory()
+        } else {
+            runtime.worker_attachments()
+        };
         if !self.session.ptr_eq(&runtime.session_lease())
             || !self.cancellation.same_generation(&runtime.cancellation())
-            || !runtime
-                .worker_attachments()
-                .is_some_and(|current| Rc::ptr_eq(&current, &self.receipt))
+            || !current.is_some_and(|current| Rc::ptr_eq(&current, &self.receipt))
         {
             return Err("the selected attached task hook owner changed".into());
         }

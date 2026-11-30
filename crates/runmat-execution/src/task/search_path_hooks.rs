@@ -43,7 +43,10 @@ impl SearchPathTaskHook {
     /// the combined source bound.
     pub fn validate_all(hooks: &[Self]) -> Result<(), crate::ContractError> {
         let invalid = |reason: &str| -> Result<(), crate::ContractError> {
-            Err(crate::ContractError::invalid("search-path task hooks", reason))
+            Err(crate::ContractError::invalid(
+                "search-path task hooks",
+                reason,
+            ))
         };
         let mut total = 0usize;
         for (index, hook) in hooks.iter().enumerate() {

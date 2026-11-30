@@ -263,8 +263,7 @@ impl BatchJobSettings {
                 .local_cluster_capacity()
                 .map(|capacity| capacity.num_workers)
         }))?;
-        let task_hooks =
-            super::search_path_task_hooks(runtime, &folder, &self.additional_paths)?;
+        let task_hooks = super::search_path_task_hooks(runtime, &folder, &self.additional_paths)?;
         Ok(Some(ResolvedBatchJobSettings {
             task_hooks,
             current_folder,
@@ -518,6 +517,7 @@ mod tests {
             job_path: "/extra".into(),
             capture_diary: true,
             pool: None,
+            task_hooks: Vec::new(),
         };
         let value = |env: &runmat_execution::EnvironmentSnapshot, name: &str| {
             env.entries()

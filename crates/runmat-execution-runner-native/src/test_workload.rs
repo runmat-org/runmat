@@ -741,7 +741,18 @@ async fn execute_host_selected_graph_request(
             });
         }
     }
-    if (materializes_attachments || shared_hook_roots.is_some()) && script_grant.is_none() {
+    // A hook compiles on this session's compiler, so the session takes the
+    // program's language mode whenever any hook can run: AttachedFiles,
+    // shared roots, or hooks the client found in AdditionalPaths or the
+    // installation folder.
+    let has_search_path_hooks = admitted
+        .request()
+        .invocation_controls
+        .as_ref()
+        .is_some_and(|controls| !controls.task_hooks.is_empty());
+    if (materializes_attachments || shared_hook_roots.is_some() || has_search_path_hooks)
+        && script_grant.is_none()
+    {
         use runmat_execution::LanguageCompatibilityMode;
         let mode = admitted
             .request()

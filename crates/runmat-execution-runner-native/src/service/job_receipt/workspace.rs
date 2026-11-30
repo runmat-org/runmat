@@ -88,9 +88,11 @@ impl super::super::NativeExecutionService {
             }
             let outputs = request.recipe.outputs.clone();
             let store = options.job_storage_location.clone();
-            let submitted = self
-                .store_bridge(store.as_deref())?
-                .submit_script_graph(request, options, attachments)?;
+            let submitted = self.store_bridge(store.as_deref())?.submit_script_graph(
+                request,
+                options,
+                attachments,
+            )?;
             self.record_store_job(submitted.handle.id, store.as_deref());
             if submitted.handle.outputs != outputs {
                 return Err(ExecutionServiceError::InvalidOutputContract);
