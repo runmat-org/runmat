@@ -17206,6 +17206,30 @@ fn parallel_pool_and_future_surface_uses_the_session_execution_service() {
 }
 
 #[test]
+fn pctconfig_settings_reach_the_session_listener_owner() {
+    let mut session = RunMatSession::with_options(false, false).unwrap();
+    let initial = session.listener_settings();
+    assert_eq!(
+        initial.ports,
+        runmat_execution::host::ListenerPorts::EPHEMERAL
+    );
+    execute_text_request(
+        &mut session,
+        "pctconfig('hostname','fdm4.example.com','portrange',[21000 22000]); caught=false; try; pctconfig('hostname','ok','portrange',[5 4]); catch err; caught=strcmp(err.identifier,'RunMat:pctconfig:InvalidPortRange'); end; assert(caught);",
+    )
+    .unwrap();
+    let settings = session.listener_settings();
+    assert_eq!(settings.ports.inclusive_bounds(), Some((21000, 22000)));
+    assert_eq!(
+        settings.hostname.as_ref().map(|name| name.as_str()),
+        Some("fdm4.example.com")
+    );
+    // A new session starts from its own defaults.
+    let other = RunMatSession::with_options(false, false).unwrap();
+    assert_eq!(other.listener_settings(), initial);
+}
+
+#[test]
 fn computational_threads_follow_the_canonical_session_context() {
     let mut session = RunMatSession::with_options(false, false).unwrap();
     let initial = session.runtime_context().computational_thread_maximum();

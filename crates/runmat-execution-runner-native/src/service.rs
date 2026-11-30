@@ -257,6 +257,7 @@ impl NativeExecutionService {
                     current_folder: None,
                     pool: None,
                     num_threads: None,
+                    task_hooks: Vec::new(),
                 }
             });
             if let Some(folder) = &options.current_folder {
@@ -276,9 +277,22 @@ impl NativeExecutionService {
                 })
                 .num_threads = options.num_threads;
         }
+        // Task hooks the client found below AttachedFiles travel the same
+        // way; the worker runs one only when AttachedFiles has none.
+        if !options.task_hooks.is_empty() {
+            request
+                .invocation_controls
+                .get_or_insert_with(|| runmat_execution_artifact::GraphInvocationControls {
+                    environment: call.environment.clone(),
+                    console: call.console,
+                    ..Default::default()
+                })
+                .task_hooks = options.task_hooks.clone();
+        }
         if options.current_folder.is_some()
             || options.pool.is_some()
             || options.num_threads.is_some()
+            || !options.task_hooks.is_empty()
         {
             request.schema_version = request
                 .schema_version
@@ -1426,6 +1440,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             pool: None,
             num_threads: None,
             job_storage_location: None,
+            task_hooks: Vec::new(),
         })
     }
 

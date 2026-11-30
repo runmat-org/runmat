@@ -214,6 +214,7 @@ pub use portable_host::{
     NonCapturingPortableHost, PortableConsoleHost, PortableConsoleSink,
     PortableForwardingConsoleHost,
 };
+pub(crate) mod listener_settings;
 mod runtime;
 #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
 pub(crate) use runtime::GraphicsLifecycleDiscovery;

@@ -556,6 +556,7 @@ async fn execute_host_selected_graph_request(
         });
     }
     let materializes_attachments = attached_task_hooks.is_some() || pool_attachments.is_some();
+    let pool_attachments_absent = pool_attachments.is_none();
     let has_graph_hook_inventory =
         attached_task_hooks.is_some() || empty_attachment_inventory.is_some();
     if shared_hook_roots.is_some() && (!has_graph_hook_inventory || pool_attachments.is_some()) {
@@ -660,6 +661,31 @@ async fn execute_host_selected_graph_request(
     } else {
         empty_attachment_inventory
     };
+    // Hooks the client found in AdditionalPaths or the installation folder
+    // join the certified attached inventory; one runs only on its miss.
+    let search_path_hooks = admitted
+        .request()
+        .invocation_controls
+        .as_ref()
+        .map(|controls| controls.task_hooks.as_slice())
+        .unwrap_or_default();
+    let attachments = if search_path_hooks.is_empty() {
+        attachments
+    } else {
+        match attachments
+            .as_deref()
+            .filter(|_| pool_attachments_absent)
+            .ok_or_else(|| "task hooks need the durable job's attached hook inventory".to_string())
+            .and_then(|receipt| receipt.with_search_path_task_hooks(search_path_hooks))
+        {
+            Ok(receipt) => Some(Rc::new(receipt)),
+            Err(message) => {
+                return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
+                    message: format!("worker rejected the job's task hooks: {message}"),
+                })
+            }
+        }
+    };
     // All bundle objects are authenticated before any foreign adapter is
     // constructed or installed. The child's typed path views never delete
     // parent-owned attempt bytes before verified process-tree retirement.
@@ -715,7 +741,18 @@ async fn execute_host_selected_graph_request(
             });
         }
     }
-    if (materializes_attachments || shared_hook_roots.is_some()) && script_grant.is_none() {
+    // A hook compiles on this session's compiler, so the session takes the
+    // program's language mode whenever any hook can run: AttachedFiles,
+    // shared roots, or hooks the client found in AdditionalPaths or the
+    // installation folder.
+    let has_search_path_hooks = admitted
+        .request()
+        .invocation_controls
+        .as_ref()
+        .is_some_and(|controls| !controls.task_hooks.is_empty());
+    if (materializes_attachments || shared_hook_roots.is_some() || has_search_path_hooks)
+        && script_grant.is_none()
+    {
         use runmat_execution::LanguageCompatibilityMode;
         let mode = admitted
             .request()

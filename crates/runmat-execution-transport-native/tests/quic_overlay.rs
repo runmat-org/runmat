@@ -161,3 +161,56 @@ async fn quic_remains_live_while_its_current_thread_caller_is_blocked() {
     client.close();
     server.close();
 }
+
+/// A host binds the session's listener under its `pctconfig` settings: the
+/// port comes from the port range and the route names the session hostname.
+#[tokio::test]
+async fn session_listener_settings_choose_the_bound_port_and_advertised_route() {
+    use runmat_execution::host::{ListenerHostname, ListenerPorts, ListenerSettings};
+    let CertifiedKey { cert, signing_key } =
+        generate_simple_self_signed(vec!["runmat.execution".into()]).unwrap();
+    let certificate_der = cert.der().to_vec();
+    let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+    let probe = std::net::UdpSocket::bind(loopback).unwrap();
+    let first = probe.local_addr().unwrap().port();
+    drop(probe);
+    let last = first.saturating_add(8);
+    let settings = ListenerSettings {
+        ports: ListenerPorts::inclusive(first, last).unwrap(),
+        hostname: ListenerHostname::parse("fdm4.example.com"),
+    };
+    let listener = QuicOverlayListener::bind_with_settings(
+        loopback,
+        &settings,
+        vec![certificate_der.clone()],
+        signing_key.serialize_der(),
+        FrameLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        listener.port_selection().inclusive_bounds(),
+        Some((first, last))
+    );
+    let port = listener.local_addr().unwrap().port();
+    assert!((first..=last).contains(&port));
+    let route = listener.advertised_route(&settings).unwrap().unwrap();
+    assert_eq!(
+        route.0,
+        runmat_execution_transport_native::overlay::OverlayRoute::DirectQuic {
+            authority: format!("fdm4.example.com:{port}"),
+        }
+    );
+    // Ephemeral ports (portrange 0) and no hostname (browser-like session).
+    let ephemeral = ListenerSettings::default();
+    let listener = QuicOverlayListener::bind_with_settings(
+        loopback,
+        &ephemeral,
+        vec![certificate_der],
+        signing_key.serialize_der(),
+        FrameLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(listener.port_selection(), QuicListenerPorts::EPHEMERAL);
+    assert_ne!(listener.local_addr().unwrap().port(), 0);
+    assert!(listener.advertised_route(&ephemeral).unwrap().is_none());
+}

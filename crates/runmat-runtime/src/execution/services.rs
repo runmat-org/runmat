@@ -204,6 +204,10 @@ pub struct DurableJobOptions {
     /// Job store of the cluster that submits the job (MATLAB
     /// `JobStorageLocation`). `None` uses the host's default store.
     pub job_storage_location: Option<std::path::PathBuf>,
+    /// `taskStartup.m` and `taskFinish.m` from the job's `AdditionalPaths`
+    /// or the installation's `toolbox/parallel/user` folder. The worker runs
+    /// one only when `AttachedFiles` has none.
+    pub task_hooks: Vec<runmat_execution::SearchPathTaskHook>,
 }
 
 /// Historical states require evidence from the issuing scheduler, not ordering

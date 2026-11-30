@@ -104,6 +104,7 @@ fn materialize_invocation(
             current_folder: invocation.current_folder,
             pool: invocation.pool,
             num_threads: None,
+            task_hooks: Vec::new(),
         }),
     )
     .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
@@ -211,6 +212,7 @@ fn finish_script_capture(
         current_folder: None,
         pool: None,
         num_threads: None,
+        task_hooks: Vec::new(),
     };
     controls
         .validate()

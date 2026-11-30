@@ -422,6 +422,12 @@ pub(super) async fn submit_job(
     runmat_runtime::parallel::cluster::require_local_jobs(&context.runtime)?;
     let cluster =
         runmat_runtime::parallel::cluster::job_group::cluster_settings(&context.runtime, &job)?;
+    let task_hooks = if cfg!(target_arch = "wasm32") {
+        Vec::new()
+    } else {
+        let folder = runmat_runtime::execution::client_current_folder(&context.runtime)?;
+        runmat_runtime::execution::search_path_task_hooks(&context.runtime, &folder, &[])?
+    };
     let mut submitted = Vec::with_capacity(job_group.len());
     for task in job_group {
         let outputs = requested_outputs(task.outputs)?;
@@ -445,6 +451,9 @@ pub(super) async fn submit_job(
             .local_job_options()
             .map_err(execution_error)?;
         cluster.apply_to_job_options(&mut options);
+        // Tasks of a createJob job find their hooks in the installation
+        // folder; the job has no AttachedFiles or AdditionalPaths.
+        options.task_hooks = task_hooks.clone();
         let handle = context
             .runtime
             .execution()

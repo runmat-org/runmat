@@ -30,6 +30,7 @@ impl BrowserExecutionService {
             pool: None,
             num_threads: None,
             job_storage_location: None,
+            task_hooks: Vec::new(),
         }
     }
 

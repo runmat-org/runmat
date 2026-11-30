@@ -467,9 +467,25 @@ assert(isscalar(threads) && threads >= 1 && threads == round(threads));
 previous = maxNumCompThreads(1);
 assert(previous == threads && maxNumCompThreads == 1);
 assert(maxNumCompThreads('automatic') == 1 && maxNumCompThreads == threads);
+% Script and expression jobs are not yet available in the browser.
+for form = {{'x = 1;'}, {'x = 1;', 'Workspace', struct('y', 2)}, {parcluster, 'x = 1;'}}
+  args = form{1};
+  caught = '';
+  message = '';
+  try
+    job = batch(args{:});
+  catch err
+    caught = err.identifier;
+    message = err.message;
+  end
+  assert(strcmp(caught, 'RunMat:batch:UnsupportedSignature'), caught);
+  assert(contains(message, 'not yet available in the browser in this release'), message);
+end
+% Task hooks: browser workers have no AdditionalPaths folders or
+% installation folder, so the option is refused.
 caught = '';
 try
-  job = batch('x = 1;');
+  job = batch(@plus, 1, {1, 2}, 'AdditionalPaths', '/hooks');
 catch err
   caught = err.identifier;
 end

@@ -24,6 +24,11 @@ pub struct GraphInvocationControls {
     /// `NumThreads`). `None` keeps the worker's automatic selection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub num_threads: Option<u32>,
+    /// `taskStartup.m` and `taskFinish.m` the client found in the job's
+    /// `AdditionalPaths` or the installation's `toolbox/parallel/user`
+    /// folder. The worker runs one only when `AttachedFiles` has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub task_hooks: Vec<runmat_execution::SearchPathTaskHook>,
 }
 
 impl GraphInvocationControls {
@@ -44,6 +49,7 @@ impl GraphInvocationControls {
             && self.current_folder.is_none()
             && self.pool.is_none()
             && self.num_threads.is_none()
+            && self.task_hooks.is_empty()
     }
 
     pub fn validate(&self) -> ArtifactResult<()> {
@@ -70,6 +76,8 @@ impl GraphInvocationControls {
         if let Some(console) = self.console {
             console.validate().map_err(contract_error)?;
         }
+        runmat_execution::SearchPathTaskHook::validate_all(&self.task_hooks)
+            .map_err(contract_error)?;
         Ok(())
     }
 
@@ -99,6 +107,7 @@ mod tests {
             current_folder: None,
             pool: None,
             num_threads: None,
+            task_hooks: Vec::new(),
         };
         controls.validate().unwrap();
         assert!(!controls.is_empty());

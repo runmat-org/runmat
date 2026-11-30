@@ -405,6 +405,7 @@ async fn witness() {
                     pool: None,
                     num_threads: None,
                     job_storage_location: None,
+                    task_hooks: Vec::new(),
                 },
             )
             .unwrap();
@@ -1016,6 +1017,7 @@ async fn submit_explicit_hooks(
             pool: None,
             num_threads: None,
             job_storage_location: None,
+            task_hooks: Vec::new(),
         };
         selected
             .run(runtime.scope(async {
