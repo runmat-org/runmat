@@ -457,8 +457,25 @@ pub(crate) async fn set_receiver_properties_with_runtime(
         .await?;
         return Ok(Some(()));
     }
+    // An Axes change reaches a selected presenter (a bound uifigure in the
+    // browser) as a staged scene, as Figure and control changes do.
+    let staged_figure = matches!(
+        selection.receiver().kind(),
+        GraphicsReceiverKind::Axes { .. }
+    )
+    .then(|| selection.figure_receiver().clone());
     match set_selected_properties_with_runtime(runtime, selection, args, builtin).await? {
-        PropertySetOutcome::Complete => Ok(Some(())),
+        PropertySetOutcome::Complete => {
+            #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+            if let (Some(runtime), Some(figure)) = (runtime, staged_figure) {
+                if let Some(service) = runtime.service_ports().graphics_presentation() {
+                    service.stage_scene(figure)?;
+                }
+            }
+            #[cfg(not(all(target_arch = "wasm32", feature = "plot-web")))]
+            let _ = staged_figure;
+            Ok(Some(()))
+        }
         PropertySetOutcome::Presentation(_) => Err(property_unavailable(builtin)),
     }
 }

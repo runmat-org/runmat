@@ -74,6 +74,19 @@ impl LifecycleAction {
         receiver: &GraphicsReceiverRef,
         validate: impl Fn(&PlotRegistry, &GraphicsPropertySelection) -> BuiltinResult<()>,
     ) -> BuiltinResult<()> {
+        self.invoke_with_event(runtime, receiver, None, validate)
+            .await
+    }
+
+    /// Run the callback with a typed event built from its source object.
+    /// `None` passes the empty event that lifecycle calls use.
+    pub(in super::super) async fn invoke_with_event(
+        &self,
+        runtime: &RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        event: Option<&EventBuilder<'_>>,
+        validate: impl Fn(&PlotRegistry, &GraphicsPropertySelection) -> BuiltinResult<()>,
+    ) -> BuiltinResult<()> {
         let Some(token) = &self.body else {
             return Ok(());
         };
@@ -212,7 +225,7 @@ impl LifecycleAction {
                 source.evaluate(selected.clone()).await?;
                 Ok(())
             } else {
-                invoke_callable(&selected, &work, receiver, token, self.name).await
+                invoke_callable(&selected, &work, receiver, token, event, self.name).await
             }
         });
         let mut task = std::pin::pin!(task);
@@ -252,11 +265,16 @@ pub(in super::super) fn can_discover(
         })
 }
 
+/// Builds a callback's typed event from its rooted source object.
+pub(in super::super) type EventBuilder<'a> =
+    dyn Fn(&RuntimeContext, &Value) -> BuiltinResult<RootedValue> + 'a;
+
 pub(in super::super) async fn invoke_callable(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     receiver: &GraphicsReceiverRef,
     callable: &PlotCallableToken,
+    event: Option<&EventBuilder<'_>>,
     name: &'static str,
 ) -> BuiltinResult<()> {
     let source = graphics_receiver::graphics_receiver_object(receiver.clone())
@@ -265,6 +283,10 @@ pub(in super::super) async fn invoke_callable(
         })?
         .ok_or_else(|| error(name, "graphics receiver retired before callback"))?;
     let source = RootedValue::in_context(source, runtime)?;
+    if let Some(event) = event {
+        let event = event(runtime, source.value())?;
+        return invoke_bound(runtime, work, source.value(), event.value(), callable, name).await;
+    }
     // Lifecycle calls have no typed interaction event.
     let empty_event = Tensor::new(Vec::new(), vec![0, 0])
         .map_err(|cause| super::super::super::plotting_error(name, cause))?;
