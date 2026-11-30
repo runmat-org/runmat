@@ -15856,6 +15856,25 @@ fn portable_entrypoint_rejects_matching_function_id_from_another_revision() {
     );
 }
 
+/// File-local functions stay in their source module and publish no global
+/// name. Select one from a decoded registry by its module-scoped display name.
+pub(crate) fn local_function_named(
+    registry: &runmat_vm::FunctionRegistry,
+    name: &str,
+) -> Option<runmat_hir::FunctionId> {
+    let mut matches = registry
+        .functions
+        .values()
+        .filter(|function| !function.publishes_global_name() && function.display_name == name)
+        .map(|function| function.function);
+    let selected = matches.next();
+    assert!(
+        matches.next().is_none(),
+        "local function {name} is ambiguous"
+    );
+    selected
+}
+
 #[test]
 fn portable_product_preserves_and_validates_explicit_interop_contract() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
@@ -15902,7 +15921,8 @@ fn portable_product_preserves_and_validates_explicit_interop_contract() {
         .expect("script function registry");
     let registry: runmat_vm::FunctionRegistry =
         serde_json::from_slice(&registry_payload.bytes).expect("decode script function registry");
-    assert!(registry.resolve_name("localPlusOne").is_some());
+    assert!(registry.resolve_name("localPlusOne").is_none());
+    assert!(local_function_named(&registry, "localPlusOne").is_some());
     assert!(registry.functions.values().all(|function| {
         Some(function.portable_function) != first.manifest.identity.entrypoint_function
     }));

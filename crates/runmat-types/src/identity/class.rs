@@ -88,6 +88,14 @@ impl ClassIdentity {
         self == &expected
     }
 
+    /// Standard framework classes whose ordinary methods the host implements
+    /// as builtins (`matlab.unittest.TestCase` and
+    /// `matlab.unittest.plugins.Parallelizable`'s `storeIn`/`retrieveFrom`).
+    /// The runtime registry and selected receiver declarations both use this.
+    pub fn is_selected_framework_method_base(&self) -> bool {
+        self.is(standard::UNIT_TEST_CASE) || self.is(standard::UNIT_TEST_PARALLELIZABLE)
+    }
+
     /// Compatibility comparison for public class-query designators. Registry
     /// identities themselves retain their original case and source spelling.
     pub fn eq_ignore_ascii_case(&self, other: &ClassIdentity) -> bool {

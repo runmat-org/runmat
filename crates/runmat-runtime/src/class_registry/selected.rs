@@ -539,20 +539,19 @@ impl SelectedClassProjection {
                     is_sealed: method.is_sealed,
                     access: method.access,
                     standard_substruct,
-                    host_builtin: (!is_constructor
-                        && super::is_selected_framework_method_base(name))
-                    .then(|| {
-                        self.method_bindings
-                            .get(&(name.clone(), method.name.clone()))
-                    })
-                    .flatten()
-                    .and_then(|bound| match (&bound.callable, bound.fallback) {
-                        (
-                            runmat_types::CallableIdentity::Builtin(id),
-                            runmat_types::CallableFallbackPolicy::None,
-                        ) => Some(id.clone()),
-                        _ => None,
-                    }),
+                    host_builtin: (!is_constructor && name.is_selected_framework_method_base())
+                        .then(|| {
+                            self.method_bindings
+                                .get(&(name.clone(), method.name.clone()))
+                        })
+                        .flatten()
+                        .and_then(|bound| match (&bound.callable, bound.fallback) {
+                            (
+                                runmat_types::CallableIdentity::Builtin(id),
+                                runmat_types::CallableFallbackPolicy::None,
+                            ) => Some(id.clone()),
+                            _ => None,
+                        }),
                 };
                 if is_constructor {
                     constructor = match constructor {

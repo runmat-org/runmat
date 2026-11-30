@@ -86,10 +86,13 @@ fn retired_recipe_prices_without_retaining_code_and_stale_evidence_restores_expl
         .unwrap()
         .binding_origin
         .unwrap();
+    // A file-local function publishes no global name. The unit still selects
+    // it by name inside its own primary source module (86b7cff836), so a
+    // named native preparation targets exactly that local body.
     assert_eq!(unit.functions().resolve_name("quotePrivate"), None);
-    assert!(unit
-        .prepare_native_compilation_for(Some("quotePrivate"))
-        .is_err());
+    assert_eq!(unit.native_function_id("quotePrivate"), Some(private));
+    unit.prepare_native_compilation_for(Some("quotePrivate"))
+        .expect("a named local procedure of the primary source is selectable");
     assert_eq!(
         unit.native_entrypoint_function(Some(private_origin))
             .unwrap(),
