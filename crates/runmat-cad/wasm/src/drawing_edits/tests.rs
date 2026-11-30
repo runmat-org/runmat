@@ -583,6 +583,34 @@ fn sheet_picks_parse_as_the_desktop_names_them() {
     assert!(parse_pick("not a reference (").is_err());
 }
 
+/// A balloon takes the component an assembly view's edge pick names (`edge:<view>|occurrence:<path>`,
+/// as view_picks.rs writes it): the pick isn't a part reference, so it must not be read as one.
+#[test]
+fn a_balloon_takes_the_component_an_assembly_view_pick_names() {
+    assert_eq!(
+        parse_pick("edge:iso|occurrence:b").unwrap(),
+        SheetPick::Occurrence {
+            view: Some("iso".into()),
+            path: "b".into()
+        }
+    );
+    let rig = "import { bracket } from \"./bracket.part\"\n\nassembly rig {\n    instance a : bracket\n    instance b : bracket = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
+    let mut b = Bench::new();
+    b.files.insert("/p/rig.assembly".to_owned(), rig.to_owned());
+    b.text = "import { rig } from \"./rig.assembly\"\n\ndrawing bracket {\n    format a3 = { size = iso(name = A3), title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/5\n        projection = third_angle\n\n        view iso = standard(orientation = isometric, model = rig, at = [150, 150] mm, display = visible_lines)\n\n        table parts = bom(view = iso)\n    }\n}\n".to_owned();
+    let said = b.run(
+        "drawing.balloon",
+        json!({ "attach": ["edge:iso|occurrence:b"], "at": ["point:200,200"] }),
+        &[],
+    );
+    assert!(said.starts_with("Added balloon"), "{said}");
+    assert!(
+        b.text.contains("balloon(") && b.text.contains("occurrence = [{ name = b }]"),
+        "{}",
+        b.text
+    );
+}
+
 /// Standard 3 view on an empty sheet: the views land where the layout keeps them, so the new
 /// sheet has no findings (the starter's spacing once left two "view moved" notes on Sheet 1).
 #[test]
