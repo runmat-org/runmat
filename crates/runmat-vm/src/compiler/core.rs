@@ -5532,15 +5532,8 @@ classdef StagedParallelPlugin < matlab.unittest.plugins.TestRunnerPlugin & matla
     end
 end
 "#;
-        assert!(
-            runmat_parser::parse(source).is_err(),
-            "ordinary parse is not opted in"
-        );
-        let ast = runmat_parser::parse_with_options(
-            source,
-            runmat_parser::ParserOptions::default().with_staged_class_inheritance(),
-        )
-        .unwrap();
+        // Multiple inheritance is MATLAB syntax: the ordinary parse accepts it.
+        let ast = runmat_parser::parse(source).unwrap();
         let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty())
             .unwrap()
             .assembly;

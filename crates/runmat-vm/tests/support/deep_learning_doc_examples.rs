@@ -576,8 +576,10 @@ for s = 1:11
     logp1 = logp1 + log(p(t1(s),1,s));
 end
 assert(numel(size(p)) == 3 && size(p,2) == 2);
-single = ctc(dlarray(p(:,1,1:11),"CBT"),dlarray(t1',"TB"),true(10,1,11),true(1,11));
-assert(abs(extractdata(single) + logp1) < 1e-9, "single-alignment ctc");
+% The suites run every example in one workspace, so names stay clear of
+% functions the later examples call (importTensorFlowNetwork calls single).
+oneAlignment = ctc(dlarray(p(:,1,1:11),"CBT"),dlarray(t1',"TB"),true(10,1,11),true(1,11));
+assert(abs(extractdata(oneAlignment) + logp1) < 1e-9, "single-alignment ctc");
 "#,
     ),
     (

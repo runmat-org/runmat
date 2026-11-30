@@ -304,3 +304,30 @@ fn classdef_enumeration_and_arguments_blocks_parse() {
     assert!(matches!(ast.body[0], runmat_parser::Stmt::ClassDef { .. }));
     assert!(matches!(ast.body[1], runmat_parser::Stmt::ClassDef { .. }));
 }
+
+/// Multiple inheritance (`<  A & B`) and the HandleCompatible attribute are
+/// MATLAB syntax; the ordinary parse accepts them.
+#[test]
+fn classdef_multiple_inheritance_parses_by_default() {
+    let stmt = single_stmt(
+        "classdef (HandleCompatible) D < matlab.io.Datastore & matlab.io.datastore.Subsettable\nend",
+    );
+    match stmt {
+        Stmt::ClassDef {
+            super_class,
+            direct_superclasses: Some(parents),
+            ..
+        } => {
+            assert!(super_class.is_none());
+            assert_eq!(
+                parents.names,
+                vec![
+                    "matlab.io.Datastore".to_string(),
+                    "matlab.io.datastore.Subsettable".to_string()
+                ]
+            );
+            assert_eq!(parents.handle_compatible, Some(true));
+        }
+        other => panic!("expected a multiple-inheritance classdef, got {other:?}"),
+    }
+}

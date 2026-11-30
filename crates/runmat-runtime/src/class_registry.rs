@@ -380,6 +380,33 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RegisteredRuntimeClass> 
             },
         );
     }
+    for (name, parent, methods) in [
+        (
+            standard::IO_DATASTORE,
+            DirectSuperclasses::from(Some(standard::HANDLE.owned())),
+            &["readall", "preview"][..],
+        ),
+        (
+            standard::IO_DATASTORE_SUBSETTABLE,
+            DirectSuperclasses {
+                names: Vec::new(),
+                handle_compatible: Some(true),
+            },
+            &["subset", "partition", "numpartitions", "shuffle"][..],
+        ),
+    ] {
+        registry.insert(
+            name.owned(),
+            RuntimeClass {
+                display: None,
+                events: Default::default(),
+                name: name.owned(),
+                parent,
+                properties: HashMap::new(),
+                methods: custom_datastore_base_methods(methods),
+            },
+        );
+    }
     for class_name in [standard::GPU_ARRAY, standard::PATTERN] {
         registry.insert(
             class_name.owned(),
@@ -444,9 +471,38 @@ pub fn has_intrinsic_implicit_constructor(name: &ClassIdentity) -> bool {
         standard::UNIT_TEST_CASE,
         standard::UNIT_TEST_RUNNER_PLUGIN,
         standard::UNIT_TEST_PARALLELIZABLE,
+        standard::IO_DATASTORE,
+        standard::IO_DATASTORE_SUBSETTABLE,
     ]
     .into_iter()
     .any(|class| name.is(class))
+}
+
+/// The concrete methods a custom datastore inherits from `matlab.io.Datastore`
+/// and `matlab.io.datastore.Subsettable`. They are the datastore methods,
+/// which call the subclass's own `read`, `hasdata`, `reset`,
+/// `numobservations` and `subsetByReadIndices`.
+fn custom_datastore_base_methods(names: &[&str]) -> HashMap<MethodName, RuntimeMethod> {
+    names
+        .iter()
+        .map(|&name| {
+            let method = MethodName::from(name);
+            (
+                method.clone(),
+                RuntimeMethod {
+                    display: None,
+                    name: method,
+                    is_static: false,
+                    is_abstract: false,
+                    is_sealed: false,
+                    access: MemberAccess::Public,
+                    function_name: format!("datastore.{name}"),
+                    implicit_class_argument: None,
+                    role: runmat_types::ClassMethodRole::Ordinary,
+                },
+            )
+        })
+        .collect()
 }
 
 fn is_selected_framework_method_base(name: &ClassIdentity) -> bool {

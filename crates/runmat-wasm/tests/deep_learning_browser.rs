@@ -98,31 +98,8 @@ async fn deep_learning_doc_examples_execute_in_browser() {
     for (name, contents) in doc_fixtures::doc_example_files() {
         write_browser_file(&provider, &format!("/{name}"), &contents).await;
     }
-    // unzip drops file entries in the browser (see the ignored test below),
-    // so the SavedModel folder is written already extracted. The
-    // importTensorFlowNetwork examples then skip unzip through their own
-    // `if ~exist('digitsDAGnet','dir')` guard.
-    write_browser_file(
-        &provider,
-        "/digitsDAGnet/saved_model.pb",
-        &doc_fixtures::digits_dag_net_saved_model(),
-    )
-    .await;
-    let create_dir_all: js_sys::Function =
-        js_sys::Reflect::get(&provider, &JsValue::from_str("createDirAll"))
-            .expect("createDirAll")
-            .dyn_into()
-            .expect("createDirAll is a function");
-    create_dir_all
-        .call1(&provider, &JsValue::from_str("/digitsDAGnet/variables"))
-        .expect("create the variables folder");
+    // The importTensorFlowNetwork examples unzip digitsDAGnet.zip themselves.
     for (api, script) in doc_examples::DOC_EXAMPLES {
-        // Open (lane F round 15): the importTensorFlowNetwork examples pass
-        // natively but stop in the browser with RunMat:IndexOutOfBounds after
-        // the folder is found; not yet located.
-        if *api == "importTensorFlowNetwork" {
-            continue;
-        }
         let program = format!("cd('/');\n{script}\n{}", doc_examples::DISPLAY_CHECK);
         let payload = execute(&runtime, &format!("{api}_doc.m"), &program).await;
         assert!(
@@ -227,11 +204,7 @@ async fn write_browser_file(provider: &JsValue, path: &str, contents: &[u8]) {
 
 /// unzip publishes every file entry of a folder archive through the browser
 /// filesystem (the importTensorFlowNetwork examples unzip a SavedModel).
-/// Open defect: unzip returns without an error and creates the folders, but
-/// no file entry reaches the provider (`/digitsDAGnet` lists only
-/// `variables`).
 #[wasm_bindgen_test(async)]
-#[ignore = "unzip drops file entries on the browser filesystem"]
 async fn unzip_publishes_folder_archive_files_in_browser() {
     let runtime = runmat_wasm::init_runmat(init_options())
         .await
@@ -274,4 +247,30 @@ async fn unzip_publishes_folder_archive_files_in_browser() {
     )
     .await;
     assert!(payload.error.is_none(), "{:?} ({listing})", payload.error);
+}
+
+/// An indexing error raised through a variable that shadows a function
+/// (here `single`, a dlarray) carries the statement's source location.
+#[wasm_bindgen_test(async)]
+async fn shadowed_function_index_error_has_a_source_location() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    let payload: serde_json::Value = serde_wasm_bindgen::from_value(
+        runtime
+            .execute_request_js(text_request(
+                "shadowed_index.m",
+                "single = dlarray(5);\nI = uint8(magic(4));\ny = single(I);\n",
+            ))
+            .await
+            .expect("execute browser program"),
+    )
+    .expect("decode browser execution payload");
+    let error = &payload["error"];
+    assert_eq!(
+        error["identifier"].as_str(),
+        Some("RunMat:IndexOutOfBounds"),
+        "{error}"
+    );
+    assert_eq!(error["span"]["line"].as_u64(), Some(3), "{error}");
 }

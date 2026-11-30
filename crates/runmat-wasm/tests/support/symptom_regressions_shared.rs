@@ -181,22 +181,27 @@ pub(crate) fn test_fs_provider() -> JsValue {
       }
     }
   };
+  // rename moves entries before it returns; the asynchronous writeFile
+  // would publish the destination only after a later microtask.
+  const moveFile = (src, dst) => {
+    createDirAll(parentOf(dst));
+    files.set(dst, files.get(src));
+    modified.set(dst, now());
+    files.delete(src);
+    modified.delete(src);
+  };
   const rename = (from, to) => {
     const src = normalize(from);
     const dst = normalize(to);
     if (files.has(src)) {
-      writeFile(dst, files.get(src));
-      files.delete(src);
-      modified.delete(src);
+      moveFile(src, dst);
       return;
     }
     if (!dirs.has(src)) throw notFound(src);
     createDirAll(dst);
     for (const file of Array.from(files.keys())) {
       if (file.startsWith(`${src}/`)) {
-        const next = `${dst}${file.slice(src.length)}`;
-        writeFile(next, files.get(file));
-        files.delete(file);
+        moveFile(file, `${dst}${file.slice(src.length)}`);
       }
     }
     removeDirAll(src);

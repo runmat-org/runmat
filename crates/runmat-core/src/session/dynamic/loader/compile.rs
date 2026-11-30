@@ -204,7 +204,7 @@ async fn compile_dynamic_source(
         DynamicSourceInput::CapturedBuildFile(source) => &source.text,
     };
     let source_catalog = project_context.and_then(|context| context.source_catalog.clone());
-    let parser = super::super::parallel_plugin_source::parser_profile(compat, staged_plugin);
+    let parser = super::super::parallel_plugin_source::parser_profile(compat);
     let mut ast = parse_with_options(source_text, parser).map_err(|error| {
         build_runtime_error(format!(
             "Could not parse function source '{}': {error}",

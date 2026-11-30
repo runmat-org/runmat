@@ -555,10 +555,12 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
         || identity.is(standard::METADATA_DYNAMIC_PROPERTY)
         || identity.is(standard::UNIT_TEST_CASE)
         || identity.is(standard::UNIT_TEST_RUNNER_PLUGIN)
+        || identity.is(standard::IO_DATASTORE)
     {
         (Some(standard::HANDLE), ClassKind::Handle)
     } else if identity.is(standard::METADATA_PROPERTY)
         || identity.is(standard::UNIT_TEST_PARALLELIZABLE)
+        || identity.is(standard::IO_DATASTORE_SUBSETTABLE)
     {
         (None, ClassKind::Value)
     } else {
@@ -592,7 +594,9 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
         kind,
         is_sealed: false,
         is_abstract: identity.is(standard::UNIT_TEST_RUNNER_PLUGIN)
-            || identity.is(standard::UNIT_TEST_PARALLELIZABLE),
+            || identity.is(standard::UNIT_TEST_PARALLELIZABLE)
+            || identity.is(standard::IO_DATASTORE)
+            || identity.is(standard::IO_DATASTORE_SUBSETTABLE),
         properties,
         methods,
         array_shape: None,

@@ -484,7 +484,7 @@ mod dynamic_source_cache_tests {
             &entry.primary_revision,
             &entry.inventory_revision,
             &selected,
-            ParserOptions::default().with_staged_class_inheritance(),
+            ParserOptions::new(runmat_parser::CompatMode::Strict),
         ));
     }
 }

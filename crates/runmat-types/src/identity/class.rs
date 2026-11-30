@@ -445,6 +445,11 @@ pub mod standard {
         StaticClassIdentity::new("matlab.unittest.plugins.TestRunnerPlugin");
     pub const UNIT_TEST_PARALLELIZABLE: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.Parallelizable");
+    /// The base class of custom datastores.
+    pub const IO_DATASTORE: StaticClassIdentity = StaticClassIdentity::new("matlab.io.Datastore");
+    /// The mixin that gives a custom datastore subset, partition and shuffle.
+    pub const IO_DATASTORE_SUBSETTABLE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.io.datastore.Subsettable");
     pub const UNIT_TEST_XML_PLUGIN: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.XMLPlugin");
     pub const UNIT_TEST_RECORDING_PLUGIN: StaticClassIdentity =

@@ -30,7 +30,7 @@ const COMMON_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("minibatchqueue"),
     slug: Some("minibatchqueue"),
     summary: "Prepare mini-batches from a datastore for a custom training loop.",
-    description: "Create a queue from an `arrayDatastore`, `imageDatastore`, `augmentedImageDatastore`, or a combined or transformed datastore, then use `hasdata` and `next` in a custom training loop. A queue handle owns its cursor; copies of that handle share progress.",
+    description: "Create a queue from an `arrayDatastore`, `imageDatastore`, `augmentedImageDatastore`, a combined or transformed datastore, or a custom datastore class derived from `matlab.io.Datastore`, then use `hasdata` and `next` in a custom training loop. A queue handle owns its cursor; copies of that handle share progress.",
     keywords: &["minibatch", "datastore", "deep learning", "training"],
     related: &["arrayDatastore", "dlarray", "trainnet"],
     sections: &[
