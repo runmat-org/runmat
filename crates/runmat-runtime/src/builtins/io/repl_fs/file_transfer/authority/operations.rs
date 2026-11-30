@@ -30,14 +30,20 @@ impl vfs::FsCopyCheckpoint for OwnerCheckpoint<'_> {
     }
 }
 
+type Provider = std::sync::Arc<dyn vfs::FsProvider>;
+
 impl TransferFilesystem {
+    fn provider_for(&self, path: &Path) -> io::Result<Provider> {
+        self.authority.provider_for(path)
+    }
+
+    fn provider_for_pair(&self, from: &Path, to: &Path) -> io::Result<Provider> {
+        self.authority.provider_for_pair(from, to)
+    }
+
     pub(in super::super) async fn metadata(&self, path: &Path) -> io::Result<FsMetadata> {
         self.check()?;
-        let result = self
-            .authority
-            .provider_for(path)?
-            .metadata(&self.path(path))
-            .await;
+        let result = self.provider_for(path)?.metadata(&self.path(path)).await;
         if result.is_ok() {
             self.check()?;
         }
@@ -46,11 +52,7 @@ impl TransferFilesystem {
 
     pub(in super::super) async fn symlink_metadata(&self, path: &Path) -> io::Result<FsMetadata> {
         self.check()?;
-        let result = self
-            .authority
-            .provider_for(path)?
-            .symlink_metadata(&self.path(path))
-            .await;
+        let result = self.provider_for(path)?.symlink_metadata(&self.path(path)).await;
         if result.is_ok() {
             self.check()?;
         }
@@ -59,11 +61,7 @@ impl TransferFilesystem {
 
     pub(in super::super) async fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         self.check()?;
-        let result = self
-            .authority
-            .provider_for_pair(from, to)?
-            .rename(&self.path(from), &self.path(to))
-            .await;
+        let result = self.provider_for_pair(from, to)?.rename(&self.path(from), &self.path(to)).await;
         if result.is_ok() {
             self.check()?;
         }
@@ -72,11 +70,7 @@ impl TransferFilesystem {
 
     pub(in super::super) async fn rename_replace(&self, from: &Path, to: &Path) -> io::Result<()> {
         self.check()?;
-        let result = self
-            .authority
-            .provider_for_pair(from, to)?
-            .rename_replace(&self.path(from), &self.path(to))
-            .await;
+        let result = self.provider_for_pair(from, to)?.rename_replace(&self.path(from), &self.path(to)).await;
         if result.is_ok() {
             self.check()?;
         }
@@ -85,11 +79,7 @@ impl TransferFilesystem {
 
     pub(in super::super) async fn read_dir(&self, path: &Path) -> io::Result<Vec<vfs::DirEntry>> {
         self.check()?;
-        let result = self
-            .authority
-            .provider_for(path)?
-            .read_dir(&self.path(path))
-            .await;
+        let result = self.provider_for(path)?.read_dir(&self.path(path)).await;
         if result.is_ok() {
             self.check()?;
         }
@@ -98,11 +88,7 @@ impl TransferFilesystem {
 
     pub(in super::super) async fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
         self.check()?;
-        let result = self
-            .authority
-            .provider_for(path)?
-            .canonicalize(&self.path(path))
-            .await;
+        let result = self.provider_for(path)?.canonicalize(&self.path(path)).await;
         if result.is_ok() {
             self.check()?;
         }
@@ -111,11 +97,7 @@ impl TransferFilesystem {
 
     pub(in super::super) async fn create_dir_all(&self, path: &Path) -> io::Result<()> {
         self.check()?;
-        let result = self
-            .authority
-            .provider_for(path)?
-            .create_dir_all(&self.path(path))
-            .await;
+        let result = self.provider_for(path)?.create_dir_all(&self.path(path)).await;
         if result.is_ok() {
             self.check()?;
         }
@@ -124,11 +106,7 @@ impl TransferFilesystem {
 
     pub(in super::super) async fn remove_file(&self, path: &Path) -> io::Result<()> {
         self.check()?;
-        let result = self
-            .authority
-            .provider_for(path)?
-            .remove_file(&self.path(path))
-            .await;
+        let result = self.provider_for(path)?.remove_file(&self.path(path)).await;
         if result.is_ok() {
             self.check()?;
         }
@@ -137,11 +115,7 @@ impl TransferFilesystem {
 
     pub(in super::super) async fn remove_dir_all(&self, path: &Path) -> io::Result<()> {
         self.check()?;
-        let result = self
-            .authority
-            .provider_for(path)?
-            .remove_dir_all(&self.path(path))
-            .await;
+        let result = self.provider_for(path)?.remove_dir_all(&self.path(path)).await;
         if result.is_ok() {
             self.check()?;
         }
@@ -154,11 +128,7 @@ impl TransferFilesystem {
         readonly: bool,
     ) -> io::Result<()> {
         self.check()?;
-        let result = self
-            .authority
-            .provider_for(path)?
-            .set_readonly(&self.path(path), readonly)
-            .await;
+        let result = self.provider_for(path)?.set_readonly(&self.path(path), readonly).await;
         if result.is_ok() {
             self.check()?;
         }

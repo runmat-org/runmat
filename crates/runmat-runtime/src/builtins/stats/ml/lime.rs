@@ -23,6 +23,7 @@ mod fitting;
 mod object;
 #[path = "lime/options.rs"]
 mod options;
+#[cfg(feature = "plot-core")]
 #[path = "lime/plot.rs"]
 mod plot;
 #[path = "lime/regression_tree.rs"]
@@ -35,6 +36,7 @@ mod synthetic;
 mod weights;
 
 pub(crate) use object::is_lime_object;
+#[cfg(feature = "plot-core")]
 pub(crate) use plot::plot_lime;
 
 const LIME: &str = "lime";

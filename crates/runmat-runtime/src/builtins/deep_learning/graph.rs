@@ -535,6 +535,7 @@ pub(super) async fn analyze_network_builtin(network: Value) -> BuiltinResult<Val
 }
 
 /// True for the values `plot` draws as a layer graph.
+#[cfg(feature = "plot-core")]
 pub(in crate::builtins) fn is_plottable_layer_graph(value: &Value) -> bool {
     matches!(value, Value::Object(object)
         if object.class_name().is(super::LAYER_GRAPH_CLASS)
@@ -546,6 +547,7 @@ pub(in crate::builtins) fn is_plottable_layer_graph(value: &Value) -> bool {
 /// a line from the source layer to the destination layer. A layer's row is
 /// its longest path from an input, and layers that share a row are spread
 /// left to right in layer order.
+#[cfg(feature = "plot-core")]
 pub(in crate::builtins) async fn plot_layer_graph(value: &Value) -> BuiltinResult<f64> {
     const NAME: &str = "plot";
     let Value::Object(object) = value else {
