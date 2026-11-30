@@ -204,7 +204,13 @@ impl AxesStoredProperty {
             Self::Color => match meta.ruler.color {
                 Some([_, _, _, alpha]) if alpha <= 0.0 => text("none"),
                 Some([r, g, b, _]) => rgb([r, g, b]),
-                None => Triple([1.0, 1.0, 1.0]),
+                // Unset: the theme background the host draws behind the axes.
+                None => {
+                    let bg = crate::builtins::plotting::web::current_plot_theme_config()
+                        .build_theme()
+                        .get_background_color();
+                    rgb([bg.x, bg.y, bg.z])
+                }
             },
             Self::XColor => rgb(meta.ruler.x_color.unwrap_or(DEFAULT_RULER_COLOR)),
             Self::YColor => rgb(meta.ruler.y_color.unwrap_or(DEFAULT_RULER_COLOR)),
@@ -227,13 +233,16 @@ fn rgb(color: [f32; 3]) -> AxesStoredValue<'static> {
     AxesStoredValue::Triple(color.map(|channel| (f64::from(channel) * 1e4).round() / 1e4))
 }
 
+/// A validated change to an axes' ruler style.
+pub(super) type RulerEdit = Box<dyn FnOnce(&mut AxesRulerStyle)>;
+
 /// Validate one ruler-style property and return the edit that stores it.
 pub(super) fn ruler_edit(
     key: &str,
     value: &Value,
     input: ValidatedStyleValue<'_>,
     builtin: &'static str,
-) -> BuiltinResult<Box<dyn FnOnce(&mut AxesRulerStyle)>> {
+) -> BuiltinResult<RulerEdit> {
     let opts = LineStyleParseOptions::generic(builtin);
     let color = || -> BuiltinResult<[f32; 3]> {
         let color = parse_color_value(&opts, value)?;
@@ -291,8 +300,9 @@ pub(super) fn ruler_edit(
             })
         }
         "tickdir" => {
-            let direction = TickDirection::parse(choice("TickDir", &["in", "out", "both", "none"])?)
-                .expect("checked TickDir");
+            let direction =
+                TickDirection::parse(choice("TickDir", &["in", "out", "both", "none"])?)
+                    .expect("checked TickDir");
             Box::new(move |style| style.tick_dir = Some(direction))
         }
         "linewidth" => {

@@ -270,16 +270,19 @@ fn rgb_triplet(r: f64, g: f64, b: f64) -> BuiltinResult<Vec4> {
 }
 
 pub(crate) fn colors_to_tensor(colors: Vec<Vec4>) -> Value {
+    // Colors are stored as f32; read them back at 4 decimals (as the axes
+    // ruler colors do) so [0.6 0 0] reads 0.6, not 0.6000000238.
+    let channel = |value: f32| (f64::from(value) * 1e4).round() / 1e4;
     let rows = colors.len();
     let mut data = Vec::with_capacity(rows * 3);
     for color in &colors {
-        data.push(color.x as f64);
+        data.push(channel(color.x));
     }
     for color in &colors {
-        data.push(color.y as f64);
+        data.push(channel(color.y));
     }
     for color in &colors {
-        data.push(color.z as f64);
+        data.push(channel(color.z));
     }
     Value::Tensor(Tensor::new(data, vec![rows, 3]).expect("color-order matrix"))
 }

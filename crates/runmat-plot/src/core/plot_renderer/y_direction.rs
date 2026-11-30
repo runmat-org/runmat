@@ -28,8 +28,12 @@ impl PlotRenderer {
 
     /// Direct-shader NDC endpoints for x and y after both direction flips.
     pub fn direct_ndc_endpoints_for_axes(&self, axes_index: usize) -> ([f32; 2], [f32; 2]) {
-        let (x_min, x_max) = self.overlay_x_direction_for_axes(axes_index).ndc_endpoints();
-        let (y_min, y_max) = self.overlay_y_direction_for_axes(axes_index).ndc_endpoints();
+        let (x_min, x_max) = self
+            .overlay_x_direction_for_axes(axes_index)
+            .ndc_endpoints();
+        let (y_min, y_max) = self
+            .overlay_y_direction_for_axes(axes_index)
+            .ndc_endpoints();
         ([x_min, y_min], [x_max, y_max])
     }
 
@@ -40,9 +44,8 @@ impl PlotRenderer {
             self.display_bounds_3d_for_axes(axes_index)
                 .map(|bounds| ((bounds.min.x, bounds.max.x), (bounds.min.y, bounds.max.y)))
         } else {
-            self.view_bounds_for_axes(axes_index).map(|(l, r, lower, upper)| {
-                ((l as f32, r as f32), (lower as f32, upper as f32))
-            })
+            self.view_bounds_for_axes(axes_index)
+                .map(|(l, r, lower, upper)| ((l as f32, r as f32), (lower as f32, upper as f32)))
         }
         .unwrap_or(((0., 1.), (0., 1.)));
         let x_flip = match x_direction {

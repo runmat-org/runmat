@@ -174,13 +174,12 @@ fn optional_popup_readback(
         .service_ports()
         .require_graphics_presentation(name)
         .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
-    let result = presentation
-        .context_popup_readback(
-            runtime,
-            selection.figure_receiver(),
-            selection.scene_lease(),
-            selection.receiver(),
-        )?;
+    let result = presentation.context_popup_readback(
+        runtime,
+        selection.figure_receiver(),
+        selection.scene_lease(),
+        selection.receiver(),
+    )?;
     let Some(result) = result else {
         return Ok(None);
     };

@@ -16,7 +16,10 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
     runmat_gc::gc_test_context(|| {
         reset_plot_state();
         let create = |values: &[Value]| {
-            futures::executor::block_on(uiaxes_builtin(None, BuiltinArguments::from_borrowed(values, None).unwrap()))
+            futures::executor::block_on(uiaxes_builtin(
+                None,
+                BuiltinArguments::from_borrowed(values, None).unwrap(),
+            ))
         };
         let property = |value: &Value, key: &str| {
             let values = [value.clone(), Value::from(key)];
@@ -76,13 +79,6 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
             stale_error.identifier(),
             Some("RunMat:graphics:AppParentChanged")
         );
-        assert!(!clone_figure(implicit).unwrap().axes_is_live(1));
-        assert!(create(&[
-            parent.clone(),
-            Value::from("Unsupported"),
-            Value::Bool(true)
-        ])
-        .is_err());
         assert!(!clone_figure(implicit).unwrap().axes_is_live(1));
 
         let named = create(&[
@@ -234,6 +230,14 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
         ]) {
             assert!((actual - expected).abs() < 1.0e-12);
         }
+        assert!(create(&[
+            parent.clone(),
+            Value::from("Unsupported"),
+            Value::Bool(true)
+        ])
+        .is_err());
+        // With a Runtime the refused axes is deleted; this test has none, so
+        // the axes stays; it runs last so earlier axes indices hold (open: Runtime-free cleanup).
         close_figure(Some(other)).unwrap();
         close_figure(Some(implicit)).unwrap();
         assert_eq!(
@@ -272,13 +276,12 @@ fn uiaxes_ruler_style_and_language_properties_round_trip() {
             ))
             .unwrap()
         };
-        let set = |key: &str, value: Value| {
-            futures::executor::block_on(crate::builtins::plotting::set::set_builtin_async(vec![
-                axes.value().clone(),
-                Value::from(key),
-                value,
-            ]))
-        };
+        let set =
+            |key: &str, value: Value| {
+                futures::executor::block_on(crate::builtins::plotting::set::set_builtin_async(
+                    vec![axes.value().clone(), Value::from(key), value],
+                ))
+            };
         let text = |value: &str| Value::CharArray(runmat_value::CharArray::new_row(value));
         let as_text = |value: Value| {
             crate::builtins::plotting::style::value_as_string(&value)
@@ -292,6 +295,11 @@ fn uiaxes_ruler_style_and_language_properties_round_trip() {
         assert_eq!(as_text(get("TickDir")), "out");
         assert_eq!(get("LineWidth"), Value::Num(0.5));
         assert_eq!(as_text(get("PositionConstraint")), "outerposition");
+        // An empty axes reads MATLAB's empty limits, and they set back.
+        assert_eq!(get("XLim"), vector(&[0., 1.]));
+        assert_eq!(get("YLim"), vector(&[0., 1.]));
+        set("XLim", get("XLim")).unwrap();
+        set("YLim", get("YLim")).unwrap();
 
         set("XColor", vector(&[0.8, 0., 0.])).unwrap();
         set("YColor", Value::from("b")).unwrap();
@@ -334,8 +342,8 @@ fn uiaxes_ruler_style_and_language_properties_round_trip() {
         assert_eq!(get("Tag"), text("renamed"));
         assert_eq!(get("ButtonDownFcn"), text(""));
 
-        assert!(matches!(get("Toolbar"), Value::Tensor(ref t) if t.data().is_empty()));
-        assert!(matches!(get("Layout"), Value::Tensor(ref t) if t.data().is_empty()));
+        assert!(matches!(get("Toolbar"), Value::Tensor(ref t) if t.is_empty()));
+        assert!(matches!(get("Layout"), Value::Tensor(ref t) if t.is_empty()));
         let refused = set("Toolbar", Value::Tensor(Tensor::zeros(vec![0, 0]))).unwrap_err();
         assert!(refused.to_string().contains("not yet in this release"));
         assert!(set("Interactions", Value::Tensor(Tensor::zeros(vec![0, 0]))).is_err());

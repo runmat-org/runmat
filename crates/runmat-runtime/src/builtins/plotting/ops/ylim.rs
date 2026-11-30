@@ -156,6 +156,6 @@ mod tests {
         let _ = ylim_builtin(vec![Value::String("auto".into())]).unwrap();
         let queried = ylim_builtin(Vec::new()).unwrap();
         let tensor = runmat_value::Tensor::try_from(&queried).unwrap();
-        assert!(tensor.materialize_f64()[0].is_nan() && tensor.materialize_f64()[1].is_nan());
+        assert_eq!(tensor.materialize_f64(), vec![0.0, 1.0]);
     }
 }

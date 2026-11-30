@@ -4,17 +4,25 @@
 use super::*;
 
 impl PlotRenderer {
-    /// Two triangles covering the axes' 2D view bounds in the axes `Color`;
-    /// `None` when Color is unset (theme background) or 'none'.
+    /// Two triangles covering the axes' 2D view bounds in the axes `Color`.
+    /// A UIAxes with Color unset fills with the theme background, so it is
+    /// opaque over whatever lies under it; other axes with Color unset, and
+    /// Color 'none', draw no fill.
     pub(super) fn axes_background_buffer(
         &mut self,
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
         axes_index: usize,
     ) -> Option<wgpu::Buffer> {
-        let color = self
-            .overlay_ruler_style_for_axes(axes_index)
-            .color
-            .filter(|color| color[3] > 0.0)?;
+        let ui = self
+            .last_figure
+            .as_ref()
+            .and_then(|figure| figure.axes_metadata(axes_index))
+            .is_some_and(|meta| meta.presentation == crate::plots::figure::AxesPresentation::Ui);
+        let color = match self.overlay_ruler_style_for_axes(axes_index).color {
+            Some(color) => Some(color).filter(|color| color[3] > 0.0)?,
+            None if ui => self.theme.build_theme().get_background_color().to_array(),
+            None => return None,
+        };
         let (l, r, b, t) = self.view_bounds_for_axes(axes_index)?;
         let color = Vec4::from_array(color);
         let corner = |x: f64, y: f64| Vertex::new(Vec3::new(x as f32, y as f32, 0.0), color);

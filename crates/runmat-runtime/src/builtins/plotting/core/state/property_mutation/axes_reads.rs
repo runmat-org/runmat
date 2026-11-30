@@ -128,15 +128,20 @@ pub(crate) fn axis_displayed_limits_snapshot_for_axes_for_property(
         .get_mut(&handle)
         .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
     validate_axes_index(state, axes_index)?;
-    let explicit = state
-        .figure
-        .axes_metadata(axes_index)
-        .and_then(|meta| match axis {
-            LinkAxesAxis::X => meta.x_limits,
-            LinkAxesAxis::Y => meta.y_limits,
-        });
+    let meta = state.figure.axes_metadata(axes_index);
+    let explicit = meta.and_then(|meta| match axis {
+        LinkAxesAxis::X => meta.x_limits,
+        LinkAxesAxis::Y => meta.y_limits,
+    });
+    // An empty Axes reads the same limits as its property readback.
+    let empty = meta.map(|meta| {
+        super::super::property_snapshot::empty_axes_limits(match axis {
+            LinkAxesAxis::X => meta.x_log,
+            LinkAxesAxis::Y => meta.y_log,
+        })
+    });
     let displayed = displayed_xy_limit(display_bounds_for_state_axes(state, axes_index), axis);
-    Ok(displayed.or(explicit))
+    Ok(displayed.or(explicit).or(empty))
 }
 
 pub(crate) fn axis_limit_method_for_axes_for_property(

@@ -2,10 +2,85 @@
 //! DeleteFcn). They live with the exact Axes receiver and never reach the
 //! renderer.
 
+#[cfg(any(test, feature = "app-ui"))]
 use super::callbacks::lifecycle::LifecycleAction;
+#[cfg(not(any(test, feature = "app-ui")))]
+use no_app_ui::LifecycleAction;
+
+/// Builds without app UI have no graphics callbacks: Axes ButtonDownFcn,
+/// CreateFcn and DeleteFcn refuse a callable value and never run.
+#[cfg(not(any(test, feature = "app-ui")))]
+mod no_app_ui {
+    use crate::context::RuntimeContext;
+    use crate::BuiltinResult;
+    use runmat_value::{GraphicsReceiverRef, Value};
+
+    #[derive(Clone)]
+    pub(in super::super) enum LifecycleAction {}
+
+    impl LifecycleAction {
+        /// An empty value clears the callback; any other value is refused.
+        pub(in super::super) fn prepare_optional(
+            _runtime: &RuntimeContext,
+            value: &Value,
+            name: &'static str,
+            _source_label: &'static str,
+        ) -> BuiltinResult<Option<Self>> {
+            let empty = matches!(value, Value::Tensor(tensor) if tensor.is_empty())
+                || crate::builtins::plotting::style::value_as_string(value)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|text| text.is_empty());
+            if empty {
+                return Ok(None);
+            }
+            Err(crate::build_runtime_error(format!(
+                "{name}: graphics callbacks need app UI support in this build"
+            ))
+            .with_builtin(name)
+            .with_identifier("RunMat:graphics:AxesProperty")
+            .build())
+        }
+
+        pub(in super::super) fn authored(&self, _runtime: &RuntimeContext) -> BuiltinResult<Value> {
+            match *self {}
+        }
+
+        #[allow(dead_code)]
+        pub(in super::super) fn is_callable(&self) -> bool {
+            match *self {}
+        }
+
+        pub(in super::super) async fn invoke(
+            &self,
+            _runtime: &RuntimeContext,
+            _receiver: &GraphicsReceiverRef,
+            _validate: impl Fn(
+                &super::PlotRegistry,
+                &super::GraphicsPropertySelection,
+            ) -> BuiltinResult<()>,
+        ) -> BuiltinResult<()> {
+            match *self {}
+        }
+    }
+}
 use super::*;
 use crate::context::RuntimeContext;
 use runmat_value::Value;
+
+#[cfg(any(test, feature = "app-ui"))]
+impl LifecycleAction {
+    /// The action for a callback value; `None` when the value clears it.
+    fn prepare_optional(
+        runtime: &RuntimeContext,
+        value: &Value,
+        name: &'static str,
+        source_label: &'static str,
+    ) -> BuiltinResult<Option<Self>> {
+        let action = Self::prepare(runtime, value, name, source_label)?;
+        Ok(action.is_callable().then_some(action))
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct AxesLanguage {
@@ -127,13 +202,12 @@ pub(crate) fn set(
         )?),
         _ => {
             let runtime = runtime.ok_or_else(|| error(name, "callbacks require a Runtime"))?;
-            let action = LifecycleAction::prepare(
+            Edit::Callback(LifecycleAction::prepare_optional(
                 runtime,
                 value,
                 lifecycle_name(property),
                 lifecycle_label(property),
-            )?;
-            Edit::Callback(action.is_callable().then_some(action))
+            )?)
         }
     };
     let mut guard = registry();
@@ -200,6 +274,67 @@ pub(crate) async fn run_lifecycle(
                 .map_err(|cause| map_figure_error(name, cause))
         })
         .await
+}
+
+/// Whether any Axes in this Figure has a DeleteFcn to run when the Figure
+/// closes.
+#[cfg_attr(not(any(test, feature = "app-ui")), allow(dead_code))]
+pub(super) fn figure_has_delete_callbacks(state: &FigureState) -> bool {
+    state.axes_receivers.values().any(|entry| {
+        entry
+            .language
+            .delete
+            .as_ref()
+            .is_some_and(LifecycleAction::is_callable)
+    })
+}
+
+/// The Axes DeleteFcn actions of a closing Figure, captured before the close
+/// so each one runs against its still-live Axes.
+#[cfg_attr(not(any(test, feature = "app-ui")), allow(dead_code))]
+pub(super) fn figure_delete_actions(
+    state: &FigureState,
+) -> Vec<(GraphicsReceiverRef, LifecycleAction)> {
+    let mut actions = state
+        .axes_receivers
+        .iter()
+        .filter_map(|(index, entry)| {
+            let action = entry.language.delete.as_ref()?;
+            action
+                .is_callable()
+                .then(|| (*index, entry.receiver.clone(), action.clone()))
+        })
+        .collect::<Vec<_>>();
+    actions.sort_by_key(|(index, _, _)| *index);
+    actions
+        .into_iter()
+        .map(|(_, receiver, action)| (receiver, action))
+        .collect()
+}
+
+/// Run captured Axes DeleteFcn actions; keep running after a failure and
+/// return the first error.
+#[cfg_attr(not(any(test, feature = "app-ui")), allow(dead_code))]
+pub(super) async fn run_figure_delete_actions(
+    runtime: &RuntimeContext,
+    actions: Vec<(GraphicsReceiverRef, LifecycleAction)>,
+    name: &'static str,
+) -> Option<crate::RuntimeError> {
+    let mut first_error = None;
+    for (receiver, action) in actions {
+        let result = action
+            .invoke(runtime, &receiver, |guard, selection| {
+                selection
+                    .validate(guard)
+                    .map(|_| ())
+                    .map_err(|cause| map_figure_error(name, cause))
+            })
+            .await;
+        if let Err(error) = result {
+            first_error.get_or_insert(error);
+        }
+    }
+    first_error
 }
 
 pub(crate) fn axes_metadata_for_selection(

@@ -165,8 +165,7 @@ pub(crate) async fn get_receiver_properties(
         )
         .map(Some);
     }
-    if let (GraphicsReceiverKind::Axes { .. }, Some(name)) =
-        (selection.receiver().kind(), property)
+    if let (GraphicsReceiverKind::Axes { .. }, Some(name)) = (selection.receiver().kind(), property)
     {
         let name = name.to_ascii_lowercase();
         let runtime = crate::context::legacy::active();
@@ -186,6 +185,7 @@ pub(crate) async fn get_receiver_properties(
                 inner,
                 builtin,
             )
+            .await
             .map(Some);
         }
     }
@@ -277,11 +277,7 @@ async fn set_selected_properties_with_runtime(
                 match key {
                     Some(key) if super::super::state::axes_language::is_language_property(&key) => {
                         super::super::state::axes_language::set(
-                            runtime,
-                            &selection,
-                            &key,
-                            &pair[1],
-                            builtin,
+                            runtime, &selection, &key, &pair[1], builtin,
                         )?;
                     }
                     Some(key)
@@ -555,7 +551,9 @@ fn measured_position_property(
     let GraphicsReceiverKind::Axes { index, .. } = selection.receiver().kind() else {
         return Ok(None);
     };
-    let Some(meta) = super::super::state::axes_language::axes_metadata_for_selection(selection, index) else {
+    let Some(meta) =
+        super::super::state::axes_language::axes_metadata_for_selection(selection, index)
+    else {
         return Ok(None);
     };
     if meta.presentation != runmat_plot::plots::figure::AxesPresentation::Ui {

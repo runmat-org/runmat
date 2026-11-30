@@ -109,6 +109,7 @@ pub(super) fn project(
         number_title: source.number_title,
         visible: source.visible,
         position: source.position,
+        position_explicit: source.position_explicit,
         title: None,
         sg_title: plan
             .include_super_title

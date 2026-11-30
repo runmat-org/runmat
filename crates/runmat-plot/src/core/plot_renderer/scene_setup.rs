@@ -740,6 +740,17 @@ impl PlotRenderer {
         Vec3::new(axis(size.x), axis(size.y), axis(size.z))
     }
 
+    /// The view of a 2D axes with no data: its set limits, else [0 1] on a
+    /// linear ruler and [1 10] on a log ruler (the limits the Runtime reads
+    /// back for an empty axes).
+    fn empty_axes_view_bounds(&self, idx: usize) -> Option<(f64, f64, f64, f64)> {
+        let meta = self.last_figure.as_ref()?.axes_metadata(idx)?;
+        let default = |log: bool| if log { (1.0, 10.0) } else { (0.0, 1.0) };
+        let (x_min, x_max) = meta.x_limits.unwrap_or_else(|| default(meta.x_log));
+        let (y_min, y_max) = meta.y_limits.unwrap_or_else(|| default(meta.y_log));
+        Some((x_min, x_max, y_min, y_max))
+    }
+
     pub(super) fn fit_cameras_to_axes_data(&mut self) -> bool {
         let mut applied = false;
         for idx in 0..self.axes_cameras.len() {
@@ -759,7 +770,10 @@ impl PlotRenderer {
                 continue;
             }
 
-            let Some((x_min, x_max, y_min, y_max)) = self.display_bounds_for_axes(idx) else {
+            let Some((x_min, x_max, y_min, y_max)) = self
+                .display_bounds_for_axes(idx)
+                .or_else(|| self.empty_axes_view_bounds(idx))
+            else {
                 continue;
             };
             let mut cam = Self::create_default_camera();

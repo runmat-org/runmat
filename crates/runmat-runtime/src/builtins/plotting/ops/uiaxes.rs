@@ -25,25 +25,27 @@ pub async fn uiaxes_builtin(
         let _scope = runtime.as_ref().map(RuntimeContext::enter);
         construct(runtime.as_ref(), arguments)?
     };
-    let Some(runtime) = runtime.as_ref() else {
-        return Ok(axes);
-    };
+    // Deferred Name/Value pairs apply (and are checked) with or without a
+    // Runtime; only the CreateFcn needs one.
     if !deferred.is_empty() {
-        super::properties::set_receiver_properties_with_runtime(
-            Some(runtime),
+        if let Err(error) = super::properties::set_receiver_properties_with_runtime(
+            runtime.as_ref(),
             axes.value(),
             crate::call::FunctionArgumentView::from_slice(&deferred),
             BUILTIN,
         )
-        .await?;
+        .await
+        {
+            // A refused Name/Value pair leaves no partial UIAxes behind.
+            let _ = super::state::app_axes::try_delete(runtime.as_ref(), axes.value()).await;
+            return Err(error);
+        }
     }
-    if let Some(selection) =
-        super::properties::select_graphics_property(axes.value(), BUILTIN)?
-    {
-        super::state::axes_language::run_lifecycle(
-            runtime, &selection, true, BUILTIN,
-        )
-        .await?;
+    let Some(runtime) = runtime.as_ref() else {
+        return Ok(axes);
+    };
+    if let Some(selection) = super::properties::select_graphics_property(axes.value(), BUILTIN)? {
+        super::state::axes_language::run_lifecycle(runtime, &selection, true, BUILTIN).await?;
     }
     Ok(axes)
 }

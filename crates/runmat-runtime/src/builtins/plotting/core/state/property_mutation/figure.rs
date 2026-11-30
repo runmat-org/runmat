@@ -29,9 +29,15 @@ pub(crate) fn set_sg_title_properties_for_figure_for_property(
     Ok(object_handle)
 }
 
-/// The screen size `get(groot, 'ScreenSize')` reports, in pixels. Figure
-/// Units 'normalized' are fractions of it.
+/// The screen size `get(groot, 'ScreenSize')` reports, in pixels: the
+/// primary display's logical size from the native host, else 1920x1080
+/// (no native display, or before the host has started). Figure Units
+/// 'normalized' are fractions of it.
 pub(crate) fn screen_size_pixels() -> [f64; 2] {
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    if let Some(size) = runmat_plot::gui::host_loop::native_screen_size() {
+        return size;
+    }
     [1920.0, 1080.0]
 }
 
