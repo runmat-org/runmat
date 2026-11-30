@@ -43,6 +43,12 @@ fn validate(
         GraphicsCallbackRolePayload::MenuBarSelection { menu, .. }
         | GraphicsCallbackRolePayload::ContextMenuSelection { menu, .. } => menu,
         GraphicsCallbackRolePayload::ContextMenuOpening { context, .. } => context,
+        // An Axes ButtonDownFcn is registered on the Axes itself.
+        GraphicsCallbackRolePayload::Action { axes, .. }
+            if kind == GraphicsCallbackKind::AxesButtonDown =>
+        {
+            axes
+        }
         _ => figure,
     };
     if !source.shares_lease(registered) {

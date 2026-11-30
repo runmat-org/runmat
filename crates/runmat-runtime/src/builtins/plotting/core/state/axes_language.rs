@@ -87,6 +87,13 @@ pub(crate) struct AxesLanguage {
     tag: String,
     user_data: Option<callbacks::GraphicsValueToken>,
     button_down: Option<LifecycleAction>,
+    /// The callback queue's claim for a ButtonDownFcn press. It holds no
+    /// callable: a press runs `button_down` as it is when the press runs.
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    press: Option<press::PressClaim>,
     create: Option<LifecycleAction>,
     delete: Option<LifecycleAction>,
 }
@@ -238,7 +245,224 @@ pub(crate) fn set(
     };
     drop(guard);
     drop(retired);
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    if property == "buttondownfcn" {
+        if let Some(runtime) = runtime {
+            press::register(runtime, selection, index, name)?;
+        }
+    }
     Ok(())
+}
+
+/// Whether the selected session owns this live Axes' Figure, so it may
+/// register the Axes' pointer callbacks.
+#[cfg(feature = "plot-core")]
+pub(crate) fn owned_by(runtime: &RuntimeContext, receiver: &GraphicsReceiverRef) -> bool {
+    let GraphicsReceiverKind::Axes { figure, index } = receiver.kind() else {
+        return false;
+    };
+    let guard = registry();
+    guard
+        .figures
+        .get(&FigureHandle::from(figure))
+        .is_some_and(|state| {
+            state.control_owner == Some(runtime.local_identity())
+                && state
+                    .axes_receivers
+                    .get(&index)
+                    .is_some_and(|entry| entry.receiver.shares_lease(receiver))
+        })
+}
+
+/// Axes ButtonDownFcn on a primary press. The host reports a press on the
+/// presented plot box as an Axes press gesture; this selects the Axes' queue
+/// claim and runs its ButtonDownFcn with the Axes as source.
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) mod press {
+    use super::*;
+    use crate::builtins::plotting::coordinate_admission::CoordinateWork;
+    use crate::context::{
+        GraphicsCallbackHostEvent, GraphicsCallbackIngress, GraphicsCallbackKind,
+        GraphicsCallbackResult, GraphicsCallbackRolePayload, GraphicsSelectedBoundCallbackResponder,
+    };
+    use std::rc::Rc;
+
+    const NAME: &str = "ButtonDownFcn";
+
+    /// Revokes the queue claim when the Axes or its callback goes away.
+    pub(crate) struct PressClaim(GraphicsCallbackIngress);
+
+    impl Drop for PressClaim {
+        fn drop(&mut self) {
+            self.0.revoke();
+        }
+    }
+
+    /// Register (or clear) the queue claim after ButtonDownFcn changed.
+    pub(super) fn register(
+        runtime: &RuntimeContext,
+        selection: &GraphicsPropertySelection,
+        index: usize,
+        name: &'static str,
+    ) -> BuiltinResult<()> {
+        let callable = {
+            let guard = registry();
+            let state = selection
+                .validate(&guard)
+                .map_err(|cause| map_figure_error(name, cause))?;
+            state.axes_receivers[&index]
+                .language
+                .button_down
+                .as_ref()
+                .is_some_and(LifecycleAction::is_callable)
+        };
+        let Some(queue) = runtime
+            .service_ports()
+            .graphics_callback_queue()
+            .and_then(|queue| queue.upgrade())
+        else {
+            // A session without a callback queue never presents a press.
+            return Ok(());
+        };
+        let take_claim = |claim: Option<PressClaim>| -> BuiltinResult<Option<PressClaim>> {
+            let mut guard = registry();
+            selection
+                .validate(&guard)
+                .map_err(|cause| map_figure_error(name, cause))?;
+            let language = &mut guard
+                .figures
+                .get_mut(&selection.figure_handle())
+                .and_then(|state| state.axes_receivers.get_mut(&index))
+                .ok_or_else(|| error(name, "Axes retired"))?
+                .language;
+            Ok(std::mem::replace(&mut language.press, claim))
+        };
+        if !callable {
+            let old = take_claim(None)?;
+            queue.clear_graphics_property_response(
+                selection.receiver(),
+                GraphicsCallbackKind::AxesButtonDown,
+            );
+            drop(old);
+            return Ok(());
+        }
+        let responder: Rc<GraphicsSelectedBoundCallbackResponder> =
+            Rc::new(|runtime, _event, payload| {
+                Box::pin(async move { run(&runtime, payload).await })
+            });
+        let old = queue.replace_selected_property_transaction(
+            runtime.clone(),
+            selection.receiver().clone(),
+            GraphicsCallbackKind::AxesButtonDown,
+            responder,
+            |ingress| take_claim(Some(PressClaim(ingress))),
+        )?;
+        drop(old);
+        Ok(())
+    }
+
+    /// The queue claim and payload for a press on Axes `index` of the exact
+    /// presented scene, or None when that Axes has no ButtonDownFcn or a
+    /// pan, zoom or data cursor mode takes the press.
+    pub(crate) fn select(
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        index: usize,
+    ) -> Option<(
+        GraphicsCallbackIngress,
+        GraphicsCallbackHostEvent,
+        GraphicsCallbackRolePayload,
+    )> {
+        let GraphicsReceiverKind::Figure { figure: id } = figure.kind() else {
+            return None;
+        };
+        let guard = registry();
+        let state = guard.figures.get(&FigureHandle::from(id)).filter(|state| {
+            state.scene_lease.shares_lease(scene)
+                && state
+                    .figure_receiver
+                    .as_ref()
+                    .is_some_and(|owner| owner.shares_lease(figure))
+        })?;
+        if state.pan_mode.enabled
+            || state.zoom_mode.enabled
+            || state.data_cursor_mode.enabled
+            || state.pan_axes_modes.get(&index).is_some_and(|mode| mode.enabled)
+            || state.zoom_axes_modes.get(&index).is_some_and(|mode| mode.enabled)
+        {
+            return None;
+        }
+        let entry = state.axes_receivers.get(&index)?;
+        entry
+            .language
+            .button_down
+            .as_ref()
+            .filter(|action| action.is_callable())?;
+        let ingress = entry.language.press.as_ref()?.0.clone();
+        Some((
+            ingress,
+            GraphicsCallbackHostEvent {
+                figure: id,
+                kind: GraphicsCallbackKind::AxesButtonDown,
+                position: None,
+            },
+            GraphicsCallbackRolePayload::Action {
+                figure: figure.clone(),
+                scene: scene.clone(),
+                axes: entry.receiver.clone(),
+            },
+        ))
+    }
+
+    async fn run(
+        runtime: &RuntimeContext,
+        payload: GraphicsCallbackRolePayload,
+    ) -> BuiltinResult<GraphicsCallbackResult> {
+        let GraphicsCallbackRolePayload::Action {
+            figure,
+            scene,
+            axes,
+        } = &payload
+        else {
+            return Err(error(NAME, "expected an Axes press"));
+        };
+        let selection = GraphicsPropertySelection::capture(axes.clone())
+            .map_err(|cause| map_figure_error(NAME, cause))?;
+        let index = axes_index(&selection, NAME)?;
+        let action = {
+            let guard = registry();
+            let state = selection
+                .validate(&guard)
+                .map_err(|cause| map_figure_error(NAME, cause))?;
+            state
+                .axes_receivers
+                .get(&index)
+                .and_then(|entry| entry.language.button_down.clone())
+        };
+        let Some(action) = action else {
+            return Ok(GraphicsCallbackResult::Completed);
+        };
+        let work = CoordinateWork::admit(Some(runtime), NAME)?;
+        let callback = action
+            .invoke(runtime, axes, |guard, selection| {
+                selection
+                    .validate(guard)
+                    .map(|_| ())
+                    .map_err(|cause| map_figure_error(NAME, cause))
+            })
+            .await;
+        let presentation =
+            super::super::app_control::present_successor(runtime, &work, figure, scene).await;
+        callback?;
+        presentation?;
+        Ok(GraphicsCallbackResult::Completed)
+    }
 }
 
 /// Run the Axes' CreateFcn (after construction) or DeleteFcn (before

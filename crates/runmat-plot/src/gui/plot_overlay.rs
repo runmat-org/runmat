@@ -1476,7 +1476,8 @@ impl PlotOverlay {
                     let layer = ui.id().with(("app-controls", canvas_epoch));
                     // A replayed frame has no callback ingress binding.
                     let icon_context = ui.ctx().clone();
-                    app_geometry = crate::overlay::app_control::paint_tree_with_editors(
+                    app_geometry = crate::overlay::app_control::paint_tree_onto(
+                        std::mem::take(&mut app_geometry),
                         ui,
                         viewport,
                         layer,
@@ -1596,6 +1597,17 @@ impl PlotOverlay {
             canvas_epoch.is_some() && matches!(menu_key, Some(MenuKey::OpenContext));
         if input_epoch.is_some() && !self.cad_overlay.pointer_captured() {
             app_geometry.secondary_contacts = selected_secondary_contacts(ctx);
+            app_geometry.primary_press = ctx.input(|input| {
+                input.events.iter().find_map(|event| match *event {
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        ..
+                    } => Some([pos.x, pos.y]),
+                    _ => None,
+                })
+            });
         }
         crate::collaboration::render_presence(
             ctx,
@@ -4733,7 +4745,7 @@ fn record_context_axes(
         } else {
             None
         };
-        secondary.push(hit_rect(clipped), target);
+        secondary.push_axes(hit_rect(clipped), index, target);
     }
     // Do not substitute an Axes or the Figure for an ambiguous overlap while
     // the series/overlaid-Axes picker is unavailable. App controls and menu
@@ -5464,7 +5476,32 @@ mod positioned_axes_tests {
             panic!("expected exact posted paint receipt");
         };
         assert!(observed.shares_opening(&receipt));
-        let ProgrammaticPopupResolution::Withdraw(selected) = ProgrammaticContextPopup::withdraw(
+        // A routine redraw that has begun but not yet presented still shows
+        // the popup, so the readback reports the last presented frame.
+        {
+            let attempt = surface.begin(&figure, &scene).unwrap();
+            assert!(matches!(
+                surface.context_popup_readback(&figure, &scene, &menu),
+                Some(ContextPopupReadback::Posted(_))
+            ));
+            let mut geometry = AppFrameGeometry::default();
+            geometry.record_figure_viewport([0., 0., 300., 200.]);
+            let _ = context.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(300., 200.))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    if let Some(popup) = overlay.context_popup.as_mut() {
+                        if let Some(paint) = popup.paint(ctx, &overlay.theme, true) {
+                            popup.record_presentation(&mut geometry, &paint);
+                        }
+                    }
+                },
+            );
+            assert!(surface.presented(attempt, geometry));
+        }
+        let ProgrammaticPopupResolution::Withdraw(selected)= ProgrammaticContextPopup::withdraw(
             figure.clone(),
             scene.clone(),
             menu.clone(),

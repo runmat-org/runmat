@@ -115,6 +115,11 @@ pub(super) use language::{create_grid_layout, create_label};
 mod activation;
 #[cfg(any(test, feature = "app-ui"))]
 pub(super) use activation::present_context_opening_successor;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(super) use activation::present_successor;
 #[cfg(test)]
 use activation::request_activation;
 #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]

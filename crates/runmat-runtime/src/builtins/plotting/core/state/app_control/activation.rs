@@ -467,6 +467,13 @@ fn select_surface_activation(
             "a context opening needs its pre-paint receipt owner",
         ));
     }
+    if let Some(index) = gesture.axes_press() {
+        return Ok(super::super::axes_language::press::select(
+            gesture.figure(),
+            gesture.scene(),
+            index,
+        ));
+    }
     if gesture.menu_revision().is_some()
         || gesture.context_attachment().is_some()
         || gesture.programmatic_context().is_some()

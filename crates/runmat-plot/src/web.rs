@@ -2019,7 +2019,14 @@ impl WebRenderer {
                     && self.app_geometry.preserves_editor_on(receiver, scene);
                 // A ui Figure without controls, tables, menus or context
                 // input admits only passive hover.
+                // UIAxes take presses (ButtonDownFcn), so they are input too.
+                let has_ui_axes = (0..figure.axes_count()).any(|index| {
+                    figure.axes_metadata(index).is_some_and(|meta| {
+                        meta.presentation == crate::plots::figure::AxesPresentation::Ui
+                    })
+                });
                 let passive = !has_app_controls
+                    && !has_ui_axes
                     && figure.ui_tables().is_empty()
                     && figure.app_menu_bar().is_none()
                     && !context_input

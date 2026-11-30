@@ -34,6 +34,9 @@ pub enum GraphicsCallbackKind {
     /// The legacy ResizeFcn of a panel or button group, run on the same
     /// size change when SizeChangedFcn is empty.
     AppPanelResize,
+    /// An Axes ButtonDownFcn: a primary press on the presented plot box of
+    /// an Axes while no pan, zoom or data cursor mode is on.
+    AxesButtonDown,
 }
 
 impl GraphicsCallbackKind {
@@ -66,7 +69,9 @@ impl GraphicsCallbackKind {
     }
 
     pub fn requires_bound_scene(self) -> bool {
-        self.is_app_control() || self.requires_presented_menu() || self == Self::NativeFigureClose
+        self.is_app_control()
+            || self.requires_presented_menu()
+            || matches!(self, Self::NativeFigureClose | Self::AxesButtonDown)
     }
 
     pub fn requires_presented_menu(self) -> bool {
@@ -322,6 +327,7 @@ impl GraphicsCallbackRolePayload {
                     | GraphicsCallbackKind::PanActionPost
                     | GraphicsCallbackKind::ZoomActionPre
                     | GraphicsCallbackKind::ZoomActionPost
+                    | GraphicsCallbackKind::AxesButtonDown
             ) | (
                 Self::Filter { .. },
                 GraphicsCallbackKind::PanButtonDownFilter

@@ -1052,6 +1052,8 @@ struct PaintedRegion {
     rect: Rect,
     context: Option<SecondaryRegion>,
     grid_axes: Option<(usize, Option<Rect>)>,
+    /// The plot box of the Axes painted here, outside an app grid.
+    axes: Option<usize>,
     #[cfg(feature = "egui-overlay")]
     grid_scroll_owner: Option<u32>,
 }
@@ -1346,7 +1348,25 @@ impl SecondaryMap {
             rect,
             context: target,
             grid_axes: None,
+            axes: None,
             #[cfg(feature = "egui-overlay")]
+            grid_scroll_owner: self.grid_scroll_owner,
+        });
+    }
+
+    /// The plot box of Axes `index` outside an app grid. `target` is its
+    /// context-menu target, if a right-click there has an exact one.
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn push_axes(&mut self, rect: Rect, index: usize, target: Option<SecondaryTarget>) {
+        self.push_painted_region(PaintedRegion {
+            rect,
+            context: target.map(|target| SecondaryRegion {
+                target,
+                parent: None,
+                table: None,
+            }),
+            grid_axes: None,
+            axes: Some(index),
             grid_scroll_owner: self.grid_scroll_owner,
         });
     }
@@ -1371,6 +1391,7 @@ impl SecondaryMap {
             rect,
             context: None,
             grid_axes: Some((index, None)),
+            axes: None,
             grid_scroll_owner: self.grid_scroll_owner,
         })
     }
@@ -1421,6 +1442,26 @@ impl SecondaryMap {
             .iter()
             .rev()
             .find(|region| contains(region.rect, point))?;
+        let (index, plot) = region.grid_axes?;
+        contains(plot?, point).then_some(index)
+    }
+
+    /// The Axes whose presented plot box is frontmost at `point`, in or
+    /// outside an app grid. Anything painted over the plot box hides it.
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn axes_at(&self, point: Point) -> Option<usize> {
+        let viewport = self.viewport?;
+        if self.overflowed || !contains(viewport, point) {
+            return None;
+        }
+        let region = self
+            .regions
+            .iter()
+            .rev()
+            .find(|region| contains(region.rect, point))?;
+        if let Some(index) = region.axes {
+            return Some(index);
+        }
         let (index, plot) = region.grid_axes?;
         contains(plot?, point).then_some(index)
     }
