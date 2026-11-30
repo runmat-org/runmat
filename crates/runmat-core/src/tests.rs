@@ -8,6 +8,10 @@ mod distributed_preview;
 #[path = "tests/genetic_solver.rs"]
 mod genetic_solver;
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/anonymous_text.rs"]
+mod anonymous_text;
+#[path = "tests/colon_growth.rs"]
+mod colon_growth;
 #[path = "tests/ignored_inputs.rs"]
 mod ignored_inputs;
 #[cfg(not(target_arch = "wasm32"))]

@@ -514,6 +514,7 @@ mod tests {
         let binding = BindingId(0);
         let assembly = HirAssembly {
             functions: vec![HirFunction {
+                source_text: None,
                 id: function,
                 module: ModuleId(0),
                 parent: None,
@@ -591,6 +592,7 @@ mod tests {
         let entrypoint = EntrypointId(0);
         let assembly = HirAssembly {
             functions: vec![HirFunction {
+                source_text: None,
                 id: function,
                 module: ModuleId(0),
                 parent: None,

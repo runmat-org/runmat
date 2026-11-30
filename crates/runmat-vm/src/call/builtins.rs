@@ -16,6 +16,8 @@ use runmat_thread_local::runmat_thread_local;
 use runmat_value::Value;
 use std::collections::{HashMap, HashSet};
 
+#[path = "builtins/declared_arity.rs"]
+mod declared_arity;
 #[path = "builtins/dynamic_base_target.rs"]
 mod dynamic_base_target;
 #[path = "builtins/eval_hir_sites.rs"]
@@ -40,7 +42,7 @@ pub use source_evaluation::{
     evaluate_session_source_with_dynamic_admission_in_context, DynamicSessionEvalAdmission,
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum VmIntrinsicBuiltin {
     Nargin,
     Nargout,
@@ -229,6 +231,7 @@ pub fn vm_intrinsic_builtin(
     name: &str,
     arg_count: usize,
     invocation_arity: runmat_runtime::context::RuntimeInvocationArity,
+    function_registry: &FunctionRegistry,
 ) -> Result<Value, RuntimeError> {
     let Some(intrinsic) = VmIntrinsicBuiltin::classify(name) else {
         return Err(mex(
@@ -238,6 +241,15 @@ pub fn vm_intrinsic_builtin(
     };
     let args = collect_call_args(stack, arg_count)?;
     match intrinsic {
+        // nargin(fun) / nargout(fun): the declared count of another function.
+        VmIntrinsicBuiltin::Nargin | VmIntrinsicBuiltin::Nargout if args.len() == 1 => {
+            let side = if intrinsic == VmIntrinsicBuiltin::Nargin {
+                declared_arity::DeclaredSide::Inputs
+            } else {
+                declared_arity::DeclaredSide::Outputs
+            };
+            declared_arity::declared_count(function_registry, side, &args[0]).map(Value::Num)
+        }
         VmIntrinsicBuiltin::Nargin => {
             validate_intrinsic_arg_count(intrinsic.name(), args.len(), 0)?;
             let (nin, _) = invocation_arity.intrinsic_counts();

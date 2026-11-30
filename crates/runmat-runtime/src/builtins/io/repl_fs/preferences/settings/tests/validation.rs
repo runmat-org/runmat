@@ -11,6 +11,7 @@ fn primary_validator(
     let _scope = runtime.enter();
     let callback = crate::user_functions::bound_function_handle_from_source_info(
         crate::user_functions::SourceFunctionInfo {
+            source_text: None,
             source_id: runmat_types::SourceId(811),
             name: "settingsValidatorFixture".into(),
             function: 811,
@@ -533,6 +534,7 @@ fn setting_validator_uses_exact_source_once_and_preserves_candidate_and_diagnost
         let _fresh_scope = fresh.enter();
         let fresh_owner = Arc::new(runmat_value::FunctionDefinitionOwner::default());
         let fresh_catalog = crate::user_functions::SourceFunctionInfo {
+            source_text: None,
             source_id: runmat_types::SourceId(1201),
             name: "settingsValidatorFixture".into(),
             function: 1201,

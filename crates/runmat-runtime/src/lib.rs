@@ -2292,7 +2292,7 @@ mod tests {
     #[test]
     fn feval_accepts_documented_plain_string_function_name() {
         let value = block_on(feval_builtin(
-            Value::String("sin".to_string().into()),
+            Value::CharArray(runmat_value::CharArray::new_row("sin")),
             vec![Value::Num(0.0)],
         ))
         .expect("plain string function name should resolve");
@@ -2471,7 +2471,7 @@ mod tests {
         let _resolver_guard = crate::user_functions::install_semantic_function_resolver(None)
             .expect("call-port scope");
         let value = crate::builtins::introspection::function_handle_text::dispatch_str2func(
-            Value::String("Point.origin".to_string().into()),
+            Value::CharArray(runmat_value::CharArray::new_row("Point.origin")),
         )
         .expect("str2func should succeed");
         assert_eq!(value, Value::ExternalFunctionHandle("Point.origin".into()));
@@ -2872,14 +2872,14 @@ mod tests {
                 Value::FunctionHandle("sin".into())
             )
             .expect("func2str"),
-            Value::String("sin".to_string().into())
+            Value::CharArray(runmat_value::CharArray::new_row("sin"))
         );
         assert_eq!(
             crate::builtins::introspection::function_handle_text::dispatch_func2str(
                 Value::ExternalFunctionHandle("Point.origin".into())
             )
             .expect("func2str"),
-            Value::String("Point.origin".to_string().into())
+            Value::CharArray(runmat_value::CharArray::new_row("Point.origin"))
         );
         assert_eq!(
             crate::builtins::introspection::function_handle_text::dispatch_func2str(
@@ -2894,7 +2894,7 @@ mod tests {
                 ))
             )
             .expect("func2str"),
-            Value::String("local_fn".to_string().into())
+            Value::CharArray(runmat_value::CharArray::new_row("local_fn"))
         );
         assert_eq!(
             crate::builtins::introspection::function_handle_text::dispatch_func2str(
@@ -2910,7 +2910,7 @@ mod tests {
                 ))
             )
             .expect("func2str"),
-            Value::String("captured_fn".to_string().into())
+            Value::CharArray(runmat_value::CharArray::new_row("captured_fn"))
         );
     }
 

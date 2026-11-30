@@ -15,7 +15,7 @@ fn output_and_bounds_do_not_fabricate_callable_authority() {
         let result = inference::infer(&call(outputs), entry);
         assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
         if outputs == 1 {
-            assert_eq!(result.outputs[0].kind, ValueKindFact::String);
+            assert_eq!(result.outputs[0].kind, ValueKindFact::Character);
         }
     }
     assert!(!inference::infer(&call(2), entry).diagnostics.is_empty());
@@ -63,7 +63,7 @@ fn callable_metadata_does_not_infer_callback_execution() {
     }))];
     let result = inference::infer(&request, &FUNC2STR_CATALOG_ENTRY);
     assert!(result.diagnostics.is_empty());
-    assert_eq!(result.outputs[0].kind, ValueKindFact::String);
+    assert_eq!(result.outputs[0].kind, ValueKindFact::Character);
     assert_eq!(
         FUNC2STR_CATALOG_ENTRY.contract.effects,
         &[EffectKind::MayThrow]

@@ -273,7 +273,14 @@ fn text_report(files: &[AnalyzedSource], request: &Request) -> String {
             if request.include_ids {
                 let _ = write!(text, "{}: ", message.id);
             }
-            let _ = writeln!(text, "{}", message.text);
+            // A message whose text has several lines (a configured
+            // messageText can) keeps them together: continuation lines follow
+            // the first line, one per line, with no location prefix.
+            let mut lines = message.text.lines();
+            let _ = writeln!(text, "{}", lines.next().unwrap_or(""));
+            for line in lines {
+                let _ = writeln!(text, "{line}");
+            }
         }
     }
     text

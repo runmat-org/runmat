@@ -437,6 +437,10 @@ async fn details_reports_listeners_in_browser() {
         assert(contains(text, 'event.listener with properties:'), text);
         assert(contains(text, 'EventName') && contains(text, 'Changed'), text);
         assert(contains(text, 'Enabled') && ~contains(text, '0x'), text);
+        assert(contains(text, '@(~,~)disp(''changed'')'), text);
+        assert(contains(text, 'Recursive'), text);
+        assert(strcmp(func2str(l.Callback), '@(~,~)disp(''changed'')'));
+        assert(nargin(l.Callback) == 2 && nargout(l.Callback) == -1);
         delete(l);
         text = evalc('details(l)');
         assert(contains(text, 'handle to deleted event.listener'), text);

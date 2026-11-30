@@ -42,3 +42,28 @@ fn anonymous_function_accepts_ignored_inputs() {
         other => panic!("expected anonymous function assignment, got {other:?}"),
     }
 }
+
+#[test]
+fn anonymous_function_text_is_normalized() {
+    let text = |source: &str| match &parse(source).unwrap().body[0] {
+        Stmt::Assign(_, Expr::AnonFunc { text, .. }, _, _) => text.clone(),
+        other => panic!("expected anonymous function assignment, got {other:?}"),
+    };
+    assert_eq!(text("f = @(x) x + 1;"), "@(x)x+1");
+    assert_eq!(
+        text("f = @(x,y) sqrt(x.^2 + y.^2);"),
+        "@(x,y)sqrt(x.^2+y.^2)"
+    );
+    assert_eq!(
+        text("f = @(src, evt) disp(evt.EventName);"),
+        "@(src,evt)disp(evt.EventName)"
+    );
+    assert_eq!(text("f = @() disp( 'a b' );"), "@()disp('a b')");
+    assert_eq!(text("f = @(x) [x 1];"), "@(x)[x,1]");
+    assert_eq!(text("f = @(x) [x -1];"), "@(x)[x,-1]");
+    assert_eq!(text("f = @(x) [x - 1];"), "@(x)[x-1]");
+    assert_eq!(text("f = @(x) {x' 'a'};"), "@(x){x','a'}");
+    assert_eq!(text("f = @(x) [x 1; 2 3];"), "@(x)[x,1;2,3]");
+    assert_eq!(text("f = @(x) f2(x, ...\n 2);"), "@(x)f2(x,2)");
+    assert_eq!(text("f = @(~, y) @(z) y + z;"), "@(~,y)@(z)y+z");
+}

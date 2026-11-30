@@ -685,6 +685,7 @@ pub(crate) async fn invoke(
                 .source_id
                 .and_then(|source| source.resolve_in(&runtime))
                 .map(|source_id| user_functions::SourceFunctionInfo {
+                    source_text: function.source_text.clone(),
                     source_id,
                     name: function.display_name.clone(),
                     function: function.function.0,

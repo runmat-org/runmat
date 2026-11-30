@@ -33,7 +33,11 @@ impl InProcessProvider {
         else {
             return;
         };
-        let Some(snapshot) = self.capability_snapshot.get() else {
+        let Some(snapshot) = self
+            .capability_snapshot
+            .get()
+            .map(|retained| retained.snapshot())
+        else {
             return;
         };
         // Reuse the provider-owned identity: confirmation allocates no new key.

@@ -162,6 +162,9 @@ pub struct HirFunction {
     pub modifiers: FunctionModifiers,
     pub body: HirBlock,
     pub span: Span,
+    /// Normalized source text of an anonymous function (`@(x)x+1`).
+    #[serde(default)]
+    pub source_text: Option<String>,
 }
 
 /// Semantic binding identity for a name owned by a module or function.

@@ -640,3 +640,22 @@ fn changed_physical_output_estimates_do_not_reuse_feedback_identity() {
         requests[1].signature.runtime_facts
     );
 }
+
+#[test]
+fn retained_capability_digest_matches_the_serialized_snapshot() {
+    let provider = crate::simple_provider::InProcessProvider::new();
+    let provider: &dyn runmat_accelerate_api::AccelProvider = &provider;
+    let digest = provider
+        .capability_snapshot_digest()
+        .expect("the in-process provider retains its snapshot digest");
+    assert_eq!(
+        digest,
+        runmat_execution::Digest::sha256_serialized(&provider.capability_snapshot()).unwrap()
+    );
+    assert_eq!(
+        runmat_accelerate_api::provider_capability_digest(provider).unwrap(),
+        digest
+    );
+    let (_, facts_digest, _, _) = super::session_facts::physical_facts(provider, None);
+    assert_eq!(facts_digest, digest);
+}

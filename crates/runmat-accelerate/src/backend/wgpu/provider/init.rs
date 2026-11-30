@@ -585,7 +585,9 @@ impl WgpuProvider {
         );
         snapshot.sparse = Some(super::sparse::capabilities(&provider));
         // Construction owns the provider until its immutable contract is set.
-        let _ = provider.capability_snapshot.set(snapshot);
+        let retained = runmat_accelerate_api::RetainedProviderCapability::new(snapshot)
+            .map_err(|error| anyhow!("provider capability snapshot must serialize: {error}"))?;
+        let _ = provider.capability_snapshot.set(retained);
         Ok(provider)
     }
 

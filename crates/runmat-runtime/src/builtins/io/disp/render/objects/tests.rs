@@ -1896,6 +1896,7 @@ fn details_reports_service_and_reference_values_through_their_owners() {
                 "Changed",
                 "Callback",
                 "Enabled",
+                "Recursive",
             ],
         ),
         (
@@ -1960,13 +1961,35 @@ fn details_reports_service_and_reference_values_through_their_owners() {
         }
         assert!(!text.contains("0x") && !text.contains('<'), "{text}");
     }
-    let output_list = Value::output_list(vec![Value::Num(1.0)]);
-    let report = super::report::prepare_report(&runtime, output_list).unwrap();
-    assert_eq!(
-        futures::executor::block_on(report)
-            .unwrap_err()
-            .identifier(),
-        Some("RunMat:details:DisplayUnavailable")
-    );
+    // An output list reports its only value; any other length is a call
+    // with the wrong number of inputs.
+    let capture = crate::console::begin_capture().unwrap();
+    let single = Value::output_list(vec![Value::Num(17.0)]);
+    let report = super::report::prepare_report(&runtime, single).unwrap();
+    futures::executor::block_on(report).unwrap();
+    let text: String = capture
+        .finish_entries()
+        .iter()
+        .map(|entry| entry.text.as_str().to_owned())
+        .collect();
+    assert!(text.contains("17"), "{text:?}");
+    for (values, identifier, message) in [
+        (
+            Vec::new(),
+            "RunMat:details:NotEnoughInputs",
+            "Not enough input arguments.",
+        ),
+        (
+            vec![Value::Num(1.0), Value::Num(2.0)],
+            "RunMat:details:TooManyInputs",
+            "Too many input arguments.",
+        ),
+    ] {
+        let Err(error) = super::report::prepare_report(&runtime, Value::output_list(values)) else {
+            panic!("{identifier} expected");
+        };
+        assert_eq!(error.identifier(), Some(identifier));
+        assert!(error.to_string().contains(message), "{error}");
+    }
     runtime.execution().close_pool(&pool.handle).unwrap();
 }

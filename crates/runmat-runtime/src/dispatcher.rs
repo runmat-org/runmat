@@ -2825,6 +2825,7 @@ mod tests {
         let catalog = crate::user_functions::install_source_function_catalog(Some(
             std::sync::Arc::new(vec![
                 crate::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id: runmat_types::SourceId(1),
                     name: "unpublished_method_body".into(),
                     function: binding.function,
@@ -2834,6 +2835,7 @@ mod tests {
                     definition_owners: None,
                 },
                 crate::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id: runmat_types::SourceId(1),
                     name: "unpublished_instance_body".into(),
                     function: instance_binding.function,

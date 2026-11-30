@@ -27,6 +27,7 @@ fn assembly_owns_core_items() {
             script_sections: vec![],
         }],
         functions: vec![HirFunction {
+            source_text: None,
             id: function,
             module,
             parent: None,
@@ -137,6 +138,7 @@ fn captures_reference_original_binding_identity() {
     };
 
     let child_function = HirFunction {
+        source_text: None,
         id: child,
         module: ModuleId(0),
         parent: Some(parent),

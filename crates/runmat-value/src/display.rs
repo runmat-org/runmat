@@ -406,12 +406,15 @@ impl fmt::Display for Value {
             }
             Value::BoundFunctionHandle(handle) => write!(f, "@{}", handle.name),
             Value::ScopedFunctionHandle(_) => write!(f, "@<invocation-scoped callable>"),
-            Value::Closure(c) => write!(
-                f,
-                "<closure {} captures={}>",
-                c.function_name,
-                c.captures.len()
-            ),
+            Value::Closure(c) => match c.source_text() {
+                Some(text) => write!(f, "{text}"),
+                None => write!(
+                    f,
+                    "<closure {} captures={}>",
+                    c.function_name,
+                    c.captures.len()
+                ),
+            },
             Value::ClassRef(name) => write!(f, "<class {name}>"),
             Value::MException(e) => write!(
                 f,

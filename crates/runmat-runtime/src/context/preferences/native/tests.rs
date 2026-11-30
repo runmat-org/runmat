@@ -337,6 +337,7 @@ fn native_settings_source_reacquisition_fences_recipe_path_and_cancelled_selecti
                     selected.set(selected.get() + 1);
                     let target = crate::user_functions::bound_function_handle_from_source_info(
                         SourceFunctionInfo {
+                            source_text: None,
                             source_id: runmat_types::SourceId(4201),
                             name,
                             function: 4201,

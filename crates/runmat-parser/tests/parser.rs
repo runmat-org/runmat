@@ -371,9 +371,12 @@ fn strip_expr(expr: &Expr) -> Expr {
             args.iter().map(strip_expr).collect(),
             Span::default(),
         ),
-        Expr::AnonFunc { params, body, .. } => Expr::AnonFunc {
+        Expr::AnonFunc {
+            params, body, text, ..
+        } => Expr::AnonFunc {
             params: params.clone(),
             body: Box::new(strip_expr(body)),
+            text: text.clone(),
             span: Span::default(),
         },
         Expr::FuncHandle(name, _) => Expr::FuncHandle(name.clone(), Span::default()),

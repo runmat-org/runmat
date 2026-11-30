@@ -503,6 +503,7 @@ impl Parser {
                 }
                 Token::At => {
                     let start = info.position;
+                    let first_token = self.pos - 1;
                     if self.consume(&Token::LParen) {
                         let mut params = Vec::new();
                         if !self.consume(&Token::RParen) {
@@ -519,9 +520,11 @@ impl Parser {
                         }
                         let body = self.parse_nested_expr()?;
                         let span = self.span_from(start, body.span().end);
+                        let text = self.anonymous_function_text(first_token, self.pos);
                         Ok(Expr::AnonFunc {
                             params,
                             body: Box::new(body),
+                            text,
                             span,
                         })
                     } else {
@@ -590,17 +593,24 @@ impl Parser {
     }
 
     fn parse_matrix(&mut self) -> Result<Expr, SyntaxError> {
+        let rows = self.parse_element_rows(Token::RBracket)?;
+        Ok(Expr::Tensor(rows, Span::default()))
+    }
+
+    /// Rows of a `[...]` or `{...}` literal. Elements are separated by commas
+    /// or whitespace and rows by semicolons, the same in both brackets.
+    fn parse_element_rows(&mut self, close: Token) -> Result<Vec<Vec<Expr>>, SyntaxError> {
         self.skip_newlines();
         let mut rows = Vec::new();
-        if self.peek_token() == Some(&Token::RBracket) {
-            return Ok(Expr::Tensor(rows, Span::default()));
+        if self.peek_token() == Some(&close) {
+            return Ok(rows);
         }
         loop {
             self.skip_newlines();
-            if self.peek_token() == Some(&Token::RBracket) {
+            if self.peek_token() == Some(&close) {
                 break;
             }
-            let row = self.parse_literal_row(Token::RBracket)?;
+            let row = self.parse_literal_row(close.clone())?;
             rows.push(row);
             if self.consume(&Token::Semicolon) || self.consume(&Token::Newline) {
                 self.skip_newlines();
@@ -613,7 +623,7 @@ impl Parser {
             }
         }
         self.skip_newlines();
-        Ok(Expr::Tensor(rows, Span::default()))
+        Ok(rows)
     }
 
     /// One row of a matrix or cell literal. Elements separate by commas or
@@ -672,32 +682,7 @@ impl Parser {
     }
 
     fn parse_cell(&mut self) -> Result<Expr, SyntaxError> {
-        let mut rows = Vec::new();
-        self.skip_newlines();
-        if self.peek_token() == Some(&Token::RBrace) {
-            return Ok(Expr::Cell(rows, Span::default()));
-        }
-        loop {
-            self.skip_newlines();
-            if self.peek_token() == Some(&Token::RBrace) {
-                break;
-            }
-            // Elements separate by commas or whitespace, rows by semicolons
-            // or line breaks, exactly as in a matrix literal.
-            let row = self.parse_literal_row(Token::RBrace)?;
-            rows.push(row);
-            // A line break inside braces ends the row, as a semicolon does.
-            if self.consume(&Token::Semicolon) || self.consume(&Token::Newline) {
-                self.skip_newlines();
-                while self.consume(&Token::Semicolon) {
-                    self.skip_newlines();
-                }
-                continue;
-            } else {
-                break;
-            }
-        }
-        self.skip_newlines();
+        let rows = self.parse_element_rows(Token::RBrace)?;
         Ok(Expr::Cell(rows, Span::default()))
     }
 

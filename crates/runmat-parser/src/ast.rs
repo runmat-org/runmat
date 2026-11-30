@@ -48,6 +48,11 @@ pub enum Expr {
     AnonFunc {
         params: Vec<String>,
         body: Box<Expr>,
+        /// Normalized source text (`@(x)x+1`): what func2str and handle
+        /// display show. Whitespace between tokens is dropped; inside `[]` or
+        /// `{}` a gap between two elements becomes a comma.
+        #[serde(default)]
+        text: String,
         span: Span,
     },
     FuncHandle(String, Span),
@@ -139,7 +144,14 @@ impl Expr {
             Expr::MemberDynamic(base, name, _) => Expr::MemberDynamic(base, name, span),
             Expr::DottedInvoke(base, name, args, _) => Expr::DottedInvoke(base, name, args, span),
             Expr::MethodCall(base, name, args, _) => Expr::MethodCall(base, name, args, span),
-            Expr::AnonFunc { params, body, .. } => Expr::AnonFunc { params, body, span },
+            Expr::AnonFunc {
+                params, body, text, ..
+            } => Expr::AnonFunc {
+                params,
+                body,
+                text,
+                span,
+            },
             Expr::FuncHandle(name, _) => Expr::FuncHandle(name, span),
             Expr::MetaClass(name, _) => Expr::MetaClass(name, span),
         }

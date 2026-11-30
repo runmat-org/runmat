@@ -284,9 +284,11 @@ impl RuntimeContext {
             build_task_callback_key(callback)
                 .ok_or_else(|| invalid("Task actions require admitted local callables"))?;
             let callback = (**callback).clone();
-            let name = crate::builtins::introspection::function_handle_text::dispatch_func2str(
-                callback.clone(),
-            )?;
+            let name = Value::from(
+                crate::builtins::introspection::function_handle_text::function_handle_text(
+                    &callback,
+                )?,
+            );
             let action = fields(self, ACTION, &[("Name", name), (CALLBACK, callback)])?;
             actions.push(action.value().clone())?;
         }

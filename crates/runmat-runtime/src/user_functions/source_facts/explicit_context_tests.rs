@@ -19,6 +19,7 @@ fn explicit_admitted_origin_uses_selected_issuer_not_foreign_ambient() {
     };
     let owner = Arc::new(runmat_value::FunctionDefinitionOwner::default());
     let info = SourceFunctionInfo {
+        source_text: None,
         source_id: SourceId(3),
         name: "selected".into(),
         function: 41,

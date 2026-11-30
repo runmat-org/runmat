@@ -4869,7 +4869,7 @@ fn classref_getmethod_static_method_handle_executes() {
     let vars = execute_source_with_extensions(program);
     assert!(
         vars.iter()
-            .any(|v| matches!(v, runmat_value::Value::String(name) if name == "Point.origin")),
+            .any(|v| matches!(v, runmat_value::Value::CharArray(name) if name.row_string().as_deref() == Some("Point.origin"))),
         "expected getmethod(classref(...)) handle to preserve qualified method name"
     );
     assert!(
@@ -4885,7 +4885,7 @@ fn classref_getmethod_static_method_handle_direct_call_executes() {
     let vars = execute_source_with_extensions(program);
     assert!(
         vars.iter()
-            .any(|v| matches!(v, runmat_value::Value::String(name) if name == "Point.origin")),
+            .any(|v| matches!(v, runmat_value::Value::CharArray(name) if name.row_string().as_deref() == Some("Point.origin"))),
         "expected getmethod(classref(...)) direct-call handle to preserve qualified method name"
     );
     assert!(
