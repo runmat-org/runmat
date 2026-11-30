@@ -444,3 +444,55 @@ fn present_resident_unary(
     }
     Ok(Value::Object(output))
 }
+
+/// `max(X)`, `max(X,[],dim)` and `[M,I] = max(...)` for a dlarray outside
+/// tracing. M keeps X's precision and Format; I is a numeric index array, as
+/// in the R2026a importTensorFlowNetwork dlnetwork example
+/// (`[~,label] = max(prob)`). A traced input fails: the tape records no max
+/// adjoint yet.
+/// https://www.mathworks.com/help/releases/R2026a/deeplearning/ug/list-of-functions-with-dlarray-support.html
+pub(crate) async fn dlarray_max(
+    input: Value,
+    rest: crate::call::FunctionArgumentView<'_>,
+) -> BuiltinResult<Value> {
+    let payload = Payload::parse(input, "max")?;
+    if tape_is_active() && payload.node.is_some() {
+        return Err(unsupported_error(
+            "max",
+            "max: dlgradient does not trace dlarray max",
+        ));
+    }
+    if rest.iter().any(
+        |value| matches!(value, Value::Object(object) if object.class_name().is(DLARRAY_CLASS)),
+    ) {
+        return Err(unsupported_error(
+            "max",
+            "max: the two-array form does not accept a dlarray operand",
+        ));
+    }
+    let (values, indices) = crate::builtins::math::reduction::max::evaluate(
+        Value::Tensor(payload.tensor.clone()),
+        rest,
+    )
+    .await?
+    .into_pair();
+    let values = match values {
+        Value::Tensor(tensor) => tensor,
+        Value::Num(number) => {
+            floating_tensor_from_f64(vec![number], vec![1, 1], payload.dtype, "max")?
+        }
+        _ => {
+            return Err(deep_learning_error(
+                "max",
+                "max: dlarray maxima must be real numeric data",
+            ))
+        }
+    };
+    let values = wrap_result(&payload, values, None)?;
+    Ok(match crate::output_count::current_output_count() {
+        None => values,
+        Some(0) => Value::output_list(Vec::new()),
+        Some(1) => Value::output_list(vec![values]),
+        Some(count) => crate::output_count::output_list_with_padding(count, vec![values, indices]),
+    })
+}

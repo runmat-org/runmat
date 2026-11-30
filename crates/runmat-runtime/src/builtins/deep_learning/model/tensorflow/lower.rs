@@ -79,8 +79,9 @@ enum Step<'a> {
     FlattenImage,
     Relu,
     Softmax,
-    /// ConcatV2 of NHWC images on the channel axis, published as
-    /// depthConcatenationLayer with one input per operand.
+    /// ConcatV2 of NHWC images on the channel axis or of features on the
+    /// feature axis, published as depthConcatenationLayer with one input
+    /// per operand.
     DepthConcat(usize),
 }
 
@@ -117,13 +118,14 @@ pub(super) enum Output<'a> {
 
 pub(super) struct Plan<'a> {
     pub input: Endpoint<'a>,
-    pub output: Endpoint<'a>,
     input_geometry: Geometry,
     output_geometry: Geometry,
     steps: Vec<Step<'a>>,
     /// The layers each step reads, as layer positions (0 is the input
     /// layer, step k is layer k + 1).
     inputs: Vec<Vec<usize>>,
+    /// Per step, the name of the graph node that produced it.
+    nodes: Vec<&'a str>,
 }
 
 #[derive(Clone)]
@@ -188,6 +190,9 @@ struct Lowering<'a, 'graph> {
     steps: Vec<Step<'a>>,
     /// Per step, the layer positions it reads.
     inputs: Vec<Vec<usize>>,
+    /// Per step, the graph node it lowers, and the node being lowered now.
+    nodes: Vec<&'a str>,
+    naming: &'a str,
     /// Per flow, the layer position that produces it (flow 0 is the input).
     producers: Vec<usize>,
     /// Flows some step reads. A BiasAdd may fold only into an unread flow.
@@ -217,6 +222,8 @@ pub(super) fn admit<'a>(
         input_geometry: None,
         steps: Vec::new(),
         inputs: Vec::new(),
+        nodes: Vec::new(),
+        naming: "",
         producers: vec![0],
         consumed: BTreeSet::new(),
         retired: BTreeSet::new(),
@@ -258,13 +265,13 @@ pub(super) fn admit<'a>(
     }
     Ok(Plan {
         input: model.input,
-        output: model.output,
         input_geometry: lowering
             .input_geometry
             .ok_or(Invalid("TensorFlow graph did not consume its input"))?,
         output_geometry: tail.geometry,
         steps: lowering.steps,
         inputs: lowering.inputs,
+        nodes: lowering.nodes,
     })
 }
 
@@ -341,6 +348,7 @@ impl<'a> Lowering<'a, '_> {
         let inputs = self.consume(flows)?;
         self.steps.push(step);
         self.inputs.push(inputs);
+        self.nodes.push(self.naming);
         Ok(self.advance(self.steps.len(), geometry, dtype))
     }
 

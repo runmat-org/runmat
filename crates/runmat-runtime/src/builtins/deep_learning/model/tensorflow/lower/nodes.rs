@@ -113,6 +113,9 @@ impl<'a> Lowering<'a, '_> {
         for control in controls {
             self.control(scope, control_name(control)?, depth + 1)?;
         }
+        // Operands are resolved: a step appended below takes its layer name
+        // from this node.
+        self.naming = node.name;
         let result = match node.op {
             "Placeholder" => {
                 if scope.arguments.is_some() || key != self.placeholder || !values.is_empty() {
@@ -388,40 +391,59 @@ impl<'a> Lowering<'a, '_> {
                 if flows.iter().any(|flow| flow.dtype != dtype) {
                     return Err(Invalid("TensorFlow ConcatV2 operand type differs from T"));
                 }
-                // NHWC channels are axis 3 (or -1). MATLAB's importer maps
-                // a channel concatenation to depthConcatenationLayer.
-                let mut channels = 0usize;
-                let mut extent = None;
-                for flow in &flows {
-                    let Geometry::Image([height, width, planes]) = flow.geometry else {
+                let geometry = if flows
+                    .iter()
+                    .all(|flow| matches!(flow.geometry, Geometry::Feature(_)))
+                {
+                    // Rank-two features join on axis 1 (or -1), as a Keras
+                    // Concatenate after Flatten traces. MATLAB's Keras
+                    // importer maps this form to depthConcatenationLayer too.
+                    if !matches!(axis, Some(1 | -1)) {
                         return Err(Unsupported(
-                            "TensorFlow ConcatV2 requires NHWC image operands",
-                        ));
-                    };
-                    if extent
-                        .replace([height, width])
-                        .is_some_and(|seen| seen != [height, width])
-                    {
-                        return Err(Invalid(
-                            "TensorFlow ConcatV2 operands differ in height or width",
+                            "TensorFlow ConcatV2 supports the feature axis (1 or -1)",
                         ));
                     }
-                    channels = channels
-                        .checked_add(planes)
-                        .ok_or(Invalid("TensorFlow ConcatV2 channel count overflows"))?;
-                }
-                if !matches!(axis, Some(3 | -1)) {
-                    return Err(Unsupported(
-                        "TensorFlow ConcatV2 supports the NHWC channel axis (3 or -1)",
-                    ));
-                }
-                let [height, width] = extent.expect("two or more operands");
-                self.append(
-                    Step::DepthConcat(flows.len()),
-                    &flows,
-                    Geometry::Image([height, width, channels]),
-                    dtype,
-                )?
+                    let mut width = 0usize;
+                    for flow in &flows {
+                        if let Geometry::Feature(features) = flow.geometry {
+                            width = width
+                                .checked_add(features)
+                                .ok_or(Invalid("TensorFlow ConcatV2 feature width overflows"))?;
+                        }
+                    }
+                    Geometry::Feature(width)
+                } else {
+                    // NHWC channels are axis 3 (or -1). MATLAB's importer
+                    // maps a channel concatenation to depthConcatenationLayer.
+                    let mut channels = 0usize;
+                    let mut extent = None;
+                    for flow in &flows {
+                        let Geometry::Image([height, width, planes]) = flow.geometry else {
+                            return Err(Unsupported(
+                                "TensorFlow ConcatV2 requires NHWC image or rank-two feature operands",
+                            ));
+                        };
+                        if extent
+                            .replace([height, width])
+                            .is_some_and(|seen| seen != [height, width])
+                        {
+                            return Err(Invalid(
+                                "TensorFlow ConcatV2 operands differ in height or width",
+                            ));
+                        }
+                        channels = channels
+                            .checked_add(planes)
+                            .ok_or(Invalid("TensorFlow ConcatV2 channel count overflows"))?;
+                    }
+                    if !matches!(axis, Some(3 | -1)) {
+                        return Err(Unsupported(
+                            "TensorFlow ConcatV2 supports the NHWC channel axis (3 or -1)",
+                        ));
+                    }
+                    let [height, width] = extent.expect("two or more operands");
+                    Geometry::Image([height, width, channels])
+                };
+                self.append(Step::DepthConcat(flows.len()), &flows, geometry, dtype)?
             }
             _ => unreachable!("operator admitted above"),
         };
