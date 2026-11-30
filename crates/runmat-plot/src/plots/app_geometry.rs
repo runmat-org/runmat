@@ -91,6 +91,51 @@ pub struct AppFrameGeometry {
     /// Where a primary button went down in this frame's input, if it did.
     #[cfg(feature = "egui-overlay")]
     pub(crate) primary_press: Option<[f32; 2]>,
+    /// Each painted 2-D Axes' plot box and the data limits it shows, so a
+    /// press maps to the data point under it.
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) axes_data_frames: Vec<(usize, AxesDataFrame)>,
+}
+
+/// A painted 2-D plot box (logical pixels, top-left origin) and the data
+/// limits drawn across it. Reversed limits read reversed; log axes map by
+/// the logarithm, as the ticks do.
+#[cfg(feature = "egui-overlay")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct AxesDataFrame {
+    pub(crate) plot: [f32; 4],
+    pub(crate) x: [f64; 2],
+    pub(crate) y: [f64; 2],
+    pub(crate) log: [bool; 2],
+}
+
+#[cfg(feature = "egui-overlay")]
+impl AxesDataFrame {
+    /// The data point under `point`, or None when the box or limits are
+    /// degenerate.
+    pub(crate) fn data_point(&self, point: [f32; 2]) -> Option<[f64; 2]> {
+        let [left, top, right, bottom] = self.plot.map(f64::from);
+        if right - left <= 0.0 || bottom - top <= 0.0 {
+            return None;
+        }
+        let u = (f64::from(point[0]) - left) / (right - left);
+        let v = (bottom - f64::from(point[1])) / (bottom - top);
+        let along = |fraction: f64, [lo, hi]: [f64; 2], log: bool| -> Option<f64> {
+            let value = if log {
+                if lo <= 0.0 || hi <= 0.0 {
+                    return None;
+                }
+                10f64.powf(lo.log10() + fraction * (hi.log10() - lo.log10()))
+            } else {
+                lo + fraction * (hi - lo)
+            };
+            value.is_finite().then_some(value)
+        };
+        Some([
+            along(u, self.x, self.log[0])?,
+            along(v, self.y, self.log[1])?,
+        ])
+    }
 }
 
 /// Layout of the last acknowledged pixels, independent of input admission.
@@ -917,9 +962,13 @@ enum GestureOrigin {
         editor: Option<AppEditorReceipt>,
     },
     /// A primary press on the plot box of Axes `index`, frontmost in both
-    /// the previously presented frame and this one.
+    /// the previously presented frame and this one, with the data point
+    /// under the press when the Axes is a painted 2-D plot box.
     #[cfg(feature = "egui-overlay")]
-    AxesPress { index: usize },
+    AxesPress {
+        index: usize,
+        point: Option<[f64; 2]>,
+    },
 }
 
 #[derive(Debug)]
@@ -1032,7 +1081,16 @@ impl AppSurfaceGesture {
     pub fn axes_press(&self) -> Option<usize> {
         match &self.origin {
             #[cfg(feature = "egui-overlay")]
-            GestureOrigin::AxesPress { index } => Some(*index),
+            GestureOrigin::AxesPress { index, .. } => Some(*index),
+            _ => None,
+        }
+    }
+
+    /// The data point [x y] under a primary Axes press, when known.
+    pub fn axes_press_point(&self) -> Option<[f64; 2]> {
+        match &self.origin {
+            #[cfg(feature = "egui-overlay")]
+            GestureOrigin::AxesPress { point, .. } => *point,
             _ => None,
         }
     }
@@ -1947,8 +2005,13 @@ impl AppGeometrySurface {
                 return None;
             }
             let index = attempt.previous_secondary.as_ref()?.axes_at(point)?;
+            let data = geometry
+                .axes_data_frames
+                .iter()
+                .find(|(owner, _)| *owner == index)
+                .and_then(|(_, frame)| frame.data_point(point));
             (geometry.secondary.axes_at(point) == Some(index))
-                .then_some((0, GestureOrigin::AxesPress { index }))
+                .then_some((0, GestureOrigin::AxesPress { index, point: data }))
         });
         if current
             .editor_successor
@@ -2335,6 +2398,37 @@ impl AppGeometrySurface {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "egui-overlay")]
+    #[test]
+    fn axes_press_maps_to_the_drawn_data_point() {
+        let frame = AxesDataFrame {
+            plot: [100.0, 50.0, 300.0, 250.0],
+            x: [0.0, 10.0],
+            y: [-1.0, 1.0],
+            log: [false, false],
+        };
+        assert_eq!(frame.data_point([200.0, 150.0]), Some([5.0, 0.0]));
+        assert_eq!(frame.data_point([100.0, 250.0]), Some([0.0, -1.0]));
+        // A reversed x ruler holds its limits swapped.
+        let reversed = AxesDataFrame {
+            x: [10.0, 0.0],
+            ..frame
+        };
+        assert_eq!(reversed.data_point([150.0, 50.0]), Some([7.5, 1.0]));
+        let log = AxesDataFrame {
+            x: [1.0, 100.0],
+            log: [true, false],
+            ..frame
+        };
+        let [x, _] = log.data_point([200.0, 150.0]).unwrap();
+        assert!((x - 10.0).abs() < 1e-9);
+        let degenerate = AxesDataFrame {
+            plot: [0.0, 0.0, 0.0, 10.0],
+            ..frame
+        };
+        assert_eq!(degenerate.data_point([0.0, 5.0]), None);
+    }
 
     #[test]
     fn presentation_is_exact_to_surface_attempt_figure_and_scene() {

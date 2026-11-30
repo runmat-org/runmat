@@ -1332,8 +1332,8 @@ assert(isequal(ax.XColor, [0.8 0 0]) && isequal(ax.YColor, [0 0 1]));
 assert(ax.LineWidth == 2 && strcmp(ax.TickDir, 'both'));
 assert(strcmp(ax.XDir, 'reverse') && strcmp(ax.YDir, 'reverse'));
 assert(isequal(size(ax.ColorOrder), [2 3]) && ax.UserData.k == 3);
-% Open (round 27): in the browser, measured InnerPosition/OuterPosition reads
-% still find no axes geometry (native reads work since round 27).
+ip = ax.InnerPosition;
+assert(ip(3) > 300 && ip(3) < 580 && ip(4) > 200 && ip(4) < 420, 'measured InnerPosition');
 assert(strcmp(ax.PositionConstraint, 'outerposition'));
 l = ax.XLim; ax.XLim = l;
 try; ax.Toolbar = []; error('Toolbar set accepted'); catch err; assert(contains(err.message, 'not yet in this release')); end
@@ -1349,6 +1349,8 @@ ax.InnerPosition = [80 80 480 320];
 drawnow;
 assert(strcmp(ax.PositionConstraint, 'innerposition'));
 assert(isequal(ax.InnerPosition, [80 80 480 320]));
+op = ax.OuterPosition;
+assert(op(1) < 80 && op(3) > 480, 'OuterPosition grows around the plot box');
 "#,
     )
     .await;
@@ -1415,8 +1417,11 @@ async fn uiaxes_button_down_fcn_runs_on_click_in_a_browser_figure() {
         r#"
 bdAx = uiaxes(bdFig, 'Position', [100 100 400 300]);
 plot(bdAx, 1:10, (1:10).^2);
-bdAx.UserData = 0;
-bdAx.ButtonDownFcn = @(src, event) set(src, 'UserData', src.UserData + 1);
+bdAx.UserData = [];
+% Each press appends [Button IntersectionPoint(1:3) isHit sourceIsAxes].
+bdAx.ButtonDownFcn = @(src, e) set(src, 'UserData', [src.UserData, e.Button, ...
+    e.IntersectionPoint, double(strcmp(e.EventName, 'Hit')), double(isequal(e.Source, src))]);
+bdAx.XLim = [0 10]; bdAx.YLim = [0 100];
 set(bdFig, 'Visible', 'on');
 drawnow;
 "#,
@@ -1442,9 +1447,26 @@ drawnow;
         &runtime,
         r#"
 drawnow;
-assert(bdAx.UserData == 1, 'the click ran the axes ButtonDownFcn once');
+u = bdAx.UserData;
+assert(numel(u) == 6, 'the click ran the axes ButtonDownFcn once');
+assert(u(1) == 1, 'Button is the primary button');
+assert(u(2) > 2 && u(2) < 8 && u(3) > 20 && u(3) < 80 && u(4) == 0, 'IntersectionPoint in data units');
+assert(u(5) == 1 && u(6) == 1, 'a Hit event with the Axes as Source');
+zoom(bdFig, 'on');
+drawnow;
 "#,
     )
     .await;
     assert!(after.error.is_none(), "{:?}", after.error);
+    click(runtime.capture_app_graphics_pointer_epoch(surface).unwrap()).await;
+    let zoomed = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(numel(bdAx.UserData) == 6, 'zoom mode takes the press: no ButtonDownFcn');
+zoom(bdFig, 'off');
+"#,
+    )
+    .await;
+    assert!(zoomed.error.is_none(), "{:?}", zoomed.error);
 }

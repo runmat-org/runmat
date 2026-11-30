@@ -472,6 +472,7 @@ fn select_surface_activation(
             gesture.figure(),
             gesture.scene(),
             index,
+            gesture.axes_press_point(),
         ));
     }
     if gesture.menu_revision().is_some()
