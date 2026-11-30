@@ -63,7 +63,9 @@ pub(crate) trait OwnedProcessControl:
         Err("Graph attempt has no admitted collective authority".into())
     }
     /// The submitting session's secret store, for the worker's getSecret.
-    fn secret_relay(&self) -> Option<std::sync::Arc<dyn runmat_runtime::context::SecretVaultRelay>> {
+    fn secret_relay(
+        &self,
+    ) -> Option<std::sync::Arc<dyn runmat_runtime::context::SecretVaultRelay>> {
         None
     }
 }
@@ -147,7 +149,9 @@ impl OwnedProcessControl for LocalControl<'_> {
     ) -> Result<runmat_execution::CollectiveResponse, String> {
         self.driver.collectives.execute(request, self.completion)
     }
-    fn secret_relay(&self) -> Option<std::sync::Arc<dyn runmat_runtime::context::SecretVaultRelay>> {
+    fn secret_relay(
+        &self,
+    ) -> Option<std::sync::Arc<dyn runmat_runtime::context::SecretVaultRelay>> {
         self.completion.secret_relay.clone()
     }
 }

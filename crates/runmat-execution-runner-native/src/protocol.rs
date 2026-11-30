@@ -327,9 +327,7 @@ pub enum WorkerDriverMessage {
         result: CollectiveProcessResult,
     },
     /// The session store's answer to the worker's last `SecretRequest`.
-    SecretReply {
-        reply: SecretWire,
-    },
+    SecretReply { reply: SecretWire },
     /// Graph-only cooperative cancellation for the exact running attempt.
     /// Direct keeps its previous immediate process-retirement behavior.
     CancelAttempt {

@@ -1651,9 +1651,9 @@ fn lost_pool_error<'a>(
                 lost.diagnostic
             )),
         },
-        None => ExecutionServiceError::WorkerLost(
-            "every worker in the parallel pool was lost".into(),
-        ),
+        None => {
+            ExecutionServiceError::WorkerLost("every worker in the parallel pool was lost".into())
+        }
     }
 }
 
