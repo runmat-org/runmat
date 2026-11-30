@@ -651,6 +651,89 @@ fprintf('CLIENT_QUERIES_OK\n');
     );
 }
 
+/// pctconfig forms from the R2026a reference: query, name-value pairs in
+/// every `set` form, Name=Value syntax, invalid values that change nothing,
+/// and a worker session with its own settings.
+#[test]
+fn pctconfig_queries_and_sets_session_listener_settings() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let script = workspace.path().join("pctconfig_forms.m");
+    fs::write(
+        &script,
+        r#"
+function expect_error(f, identifier)
+  caught = false;
+  try
+    f();
+  catch err
+    caught = strcmp(err.identifier, identifier);
+    if ~caught, disp(err.identifier); end
+  end
+  assert(caught, identifier);
+end
+config = pctconfig();
+assert(isstruct(config) && isscalar(config));
+assert(isequal(fieldnames(config), {'portrange'; 'hostname'}));
+assert(isequal(config.portrange, 0), 'a new session uses ephemeral ports');
+assert(ischar(config.hostname) && ~isempty(config.hostname));
+default_host = config.hostname;
+pctconfig('hostname', 'fdm4', 'portrange', [21000 22000]);
+config = pctconfig();
+assert(strcmp(config.hostname, 'fdm4'));
+assert(isequal(config.portrange, [21000 22000]) && isa(config.portrange, 'double'));
+config = pctconfig('hostname', 'desktop24.subnet6.companydomain.com');
+assert(strcmp(config.hostname, 'desktop24.subnet6.companydomain.com'));
+assert(isequal(config.portrange, [21000 22000]));
+config = pctconfig(portrange=[27370 28370]);
+assert(isequal(config.portrange, [27370 28370]));
+config = pctconfig(struct('portrange', [21000; 21010], 'hostname', "fdm5"));
+assert(isequal(config.portrange, [21000 21010]) && strcmp(config.hostname, 'fdm5'));
+config = pctconfig({'HostName', 'PortRange'}, {'10.0.0.2', 0});
+assert(strcmp(config.hostname, '10.0.0.2') && isequal(config.portrange, 0));
+config = pctconfig("portrange", int32([5000 5000]));
+assert(isequal(config.portrange, [5000 5000]));
+expect_error(@() pctconfig('portrange', [22000 21000]), 'RunMat:pctconfig:InvalidPortRange');
+expect_error(@() pctconfig('portrange', [0 10]), 'RunMat:pctconfig:InvalidPortRange');
+expect_error(@() pctconfig('portrange', [1 70000]), 'RunMat:pctconfig:InvalidPortRange');
+expect_error(@() pctconfig('portrange', [1.5 10]), 'RunMat:pctconfig:InvalidPortRange');
+expect_error(@() pctconfig('portrange', 1), 'RunMat:pctconfig:InvalidPortRange');
+expect_error(@() pctconfig('portrange', 'all'), 'RunMat:pctconfig:InvalidPortRange');
+expect_error(@() pctconfig('hostname', 'bad host'), 'RunMat:pctconfig:InvalidHostname');
+expect_error(@() pctconfig('hostname', 42), 'RunMat:pctconfig:InvalidHostname');
+expect_error(@() pctconfig('poolstarttimeout', 10), 'RunMat:pctconfig:UnknownProperty');
+expect_error(@() pctconfig('hostname'), 'RunMat:pctconfig:InvalidOptions');
+expect_error(@() pctconfig(42, 1), 'RunMat:pctconfig:InvalidOptions');
+% One invalid value leaves every setting unchanged.
+expect_error(@() pctconfig('hostname', 'other', 'portrange', [3 2]), 'RunMat:pctconfig:InvalidPortRange');
+config = pctconfig();
+assert(strcmp(config.hostname, '10.0.0.2') && isequal(config.portrange, [5000 5000]));
+% A worker session has its own settings, as with pctconfig in taskStartup.
+job = batch(@() pctconfig('portrange', [27350 27424]), 1, {});
+wait(job);
+out = fetchOutputs(job);
+assert(isequal(out{1}.portrange, [27350 27424]));
+assert(strcmp(out{1}.hostname, default_host));
+config = pctconfig();
+assert(isequal(config.portrange, [5000 5000]), 'the worker setting stays on the worker');
+fprintf('PCTCONFIG_OK\n');
+"#,
+    )
+    .expect("write pctconfig script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("PCTCONFIG_OK"),
+        "pctconfig forms failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
 /// Function jobs take CurrentFolder, EnvironmentVariables, AdditionalPaths
 /// and AutoAddClientPath, and diary(job) shows a job's Command Window
 /// output from its console journal unless CaptureDiary is false.

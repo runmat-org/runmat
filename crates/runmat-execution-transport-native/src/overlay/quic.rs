@@ -110,6 +110,15 @@ impl QuicListenerPorts {
     }
 }
 
+impl From<runmat_execution::host::ListenerPorts> for QuicListenerPorts {
+    fn from(ports: runmat_execution::host::ListenerPorts) -> Self {
+        match ports.inclusive_bounds() {
+            Some((first, last)) => Self::inclusive(first, last).unwrap_or(Self::EPHEMERAL),
+            None => Self::EPHEMERAL,
+        }
+    }
+}
+
 pub struct QuicOverlayListener {
     endpoint: Endpoint,
     limits: FrameLimits,
@@ -177,6 +186,37 @@ impl QuicOverlayListener {
             limits,
             ports,
         })
+    }
+
+    /// Open the listener for a session under its `pctconfig` settings: the
+    /// port comes from the session's port range (or is ephemeral).
+    pub fn bind_with_settings(
+        interface: SocketAddr,
+        settings: &runmat_execution::host::ListenerSettings,
+        certificate_chain: Vec<Vec<u8>>,
+        private_key_pkcs8: Vec<u8>,
+        limits: FrameLimits,
+    ) -> TransportResult<Self> {
+        Self::bind_with_ports(
+            interface,
+            settings.ports.into(),
+            certificate_chain,
+            private_key_pkcs8,
+            limits,
+        )
+    }
+
+    /// The route peers use to reach this listener: the session's hostname
+    /// with the bound port. `None` when the session has no hostname.
+    pub fn advertised_route(
+        &self,
+        settings: &runmat_execution::host::ListenerSettings,
+    ) -> TransportResult<Option<DirectQuicRoute>> {
+        let port = self.local_addr()?.port();
+        Ok(settings
+            .hostname
+            .as_ref()
+            .and_then(|name| DirectQuicRoute::new(name.authority(port))))
     }
 
     pub fn port_selection(&self) -> QuicListenerPorts {

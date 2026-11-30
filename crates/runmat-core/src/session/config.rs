@@ -224,6 +224,13 @@ impl RunMatSession {
         self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
     }
 
+    /// The session's `pctconfig` settings. A host that opens a listening
+    /// port for this session binds inside `ports` and advertises `hostname`
+    /// with the bound port.
+    pub fn listener_settings(&self) -> runmat_execution::host::ListenerSettings {
+        self.runtime_context.listener_settings()
+    }
+
     /// Install the host that executes admitted generated analysis inputs.
     pub fn install_analysis_service(
         &mut self,

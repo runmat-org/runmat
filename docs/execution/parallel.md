@@ -40,9 +40,18 @@ dctSchedulerMessage(4, 'Prepared job %d.', 17);
 
 The handler receives the formatted message as a character row. It stays with the current session. RunMat delivers every accepted level when a handler is installed and leaves the console unchanged when there is no handler.
 
-### Pending Session Configuration
+### Session Network Settings
 
-[`pctconfig`](https://www.mathworks.com/help/releases/R2026a/parallel-computing/pctconfig.html) configures session-local communication settings and returns their current values. Its documented hostname and port-range settings require a transport that owns an advertised hostname and listening-port allocation. RunMat's native execution workers currently communicate through the existing stdio transport (`run_worker_stdio`); `NativeExecutionConfig` has no corresponding listener settings. Recording text in Runtime would not configure that transport. A future implementation needs a session-owned configuration operation on the selected transport, with validation before binding and an authoritative readback. It must preserve capability and resource admission. The reference's example also shows `poolstarttimeout`, whose exact setting contract still needs verification.
+[`pctconfig`](https://www.mathworks.com/help/releases/R2026a/parallel-computing/pctconfig.html) sets the host name that peers use to reach this session and the port range for the session's listening ports. `config = pctconfig()` returns a structure with fields `portrange` and `hostname`. A new session starts with `portrange` 0 (ephemeral ports) and `hostname` set to this machine's host name.
+
+```matlab
+pctconfig('hostname', 'fdm4', 'portrange', [21000 22000]);
+config = pctconfig();
+```
+
+Properties can be given as name-value pairs, `Name=Value` syntax, a scalar structure, or a cell array of names followed by a cell array of values. `portrange` is `[minport maxport]` with `1 <= minport <= maxport <= 65535`, or 0. `hostname` is a short host name, a fully qualified domain name, or an IP address. RunMat validates every supplied value before changing either setting.
+
+The settings belong to the session and do not persist. Each worker has its own; call `pctconfig` in a worker's `taskStartup` file to set the worker's range. A native host that opens a listening port for the session binds a port in `portrange` and advertises `hostname` with that port. Local process pools talk to their workers over process pipes, and remote workers that join through the relay connect outward, so these paths open no listening port and run the same under any settings. In the browser, `pctconfig()` reports `portrange` 0 and an empty `hostname`, and changing a setting raises `RunMat:pctconfig:UnavailableInBrowser`.
 
 Use `gcp` to inspect the session pool:
 
