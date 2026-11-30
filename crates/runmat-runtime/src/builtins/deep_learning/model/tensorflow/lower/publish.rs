@@ -25,7 +25,8 @@ impl Plan<'_> {
         self.check_target(&output)
             .map_err(super::super::model_error)?;
         let options = |name: String| BTreeMap::from([(O::Name, Value::string(name))]);
-        let mut input = options("input".to_string());
+        let names = self.layer_names();
+        let mut input = options(names[0].clone());
         input.insert(O::Normalization, Value::string("none"));
         let mut layers = vec![match self.input_geometry {
             Geometry::Feature(features) => layer_object(
@@ -54,10 +55,8 @@ impl Plan<'_> {
             .iter()
             .enumerate()
             .all(|(position, inputs)| inputs.as_slice() == [position]);
-        let mut names = vec!["input".to_string()];
         for (position, step) in self.steps.into_iter().enumerate() {
-            let layer_name = format!("{}_{}", step.label(), position + 1);
-            names.push(layer_name.clone());
+            let layer_name = names[position + 1].clone();
             let layer = match step {
                 Step::Dense { weights, bias } => {
                     let weights = weights.into_tensor().map_err(super::super::model_error)?;
@@ -120,6 +119,7 @@ impl Plan<'_> {
             };
             layers.push(layer);
         }
+        let tail = names.last().expect("input layer").clone();
         let legacy_output = match output {
             Output::None => None,
             Output::Regression => Some((K::RegressionOutput, "Regression Output", vec![])),
@@ -139,14 +139,19 @@ impl Plan<'_> {
                 ))
             }
         };
-        let tail = names.last().expect("input layer").clone();
+        // MATLAB names the appended output layer after the layer it reads
+        // (`ClassificationLayer_activation_1` in the R2026a examples).
+        let output_name = match &legacy_output {
+            Some((K::ClassificationOutput, ..)) => format!("ClassificationLayer_{tail}"),
+            _ => format!("RegressionLayer_{tail}"),
+        };
         let legacy = legacy_output.is_some();
         let class = if let Some((kind, label, properties)) = legacy_output {
             layers.push(layer_object(
                 kind.class(),
                 label,
                 properties,
-                options("output".to_string()),
+                options(output_name.clone()),
                 name,
             )?);
             DAG_NETWORK
@@ -172,7 +177,7 @@ impl Plan<'_> {
             }
             if legacy {
                 sources.push(tail);
-                destinations.push("output".to_string());
+                destinations.push(output_name);
             }
             topology::connection_rows(sources, destinations, name)?
         };
@@ -185,5 +190,37 @@ impl Plan<'_> {
             name,
         )?;
         RootedValue::in_optional_context(network, runtime)
+    }
+
+    /// Layer names: the input takes the serving signature's input key (the
+    /// Keras InputLayer name), and each step takes the Keras layer scope of
+    /// the node it lowers (`model_1/conv2d_1/Conv2D` gives `conv2d_1`). A
+    /// node without a scope, or a second step in one scope (a fused Dense
+    /// activation), falls back to the operator label.
+    fn layer_names(&self) -> Vec<String> {
+        let mut names = vec![self.input.key.to_string()];
+        let mut seen = BTreeSet::from([self.input.key.to_string()]);
+        for (position, (step, node)) in self.steps.iter().zip(&self.nodes).enumerate() {
+            let scope = node.rsplit('/').nth(1).filter(|scope| !scope.is_empty());
+            let label = step.label();
+            let candidates = [
+                scope.map(str::to_string),
+                scope.map(|scope| format!("{scope}_{label}")),
+                Some(format!("{label}_{}", position + 1)),
+            ];
+            let mut chosen = candidates
+                .into_iter()
+                .flatten()
+                .find(|candidate| !seen.contains(candidate))
+                .unwrap_or_else(|| format!("{label}_{}", position + 1));
+            let mut suffix = 1;
+            while seen.contains(&chosen) {
+                suffix += 1;
+                chosen = format!("{label}_{}_{suffix}", position + 1);
+            }
+            seen.insert(chosen.clone());
+            names.push(chosen);
+        }
+        names
     }
 }

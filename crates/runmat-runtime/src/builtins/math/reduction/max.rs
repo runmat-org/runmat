@@ -44,6 +44,15 @@ pub(super) async fn max_builtin(
     {
         return crate::builtins::table::categorical_extrema_to_value(eval?);
     }
+    if matches!(&value, Value::Object(object)
+        if object.class_name().is(runmat_types::standard::DL_ARRAY))
+    {
+        return crate::builtins::deep_learning::autodiff::array_methods::dlarray_max(
+            value,
+            rest.view(),
+        )
+        .await;
+    }
     reject_pairwise_multiple_outputs(rest.view())?;
     let eval = evaluate_for_demand(runtime.as_ref(), value, rest.view(), builtin_demand()).await?;
     evaluation_to_value(eval)

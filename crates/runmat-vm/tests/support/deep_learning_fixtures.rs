@@ -107,7 +107,132 @@ pub fn doc_example_files() -> Vec<(&'static str, Vec<u8>)> {
         ),
         ("digitsDAGnet.weights.h5", digits_dag_net_weights_h5()),
         ("digitsDAGnetwithPReLU.h5", digits_dag_net_prelu_h5()),
+        ("digitsDAGnet.zip", digits_dag_net_saved_model_zip()),
     ]
+}
+
+#[path = "saved_model_writer.rs"]
+pub mod saved_model;
+
+/// `digitsDAGnet.zip` of the importTensorFlowNetwork page: the digitsDAGnet
+/// branches traced by Keras into a TensorFlow 2 SavedModel folder
+/// (`digitsDAGnet/saved_model.pb` and `digitsDAGnet/variables/`). Each
+/// operator lives in its Keras layer scope (`model_1/conv2d_1/Conv2D`), and
+/// the weights are frozen constants of our own.
+pub fn digits_dag_net_saved_model_zip() -> Vec<u8> {
+    let model = digits_dag_net_saved_model();
+    saved_model::stored_zip(&[
+        ("digitsDAGnet/", &[]),
+        ("digitsDAGnet/saved_model.pb", &model),
+        ("digitsDAGnet/variables/", &[]),
+    ])
+}
+
+/// `digitsDAGnet/saved_model.pb` of `digits_dag_net_saved_model_zip`.
+pub fn digits_dag_net_saved_model() -> Vec<u8> {
+    use saved_model::*;
+    let flow = |name: &str, port: &str| format!("model_1/{name}:{port}:0");
+    let mut nodes = Vec::new();
+    let mut flattened = Vec::new();
+    for (conv, activation, pool, flatten, size) in [
+        (
+            "conv2d_1",
+            "activation_2",
+            "max_pooling2d_1",
+            "flatten_1",
+            7i64,
+        ),
+        (
+            "conv2d_2",
+            "activation_3",
+            "max_pooling2d_2",
+            "flatten_2",
+            3,
+        ),
+    ] {
+        let kernel = format!("model_1/{conv}/Conv2D/ReadVariableOp");
+        let bias = format!("model_1/{conv}/BiasAdd/ReadVariableOp");
+        let count = (size * size * 20) as usize;
+        nodes.push(constant(&kernel, &[size, size, 1, 20], &ramp(count, 0.01)));
+        nodes.push(conv2d(
+            &format!("model_1/{conv}/Conv2D"),
+            "input_1",
+            &format!("{kernel}:output:0"),
+            "SAME",
+        ));
+        nodes.push(constant(&bias, &[20], &ramp(20, 0.001)));
+        nodes.push(bias_add(
+            &format!("model_1/{conv}/BiasAdd"),
+            &flow(&format!("{conv}/Conv2D"), "output"),
+            &format!("{bias}:output:0"),
+        ));
+        nodes.push(op(
+            &format!("model_1/{activation}/Relu"),
+            "Relu",
+            &[&flow(&format!("{conv}/BiasAdd"), "output")],
+        ));
+        nodes.push(max_pool(
+            &format!("model_1/{pool}/MaxPool"),
+            &flow(&format!("{activation}/Relu"), "activations"),
+            2,
+            "SAME",
+        ));
+        let target = format!("model_1/{flatten}/Const");
+        nodes.push(int_constant(&target, &[2], &[-1, 14 * 14 * 20]));
+        nodes.push(reshape(
+            &format!("model_1/{flatten}/Reshape"),
+            &flow(&format!("{pool}/MaxPool"), "output"),
+            &format!("{target}:output:0"),
+        ));
+        flattened.push(flow(&format!("{flatten}/Reshape"), "output"));
+    }
+    nodes.push(int_constant(
+        "model_1/concatenate_1/concat/axis",
+        &[],
+        &[-1],
+    ));
+    let operands = flattened.iter().map(String::as_str).collect::<Vec<_>>();
+    nodes.push(concat(
+        "model_1/concatenate_1/concat",
+        &operands,
+        "model_1/concatenate_1/concat/axis:output:0",
+    ));
+    nodes.push(constant(
+        "model_1/dense_1/MatMul/ReadVariableOp",
+        &[7840, 10],
+        &ramp(78_400, 0.001),
+    ));
+    nodes.push(op(
+        "model_1/dense_1/MatMul",
+        "MatMul",
+        &[
+            &flow("concatenate_1/concat", "output"),
+            "model_1/dense_1/MatMul/ReadVariableOp:output:0",
+        ],
+    ));
+    nodes.push(constant(
+        "model_1/dense_1/BiasAdd/ReadVariableOp",
+        &[10],
+        &ramp(10, 0.01),
+    ));
+    nodes.push(bias_add(
+        "model_1/dense_1/BiasAdd",
+        &flow("dense_1/MatMul", "product"),
+        "model_1/dense_1/BiasAdd/ReadVariableOp:output:0",
+    ));
+    nodes.push(op(
+        "model_1/activation_1/Softmax",
+        "Softmax",
+        &[&flow("dense_1/BiasAdd", "output")],
+    ));
+    saved_model(
+        "input_1",
+        &[-1, 28, 28, 1],
+        "activation_1",
+        10,
+        &nodes,
+        &flow("activation_1/Softmax", "softmax"),
+    )
 }
 
 #[path = "hdf5_writer.rs"]

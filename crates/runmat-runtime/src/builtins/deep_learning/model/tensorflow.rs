@@ -204,6 +204,23 @@ pub(super) async fn from_folder(
         ));
     }
     let request = request(args)?;
+    // R2023b version history: the function warns at each call.
+    crate::warnings::emit(crate::warnings::WarningRequest {
+        builtin: NAME,
+        identifier: "RunMat:importTensorFlowNetwork:ToBeRemoved",
+        message: "'importTensorFlowNetwork' is not recommended and will be removed in a \
+                  future release. To import TensorFlow models, use \
+                  importNetworkFromTensorFlow function.",
+        show_identifier: false,
+    })?;
+    let progress = |line: &str| -> BuiltinResult<()> {
+        if request.verbose {
+            use crate::console::{record_console_line, ConsoleStream};
+            record_console_line(ConsoleStream::Stdout, line.to_string())?;
+        }
+        Ok(())
+    };
+    progress("Importing the saved model...")?;
     let read = async {
         let source =
             ModelFolderInput::capture(Path::new(&request.folder), "TensorFlow SavedModel")?;
@@ -217,6 +234,7 @@ pub(super) async fn from_folder(
     .map_err(source_error)?;
     cancellation(runtime)?;
     let model = proto::Model::decode(&bytes).map_err(model_error)?;
+    progress("Translating the model, this may take a few minutes...")?;
     let mut plan = lower::admit(&model, request.image_size.as_ref()).map_err(model_error)?;
     plan.check_target(&request.output).map_err(model_error)?;
     if plan.needs_checkpoint() {
@@ -240,18 +258,12 @@ pub(super) async fn from_folder(
             None => bind.await?,
         }
     }
-    let (input, output) = (plan.input.key, plan.output.key);
     cancellation(runtime)?;
+    progress("Finished translation. Assembling network...")?;
     let _entry = runtime.map(RuntimeContext::enter);
     let network = plan.publish(request.output, runtime, NAME)?;
     source.check().map_err(source_error)?;
     cancellation(runtime)?;
-    if request.verbose {
-        use crate::console::{record_console_line, ConsoleStream};
-        record_console_line(
-            ConsoleStream::Stdout,
-            format!("Imported TensorFlow serving_default signature ({input} to {output})."),
-        )?;
-    }
+    progress("Import finished.")?;
     Ok(network)
 }

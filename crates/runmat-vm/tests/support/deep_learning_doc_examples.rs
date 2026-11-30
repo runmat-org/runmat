@@ -588,6 +588,76 @@ assert(abs(extractdata(single) + logp1) < 1e-9, "single-alignment ctc");
         "minibatchqueue",
         MINIBATCHQUEUE_EXAMPLE_3,
     ),
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importtensorflownetwork.html
+        // Examples 1 and 2. digitsDAGnet.zip is a SavedModel folder of the
+        // same structure (fixture). The DigitDataset ships only with MATLAB
+        // (toolboxdir('nnet')): the script writes image4009.png into a
+        // local DigitDataset/5 folder first.
+        "importTensorFlowNetwork",
+        "mkdir(fullfile(pwd,'DigitDataset','5'));\n\
+         imwrite(uint8(reshape(mod(0:783,256),28,28)), fullfile(pwd,'DigitDataset','5','image4009.png'));\n\
+         digitDatasetPath = fullfile(pwd,'DigitDataset');\n\
+         if ~exist('digitsDAGnet','dir')\n\
+             unzip('digitsDAGnet.zip')\n\
+         end\n\
+         modelFolder = './digitsDAGnet';\n\
+         assert(exist(fullfile(modelFolder,'variables'),'dir') == 7);\n\
+         listing = dir(modelFolder);\n\
+         assert(exist(fullfile(modelFolder,'saved_model.pb'),'file') == 2, strjoin({listing.name}, ', '));\n\
+         classNames = {'0','1','2','3','4','5','6','7','8','9'};\n\
+         text = evalc('net = importTensorFlowNetwork(modelFolder,''OutputLayerType'',''classification'',''Classes'',classNames)');\n\
+         want = {'Warning: ''importTensorFlowNetwork'' is not recommended and will be removed in a future release. To import TensorFlow models, use importNetworkFromTensorFlow function.', ...\n\
+             strjoin({'Importing the saved model...', 'Translating the model, this may take a few minutes...', ...\n\
+                 'Finished translation. Assembling network...', 'Import finished.'}, newline), ...\n\
+             '  DAGNetwork with properties:', ...\n\
+             '         Layers: [13×1 nnet.cnn.layer.Layer]', ...\n\
+             '    Connections: [13×2 table]', ...\n\
+             '     InputNames: {''input_1''}', ...\n\
+             '    OutputNames: {''ClassificationLayer_activation_1''}'};\n\
+         for k = 1:numel(want)\n\
+             assert(contains(text, want{k}), sprintf('missing %s in:\\n%s', want{k}, text));\n\
+         end\n\
+         assert(isa(net,'DAGNetwork'));\n\
+         % The suite runs every example in one session; MATLAB runs each\n\
+         % example in a fresh session, so a new figure stands in for that.\n\
+         figure;\n\
+         plot(net)\n\
+         nodes = numel(findobj(gca,'Type','text'));\n\
+         assert(nodes == 13, sprintf('plot(net) drew %d layer labels', nodes));\n\
+         title('DAG Network Architecture')\n\
+         I = imread(fullfile(digitDatasetPath,'5','image4009.png'));\n\
+         assert(isequal(size(I), [28 28]));\n\
+         assert(isequal(net.Layers(1).InputSize, [28 28 1]));\n\
+         label = classify(net,I);\n\
+         assert(iscategorical(label) && isscalar(label) && ismember(char(label), classNames));\n\
+         imshow(I)\n\
+         title(['Classification result ' char(label)])\n\
+         text = evalc('net = importTensorFlowNetwork(modelFolder,''TargetNetwork'',''dlnetwork'')');\n\
+         want = {'Import finished.', '  dlnetwork with properties:', ...\n\
+             '         Layers: [12×1 nnet.cnn.layer.Layer]', ...\n\
+             '    Connections: [12×2 table]', ...\n\
+             '     Learnables: [6×3 table]', ...\n\
+             '          State: [0×3 table]', ...\n\
+             '     InputNames: {''input_1''}', ...\n\
+             '    OutputNames: {''activation_1''}', ...\n\
+             '    Initialized: 1'};\n\
+         for k = 1:numel(want)\n\
+             assert(contains(text, want{k}), sprintf('missing %s in:\\n%s', want{k}, text));\n\
+         end\n\
+         assert(isa(net,'dlnetwork'));\n\
+         netInputSize = net.Layers(1).InputSize;\n\
+         assert(isequal(netInputSize, [28 28 1]));\n\
+         I_dlarray = dlarray(single(I),'SSCB');\n\
+         prob = predict(net,I_dlarray);\n\
+         [~,label] = max(prob);\n\
+         assert(isequal(size(prob), [10 1]) && abs(sum(extractdata(prob)) - 1) < 1e-5);\n\
+         imshow(I)\n\
+         title(['Classification result ' classNames{label}])\n\
+         assert(strcmp(classNames{label}, char(classify(importTensorFlowNetwork(modelFolder, ...\n\
+             'OutputLayerType','classification','Classes',classNames,'Verbose',false), I))));\n\
+",
+    ),
 ];
 
 const MINIBATCHQUEUE_EXAMPLE_3: &str =
