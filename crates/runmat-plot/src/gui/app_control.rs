@@ -222,14 +222,7 @@ pub(crate) fn paint_tree_with_editors(
     scroll: Option<&AppGeometryAttempt>,
     interactive: bool,
     activation: impl FnMut(AppControlActivation),
-    editor: impl FnMut(
-        &mut egui::Ui,
-        &AppControlFrame,
-        Rect,
-        Rect,
-        Id,
-        &mut AppFrameGeometry,
-    ) -> bool,
+    editor: impl FnMut(&mut egui::Ui, &AppControlFrame, Rect, Rect, Id, &mut AppFrameGeometry) -> bool,
     table_projection: impl FnMut(
         &egui::Ui,
         &UiTablePresentation,

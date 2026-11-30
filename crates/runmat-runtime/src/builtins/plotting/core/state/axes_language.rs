@@ -289,7 +289,8 @@ pub(crate) mod press {
     use crate::builtins::plotting::coordinate_admission::CoordinateWork;
     use crate::context::{
         GraphicsCallbackHostEvent, GraphicsCallbackIngress, GraphicsCallbackKind,
-        GraphicsCallbackResult, GraphicsCallbackRolePayload, GraphicsSelectedBoundCallbackResponder,
+        GraphicsCallbackResult, GraphicsCallbackRolePayload,
+        GraphicsSelectedBoundCallbackResponder,
     };
     use std::rc::Rc;
 
@@ -393,8 +394,14 @@ pub(crate) mod press {
         if state.pan_mode.enabled
             || state.zoom_mode.enabled
             || state.data_cursor_mode.enabled
-            || state.pan_axes_modes.get(&index).is_some_and(|mode| mode.enabled)
-            || state.zoom_axes_modes.get(&index).is_some_and(|mode| mode.enabled)
+            || state
+                .pan_axes_modes
+                .get(&index)
+                .is_some_and(|mode| mode.enabled)
+            || state
+                .zoom_axes_modes
+                .get(&index)
+                .is_some_and(|mode| mode.enabled)
         {
             return None;
         }

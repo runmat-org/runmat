@@ -5503,7 +5503,7 @@ mod positioned_axes_tests {
             );
             assert!(surface.presented(attempt, geometry));
         }
-        let ProgrammaticPopupResolution::Withdraw(selected)= ProgrammaticContextPopup::withdraw(
+        let ProgrammaticPopupResolution::Withdraw(selected) = ProgrammaticContextPopup::withdraw(
             figure.clone(),
             scene.clone(),
             menu.clone(),

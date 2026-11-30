@@ -217098,6 +217098,112 @@
       }
     },
     {
+      "name": "pctconfig",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "config = pctconfig()",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "config",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Structure with fields portrange and hostname holding the session's settings after the call."
+            }
+          ]
+        },
+        {
+          "label": "pctconfig(Name,Value)",
+          "inputs": [
+            {
+              "name": "Name",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "'hostname' or 'portrange' (any letter case). Also accepted: a scalar structure of properties, or a cell array of names followed by a cell array of values."
+            },
+            {
+              "name": "Value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "hostname: character vector or string scalar. portrange: [minport maxport] or 0 for ephemeral ports."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "config = pctconfig(Name,Value,...)",
+          "inputs": [
+            {
+              "name": "Name",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "'hostname' or 'portrange' (any letter case). Also accepted: a scalar structure of properties, or a cell array of names followed by a cell array of values."
+            },
+            {
+              "name": "Value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "hostname: character vector or string scalar. portrange: [minport maxport] or 0 for ephemeral ports."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "config",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Structure with fields portrange and hostname holding the session's settings after the call."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.PCTCONFIG.INVALID_OPTIONS",
+          "identifier": "RunMat:pctconfig:InvalidOptions",
+          "when": "The arguments are not name-value pairs, a scalar structure, or matching cell arrays of names and values.",
+          "message": "pctconfig expects name-value pairs, a scalar structure, or a cell array of names with a cell array of values"
+        },
+        {
+          "code": "RM.PCTCONFIG.UNKNOWN_PROPERTY",
+          "identifier": "RunMat:pctconfig:UnknownProperty",
+          "when": "A property name is neither 'hostname' nor 'portrange'.",
+          "message": "'name' is not a pctconfig property; the properties are 'hostname' and 'portrange'"
+        },
+        {
+          "code": "RM.PCTCONFIG.INVALID_PORT_RANGE",
+          "identifier": "RunMat:pctconfig:InvalidPortRange",
+          "when": "portrange is not 0 or an ordered pair of integer ports from 1 to 65535.",
+          "message": "'portrange' must be 0 for ephemeral ports or a two-element vector [minport maxport]"
+        },
+        {
+          "code": "RM.PCTCONFIG.INVALID_HOSTNAME",
+          "identifier": "RunMat:pctconfig:InvalidHostname",
+          "when": "hostname is not text, or not a valid host name or IP address.",
+          "message": "'hostname' must be a short or fully qualified host name, or an IP address"
+        },
+        {
+          "code": "RM.PCTCONFIG.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:pctconfig:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "pctconfig returns one structure"
+        },
+        {
+          "code": "RM.PCTCONFIG.UNAVAILABLE_IN_BROWSER",
+          "identifier": "RunMat:pctconfig:UnavailableInBrowser",
+          "when": "A setting is changed in the browser, where the session opens no listening ports.",
+          "message": "pctconfig settings are not yet available in the browser in this release"
+        }
+      ]
+    },
+    {
       "name": "pdf",
       "output_mode": "Fixed",
       "completion_policy": "Public",

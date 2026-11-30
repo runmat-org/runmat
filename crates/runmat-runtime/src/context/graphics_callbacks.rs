@@ -1266,7 +1266,9 @@ impl RuntimeGraphicsCallbackQueue {
             #[cfg(feature = "plot-core")]
             GraphicsReceiverKind::Axes { figure, .. }
                 if kind == GraphicsCallbackKind::AxesButtonDown
-                    && crate::builtins::plotting::state::axes_language::owned_by(selected, receiver) =>
+                    && crate::builtins::plotting::state::axes_language::owned_by(
+                        selected, receiver,
+                    ) =>
             {
                 figure
             }
