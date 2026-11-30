@@ -13,6 +13,9 @@ use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, Align2, Color32, FontFamily, FontId, Pos2, Rect, Stroke, Vec2};
 use std::sync::Arc;
 
+#[path = "text_markup/math.rs"]
+mod math;
+
 /// Size of a script relative to its enclosing text.
 const SCRIPT_SCALE: f32 = 0.7;
 
@@ -100,6 +103,11 @@ pub(crate) fn layout(
     halign: Align,
     wrap_width: f32,
 ) -> (Arc<egui::Galley>, Option<Arc<egui::Galley>>) {
+    if let Some(math) = &markup.math {
+        // Stacked fractions and roots set on their own lines; bold parts
+        // use the bold face, not glyph fills.
+        return (math::galley(ctx, math, base, halign), None);
+    }
     let (job, bold_job) = jobs(ctx, markup, base, halign, wrap_width);
     let galley = ctx.fonts(|fonts| fonts.layout_job(job));
     let bold = bold_job.map(|job| ctx.fonts(|fonts| fonts.layout_job(job)));
@@ -257,6 +265,54 @@ mod tests {
         // 'none' keeps the characters.
         let plain = parsed(&ctx, "x^2_i", TextInterpreter::None);
         assert_eq!(plain.plain_text(), "x^2_i");
+    }
+
+    #[test]
+    fn latex_fractions_stack_and_roots_draw_a_radical() {
+        let ctx = context();
+        let base = MarkupBase::new(20.0, Color32::BLACK, false);
+        let line = MarkupText::parse("$a/b$", TextInterpreter::Latex);
+        let (line, _) = layout(&ctx, &line, &base, Align::Min, f32::INFINITY);
+        let stacked = MarkupText::parse("$\\frac{a}{b}$", TextInterpreter::Latex);
+        let (stacked, bold) = layout(&ctx, &stacked, &base, Align::Min, f32::INFINITY);
+        assert!(bold.is_none());
+        // Numerator above denominator: taller than one line.
+        assert!(stacked.size().y > line.size().y * 1.5, "{:?}", stacked.rect);
+        let glyph = |galley: &egui::Galley, ch: char| {
+            galley
+                .rows
+                .iter()
+                .flat_map(|row| row.glyphs.iter())
+                .find(|glyph| glyph.chr == ch)
+                .copied()
+                .unwrap_or_else(|| panic!("glyph {ch}"))
+        };
+        let a = glyph(&stacked, 'a');
+        let b = glyph(&stacked, 'b');
+        assert!(b.pos.y > a.pos.y + 10.0, "a {:?} b {:?}", a.pos, b.pos);
+        assert!((a.pos.x - b.pos.x).abs() < 4.0, "centered parts");
+        // The bar: a glyph-free row with a mesh between the parts.
+        let bar = stacked
+            .rows
+            .iter()
+            .find(|row| row.glyphs.is_empty() && !row.visuals.mesh.is_empty())
+            .expect("fraction bar");
+        assert!(bar.visuals.mesh_bounds.center().y > a.pos.y);
+        assert!(bar.visuals.mesh_bounds.center().y < b.pos.y);
+        assert_eq!(stacked.job.text, "ab");
+        // A root's sign spans the radicand's height; centered layout is
+        // centered on x = 0 as egui galleys are.
+        let root = MarkupText::parse("$\\sqrt{x}$", TextInterpreter::Latex);
+        let (root, _) = layout(&ctx, &root, &base, Align::Center, f32::INFINITY);
+        assert!((root.rect.center().x).abs() < 0.5, "{:?}", root.rect);
+        let sign = root
+            .rows
+            .iter()
+            .find(|row| row.glyphs.is_empty())
+            .expect("radical sign");
+        let x = glyph(&root, 'x');
+        assert!(sign.visuals.mesh_bounds.min.x < x.pos.x);
+        assert!(sign.visuals.mesh_bounds.min.y < root.rows[0].rect.min.y + 1.0);
     }
 
     #[test]

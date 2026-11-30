@@ -28,14 +28,14 @@ pub(super) fn gesture(
                         if clipped.contains(*pos)
                             && (*button == PointerButton::Secondary
                                 || (*button == PointerButton::Primary
-                                    && (!frame.takes_input() || frame.kind.has_panel_body())))
+                                    && (!frame.takes_input() || frame.kind.has_container_callbacks())))
                 )
             })
         });
         // A press on a child control belongs to the child: a panel or button
         // group senses its body as a widget, so the controls painted over it
         // take the pointer first.
-        let over = if frame.kind.has_panel_body() {
+        let over = if frame.kind.has_container_callbacks() {
             ui.interact(clipped, focus.with("panel-body"), egui::Sense::click())
                 .hovered()
         } else {

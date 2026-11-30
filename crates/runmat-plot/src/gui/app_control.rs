@@ -36,7 +36,7 @@ fn presented_size_change(
     bounds: Rect,
     id: egui::Id,
 ) -> Option<runmat_value::GraphicsAppControlChoice> {
-    if !frame.kind.has_panel_body() || !frame.classic_input.size_changed {
+    if !frame.kind.has_container_callbacks() || !frame.classic_input.size_changed {
         return None;
     }
     let size = [bounds.width().round(), bounds.height().round()];
@@ -258,6 +258,10 @@ pub(crate) fn paint_tree_with_editors(
         geometry: AppFrameGeometry,
         track_tooltip: bool,
         tooltip: Option<(Rect, &'a str)>,
+        /// A frame carries one activation to the host. Once a container has
+        /// reported, the others wait for the next paint instead of marking a
+        /// dropped report as sent.
+        container_reported: bool,
     }
 
     impl<'a, F, E, T> Layout<'a, F, E, T>
@@ -352,10 +356,31 @@ pub(crate) fn paint_tree_with_editors(
             clip: Rect,
             depth: usize,
         ) {
-            if depth >= crate::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE
-                || !frame.visible
-                || !frame.is_valid()
+            if depth >= crate::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE || !frame.is_valid()
             {
+                return;
+            }
+            if !frame.visible {
+                // PickableParts 'all': an invisible uicontrol still takes
+                // ButtonDownFcn presses over its position, unpainted.
+                let input = frame.classic_input;
+                if self.interactive && input.pick_invisible && input.button_down {
+                    let clipped = clip.intersect(bounds).intersect(ui.clip_rect());
+                    if clipped.width() > 0.0 && clipped.height() > 0.0 {
+                        if let Some(choice) = app_classic_input::gesture(
+                            ui,
+                            frame,
+                            clipped,
+                            self.layer.with(frame.slot),
+                        ) {
+                            self.geometry.record_choice(frame.slot, choice);
+                            (self.activation)(AppControlActivation {
+                                slot: frame.slot,
+                                choice: Some(choice),
+                            });
+                        }
+                    }
+                }
                 return;
             }
             let clipped = clip.intersect(bounds).intersect(ui.clip_rect());
@@ -566,39 +591,8 @@ pub(crate) fn paint_tree_with_editors(
             }
             // Scrollable panel: the same wheel and scroll-request route as a
             // scrollable Grid. The panel's own region joins its scroll owner.
-            let panel_scroll = (frame.scrollable && frame.kind.has_panel_body()).then(|| {
-                let content = panel_content(bounds, frame);
-                let frames = self.frames;
-                let extent = panel_scroll_extent(
-                    content,
-                    frames
-                        .iter()
-                        .filter(|child| child.parent_slot == Some(frame.slot)),
-                );
-                let scroll = self
-                    .scroll
-                    .and_then(|attempt| attempt.grid_scroll(frame.slot, frame.parent_slot));
-                let (offset, request) = scroll.unwrap_or(([0.0; 2], None));
-                let reveal = match request {
-                    Some(GridScrollCommand::Reveal(GraphicsGridChild::AppControl(slot))) => frames
-                        .iter()
-                        .find(|child| child.slot == slot && child.parent_slot == Some(frame.slot))
-                        .map(|child| resolved_position(content, child)),
-                    _ => None,
-                };
-                let projection = panel_scroll_projection(content, extent, offset, request, reveal);
-                let viewport = panel_scroll_viewport(content, extent, &projection);
-                let owner = scroll.is_some().then(|| {
-                    let parent = self
-                        .geometry
-                        .secondary
-                        .replace_grid_scroll_owner(Some(frame.slot));
-                    self.geometry
-                        .record_grid_scroll(frame.slot, projection, parent);
-                    parent
-                });
-                (viewport, projection, owner)
-            });
+            let panel_scroll = (frame.scrollable && frame.kind.has_panel_body())
+                .then(|| self.container_scroll(frame, panel_content(bounds, frame)));
             let eligible = self.record_secondary(frame, clipped, parent_viewport);
             if let AppControlKind::TabGroup {
                 location,
@@ -762,6 +756,89 @@ pub(crate) fn paint_tree_with_editors(
         }
 
         #[allow(clippy::too_many_arguments)]
+        /// The scroll viewport, projection and previous scroll owner of a
+        /// Scrollable panel or tab whose content box is `content`: the same
+        /// wheel and scroll-request route as a scrollable Grid.
+        fn container_scroll(
+            &mut self,
+            frame: &AppControlFrame,
+            content: Rect,
+        ) -> (
+            Rect,
+            crate::plots::app_grid::GridScrollProjection,
+            Option<Option<u32>>,
+        ) {
+            let frames = self.frames;
+            let extent = panel_scroll_extent(
+                content,
+                frames
+                    .iter()
+                    .filter(|child| child.parent_slot == Some(frame.slot)),
+            );
+            let scroll = self
+                .scroll
+                .and_then(|attempt| attempt.grid_scroll(frame.slot, frame.parent_slot));
+            let (offset, request) = scroll.unwrap_or(([0.0; 2], None));
+            let reveal = match request {
+                Some(GridScrollCommand::Reveal(GraphicsGridChild::AppControl(slot))) => frames
+                    .iter()
+                    .find(|child| child.slot == slot && child.parent_slot == Some(frame.slot))
+                    .map(|child| resolved_position(content, child)),
+                _ => None,
+            };
+            let projection = panel_scroll_projection(content, extent, offset, request, reveal);
+            let viewport = panel_scroll_viewport(content, extent, &projection);
+            let owner = scroll.is_some().then(|| {
+                let parent = self
+                    .geometry
+                    .secondary
+                    .replace_grid_scroll_owner(Some(frame.slot));
+                self.geometry
+                    .record_grid_scroll(frame.slot, projection, parent);
+                parent
+            });
+            (viewport, projection, owner)
+        }
+
+        /// ButtonDownFcn and SizeChangedFcn of a tab group or tab: the
+        /// panel routes, sensed before the children so they take the
+        /// pointer first.
+        fn container_input(
+            &mut self,
+            ui: &mut egui::Ui,
+            frame: &AppControlFrame,
+            bounds: Rect,
+            clipped: Rect,
+        ) {
+            if !self.interactive {
+                return;
+            }
+            let scene = (self.frames.as_ptr() as usize, self.frames.len());
+            let reported = self.container_reported;
+            let choice =
+                app_classic_input::gesture(ui, frame, clipped, self.layer.with(frame.slot))
+                    .or_else(|| {
+                        if reported {
+                            ui.ctx().request_repaint();
+                            return None;
+                        }
+                        presented_size_change(
+                            ui,
+                            frame,
+                            bounds,
+                            self.layer.with((frame.slot, scene)),
+                        )
+                    });
+            if let Some(choice) = choice {
+                self.container_reported = true;
+                self.geometry.record_choice(frame.slot, choice);
+                (self.activation)(AppControlActivation {
+                    slot: frame.slot,
+                    choice: Some(choice),
+                });
+            }
+        }
+
         fn paint_tab_group(
             &mut self,
             ui: &mut egui::Ui,
@@ -788,6 +865,7 @@ pub(crate) fn paint_tree_with_editors(
                     inner_position: Some(parent_relative(group_parent, body)),
                 },
             );
+            self.container_input(ui, group, viewport, clip.intersect(ui.clip_rect()));
             let frames = self.frames;
             let tabs = || direct_tabs(frames, group.slot).filter(|tab| tab.visible);
             let count = tabs().count();
@@ -914,7 +992,18 @@ pub(crate) fn paint_tree_with_editors(
                         egui::Stroke::new(1.0, colors.stroke),
                         crate::overlay::OUTLINE_STROKE_KIND,
                     );
-                    self.paint(ui, Some(tab.slot), body, body_clip, depth + 2);
+                    self.container_input(ui, tab, body, body_clip);
+                    if tab.scrollable {
+                        // Tab Scrollable: the panel scroll route over the body.
+                        let (children, projection, owner) = self.container_scroll(tab, body);
+                        self.paint(ui, Some(tab.slot), children, body_clip, depth + 2);
+                        paint_panel_scroll_bars(ui, body, body_clip, &projection, colors.stroke);
+                        if let Some(parent) = owner {
+                            self.geometry.secondary.replace_grid_scroll_owner(parent);
+                        }
+                    } else {
+                        self.paint(ui, Some(tab.slot), body, body_clip, depth + 2);
+                    }
                 }
             }
         }
@@ -947,6 +1036,7 @@ pub(crate) fn paint_tree_with_editors(
         track_tooltip: frames.iter().any(|frame| !frame.tooltip.is_empty())
             && ui.input(|input| input.pointer.hover_pos().is_some() && !input.pointer.any_down()),
         tooltip: None,
+        container_reported: false,
     };
     paint.paint(ui, None, viewport, viewport, 0);
     if let Some((anchor, text)) = paint.tooltip {
@@ -1732,14 +1822,14 @@ fn control_galley(
             base.bold_family =
                 Some(crate::overlay::ui_font::control_bold_font(ctx, font.size).family);
             let markup = crate::overlay::text_markup::parsed(ctx, &frame.text, interpreter);
-            let (job, _) = crate::overlay::text_markup::jobs(
+            return crate::overlay::text_markup::layout(
                 ctx,
                 &markup,
                 &base,
                 horizontal_alignment(frame.alignment),
                 wrap_width,
-            );
-            return painter.layout_job(job);
+            )
+            .0;
         }
         let mut job = egui::text::LayoutJob::simple(frame.text.clone(), font, color, wrap_width);
         job.halign = horizontal_alignment(frame.alignment);

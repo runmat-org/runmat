@@ -25,6 +25,9 @@
 mod html;
 #[path = "text_markup/latex.rs"]
 mod latex;
+#[path = "text_markup/math.rs"]
+mod math;
+pub use math::{MathLayout, MathNode};
 
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
@@ -119,6 +122,9 @@ pub struct MarkupRun {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MarkupText {
     pub runs: Vec<MarkupRun>,
+    /// LaTeX with `\frac` or `\sqrt`: the stacked layout. `runs` then hold
+    /// the linear reading (`a/b`, `√x`).
+    pub math: Option<std::sync::Arc<MathLayout>>,
 }
 
 /// Most runs a parsed string keeps; the rest of the string stays in the last
@@ -137,15 +143,22 @@ impl MarkupText {
                 text: text.to_owned(),
                 style: MarkupStyle::default(),
             }],
+            math: None,
         }
     }
 
-    /// Parse `text` under `interpreter`. LaTeX is set in one line: a
-    /// fraction reads `a/b` and a root `√x`, with scripts raised and lowered.
+    /// Parse `text` under `interpreter`. LaTeX fractions and roots also get
+    /// the stacked [`MathLayout`]; the runs keep their linear reading.
     pub fn parse(text: &str, interpreter: TextInterpreter) -> Self {
         match interpreter {
             TextInterpreter::Tex => parse_tex(text),
-            TextInterpreter::Latex => parse_tex(&latex::to_tex(text)),
+            TextInterpreter::Latex => {
+                let mut markup = parse_tex(&latex::to_tex(text));
+                markup.math = latex::to_structured_tex(text).map(|structured| {
+                    std::sync::Arc::new(MathLayout::from_runs(&parse_tex(&structured).runs))
+                });
+                markup
+            }
             TextInterpreter::Html => html::parse(text),
             TextInterpreter::None => Self::plain(text),
         }
@@ -771,6 +784,57 @@ mod tests {
             MarkupText::parse("costs $5", TextInterpreter::Latex).plain_text(),
             "costs $5"
         );
+    }
+
+    #[test]
+    fn latex_fractions_and_roots_get_the_stacked_layout() {
+        let parsed = MarkupText::parse(
+            "$\\frac{a}{b+1} + \\sqrt[3]{x^2}$ and \\\\ $\\alpha$",
+            TextInterpreter::Latex,
+        );
+        // The runs keep the linear reading.
+        assert_eq!(parsed.plain_text(), "a/(b+1)+3√(x2) and \n α");
+        let math = parsed.math.as_ref().expect("stacked layout");
+        assert_eq!(math.lines.len(), 2);
+        let MathNode::Fraction {
+            numerator,
+            denominator,
+            ..
+        } = &math.lines[0][0]
+        else {
+            panic!("a fraction first: {:?}", math.lines[0]);
+        };
+        assert!(matches!(&numerator[..], [MathNode::Run(run)] if run.text == "a"));
+        let denominator: String = denominator
+            .iter()
+            .map(|node| match node {
+                MathNode::Run(run) => run.text.clone(),
+                _ => panic!("text denominator"),
+            })
+            .collect();
+        assert_eq!(denominator, "b+1");
+        let root = math.lines[0]
+            .iter()
+            .find_map(|node| match node {
+                MathNode::Root {
+                    index, radicand, ..
+                } => Some((index, radicand)),
+                _ => None,
+            })
+            .expect("a root");
+        assert!(matches!(&root.0[..], [MathNode::Run(run)] if run.text == "3"));
+        assert!(root.1.iter().any(
+            |node| matches!(node, MathNode::Run(run) if run.text == "2" && run.style.script == 1)
+        ));
+        assert_eq!(math.plain_text(), "a/b+1+3√x2 and \n α");
+        // Without fractions or roots, LaTeX stays one line of runs.
+        assert!(MarkupText::parse("$x^2$", TextInterpreter::Latex)
+            .math
+            .is_none());
+        // Typed mark characters print as the replacement character.
+        let typed = MarkupText::parse("$\u{e000}x$", TextInterpreter::Latex);
+        assert!(typed.math.is_none());
+        assert_eq!(typed.plain_text(), "\u{fffd}x");
     }
 
     #[test]

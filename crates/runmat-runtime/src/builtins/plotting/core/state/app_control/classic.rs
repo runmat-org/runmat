@@ -34,6 +34,9 @@ pub(super) struct ControlRange {
     pub(super) hit_test: bool,
     pub(super) selected: bool,
     pub(super) selection_highlight: bool,
+    /// PickableParts (R2026a UIControl properties): 'visible', 'all' or
+    /// 'none'.
+    pub(super) pickable_parts: PickableParts,
     /// Enable 'inactive': painted enabled, no input (projected into
     /// `AppClassicInput::inactive`; `frame.enabled` stays true).
     pub(super) inactive: bool,
@@ -61,10 +64,45 @@ impl Default for ControlRange {
             hit_test: true,
             selected: false,
             selection_highlight: true,
+            pickable_parts: PickableParts::Visible,
             inactive: false,
             scrollable: false,
             auto_resize_children: true,
             parent_size: [560.0, 420.0],
+        }
+    }
+}
+
+/// Which clicks a uicontrol can capture: only while visible, also while
+/// invisible ('all'), or none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PickableParts {
+    Visible,
+    All,
+    None,
+}
+
+impl PickableParts {
+    pub(super) fn parse(value: &Value, name: &'static str) -> BuiltinResult<Self> {
+        match super::language::text(value, 8, name)?
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "visible" => Ok(Self::Visible),
+            "all" => Ok(Self::All),
+            "none" => Ok(Self::None),
+            _ => Err(super::failure(
+                name,
+                "PickableParts must be 'visible', 'all' or 'none'",
+            )),
+        }
+    }
+
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::Visible => "visible",
+            Self::All => "all",
+            Self::None => "none",
         }
     }
 }
@@ -460,6 +498,7 @@ pub(super) fn read(
         "interruptible" => switch(range.interruptible),
         "busyaction" => text(if range.busy_cancel { "cancel" } else { "queue" }),
         "hittest" => switch(range.hit_test),
+        "pickableparts" => text(range.pickable_parts.as_str()),
         "selected" => switch(range.selected),
         "selectionhighlight" => switch(range.selection_highlight),
         _ => return Ok(None),
@@ -477,7 +516,8 @@ pub(super) fn project_input(
         key_press: callbacks[1],
         key_release: callbacks[2],
         size_changed: callbacks[3] || callbacks[4],
-        hit_test_off: !range.hit_test,
+        hit_test_off: !range.hit_test || range.pickable_parts == PickableParts::None,
+        pick_invisible: range.pickable_parts == PickableParts::All,
         highlighted: range.selected && range.selection_highlight,
         inactive: range.inactive,
     };

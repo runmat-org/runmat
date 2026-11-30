@@ -616,6 +616,19 @@ struct FigureState {
 }
 
 impl FigureState {
+    /// App Figures and Figures that host callback-bearing app objects outlive
+    /// the request that created them.
+    fn keeps_running(&self) -> bool {
+        #[cfg(any(test, feature = "app-ui"))]
+        let has_menus = self.app_menus.has_entries();
+        #[cfg(not(any(test, feature = "app-ui")))]
+        let has_menus = false;
+        self.figure.kind() == FigureKind::Ui
+            || has_menus
+            || !self.app_controls.is_empty()
+            || !self.ui_table_receivers.is_empty()
+    }
+
     fn has_menu_discovery(&self) -> bool {
         #[cfg(any(test, feature = "app-ui"))]
         return self.app_menus.has_entries();
@@ -5135,6 +5148,42 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
 
 pub fn close_figure(target: Option<FigureHandle>) -> Result<FigureHandle, FigureError> {
     close_figure_selected(target, |_| true)
+}
+
+/// The exact receiver of every open Figure, by number.
+pub fn figure_receivers() -> Vec<(FigureHandle, GraphicsReceiverRef)> {
+    let reg = registry();
+    reg.figures
+        .iter()
+        .filter_map(|(handle, state)| {
+            state
+                .figure_receiver
+                .clone()
+                .map(|receiver| (*handle, receiver))
+        })
+        .collect()
+}
+
+/// Close a Figure that a finished request left behind, by its exact
+/// receiver. A Figure that keeps running stays open: an app (uifigure)
+/// Figure, a Figure that hosts app controls, menus or tables (the objects
+/// that carry callbacks), and a Figure that a web surface presents.
+/// Returns true when the Figure closed.
+pub fn close_unretained_figure(receiver: &GraphicsReceiverRef) -> bool {
+    let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
+        return false;
+    };
+    if super::web::figure_bound_to_surface(figure, receiver) {
+        return false;
+    }
+    close_figure_selected(Some(FigureHandle::from(figure)), |state| {
+        state
+            .figure_receiver
+            .as_ref()
+            .is_some_and(|current| current.shares_lease(receiver))
+            && !state.keeps_running()
+    })
+    .is_ok()
 }
 
 pub(crate) fn close_figure_receiver(

@@ -506,7 +506,7 @@ pub(super) fn action_matches(
                         GraphicsCallbackKind::AppControlButtonDown
                             | GraphicsCallbackKind::AppPanelSizeChanged
                             | GraphicsCallbackKind::AppPanelResize
-                    ) && frame.kind.has_panel_body())
+                    ) && frame.kind.has_container_callbacks())
                     || (role == GraphicsCallbackKind::AppEditorDraft && frame.kind.is_edit_field()))
                 && (!activating
                     || ((frame.takes_input()
@@ -516,7 +516,14 @@ pub(super) fn action_matches(
                                 | GraphicsCallbackKind::AppPanelSizeChanged
                                 | GraphicsCallbackKind::AppPanelResize
                         ))
-                        && visible_in_hierarchy(state.figure.app_control_frames(), slot)))
+                        && (visible_in_hierarchy(state.figure.app_control_frames(), slot)
+                            // PickableParts 'all': an invisible uicontrol in a
+                            // visible parent takes ButtonDownFcn presses.
+                            || (role == GraphicsCallbackKind::AppControlButtonDown
+                                && frame.classic_input.pick_invisible
+                                && frame.parent_slot.is_none_or(|parent| {
+                                    visible_in_hierarchy(state.figure.app_control_frames(), parent)
+                                })))))
         })
 }
 
@@ -1261,12 +1268,22 @@ pub(crate) fn read(
             .map(Value::Tensor)
             .map_err(|_| failure(builtin, "control position cannot be materialized"));
     }
-    if frame.kind.has_panel_body() {
+    if frame.kind.has_container_callbacks() {
         if let Some(value) = panel::read(&frame, &classic_range, parent_size, name, builtin)? {
             work.check()?;
             selection
                 .ensure_current()
                 .map_err(|error| map_figure_error(builtin, error))?;
+            return Ok(value);
+        }
+        if let Some(value) = tabs::read_in_units(
+            selection,
+            &frame,
+            classic_range.units,
+            parent_size,
+            name,
+            builtin,
+        )? {
             return Ok(value);
         }
     }
@@ -1318,9 +1335,10 @@ pub(crate) fn read(
         {
             activation::read_action(runtime, action)?
         }
-        "buttondownfcn" | "sizechangedfcn" | "resizefcn" if frame.kind.has_panel_body() => {
+        "buttondownfcn" | "sizechangedfcn" if frame.kind.has_container_callbacks() => {
             activation::read_action(runtime, action)?
         }
+        "resizefcn" if frame.kind.has_panel_body() => activation::read_action(runtime, action)?,
         "min" if class == runmat_types::standard::UI_CONTROL && classic::has_range(frame.kind) => {
             Value::Num(classic_range.min)
         }

@@ -8,7 +8,9 @@
 use super::classic::{self, ControlRange};
 use super::language::{number, numeric_row, on_off, parse_color, text};
 use crate::BuiltinResult;
-use runmat_plot::plots::app_control::{AppBorderType, AppControlFrame, MAX_APP_PANEL_BORDER_WIDTH};
+use runmat_plot::plots::app_control::{
+    AppBorderType, AppControlFrame, AppControlKind, MAX_APP_PANEL_BORDER_WIDTH,
+};
 use runmat_value::{CharArray, Tensor, Value};
 
 /// A color that also accepts `[]` (the theme color).
@@ -16,6 +18,35 @@ fn optional_color(value: &Value, name: &'static str) -> BuiltinResult<Option<[f6
     match value {
         Value::Tensor(tensor) if tensor.is_empty() => Ok(None),
         _ => parse_color(value, name).map(Some),
+    }
+}
+
+/// The properties a tab group or tab takes from this owner (R2026a TabGroup
+/// and Tab pages). The others (Title, colors, TabLocation, SelectedTab and
+/// so on) belong to the tab owner. A tab's Position is read-only and
+/// relative to its group's body, so a tab stores only its Units.
+fn tab_owned(kind: AppControlKind, key: &str) -> bool {
+    match kind {
+        AppControlKind::TabGroup { .. } => matches!(
+            key,
+            "units"
+                | "position"
+                | "outerposition"
+                | "autoresizechildren"
+                | "interruptible"
+                | "busyaction"
+                | "hittest"
+        ),
+        AppControlKind::Tab => matches!(
+            key,
+            "units"
+                | "scrollable"
+                | "autoresizechildren"
+                | "interruptible"
+                | "busyaction"
+                | "hittest"
+        ),
+        _ => true,
     }
 }
 
@@ -28,7 +59,13 @@ pub(super) fn edit(
     value: &Value,
     name: &'static str,
 ) -> BuiltinResult<bool> {
+    if !tab_owned(frame.kind, key) {
+        return Ok(false);
+    }
     match key {
+        "units" if frame.kind == AppControlKind::Tab => {
+            range.units = classic::Units::parse(value, name)?;
+        }
         "units" => {
             range.units = classic::Units::parse(value, name)?;
             classic::retarget_units(frame, range);
@@ -112,7 +149,11 @@ pub(super) fn read(
             .map_err(|_| super::failure(name, "panel position cannot be materialized"))
     };
     let text = |text: &str| Value::CharArray(CharArray::new_row(text));
-    Ok(Some(match property.to_ascii_lowercase().as_str() {
+    let property = property.to_ascii_lowercase();
+    if !tab_owned(frame.kind, &property) {
+        return Ok(None);
+    }
+    Ok(Some(match property.as_str() {
         "position" | "outerposition" => row(classic::position_in_units(frame, range, parent_size))?,
         // The content box: inside the border and below the title.
         "innerposition" => {

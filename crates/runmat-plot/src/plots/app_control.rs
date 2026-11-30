@@ -446,8 +446,12 @@ pub struct AppClassicInput {
     /// Report the presented size of a panel or button group when it first
     /// shows and when it changes (SizeChangedFcn or ResizeFcn).
     pub size_changed: bool,
-    /// HitTest 'off': pointer presses never select this control.
+    /// HitTest 'off' or PickableParts 'none': pointer presses never select
+    /// this control.
     pub hit_test_off: bool,
+    /// PickableParts 'all': an invisible control still reports ButtonDown
+    /// for presses over its position.
+    pub pick_invisible: bool,
     /// Enable 'inactive': the control paints as enabled and takes no
     /// pointer or key input; a left press reports ButtonDown.
     pub inactive: bool,
@@ -721,7 +725,7 @@ impl AppControlFrame {
                     && rect[2] >= 0.0
                     && rect[3] >= 0.0
             })
-            && (!self.scrollable || self.kind.has_panel_body())
+            && (!self.scrollable || self.kind.scrolls())
             && (!self.read_only || self.kind.is_edit_field())
             && self.points.is_finite()
             && 0.0 < self.points
@@ -1014,6 +1018,17 @@ impl AppControlKind {
 
     pub fn has_panel_body(self) -> bool {
         matches!(self, Self::Panel | Self::ButtonGroup)
+    }
+
+    /// Containers with Scrollable: panels, button groups and tabs.
+    pub fn scrolls(self) -> bool {
+        self.has_panel_body() || self == Self::Tab
+    }
+
+    /// Containers with Units, AutoResizeChildren, ButtonDownFcn and
+    /// SizeChangedFcn (R2026a Panel, ButtonGroup, TabGroup and Tab pages).
+    pub fn has_container_callbacks(self) -> bool {
+        self.has_panel_body() || matches!(self, Self::TabGroup { .. } | Self::Tab)
     }
 }
 

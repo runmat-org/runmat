@@ -97,6 +97,9 @@ pub(crate) mod wasm {
         fresh_reservation: std::rc::Weak<()>,
         renderer: WebRenderer,
         bound_target: Option<BoundSurfaceTarget>,
+        /// The exact Figure a Figure binding presents. A closed Figure's
+        /// number can be reissued; the surface follows the receiver.
+        figure_receiver: Option<runmat_value::GraphicsReceiverRef>,
         last_revision: Option<u64>,
         geometry_presentation: GeometryScenePresentation,
         geometry_pick_index: Option<CachedGeometryPickIndex>,
@@ -110,6 +113,7 @@ pub(crate) mod wasm {
         ) {
             self.renderer.clear_selected_app_geometry();
             self.bound_target = target;
+            self.figure_receiver = None;
             if let Some(wake) = std::mem::take(&mut self.binding).retire() {
                 // Wake only after releasing the surface map borrow. Unwatched
                 // rebinds need no allocation for the retirement list.
@@ -117,6 +121,33 @@ pub(crate) mod wasm {
             }
             self.fresh_reservation = std::rc::Weak::new();
         }
+
+        fn bind_figure(
+            &mut self,
+            handle: u32,
+            receiver: Option<runmat_value::GraphicsReceiverRef>,
+            retired: &mut Vec<WakeSurfaceLifetime>,
+        ) {
+            self.replace_binding(Some(BoundSurfaceTarget::Figure(handle)), retired);
+            self.figure_receiver = receiver;
+        }
+
+        fn presents_figure(
+            &self,
+            handle: u32,
+            receiver: Option<&runmat_value::GraphicsReceiverRef>,
+        ) -> bool {
+            self.bound_target == Some(BoundSurfaceTarget::Figure(handle))
+                && self.figure_receiver.as_ref() == receiver
+        }
+    }
+
+    /// Resolve the exact receiver before borrowing the surface map, so the
+    /// plot registry is never locked while the map is borrowed.
+    fn live_figure_receiver(handle: u32) -> Option<runmat_value::GraphicsReceiverRef> {
+        crate::builtins::plotting::state::figure_graphics_receiver(FigureHandle::from(handle))
+            .ok()
+            .flatten()
     }
 
     struct CachedGeometryPickIndex {
@@ -149,6 +180,7 @@ pub(crate) mod wasm {
                         fresh_reservation: std::rc::Weak::new(),
                         renderer,
                         bound_target: None,
+                        figure_receiver: None,
                         last_revision: None,
                         geometry_presentation: GeometryScenePresentation::default(),
                         geometry_pick_index: None,
@@ -779,7 +811,7 @@ pub(crate) mod wasm {
                         "first app scene or provisional Figure retired",
                     )));
                 }
-                entry.replace_binding(Some(BoundSurfaceTarget::Figure(figure)), &mut retired);
+                entry.bind_figure(figure, Some(receiver.clone()), &mut retired);
                 port.bind_first_scene(&entry.binding, receiver.clone());
             }
             validate_selected_surface(entry, port, runtime, receiver, scene.scene())
@@ -868,7 +900,16 @@ pub(crate) mod wasm {
         SURFACES.with(|slot| {
             let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             for entry in map.values_mut() {
-                if entry.bound_target == Some(BoundSurfaceTarget::Figure(handle)) {
+                // A Closed notice names a number. Clear only a surface whose
+                // exact Figure retired, never a live Figure with that number.
+                let retired_figure = match entry.figure_receiver.as_ref() {
+                    Some(receiver) => {
+                        crate::builtins::plotting::state::figure_receiver_retired(receiver)
+                    }
+                    None => true,
+                };
+                if entry.bound_target == Some(BoundSurfaceTarget::Figure(handle)) && retired_figure
+                {
                     entry.replace_binding(None, &mut retired);
                     entry.last_revision = None;
                     entry.geometry_pick_index = None;
@@ -879,6 +920,24 @@ pub(crate) mod wasm {
                 }
             }
             Ok(())
+        })
+    }
+
+    pub(super) fn figure_bound_to_surface_impl(
+        handle: u32,
+        receiver: &runmat_value::GraphicsReceiverRef,
+    ) -> bool {
+        // A busy owner may be presenting this Figure; keep it.
+        SURFACES.with(|slot| {
+            slot.try_borrow().map_or(true, |map| {
+                map.values().any(|entry| {
+                    entry.bound_target == Some(BoundSurfaceTarget::Figure(handle))
+                        && entry
+                            .figure_receiver
+                            .as_ref()
+                            .is_none_or(|bound| bound == receiver)
+                })
+            })
         })
     }
 
@@ -929,6 +988,7 @@ pub(crate) mod wasm {
     }
 
     pub(super) fn bind_surface_to_figure_impl(surface_id: u32, handle: u32) -> BuiltinResult<()> {
+        let receiver = live_figure_receiver(handle);
         let mut retired = Vec::new();
         SURFACES.with(|slot| {
             let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
@@ -942,7 +1002,7 @@ pub(crate) mod wasm {
                     "surface is reserved for its original Runtime's fresh Figure",
                 ));
             }
-            entry.replace_binding(Some(BoundSurfaceTarget::Figure(handle)), &mut retired);
+            entry.bind_figure(handle, receiver, &mut retired);
             // Force a re-prime on next present.
             entry.last_revision = None;
             Ok(())
@@ -1000,7 +1060,8 @@ pub(crate) mod wasm {
         surface_id: u32,
         handle: u32,
     ) -> BuiltinResult<()> {
-        // "Better" path: only invalidate cached render data if the handle actually changes.
+        // Only invalidate cached render data if the exact Figure changes.
+        let receiver = live_figure_receiver(handle);
         let mut retired = Vec::new();
         SURFACES.with(|slot| {
             let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
@@ -1009,13 +1070,13 @@ pub(crate) mod wasm {
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
                 ))
             })?;
-            if entry.bound_target != Some(BoundSurfaceTarget::Figure(handle)) {
+            if !entry.presents_figure(handle, receiver.as_ref()) {
                 if entry.fresh_reservation.upgrade().is_some() {
                     return Err(web_error(
                         "surface is reserved for its original Runtime's fresh Figure",
                     ));
                 }
-                entry.replace_binding(Some(BoundSurfaceTarget::Figure(handle)), &mut retired);
+                entry.bind_figure(handle, receiver, &mut retired);
                 entry.last_revision = None;
                 entry.geometry_pick_index = None;
             }
@@ -1521,6 +1582,13 @@ pub(crate) mod wasm {
 
     pub(super) fn detach_surface_impl(_surface_id: u32) {}
 
+    pub(super) fn figure_bound_to_surface_impl(
+        _handle: u32,
+        _receiver: &runmat_value::GraphicsReceiverRef,
+    ) -> bool {
+        false
+    }
+
     pub(super) fn clear_closed_figure_surfaces_impl(_handle: u32) -> BuiltinResult<()> {
         Err(web_error(ERR_PLOTTING_UNAVAILABLE))
     }
@@ -1655,6 +1723,11 @@ pub fn install_surface(surface_id: u32, renderer: wasm::RendererType) -> Builtin
 
 pub fn detach_surface(surface_id: u32) {
     wasm::detach_surface_impl(surface_id)
+}
+
+/// True when a web surface presents this exact Figure.
+pub fn figure_bound_to_surface(handle: u32, receiver: &runmat_value::GraphicsReceiverRef) -> bool {
+    wasm::figure_bound_to_surface_impl(handle, receiver)
 }
 
 pub fn clear_closed_figure_surfaces(handle: u32) -> BuiltinResult<()> {

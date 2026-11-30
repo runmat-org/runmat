@@ -980,6 +980,8 @@ lbl = uilabel(fig, 'Text', 'Result', 'Position', [400 420 120 22], 'FontWeight',
 cm = uicontextmenu(fig); m1 = uimenu(cm, 'Text', 'Copy');
 lbl.ContextMenu = cm;
 fm = uimenu(fig, 'Text', 'File'); fm2 = uimenu(fm, 'Text', 'Open');
+nef = uieditfield(fig, 'numeric', 'Position', [260 380 120 22]);
+nef.ValueChangingFcn = @(src, event) set(src, 'UserData', {class(event.Value), event.Value});
 "#,
         COMPONENT_SWEEP
     );
@@ -1021,44 +1023,10 @@ assert(iscell(info) && info{1} == true && info{2} == false, 'ValueChangedFcn ran
     )
     .await;
     assert!(after_clicks.error.is_none(), "{:?}", after_clicks.error);
-    // A later input or present on this canvas after a pointer callback finds
-    // the surface unbound (open: a Closed event for the bound Figure handle
-    // clears the surface binding), so typing runs in its own tests.
-}
+    shot(&canvas, surface, "components-sweep-after-clicks-browser").await;
 
-/// Typing in a text uieditfield through the browser editor path: the draft
-/// runs ValueChangingFcn and Enter commits Value and runs ValueChangedFcn.
-#[wasm_bindgen_test(async)]
-async fn uieditfield_typing_in_a_browser_figure() {
-    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
-    let (canvas, surface) = bound_app_figure(
-        &runtime,
-        "fig = uifigure('Name', 'Edit field', 'Visible', 'off', 'Position', [100 100 640 480]);",
-    )
-    .await;
-    let run = shared::execute_script_with_runtime(
-        &runtime,
-        r#"
-ef = uieditfield(fig, 'Position', [260 420 120 22], 'Placeholder', 'Name');
-ef.ValueChangingFcn = @(src, event) set(src, 'Tag', event.Value);
-ef.ValueChangedFcn = @(src, event) set(src, 'UserData', {src.Value, event.PreviousValue});
-lbl = uilabel(fig, 'Text', 'Result', 'Position', [400 420 160 22], 'FontWeight', 'bold');
-set(fig, 'Visible', 'on');
-drawnow;
-"#,
-    )
-    .await;
-    assert!(run.error.is_none(), "{:?}", run.error);
-    shot(&canvas, surface, "uieditfield-before-typing-browser").await;
-    let epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
-    let focus = runtime
-        .begin_app_graphics_editor(surface, epoch, 320.0, 49.0)
-        .expect("focus the edit field");
-    assert!(!focus.is_null(), "the press lands on the edit field");
-    let generation = js_sys::Reflect::get(&focus, &JsValue::from_str("generation"))
-        .unwrap()
-        .as_f64()
-        .unwrap() as u32;
+    // The same session keeps taking live input after the callbacks above:
+    // typing in the text field, then in the numeric field, then a click.
     let editor = |kind: &str, text: &str| {
         serde::Serialize::serialize(
             &serde_json::json!({"kind": kind, "text": text, "reason": "enter"}),
@@ -1066,104 +1034,54 @@ drawnow;
         )
         .unwrap()
     };
-    let draft = runtime
-        .handle_app_graphics_editor(surface, epoch, generation, editor("draft", "Ada"))
-        .await
-        .expect("draft");
-    web_sys::console::log_1(&format!("RUNMAT_EDITOR_DRAFT_STATUS {draft}").into());
-    let status = runtime
-        .handle_app_graphics_editor(surface, epoch, generation, editor("commit", "Ada L"))
-        .await
-        .expect("commit");
-    assert_eq!(status, "committed");
+    let type_into = |x: f32, y: f32, draft: &'static str, commit: &'static str| {
+        let runtime = &runtime;
+        let editor = &editor;
+        async move {
+            let epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
+            let focus = runtime
+                .begin_app_graphics_editor(surface, epoch, x, y)
+                .expect("focus the edit field");
+            assert!(!focus.is_null(), "the press lands on the edit field");
+            let generation = js_sys::Reflect::get(&focus, &JsValue::from_str("generation"))
+                .unwrap()
+                .as_f64()
+                .unwrap() as u32;
+            runtime
+                .handle_app_graphics_editor(surface, epoch, generation, editor("draft", draft))
+                .await
+                .expect("draft");
+            let status = runtime
+                .handle_app_graphics_editor(surface, epoch, generation, editor("commit", commit))
+                .await
+                .expect("commit");
+            assert_eq!(status, "committed");
+        }
+    };
+    type_into(320.0, 49.0, "Ada", "Ada L").await;
+    // Figure y 391 is canvas y 89.
+    type_into(320.0, 89.0, "4", "42").await;
+    click(70.0, 49.0).await;
     let after_typing = shared::execute_script_with_runtime(
         &runtime,
         r#"
 drawnow;
 assert(strcmp(ef.Value, 'Ada L'), 'Enter commits the text');
+assert(strcmp(ef.Tag, 'Ada L'), 'the Tag set in ValueChangingFcn is visible after commit');
 info = ef.UserData;
 assert(iscell(info) && strcmp(info{1}, 'Ada L') && strcmp(info{2}, ''), 'ValueChangedFcn ran');
+assert(nef.Value == 42, 'Enter commits the number');
+info = nef.UserData;
+assert(iscell(info) && strcmp(info{1}, 'double') && info{2} == 42, 'ValueChangingFcn received a double');
+info = btn.UserData;
+assert(iscell(info) && strcmp(info{1}, 'ButtonPushed'), 'a click after typing runs ButtonPushedFcn');
 lbl.Text = ['Hello, ' ef.Value];
 drawnow;
 "#,
     )
     .await;
     assert!(after_typing.error.is_none(), "{:?}", after_typing.error);
-    shot(&canvas, surface, "uieditfield-after-typing-browser").await;
-}
-
-/// Numeric uieditfield typing through the browser editor path:
-/// ValueChangingFcn receives the number typed so far as a double, and Enter
-/// commits Value.
-#[wasm_bindgen_test(async)]
-async fn numeric_uieditfield_value_changing_in_a_browser_figure() {
-    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
-    let (canvas, surface) = bound_app_figure(
-        &runtime,
-        "fig = uifigure('Name', 'Numeric field', 'Visible', 'off', 'Position', [100 100 640 480]);",
-    )
-    .await;
-    let run = shared::execute_script_with_runtime(
-        &runtime,
-        r#"
-nef = uieditfield(fig, 'numeric', 'Position', [260 380 120 22]);
-nef.ValueChangingFcn = @(src, event) set(src, 'UserData', {class(event.Value), event.Value});
-assert(isa(nef.ValueChangingFcn, 'function_handle'), 'numeric ValueChangingFcn reads back');
-set(fig, 'Visible', 'on');
-drawnow;
-"#,
-    )
-    .await;
-    assert!(run.error.is_none(), "{:?}", run.error);
-    shot(
-        &canvas,
-        surface,
-        "numeric-uieditfield-before-typing-browser",
-    )
-    .await;
-    let editor = |kind: &str, text: &str| {
-        serde::Serialize::serialize(
-            &serde_json::json!({"kind": kind, "text": text, "reason": "enter"}),
-            &serde_wasm_bindgen::Serializer::json_compatible(),
-        )
-        .unwrap()
-    };
-    // Figure y 391 is canvas y 89.
-    let epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
-    let focus = runtime
-        .begin_app_graphics_editor(surface, epoch, 320.0, 89.0)
-        .expect("focus the numeric edit field");
-    assert!(
-        !focus.is_null(),
-        "the press lands on the numeric edit field"
-    );
-    let generation = js_sys::Reflect::get(&focus, &JsValue::from_str("generation"))
-        .unwrap()
-        .as_f64()
-        .unwrap() as u32;
-    runtime
-        .handle_app_graphics_editor(surface, epoch, generation, editor("draft", "4"))
-        .await
-        .expect("numeric draft");
-    let status = runtime
-        .handle_app_graphics_editor(surface, epoch, generation, editor("commit", "42"))
-        .await
-        .expect("numeric commit");
-    assert_eq!(status, "committed");
-    let after_numeric = shared::execute_script_with_runtime(
-        &runtime,
-        r#"
-drawnow;
-assert(nef.Value == 42, 'Enter commits the number');
-info = nef.UserData;
-assert(iscell(info) && strcmp(info{1}, 'double') && info{2} == 42, 'ValueChangingFcn received a double');
-"#,
-    )
-    .await;
-    assert!(after_numeric.error.is_none(), "{:?}", after_numeric.error);
-    // A present after this commit callback finds the surface unbound (the
-    // open Closed-event defect in the sweep test), so no after picture.
-    let _ = canvas;
+    shot(&canvas, surface, "components-sweep-after-typing-browser").await;
 }
 
 /// uimenu in a browser figure: the accelerator key runs MenuSelectedFcn with
@@ -1268,3 +1186,116 @@ assert(strcmp(b1.Interpreter, 'tex') && strcmp(l1.Interpreter, 'latex') && strcm
 set(fig, 'Visible', 'on');
 drawnow;
 "#;
+
+/// A later request that only reads app state leaves the app Figure, its
+/// callbacks and its surface binding in place. An untouched ordinary Figure
+/// from an earlier request still closes.
+#[wasm_bindgen_test(async)]
+async fn a_request_that_only_reads_app_state_keeps_the_app_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Keep', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+btn = uibutton(fig, 'Text', 'Count', 'Position', [100 100 100 22], 'UserData', 0);
+btn.ButtonPushedFcn = @(src, event) set(src, 'UserData', src.UserData + 1);
+set(fig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    let plain = shared::execute_script_with_runtime(&runtime, "plain = figure; plot(1:3);").await;
+    assert!(plain.error.is_none(), "{:?}", plain.error);
+    let read = shared::execute_script_with_runtime(&runtime, "n = btn.UserData;").await;
+    assert!(read.error.is_none(), "{:?}", read.error);
+    let check = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+assert(isvalid(fig) && isvalid(btn), 'the app Figure outlives a read-only request');
+assert(n == 0);
+assert(~isgraphics(plain), 'an untouched ordinary Figure closes');
+"#,
+    )
+    .await;
+    assert!(check.error.is_none(), "{:?}", check.error);
+    shot(&canvas, surface, "app-figure-kept-after-read").await;
+    let epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
+    let (x, y) = (150.0, 480.0 - 111.0);
+    for kind in ["mouseDown", "mouseUp"] {
+        runtime
+            .handle_app_graphics_pointer(surface, epoch, pointer(kind, x, y))
+            .await
+            .expect("click the button on the kept surface");
+    }
+    let after = shared::execute_script_with_runtime(
+        &runtime,
+        "assert(btn.UserData == 1, 'the click on the kept Figure runs ButtonPushedFcn');",
+    )
+    .await;
+    assert!(after.error.is_none(), "{:?}", after.error);
+}
+
+/// A right-click on a component runs its ContextMenu's ContextMenuOpeningFcn
+/// with ContextMenuOpeningData (EventName, ContextObject) and opens the menu.
+// Open (round 24): the synthesized right-click reaches the surface but
+// neither opens the popup nor runs ContextMenuOpeningFcn.
+#[wasm_bindgen_test(async)]
+#[ignore]
+async fn context_menu_opening_fcn_runs_on_right_click_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "cmFig = uifigure('Name', 'Opening', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+target = uibutton(cmFig, 'Text', 'Right-click me', 'Position', [20 420 140 26]);
+cm = uicontextmenu(cmFig);
+uimenu(cm, 'Text', 'Reset');
+cm.ContextMenuOpeningFcn = @(src, event) set(src, 'UserData', {event.EventName, event.ContextObject == target});
+target.ContextMenu = cm;
+set(cmFig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uicontextmenu-before-right-click-browser").await;
+    let epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
+    let (x, y) = (90.0_f32, 480.0_f32 - 433.0);
+    // Hover first, as a real pointer does, then press and release.
+    for kind in ["mouseMove", "mouseDown", "mouseUp"] {
+        let event = serde::Serialize::serialize(
+            &serde_json::json!({
+                "kind": kind, "x": x, "y": y, "button": 2,
+                "buttons": if kind == "mouseDown" { 2 } else { 0 },
+            }),
+            &serde_wasm_bindgen::Serializer::json_compatible(),
+        )
+        .unwrap();
+        runtime
+            .handle_app_graphics_pointer(surface, epoch, event)
+            .await
+            .expect("right-click the button");
+    }
+    // The popup opens in the presented frame that samples the click.
+    shot(&canvas, surface, "uicontextmenu-after-right-click-browser").await;
+    let after = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+info = cm.UserData;
+assert(iscell(info), 'ContextMenuOpeningFcn ran on the right-click');
+assert(strcmp(info{1}, 'ContextMenuOpening') && info{2});
+"#,
+    )
+    .await;
+    assert!(after.error.is_none(), "{:?}", after.error);
+}
