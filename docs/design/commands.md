@@ -716,7 +716,8 @@ This file is generated from the command catalog.
 ## `sheet.` commands (`.drawing`)
 
 - `sheet.add`: Add a sheet.
-  - Required: `name` (text); `size` (one of `a3`, `a4`, `a2`, `a1`, `a0`, `a`, `b`, `c`, `d`, default `a3`)
+  - Required: `size` (one of `a3`, `a4`, `a2`, `a1`, `a0`, `a`, `b`, `c`, `d`, default `a3`)
+  - Optional: `name` (text)
 
 ## `sheet-metal.` commands (`.part`)
 

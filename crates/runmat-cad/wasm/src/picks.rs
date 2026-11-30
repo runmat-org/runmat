@@ -11,7 +11,7 @@
 //! exactly the model value its source text would.
 
 use crate::runtime::compile_part;
-use runmat_cad::model::{FeatureKind, PartDocument};
+use runmat_cad::model::{FeatureKind, PartDocument, SketchGeometry};
 use runmat_cad::syntax::edit::EditFailure;
 use runmat_cad::syntax::value::CadValues;
 use runmat_language::ast::Statement;
@@ -350,8 +350,40 @@ impl<'a> Picks<'a> {
         }
     }
 
-    /// A sketch entity pick (`sketch.s1.l1`) as (sketch, entity).
+    /// A sketch entity pick (`sketch.s1.l1`) as (sketch, entity). A whole sketch (`feature:s1`)
+    /// stands for its one line when it draws exactly one (a bend line's sketch).
     pub fn sketch_entity(&self, pick: &str) -> Result<(String, String), EditFailure> {
+        if let Some(id) = pick
+            .strip_prefix("feature:")
+            .or_else(|| pick.strip_prefix("sketch:"))
+        {
+            let lines: Vec<&str> = self
+                .document
+                .features
+                .iter()
+                .find(|f| f.id.0 == id)
+                .and_then(|f| match &f.kind {
+                    FeatureKind::Sketch(sketch) => Some(sketch),
+                    _ => None,
+                })
+                .map(|sketch| {
+                    sketch
+                        .entities
+                        .iter()
+                        .filter(|e| !e.construction)
+                        .filter(|e| matches!(e.geometry, SketchGeometry::Line { .. }))
+                        .map(|e| e.id.0.as_str())
+                        .collect()
+                })
+                .ok_or_else(|| model(format!("`{pick}` isn't a sketch entity")))?;
+            return match lines.as_slice() {
+                [line] => Ok((id.to_owned(), (*line).to_owned())),
+                _ => Err(model(format!(
+                    "`{id}` draws {} lines: pick the one to use",
+                    lines.len()
+                ))),
+            };
+        }
         let rest = pick
             .strip_prefix("sketch.")
             .ok_or_else(|| model(format!("`{pick}` isn't a sketch entity")))?;
@@ -392,5 +424,22 @@ mod tests {
         let plane = lower_text("origin.xy").unwrap();
         assert_eq!(plane["on"], "datum");
         assert!(lower_text("3 mm").is_err() || lower_text("3 mm").unwrap().get("ref").is_none());
+    }
+
+    #[test]
+    fn a_sketch_with_one_line_stands_for_that_line() {
+        let text = "part p {\n    sketch s1 on origin.xy {\n        b1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n    }\n    sketch s2 on origin.xy {\n        a = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n        b = line(start = [10 mm, 0 mm], end = [10 mm, 5 mm])\n    }\n}\n";
+        let parsed = runmat_cad::syntax::parse_part("/p.part", text);
+        let document = parsed.document.expect("parses");
+        let picks = Picks::new(&document, "/p.part", text);
+        assert_eq!(
+            picks.sketch_entity("feature:s1").unwrap(),
+            ("s1".to_owned(), "b1".to_owned())
+        );
+        assert_eq!(
+            picks.sketch_entity("sketch.s2.b").unwrap(),
+            ("s2".to_owned(), "b".to_owned())
+        );
+        assert!(picks.sketch_entity("feature:s2").is_err());
     }
 }
