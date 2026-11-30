@@ -165,6 +165,30 @@ pub(crate) async fn get_receiver_properties(
         )
         .map(Some);
     }
+    if let (GraphicsReceiverKind::Axes { .. }, Some(name)) = (selection.receiver().kind(), property)
+    {
+        let name = name.to_ascii_lowercase();
+        let runtime = crate::context::legacy::active();
+        if super::super::state::axes_language::is_language_property(&name) {
+            return super::super::state::axes_language::read(
+                runtime.as_ref(),
+                &selection,
+                &name,
+                builtin,
+            )
+            .map(Some);
+        }
+        if let Some(inner) = measured_position_property(&selection, &name, builtin)? {
+            return super::super::state::app_axes::read_measured_position(
+                runtime.as_ref(),
+                &selection,
+                inner,
+                builtin,
+            )
+            .await
+            .map(Some);
+        }
+    }
     let result = match selection.receiver().kind() {
         GraphicsReceiverKind::Figure { .. } => {
             figure_read::get_selected(&selection, property, builtin)?
@@ -198,6 +222,18 @@ pub(crate) async fn get_receiver_properties(
         }
         GraphicsReceiverKind::Menu => {
             let runtime = crate::context::legacy::active();
+            #[cfg(any(test, feature = "app-ui"))]
+            if property.is_some_and(|name| name.eq_ignore_ascii_case("Visible")) {
+                if let Some(value) = super::super::state::app_menu::read_context_visible(
+                    runtime.as_ref(),
+                    &selection,
+                    builtin,
+                )
+                .await?
+                {
+                    return Ok(Some(value));
+                }
+            }
             super::super::state::app_menu::read(runtime.as_ref(), &selection, property, builtin)?
         }
         GraphicsReceiverKind::GridLayoutOptions { .. } => {
@@ -233,6 +269,39 @@ async fn set_selected_properties_with_runtime(
             runtime,
         ),
         GraphicsReceiverKind::Axes { index, .. } => {
+            let mut ordinary = Vec::with_capacity(args.len());
+            for pair in args.chunks_exact(2) {
+                let key = ValidatedStyleValue::new(&pair[0], builtin)?
+                    .text()
+                    .map(|key| key.to_ascii_lowercase());
+                match key {
+                    Some(key) if super::super::state::axes_language::is_language_property(&key) => {
+                        super::super::state::axes_language::set(
+                            runtime, &selection, &key, &pair[1], builtin,
+                        )?;
+                    }
+                    Some(key)
+                        if key == "innerposition"
+                            && !super::super::state::app_axes::owns_grid_layout(
+                                &selection, builtin,
+                            )? =>
+                    {
+                        // InnerPosition names the plot box: store it as Position
+                        // under PositionConstraint 'innerposition'.
+                        ordinary.extend([
+                            Value::from("PositionConstraint"),
+                            Value::from("innerposition"),
+                            Value::from("Position"),
+                            pair[1].clone(),
+                        ]);
+                    }
+                    _ => ordinary.extend([pair[0].clone(), pair[1].clone()]),
+                }
+            }
+            if ordinary.is_empty() && !args.is_empty() {
+                return Ok(PropertySetOutcome::Complete);
+            }
+            let args = crate::call::FunctionArgumentView::from_slice(&ordinary);
             if super::super::state::app_axes::owns_grid_layout(&selection, builtin)? {
                 for pair in args.chunks_exact(2) {
                     let key = ValidatedStyleValue::new(&pair[0], builtin)?
@@ -465,4 +534,34 @@ fn is_axes_context_pickability(selection: &GraphicsPropertySelection, property: 
         selection.receiver().kind(),
         GraphicsReceiverKind::Axes { .. }
     ) && is_context_pickability(property)
+}
+
+/// `Some(true)` reads the measured InnerPosition and `Some(false)` the
+/// measured OuterPosition of a UIAxes outside a grid; `None` uses stored state.
+fn measured_position_property(
+    selection: &GraphicsPropertySelection,
+    name: &str,
+    builtin: &'static str,
+) -> BuiltinResult<Option<bool>> {
+    if !matches!(name, "innerposition" | "outerposition")
+        || super::super::state::app_axes::owns_grid_layout(selection, builtin)?
+    {
+        return Ok(None);
+    }
+    let GraphicsReceiverKind::Axes { index, .. } = selection.receiver().kind() else {
+        return Ok(None);
+    };
+    let Some(meta) =
+        super::super::state::axes_language::axes_metadata_for_selection(selection, index)
+    else {
+        return Ok(None);
+    };
+    if meta.presentation != runmat_plot::plots::figure::AxesPresentation::Ui {
+        return Ok(None);
+    }
+    Ok(match (name, meta.ruler.inner_constraint) {
+        ("innerposition", false) => Some(true),
+        ("outerposition", true) => Some(false),
+        _ => None,
+    })
 }

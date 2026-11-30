@@ -24,6 +24,11 @@ mod y_direction;
 #[path = "figure/geometry_source.rs"]
 mod geometry_source;
 pub use y_direction::YDirection;
+#[path = "figure/ruler_style.rs"]
+mod ruler_style;
+pub use ruler_style::{
+    AxesRulerStyle, TickDirection, DEFAULT_AXES_LINE_WIDTH, DEFAULT_RULER_COLOR,
+};
 #[path = "figure/dimensionality.rs"]
 mod dimensionality;
 #[path = "figure/axes_geometry.rs"]
@@ -93,6 +98,9 @@ pub struct Figure {
     pub number_title: bool,
     pub visible: bool,
     pub position: [f64; 4],
+    /// Position was set by the program (not the constructor default). A
+    /// native window for a plot figure then opens at that size.
+    pub position_explicit: bool,
     pub title: Option<String>,
     pub sg_title: Option<String>,
     pub x_label: Option<String>,
@@ -254,6 +262,8 @@ pub struct AxesMetadata {
     pub retired: bool,
     pub colormap_length: usize,
     pub y_direction: YDirection,
+    /// Background, ruler colors and width, tick direction, XDir, PositionConstraint.
+    pub ruler: AxesRulerStyle,
     pub presentation: AxesPresentation,
     /// Absent on unconfigured ordinary axes; UI axes set their own default.
     pub next_plot: Option<AxesNextPlot>,
@@ -726,6 +736,7 @@ impl Figure {
             number_title: kind == FigureKind::Plot,
             visible: true,
             position: [0.0, 0.0, 560.0, 420.0],
+            position_explicit: false,
             title: None,
             sg_title: None,
             x_label: None,
@@ -1555,6 +1566,7 @@ impl Figure {
 
     pub fn set_position(&mut self, position: [f64; 4]) {
         self.position = position;
+        self.position_explicit = true;
         self.dirty = true;
     }
 

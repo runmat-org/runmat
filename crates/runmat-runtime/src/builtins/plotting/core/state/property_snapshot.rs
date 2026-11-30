@@ -82,8 +82,12 @@ fn project_readback(
         xy.and_then(|bounds| runmat_plot::plots::figure::display_bounds_2d(bounds, Some(meta)));
     AxesDerivedReadback {
         display_bounds,
-        x_limits: displayed_xy_limit(display_bounds, LinkAxesAxis::X).or(meta.x_limits),
-        y_limits: displayed_xy_limit(display_bounds, LinkAxesAxis::Y).or(meta.y_limits),
+        x_limits: displayed_xy_limit(display_bounds, LinkAxesAxis::X)
+            .or(meta.x_limits)
+            .or(Some(empty_axes_limits(meta.x_log))),
+        y_limits: displayed_xy_limit(display_bounds, LinkAxesAxis::Y)
+            .or(meta.y_limits)
+            .or(Some(empty_axes_limits(meta.y_log))),
         z_limits: meta.z_limits.or_else(|| {
             auto_z.map(|bounds| super::axes_modes::z_limits_from_data(bounds, Some(meta)))
         }),
@@ -91,8 +95,18 @@ fn project_readback(
     }
 }
 
-/// The outer option denotes proof from the exact commit. A known, missing
-/// bound on an empty Axes still has canonical readback ([NaN, NaN]).
+/// Limits an Axes with no data reports, as MATLAB does: [0 1] on a linear
+/// ruler and [1 10] on a log ruler. Reading them and setting them back works.
+pub(super) fn empty_axes_limits(log: bool) -> (f64, f64) {
+    if log {
+        (1.0, 10.0)
+    } else {
+        (0.0, 1.0)
+    }
+}
+
+/// The outer option denotes proof from the exact commit. An empty Axes reads
+/// the MATLAB empty-axes limits (see `empty_axes_limits`).
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32")

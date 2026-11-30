@@ -10,6 +10,7 @@ use crate::overlay::cad_overlay::{CadOverlayActions, CadOverlayRenderInput, CadO
 use crate::plots::app_geometry::{
     AppGeometrySurface, ContextPopup, SecondaryContact, SecondaryContacts, SecondaryMap,
 };
+use crate::plots::figure::YDirection;
 use crate::plots::text_markup::TextInterpreter;
 use crate::plots::TextStyle;
 use crate::styling::{ModernDarkTheme, PlotThemeConfig, ThemeVariant};
@@ -289,7 +290,7 @@ impl PlotOverlay {
         ui: &mut egui::Ui,
         plot_rect: Rect,
         ppp: f32,
-        axis_color: Color32,
+        ruler: &RulerPaint,
         label_color: Color32,
         tick_length: f32,
         label_offset: f32,
@@ -326,13 +327,13 @@ impl PlotOverlay {
             let x_val = x_min + frac * (x_max - x_min);
             let x_screen =
                 plot_rect.min.x + ((x_val - x_min) / (x_max - x_min)) as f32 * plot_rect.width();
-            let x_screen = Self::snap_coord(x_screen, ppp);
+            let x_screen = Self::snap_coord(ruler.orient_x(x_screen, plot_rect), ppp);
             ui.painter().line_segment(
                 [
-                    Pos2::new(x_screen, border_bottom),
-                    Pos2::new(x_screen, border_bottom + tick_length),
+                    Pos2::new(x_screen, ruler.x_tick(border_bottom, tick_length).0),
+                    Pos2::new(x_screen, ruler.x_tick(border_bottom, tick_length).1),
                 ],
-                Stroke::new(1.0_f32, axis_color),
+                ruler.x_tick_stroke,
             );
             ui.painter().text(
                 Pos2::new(x_screen, border_bottom + label_offset),
@@ -805,7 +806,23 @@ impl PlotOverlay {
         let mut layouts: Vec<PanelLayout> = outers
             .iter()
             .enumerate()
-            .map(|(i, outer)| self.panel_layout_for_axes(*outer, plot_renderer, i, scale))
+            .map(|(i, outer)| {
+                let layout = self.panel_layout_for_axes(*outer, plot_renderer, i, scale);
+                if !plot_renderer
+                    .overlay_ruler_style_for_axes(i)
+                    .inner_constraint
+                {
+                    return layout;
+                }
+                // PositionConstraint 'innerposition': Position names the plot box,
+                // and the decorations grow outward around it.
+                let plot = layout.plot_rect;
+                let grown = Rect::from_min_max(
+                    outer.min - (plot.min - outer.min),
+                    outer.max + (outer.max - plot.max),
+                );
+                self.panel_layout_for_axes(grown, plot_renderer, i, scale)
+            })
             .collect();
         if cols == 0 || cells.len() < 2 {
             return layouts;
@@ -1069,19 +1086,28 @@ impl PlotOverlay {
         (left, right, top, bottom)
     }
 
-    fn draw_2d_border(&self, ui: &mut egui::Ui, plot_rect: Rect) {
-        let stroke = Stroke::new(1.5_f32, self.theme_axis_color());
+    fn draw_2d_border(
+        &self,
+        ui: &mut egui::Ui,
+        plot_rect: Rect,
+        style: &crate::plots::figure::AxesRulerStyle,
+    ) {
+        let width = style.line_width.map_or(1.5_f32, |width| width.max(0.25));
+        let color = |rgb: Option<[f32; 3]>| rgb.map_or(self.theme_axis_color(), rgb_color32);
+        let x_stroke = Stroke::new(width, color(style.x_color));
+        let y_stroke = Stroke::new(width, color(style.y_color));
         let ppp = ui.ctx().pixels_per_point();
-        let (left, right, top, bottom) =
-            Self::border_centerline_edges(plot_rect, ppp, stroke.width);
+        let (left, right, top, bottom) = Self::border_centerline_edges(plot_rect, ppp, width);
         ui.painter()
-            .line_segment([Pos2::new(left, top), Pos2::new(right, top)], stroke);
+            .line_segment([Pos2::new(left, top), Pos2::new(right, top)], x_stroke);
+        ui.painter().line_segment(
+            [Pos2::new(left, bottom), Pos2::new(right, bottom)],
+            x_stroke,
+        );
         ui.painter()
-            .line_segment([Pos2::new(left, bottom), Pos2::new(right, bottom)], stroke);
+            .line_segment([Pos2::new(left, top), Pos2::new(left, bottom)], y_stroke);
         ui.painter()
-            .line_segment([Pos2::new(left, top), Pos2::new(left, bottom)], stroke);
-        ui.painter()
-            .line_segment([Pos2::new(right, top), Pos2::new(right, bottom)], stroke);
+            .line_segment([Pos2::new(right, top), Pos2::new(right, bottom)], y_stroke);
     }
 
     fn draw_plot_box_mask(&self, ui: &mut egui::Ui, plot_rect: Rect) {
@@ -1454,7 +1480,8 @@ impl PlotOverlay {
                     let layer = ui.id().with(("app-controls", canvas_epoch));
                     // A replayed frame has no callback ingress binding.
                     let icon_context = ui.ctx().clone();
-                    app_geometry = crate::overlay::app_control::paint_tree_with_editors(
+                    app_geometry = crate::overlay::app_control::paint_tree_onto(
+                        std::mem::take(&mut app_geometry),
                         ui,
                         viewport,
                         layer,
@@ -1574,6 +1601,17 @@ impl PlotOverlay {
             canvas_epoch.is_some() && matches!(menu_key, Some(MenuKey::OpenContext));
         if input_epoch.is_some() && !self.cad_overlay.pointer_captured() {
             app_geometry.secondary_contacts = selected_secondary_contacts(ctx);
+            app_geometry.primary_press = ctx.input(|input| {
+                input.events.iter().find_map(|event| match *event {
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        ..
+                    } => Some([pos.x, pos.y]),
+                    _ => None,
+                })
+            });
         }
         crate::collaboration::render_presence(
             ctx,
@@ -1814,6 +1852,40 @@ impl PlotOverlay {
                     visible_axes_rects.push(Rect::ZERO);
                     continue;
                 }
+                if grid.is_none()
+                    && plot_renderer.last_figure.as_ref().is_some_and(|figure| {
+                        figure.axes_metadata(i).is_some_and(|meta| {
+                            meta.presentation == crate::plots::figure::AxesPresentation::Ui
+                        })
+                    })
+                {
+                    // UIAxes outside a grid report their measured outer and
+                    // inner boxes relative to the Figure content.
+                    let relative = crate::overlay::app_control::parent_relative;
+                    let parent = rects[i];
+                    app_geometry.record_axes_geometry(
+                        i,
+                        crate::plots::app_geometry::GridAxesGeometry {
+                            position: relative(
+                                parent,
+                                if plot_renderer
+                                    .overlay_ruler_style_for_axes(i)
+                                    .inner_constraint
+                                {
+                                    panel_layout
+                                        .frame_rect
+                                        .union(panel_layout.title_rect)
+                                        .union(panel_layout.x_label_rect)
+                                        .union(panel_layout.y_label_rect)
+                                } else {
+                                    ordinary_rect
+                                },
+                            ),
+                            inner_position: relative(parent, r),
+                            parent_size: [f64::from(parent.width()), f64::from(parent.height())],
+                        },
+                    );
+                }
                 if let Some((parent, _, input)) = grid {
                     let relative = crate::overlay::app_control::parent_relative;
                     app_geometry.record_axes_geometry(
@@ -1957,7 +2029,11 @@ impl PlotOverlay {
                 // Frame (2D only; 3D uses the axes cube instead)
                 if axes_visible && plot_renderer.overlay_show_box_for_axes(i) {
                     self.draw_plot_box_mask(ui, r);
-                    self.draw_2d_border(ui, frame_rect);
+                    self.draw_2d_border(
+                        ui,
+                        frame_rect,
+                        &plot_renderer.overlay_ruler_style_for_axes(i),
+                    );
                 }
 
                 // Grid (2D)
@@ -2159,7 +2235,11 @@ impl PlotOverlay {
                 // Draw plot frame (2D only; 3D uses the axes cube instead)
                 if axes_visible && plot_renderer.overlay_show_box() {
                     self.draw_plot_box_mask(ui, centered_plot_rect);
-                    self.draw_2d_border(ui, centered_frame_rect);
+                    self.draw_2d_border(
+                        ui,
+                        centered_frame_rect,
+                        &plot_renderer.overlay_ruler_style_for_axes(0),
+                    );
                 }
                 // Draw grid if enabled
                 if axes_visible
@@ -2356,6 +2436,9 @@ impl PlotOverlay {
             .or_else(|| plot_renderer.data_bounds())
         {
             let (grid_color_major, grid_color_minor) = self.themed_grid_colors();
+            let x_dir = axes_index.map_or(YDirection::Normal, |idx| {
+                plot_renderer.overlay_x_direction_for_axes(idx)
+            });
 
             let (x_min, x_max, y_min, y_max) = data_bounds;
             let x_range = x_max - x_min;
@@ -2414,7 +2497,10 @@ impl PlotOverlay {
                             + ((x_val.log10() - x_min.log10()) / (x_max.log10() - x_min.log10()))
                                 as f32
                                 * plot_rect.width();
-                        let x_screen = Self::snap_coord(x_screen, ppp);
+                        let x_screen = Self::snap_coord(
+                            x_dir.orient(x_screen, plot_rect.min.x, plot_rect.max.x),
+                            ppp,
+                        );
                         if (x_screen - plot_rect.min.x).abs() <= edge_eps
                             || (x_screen - plot_rect.max.x).abs() <= edge_eps
                         {
@@ -2450,7 +2536,10 @@ impl PlotOverlay {
                             }
                             let x_screen = plot_rect.min.x
                                 + ((x_val - x_min) / x_range) as f32 * plot_rect.width();
-                            let x_screen = Self::snap_coord(x_screen, ppp);
+                            let x_screen = Self::snap_coord(
+                                x_dir.orient(x_screen, plot_rect.min.x, plot_rect.max.x),
+                                ppp,
+                            );
                             if (x_screen - plot_rect.min.x).abs() <= edge_eps
                                 || (x_screen - plot_rect.max.x).abs() <= edge_eps
                             {
@@ -2483,7 +2572,10 @@ impl PlotOverlay {
                         } else {
                             plot_rect.min.x + ((x_val - x_min) / x_range) as f32 * plot_rect.width()
                         };
-                        let x_screen = Self::snap_coord(x_screen, ppp);
+                        let x_screen = Self::snap_coord(
+                            x_dir.orient(x_screen, plot_rect.min.x, plot_rect.max.x),
+                            ppp,
+                        );
                         if (x_screen - plot_rect.min.x).abs() <= edge_eps
                             || (x_screen - plot_rect.max.x).abs() <= edge_eps
                         {
@@ -2642,6 +2734,11 @@ impl PlotOverlay {
             let tick_font = FontId::proportional(tick_font_size);
             let axis_color = self.theme_axis_color();
             let label_color = self.theme_text_color();
+            let ruler = RulerPaint::new(
+                axes_index.map(|idx| plot_renderer.overlay_ruler_style_for_axes(idx)),
+                axis_color,
+                label_color,
+            );
             let border_left = plot_rect.min.x;
             let border_bottom = plot_rect.max.y;
             let y_axis_on_right = axes_index
@@ -2652,11 +2749,6 @@ impl PlotOverlay {
                 plot_rect.max.x
             } else {
                 border_left
-            };
-            let y_tick_outer_x = if y_axis_on_right {
-                y_axis_x + tick_length
-            } else {
-                y_axis_x - tick_length
             };
             // Unrotated y tick labels end `y_tick_label_gap` from the axis
             // (right-aligned on the left axis), matching the layout's band.
@@ -2672,6 +2764,12 @@ impl PlotOverlay {
                 Align2::RIGHT_CENTER
             };
 
+            let x_tick = ruler.x_tick(border_bottom, tick_length);
+            let y_tick = ruler.tick_dir.span(
+                y_axis_x,
+                tick_length,
+                if y_axis_on_right { 1.0 } else { -1.0 },
+            );
             let x_log = axes_index
                 .map(|idx| plot_renderer.overlay_x_log_for_axes(idx))
                 .unwrap_or_else(|| plot_renderer.overlay_x_log());
@@ -2719,8 +2817,8 @@ impl PlotOverlay {
                         ui,
                         plot_rect,
                         ppp,
-                        axis_color,
-                        label_color,
+                        &ruler,
+                        ruler.x_label,
                         tick_length,
                         label_offset,
                         tick_font.clone(),
@@ -2751,13 +2849,10 @@ impl PlotOverlay {
                             plot_rect.min.x
                                 + ((*x_val - x_min) / x_range) as f32 * plot_rect.width()
                         };
-                        let x_screen = Self::snap_coord(x_screen, ppp);
+                        let x_screen = Self::snap_coord(ruler.orient_x(x_screen, plot_rect), ppp);
                         ui.painter().line_segment(
-                            [
-                                Pos2::new(x_screen, border_bottom),
-                                Pos2::new(x_screen, border_bottom + tick_length),
-                            ],
-                            Stroke::new(1.0_f32, axis_color),
+                            [Pos2::new(x_screen, x_tick.0), Pos2::new(x_screen, x_tick.1)],
+                            ruler.x_tick_stroke,
                         );
                         let label = explicit_x_labels
                             .as_ref()
@@ -2770,7 +2865,7 @@ impl PlotOverlay {
                             Align2::CENTER_CENTER,
                             label.to_string(),
                             tick_font.clone(),
-                            label_color,
+                            ruler.x_label,
                             x_tick_angle,
                             tick_interpreter,
                         );
@@ -2797,13 +2892,10 @@ impl PlotOverlay {
                         }
                         let x_screen = plot_rect.min.x
                             + ((x_val - x_min) / x_range) as f32 * plot_rect.width();
-                        let x_screen = Self::snap_coord(x_screen, ppp);
+                        let x_screen = Self::snap_coord(ruler.orient_x(x_screen, plot_rect), ppp);
                         ui.painter().line_segment(
-                            [
-                                Pos2::new(x_screen, border_bottom),
-                                Pos2::new(x_screen, border_bottom + tick_length),
-                            ],
-                            Stroke::new(1.0_f32, axis_color),
+                            [Pos2::new(x_screen, x_tick.0), Pos2::new(x_screen, x_tick.1)],
+                            ruler.x_tick_stroke,
                         );
                         let text = label.to_string();
                         Self::draw_tick_label(
@@ -2812,7 +2904,7 @@ impl PlotOverlay {
                             Align2::CENTER_CENTER,
                             text,
                             tick_font.clone(),
-                            label_color,
+                            ruler.x_label,
                             x_tick_angle,
                             tick_interpreter,
                         );
@@ -2841,11 +2933,8 @@ impl PlotOverlay {
                         .orient(y_screen, plot_rect.min.y, plot_rect.max.y);
                     let y_screen = Self::snap_coord(y_screen, ppp);
                     ui.painter().line_segment(
-                        [
-                            Pos2::new(y_tick_outer_x, y_screen),
-                            Pos2::new(y_axis_x, y_screen),
-                        ],
-                        Stroke::new(1.0_f32, axis_color),
+                        [Pos2::new(y_tick.0, y_screen), Pos2::new(y_tick.1, y_screen)],
+                        ruler.y_tick_stroke,
                     );
                     let label = explicit_y_labels
                         .as_ref()
@@ -2858,7 +2947,7 @@ impl PlotOverlay {
                         y_label_anchor,
                         label,
                         tick_font.clone(),
-                        label_color,
+                        ruler.y_label,
                         y_tick_angle,
                         tick_interpreter,
                     );
@@ -2893,11 +2982,8 @@ impl PlotOverlay {
                             .orient(y_screen, plot_rect.min.y, plot_rect.max.y);
                         let y_screen = Self::snap_coord(y_screen, ppp);
                         ui.painter().line_segment(
-                            [
-                                Pos2::new(y_tick_outer_x, y_screen),
-                                Pos2::new(y_axis_x, y_screen),
-                            ],
-                            Stroke::new(1.0_f32, axis_color),
+                            [Pos2::new(y_tick.0, y_screen), Pos2::new(y_tick.1, y_screen)],
+                            ruler.y_tick_stroke,
                         );
                         let text = label.as_str();
                         Self::draw_tick_label(
@@ -2906,7 +2992,7 @@ impl PlotOverlay {
                             y_label_anchor,
                             text,
                             tick_font.clone(),
-                            label_color,
+                            ruler.y_label,
                             y_tick_angle,
                             tick_interpreter,
                         );
@@ -2941,14 +3027,11 @@ impl PlotOverlay {
                         }
                         let x_screen = plot_rect.min.x
                             + ((x_val - x_min) / x_range) as f32 * plot_rect.width();
-                        let x_screen = Self::snap_coord(x_screen, ppp);
+                        let x_screen = Self::snap_coord(ruler.orient_x(x_screen, plot_rect), ppp);
                         // Tick
                         ui.painter().line_segment(
-                            [
-                                Pos2::new(x_screen, border_bottom),
-                                Pos2::new(x_screen, border_bottom + tick_length),
-                            ],
-                            Stroke::new(1.0_f32, axis_color),
+                            [Pos2::new(x_screen, x_tick.0), Pos2::new(x_screen, x_tick.1)],
+                            ruler.x_tick_stroke,
                         );
                         // Label
                         let text = label.to_string();
@@ -2958,7 +3041,7 @@ impl PlotOverlay {
                             Align2::CENTER_CENTER,
                             text,
                             tick_font.clone(),
-                            label_color,
+                            ruler.x_label,
                             x_tick_angle,
                             tick_interpreter,
                         );
@@ -2990,11 +3073,8 @@ impl PlotOverlay {
                         let y_screen = Self::snap_coord(y_screen, ppp);
                         // Tick
                         ui.painter().line_segment(
-                            [
-                                Pos2::new(y_tick_outer_x, y_screen),
-                                Pos2::new(y_axis_x, y_screen),
-                            ],
-                            Stroke::new(1.0_f32, axis_color),
+                            [Pos2::new(y_tick.0, y_screen), Pos2::new(y_tick.1, y_screen)],
+                            ruler.y_tick_stroke,
                         );
                         // Label
                         let text = label.as_str();
@@ -3004,7 +3084,7 @@ impl PlotOverlay {
                             y_label_anchor,
                             text,
                             tick_font.clone(),
-                            label_color,
+                            ruler.y_label,
                             y_tick_angle,
                             tick_interpreter,
                         );
@@ -3026,14 +3106,11 @@ impl PlotOverlay {
                         + ((decade.log10() - x_min.log10()) / (x_max.log10() - x_min.log10()))
                             as f32
                             * plot_rect.width();
-                    let x_screen = Self::snap_coord(x_screen, ppp);
+                    let x_screen = Self::snap_coord(ruler.orient_x(x_screen, plot_rect), ppp);
                     // Tick mark
                     ui.painter().line_segment(
-                        [
-                            Pos2::new(x_screen, border_bottom),
-                            Pos2::new(x_screen, border_bottom + tick_length),
-                        ],
-                        Stroke::new(1.0_f32, axis_color),
+                        [Pos2::new(x_screen, x_tick.0), Pos2::new(x_screen, x_tick.1)],
+                        ruler.x_tick_stroke,
                     );
                     // Label like 10^d
                     Self::draw_tick_label(
@@ -3042,7 +3119,7 @@ impl PlotOverlay {
                         Align2::CENTER_CENTER,
                         Self::power_of_ten_label(d),
                         tick_font.clone(),
-                        label_color,
+                        ruler.x_label,
                         x_tick_angle,
                         tick_interpreter,
                     );
@@ -3051,13 +3128,10 @@ impl PlotOverlay {
                 for x_val in plot_utils::generate_major_ticks(x_min, x_max) {
                     let x_screen =
                         plot_rect.min.x + ((x_val - x_min) / x_range) as f32 * plot_rect.width();
-                    let x_screen = Self::snap_coord(x_screen, ppp);
+                    let x_screen = Self::snap_coord(ruler.orient_x(x_screen, plot_rect), ppp);
                     ui.painter().line_segment(
-                        [
-                            Pos2::new(x_screen, border_bottom),
-                            Pos2::new(x_screen, border_bottom + tick_length),
-                        ],
-                        Stroke::new(1.0_f32, axis_color),
+                        [Pos2::new(x_screen, x_tick.0), Pos2::new(x_screen, x_tick.1)],
+                        ruler.x_tick_stroke,
                     );
                     Self::draw_tick_label(
                         ui,
@@ -3065,7 +3139,7 @@ impl PlotOverlay {
                         Align2::CENTER_CENTER,
                         x_tick_formatter.format(x_val),
                         tick_font.clone(),
-                        label_color,
+                        ruler.x_label,
                         x_tick_angle,
                         tick_interpreter,
                     );
@@ -3090,11 +3164,8 @@ impl PlotOverlay {
                         .orient(y_screen, plot_rect.min.y, plot_rect.max.y);
                     let y_screen = Self::snap_coord(y_screen, ppp);
                     ui.painter().line_segment(
-                        [
-                            Pos2::new(y_tick_outer_x, y_screen),
-                            Pos2::new(y_axis_x, y_screen),
-                        ],
-                        Stroke::new(1.0_f32, axis_color),
+                        [Pos2::new(y_tick.0, y_screen), Pos2::new(y_tick.1, y_screen)],
+                        ruler.y_tick_stroke,
                     );
                     Self::draw_tick_label(
                         ui,
@@ -3102,7 +3173,7 @@ impl PlotOverlay {
                         y_label_anchor,
                         Self::power_of_ten_label(d),
                         tick_font.clone(),
-                        label_color,
+                        ruler.y_label,
                         y_tick_angle,
                         tick_interpreter,
                     );
@@ -3116,11 +3187,8 @@ impl PlotOverlay {
                         .orient(y_screen, plot_rect.min.y, plot_rect.max.y);
                     let y_screen = Self::snap_coord(y_screen, ppp);
                     ui.painter().line_segment(
-                        [
-                            Pos2::new(y_tick_outer_x, y_screen),
-                            Pos2::new(y_axis_x, y_screen),
-                        ],
-                        Stroke::new(1.0_f32, axis_color),
+                        [Pos2::new(y_tick.0, y_screen), Pos2::new(y_tick.1, y_screen)],
+                        ruler.y_tick_stroke,
                     );
                     Self::draw_tick_label(
                         ui,
@@ -3128,7 +3196,7 @@ impl PlotOverlay {
                         y_label_anchor,
                         y_tick_formatter.format(y_val),
                         tick_font.clone(),
-                        label_color,
+                        ruler.y_label,
                         y_tick_angle,
                         tick_interpreter,
                     );
@@ -4679,7 +4747,7 @@ fn record_context_axes(
         } else {
             None
         };
-        secondary.push(hit_rect(clipped), target);
+        secondary.push_axes(hit_rect(clipped), index, target);
     }
     // Do not substitute an Axes or the Figure for an ambiguous overlap while
     // the series/overlaid-Axes picker is unavailable. App controls and menu
@@ -4747,6 +4815,58 @@ pub(crate) fn bar_category_at(
         return None;
     }
     labels.get(value as usize - 1).cloned()
+}
+
+fn rgb_color32([r, g, b]: [f32; 3]) -> Color32 {
+    Color32::from_rgb(
+        (r.clamp(0.0, 1.0) * 255.0).round() as u8,
+        (g.clamp(0.0, 1.0) * 255.0).round() as u8,
+        (b.clamp(0.0, 1.0) * 255.0).round() as u8,
+    )
+}
+
+/// Ruler paint for one 2D axes: XColor/YColor, LineWidth, TickDir, XDir.
+struct RulerPaint {
+    x_dir: YDirection,
+    tick_dir: crate::plots::figure::TickDirection,
+    x_tick_stroke: Stroke,
+    y_tick_stroke: Stroke,
+    x_label: Color32,
+    y_label: Color32,
+}
+
+impl RulerPaint {
+    fn new(
+        style: Option<crate::plots::figure::AxesRulerStyle>,
+        axis_color: Color32,
+        label_color: Color32,
+    ) -> Self {
+        let style = style.unwrap_or_default();
+        let tick_dir = style.tick_dir.unwrap_or_default();
+        let width = if tick_dir == crate::plots::figure::TickDirection::None {
+            0.0
+        } else {
+            style.line_width.map_or(1.0_f32, |width| width.max(0.25))
+        };
+        let x_color = style.x_color.map(rgb_color32);
+        let y_color = style.y_color.map(rgb_color32);
+        Self {
+            x_dir: style.x_direction,
+            tick_dir,
+            x_tick_stroke: Stroke::new(width, x_color.unwrap_or(axis_color)),
+            y_tick_stroke: Stroke::new(width, y_color.unwrap_or(axis_color)),
+            x_label: x_color.unwrap_or(label_color),
+            y_label: y_color.unwrap_or(label_color),
+        }
+    }
+
+    fn orient_x(&self, x: f32, plot_rect: Rect) -> f32 {
+        self.x_dir.orient(x, plot_rect.min.x, plot_rect.max.x)
+    }
+
+    fn x_tick(&self, border_bottom: f32, tick_length: f32) -> (f32, f32) {
+        self.tick_dir.span(border_bottom, tick_length, 1.0)
+    }
 }
 
 #[cfg(test)]
@@ -5358,7 +5478,32 @@ mod positioned_axes_tests {
             panic!("expected exact posted paint receipt");
         };
         assert!(observed.shares_opening(&receipt));
-        let ProgrammaticPopupResolution::Withdraw(selected) = ProgrammaticContextPopup::withdraw(
+        // A routine redraw that has begun but not yet presented still shows
+        // the popup, so the readback reports the last presented frame.
+        {
+            let attempt = surface.begin(&figure, &scene).unwrap();
+            assert!(matches!(
+                surface.context_popup_readback(&figure, &scene, &menu),
+                Some(ContextPopupReadback::Posted(_))
+            ));
+            let mut geometry = AppFrameGeometry::default();
+            geometry.record_figure_viewport([0., 0., 300., 200.]);
+            let _ = context.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(300., 200.))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    if let Some(popup) = overlay.context_popup.as_mut() {
+                        if let Some(paint) = popup.paint(ctx, &overlay.theme, true) {
+                            popup.record_presentation(&mut geometry, &paint);
+                        }
+                    }
+                },
+            );
+            assert!(surface.presented(attempt, geometry));
+        }
+        let ProgrammaticPopupResolution::Withdraw(selected)= ProgrammaticContextPopup::withdraw(
             figure.clone(),
             scene.clone(),
             menu.clone(),

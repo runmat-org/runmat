@@ -60,6 +60,7 @@ fn replacement_figure(
     let mut figure = FigureState::blank(source.kind());
     // Figure position stays fixed across both clear modes.
     figure.position = source.position;
+    figure.position_explicit = source.position_explicit;
     if mode == AppClearMode::Ordinary {
         figure.name.clone_from(&source.name);
         figure.number_title = source.number_title;

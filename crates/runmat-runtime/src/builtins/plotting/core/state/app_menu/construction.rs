@@ -1570,6 +1570,7 @@ pub(in super::super) async fn close_owned_figure_with_callbacks(
         force
             || state.app_menus.closing
             || app_control::lifecycle::figure_needs_deletion(state)
+            || super::super::axes_language::figure_has_delete_callbacks(state)
             || state.app_menus.entries.iter().any(|entry| {
                 entry.deletion_reserved
                     || entry
@@ -1583,7 +1584,7 @@ pub(in super::super) async fn close_owned_figure_with_callbacks(
         return Ok(false);
     }
     let work = CoordinateWork::admit(Some(runtime), name)?;
-    let (callbacks, controls) = {
+    let (callbacks, controls, axes_deletes) = {
         let mut guard = registry();
         work.check()?;
         let selection = GraphicsPropertySelection::capture_in_registry(receiver.clone(), &guard)
@@ -1605,6 +1606,7 @@ pub(in super::super) async fn close_owned_figure_with_callbacks(
         }
         let controls =
             app_control::lifecycle::FigureDeletion::capture(runtime, &selection, state, name)?;
+        let axes_deletes = super::super::axes_language::figure_delete_actions(state);
         let mut callbacks = Vec::new();
         for root in state
             .app_menus
@@ -1637,7 +1639,7 @@ pub(in super::super) async fn close_owned_figure_with_callbacks(
             entry.deletion_reserved = true;
         }
         controls.reserve(state);
-        (callbacks, controls)
+        (callbacks, controls, axes_deletes)
     };
     let mut close = ExactFigureClose {
         runtime,
@@ -1646,6 +1648,8 @@ pub(in super::super) async fn close_owned_figure_with_callbacks(
     };
     let first_error = run_deletion_callbacks(runtime, &work, callbacks, name).await?;
     let control_error = controls.run(runtime, &work, name).await?;
+    let axes_error =
+        super::super::axes_language::run_figure_delete_actions(runtime, axes_deletes, name).await;
     // The exact scene may have changed within the selected callbacks. Its
     // original Figure receiver, not a stale scene or numeric alias, owns close.
     let close_result = {
@@ -1655,7 +1659,10 @@ pub(in super::super) async fn close_owned_figure_with_callbacks(
     if close_result.is_ok() {
         close.receiver = None;
     }
-    first_error.or(control_error).map_or(close_result, Err)
+    first_error
+        .or(control_error)
+        .or(axes_error)
+        .map_or(close_result, Err)
 }
 
 struct ExactFigureClose<'a> {

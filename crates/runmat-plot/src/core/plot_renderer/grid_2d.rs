@@ -4,6 +4,40 @@
 use super::*;
 
 impl PlotRenderer {
+    /// Two triangles covering the axes' 2D view bounds in the axes `Color`.
+    /// A UIAxes with Color unset fills with the theme background, so it is
+    /// opaque over whatever lies under it; other axes with Color unset, and
+    /// Color 'none', draw no fill.
+    pub(super) fn axes_background_buffer(
+        &mut self,
+        emission: &runmat_accelerate_api::WgpuEmission<'_>,
+        axes_index: usize,
+    ) -> Option<wgpu::Buffer> {
+        let ui = self
+            .last_figure
+            .as_ref()
+            .and_then(|figure| figure.axes_metadata(axes_index))
+            .is_some_and(|meta| meta.presentation == crate::plots::figure::AxesPresentation::Ui);
+        let color = match self.overlay_ruler_style_for_axes(axes_index).color {
+            Some(color) => Some(color).filter(|color| color[3] > 0.0)?,
+            None if ui => self.theme.build_theme().get_background_color().to_array(),
+            None => return None,
+        };
+        let (l, r, b, t) = self.view_bounds_for_axes(axes_index)?;
+        let color = Vec4::from_array(color);
+        let corner = |x: f64, y: f64| Vertex::new(Vec3::new(x as f32, y as f32, 0.0), color);
+        let vertices = [
+            corner(l, b),
+            corner(r, b),
+            corner(r, t),
+            corner(l, b),
+            corner(r, t),
+            corner(l, t),
+        ];
+        self.wgpu_renderer.ensure_direct_triangle_pipeline(emission);
+        Some(self.wgpu_renderer.create_vertex_buffer(emission, &vertices))
+    }
+
     /// The 2D grid's line vertices in a GPU buffer, when the axes shows a grid and has view
     /// bounds; `None` draws no grid.
     pub(super) fn grid_2d_buffer(
@@ -28,9 +62,7 @@ impl PlotRenderer {
                 t = radius;
             }
             // Reflect output coordinates after log mapping; limits stay ordered.
-            let (ndc_y_min, ndc_y_max) = self
-                .overlay_y_direction_for_axes(axes_index)
-                .ndc_endpoints();
+            let (ndc_min, ndc_max) = self.direct_ndc_endpoints_for_axes(axes_index);
             // Update direct uniforms mapping for viewport
             self.wgpu_renderer.update_direct_uniforms_for_axes(
                 emission,
@@ -38,8 +70,8 @@ impl PlotRenderer {
                 DirectUniforms::new(
                     [l as f32, b as f32],
                     [r as f32, t as f32],
-                    [-1.0, ndc_y_min],
-                    [1.0, ndc_y_max],
+                    ndc_min,
+                    ndc_max,
                     [sw.max(1) as f32, sh.max(1) as f32],
                     log_flags,
                 ),

@@ -221,6 +221,59 @@ pub(crate) fn paint_tree_with_editors(
     icon_texture: IconTexture<'_>,
     scroll: Option<&AppGeometryAttempt>,
     interactive: bool,
+    activation: impl FnMut(AppControlActivation),
+    editor: impl FnMut(
+        &mut egui::Ui,
+        &AppControlFrame,
+        Rect,
+        Rect,
+        Id,
+        &mut AppFrameGeometry,
+    ) -> bool,
+    table_projection: impl FnMut(
+        &egui::Ui,
+        &UiTablePresentation,
+        Rect,
+        Rect,
+        Rect,
+        bool,
+        &mut AppFrameGeometry,
+    ),
+) -> AppFrameGeometry {
+    paint_tree_onto(
+        AppFrameGeometry::default(),
+        ui,
+        viewport,
+        layer,
+        frames,
+        tables,
+        axes,
+        figure_palette,
+        icon_texture,
+        scroll,
+        interactive,
+        activation,
+        editor,
+        table_projection,
+    )
+}
+
+/// Paint the app-control tree onto a frame's geometry that already holds
+/// the measurements of what was painted beneath it (the plot area's UIAxes
+/// boxes), so one presented frame reports both.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_tree_onto(
+    base: AppFrameGeometry,
+    ui: &mut egui::Ui,
+    viewport: Rect,
+    layer: Id,
+    frames: &[AppControlFrame],
+    tables: &[UiTablePresentation],
+    axes: &[(usize, AppGridPlacement)],
+    figure_palette: &PlotThemeConfig,
+    icon_texture: IconTexture<'_>,
+    scroll: Option<&AppGeometryAttempt>,
+    interactive: bool,
     mut activation: impl FnMut(AppControlActivation),
     mut editor: impl FnMut(
         &mut egui::Ui,
@@ -1030,7 +1083,7 @@ pub(crate) fn paint_tree_with_editors(
             widths: [None; MAX_APP_CONTROLS_PER_FIGURE],
             heights: [None; MAX_APP_CONTROLS_PER_FIGURE],
         },
-        geometry: AppFrameGeometry::default(),
+        geometry: base,
         // egui keeps the last interaction position for one frame after
         // PointerGone so drags can finish. A tooltip needs a live hover.
         track_tooltip: frames.iter().any(|frame| !frame.tooltip.is_empty())

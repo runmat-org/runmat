@@ -109,6 +109,7 @@ pub(super) fn project(
         number_title: source.number_title,
         visible: source.visible,
         position: source.position,
+        position_explicit: source.position_explicit,
         title: None,
         sg_title: plan
             .include_super_title
@@ -196,6 +197,7 @@ fn project_axes_metadata(
         retired: source.retired,
         colormap_length: source.colormap_length,
         y_direction: source.y_direction,
+        ruler: source.ruler.clone(),
         presentation: source.presentation,
         next_plot: source.next_plot,
         axes_kind: source.axes_kind,

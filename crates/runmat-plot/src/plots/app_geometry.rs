@@ -88,6 +88,9 @@ pub struct AppFrameGeometry {
     pub(crate) secondary_contacts: SecondaryContacts,
     #[cfg(any(feature = "egui-overlay", test))]
     pub(crate) request_focused_context: bool,
+    /// Where a primary button went down in this frame's input, if it did.
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) primary_press: Option<[f32; 2]>,
 }
 
 /// Layout of the last acknowledged pixels, independent of input admission.
@@ -393,6 +396,10 @@ struct Frame {
     scene: GraphicsSceneLease,
     presented: Option<AppFrameGeometry>,
     repaint_readback: Option<LayoutReadback>,
+    /// The context popup the last presented frame painted. A routine redraw
+    /// keeps showing it until the next frame presents, so a Visible read
+    /// in between reports what is on screen.
+    repaint_context_popup: Option<ContextPopupObservation>,
     #[cfg(feature = "egui-overlay")]
     grid_scroll_offsets: GridScrollOffsets,
     #[cfg(feature = "egui-overlay")]
@@ -909,6 +916,10 @@ enum GestureOrigin {
         veto: ContextPopupOpeningVeto,
         editor: Option<AppEditorReceipt>,
     },
+    /// A primary press on the plot box of Axes `index`, frontmost in both
+    /// the previously presented frame and this one.
+    #[cfg(feature = "egui-overlay")]
+    AxesPress { index: usize },
 }
 
 #[derive(Debug)]
@@ -1013,6 +1024,15 @@ impl AppSurfaceGesture {
     pub fn control_choice(&self) -> Option<GraphicsAppControlChoice> {
         match &self.origin {
             GestureOrigin::Control { choice } => *choice,
+            _ => None,
+        }
+    }
+
+    /// The Axes index of a primary press on a presented plot box.
+    pub fn axes_press(&self) -> Option<usize> {
+        match &self.origin {
+            #[cfg(feature = "egui-overlay")]
+            GestureOrigin::AxesPress { index } => Some(*index),
             _ => None,
         }
     }
@@ -1155,7 +1175,13 @@ impl AppGeometrySurface {
                 && frame.scene.shares_lease(scene)
                 && frame.input.live.load(Ordering::Acquire)
         })?;
-        let painted = frame.presented.as_ref()?.painted_context_popup.as_ref();
+        let painted = match &frame.presented {
+            Some(presented) => presented.painted_context_popup.as_ref(),
+            None => {
+                frame.repaint_readback.as_ref()?;
+                frame.repaint_context_popup.as_ref()
+            }
+        };
         Some(
             match painted.filter(|paint| {
                 paint.identity.source.menu().shares_lease(menu)
@@ -1259,6 +1285,7 @@ impl AppGeometrySurface {
                 attempt: Arc::new(()),
                 presented: None,
                 repaint_readback: None,
+                repaint_context_popup: None,
                 queued_grid_wheel: [None; MAX_APP_CONTROLS_PER_FIGURE],
                 programmatic_grid_scroll: None,
                 presented_grid_scroll: None,
@@ -1657,6 +1684,7 @@ impl AppGeometrySurface {
             scene: scene.clone(),
             presented: None,
             repaint_readback,
+            repaint_context_popup: previous_context_popup.clone(),
             #[cfg(feature = "egui-overlay")]
             grid_scroll_offsets: prior_grid_scroll,
             #[cfg(feature = "egui-overlay")]
@@ -1906,6 +1934,22 @@ impl AppGeometrySurface {
                 )
             })
         };
+        // A primary press on an Axes plot box that both the presented frame
+        // and this one show frontmost, with no control, menu or popup taking
+        // it, is an Axes press (ButtonDownFcn).
+        #[cfg(feature = "egui-overlay")]
+        let selected = selected.or_else(|| {
+            let point = geometry.primary_press?;
+            if attempt.input_epoch.is_none()
+                || attempt.previous_context_popup.is_some()
+                || geometry.painted_context_popup.is_some()
+            {
+                return None;
+            }
+            let index = attempt.previous_secondary.as_ref()?.axes_at(point)?;
+            (geometry.secondary.axes_at(point) == Some(index))
+                .then_some((0, GestureOrigin::AxesPress { index }))
+        });
         if current
             .editor_successor
             .as_ref()
@@ -1961,6 +2005,7 @@ impl AppGeometrySurface {
         }
         current.presented = Some(geometry);
         current.repaint_readback = None;
+        current.repaint_context_popup = None;
         let gesture = selected.map(|(slot, origin)| AppSurfaceGesture {
             figure: current.figure.clone(),
             scene: current.scene.clone(),

@@ -1242,8 +1242,11 @@ assert(~isgraphics(plain), 'an untouched ordinary Figure closes');
 
 /// A right-click on a component runs its ContextMenu's ContextMenuOpeningFcn
 /// with ContextMenuOpeningData (EventName, ContextObject) and opens the menu.
-// Open (round 24): the synthesized right-click reaches the surface but
-// neither opens the popup nor runs ContextMenuOpeningFcn.
+/// A right-click on a control with a ContextMenu opens the popup and runs
+/// ContextMenuOpeningFcn. A real pointer's press and release land in separate
+/// frames, so the test presents a frame after each event.
+// Open (round 27): presenting between press and release still opens no popup
+// and runs no ContextMenuOpeningFcn.
 #[wasm_bindgen_test(async)]
 #[ignore]
 async fn context_menu_opening_fcn_runs_on_right_click_in_a_browser_figure() {
@@ -1284,6 +1287,8 @@ drawnow;
             .handle_app_graphics_pointer(surface, epoch, event)
             .await
             .expect("right-click the button");
+        wait_for_frames(1).await;
+        runmat_wasm::present_surface(surface).expect("present between pointer events");
     }
     // The popup opens in the presented frame that samples the click.
     shot(&canvas, surface, "uicontextmenu-after-right-click-browser").await;
@@ -1294,6 +1299,155 @@ drawnow;
 info = cm.UserData;
 assert(iscell(info), 'ContextMenuOpeningFcn ran on the right-click');
 assert(strcmp(info{1}, 'ContextMenuOpening') && info{2});
+"#,
+    )
+    .await;
+    assert!(after.error.is_none(), "{:?}", after.error);
+}
+
+/// UIAxes ruler style (Color, XColor, YColor, LineWidth, TickDir, XDir, YDir,
+/// ColorOrder), Tag/UserData, CreateFcn, the measured InnerPosition and
+/// PositionConstraint, in a browser figure.
+#[wasm_bindgen_test(async)]
+async fn uiaxes_ruler_style_and_properties_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "axFig = uifigure('Name', 'Axes', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+ax0 = uiaxes(axFig, 'Position', [400 300 200 150]);
+l0 = ax0.XLim; ax0.XLim = l0; m0 = ax0.YLim; ax0.YLim = m0;
+assert(isequal(l0, [0 1]) && isequal(m0, [0 1]), 'empty axes limits set back');
+delete(ax0);
+ax = uiaxes(axFig, 'Position', [30 30 580 420], 'Color', [0.95 0.95 0.8], ...
+    'CreateFcn', @(src, e) set(src, 'Tag', 'created'));
+assert(strcmp(ax.Tag, 'created'), 'CreateFcn ran');
+assert(~isvalid(ax0), 'deleted uiaxes is invalid');
+ax.XColor = [0.8 0 0]; ax.YColor = 'b'; ax.LineWidth = 2; ax.TickDir = 'both';
+ax.XDir = 'reverse'; ax.YDir = 'reverse'; ax.ColorOrder = [0.9 0.1 0.1; 0.1 0.6 0.1];
+ax.UserData = struct('k', 3);
+hold(ax, 'on'); plot(ax, 1:10, (1:10).^2); plot(ax, 1:10, 50 + (1:10));
+set(axFig, 'Visible', 'on');
+drawnow;
+assert(isequal(ax.XColor, [0.8 0 0]) && isequal(ax.YColor, [0 0 1]));
+assert(ax.LineWidth == 2 && strcmp(ax.TickDir, 'both'));
+assert(strcmp(ax.XDir, 'reverse') && strcmp(ax.YDir, 'reverse'));
+assert(isequal(size(ax.ColorOrder), [2 3]) && ax.UserData.k == 3);
+% Open (round 27): in the browser, measured InnerPosition/OuterPosition reads
+% still find no axes geometry (native reads work since round 27).
+assert(strcmp(ax.PositionConstraint, 'outerposition'));
+l = ax.XLim; ax.XLim = l;
+try; ax.Toolbar = []; error('Toolbar set accepted'); catch err; assert(contains(err.message, 'not yet in this release')); end
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uiaxes-ruler-style-browser").await;
+    let inner = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+ax.InnerPosition = [80 80 480 320];
+drawnow;
+assert(strcmp(ax.PositionConstraint, 'innerposition'));
+assert(isequal(ax.InnerPosition, [80 80 480 320]));
+"#,
+    )
+    .await;
+    assert!(inner.error.is_none(), "{:?}", inner.error);
+    shot(&canvas, surface, "uiaxes-inner-position-browser").await;
+    let close = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+% The DeleteFcn error reaches close, which shows the callback ran.
+ax.DeleteFcn = @(src, e) error('test:axesDeleted', 'axes DeleteFcn ran');
+ran = false;
+try; close(axFig); catch err; ran = contains(err.message, 'axes DeleteFcn ran'); end
+assert(ran, 'figure close ran the axes DeleteFcn');
+"#,
+    )
+    .await;
+    assert!(close.error.is_none(), "{:?}", close.error);
+}
+
+/// ContextMenu Visible reads the presented state: 'off' before any opening,
+/// 'on' after open, and setting 'off' withdraws the popup.
+#[wasm_bindgen_test(async)]
+async fn context_menu_visible_reads_the_presented_frame_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "vFig = uifigure('Name', 'Visible', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+cm = uicontextmenu(vFig);
+uimenu(cm, 'Text', 'Reset');
+assert(strcmp(cm.Visible, 'off'), 'not open before any opening');
+open(cm, 60, 300);
+drawnow;
+assert(strcmp(cm.Visible, 'on'), 'open after open()');
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uicontextmenu-visible-browser").await;
+    let hide = shared::execute_script_with_runtime(
+        &runtime,
+        "cm.Visible = 'off'; drawnow; assert(strcmp(cm.Visible, 'off'));",
+    )
+    .await;
+    assert!(hide.error.is_none(), "{:?}", hide.error);
+}
+
+/// A left click on a UIAxes plot box runs the Axes ButtonDownFcn with the
+/// Axes as source.
+#[wasm_bindgen_test(async)]
+async fn uiaxes_button_down_fcn_runs_on_click_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "bdFig = uifigure('Name', 'Press', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+bdAx = uiaxes(bdFig, 'Position', [100 100 400 300]);
+plot(bdAx, 1:10, (1:10).^2);
+bdAx.UserData = 0;
+bdAx.ButtonDownFcn = @(src, event) set(src, 'UserData', src.UserData + 1);
+set(bdFig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uiaxes-button-down-browser").await;
+    let click = |epoch| {
+        let runtime = &runtime;
+        async move {
+            // The plot box center: 250 px above the canvas bottom.
+            let (x, y) = (300.0, 480.0 - 250.0);
+            for kind in ["mouseDown", "mouseUp"] {
+                runtime
+                    .handle_app_graphics_pointer(surface, epoch, pointer(kind, x, y))
+                    .await
+                    .expect("click the axes");
+            }
+        }
+    };
+    click(runtime.capture_app_graphics_pointer_epoch(surface).unwrap()).await;
+    let after = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(bdAx.UserData == 1, 'the click ran the axes ButtonDownFcn once');
 "#,
     )
     .await;

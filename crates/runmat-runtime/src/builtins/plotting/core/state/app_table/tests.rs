@@ -972,10 +972,10 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             Value::from("YLim"),
             Value::Tensor(Tensor::new(vec![-2.0, 3.0], vec![1, 2]).unwrap()),
         ];
-        let axes = crate::builtins::plotting::uiaxes::uiaxes_builtin(
+        let axes = futures::executor::block_on(crate::builtins::plotting::uiaxes::uiaxes_builtin(
             Some(runtime.clone()),
             BuiltinArguments::from_borrowed(&axes_args, Some(&runtime)).unwrap(),
-        )
+        ))
         .unwrap();
         let axes_receiver = select(axes.value()).receiver().clone();
         let axes_layout = member(axes.value(), "Layout").unwrap();

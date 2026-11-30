@@ -62,7 +62,7 @@ mod axes_wait_property;
 mod axis_label_preparation;
 pub(crate) use axes_modes::{
     set_axis_limit_method_for_axes_for_property, set_hidden_line_removal_for_axes_for_property,
-    set_y_direction_for_axes_for_property,
+    set_ruler_style_for_axes_for_property, set_y_direction_for_axes_for_property,
 };
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
@@ -1284,6 +1284,8 @@ mod app_figure;
 pub(crate) use app_figure::SelectedAppFigure;
 #[path = "state/app_axes.rs"]
 pub(crate) mod app_axes;
+#[path = "state/axes_language.rs"]
+pub(crate) mod axes_language;
 pub(crate) use app_axes::{create_app_axes, create_grid_app_axes};
 #[path = "state/app_table.rs"]
 pub(crate) mod app_table;

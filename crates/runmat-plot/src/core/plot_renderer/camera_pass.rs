@@ -149,6 +149,13 @@ impl PlotRenderer {
             None
         };
 
+        // Axes `Color` fills the 2D plot box under the grid and data.
+        let background_vb = if is_2d {
+            self.axes_background_buffer(emission, axes_index)
+        } else {
+            None
+        };
+
         // Prepare render items outside the pass
         let mut owned_render_data: Vec<Box<crate::core::RenderData>> = Vec::new();
         let mut render_items = Vec::new();
@@ -379,17 +386,15 @@ impl PlotRenderer {
         };
         if is_2d {
             if let Some((l, r, b, t)) = bounds_opt {
-                let (ndc_y_min, ndc_y_max) = self
-                    .overlay_y_direction_for_axes(axes_index)
-                    .ndc_endpoints();
+                let (ndc_min, ndc_max) = self.direct_ndc_endpoints_for_axes(axes_index);
                 self.wgpu_renderer.update_direct_uniforms_for_axes(
                     emission,
                     axes_index,
                     DirectUniforms::new(
                         [l as f32, b as f32],
                         [r as f32, t as f32],
-                        [-1.0, ndc_y_min],
-                        [1.0, ndc_y_max],
+                        ndc_min,
+                        ndc_max,
                         [sw.max(1) as f32, sh.max(1) as f32],
                         log_flags,
                     ),
@@ -524,6 +529,20 @@ impl PlotRenderer {
                 sw.max(1),
                 sh.max(1)
             );
+                if let (Some(vb_background), Some(pipeline)) = (
+                    background_vb.as_ref().filter(|_| !stroke_pass),
+                    self.wgpu_renderer.direct_triangle_pipeline.as_ref(),
+                ) {
+                    render_pass.set_pipeline(pipeline);
+                    render_pass.set_bind_group(
+                        0,
+                        self.wgpu_renderer
+                            .get_direct_uniform_bind_group_for_axes(axes_index),
+                        &[],
+                    );
+                    render_pass.set_vertex_buffer(0, vb_background.slice(..));
+                    render_pass.draw(0..6, 0..1);
+                }
                 if let Some(vb_grid) = grid_vb_opt.as_ref().filter(|_| !stroke_pass) {
                     if let Some(ref pipeline) = self.wgpu_renderer.direct_line_pipeline {
                         log::debug!(

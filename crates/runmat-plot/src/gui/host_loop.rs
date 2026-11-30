@@ -288,8 +288,34 @@ struct HostApplication {
     _host_lifetime: Arc<()>,
 }
 
+/// Logical size of the primary display, published by the native host loop.
+static SCREEN_SIZE: std::sync::Mutex<Option<[f64; 2]>> = std::sync::Mutex::new(None);
+
+/// The primary display's size in logical pixels, once the native host loop
+/// has started; `None` before that or without a display.
+pub fn native_screen_size() -> Option<[f64; 2]> {
+    SCREEN_SIZE.lock().ok().and_then(|size| *size)
+}
+
+fn publish_screen_size(target: &ActiveEventLoop) {
+    let Some(monitor) = target
+        .primary_monitor()
+        .or_else(|| target.available_monitors().next())
+    else {
+        return;
+    };
+    let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
+    if size.width >= 1.0 && size.height >= 1.0 {
+        if let Ok(mut slot) = SCREEN_SIZE.lock() {
+            *slot = Some([size.width.round(), size.height.round()]);
+        }
+    }
+}
+
 impl ApplicationHandler<NativeWindowRequest> for HostApplication {
-    fn resumed(&mut self, _target: &ActiveEventLoop) {}
+    fn resumed(&mut self, target: &ActiveEventLoop) {
+        publish_screen_size(target);
+    }
 
     fn user_event(&mut self, _target: &ActiveEventLoop, request: NativeWindowRequest) {
         let command = match request {
@@ -450,6 +476,9 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
         if self.shutdown.load(Ordering::Acquire) {
             target.exit();
             return;
+        }
+        if native_screen_size().is_none() {
+            publish_screen_size(target);
         }
         // Retire exact old window routes before admitting an explicitly
         // requested replacement at a reused figure coordinate.
