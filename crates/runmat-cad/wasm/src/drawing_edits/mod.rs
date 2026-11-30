@@ -47,6 +47,12 @@ pub enum SheetPick {
         reference: Reference,
         text: String,
     },
+    /// A component of an assembly view (`occurrence:<path>`, what an assembly view's edge picks
+    /// as: view_picks.rs), with the view it was picked in.
+    Occurrence {
+        view: Option<String>,
+        path: String,
+    },
     Point([f64; 2]),
 }
 
@@ -74,6 +80,12 @@ pub fn parse_pick(pick: &str) -> Result<SheetPick, EditFailure> {
         Some((view, text)) => (Some(view.to_owned()), text),
         None => (None, pick),
     };
+    if let Some(path) = text.strip_prefix("occurrence:") {
+        return Ok(SheetPick::Occurrence {
+            view,
+            path: path.to_owned(),
+        });
+    }
     let reference = reference(text)?;
     Ok(SheetPick::Edge {
         view,
@@ -118,7 +130,7 @@ pub fn edges(
 pub fn view_pick(values: &Values, field: &str) -> Result<Option<String>, EditFailure> {
     Ok(picks(values, field)?.into_iter().find_map(|p| match p {
         SheetPick::View(v) => Some(v),
-        SheetPick::Edge { view, .. } => view,
+        SheetPick::Edge { view, .. } | SheetPick::Occurrence { view, .. } => view,
         _ => None,
     }))
 }

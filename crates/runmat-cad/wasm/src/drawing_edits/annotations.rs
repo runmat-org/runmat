@@ -27,6 +27,21 @@ fn view_of(d: &Drawing, values: &Values, fields: &[&str]) -> Result<String, Edit
     }
 }
 
+/// A component path as an assembly view's pick writes it (RelPath's display, `sub/pin`). A
+/// patterned instance (`rib@ribs[3]`) is refused: its key is the pattern's, not a name.
+fn component_path(text: &str) -> Result<runmat_cad::assembly::model::RelPath, EditFailure> {
+    let segments: Option<Vec<_>> = text
+        .split('/')
+        .map(|s| {
+            (!s.is_empty() && !s.contains('@'))
+                .then(|| runmat_cad::assembly::model::PathSegment::named(s))
+        })
+        .collect();
+    segments
+        .map(runmat_cad::assembly::model::RelPath)
+        .ok_or_else(|| model(format!("`{text}` isn't a component a balloon can name")))
+}
+
 fn refs(values: &Values, field: &str) -> Result<Vec<Reference>, EditFailure> {
     Ok(edges(values, field)?
         .into_iter()
@@ -519,15 +534,12 @@ pub fn edit(
                 let occurrence = picks(values, "attach")?
                     .into_iter()
                     .find_map(|p| match p {
-                        SheetPick::Edge { text, .. } => {
-                            text.strip_prefix("occurrence:").map(str::to_owned)
-                        }
+                        SheetPick::Occurrence { path, .. } => Some(path),
                         _ => None,
                     })
                     .ok_or_else(|| model("pick a component of an assembly view"))?;
-                let occurrence: runmat_cad::assembly::model::RelPath =
-                    serde_json::from_value(Value::String(occurrence.clone()))
-                        .map_err(|_| model(format!("`{occurrence}` isn't a component path")))?;
+                // The pick names the component by its path as the view draws it (`sub/pin`).
+                let occurrence = component_path(&occurrence)?;
                 let table = d
                     .document
                     .tables
