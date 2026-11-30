@@ -199,8 +199,43 @@ pub const DEFAULT_CALLSTACK_LIMIT: usize = 200;
 pub const DEFAULT_ERROR_NAMESPACE: &str = "RunMat";
 
 /// Complete explicit runtime authority for one session/invocation tree.
+///
+/// Clones share one allocation of the fields, so cloning or dropping a context
+/// changes one reference count. A mutation through [`RuntimeContext::fields_mut`]
+/// copies the fields first when another clone still shares them, so every
+/// clone keeps value semantics.
 #[derive(Clone)]
 pub struct RuntimeContext {
+    fields: Rc<RuntimeContextFields>,
+}
+
+impl std::ops::Deref for RuntimeContext {
+    type Target = RuntimeContextFields;
+
+    #[inline]
+    fn deref(&self) -> &RuntimeContextFields {
+        &self.fields
+    }
+}
+
+impl RuntimeContext {
+    /// Copy-on-write access to this context's own fields.
+    #[inline]
+    pub(super) fn fields_mut(&mut self) -> &mut RuntimeContextFields {
+        Rc::make_mut(&mut self.fields)
+    }
+
+    fn from_fields(fields: RuntimeContextFields) -> Self {
+        Self {
+            fields: Rc::new(fields),
+        }
+    }
+}
+
+/// The fields one [`RuntimeContext`] value owns. Only the runtime context
+/// module names this type; callers use the context's methods.
+#[derive(Clone)]
+pub struct RuntimeContextFields {
     pub(super) profiler_parent: Option<super::profiler::ProfilerInvocationId>,
     cleanup_completion: Option<
         crate::builtins::introspection::on_cleanup::lifecycle::registry::CleanupCompletionId,
@@ -338,7 +373,7 @@ impl std::fmt::Debug for RuntimeContext {
 
 impl RuntimeContext {
     pub fn with_acceleration_policy(mut self, policy: super::RuntimeAccelerationPolicy) -> Self {
-        self.acceleration_policy = Some(policy);
+        self.fields_mut().acceleration_policy = Some(policy);
         self
     }
 
@@ -349,7 +384,7 @@ impl RuntimeContext {
         mut self,
         scope: Option<super::GraphicsCallbackMutationScope>,
     ) -> Self {
-        self.graphics_callback_mutation = scope;
+        self.fields_mut().graphics_callback_mutation = scope;
         self
     }
 
@@ -365,7 +400,7 @@ impl RuntimeContext {
         mut self,
         discovery: &Rc<GraphicsLifecycleDiscovery>,
     ) -> Self {
-        self.graphics_lifecycle_discovery = Some(Rc::downgrade(discovery));
+        self.fields_mut().graphics_lifecycle_discovery = Some(Rc::downgrade(discovery));
         self
     }
 
@@ -391,7 +426,7 @@ impl RuntimeContext {
         mut self,
         permit: std::rc::Weak<super::graphics_callbacks::ForegroundLifecycle>,
     ) -> Self {
-        self.foreground_graphics_lifecycle = Some(permit);
+        self.fields_mut().foreground_graphics_lifecycle = Some(permit);
         self
     }
 
@@ -481,7 +516,7 @@ impl RuntimeContext {
             startup_mode,
         ));
         crate::class_registry::register_context_state(&state);
-        let context = Self {
+        let context = Self::from_fields(RuntimeContextFields {
             profiler_parent: None,
             cleanup_completion: None,
             graphics_callback_mutation: None,
@@ -556,7 +591,7 @@ impl RuntimeContext {
             prepared_host_execution: None,
             vm_fusion_selected_binding: None,
             cancellation: Rc::new(RefCell::new(cancellation)),
-        };
+        });
         {
             let _guard = context.enter();
             crate::builtins::deep_learning::model::ensure_network_classes_registered();
@@ -569,7 +604,7 @@ impl RuntimeContext {
     }
 
     pub fn with_parallel_random_scope(mut self) -> crate::BuiltinResult<Self> {
-        self.parallel_random_scope = Some(
+        self.fields_mut().parallel_random_scope = Some(
             crate::builtins::common::random::ParallelRandomScope::new(&self)?,
         );
         Ok(self)
@@ -585,10 +620,10 @@ impl RuntimeContext {
         mut self,
         program: crate::execution::DeferredGraphProgram,
     ) -> Self {
-        self.selected_graph_program = Some(program);
-        self.selected_graph_function_resolver = None;
-        self.selected_static_site_resolver = None;
-        self.selected_static_caller = None;
+        self.fields_mut().selected_graph_program = Some(program);
+        self.fields_mut().selected_graph_function_resolver = None;
+        self.fields_mut().selected_static_site_resolver = None;
+        self.fields_mut().selected_static_caller = None;
         self
     }
 
@@ -606,10 +641,10 @@ impl RuntimeContext {
     /// An admitted nested product must not inherit its caller's selected V3
     /// graph authority while its own exact product is being bound.
     pub fn without_selected_graph_program(mut self) -> Self {
-        self.selected_graph_program = None;
-        self.selected_graph_function_resolver = None;
-        self.selected_static_site_resolver = None;
-        self.selected_static_caller = None;
+        self.fields_mut().selected_graph_program = None;
+        self.fields_mut().selected_graph_function_resolver = None;
+        self.fields_mut().selected_static_site_resolver = None;
+        self.fields_mut().selected_static_caller = None;
         self
     }
 
@@ -617,7 +652,7 @@ impl RuntimeContext {
         mut self,
         route: Option<Rc<crate::user_functions::SelectedNativeRoute>>,
     ) -> Self {
-        self.native_resolution_scope = match route {
+        self.fields_mut().native_resolution_scope = match route {
             Some(route) => crate::user_functions::NativeResolutionScope::Selected(route),
             None => crate::user_functions::NativeResolutionScope::SelectedClosed,
         };
@@ -632,7 +667,7 @@ impl RuntimeContext {
     /// discovery in the session loader for this private child.
     #[doc(hidden)]
     pub fn without_session_source_lookup(mut self) -> Self {
-        self.session_source_lookup = false;
+        self.fields_mut().session_source_lookup = false;
         self
     }
 
@@ -647,7 +682,7 @@ impl RuntimeContext {
         mex: Rc<crate::foreign::MexRuntimeSession>,
         source_owner: crate::source_context::SelectedProgramSourceOwner,
     ) -> Self {
-        self.native_resolution_scope =
+        self.fields_mut().native_resolution_scope =
             crate::user_functions::NativeResolutionScope::SelectedOrdinary {
                 route,
                 mex,
@@ -663,15 +698,15 @@ impl RuntimeContext {
         mut self,
         resolver: Rc<SelectedStaticSiteResolver>,
     ) -> Self {
-        self.selected_static_site_resolver = Some(resolver);
-        self.selected_static_caller = None;
+        self.fields_mut().selected_static_site_resolver = Some(resolver);
+        self.fields_mut().selected_static_caller = None;
         self
     }
 
     /// The VM sets this from the exact body it entered; None denotes the
     /// selected script stream, not an arbitrary unnamed function.
     pub fn with_selected_static_caller(mut self, caller: Option<FunctionBindingOrigin>) -> Self {
-        self.selected_static_caller = caller;
+        self.fields_mut().selected_static_caller = caller;
         self
     }
 
@@ -705,7 +740,7 @@ impl RuntimeContext {
         resolver: Rc<SelectedGraphFunctionResolver>,
     ) -> Self {
         if self.selected_graph_program.is_some() {
-            self.selected_graph_function_resolver = Some(resolver);
+            self.fields_mut().selected_graph_function_resolver = Some(resolver);
         }
         self
     }
@@ -750,7 +785,8 @@ impl RuntimeContext {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn console_scope(&self) -> super::RuntimeConsoleScope {
         let mut context = self.clone();
-        context.services = context.services.without_foreign();
+        let fields = context.fields_mut();
+        fields.services = fields.services.clone().without_foreign();
         super::RuntimeConsoleScope::new(context)
     }
 
@@ -762,14 +798,14 @@ impl RuntimeContext {
         owner: Option<&runmat_types::ClassMethodOwner>,
     ) -> Result<Self, crate::RuntimeError> {
         let Some(owner) = owner else {
-            self.constructor_receiver = None;
+            self.fields_mut().constructor_receiver = None;
             return Ok(self);
         };
         if owner.role != runmat_types::ClassMethodRole::Constructor {
-            self.constructor_receiver = None;
+            self.fields_mut().constructor_receiver = None;
             return Ok(self);
         }
-        self.constructor_receiver = self.capture_constructor_receiver(owner)?;
+        self.fields_mut().constructor_receiver = self.capture_constructor_receiver(owner)?;
         Ok(self)
     }
 
@@ -818,7 +854,7 @@ impl RuntimeContext {
         mut self,
         projection: Rc<crate::class_registry::SelectedClassProjection>,
     ) -> Self {
-        self.selected_classes = Some(projection);
+        self.fields_mut().selected_classes = Some(projection);
         self
     }
 
@@ -826,7 +862,7 @@ impl RuntimeContext {
         mut self,
         selected: Rc<runmat_value::SelectedObjectClassFacts>,
     ) -> Self {
-        self.selected_object_class = Some(selected);
+        self.fields_mut().selected_object_class = Some(selected);
         self
     }
 
@@ -838,11 +874,11 @@ impl RuntimeContext {
     /// facts or one-shot method intent. Selected invocations install their own
     /// checked product before entering the body.
     pub fn without_selected_object_class(mut self) -> Self {
-        self.selected_classes = None;
-        self.selected_object_class = None;
-        self.selected_method_body = None;
-        self.selected_method_frame = None;
-        self.protected_run_test_hook = None;
+        self.fields_mut().selected_classes = None;
+        self.fields_mut().selected_object_class = None;
+        self.fields_mut().selected_method_body = None;
+        self.fields_mut().selected_method_frame = None;
+        self.fields_mut().protected_run_test_hook = None;
         self
     }
 
@@ -875,8 +911,8 @@ impl RuntimeContext {
                 .build());
             }
         }
-        self.retained_super_constructors = Some(Rc::from(bindings));
-        self.retained_super_caller_origin = Some(caller_origin);
+        self.fields_mut().retained_super_constructors = Some(Rc::from(bindings));
+        self.fields_mut().retained_super_caller_origin = Some(caller_origin);
         Ok(self)
     }
 
@@ -885,7 +921,7 @@ impl RuntimeContext {
         mut self,
         origin: runmat_execution::FunctionBindingOrigin,
     ) -> Self {
-        self.retained_super_caller_origin = Some(origin);
+        self.fields_mut().retained_super_caller_origin = Some(origin);
         self
     }
 
@@ -894,7 +930,7 @@ impl RuntimeContext {
         owner: runmat_types::ClassMethodOwner,
         binding: runmat_value::BoundFunctionBinding,
     ) -> Self {
-        self.retained_super_body = Some((owner, binding));
+        self.fields_mut().retained_super_body = Some((owner, binding));
         self
     }
 
@@ -904,7 +940,7 @@ impl RuntimeContext {
         mut self,
         binding: &runmat_value::BoundFunctionBinding,
     ) -> Result<(Self, Option<runmat_types::ClassMethodOwner>), crate::RuntimeError> {
-        match self.retained_super_body.take() {
+        match self.fields_mut().retained_super_body.take() {
             None => Ok((self, None)),
             Some((owner, expected)) if &expected == binding => Ok((self, Some(owner))),
             Some(_) => Err(crate::build_runtime_error(
@@ -1002,7 +1038,7 @@ impl RuntimeContext {
             Some(authority),
         )?;
         let child = scope.selected_context_mut();
-        child.formatted_display_scope = Some(FormattedDisplayScope {
+        child.fields_mut().formatted_display_scope = Some(FormattedDisplayScope {
             owner,
             depth: depth + 1,
         });
@@ -1021,7 +1057,7 @@ impl RuntimeContext {
         #[cfg(feature = "plot-core")]
         {
             let mut context = self;
-            context.plot_receipts = Default::default();
+            context.fields_mut().plot_receipts = Default::default();
             context
         }
         #[cfg(not(feature = "plot-core"))]
@@ -1031,7 +1067,7 @@ impl RuntimeContext {
     }
 
     pub fn with_command_profiling(mut self, receipt: CommandProfilingReceipt) -> Self {
-        self.command_profiling = Some(receipt);
+        self.fields_mut().command_profiling = Some(receipt);
         self
     }
 
@@ -1039,8 +1075,8 @@ impl RuntimeContext {
         mut self,
         provider: Option<&'static dyn runmat_accelerate_api::AccelProvider>,
     ) -> Self {
-        self.command_device_provider = provider;
-        self.command_device_access = provider
+        self.fields_mut().command_device_provider = provider;
+        self.fields_mut().command_device_access = provider
             .and_then(|provider| provider.wgpu_device_access())
             .cloned();
         self
@@ -1062,7 +1098,7 @@ impl RuntimeContext {
         mut self,
         origin: Option<CommandProfilingReceipt>,
     ) -> Self {
-        self.command_profiling = origin;
+        self.fields_mut().command_profiling = origin;
         self
     }
 
@@ -1072,7 +1108,7 @@ impl RuntimeContext {
             crate::builtins::introspection::on_cleanup::lifecycle::registry::CleanupCompletionId,
         >,
     ) -> Self {
-        self.cleanup_completion = completion;
+        self.fields_mut().cleanup_completion = completion;
         self
     }
 
@@ -1169,7 +1205,7 @@ impl RuntimeContext {
     /// This narrow host prerequisite is not a session-wide thread setting and
     /// does not control other numerical domains, workers, providers or BLAS APIs.
     pub fn with_dense_evd_thread_limit(mut self, limit: super::NumericalThreadLimit) -> Self {
-        self.dense_evd_thread_limit = Some(
+        self.fields_mut().dense_evd_thread_limit = Some(
             self.dense_evd_thread_limit
                 .map_or(limit, |prior| prior.restrict(limit)),
         );
@@ -1580,7 +1616,7 @@ impl RuntimeContext {
     /// Project the selected call's arity without changing sibling futures or
     /// the parent invocation. The VM/native caller owns the actual counts.
     pub fn with_invocation_arity(mut self, arity: RuntimeInvocationArity) -> Self {
-        self.invocation_arity = Some(arity);
+        self.fields_mut().invocation_arity = Some(arity);
         self
     }
 
@@ -1598,7 +1634,7 @@ impl RuntimeContext {
         mut self,
         ancestry: crate::foreign::MexCallbackAncestry,
     ) -> Self {
-        self.mex_callback_ancestry = ancestry;
+        self.fields_mut().mex_callback_ancestry = ancestry;
         self
     }
 
@@ -1617,10 +1653,11 @@ impl RuntimeContext {
         mut self,
         authority: runmat_python::PythonReentryAuthority,
     ) -> Self {
-        self.python_reentry = Some(super::foreign_callback_lineage::CallbackLineage::push(
-            self.python_reentry.take(),
-            authority,
-        ));
+        self.fields_mut().python_reentry =
+            Some(super::foreign_callback_lineage::CallbackLineage::push(
+                self.fields_mut().python_reentry.take(),
+                authority,
+            ));
         self
     }
 
@@ -1639,10 +1676,11 @@ impl RuntimeContext {
         mut self,
         authority: runmat_java::JavaReentryAuthority,
     ) -> Self {
-        self.java_reentry = Some(super::foreign_callback_lineage::CallbackLineage::push(
-            self.java_reentry.take(),
-            authority,
-        ));
+        self.fields_mut().java_reentry =
+            Some(super::foreign_callback_lineage::CallbackLineage::push(
+                self.fields_mut().java_reentry.take(),
+                authority,
+            ));
         self
     }
 
@@ -1660,9 +1698,9 @@ impl RuntimeContext {
         {
             return None;
         }
-        self.mex_callback_ancestry = parent.mex_callback_ancestry;
-        self.python_reentry = parent.python_reentry.clone();
-        self.java_reentry = parent.java_reentry.clone();
+        self.fields_mut().mex_callback_ancestry = parent.mex_callback_ancestry;
+        self.fields_mut().python_reentry = parent.python_reentry.clone();
+        self.fields_mut().java_reentry = parent.java_reentry.clone();
         Some(self)
     }
 
@@ -1680,45 +1718,47 @@ impl RuntimeContext {
         if self.local_identity() != parent.local_identity() {
             return None;
         }
-        self.services = match parent.services.workspace() {
-            Some(workspace) => self.services.with_workspace(Rc::clone(workspace)),
-            None => self.services.without_workspace(),
+        let fields = self.fields_mut();
+        let services = fields.services.clone();
+        fields.services = match parent.services.workspace() {
+            Some(workspace) => services.with_workspace(Rc::clone(workspace)),
+            None => services.without_workspace(),
         };
-        self.execution = Rc::clone(&parent.execution);
-        self.cancellation = Rc::clone(&parent.cancellation);
-        self.suppress_value_tracing |= !parent.allows_value_tracing();
+        self.fields_mut().execution = Rc::clone(&parent.execution);
+        self.fields_mut().cancellation = Rc::clone(&parent.cancellation);
+        self.fields_mut().suppress_value_tracing |= !parent.allows_value_tracing();
         // Code and binding owners belong to the retained target; the live
         // environment and debug ancestry belong to its physical caller.
-        self.environment = Rc::clone(&parent.environment);
-        self.debug_projection = parent.debug_projection.clone();
-        self.debugger_observation = parent.debugger_observation;
-        self.debugger_parent_can_catch = parent.debugger_parent_can_catch;
-        self.command_profiling = parent.command_profiling.clone();
+        self.fields_mut().environment = Rc::clone(&parent.environment);
+        self.fields_mut().debug_projection = parent.debug_projection.clone();
+        self.fields_mut().debugger_observation = parent.debugger_observation;
+        self.fields_mut().debugger_parent_can_catch = parent.debugger_parent_can_catch;
+        self.fields_mut().command_profiling = parent.command_profiling.clone();
         // Differentiation belongs to the physical callback invocation. A
         // retained target must neither reuse a completed tape nor lose the
         // current one when the VM polls it as a separate continuation.
-        self.tape_poll_authority = parent.tape_poll_authority.clone();
+        self.fields_mut().tape_poll_authority = parent.tape_poll_authority.clone();
         if self.services.same_device_route_owners(&parent.services) {
-            self.command_device_provider = parent.command_device_provider;
-            self.command_device_access = parent.command_device_access.clone();
+            self.fields_mut().command_device_provider = parent.command_device_provider;
+            self.fields_mut().command_device_access = parent.command_device_access.clone();
         } else {
             if let Some(owner) = &self.command_profiling {
                 owner.mark_unproven_device_route();
             }
-            self.command_device_provider = None;
-            self.command_device_access = None;
+            self.fields_mut().command_device_provider = None;
+            self.fields_mut().command_device_access = None;
         }
-        self.native_invocation_lineage = parent.native_invocation_lineage.clone();
-        self.invocation_arity = None;
-        self.prepared_host_execution = None;
-        self.vm_fusion_host_route = None;
-        self.native_region_host_route = None;
-        self.vm_fusion_selected_binding = None;
+        self.fields_mut().native_invocation_lineage = parent.native_invocation_lineage.clone();
+        self.fields_mut().invocation_arity = None;
+        self.fields_mut().prepared_host_execution = None;
+        self.fields_mut().vm_fusion_host_route = None;
+        self.fields_mut().native_region_host_route = None;
+        self.fields_mut().vm_fusion_selected_binding = None;
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.mex_callback_ancestry = parent.mex_callback_ancestry;
-            self.python_reentry = parent.python_reentry.clone();
-            self.java_reentry = parent.java_reentry.clone();
+            self.fields_mut().mex_callback_ancestry = parent.mex_callback_ancestry;
+            self.fields_mut().python_reentry = parent.python_reentry.clone();
+            self.fields_mut().java_reentry = parent.java_reentry.clone();
         }
         Some(self)
     }
@@ -1728,7 +1768,8 @@ impl RuntimeContext {
     #[cfg(all(feature = "interaction-test-hooks", not(target_arch = "wasm32")))]
     #[doc(hidden)]
     pub fn with_test_mex_callback_ancestry_depth(mut self, depth: u16) -> Option<Self> {
-        self.mex_callback_ancestry = crate::foreign::MexCallbackAncestry::from_wire(depth)?;
+        self.fields_mut().mex_callback_ancestry =
+            crate::foreign::MexCallbackAncestry::from_wire(depth)?;
         Some(self)
     }
 
@@ -1752,7 +1793,7 @@ impl RuntimeContext {
     /// The independent slot cannot observe a caller's later lifecycle rebind.
     pub(crate) fn with_pinned_cancellation(mut self) -> Self {
         let cancellation = self.cancellation();
-        self.cancellation = Rc::new(RefCell::new(cancellation));
+        self.fields_mut().cancellation = Rc::new(RefCell::new(cancellation));
         self
     }
 
@@ -1760,30 +1801,37 @@ impl RuntimeContext {
     /// language state and services. Previously cloned contexts stay bound to
     /// their own invocation generation.
     pub fn with_cancellation_token(mut self, cancellation: CancellationToken) -> Self {
-        self.profiler_parent = None;
-        self.cancellation = Rc::new(RefCell::new(cancellation));
-        self.prepared_host_execution = None;
-        self.vm_fusion_host_route = None;
-        self.native_region_host_route = None;
-        self.vm_fusion_selected_binding = None;
+        self.fields_mut().profiler_parent = None;
+        self.fields_mut().cancellation = Rc::new(RefCell::new(cancellation));
+        self.fields_mut().prepared_host_execution = None;
+        self.fields_mut().vm_fusion_host_route = None;
+        self.fields_mut().native_region_host_route = None;
+        self.fields_mut().vm_fusion_selected_binding = None;
         self
     }
 
     /// Install an exact VM-selected host route on one instruction's context.
     /// It never changes provider availability or a separate invocation.
     pub fn with_vm_fusion_host_route(mut self, route: Option<super::VmFusionHostRoute>) -> Self {
-        self.prepared_host_execution = None;
-        self.vm_fusion_host_route = route;
-        self.native_region_host_route = None;
-        self.vm_fusion_selected_binding = None;
+        self.fields_mut().prepared_host_execution = None;
+        self.fields_mut().vm_fusion_host_route = route;
+        self.fields_mut().native_region_host_route = None;
+        self.fields_mut().vm_fusion_selected_binding = None;
         self
     }
 
     pub fn without_vm_fusion_host_route(mut self) -> Self {
-        self.prepared_host_execution = None;
-        self.vm_fusion_host_route = None;
-        self.native_region_host_route = None;
-        self.vm_fusion_selected_binding = None;
+        if self.prepared_host_execution.is_none()
+            && self.vm_fusion_host_route.is_none()
+            && self.native_region_host_route.is_none()
+            && self.vm_fusion_selected_binding.is_none()
+        {
+            return self;
+        }
+        self.fields_mut().prepared_host_execution = None;
+        self.fields_mut().vm_fusion_host_route = None;
+        self.fields_mut().native_region_host_route = None;
+        self.fields_mut().vm_fusion_selected_binding = None;
         self
     }
 
@@ -1793,10 +1841,10 @@ impl RuntimeContext {
 
     /// Scope one selected native occurrence, never an ambient host policy.
     pub fn with_native_region_host_route(mut self, route: super::NativeRegionHostRoute) -> Self {
-        self.prepared_host_execution = None;
-        self.vm_fusion_host_route = None;
-        self.vm_fusion_selected_binding = None;
-        self.native_region_host_route = Some(route);
+        self.fields_mut().prepared_host_execution = None;
+        self.fields_mut().vm_fusion_host_route = None;
+        self.fields_mut().vm_fusion_selected_binding = None;
+        self.fields_mut().native_region_host_route = Some(route);
         self
     }
 
@@ -1808,7 +1856,7 @@ impl RuntimeContext {
         mut self,
         proof: Option<super::preparation::PreparedHostExecution>,
     ) -> Self {
-        self.prepared_host_execution = proof;
+        self.fields_mut().prepared_host_execution = proof;
         self
     }
 
@@ -1824,14 +1872,14 @@ impl RuntimeContext {
         mut self,
         binding: Option<runmat_builtins::BuiltinBindingIdentity>,
     ) -> Self {
-        self.prepared_host_execution = None;
+        self.fields_mut().prepared_host_execution = None;
         if self.vm_fusion_selected_binding.is_some() {
             // An inner canonical invocation may select the same binding, but
             // it cannot certify the enclosing VM instruction's host branch.
-            self.vm_fusion_host_route = None;
-            self.native_region_host_route = None;
+            self.fields_mut().vm_fusion_host_route = None;
+            self.fields_mut().native_region_host_route = None;
         }
-        self.vm_fusion_selected_binding = binding;
+        self.fields_mut().vm_fusion_selected_binding = binding;
         self
     }
 
@@ -1892,16 +1940,16 @@ impl RuntimeContext {
         mut self,
         binding: Rc<crate::source_context::ProgramSourceBinding>,
     ) -> Self {
-        self.program_sources = Some(binding);
-        self.source_current = Some(super::poll_projection::PollProjection::legacy(
+        self.fields_mut().program_sources = Some(binding);
+        self.fields_mut().source_current = Some(super::poll_projection::PollProjection::legacy(
             crate::source_context::SourceCurrentProjection::new(None),
         ));
-        self.source_selection = InvocationSourceSelection::Inherited;
-        self.source_catalog_view = Some(super::poll_projection::PollProjection::legacy(
-            crate::source_context::SourceCatalogProjection::new(
-                self.state.source.borrow().catalog.clone(),
-            ),
-        ));
+        self.fields_mut().source_selection = InvocationSourceSelection::Inherited;
+        let catalog = self.state.source.borrow().catalog.clone();
+        self.fields_mut().source_catalog_view =
+            Some(super::poll_projection::PollProjection::legacy(
+                crate::source_context::SourceCatalogProjection::new(catalog),
+            ));
         self
     }
 
@@ -1930,10 +1978,12 @@ impl RuntimeContext {
         &mut self,
         admitted: &crate::source_context::ValidatedPortableSourceMap,
     ) -> Result<(), crate::source_context::PortableSourceIdentityError> {
-        let binding =
-            self.program_sources.as_mut().and_then(Rc::get_mut).expect(
-                "newly issued program binding is not shared before portable map attachment",
-            );
+        let binding = self
+            .fields_mut()
+            .program_sources
+            .as_mut()
+            .and_then(Rc::get_mut)
+            .expect("newly issued program binding is not shared before portable map attachment");
         binding.retain_portable_map(admitted)
     }
 
@@ -1971,7 +2021,7 @@ impl RuntimeContext {
                 self.capture_poll_console_capture_projection()
             }
             super::scope::PollConsoleScope::Isolated => {
-                self.console_capture_projection =
+                self.fields_mut().console_capture_projection =
                     super::poll_projection::PollProjection::legacy(Default::default());
             }
         }
@@ -1980,7 +2030,8 @@ impl RuntimeContext {
 
     fn capture_poll_debug_frames(&mut self) {
         let snapshot = self.debug_projection.borrow().snapshot();
-        self.debug_projection = super::poll_projection::PollProjection::legacy(snapshot);
+        self.fields_mut().debug_projection =
+            super::poll_projection::PollProjection::legacy(snapshot);
     }
 
     pub(in crate::context) fn poll_source_debug_quote(
@@ -2014,7 +2065,7 @@ impl RuntimeContext {
             .debug_projection
             .borrow()
             .snapshot_with_permit(permit)?;
-        self.debug_projection =
+        self.fields_mut().debug_projection =
             super::poll_projection::PollProjection::prepare(snapshot, permit, scratch)?;
         Ok(self)
     }
@@ -2022,7 +2073,8 @@ impl RuntimeContext {
     fn capture_poll_output_projection(&mut self) {
         let owner = self.selected_output_projection();
         let snapshot = owner.borrow().snapshot();
-        self.output_projection = super::poll_projection::PollProjection::legacy(snapshot);
+        self.fields_mut().output_projection =
+            super::poll_projection::PollProjection::legacy(snapshot);
     }
 
     pub(crate) fn selected_output_projection(
@@ -2103,13 +2155,13 @@ impl RuntimeContext {
                     .poll_snapshot(&self, permit.clone())?
             }
         };
-        self.output_projection =
+        self.fields_mut().output_projection =
             super::poll_projection::PollProjection::prepare(output, permit, scratch.clone())
                 .map_err(super::host_allocation::HostAllocationError::Numeric)?;
-        self.call_projection =
+        self.fields_mut().call_projection =
             super::poll_projection::PollProjection::prepare(call, permit, scratch.clone())
                 .map_err(super::host_allocation::HostAllocationError::Numeric)?;
-        self.console_capture_projection =
+        self.fields_mut().console_capture_projection =
             super::poll_projection::PollProjection::prepare(console, permit, scratch)
                 .map_err(super::host_allocation::HostAllocationError::Numeric)?;
         Ok(self)
@@ -2126,7 +2178,7 @@ impl RuntimeContext {
     /// Sharing this admitted projection adds no allocation and keeps later
     /// sibling poll scopes from substituting their invocation controls.
     pub(crate) fn with_selected_builtin_output_projection(mut self) -> Self {
-        self.output_projection = self.selected_output_projection();
+        self.fields_mut().output_projection = self.selected_output_projection();
         self
     }
 
@@ -2147,7 +2199,8 @@ impl RuntimeContext {
             .selected_console_capture_projection()
             .borrow()
             .snapshot();
-        self.console_capture_projection = super::poll_projection::PollProjection::legacy(snapshot);
+        self.fields_mut().console_capture_projection =
+            super::poll_projection::PollProjection::legacy(snapshot);
     }
 
     pub(crate) fn selected_console_capture_projection(
@@ -2166,7 +2219,8 @@ impl RuntimeContext {
 
     fn capture_poll_call_projection(&mut self) {
         let snapshot = self.selected_call_projection().borrow().snapshot();
-        self.call_projection = super::poll_projection::PollProjection::legacy(snapshot);
+        self.fields_mut().call_projection =
+            super::poll_projection::PollProjection::legacy(snapshot);
     }
 
     pub(crate) fn selected_call_projection(
@@ -2207,7 +2261,8 @@ impl RuntimeContext {
     /// pending siblings keep their own linked frame heads.
     pub fn with_debug_frame(mut self, frame: crate::debug_context::DebugFrame) -> Self {
         let projection = self.debug_projection.borrow().with_frame(frame);
-        self.debug_projection = super::poll_projection::PollProjection::legacy(projection);
+        self.fields_mut().debug_projection =
+            super::poll_projection::PollProjection::legacy(projection);
         self
     }
 
@@ -2250,14 +2305,13 @@ impl RuntimeContext {
         if self.program_revision() == revision.as_ref() {
             return self;
         }
-        if let (Some(service), Some(previous)) =
-            (self.services.placement(), self.program_revision.take())
-        {
+        let previous = self.fields_mut().program_revision.take();
+        if let (Some(service), Some(previous)) = (self.services.placement(), previous) {
             service.invalidate(runmat_execution::PlacementInvalidation::Program {
                 revision: Arc::unwrap_or_clone(previous),
             });
         }
-        self.program_revision = revision.map(Arc::new);
+        self.fields_mut().program_revision = revision.map(Arc::new);
         self
     }
 
@@ -2267,12 +2321,12 @@ impl RuntimeContext {
         mut self,
         revision: runmat_execution::ProgramRevision,
     ) -> Self {
-        self.program_revision = Some(Arc::new(revision));
+        self.fields_mut().program_revision = Some(Arc::new(revision));
         self
     }
 
     pub fn with_execution(mut self, execution: Rc<dyn RuntimeExecutionServices>) -> Self {
-        self.execution = execution;
+        self.fields_mut().execution = execution;
         self
     }
 
@@ -2280,7 +2334,7 @@ impl RuntimeContext {
         mut self,
         search_path: Arc<crate::builtins::common::path_state::SearchPath>,
     ) -> Self {
-        self.search_path = Some(search_path);
+        self.fields_mut().search_path = Some(search_path);
         self
     }
 
@@ -2298,7 +2352,11 @@ impl RuntimeContext {
     // Capture suppression from an active projection when borrowing an older
     // handle on the same owner. Independent Runtime owners stay isolated.
     pub(super) fn with_effective_value_tracing(mut self) -> Self {
-        self.suppress_value_tracing = !self.allows_value_tracing();
+        let suppress = !self.allows_value_tracing();
+        // Copy the shared fields only when the flag changes.
+        if self.suppress_value_tracing != suppress {
+            self.fields_mut().suppress_value_tracing = suppress;
+        }
         self
     }
 
@@ -2319,7 +2377,7 @@ impl RuntimeContext {
     /// A conditional-breakpoint expression may call a function. Its child
     /// evaluation must not recursively enter a second debugger prompt.
     pub fn without_debugger_observation(mut self) -> Self {
-        self.debugger_observation = false;
+        self.fields_mut().debugger_observation = false;
         self
     }
 
@@ -2329,7 +2387,7 @@ impl RuntimeContext {
     }
 
     pub fn with_debugger_catching_parent(mut self) -> Self {
-        self.debugger_parent_can_catch = true;
+        self.fields_mut().debugger_parent_can_catch = true;
         self
     }
 
@@ -2351,12 +2409,12 @@ impl RuntimeContext {
         mut self,
         capture: crate::debug_context::DebuggerWarningCapture,
     ) -> Self {
-        self.debugger_warning_capture = Some(capture);
+        self.fields_mut().debugger_warning_capture = Some(capture);
         self
     }
 
     fn without_debugger_warning_capture(mut self) -> Self {
-        self.debugger_warning_capture = None;
+        self.fields_mut().debugger_warning_capture = None;
         self
     }
 
@@ -2567,14 +2625,14 @@ impl RuntimeContext {
                 owner.mark_unproven_device_route();
             }
         }
-        self.services = services;
+        self.fields_mut().services = services;
         self
     }
 
     /// Bind language policy to this invocation and its clones. This does not
     /// change the session defaults observed by sibling or later invocations.
     pub fn with_language_policy(mut self, policy: RuntimeLanguagePolicy) -> Self {
-        self.invocation_language_policy = Some(Rc::new(Cell::new(policy)));
+        self.fields_mut().invocation_language_policy = Some(Rc::new(Cell::new(policy)));
         self
     }
 
@@ -2648,24 +2706,24 @@ impl RuntimeContext {
                 self.startup_mode(),
             )
         };
-        child.suppress_value_tracing = !self.allows_value_tracing();
-        child.acceleration_policy = self.acceleration_policy;
+        child.fields_mut().suppress_value_tracing = !self.allows_value_tracing();
+        child.fields_mut().acceleration_policy = self.acceleration_policy;
         if !inherit_language_state {
             // Selected units may later install their own exact native route.
             // A fresh worker never reopens the host's Session name fallback.
-            child.native_resolution_scope =
+            child.fields_mut().native_resolution_scope =
                 crate::user_functions::NativeResolutionScope::SelectedClosed;
-            child.search_path = Some(Arc::new(
+            child.fields_mut().search_path = Some(Arc::new(
                 crate::builtins::common::path_state::SearchPath::new(String::new()),
             ));
-            child.dense_evd_thread_limit = self.dense_evd_thread_limit;
+            child.fields_mut().dense_evd_thread_limit = self.dense_evd_thread_limit;
             child
                 .state
                 .computational_threads
                 .set(self.state.computational_threads.get());
         }
         if inherit_language_state {
-            child.program_revision = self.program_revision.clone();
+            child.fields_mut().program_revision = self.program_revision.clone();
             if let Some(search_path) = &self.search_path {
                 child = child.with_search_path(Arc::clone(search_path));
             }
@@ -2673,39 +2731,42 @@ impl RuntimeContext {
                 .display_format_owner()
                 .set(self.state.display_format.get());
             *child.state.source.borrow_mut() = self.state.source.borrow().fork_snapshot();
-            child.command_profiling = self.command_profiling.clone();
-            child.invocation_arity = self.invocation_arity;
+            child.fields_mut().command_profiling = self.command_profiling.clone();
+            child.fields_mut().invocation_arity = self.invocation_arity;
             #[cfg(not(target_arch = "wasm32"))]
             {
-                child.mex_callback_ancestry = self.mex_callback_ancestry;
-                child.python_reentry = self.python_reentry.clone();
-                child.java_reentry = self.java_reentry.clone();
+                child.fields_mut().mex_callback_ancestry = self.mex_callback_ancestry;
+                child.fields_mut().python_reentry = self.python_reentry.clone();
+                child.fields_mut().java_reentry = self.java_reentry.clone();
             }
             if let Some(sources) = &self.program_sources {
-                child.program_sources = Some(Rc::new(sources.fork_snapshot()));
+                child.fields_mut().program_sources = Some(Rc::new(sources.fork_snapshot()));
             }
             if let Some(current) = &self.source_current {
-                child.source_current = Some(super::poll_projection::PollProjection::legacy(
-                    crate::source_context::SourceCurrentProjection::new(
-                        current.borrow().snapshot(),
-                    ),
-                ));
+                child.fields_mut().source_current =
+                    Some(super::poll_projection::PollProjection::legacy(
+                        crate::source_context::SourceCurrentProjection::new(
+                            current.borrow().snapshot(),
+                        ),
+                    ));
             }
             if let Some(view) = &self.source_catalog_view {
-                child.source_catalog_view = Some(super::poll_projection::PollProjection::legacy(
-                    view.borrow()
-                        .fork_with_inherited_sources(&child.state.source.borrow()),
-                ));
+                let forked = view
+                    .borrow()
+                    .fork_with_inherited_sources(&child.state.source.borrow());
+                child.fields_mut().source_catalog_view =
+                    Some(super::poll_projection::PollProjection::legacy(forked));
             }
             *child.state.call.borrow_mut() = self.state.call.borrow().clone();
-            child.call_projection = super::poll_projection::PollProjection::legacy(
+            child.fields_mut().call_projection = super::poll_projection::PollProjection::legacy(
                 self.selected_call_projection().borrow().snapshot(),
             );
-            child.console_capture_projection = super::poll_projection::PollProjection::legacy(
-                self.selected_console_capture_projection()
-                    .borrow()
-                    .snapshot(),
-            );
+            child.fields_mut().console_capture_projection =
+                super::poll_projection::PollProjection::legacy(
+                    self.selected_console_capture_projection()
+                        .borrow()
+                        .snapshot(),
+                );
             *child.state.classes.borrow_mut() = self.state.classes.borrow().clone();
             self.state.session_global_mutation.ensure_idle()?;
             *child.state.session_variables.borrow_mut() =
@@ -2755,7 +2816,7 @@ impl RuntimeContext {
         mut self,
         authority: crate::builtins::deep_learning::autodiff::TapePollAuthority,
     ) -> Self {
-        self.tape_poll_authority = Some(authority);
+        self.fields_mut().tape_poll_authority = Some(authority);
         self
     }
 
@@ -2828,9 +2889,10 @@ impl RuntimeContext {
         // poll must see that invocation's overlays, not the original handle's
         // pre-poll projection. Other sessions and isolated lineages keep their
         // own selection. This shares the active owner; it does not snapshot it.
-        context.call_projection = self.selected_call_projection();
-        context.console_capture_projection = self.selected_console_capture_projection();
-        context.output_projection = self.selected_output_projection();
+        context.fields_mut().call_projection = self.selected_call_projection();
+        context.fields_mut().console_capture_projection =
+            self.selected_console_capture_projection();
+        context.fields_mut().output_projection = self.selected_output_projection();
         RuntimeContextGuard::enter(context)
     }
 }

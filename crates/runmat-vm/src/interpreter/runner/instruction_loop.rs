@@ -506,7 +506,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             fusion_plan
                 .as_ref()
                 .filter(|_| !precise_dispatch)
-                .and_then(|plan| plan.group_for_pc_clone(*pc)),
+                .and_then(|plan| plan.group_starting_at_pc_clone(*pc)),
             fusion_accel_graph.as_ref(),
         ) {
             if plan.group.span.start == *pc

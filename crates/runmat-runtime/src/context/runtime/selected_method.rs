@@ -89,9 +89,10 @@ impl RuntimeContext {
         facts: Rc<runmat_value::SelectedObjectClassFacts>,
         declaration: Arc<runmat_value::SelectedReceiverMethodDeclaration>,
     ) -> Self {
-        self.selected_method_frame = None;
-        self.protected_run_test_hook = None;
-        self.selected_method_body = Some((facts, declaration, SelectedMethodDispatch::Virtual));
+        self.fields_mut().selected_method_frame = None;
+        self.fields_mut().protected_run_test_hook = None;
+        self.fields_mut().selected_method_body =
+            Some((facts, declaration, SelectedMethodDispatch::Virtual));
         self
     }
 
@@ -100,9 +101,10 @@ impl RuntimeContext {
         facts: Rc<runmat_value::SelectedObjectClassFacts>,
         declaration: Arc<runmat_value::SelectedReceiverMethodDeclaration>,
     ) -> Self {
-        self.selected_method_frame = None;
-        self.protected_run_test_hook = None;
-        self.selected_method_body = Some((facts, declaration, SelectedMethodDispatch::Superclass));
+        self.fields_mut().selected_method_frame = None;
+        self.fields_mut().protected_run_test_hook = None;
+        self.fields_mut().selected_method_body =
+            Some((facts, declaration, SelectedMethodDispatch::Superclass));
         self
     }
 
@@ -138,7 +140,7 @@ impl RuntimeContext {
                 "selected method frame differs from its receiver's exact method binding",
             ));
         }
-        self.selected_method_frame = Some(AdmittedSelectedMethodFrame {
+        self.fields_mut().selected_method_frame = Some(AdmittedSelectedMethodFrame {
             declaration: match dispatch {
                 SelectedMethodDispatch::Virtual => AdmittedFrameDeclaration::Virtual(declaration),
                 SelectedMethodDispatch::Superclass => {
@@ -179,7 +181,7 @@ impl RuntimeContext {
                 .position(|class| class == &owner.declaring_class)
                 .expect("constructor class admitted above"),
         );
-        self.selected_method_frame = Some(AdmittedSelectedMethodFrame {
+        self.fields_mut().selected_method_frame = Some(AdmittedSelectedMethodFrame {
             declaration: AdmittedFrameDeclaration::Constructor(Rc::new(AdmittedConstructorFrame {
                 class,
                 binding,
@@ -203,7 +205,7 @@ impl RuntimeContext {
         mut self,
         hook: Rc<crate::testing::ProtectedRunTestHook>,
     ) -> Self {
-        self.protected_run_test_hook = Some(hook);
+        self.fields_mut().protected_run_test_hook = Some(hook);
         self
     }
 
@@ -310,7 +312,7 @@ impl RuntimeContext {
         mut self,
         binding: &runmat_value::BoundFunctionBinding,
     ) -> Result<(Self, Option<SelectedMethodBodyOwner>), crate::RuntimeError> {
-        match self.selected_method_body.take() {
+        match self.fields_mut().selected_method_body.take() {
             None => Ok((self, None)),
             Some((facts, declaration, dispatch))
                 if facts

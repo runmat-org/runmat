@@ -79,6 +79,21 @@ pub fn summarize_value(i: usize, v: &Value) -> String {
     }
 }
 
+/// Lazily formatted [`summarize_value`] list for a debug record.
+struct InputSummaries<'a>(&'a [Value]);
+
+impl std::fmt::Display for InputSummaries<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (i, value) in self.0.iter().enumerate() {
+            if i > 0 {
+                formatter.write_str(", ")?;
+            }
+            formatter.write_str(&summarize_value(i, value))?;
+        }
+        Ok(())
+    }
+}
+
 #[inline]
 fn is_scalarish_runtime_value(value: &Value) -> bool {
     match value {
@@ -240,14 +255,8 @@ pub(crate) fn gather_fusion_inputs<'a>(
     };
     let stack_guard = StackSliceGuard::new(stack, slice_start)?;
 
-    if log::log_enabled!(log::Level::Debug) {
-        let summaries: Vec<String> = inputs
-            .iter()
-            .enumerate()
-            .map(|(i, v)| summarize_value(i, v))
-            .collect();
-        log::debug!("fusion inputs runtime: [{}]", summaries.join(", "));
-    }
+    // The summary formats only when a log sink accepts the record.
+    log::debug!("fusion inputs runtime: [{}]", InputSummaries(&inputs));
 
     Ok(Some(GatheredFusionInputs {
         guard: stack_guard,
@@ -723,18 +732,28 @@ pub(crate) async fn try_execute_fusion_group_with_inputs(
         plan.group.kind,
         plan.kernel.supported
     );
+    // Only the elementwise state lives inline. Reduction and special kinds
+    // carry larger provider futures; boxing them keeps this future small, so
+    // admitting it for each elementwise group copies fewer bytes.
     if plan.group.kind.is_elementwise() {
         execute_fusion_elementwise_vm(request, stack_guard, right, decline, input_uses).await
     } else if plan.group.kind.is_reduction() {
-        execute_fusion_reduction_vm(plan, request, stack_guard, right, decline).await
+        Box::pin(execute_fusion_reduction_vm(
+            plan,
+            request,
+            stack_guard,
+            right,
+            decline,
+        ))
+        .await
     } else {
-        execute_fusion_special_kind(
+        Box::pin(execute_fusion_special_kind(
             plan.group.kind.clone(),
             &plan.inputs,
             request,
             stack_guard,
             decline,
-        )
+        ))
         .await
         .map(without_intermediate_stores)
     }

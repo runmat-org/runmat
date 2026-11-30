@@ -960,10 +960,15 @@ impl FusionPlan {
             .map(|plan| plan.index)
     }
 
-    /// Select from this retained plan, never ambient active-plan TLS.
-    pub fn group_for_pc_clone(&self, pc: usize) -> Option<FusionGroupPlan> {
+    /// Select from this retained plan, never ambient active-plan TLS. Clone
+    /// the first group containing `pc` only when its span starts at `pc`;
+    /// instructions inside a span select no group and copy nothing.
+    pub fn group_starting_at_pc_clone(&self, pc: usize) -> Option<FusionGroupPlan> {
         let index = self.group_for_pc(pc)?;
-        self.groups.get(index).cloned()
+        self.groups
+            .get(index)
+            .filter(|plan| plan.group.span.start == pc)
+            .cloned()
     }
 }
 

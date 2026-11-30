@@ -31,7 +31,7 @@ impl RuntimeContext {
             sibling: self.native_invocation_lineage.is_some(),
         };
         let mut selected = self.clone();
-        selected.native_invocation_lineage = Some(
+        selected.fields_mut().native_invocation_lineage = Some(
             self.native_invocation_lineage
                 .as_ref()
                 .cloned()
