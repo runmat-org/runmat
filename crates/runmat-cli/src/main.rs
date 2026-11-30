@@ -12,7 +12,7 @@ fn main() -> ExitCode {
         target_os = "linux",
         any(feature = "blas-lapack", feature = "blas-only")
     ))]
-    openblas_idle::bound_spin_wait();
+    runmat_process_host::openblas_idle::bound_idle_spin();
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     let (graphics_port, graphics_owner) = runmat::app::native_graphics::main_thread_channel();
     let command = std::thread::Builder::new()
@@ -278,43 +278,4 @@ fn exit_after_native_cad_if_needed(exit_code: u8) {
 
     #[cfg(not(unix))]
     std::process::exit(i32::from(exit_code));
-}
-
-/// OpenBLAS (pthread build) starts one server thread per core when the
-/// library loads. Each thread busy-waits in `sched_yield` for
-/// `2^OPENBLAS_THREAD_TIMEOUT` cycles (default 2^28, about 0.1 s) at start
-/// and after every threaded BLAS call before it sleeps. On a 32-core machine
-/// an empty script burns about 3.5 CPU-seconds that way. The library reads
-/// the timeout only while it loads, before `main`, so the process sets it and
-/// replaces itself once. Children inherit the setting.
-#[cfg(all(
-    target_os = "linux",
-    any(feature = "blas-lapack", feature = "blas-only")
-))]
-mod openblas_idle {
-    const TIMEOUT_VARIABLE: &str = "OPENBLAS_THREAD_TIMEOUT";
-    /// 2^20 cycles, under a millisecond: a BLAS call that follows within
-    /// that window still finds its threads awake.
-    const TIMEOUT_EXPONENT: &str = "20";
-
-    pub(super) fn bound_spin_wait() {
-        if std::env::var_os(TIMEOUT_VARIABLE).is_some() {
-            return;
-        }
-        let Ok(executable) = std::env::current_exe() else {
-            return;
-        };
-        let mut arguments = std::env::args_os();
-        let program = arguments.next();
-        let mut command = std::process::Command::new(executable);
-        command
-            .args(arguments)
-            .env(TIMEOUT_VARIABLE, TIMEOUT_EXPONENT);
-        if let Some(program) = program {
-            std::os::unix::process::CommandExt::arg0(&mut command, program);
-        }
-        // `exec` returns only when the replacement fails; the process then
-        // continues with the library's default timeout.
-        let _ = std::os::unix::process::CommandExt::exec(&mut command);
-    }
 }
