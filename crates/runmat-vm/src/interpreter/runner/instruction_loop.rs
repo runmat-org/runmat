@@ -870,9 +870,13 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                     | VmFusionHostInstruction::Intrinsic(_)
                     | VmFusionHostInstruction::Reduction
             ) {
-                let outer = context.runtime.clone();
-                context.runtime = outer.clone().with_vm_fusion_host_route(Some(route));
-                outer_runtime = Some(outer);
+                // One clone: the routed copy replaces the context and the
+                // original is restored after the instruction.
+                let routed = context
+                    .runtime
+                    .clone()
+                    .with_vm_fusion_host_route(Some(route));
+                outer_runtime = Some(std::mem::replace(&mut context.runtime, routed));
             }
         }
         let warning_capture = context.runtime.fresh_debugger_warning_capture()?;

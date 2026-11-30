@@ -45,7 +45,11 @@ fn loop_with_mid_way_type_change_replans_once_per_change() {
     let planned = (1..=6)
         .map(|k| {
             let x = if k < 4 { double(100) } else { single(100) };
-            iterate(installation, &provider, &[x, Value::Num(2.0), Value::Num(1.0)])
+            iterate(
+                installation,
+                &provider,
+                &[x, Value::Num(2.0), Value::Num(1.0)],
+            )
         })
         .collect::<Vec<_>>();
     assert_eq!(planned, vec![true, false, false, true, false, false]);
@@ -55,12 +59,28 @@ fn loop_with_mid_way_type_change_replans_once_per_change() {
 fn shape_scalar_bits_and_literal_controls_replan() {
     let provider = InProcessProvider::new();
     let installation = 0x7a11_0002;
-    assert!(iterate(installation, &provider, &[double(100), Value::Num(2.0)]));
-    assert!(!iterate(installation, &provider, &[double(100), Value::Num(2.0)]));
+    assert!(iterate(
+        installation,
+        &provider,
+        &[double(100), Value::Num(2.0)]
+    ));
+    assert!(!iterate(
+        installation,
+        &provider,
+        &[double(100), Value::Num(2.0)]
+    ));
     // Shape change.
-    assert!(iterate(installation, &provider, &[double(101), Value::Num(2.0)]));
+    assert!(iterate(
+        installation,
+        &provider,
+        &[double(101), Value::Num(2.0)]
+    ));
     // A scalar can be an exact control (e.g. an exponent).
-    assert!(iterate(installation, &provider, &[double(101), Value::Num(3.0)]));
+    assert!(iterate(
+        installation,
+        &provider,
+        &[double(101), Value::Num(3.0)]
+    ));
     // Small tensors can be literal controls; their values take part.
     let small = |v: f64| Value::Tensor(Tensor::new(vec![v, 1.0], vec![1, 2]).unwrap());
     assert!(iterate(installation, &provider, &[small(1.0)]));
@@ -104,7 +124,10 @@ fn hit_returns_the_admitted_host_operations() {
         runmat_types::OperatorKind::ElementwiseMultiply,
     )];
     record_shared_runtime(installation, key.clone(), Some(operations.clone()));
-    assert_eq!(shared_runtime_hit(installation, &key), Some(Some(operations)));
+    assert_eq!(
+        shared_runtime_hit(installation, &key),
+        Some(Some(operations))
+    );
 }
 
 #[test]
