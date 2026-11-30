@@ -522,6 +522,18 @@ fn insert_adds_a_floating_component_beside_the_click() {
 }
 
 #[test]
+fn insert_from_a_folder_import_names_the_new_design() {
+    // The folder's designs come in by one `import { … } from "."`; a design not yet imported joins it.
+    let rig = "import { plate, block } from \".\"\n\nassembly rig {\n    instance plate : plate\n    instance block : block = {\n        placement = offset(translation = [30 mm, 10 mm, 40 mm])\n    }\n}\n";
+    let text = run(
+        rig,
+        json!({ "command": "assembly.insert", "values": { "source": "part", "file": "pin.part", "quantity": 1, "x": 0, "y": 0, "z": 0 } }),
+    );
+    assert!(text.contains("instance pin : pin"), "{text}");
+    compile(&text);
+}
+
+#[test]
 fn move_adds_the_triads_translation_and_rotation() {
     let c = compile(RIG);
     let selection = [format!("occurrence:{}", c.uuid("block"))];
