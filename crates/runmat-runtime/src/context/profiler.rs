@@ -922,7 +922,7 @@ impl RuntimeContext {
         let Some(guard) = self.admit_profiler_frame()? else {
             return Ok(self.unobserved_profiler_frame());
         };
-        self.profiler_parent = Some(guard.id);
+        self.fields_mut().profiler_parent = Some(guard.id);
         let frame = self.own_profiler_frame(guard);
         Ok((self, frame))
     }
@@ -1009,7 +1009,7 @@ impl RuntimeContext {
                 source,
             });
         }
-        self.profiler_parent = Some(guard.id);
+        self.fields_mut().profiler_parent = Some(guard.id);
         let frame = self.own_profiler_frame(guard);
         Ok((self, frame))
     }
@@ -1076,7 +1076,7 @@ impl RuntimeContext {
     }
 
     pub(super) fn without_profiler_parent(mut self) -> Self {
-        self.profiler_parent = None;
+        self.fields_mut().profiler_parent = None;
         self
     }
 

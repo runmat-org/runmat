@@ -129,7 +129,14 @@ pub(super) fn execute_retained<'a>(
             {
                 recorder.execution_disposition(runmat_accelerate_api::observation::ProviderExecutionDisposition::SharedRuntimeFallback);
             }
-            Either::Right(retry(implementation, execution, context, requested_outputs))
+            // The gather retry is rare. Boxing it keeps its state out of the
+            // ordinary call future, which every builtin call constructs.
+            Either::Right(Box::pin(retry(
+                implementation,
+                execution,
+                context,
+                requested_outputs,
+            )))
         }
         result => Either::Left(std::future::ready(result)),
     })

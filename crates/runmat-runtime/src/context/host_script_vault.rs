@@ -177,7 +177,7 @@ impl RuntimeContext {
             .cloned()
             .ok_or(ScriptVaultError::Denied)?;
         let revoked = CancellationSource::new();
-        self.script_secret_vault = Some(InvocationScriptVault {
+        self.fields_mut().script_secret_vault = Some(InvocationScriptVault {
             owner,
             generation,
             revision,
