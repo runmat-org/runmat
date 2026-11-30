@@ -9,9 +9,10 @@ use test_helpers::execute_source;
 /// need the program's source.
 fn execute_source_file(
     source: &str,
-) -> Result<runmat_runtime::execution::RootedValues, runmat_runtime::RuntimeError> {
-    let bytecode = test_helpers::compile_source(source)?;
+) -> Result<runmat_runtime::execution::RootedValues, Box<runmat_runtime::RuntimeError>> {
+    let bytecode = test_helpers::compile_source(source).map_err(Box::new)?;
     test_helpers::interpret_with_program_source(&bytecode, "/tmp/closures_source_file.m", source)
+        .map_err(Box::new)
 }
 
 fn execute_source_with_extensions(
@@ -588,6 +589,22 @@ fn nargin_and_nargout_report_declared_counts_of_handles_and_names() {
         "#,
     )
     .expect("declared counts");
+}
+
+#[test]
+fn nargin_and_nargout_take_a_handle_from_a_member_argument() {
+    // `nargin(s.f)` passes an argument that may expand to several values, so
+    // it reaches the VM intrinsic through the expanded builtin call path.
+    execute_source_file(
+        r#"
+        s = struct('f', @(a, b) a + b);
+        assert(nargin(s.f) == 2);
+        assert(nargout(s.f) == -1);
+        c = {@(x) x};
+        assert(nargin(c{1}) == 1);
+        "#,
+    )
+    .expect("declared counts of member arguments");
 }
 
 #[test]

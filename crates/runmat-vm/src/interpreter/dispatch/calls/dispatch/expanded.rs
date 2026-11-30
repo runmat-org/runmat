@@ -16,6 +16,7 @@ pub(super) async fn dispatch(
         call_arg_spans,
         function_registry,
         current_function_name,
+        invocation_arity,
         ..
     } = ctx;
     match instr {
@@ -120,13 +121,31 @@ pub(super) async fn dispatch(
                 build_builtin_expand_multi_args(stack, specs, sequence_register, &context.runtime)
                     .await?;
             let _output_guard = runmat_runtime::output_context::push_output_count(out_count);
-            let result = crate::call::call_builtin_async_with_outputs(
-                &context.runtime,
-                name,
-                args.values(),
-                out_count,
-            )
-            .await?;
+            let result = if crate::call::builtins::is_vm_intrinsic_builtin(name) {
+                // nargin/nargout are VM intrinsics with no runtime builtin
+                // entry. An argument that expands, such as
+                // `nargin(listener.Callback)`, reaches them on this path.
+                for value in args.values() {
+                    stack.try_push(value.clone())?;
+                }
+                crate::call::builtins::vm_intrinsic_builtin(
+                    stack,
+                    name,
+                    args.values().len(),
+                    invocation_arity,
+                    function_registry,
+                )
+                .and_then(runmat_runtime::call::arguments::adapt_legacy_builtin_result)
+                .and_then(calls::root_sequence)?
+            } else {
+                crate::call::call_builtin_async_with_outputs(
+                    &context.runtime,
+                    name,
+                    args.values(),
+                    out_count,
+                )
+                .await?
+            };
             match publication {
                 OutputPublication::Fixed(count) => {
                     calls::publish_rooted_fixed_outputs(stack, result, count)?
