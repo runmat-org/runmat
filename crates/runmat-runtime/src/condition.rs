@@ -52,6 +52,20 @@ pub async fn control_flow_truth_from_value(
     }
 }
 
+/// Branch truth for a value that needs no gather or element scan. Returns
+/// `None` for GPU, dense and real sparse arrays; those take
+/// `control_flow_truth_from_value`. Both use the same scalar rule.
+pub fn control_flow_truth_from_host_scalar(
+    value: &Value,
+    label: &str,
+) -> Option<Result<bool, RuntimeError>> {
+    match value {
+        Value::GpuTensor(_) | Value::LogicalArray(_) | Value::Tensor(_) => None,
+        Value::SparseTensor(tensor) if !tensor.is_complex() => None,
+        _ => Some(scalar_truth_from_host_value(value, label)),
+    }
+}
+
 async fn all_nonzero(
     runtime: &crate::context::RuntimeContext,
     len: usize,
@@ -200,5 +214,38 @@ mod tests {
         assert!(error
             .to_string()
             .contains("if condition: expected scalar logical or numeric value"));
+    }
+
+    #[test]
+    fn host_scalar_branch_truth_matches_the_async_rule() {
+        let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        for value in [
+            Value::Bool(true),
+            Value::Bool(false),
+            Value::Num(0.0),
+            Value::Num(-0.0),
+            Value::Num(2.5),
+            Value::Num(f64::NAN),
+            Value::Int(IntValue::I8(0)),
+            Value::Int(IntValue::U16(3)),
+            Value::String("x".into()),
+        ] {
+            let ready = control_flow_truth_from_host_scalar(&value, "branch")
+                .expect("host scalar completes without a gather");
+            let full = block_on(control_flow_truth_from_value(&runtime, &value, "branch"));
+            match (ready, full) {
+                (Ok(left), Ok(right)) => assert_eq!(left, right, "{value:?}"),
+                (Err(left), Err(right)) => assert_eq!(left.to_string(), right.to_string()),
+                (left, right) => panic!("{value:?}: {left:?} vs {right:?}"),
+            }
+        }
+        for value in [
+            Value::Tensor(Tensor::new_2d(vec![1.0], 1, 1).unwrap()),
+            Value::LogicalArray(LogicalArray::new(vec![1], vec![1, 1]).unwrap()),
+        ] {
+            assert!(control_flow_truth_from_host_scalar(&value, "branch").is_none());
+        }
     }
 }

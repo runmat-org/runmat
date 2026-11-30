@@ -842,7 +842,7 @@ fn materialize_progression(
 /// materializing them. Element `i` is bit-identical to element `i` of the
 /// row vector the `colon` builtin returns for the same operands.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct DoubleProgression {
+pub struct DoubleProgression {
     start: f64,
     step: f64,
     final_end: f64,
@@ -852,7 +852,7 @@ pub(crate) struct DoubleProgression {
 impl DoubleProgression {
     /// Plan `start:step:stop` as `colon` does: a zero step is empty, and a
     /// non-finite operand or an unrepresentable count is colon's error.
-    pub(crate) fn new(start: f64, step: f64, stop: f64) -> crate::BuiltinResult<Self> {
+    pub fn new(start: f64, step: f64, stop: f64) -> crate::BuiltinResult<Self> {
         if step == 0.0 {
             return Ok(Self {
                 start,
@@ -873,11 +873,33 @@ impl DoubleProgression {
         })
     }
 
-    pub(crate) fn len(&self) -> usize {
+    /// Rebuild a planned progression from its parts, e.g. after an executor
+    /// kept them in frame slots. `final_end` and `count` must come from
+    /// [`DoubleProgression::final_end`] and [`DoubleProgression::len`].
+    pub fn from_planned(start: f64, step: f64, final_end: f64, count: usize) -> Self {
+        Self {
+            start,
+            step,
+            final_end,
+            count,
+        }
+    }
+
+    pub fn len(&self) -> usize {
         self.count
     }
 
-    pub(crate) fn element(&self, index: usize) -> f64 {
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    /// The planned last element (`stop` when the computed end is within
+    /// colon's tolerance of it).
+    pub fn final_end(&self) -> f64 {
+        self.final_end
+    }
+
+    pub fn element(&self, index: usize) -> f64 {
         // The last element is the planned end, also when it is the only one.
         if index + 1 == self.count {
             self.final_end

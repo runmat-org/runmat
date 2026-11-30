@@ -14,6 +14,17 @@ pub(super) fn validate(instructions: &[Instr]) -> Result<(), String> {
             Instr::StochasticEvolution { fallback_pc, .. } => {
                 checked_stochastic_fallback(instructions.len(), pc, *fallback_pc)?;
             }
+            Instr::PlanRangeLoop { generic_pc, .. } => {
+                checked_target(instructions.len(), pc, *generic_pc)?;
+            }
+            Instr::NextRangeLoop {
+                generic_pc,
+                exit_pc,
+                ..
+            } => {
+                checked_target(instructions.len(), pc, *generic_pc)?;
+                checked_target(instructions.len(), pc, *exit_pc)?;
+            }
             _ => {}
         }
     }
@@ -38,6 +49,28 @@ pub(in crate::bytecode) fn normal_successors(
         Instr::StochasticEvolution { fallback_pc, .. } => {
             let target = checked_stochastic_fallback(instructions.len(), pc, *fallback_pc)?;
             Ok(vec![pc + 1, target])
+        }
+        Instr::PlanRangeLoop { generic_pc, .. } => {
+            let target = checked_target(instructions.len(), pc, *generic_pc)?;
+            let mut successors = vec![target];
+            if pc + 1 < instructions.len() {
+                successors.push(pc + 1);
+            }
+            Ok(successors)
+        }
+        Instr::NextRangeLoop {
+            generic_pc,
+            exit_pc,
+            ..
+        } => {
+            let mut successors = vec![
+                checked_target(instructions.len(), pc, *generic_pc)?,
+                checked_target(instructions.len(), pc, *exit_pc)?,
+            ];
+            if pc + 1 < instructions.len() {
+                successors.push(pc + 1);
+            }
+            Ok(successors)
         }
         _ if pc + 1 < instructions.len() => Ok(vec![pc + 1]),
         _ => Ok(Vec::new()),

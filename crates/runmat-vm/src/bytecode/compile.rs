@@ -7476,6 +7476,66 @@ y = x^[1 2; 3 4];\n",
     }
 
     #[test]
+    fn interpreter_range_loop_binds_colon_elements_bit_for_bit() {
+        let ranges = [
+            (0.0, 0.1, 1.0),
+            (1.0, -0.3, -2.0),
+            (-1.5, 0.25, 1.5),
+            (0.1, 0.1, 0.9),
+            (0.0, 1.0 / 3.0, 2.0),
+            (1e15, 0.7, 1e15 + 10.0),
+            (-0.0, 1.0, 2.0),
+            (3.0, -1.0, 3.0),
+            (5.0, 1.0, 1.0),
+            (1.0, 0.0, 3.0),
+        ];
+        for (start, step, stop) in ranges {
+            let range = format!("{start:?}:{step:?}:{stop:?}");
+            let source = format!(
+                "seen = []; last = -1; for k = {range}, seen(end + 1) = k; last = k; end; expected = {range};"
+            );
+            let ast = runmat_parser::parse(&source).expect("parse");
+            let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");
+            let mir = lower_assembly(&hir.assembly).expect("lower MIR");
+            let entrypoint = hir.assembly.entrypoints[0].id;
+            let bytecode = compile(&hir.assembly, &mir, entrypoint).expect("compile");
+            assert!(bytecode
+                .instructions
+                .iter()
+                .any(|instr| matches!(instr, Instr::NextRangeLoop { .. })));
+            let layout = bytecode.layout.as_ref().expect("layout");
+            let slot = |name: &str| {
+                layout.entrypoints[&entrypoint]
+                    .exports
+                    .iter()
+                    .find(|export| export.name == name)
+                    .unwrap_or_else(|| panic!("{name} export"))
+                    .slot
+                    .0
+            };
+            let vars = block_on(crate::interpret(&bytecode)).expect("interpret");
+            let bits = |value: &Value| -> Vec<u64> {
+                match value {
+                    Value::Num(number) => vec![number.to_bits()],
+                    Value::Tensor(tensor) => tensor
+                        .materialize_f64()
+                        .iter()
+                        .map(|x| x.to_bits())
+                        .collect(),
+                    other => panic!("{range}: unexpected {other:?}"),
+                }
+            };
+            let seen = bits(&vars[slot("seen")]);
+            let expected = bits(&vars[slot("expected")]);
+            assert_eq!(seen, expected, "{range}");
+            match expected.last() {
+                Some(last) => assert_eq!(bits(&vars[slot("last")]), vec![*last], "{range}"),
+                None => assert_eq!(vars[slot("last")], Value::Num(-1.0), "{range}"),
+            }
+        }
+    }
+
+    #[test]
     fn compile_interprets_basic_if_statement() {
         let ast = runmat_parser::parse("if 1; x = 2; else; x = 3; end").expect("parse");
         let hir = lower(&ast, &LoweringContext::empty()).expect("lower HIR");

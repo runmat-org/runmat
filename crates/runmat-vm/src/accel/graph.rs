@@ -364,6 +364,8 @@ impl<'a> GraphBuilder<'a> {
             // (e.g. `t` in `for t = 0:dt:T`) as compile-time constants inside the loop body.
             Instr::Jump(_)
             | Instr::JumpIfFalse(_)
+            | Instr::PlanRangeLoop { .. }
+            | Instr::NextRangeLoop { .. }
             | Instr::StochasticEvolution { .. }
             | Instr::Return
             | Instr::ReturnValue => {

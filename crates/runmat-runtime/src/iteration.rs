@@ -7,7 +7,7 @@
 
 use runmat_value::{CellArray, CharArray, LogicalArray, ObjectArray, SymbolicArray, Value};
 
-use crate::builtins::array::creation::colon::DoubleProgression;
+pub use crate::builtins::array::creation::colon::DoubleProgression;
 use crate::execution::RootedValue;
 use crate::indexing::plan::{build_index_plan, IndexPlan};
 use crate::indexing::read_slice::{

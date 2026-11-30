@@ -183,6 +183,46 @@ pub(super) fn dispatch_instruction<'a>(
     }
 }
 
+/// Instructions the loop may complete synchronously, without building the
+/// dispatch future, when no projected runtime, active catch or cleanup target
+/// applies. The future path above handles the same instructions identically.
+pub(super) fn is_immediate(instruction: &Instr) -> bool {
+    route::family(instruction) == route::InstructionDispatchFamily::Immediate
+}
+
+/// Scalar double arithmetic and branches on a host scalar complete without
+/// suspending. Returns `None` when the instruction needs the dispatch future.
+pub(super) fn try_dispatch_ready_scalar(
+    instruction: &Instr,
+    stack: &mut crate::interpreter::stack::InterpreterStack,
+    pc: &mut usize,
+    runtime: &runmat_runtime::context::RuntimeContext,
+) -> Option<DispatchResult> {
+    match route::family(instruction) {
+        route::InstructionDispatchFamily::Arithmetic => {
+            arithmetic::try_scalar_double(instruction, stack, runtime).map(|result| {
+                result.map(|()| Some(DispatchHandled::Generic(DispatchDecision::FallThrough)))
+            })
+        }
+        route::InstructionDispatchFamily::Logical => {
+            let Instr::JumpIfFalse(target) = instruction else {
+                return None;
+            };
+            let truth = runmat_runtime::condition::control_flow_truth_from_host_scalar(
+                stack.as_slice().last()?,
+                "if condition",
+            )?;
+            Some(crate::interpreter::stack::pop_value(stack).and_then(|_| {
+                Ok(Some(DispatchHandled::Generic(apply_control_flow_action(
+                    crate::ops::control_flow::jump_if_false(truth?, *target),
+                    pc,
+                ))))
+            }))
+        }
+        _ => None,
+    }
+}
+
 fn admitted_instruction<'a>(
     future: Result<AdmittedDispatchFuture<'a>, RuntimeError>,
 ) -> InstructionDispatchFuture<'a> {

@@ -1013,6 +1013,17 @@ impl Compiler {
         let cursor_var = self.alloc_temp();
         let end_var = self.alloc_temp();
         let step_var = self.alloc_temp();
+        let count_var = self.alloc_temp();
+        let index_var = self.alloc_temp();
+        let slots = crate::bytecode::RangeLoopSlots {
+            start: cursor_var,
+            step: step_var,
+            stop: end_var,
+            count: count_var,
+            index: index_var,
+            binding: binding_slot,
+            entered: entered_flag,
+        };
 
         self.emit(Instr::LoadVar(init_flag));
         self.emit(Instr::LoadConst(0.0));
@@ -1032,15 +1043,34 @@ impl Compiler {
         self.emit(Instr::StoreVar(end_var));
         self.emit(Instr::LoadConst(1.0));
         self.emit(Instr::StoreVar(init_flag));
-        let after_update = self.emit(Instr::Jump(usize::MAX));
+        // Real double operands iterate colon's elements through the plan and
+        // next instructions; any other operands take the cursor loop below.
+        let plan_pc = self.emit(Instr::PlanRangeLoop {
+            slots,
+            generic_pc: usize::MAX,
+        });
+        let next_pc = self.instructions.len();
+        self.patch(already_initialized, Instr::JumpIfFalse(next_pc));
+        self.emit(Instr::NextRangeLoop {
+            slots,
+            generic_pc: usize::MAX,
+            exit_pc: usize::MAX,
+        });
+        let planned_body_jump = self.emit(Instr::Jump(usize::MAX));
+        pending_jumps.push((planned_body_jump, body_block, false));
         let increment_pc = self.instructions.len();
-        self.patch(already_initialized, Instr::JumpIfFalse(increment_pc));
         self.emit(Instr::LoadVar(cursor_var));
         self.emit(Instr::LoadVar(step_var));
         self.emit(Instr::Add);
         self.emit(Instr::StoreVar(cursor_var));
         let condition_pc = self.instructions.len();
-        self.patch(after_update, Instr::Jump(condition_pc));
+        self.patch(
+            plan_pc,
+            Instr::PlanRangeLoop {
+                slots,
+                generic_pc: condition_pc,
+            },
+        );
 
         self.emit(Instr::LoadVar(step_var));
         self.emit(Instr::LoadConst(0.0));
@@ -1076,6 +1106,14 @@ impl Compiler {
         pending_jumps.push((body_jump, body_block, false));
 
         let exit_pc = self.instructions.len();
+        self.patch(
+            next_pc,
+            Instr::NextRangeLoop {
+                slots,
+                generic_pc: increment_pc,
+                exit_pc,
+            },
+        );
         self.patch(zero_step_exit, Instr::Jump(exit_pc));
         self.patch(positive_step_exit, Instr::JumpIfFalse(exit_pc));
         self.patch(negative_step_exit, Instr::JumpIfFalse(exit_pc));

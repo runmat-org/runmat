@@ -115,6 +115,8 @@ pub fn fusion_span_has_vm_barrier(instructions: &[Instr], span: &InstrSpan) -> b
         if matches!(
             instr,
             Instr::StochasticEvolution { .. }
+                | Instr::PlanRangeLoop { .. }
+                | Instr::NextRangeLoop { .. }
                 | Instr::StoreIndex(_)
                 | Instr::StoreIndexDelete(_)
                 | Instr::StoreSlice(_, _, _, _)
