@@ -747,7 +747,7 @@ This file is generated from the command catalog.
 - `sheet-metal.hem`: Fold an edge back on itself.
   - Required: `edges` (picks: edge); `hem` (one of `closed`, `open`, `teardrop`, `rolled`, default `closed`); `length` (number in mm, default 5); `gap` (number in mm, default 0.5) when `hem` is open
 - `sheet-metal.jog`: Add two bends that offset a flat.
-  - Required: `line` (pick: sketch entity or sketch); `offset` (number in mm, default 5); `angle` (number in deg, default 90)
+  - Required: `line` (pick: sketch entity or sketch); `offset` (number in mm, default 5); `angle` (number in deg, default 90); `fixed` (pick: face)
 - `sheet-metal.lofted-bend`: Bend between two open profiles (transitions, hoppers).
   - Required: `profile1` (pick: sketch); `profile2` (pick: sketch); `thickness` (number in mm, default 1.5); `bends` (whole number, default 8)
 - `sheet-metal.miter-flange`: Add flanges along a chain of edges with mitered corners.

@@ -799,36 +799,22 @@ pub fn sketch_edit(
         Err(e) => return Some(Err(e)),
     };
     // A dimension placed without a value keeps the size the sketch has now.
-    let measured;
-    let values = if command == "sketch.dimension" && values.get("value").and_then(num).is_none() {
-        let written = picks_of
-            .document
-            .features
-            .iter()
-            .find_map(|f| match &f.kind {
-                FeatureKind::Sketch(s) if f.id.0 == id => Some(s),
-                _ => None,
-            });
-        let current = measure::current_value(
-            written,
-            || picks_of.sketch_display(&id),
-            &id,
-            &picks(values, "entities"),
-            values.get("type").and_then(Value::as_str) == Some("angle"),
-            values.get("axis").and_then(Value::as_str) == Some("minor"),
-        );
-        match current {
-            Some(v) => {
-                let mut with = values.clone();
-                with.insert("value".into(), Value::from(v));
-                measured = with;
-                &measured
-            }
-            None => values,
-        }
-    } else {
-        values
-    };
+    let written = picks_of
+        .document
+        .features
+        .iter()
+        .find_map(|f| match &f.kind {
+            FeatureKind::Sketch(s) if f.id.0 == id => Some(s),
+            _ => None,
+        });
+    let measured = with_measured_value(
+        command,
+        values,
+        written,
+        || picks_of.sketch_display(&id),
+        &id,
+    );
+    let values = measured.as_ref().unwrap_or(values);
     if command == "sketch.offset" {
         if let Some(result) = offset_edges::in_part(path, text, &id, values) {
             return Some(result);
@@ -841,6 +827,32 @@ pub fn sketch_edit(
         Ok(())
     });
     Some(result.map(|change| (change, summary)))
+}
+
+/// A `sketch.dimension` placed without a value takes the size the sketch has now: `values` with
+/// the measured value, or `None` when the command isn't a dimension, a value is typed, or the
+/// picks aren't a shape a dimension measures. Parts and assemblies both measure through this.
+pub(crate) fn with_measured_value<'a>(
+    command: &str,
+    values: &Map<String, Value>,
+    written: Option<&Sketch>,
+    solved: impl FnOnce() -> Option<&'a Value>,
+    id: &str,
+) -> Option<Map<String, Value>> {
+    if command != "sketch.dimension" || values.get("value").and_then(num).is_some() {
+        return None;
+    }
+    let current = measure::current_value(
+        written,
+        solved,
+        id,
+        &picks(values, "entities"),
+        values.get("type").and_then(Value::as_str) == Some("angle"),
+        values.get("axis").and_then(Value::as_str) == Some("minor"),
+    )?;
+    let mut with = values.clone();
+    with.insert("value".into(), Value::from(current));
+    Some(with)
 }
 
 /// One sketch tool on the open sketch `id`, answering the summary. Parts and assemblies both

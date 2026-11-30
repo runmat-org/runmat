@@ -951,7 +951,7 @@ fn loft_doc(d: &mut PartDocument, third: bool) {
     d.features.push(Feature::new(
         "lf",
         FeatureKind::Loft(Loft {
-            profiles,
+            profiles: profiles.into_iter().map(Into::into).collect(),
             guides: Vec::new(),
             mode: BodyMode::New,
         }),

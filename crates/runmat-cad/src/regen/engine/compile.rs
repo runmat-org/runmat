@@ -332,7 +332,7 @@ impl<'a, 'b> Run<'a, 'b> {
             FeatureKind::Loft(l) => {
                 let mut profiles = Vec::new();
                 for (k, p) in l.profiles.iter().enumerate() {
-                    profiles.push(self.profile(i, id, &format!("profiles[{}]", k), p)?);
+                    profiles.push(self.loft_section(i, id, &format!("profiles[{}]", k), p)?);
                 }
                 self.list(i, id, "guides", &l.guides, Some(TopoKind::Edge))
                     .map(|_| ())
@@ -342,7 +342,12 @@ impl<'a, 'b> Run<'a, 'b> {
                 Ok(Compiled::Op {
                     op: KernelOp::Tool(tool),
                     operands,
-                    naming: simple(l.profiles.iter().map(|p| p.sketch.clone()).collect()),
+                    naming: simple(
+                        l.profiles
+                            .iter()
+                            .map(|p| Self::profile_naming(id, p))
+                            .collect(),
+                    ),
                     import: false,
                     instances: None,
                     tools: None,

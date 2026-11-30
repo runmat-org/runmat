@@ -102,7 +102,14 @@ pub(super) fn insert(
         return Err(model("name the file to insert"));
     }
     // The definition's identity is its workspace path; the text names it by symbol.
-    let file = resolve_path(&document.path.0, &file, files);
+    let named = file;
+    let file = resolve_path(&document.path.0, &named, files);
+    // A file the project doesn't have would print an import nothing resolves.
+    if !files.contains_key(&file) {
+        return Err(model(format!(
+            "`{named}` isn't in the project: name a .part, .assembly or .circuit file of its folders"
+        )));
+    }
     let definition = match text(values, "source", "part") {
         _ if file.ends_with(".assembly") => DefinitionRef::assembly(&file),
         _ if file.ends_with(".circuit") => DefinitionRef::circuit(&file),
