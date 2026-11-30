@@ -161,7 +161,8 @@ fn block(
             | Stmt::Break(_)
             | Stmt::Continue(_)
             | Stmt::Return(_)
-            | Stmt::Import { .. } => {}
+            | Stmt::Import { .. }
+            | Stmt::ImportFrom { .. } => {}
         }
     }
 }
