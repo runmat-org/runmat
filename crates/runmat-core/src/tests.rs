@@ -11510,6 +11510,49 @@ fn dynamic_workspace_evalin_base_and_assignin_update_base_workspace() {
     assert_eq!(value.to_string(), "15");
 }
 
+fn read_base_expression(session: &mut RunMatSession, expression: &str) -> String {
+    execute_text_request(session, expression)
+        .expect("read workspace")
+        .flow
+        .durable_workspace_value()
+        .expect("base workspace value should be readable")
+        .to_string()
+}
+
+#[test]
+fn assignin_from_callback_inside_loop_is_seen_by_later_iterations() {
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let source = r#"
+        x = 1;
+        v = rand(1, 8);
+        for k = 1:3
+            x = x + 1;
+            y = v .* 2 + k;
+            feval(@(value) assignin('base', 'x', value * 10), x);
+            feval(@(value) assignin('base', 'seen', value), k);
+        end
+    "#;
+    execute_text_request(&mut session, source).expect("exec succeeds");
+    assert_eq!(read_base_expression(&mut session, "x"), "2110");
+}
+
+#[test]
+fn evalin_base_from_builtin_inside_loop_is_seen_by_the_next_statement() {
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let source = r#"
+        z = 0;
+        t = 0;
+        for k = 1:4
+            w = k + 1;
+            evalin('base', 'z = z + w;');
+            t = t + z;
+        end
+    "#;
+    execute_text_request(&mut session, source).expect("exec succeeds");
+    assert_eq!(read_base_expression(&mut session, "z"), "14");
+    assert_eq!(read_base_expression(&mut session, "t"), "30");
+}
+
 #[test]
 fn dynamic_workspace_assignin_session_delta_preserves_all_integer_classes() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");

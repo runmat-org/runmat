@@ -44,8 +44,42 @@ pub use terminal_publication::WorkspaceProjectionPublication;
 /// session's close authority or replacing canonical state from a snapshot.
 #[derive(Clone, Debug)]
 pub struct BaseWorkspaceProjectionService {
-    state: Rc<RefCell<ProjectionServiceState>>,
+    state: Rc<ProjectionServiceCell>,
     publication_observer: Option<WorkspacePublicationObserver>,
+}
+
+/// Shared projection state plus its producer-side write counter. Every
+/// exclusive borrow advances the counter, so the counter changes whenever any
+/// holder of this projection (an executor frame, a callback context, or a
+/// completion) could have changed its contents.
+#[derive(Debug)]
+struct ProjectionServiceCell {
+    state: RefCell<ProjectionServiceState>,
+    writes: std::cell::Cell<u64>,
+}
+
+impl ProjectionServiceCell {
+    fn new(state: ProjectionServiceState) -> Self {
+        Self {
+            state: RefCell::new(state),
+            writes: std::cell::Cell::new(0),
+        }
+    }
+
+    fn try_borrow(&self) -> Result<Ref<'_, ProjectionServiceState>, std::cell::BorrowError> {
+        self.state.try_borrow()
+    }
+
+    fn try_borrow_mut(
+        &self,
+    ) -> Result<RefMut<'_, ProjectionServiceState>, std::cell::BorrowMutError> {
+        self.writes.set(self.writes.get().wrapping_add(1));
+        self.state.try_borrow_mut()
+    }
+
+    fn writes(&self) -> u64 {
+        self.writes.get()
+    }
 }
 
 #[derive(Debug)]
@@ -72,7 +106,7 @@ impl BaseWorkspaceProjectionService {
 
     pub fn new(projection: BaseWorkspaceProjection) -> Self {
         Self {
-            state: Rc::new(RefCell::new(ProjectionServiceState {
+            state: Rc::new(ProjectionServiceCell::new(ProjectionServiceState {
                 projection,
                 published_effect: PublishedWorkspaceEffect::default(),
                 runtime: None,
@@ -86,7 +120,7 @@ impl BaseWorkspaceProjectionService {
     /// or creating a service/context ownership cycle.
     pub fn new_for_context(projection: BaseWorkspaceProjection, context: &RuntimeContext) -> Self {
         Self {
-            state: Rc::new(RefCell::new(ProjectionServiceState {
+            state: Rc::new(ProjectionServiceCell::new(ProjectionServiceState {
                 projection,
                 published_effect: PublishedWorkspaceEffect::default(),
                 runtime: Some(context.local_identity()),
@@ -1401,6 +1435,30 @@ impl RuntimeWorkspaceService for BaseWorkspaceProjectionService {
         HostAllocationReceipt::policy(Some(context))
             .map_err(|cause| workspace_admission_error(context, cause))?;
         self.live_read_revision().map(Some)
+    }
+
+    fn workspace_effect_stamp_with_context(
+        &self,
+        context: &RuntimeContext,
+    ) -> Result<Option<super::WorkspaceEffectStamp>, RuntimeError> {
+        let state = self
+            .state
+            .try_borrow()
+            .map_err(|_| base_workspace_error_to_runtime(BaseWorkspaceError::BorrowConflict))?;
+        if state.runtime != Some(context.local_identity()) || state.projection.is_private() {
+            return Ok(None);
+        }
+        // Reading the owner's revision also proves the canonical owner is
+        // still open, which is the authority check a full checkpoint makes.
+        let canonical = state
+            .projection
+            .canonical_owner()
+            .and_then(|owner| owner.revision())
+            .map_err(base_workspace_error_to_runtime)?;
+        Ok(Some(super::WorkspaceEffectStamp::new(
+            canonical,
+            self.state.writes(),
+        )))
     }
 
     fn base_global_binding_names(&self) -> Result<Vec<String>, RuntimeError> {
