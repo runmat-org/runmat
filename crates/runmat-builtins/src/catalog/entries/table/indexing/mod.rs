@@ -8,6 +8,7 @@ mod dictionary_subsref;
 mod inference;
 mod integer;
 mod nominal;
+mod object_functions;
 mod table_subsasgn;
 mod table_subsref;
 #[cfg(test)]
@@ -36,6 +37,10 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &categorical::CATEGORICAL_SUBSREF_ENTRY,
     &categorical::CATEGORICAL_SUBSASGN_ENTRY,
     &categorical::CATEGORIES_ENTRY,
+    &object_functions::KEYS_ENTRY,
+    &object_functions::ISKEY_ENTRY,
+    &object_functions::NUMENTRIES_ENTRY,
+    &object_functions::ISUNDEFINED_ENTRY,
 ];
 
 const fn entry(

@@ -275,6 +275,14 @@ fn round_twenty_one_forms() {
     run_clean(&mut session, ROUND_TWENTY_ONE_FORMS);
 }
 
+/// Round 22 forms: dictionary keys/isKey/numEntries and categorical
+/// isundefined called as functions.
+#[test]
+fn round_twenty_two_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(&mut session, ROUND_TWENTY_TWO_FORMS);
+}
+
 /// The getSecret family against a session-memory vault: getSecret resolves in
 /// expressions and functions, statement echoes are masked, and no command
 /// output carries a stored value.
@@ -320,7 +328,14 @@ t = listSecrets;
 assert(height(t) == 1 && t.SecretName(1) == "Team/Api");
 renameSecret("Team/Api", "Renamed");
 removeSecretMetadata("Renamed", Keys="Tier");
-assert(~any(keys(getSecretMetadata("Renamed")) == "Tier"));
+m2 = getSecretMetadata("Renamed");
+assert(isequal(m2("Owner"), {"ops"}));
+try
+    m2("Tier");
+    error("expected Tier removed");
+catch err
+    assert(~strcmp(err.message, "expected Tier removed"));
+end
 removeSecret("Renamed");
 assert(~isSecret("Renamed"));
 try

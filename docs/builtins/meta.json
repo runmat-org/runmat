@@ -56521,6 +56521,137 @@
       ]
     },
     {
+      "name": "double.empty",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "A = ClassName.empty",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Empty array preserving the receiver class."
+            }
+          ]
+        },
+        {
+          "label": "A = ClassName.empty(sz1, ..., szN)",
+          "inputs": [
+            {
+              "name": "dimensions",
+              "ty": "SizeArg",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Integer scalar dimensions; at least one dimension must be zero."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Empty array preserving the receiver class."
+            }
+          ]
+        },
+        {
+          "label": "A = ClassName.empty(sizeVector)",
+          "inputs": [
+            {
+              "name": "sizeVector",
+              "ty": "SizeArg",
+              "arity": "Required",
+              "default": null,
+              "description": "Row vector of integer dimensions; at least one dimension must be zero."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Empty array preserving the receiver class."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.EMPTY.INVALID_DIMS",
+          "identifier": "RunMat:empty:InvalidSize",
+          "when": "Size arguments are not integer-valued numeric scalars or one row size vector.",
+          "message": "empty: invalid size arguments"
+        },
+        {
+          "code": "RM.EMPTY.NON_EMPTY_SHAPE",
+          "identifier": "RunMat:empty:NonEmptyShape",
+          "when": "Every normalized dimension is nonzero.",
+          "message": "empty: at least one dimension must be zero"
+        },
+        {
+          "code": "RM.EMPTY.UNSUPPORTED_CLASS",
+          "identifier": "RunMat:empty:UnsupportedClass",
+          "when": "The selected shorthand class cannot be represented as a shaped empty value.",
+          "message": "empty: unsupported output class"
+        },
+        {
+          "code": "RM.EMPTY.INTERNAL",
+          "identifier": "RunMat:empty:Internal",
+          "when": "The empty value cannot be assembled.",
+          "message": "empty: internal error"
+        },
+        {
+          "code": "RM.EMPTY.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:empty:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "empty: too many output arguments"
+        }
+      ],
+      "extensions": [
+        {
+          "id": "empty-resident-size",
+          "mode": "RunMatOnly",
+          "description": "empty with a resident size control is a RunMat extension",
+          "error_identifier": "RunMat:compatibility:EmptyResidentSizeExtension"
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "A = double.empty(sz1, ..., szN) or double.empty(sizeVector)",
+          "inputs": [
+            {
+              "name": "size dimensions",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "Documented",
+              "scalar_double": "Allowed",
+              "notes": "Integer scalar dimensions and row size vectors are decoded from authoritative storage; signed negatives clamp to zero."
+            }
+          ],
+          "computation_domain": "Structural",
+          "output_class": "FunctionSpecific",
+          "overflow": "Error",
+          "backend": "GatherFallback",
+          "overload": "StructuralParameter",
+          "notes": "Integer sizes define the shape, not the output class. At least one normalized dimension must be zero. Resident size controls use the separate RunMat extension."
+        }
+      ]
+    },
+    {
       "name": "downsample",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -172949,6 +173080,137 @@
       ]
     },
     {
+      "name": "logical.empty",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "A = ClassName.empty",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Empty array preserving the receiver class."
+            }
+          ]
+        },
+        {
+          "label": "A = ClassName.empty(sz1, ..., szN)",
+          "inputs": [
+            {
+              "name": "dimensions",
+              "ty": "SizeArg",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Integer scalar dimensions; at least one dimension must be zero."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Empty array preserving the receiver class."
+            }
+          ]
+        },
+        {
+          "label": "A = ClassName.empty(sizeVector)",
+          "inputs": [
+            {
+              "name": "sizeVector",
+              "ty": "SizeArg",
+              "arity": "Required",
+              "default": null,
+              "description": "Row vector of integer dimensions; at least one dimension must be zero."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Empty array preserving the receiver class."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.EMPTY.INVALID_DIMS",
+          "identifier": "RunMat:empty:InvalidSize",
+          "when": "Size arguments are not integer-valued numeric scalars or one row size vector.",
+          "message": "empty: invalid size arguments"
+        },
+        {
+          "code": "RM.EMPTY.NON_EMPTY_SHAPE",
+          "identifier": "RunMat:empty:NonEmptyShape",
+          "when": "Every normalized dimension is nonzero.",
+          "message": "empty: at least one dimension must be zero"
+        },
+        {
+          "code": "RM.EMPTY.UNSUPPORTED_CLASS",
+          "identifier": "RunMat:empty:UnsupportedClass",
+          "when": "The selected shorthand class cannot be represented as a shaped empty value.",
+          "message": "empty: unsupported output class"
+        },
+        {
+          "code": "RM.EMPTY.INTERNAL",
+          "identifier": "RunMat:empty:Internal",
+          "when": "The empty value cannot be assembled.",
+          "message": "empty: internal error"
+        },
+        {
+          "code": "RM.EMPTY.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:empty:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "empty: too many output arguments"
+        }
+      ],
+      "extensions": [
+        {
+          "id": "empty-resident-size",
+          "mode": "RunMatOnly",
+          "description": "empty with a resident size control is a RunMat extension",
+          "error_identifier": "RunMat:compatibility:EmptyResidentSizeExtension"
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "A = logical.empty(sz1, ..., szN) or logical.empty(sizeVector)",
+          "inputs": [
+            {
+              "name": "size dimensions",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "Documented",
+              "scalar_double": "Allowed",
+              "notes": "Integer scalar dimensions and row size vectors are decoded from authoritative storage; signed negatives clamp to zero."
+            }
+          ],
+          "computation_domain": "Structural",
+          "output_class": "FunctionSpecific",
+          "overflow": "Error",
+          "backend": "GatherFallback",
+          "overload": "StructuralParameter",
+          "notes": "Integer sizes define the shape, not the output class. At least one normalized dimension must be zero. Resident size controls use the separate RunMat extension."
+        }
+      ]
+    },
+    {
       "name": "loglog",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -252557,6 +252819,137 @@
           "backend": "HostAndGpu",
           "overload": "ElementwiseShapePreserving",
           "notes": "The output uses native single storage with conversion rounding; supported complex integer storage converts each component directly."
+        }
+      ]
+    },
+    {
+      "name": "single.empty",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "A = ClassName.empty",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Empty array preserving the receiver class."
+            }
+          ]
+        },
+        {
+          "label": "A = ClassName.empty(sz1, ..., szN)",
+          "inputs": [
+            {
+              "name": "dimensions",
+              "ty": "SizeArg",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Integer scalar dimensions; at least one dimension must be zero."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Empty array preserving the receiver class."
+            }
+          ]
+        },
+        {
+          "label": "A = ClassName.empty(sizeVector)",
+          "inputs": [
+            {
+              "name": "sizeVector",
+              "ty": "SizeArg",
+              "arity": "Required",
+              "default": null,
+              "description": "Row vector of integer dimensions; at least one dimension must be zero."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Empty array preserving the receiver class."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.EMPTY.INVALID_DIMS",
+          "identifier": "RunMat:empty:InvalidSize",
+          "when": "Size arguments are not integer-valued numeric scalars or one row size vector.",
+          "message": "empty: invalid size arguments"
+        },
+        {
+          "code": "RM.EMPTY.NON_EMPTY_SHAPE",
+          "identifier": "RunMat:empty:NonEmptyShape",
+          "when": "Every normalized dimension is nonzero.",
+          "message": "empty: at least one dimension must be zero"
+        },
+        {
+          "code": "RM.EMPTY.UNSUPPORTED_CLASS",
+          "identifier": "RunMat:empty:UnsupportedClass",
+          "when": "The selected shorthand class cannot be represented as a shaped empty value.",
+          "message": "empty: unsupported output class"
+        },
+        {
+          "code": "RM.EMPTY.INTERNAL",
+          "identifier": "RunMat:empty:Internal",
+          "when": "The empty value cannot be assembled.",
+          "message": "empty: internal error"
+        },
+        {
+          "code": "RM.EMPTY.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:empty:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "empty: too many output arguments"
+        }
+      ],
+      "extensions": [
+        {
+          "id": "empty-resident-size",
+          "mode": "RunMatOnly",
+          "description": "empty with a resident size control is a RunMat extension",
+          "error_identifier": "RunMat:compatibility:EmptyResidentSizeExtension"
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "A = single.empty(sz1, ..., szN) or single.empty(sizeVector)",
+          "inputs": [
+            {
+              "name": "size dimensions",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "Documented",
+              "scalar_double": "Allowed",
+              "notes": "Integer scalar dimensions and row size vectors are decoded from authoritative storage; signed negatives clamp to zero."
+            }
+          ],
+          "computation_domain": "Structural",
+          "output_class": "FunctionSpecific",
+          "overflow": "Error",
+          "backend": "GatherFallback",
+          "overload": "StructuralParameter",
+          "notes": "Integer sizes define the shape, not the output class. At least one normalized dimension must be zero. Resident size controls use the separate RunMat extension."
         }
       ]
     },

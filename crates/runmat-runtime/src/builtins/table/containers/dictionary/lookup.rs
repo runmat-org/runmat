@@ -71,6 +71,64 @@ pub(super) fn lookup(
     Ok(output)
 }
 
+/// `isKey(d, keys)`: one logical per query key, in the shape of the query.
+pub(super) fn contains(
+    runtime: Option<&RuntimeContext>,
+    object: &ObjectInstance,
+    query: Query<'_>,
+) -> BuiltinResult<RootedValue> {
+    let _query_roots = query.roots(runtime)?;
+    let count = query.count()?;
+    let shape = query.shape(count)?;
+    let keys = dictionary_cells(object, "Keys")?;
+    let prototype = keys.data().first().map(Element::Borrowed);
+    let mut flags = Vec::with_capacity(count);
+    for index in 0..count {
+        let key = query.at(index)?.normalize(prototype)?;
+        let mut found = false;
+        for value in keys.data() {
+            if key.equal(Element::Borrowed(value))? {
+                found = true;
+                break;
+            }
+        }
+        flags.push(u8::from(found));
+    }
+    let value = if count == 1 {
+        Value::Bool(flags[0] == 1)
+    } else {
+        Value::LogicalArray(
+            LogicalArray::new(flags, shape.as_slice().to_vec()).map_err(invalid_variable)?,
+        )
+    };
+    rooted(runtime, value)
+}
+
+/// `keys(d)` as a column of the key type, or `keys(d, "cell")` as a column
+/// cell array.
+pub(super) fn key_column(
+    runtime: Option<&RuntimeContext>,
+    object: &ObjectInstance,
+    as_cell: bool,
+) -> BuiltinResult<RootedValue> {
+    let keys = dictionary_cells(object, "Keys")?;
+    let count = keys.data().len();
+    let value = if as_cell || count == 0 {
+        Value::Cell(CellArray::new(keys.data().to_vec(), count, 1).map_err(invalid_variable)?)
+    } else if count == 1 {
+        keys.data()[0].clone()
+    } else {
+        output(
+            runtime,
+            count,
+            &[count, 1],
+            |index| &keys.data()[index],
+            || Ok(()),
+        )?
+    };
+    rooted(runtime, value)
+}
+
 // Classification precedes construction. A quota/cancellation error is never
 // reinterpreted as heterogeneous data and cannot trigger Cell fallback.
 pub(super) fn output<'a>(

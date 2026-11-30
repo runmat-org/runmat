@@ -298,3 +298,38 @@ fn dotted_integer_static_dispatch_preserves_wide_shape_and_class() {
     assert_eq!(value.numeric_dtype(), NumericDType::U64);
     assert!(value.integer_storage().is_some());
 }
+
+#[test]
+fn double_single_logical_static_empties_are_typed() {
+    for (name, class) in [
+        ("double.empty", "double"),
+        ("single.empty", "single"),
+        ("logical.empty", "logical"),
+    ] {
+        let builtin = runmat_builtins::builtin_catalog_entry_by_name(name)
+            .unwrap_or_else(|| panic!("missing {name}"));
+        assert_eq!(builtin.bindings.len(), 1);
+        let empty = futures::executor::block_on(crate::call_builtin_async(name, &[]))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let shaped = futures::executor::block_on(crate::call_builtin_async(
+            name,
+            &[Value::Num(0.0), Value::Num(3.0)],
+        ))
+        .unwrap_or_else(|error| panic!("{name}(0,3): {error}"));
+        for (value, shape) in [(empty.value(), vec![0, 0]), (shaped.value(), vec![0, 3])] {
+            match (class, value) {
+                ("logical", Value::LogicalArray(array)) => assert_eq!(array.shape, shape),
+                ("double", Value::Tensor(tensor)) | ("single", Value::Tensor(tensor)) => {
+                    assert_eq!(tensor.shape(), shape);
+                    assert_eq!(tensor.numeric_dtype().class_name(), class);
+                }
+                (_, other) => panic!("{name}: unexpected {other:?}"),
+            }
+        }
+        let rejected = futures::executor::block_on(crate::call_builtin_async(
+            name,
+            &[Value::Num(2.0), Value::Num(3.0)],
+        ));
+        assert!(rejected.is_err(), "{name}(2,3) must need a zero dimension");
+    }
+}

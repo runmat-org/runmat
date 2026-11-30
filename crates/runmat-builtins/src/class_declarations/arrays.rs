@@ -110,7 +110,7 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
             standard::CATEGORICAL,
             real_property("Codes"),
             Vec::new(),
-            vec!["subsasgn", "subsref"],
+            vec!["isundefined", "subsasgn", "subsref"],
         )
     } else if identity.is(standard::DL_ARRAY) {
         (

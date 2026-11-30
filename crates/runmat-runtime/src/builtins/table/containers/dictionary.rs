@@ -184,6 +184,28 @@ pub(in crate::builtins::table) fn dictionary_assign_selector_in_context(
     owned::assign(runtime, object, Query::Typed(selector), rhs)
 }
 
+pub(in crate::builtins::table) fn dictionary_contains_in_context(
+    runtime: Option<&crate::context::RuntimeContext>,
+    object: &ObjectInstance,
+    keys: &Value,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    lookup::contains(runtime, object, Query::Payload(keys))
+}
+
+pub(in crate::builtins::table) fn dictionary_keys_in_context(
+    runtime: Option<&crate::context::RuntimeContext>,
+    object: &ObjectInstance,
+    as_cell: bool,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    lookup::key_column(runtime, object, as_cell)
+}
+
+pub(in crate::builtins::table) fn dictionary_entry_count(
+    object: &ObjectInstance,
+) -> BuiltinResult<usize> {
+    Ok(dictionary_cells(object, "Keys")?.data().len())
+}
+
 #[cfg(test)]
 pub(in crate::builtins::table) fn dictionary_lookup(
     object: &ObjectInstance,

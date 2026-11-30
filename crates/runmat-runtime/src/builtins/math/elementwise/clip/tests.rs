@@ -721,12 +721,13 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
         output.property("Properties"),
         output.property("__table_properties")
     );
+    // No variable has a unit or description, so both lists stay `{}`
+    // (table.html "Properties": cell arrays of character vectors).
     for field in ["VariableUnits", "VariableDescriptions"] {
-        let Some(Value::StringArray(values)) = props.fields.get(field) else {
+        let Some(Value::Cell(values)) = props.fields.get(field) else {
             panic!("variable metadata")
         };
-        assert_eq!(values.data().len(), 5);
-        assert_eq!(values.data()[4].as_str(), Some(""));
+        assert!(values.data().is_empty(), "{field}");
     }
     drop(appended);
     drop(append);
@@ -1532,8 +1533,8 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
                 .collect::<Vec<_>>(),
             [Some((0, 1)), None, Some((0, 1)), Some((0, 500_000_000))],
         );
-        // A civil time in the New York fall-back fold takes the earlier
-        // instant (the datetime constructor's fold rule), so it is a valid bound.
+        // An ambiguous fall-back local time is a valid datetime (MATLAB
+        // resolves it rather than erroring); only invalid fields fail.
         assert!(civil(&[2024., 11., 3., 1., 30., 0.], "America/New_York").is_ok());
         assert!(civil(&[1970., 1., 1., 0., 0., 0.5, 0.], "UTC").is_err());
         assert!(civil(&[1970., 1., 1., 1e16, 0., 0.], "UTC").is_err());

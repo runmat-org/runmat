@@ -91,6 +91,7 @@ fn getfield_matrix_shaped_cell_selection_rebuilds_row_major_storage() {
     assert_eq!(cell.shape, vec![2, 2]);
     assert_eq!(
         cell.data(),
+        // Selector [4 3; 2 1] picks {d c; b a}; storage is row-major.
         vec![
             Value::from("d"),
             Value::from("c"),
