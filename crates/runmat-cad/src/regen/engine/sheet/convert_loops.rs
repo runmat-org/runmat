@@ -1,5 +1,5 @@
-//! The fixed face of a conversion as edge loops: its outline and its holes, each edge a line,
-//! a circular arc or a whole circle.
+//! A planar face as edge loops: its outline and its holes, each edge a line, a circular arc or a
+//! whole circle. A conversion reads its fixed face this way, and a loft a face profile.
 //!
 //! The topology summary gives an edge only its end points and length, so a curved edge's
 //! circle comes from the face across it: a cylinder whose axis is normal to the fixed face
@@ -10,7 +10,7 @@ use crate::refs::history::{SurfaceKind, Topology};
 
 /// What an edge of the fixed face is, in the direction its loop runs.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Piece {
+pub(in crate::regen::engine) enum Piece {
     Line,
     /// About `center` (on the fixed face's plane), counter-clockwise about the face normal
     /// unless `clockwise`.
@@ -28,7 +28,7 @@ pub(super) enum Piece {
 
 /// One edge of a loop: its index in the topology, where the loop meets it first, and its shape.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct LoopEdge {
+pub(in crate::regen::engine) struct LoopEdge {
     pub edge: usize,
     pub from: [f64; 3],
     pub piece: Piece,
@@ -36,7 +36,7 @@ pub(super) struct LoopEdge {
 
 /// The fixed face's loops: the outline counter-clockwise about the face normal `n`, starting
 /// at its least vertex, and the holes clockwise.
-pub(super) struct FaceLoops {
+pub(in crate::regen::engine) struct FaceLoops {
     pub outer: Vec<LoopEdge>,
     pub holes: Vec<Vec<LoopEdge>>,
 }
@@ -134,14 +134,15 @@ fn reversed(lp: &[LoopEdge]) -> Vec<LoopEdge> {
         .collect()
 }
 
-/// The loops of face `face` from its edges `mine`. Errors name the edge that is neither a
-/// line nor a circular arc normal to the face.
-pub(super) fn face_loops(
+/// The loops of face `face` from its edges `mine`. Errors call the face `name` ("the fixed
+/// face") and name the edge that is neither a line nor a circular arc normal to the face.
+pub(in crate::regen::engine) fn face_loops(
     topo: &Topology,
     face: usize,
     mine: &[usize],
     n: [f64; 3],
     tol: f64,
+    name: &str,
 ) -> Result<FaceLoops, String> {
     let close = |a: [f64; 3], b: [f64; 3]| {
         let d = sub(a, b);
@@ -161,7 +162,7 @@ pub(super) fn face_loops(
         let Some((center, radius)) = circle_of(topo, k, face, n) else {
             let p = scale(add(g.start, g.end), 0.5e3);
             return Err(format!(
-                "the fixed face has an edge near ({:.2}, {:.2}, {:.2}) mm that is neither a line nor a circular arc about the face's normal; only lines and arcs convert",
+                "{name} has an edge near ({:.2}, {:.2}, {:.2}) mm that is neither a line nor a circular arc about the face's normal; only lines and arcs convert",
                 p[0], p[1], p[2]
             ));
         };
@@ -206,7 +207,7 @@ pub(super) fn face_loops(
                     && !matches!(shapes[j], Piece::Circle { .. })
                     && (close(g.start, at) || close(g.end, at))
             }) else {
-                return Err("the fixed face's edges do not close into loops".into());
+                return Err(format!("{name}'s edges do not close into loops"));
             };
             used[j] = true;
             let g = topo.edges[mine[j]].geom;
@@ -245,14 +246,8 @@ pub(super) fn face_loops(
                 .partial_cmp(&area(&loops[b]).abs())
                 .unwrap_or(std::cmp::Ordering::Equal)
         })
-        .ok_or_else(|| "the fixed face has no edges".to_string())?;
+        .ok_or_else(|| format!("{name} has no edges"))?;
     let mut outer = loops.remove(outer_at);
-    if matches!(outer[0].piece, Piece::Circle { .. }) || outer.len() < 2 {
-        return Err(
-            "the fixed face's outline is a single circle, so it has no straight edge to bend"
-                .into(),
-        );
-    }
     if area(&outer) < 0.0 {
         outer = reversed(&outer);
     }

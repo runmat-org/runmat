@@ -80,6 +80,28 @@ fn a_sketch_on_a_component_face_follows_the_component() {
 }
 
 #[test]
+fn a_dimension_with_no_value_keeps_the_assembly_sketchs_current_size() {
+    let text = sketch(RIG, "origin:top");
+    let text = tool(
+        &text,
+        "sketch.line",
+        json!({ "sketch": "sketch1", "start": { "x": 0, "y": 0 }, "end": { "x": 40, "y": 0 } }),
+    );
+    // No value typed: the line's drawn length, as a part's sketch measures it.
+    for kind in ["smart", "path_length"] {
+        let dimensioned = tool(
+            &text,
+            "sketch.dimension",
+            json!({ "sketch": "sketch1", "type": kind, "entities": ["sketch.sketch1.l1"] }),
+        );
+        assert!(
+            dimensioned.contains("constrain length(l1) = 40 mm"),
+            "{kind}: {dimensioned}"
+        );
+    }
+}
+
+#[test]
 fn sketch_tools_need_an_open_sketch_of_the_assembly() {
     let out: Value = serde_json::from_str(&edit_json(
         "/p/rig.assembly",

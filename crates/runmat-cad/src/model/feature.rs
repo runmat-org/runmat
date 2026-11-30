@@ -309,7 +309,9 @@ pub struct Sweep {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Loft {
-    pub profiles: Vec<ProfileRef>,
+    /// The sections in order: sketch profiles, or planar faces of the part (each face's outer
+    /// boundary).
+    pub profiles: Vec<ProfileSource>,
     #[serde(default)]
     pub guides: Vec<Reference>,
     #[serde(default)]
@@ -1270,6 +1272,11 @@ impl FeatureKind {
                 mode(&mut out, &s.mode);
             }
             FeatureKind::Loft(l) => {
+                for p in &l.profiles {
+                    if let ProfileSource::Face(face) = p {
+                        out.push(("profiles".into(), face));
+                    }
+                }
                 list(&mut out, "guides", &l.guides);
                 mode(&mut out, &l.mode);
             }
@@ -1399,7 +1406,7 @@ impl FeatureKind {
                 profile(&mut out, &s.path);
                 s.guides.iter().for_each(|g| profile(&mut out, g));
             }
-            FeatureKind::Loft(l) => l.profiles.iter().for_each(|p| profile(&mut out, p)),
+            FeatureKind::Loft(l) => l.profiles.iter().for_each(|p| source(&mut out, p)),
             FeatureKind::Mirror(m) => {
                 seeds(&mut out, &m.seeds);
                 plane(&mut out, &m.plane);

@@ -639,10 +639,16 @@ pub fn feature_kind(
             } else {
                 "direction1"
             };
-            let profiles: Vec<Value> = some(values, field, "two or more profiles")?
-                .iter()
-                .map(|p| Ok(json!({ "sketch": picks.sketch(p)? })))
-                .collect::<Result<_, EditFailure>>()?;
+            // A loft's sections are sketches, regions of one or planar faces (each face's
+            // outer boundary); a boundary's directions are sketches.
+            let profiles: Vec<Value> = if command == "part.loft" {
+                profiles(values, field, picks)?
+            } else {
+                some(values, field, "two or more profiles")?
+                    .iter()
+                    .map(|p| Ok(json!({ "sketch": picks.sketch(p)? })))
+                    .collect::<Result<_, EditFailure>>()?
+            };
             if profiles.len() < 2 {
                 return Err(model("a loft takes two or more profiles"));
             }
@@ -1058,6 +1064,39 @@ mod tests {
             "{command}"
         );
         text
+    }
+
+    /// A loft takes a planar face as a section (its outer boundary): the plate's top face up to
+    /// a smaller square 20 mm above it.
+    #[test]
+    fn a_loft_takes_a_planar_face_as_a_section() {
+        let two = PLATE.replace(
+            "    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n",
+            "    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature up = plane.offset(base = origin.xy, distance = 30 mm)\n    sketch s2 on plane.up {\n        m1 = line(start = [10 mm, 5 mm], end = [30 mm, 5 mm])\n        m2 = line(start = [30 mm, 5 mm], end = [30 mm, 15 mm])\n        m3 = line(start = [30 mm, 15 mm], end = [10 mm, 15 mm])\n        m4 = line(start = [10 mm, 15 mm], end = [10 mm, 5 mm])\n    }\n",
+        );
+        let request = json!({ "command": "part.loft", "values": { "profiles": [END, "sketch:s2"], "op": "add" } });
+        let out: Value = serde_json::from_str(&edit_json(
+            "/p/plate.part",
+            &two,
+            &Files::new(),
+            &request.to_string(),
+        ))
+        .unwrap();
+        assert_eq!(out["ok"], true, "{out}");
+        let text = out["files"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("loft(profiles = [feature.body.face.end, sketch.s2]"),
+            "{text}"
+        );
+        let compiled: Value =
+            serde_json::from_str(&compile_json("/p/plate.part", text, &Files::new())).unwrap();
+        let errors: Vec<&Value> = compiled["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["severity"] == "error")
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}\n{text}");
     }
 
     /// A face picked as the profile extrudes as a prism of the face: Add thickens the plate,

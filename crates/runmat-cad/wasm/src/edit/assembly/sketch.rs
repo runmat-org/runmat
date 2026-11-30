@@ -129,6 +129,20 @@ pub(super) fn tool(
         Some(_) => return Err(model(format!("`{id}` isn't a sketch"))),
         None => return Err(model(format!("the assembly has no sketch `{id}`"))),
     };
+    // A dimension placed without a value keeps the size the sketch has now.
+    let measured = crate::edit::sketch::with_measured_value(
+        command,
+        values,
+        Some(&*sketch),
+        || {
+            compiled.display()["sketches"]
+                .as_array()?
+                .iter()
+                .find(|s| s["id"].as_str() == Some(id.as_str()))
+        },
+        &id,
+    );
+    let values = measured.as_ref().unwrap_or(values);
     crate::edit::sketch::apply(command, values, sketch, &id)
 }
 
