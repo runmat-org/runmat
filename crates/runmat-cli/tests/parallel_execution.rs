@@ -2066,3 +2066,130 @@ disp('independent jobs ok');
         "stdout:\n{stdout}\nstderr:\n{stderr}"
     );
 }
+
+/// MATLAB R2026a "Share Code with Workers": a worker looks for taskStartup.m
+/// and taskFinish.m in AttachedFiles, then AdditionalPaths in order, then
+/// the installation's toolbox/parallel/user folder. Function, Script and
+/// createJob jobs run the hooks they find; finish runs after a successful
+/// task only.
+#[test]
+fn task_hooks_come_from_additional_paths_then_the_installation_folder() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let install = root.join("install");
+    let user = install.join("toolbox").join("parallel").join("user");
+    for folder in [root.join("first"), root.join("second"), user.clone()] {
+        fs::create_dir_all(folder).expect("create folder");
+    }
+    let hook = |name: &str, label: &str, log: bool| {
+        let append = if log {
+            format!(
+                "fid = fopen(fullfile('{}','install_log.txt'),'a'); fprintf(fid,'%s;','{label}'); fclose(fid);\n",
+                root.display()
+            )
+        } else {
+            String::new()
+        };
+        format!(
+            "function {name}(task)\ncurrent = getCurrentTask(); assert(strcmp(task.ID, current.ID));\nfprintf('{label}\\n');\n{append}end\n"
+        )
+    };
+    fs::write(
+        root.join("first").join("taskStartup.m"),
+        hook("taskStartup", "startup-first", false),
+    )
+    .unwrap();
+    fs::write(
+        root.join("first").join("taskFinish.m"),
+        hook("taskFinish", "finish-first", false),
+    )
+    .unwrap();
+    fs::write(
+        root.join("second").join("taskStartup.m"),
+        hook("taskStartup", "startup-second", false),
+    )
+    .unwrap();
+    fs::write(
+        user.join("taskStartup.m"),
+        hook("taskStartup", "startup-install", true),
+    )
+    .unwrap();
+    fs::write(
+        user.join("taskFinish.m"),
+        hook("taskFinish", "finish-install", true),
+    )
+    .unwrap();
+    let script = root.join("task_hooks.m");
+    fs::write(
+        &script,
+        format!(
+            r#"
+cd('{root}');
+first = fullfile('{root}','first');
+second = fullfile('{root}','second');
+% AdditionalPaths: both hooks from the first entry that holds each.
+j = batch(@plus,1,{{1,2}},'AdditionalPaths',{{second, first}});
+wait(j); o = fetchOutputs(j);
+assert(o{{1}} == 3);
+text = evalc('diary(j)');
+assert(contains(text,'startup-second') && ~contains(text,'startup-first'), text);
+assert(contains(text,'finish-first') && ~contains(text,'install'), text);
+% A Script job runs the same hooks.
+s = batch('x = 4;','AdditionalPaths',first);
+wait(s); r = load(s);
+assert(r.x == 4);
+text = evalc('diary(s)');
+assert(contains(text,'startup-first') && contains(text,'finish-first'), text);
+% A relative AdditionalPaths entry resolves against the job's folder.
+j = batch(@plus,1,{{2,2}},'AdditionalPaths','second');
+wait(j);
+assert(contains(evalc('diary(j)'),'startup-second'));
+% Without AdditionalPaths the installation folder supplies both hooks.
+j = batch(@plus,1,{{1,1}});
+wait(j);
+text = evalc('diary(j)');
+assert(contains(text,'startup-install') && contains(text,'finish-install'), text);
+% A failed task runs startup but not finish.
+j = batch(@error,0,{{'Hooks:Failed','task failed'}});
+wait(j);
+text = evalc('diary(j)');
+assert(contains(text,'startup-install') && ~contains(text,'finish-install'), text);
+% createJob tasks use the installation folder too.
+delete(fullfile('{root}','install_log.txt'));
+c = parcluster;
+job = createJob(c);
+createTask(job,@plus,1,{{3,4}});
+submit(job);
+wait(job);
+o = fetchOutputs(job);
+assert(o{{1}} == 7);
+assert(strcmp(fileread(fullfile('{root}','install_log.txt')),'startup-install;finish-install;'), fileread(fullfile('{root}','install_log.txt')));
+fprintf('TASK_HOOK_TIERS_OK\n');
+"#,
+            root = root.display()
+        ),
+    )
+    .expect("write task hook script");
+    let state = root.join("execution-state");
+    let output = Command::new(runmat_binary())
+        .args(["--no-jit", "run"])
+        .arg(&script)
+        .env("RUNMAT_CONFIG", &config)
+        .env("RUNMAT_EXECUTION_STATE_DIR", state)
+        .env("RUNMAT_ROOT", &install)
+        .env("NO_GUI", "1")
+        .output()
+        .expect("runmat starts");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("TASK_HOOK_TIERS_OK"),
+        "task hook tiers failed. stdout: {stdout} stderr: {stderr}"
+    );
+}

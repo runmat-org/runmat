@@ -42,7 +42,11 @@ pub(super) async fn submit(
     if !context.runtime.execution().supports_script_jobs() {
         return Err(crate::interpreter::errors::mex(
             "RunMat:batch:UnsupportedSignature",
-            "this host has no local job service that runs Script or expression jobs",
+            if cfg!(target_arch = "wasm32") {
+                "batch Script and expression jobs are not yet available in the browser in this release; run a function job with batch(fcn, N, {args})"
+            } else {
+                "this host has no local job service that runs Script or expression jobs"
+            },
         ));
     }
     runmat_runtime::context::host_allocation::require_unbounded_workspace(
@@ -80,6 +84,10 @@ pub(super) async fn submit(
             options.workspace,
         )?
         .await?;
+    let task_hooks = settings
+        .as_ref()
+        .map(|settings| settings.task_hooks().to_vec())
+        .unwrap_or_default();
     let capture = match settings {
         Some(settings) => settings.wrap_script(capture),
         None => capture,
@@ -90,6 +98,7 @@ pub(super) async fn submit(
         .local_job_options()
         .map_err(execution_error)?;
     cluster.apply_to_job_options(&mut options);
+    options.task_hooks = task_hooks;
     let execution = context.runtime.execution();
     let pending = if paths.is_empty() {
         execution.submit_script_in_context(capture, options, &context.runtime)

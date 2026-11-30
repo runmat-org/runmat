@@ -2,6 +2,10 @@ mod blocking_cpu;
 mod batch_settings;
 pub use batch_settings::{batch_logical_option, BatchJobSettings, ResolvedBatchJobSettings};
 mod attached_task_hooks;
+mod search_path_hooks;
+pub use search_path_hooks::{
+    client_current_folder, search_path_task_hooks, INSTALLATION_TASK_HOOK_FOLDER,
+};
 pub use attached_task_hooks::{
     graph_attachment_hook_role, pinned_attachment_paths,
     submit_job_with_attachment_inputs_in_context, validate_graph_attachment_name, AttachmentCaller,

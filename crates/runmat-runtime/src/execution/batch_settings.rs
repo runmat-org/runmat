@@ -263,7 +263,10 @@ impl BatchJobSettings {
                 .local_cluster_capacity()
                 .map(|capacity| capacity.num_workers)
         }))?;
+        let task_hooks =
+            super::search_path_task_hooks(runtime, &folder, &self.additional_paths)?;
         Ok(Some(ResolvedBatchJobSettings {
+            task_hooks,
             current_folder,
             environment,
             job_path,
@@ -284,6 +287,9 @@ pub struct ResolvedBatchJobSettings {
     capture_diary: bool,
     /// `[min max]` workers of the job's pool; `None` for `Pool` 0.
     pool: Option<[u32; 2]>,
+    /// taskStartup.m and taskFinish.m from `AdditionalPaths` or the
+    /// installation folder, read when the job was submitted.
+    task_hooks: Vec<runmat_execution::SearchPathTaskHook>,
 }
 
 impl ResolvedBatchJobSettings {
@@ -298,6 +304,12 @@ impl ResolvedBatchJobSettings {
                 self.job_path.clone(),
             ),
         ))
+    }
+
+    /// The job's task hooks below `AttachedFiles`; a Script job's submitter
+    /// puts them in its job options.
+    pub fn task_hooks(&self) -> &[runmat_execution::SearchPathTaskHook] {
+        &self.task_hooks
     }
 
     /// Apply to a captured Script: the worker starts in `current_folder`, its
@@ -323,6 +335,7 @@ impl ResolvedBatchJobSettings {
         call.console = self.console_for(call.console);
         options.current_folder = Some(self.current_folder);
         options.pool = self.pool;
+        options.task_hooks = self.task_hooks;
         Ok(())
     }
 

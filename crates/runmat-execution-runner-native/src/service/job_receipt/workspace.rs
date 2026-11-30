@@ -80,6 +80,12 @@ impl super::super::NativeExecutionService {
                 })?;
                 controls.num_threads = Some(threads);
             }
+            if !options.task_hooks.is_empty() {
+                let controls = request.invocation_controls.as_mut().ok_or_else(|| {
+                    ExecutionServiceError::Failed("Script job lacks captured controls".into())
+                })?;
+                controls.task_hooks = options.task_hooks.clone();
+            }
             let outputs = request.recipe.outputs.clone();
             let store = options.job_storage_location.clone();
             let submitted = self

@@ -85,7 +85,8 @@ pub use task::{
     ParallelRandomnessContext, ParallelTaskContext, ParallelTaskGraph, ProgramCallFrame,
     ProgramCallable, ProgramDetachedDiagnosticSource, ProgramExecutionAssignment,
     ProgramInvocationContext, ProgramInvocationControls, ProgramRuntimeFailure, ProgramSourceSpan,
-    RetryPolicy, TaskExecutableIdentity, OWNED_BUILTIN_FAILURE_WIRE_BYTES,
+    RetryPolicy, SearchPathTaskHook, TaskExecutableIdentity, MAX_SEARCH_PATH_TASK_HOOK_BYTES,
+    SEARCH_PATH_TASK_HOOK_FILES, OWNED_BUILTIN_FAILURE_WIRE_BYTES,
     OWNED_BUILTIN_MAX_RESPONSE_WIRE_BYTES, OWNED_BUILTIN_VALUE_LIMITS,
     OWNED_BUILTIN_WORK_SCHEMA_VERSION,
 };

@@ -91,6 +91,9 @@ pub struct CapturedWorkerAttachments {
     invocation: WorkerAttachmentInvocation,
     root: Option<Rc<dyn RuntimeWorkerAttachmentRoot>>,
     task_hooks: BTreeMap<WorkerTaskHook, CapturedTaskHookSource>,
+    /// Hooks the client found in `AdditionalPaths` or the installation
+    /// folder; one runs only when `task_hooks` has none of its kind.
+    search_path_task_hooks: BTreeMap<WorkerTaskHook, CapturedTaskHookSource>,
     complete_graph_hook_inventory: bool,
 }
 
@@ -167,6 +170,7 @@ impl CapturedWorkerAttachments {
             invocation,
             root: Some(root),
             task_hooks: BTreeMap::new(),
+            search_path_task_hooks: BTreeMap::new(),
             complete_graph_hook_inventory: false,
         })
     }

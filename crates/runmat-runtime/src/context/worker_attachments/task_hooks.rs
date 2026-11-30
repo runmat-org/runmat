@@ -57,6 +57,46 @@ impl CapturedWorkerAttachments {
             invocation: WorkerAttachmentInvocation::new(Some(assignment), Some(job))?,
             root: None,
             task_hooks: BTreeMap::new(),
+            search_path_task_hooks: BTreeMap::new(),
+            complete_graph_hook_inventory: true,
+        })
+    }
+
+    /// The same certified inventory with the hooks the client found below
+    /// `AttachedFiles` (MATLAB searches `AttachedFiles`, then
+    /// `AdditionalPaths`, then the installation folder). Only a complete
+    /// attached inventory can certify the miss that lets one of them run.
+    #[doc(hidden)]
+    pub fn with_search_path_task_hooks(
+        &self,
+        hooks: &[runmat_execution::SearchPathTaskHook],
+    ) -> Result<Self, String> {
+        if !self.complete_graph_hook_inventory || !self.search_path_task_hooks.is_empty() {
+            return Err("search-path task hooks need the complete attached hook inventory".into());
+        }
+        runmat_execution::SearchPathTaskHook::validate_all(hooks)
+            .map_err(|error| error.to_string())?;
+        let mut search_path_task_hooks = BTreeMap::new();
+        for hook in hooks {
+            let kind = [WorkerTaskHook::Startup, WorkerTaskHook::Finish]
+                .into_iter()
+                .find(|kind| kind.file_name() == hook.file)
+                .ok_or("a search-path task hook has no hook role")?;
+            search_path_task_hooks.insert(
+                kind,
+                CapturedTaskHookSource {
+                    kind,
+                    logical_name: hook.origin.clone(),
+                    content_digest: hook.digest,
+                    text: Arc::from(hook.source.as_str()),
+                },
+            );
+        }
+        Ok(Self {
+            invocation: self.invocation.clone(),
+            root: self.root.clone(),
+            task_hooks: self.task_hooks.clone(),
+            search_path_task_hooks,
             complete_graph_hook_inventory: true,
         })
     }
@@ -177,6 +217,8 @@ impl CapturedWorkerAttachments {
 pub struct SelectedAttachedTaskHook {
     receipt: Rc<CapturedWorkerAttachments>,
     kind: WorkerTaskHook,
+    /// The hook came from `AdditionalPaths` or the installation folder.
+    search_path: bool,
     session: Weak<()>,
     cancellation: CancellationToken,
 }
@@ -198,8 +240,12 @@ impl SelectedAttachedTaskHook {
         {
             return Err("the selected attached task hook owner changed".into());
         }
-        self.receipt
-            .task_hooks
+        let hooks = if self.search_path {
+            &self.receipt.search_path_task_hooks
+        } else {
+            &self.receipt.task_hooks
+        };
+        hooks
             .get(&self.kind)
             .ok_or_else(|| "the selected attached task hook source is absent".into())
     }
@@ -221,10 +267,15 @@ impl RuntimeContext {
             .worker_attachment_inventory()
             .filter(|receipt| receipt.complete_graph_hook_inventory)
             .ok_or("no complete attached hook inventory for this worker attempt")?;
+        if receipt.task_hooks.contains_key(&kind) {
+            return Ok(Some(self.bind_attached_task_hook(receipt, kind, false)));
+        }
+        // A certified AttachedFiles miss continues to the hooks the client
+        // found in AdditionalPaths or the installation folder.
         Ok(receipt
-            .task_hooks
+            .search_path_task_hooks
             .contains_key(&kind)
-            .then(|| self.bind_attached_task_hook(receipt, kind)))
+            .then(|| self.bind_attached_task_hook(receipt, kind, true)))
     }
 
     /// Select the positively authenticated AttachedFiles tier. Neither an
@@ -239,17 +290,19 @@ impl RuntimeContext {
             .worker_attachments()
             .filter(|receipt| receipt.task_hooks.contains_key(&kind))
             .ok_or("no authorized captured attachment for the selected task hook")?;
-        Ok(self.bind_attached_task_hook(receipt, kind))
+        Ok(self.bind_attached_task_hook(receipt, kind, false))
     }
 
     fn bind_attached_task_hook(
         &self,
         receipt: Rc<CapturedWorkerAttachments>,
         kind: WorkerTaskHook,
+        search_path: bool,
     ) -> SelectedAttachedTaskHook {
         SelectedAttachedTaskHook {
             receipt,
             kind,
+            search_path,
             session: self.session_lease(),
             cancellation: self.cancellation(),
         }

@@ -5,6 +5,10 @@ mod callable;
 mod failure;
 mod parallel;
 mod owned_builtin;
+mod search_path_hooks;
+pub use search_path_hooks::{
+    SearchPathTaskHook, MAX_SEARCH_PATH_TASK_HOOK_BYTES, SEARCH_PATH_TASK_HOOK_FILES,
+};
 
 pub use assignment::ProgramExecutionAssignment;
 pub use callable::ProgramCallable;
