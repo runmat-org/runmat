@@ -451,7 +451,13 @@ async fn execute_staged_graph(
                             if received == attempt_id => {
                                 cancellation.cancel(reason);
                             }
-                        Ok(WorkerDriverMessage::SecretReply { reply }) if secret::deliver(reply) => {}
+                        Ok(WorkerDriverMessage::SecretReply { reply }) => {
+                            // A reply nobody waits for is a protocol error.
+                            if !secret::deliver(reply) {
+                                cancellation.cancel(runmat_execution::CancellationReason::Shutdown);
+                                control_open = false;
+                            }
+                        }
                         _ => {
                             cancellation.cancel(runmat_execution::CancellationReason::Shutdown);
                             control_open = false;
