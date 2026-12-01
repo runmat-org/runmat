@@ -43,6 +43,9 @@ pub struct RuntimeContextState {
     pub(crate) gpu_device_selection: Cell<super::gpu_device::GpuDeviceSelection>,
     pub(crate) gpu_device_epoch: Cell<u64>,
     pub(crate) gpu_device_reset: super::gpu_device::GpuDeviceResetState,
+    /// GPUDevice LastAccessed: local datenum of this session's latest
+    /// selection, reset or wait of each provider, keyed by provider id.
+    pub(crate) gpu_device_accessed: RefCell<std::collections::BTreeMap<u32, f64>>,
     /// Non-serialized liveness authority shared by invocation generations of
     /// this session, but never by a parallel-lab fork or a new context.
     pub(crate) session_lease: Arc<()>,
@@ -78,6 +81,7 @@ pub struct RuntimeContextState {
     pub(crate) debugger_errors_enabled: Cell<bool>,
     pub(crate) debugger_nonfinite_enabled: Cell<bool>,
     pub(crate) scheduler_messages: super::scheduler_messages::SchedulerMessages,
+    pub(crate) listener_settings: super::listener_settings::ListenerSettingsState,
     pub(crate) timers: RefCell<super::timer::TimerSessionState>,
     pub(super) web_viewers: super::host_web::WebViewerReceivers,
     pub(crate) settings: RefCell<super::settings::SettingsSessionState>,
@@ -133,6 +137,7 @@ impl RuntimeContextState {
             gpu_device_selection: Cell::new(super::gpu_device::GpuDeviceSelection::Inherit),
             gpu_device_epoch: Cell::new(1),
             gpu_device_reset: super::gpu_device::GpuDeviceResetState::default(),
+            gpu_device_accessed: RefCell::new(std::collections::BTreeMap::new()),
             session_lease: Arc::new(()),
             host_effect_generation: Arc::new(AtomicU64::new(0)),
             resource_cleanup: SessionResourceCleanup::default(),
@@ -157,6 +162,7 @@ impl RuntimeContextState {
             debugger_errors_enabled: Cell::new(false),
             debugger_nonfinite_enabled: Cell::new(false),
             scheduler_messages: super::scheduler_messages::SchedulerMessages::default(),
+            listener_settings: Default::default(),
             timers: RefCell::new(super::timer::TimerSessionState::default()),
             web_viewers: super::host_web::WebViewerReceivers::default(),
             settings: RefCell::new(super::settings::SettingsSessionState::default()),

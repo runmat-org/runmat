@@ -280,6 +280,12 @@ pub struct Revolve {
     pub angle: ValueExpr,
     #[serde(default)]
     pub mode: BodyMode,
+    /// Turn `angle` in total, half each side of the profile's plane (a mid-plane revolve).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub symmetric: bool,
+    /// A second direction: the profile also turns this far the other way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_angle: Option<ValueExpr>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -293,6 +299,12 @@ pub struct Sweep {
     /// pipe or cable run). Without it the profile stays parallel to itself.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follow_path: bool,
+    /// Guide curves, each a sketch's open chain like the path. Along the path the profile
+    /// grows or shrinks about the path so its size follows the guides' distance from the
+    /// path, measured at the same fraction of each curve's length (the mean ratio when there
+    /// are several).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<ProfileRef>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -923,9 +935,18 @@ impl FeatureKind {
                 v.plane("a", a);
                 v.plane("b", b);
             }
-            FeatureKind::Plane(PlaneDef::NormalToCurve { curve, parameter }) => {
+            FeatureKind::Plane(PlaneDef::NormalToCurve {
+                curve,
+                parameter,
+                at,
+            }) => {
                 curve.visit(&mut v, "curve");
-                v.value(parameter);
+                if let Some(parameter) = parameter {
+                    v.value(parameter);
+                }
+                if let Some(at) = at {
+                    v.point("at", at);
+                }
             }
             FeatureKind::Plane(PlaneDef::TangentToFace { face, at }) => {
                 v.reference("face", face);
@@ -1117,7 +1138,12 @@ impl FeatureKind {
                 _ => {}
             },
             FeatureKind::Frame(FrameDef::At { origin, .. }) => point(&mut ptrs, origin),
-            FeatureKind::Revolve(r) => ptrs.push(&r.angle),
+            FeatureKind::Revolve(r) => {
+                ptrs.push(&r.angle);
+                if let Some(second) = &r.second_angle {
+                    ptrs.push(second);
+                }
+            }
             FeatureKind::Sweep(_) | FeatureKind::Loft(_) | FeatureKind::Import(_) => {}
             FeatureKind::Mirror(_) | FeatureKind::Boolean(_) | FeatureKind::Split(_) => {}
             FeatureKind::BodyOp(BodyOp::Translate { dx, dy, dz, .. }) => {
@@ -1371,6 +1397,7 @@ impl FeatureKind {
             FeatureKind::Sweep(s) => {
                 source(&mut out, &s.profile);
                 profile(&mut out, &s.path);
+                s.guides.iter().for_each(|g| profile(&mut out, g));
             }
             FeatureKind::Loft(l) => l.profiles.iter().for_each(|p| profile(&mut out, p)),
             FeatureKind::Mirror(m) => {

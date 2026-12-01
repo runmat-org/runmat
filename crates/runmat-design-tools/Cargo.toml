@@ -15,7 +15,7 @@ runmat-circuit = { path = "../runmat-circuit", version = "=0.7.2" }
 runmat-circuit-sim = { path = "../runmat-circuit-sim", version = "=0.7.2" }
 runmat-circuit-spice = { path = "../runmat-circuit-spice", version = "=0.7.2", features = ["schema"] }
 runmat-design-commands = { path = "../runmat-design-commands", version = "=0.7.2" }
-runmat-design-syntax = { workspace = true }
+runmat-language = { workspace = true }
 runmat-rules = { path = "../runmat-rules", version = "=0.7.2" }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -50,6 +50,13 @@ m-values = ["dep:runmat-core", "dep:runmat-value", "dep:futures"]
 
 [lints.rust]
 unsafe_code = "forbid"
+
+# The engine action matrix (tests/action_matrix/README.md): every catalog command on every
+# entity of the example designs, on OCCT.
+[[test]]
+name = "action_matrix"
+path = "tests/action_matrix/main.rs"
+required-features = ["occt"]
 
 [[example]]
 name = "circuit_sim_pictures"

@@ -65,6 +65,7 @@ pub(super) fn request() -> ProgramExecutionRequest {
     )
     .unwrap();
     ProgramExecutionRequest {
+        controls: Default::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
         recipe,
         artifact,
@@ -148,6 +149,7 @@ fn executable_unit_request() -> ProgramExecutionRequest {
     let artifact =
         ProgramArtifact::materialize(&recipe, ExecutableForm::ExecutableUnitV4, bytes).unwrap();
     ProgramExecutionRequest {
+        controls: Default::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
         recipe,
         artifact,

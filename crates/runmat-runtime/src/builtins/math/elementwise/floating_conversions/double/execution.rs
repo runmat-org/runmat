@@ -8,6 +8,22 @@ pub(super) async fn convert(
     host_cast_output: Option<crate::context::preparation::PreparedHostNumericalOutput>,
 ) -> BuiltinResult<RootedValue> {
     if let Value::Object(object) = &value {
+        // Categorical and nominal arrays convert to their level numbers,
+        // with NaN for undefined elements (stats/nominal.html lists double
+        // among the functions that accept nominal arrays).
+        if crate::builtins::table::categorical_label_view(object).is_ok() {
+            if let Some(codes) = object.property("Codes") {
+                let codes = codes.clone();
+                return Box::pin(convert(
+                    runtime,
+                    codes,
+                    template,
+                    borrowed,
+                    host_cast_output,
+                ))
+                .await;
+            }
+        }
         if let Some(half) = object.half_array() {
             if host_cast_output.is_some() || !matches!(template, OutputTemplate::Default) {
                 return Err(double_error_with_detail(

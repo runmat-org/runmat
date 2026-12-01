@@ -3,6 +3,9 @@ use crate::{error::contract_error, ArtifactResult};
 use runmat_execution::{console::ConsoleLimits, EnvironmentSnapshot};
 use serde::{Deserialize, Serialize};
 
+/// Largest pool a batch job's worker opens (MATLAB `Pool`).
+pub const MAX_JOB_POOL_WORKERS: u32 = 2000;
+
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GraphInvocationControls {
@@ -13,6 +16,19 @@ pub struct GraphInvocationControls {
     /// only for local jobs whose client resolved MATLAB `CurrentFolder`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_folder: Option<String>,
+    /// `[min max]` workers of the pool a durable batch job's worker opens
+    /// for the job's parfor, spmd and parfeval (MATLAB `Pool`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool: Option<[u32; 2]>,
+    /// Computational threads the job's worker starts with (MATLAB cluster
+    /// `NumThreads`). `None` keeps the worker's automatic selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub num_threads: Option<u32>,
+    /// `taskStartup.m` and `taskFinish.m` the client found in the job's
+    /// `AdditionalPaths` or the installation's `toolbox/parallel/user`
+    /// folder. The worker runs one only when `AttachedFiles` has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub task_hooks: Vec<runmat_execution::SearchPathTaskHook>,
 }
 
 impl GraphInvocationControls {
@@ -31,6 +47,9 @@ impl GraphInvocationControls {
         self.environment.entries().is_empty()
             && self.console.is_none()
             && self.current_folder.is_none()
+            && self.pool.is_none()
+            && self.num_threads.is_none()
+            && self.task_hooks.is_empty()
     }
 
     pub fn validate(&self) -> ArtifactResult<()> {
@@ -42,9 +61,23 @@ impl GraphInvocationControls {
                 ));
             }
         }
+        if let Some([minimum, maximum]) = self.pool {
+            if minimum == 0 || minimum > maximum || maximum > MAX_JOB_POOL_WORKERS {
+                return Err(crate::ArtifactError::Invalid(
+                    "invalid captured job Pool range".into(),
+                ));
+            }
+        }
+        if self.num_threads == Some(0) {
+            return Err(crate::ArtifactError::Invalid(
+                "invalid captured job NumThreads".into(),
+            ));
+        }
         if let Some(console) = self.console {
             console.validate().map_err(contract_error)?;
         }
+        runmat_execution::SearchPathTaskHook::validate_all(&self.task_hooks)
+            .map_err(contract_error)?;
         Ok(())
     }
 
@@ -72,6 +105,9 @@ mod tests {
             environment: environment.clone(),
             console,
             current_folder: None,
+            pool: None,
+            num_threads: None,
+            task_hooks: Vec::new(),
         };
         controls.validate().unwrap();
         assert!(!controls.is_empty());

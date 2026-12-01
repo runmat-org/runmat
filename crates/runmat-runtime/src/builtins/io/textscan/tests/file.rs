@@ -6,12 +6,12 @@ use crate::builtins::io::filetext::registry::RegisteredFile;
 use futures::executor::block_on;
 use runmat_filesystem::OpenOptions;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex as StdMutex, MutexGuard};
+use std::sync::{Arc, Mutex as StdMutex};
 
 struct FileFixture {
     path: PathBuf,
     _owner: runmat_filesystem::ProviderGuard,
-    _lock: MutexGuard<'static, ()>,
+    _lock: runmat_filesystem::ProviderOverrideGuard,
 }
 
 impl std::ops::Deref for FileFixture {

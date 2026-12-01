@@ -110,6 +110,7 @@ impl GeometryScenePickIndex {
                     region_label: region.and_then(|item| item.label.clone()),
                     region_tag: region.and_then(|item| item.tag.clone()),
                     owner_node_ids: chunk.owner_node_ids.clone(),
+                    pick_last: chunk.pick_last,
                 });
             }
         }
@@ -200,12 +201,14 @@ impl GeometryScenePickIndex {
         match request.mode {
             GeometryScenePickMode::Face => {
                 let ray = pick_ray(&mut camera, screen_size, screen_pos)?;
-                let hit = self.hit_ray(&ray);
-                let placed = super::pick_instances::pick(
-                    &self.instanced,
-                    &ray,
-                    hit.map_or(f32::INFINITY, |(_, d)| d),
-                );
+                let hit = self.nearest(&ray);
+                // A placed body under the cursor takes the click from a pick-last chunk in front of it.
+                let reach = match hit {
+                    Some(hit) if !self.triangles[hit.triangle_index].pick_last => hit.distance,
+                    _ => f32::INFINITY,
+                };
+                let placed = super::pick_instances::pick(&self.instanced, &ray, reach);
+                let hit = hit.map(|hit| (hit.triangle_index, hit.distance));
                 if placed.is_some() {
                     return placed;
                 }
@@ -224,11 +227,20 @@ impl GeometryScenePickIndex {
 
     /// The nearest triangle the ray hits: its index and distance.
     pub(super) fn hit_ray(&self, ray: &PickRay) -> Option<(usize, f32)> {
+        self.nearest(ray)
+            .map(|hit| (hit.triangle_index, hit.distance))
+    }
+
+    /// The nearest hit, leaving pick-last chunks (see [`GeometrySceneChunk::pick_last`]) to rays
+    /// that hit nothing else.
+    fn nearest(&self, ray: &PickRay) -> Option<PickHit> {
+        let root = self.root?;
         let mut best = None;
-        if let Some(root) = self.root {
-            self.pick_node(root, ray, &mut best);
+        self.pick_node(root, ray, false, &mut best);
+        if best.is_none() {
+            self.pick_node(root, ray, true, &mut best);
         }
-        best.map(|hit: PickHit| (hit.triangle_index, hit.distance))
+        best
     }
 
     pub(super) fn result_for_triangle(
@@ -292,11 +304,7 @@ impl GeometryScenePickIndex {
         position: Vec2,
     ) -> Option<(PickHit, PickRay)> {
         let ray = pick_ray(camera, size, position)?;
-        let mut best = None;
-        if let Some(root) = self.root {
-            self.pick_node(root, &ray, &mut best);
-        }
-        best.map(|hit| (hit, ray))
+        self.nearest(&ray).map(|hit| (hit, ray))
     }
 
     fn pick_screen_topology(
@@ -572,7 +580,8 @@ impl GeometryScenePickIndex {
         segments
     }
 
-    fn pick_node(&self, node_index: usize, ray: &PickRay, best: &mut Option<PickHit>) {
+    /// The nearest hit among the triangles whose chunk is (`last`) or is not pick-last.
+    fn pick_node(&self, node_index: usize, ray: &PickRay, last: bool, best: &mut Option<PickHit>) {
         let Some(node) = self.nodes.get(node_index) else {
             return;
         };
@@ -592,7 +601,7 @@ impl GeometryScenePickIndex {
                     let Some(triangle) = self.triangles.get(triangle_index) else {
                         continue;
                     };
-                    if self.hidden(triangle) {
+                    if triangle.pick_last != last || self.hidden(triangle) {
                         continue;
                     }
                     if let Some(hit_distance) =
@@ -614,8 +623,8 @@ impl GeometryScenePickIndex {
                 }
             }
             PickBvhNodeKind::Branch { left, right } => {
-                self.pick_node(left, ray, best);
-                self.pick_node(right, ray, best);
+                self.pick_node(left, ray, last, best);
+                self.pick_node(right, ray, last, best);
             }
         }
     }
@@ -645,6 +654,7 @@ struct IndexedTriangle {
     region_label: Option<String>,
     region_tag: Option<String>,
     owner_node_ids: Vec<String>,
+    pick_last: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

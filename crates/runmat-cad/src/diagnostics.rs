@@ -163,6 +163,12 @@ pub enum DiagCode {
     AsmOverrideNotAllowed,
     #[serde(rename = "cad.asm.override_shadowed")]
     AsmOverrideShadowed,
+    /// A table or rule a part imports takes the name of a built-in one (info).
+    #[serde(rename = "cad.import.shadows_builtin")]
+    ImportShadowsBuiltin,
+    /// A rule a part imports is of a type no check reads yet (warning).
+    #[serde(rename = "cad.import.unchecked_rule")]
+    ImportUncheckedRule,
     #[serde(rename = "cad.asm.input_type")]
     AsmInputType,
     #[serde(rename = "cad.asm.unknown_occurrence")]
@@ -311,6 +317,10 @@ pub enum Subject {
     Exploded {
         view: String,
     },
+    /// A name the file imports, by its local name (`steel`, `shop.k`): the import line.
+    Import {
+        name: String,
+    },
 }
 
 /// Where in an item: a parameter path such as `edges[1]` or `constraints[3]`.
@@ -362,6 +372,7 @@ impl Site {
             Subject::Configuration { name } => format!("configuration.{}", name),
             Subject::Override { index } => format!("override[{}]", index),
             Subject::Exploded { view } => format!("exploded.{}", view),
+            Subject::Import { name } => format!("import.{}", name),
         };
         match &self.param {
             Some(p) => format!("{}#{}", base, p),

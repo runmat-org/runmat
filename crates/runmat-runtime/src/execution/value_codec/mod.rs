@@ -592,6 +592,7 @@ mod tests {
                 [7usize, 9, 11]
                     .into_iter()
                     .map(|function| crate::user_functions::SourceFunctionInfo {
+                        source_text: None,
                         source_id: runmat_types::SourceId(function),
                         name: format!("function_{function}"),
                         function,

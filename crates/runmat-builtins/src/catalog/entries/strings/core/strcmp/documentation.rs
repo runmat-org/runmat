@@ -3,7 +3,8 @@ use crate::*;
 const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
         "`strcmp(A, B)` compares text exactly and returns a logical scalar or array. It accepts string scalars and arrays, character vectors and matrices, and cell arrays of character vectors.",
-        "Each character-array row is one text element. Character matrices therefore produce column-shaped comparison results; scalar operands expand against compatible text arrays, including N-D string arrays.",
+        "When both inputs are character arrays, `strcmp` compares the whole arrays and returns a logical scalar: true when the size and content are the same. So `strcmp('', '')` and `strcmp(char(zeros(0,0)), '')` are true, and `strcmp(['ab';'cd'], ['ab';'cd'])` is a scalar true.",
+        "When a character array meets a string array or cell array, each character-array row is one text element. Character matrices therefore produce column-shaped comparison results; scalar operands expand against compatible text arrays, including N-D string arrays.",
         "Missing string elements compare false, even against another missing element. Comparison is case-sensitive; use `strcmpi` to ignore letter case.",
         "Direct integer, numeric, symbolic, logical, and provider-resident operands are unsupported text and return scalar logical false before provider access or validation of the other operand. When neither operand takes that direct-false route, malformed host cell elements report an input error rather than being silently converted.",
     ] },
@@ -51,6 +52,19 @@ const EXAMPLES: &[BuiltinExample] = &[
         requirements: BuiltinExampleRequirements::NONE,
         verification: BuiltinExampleVerification::Assertions {
             source: "assert(isequal(tf, logical([1; 0; 1])));",
+        },
+    },
+    BuiltinExample {
+        id: "example-7",
+        title: "Two character arrays compare as whole arrays",
+        program: "a = strcmp('', ''); b = strcmp(['ab';'cd'], ['ab';'cd']); c = strcmp('ab', ['ab';'cd'])",
+        display_output: Some("a = true, b = true, c = false"),
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions {
+            source: "assert(isequal(a, true) && isequal(b, true) && isequal(c, false));",
         },
     },
     BuiltinExample {
@@ -107,7 +121,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationFaq { question: "What types can I pass to `strcmp`?", answer: "String arrays, character vectors or matrices, and cell arrays of character vectors. Compatible scalar operands expand against array operands." },
         BuiltinDocumentationFaq { question: "Does `strcmp` ignore letter case?", answer: "No. Use `strcmpi` for case-insensitive comparison." },
         BuiltinDocumentationFaq { question: "What happens when an input contains missing strings?", answer: "A missing string compares unequal to every text element, including another missing string." },
-        BuiltinDocumentationFaq { question: "Can `strcmp` compare character matrices?", answer: "Yes. It compares rows as text elements and returns a column-shaped logical result." },
+        BuiltinDocumentationFaq { question: "Can `strcmp` compare character matrices?", answer: "Yes. Two character arrays compare as whole arrays and return a scalar. Against a string or cell array, each row is one text element and the result is column-shaped." },
         BuiltinDocumentationFaq { question: "Is the result numeric or logical?", answer: "It is logical. Scalar comparisons return a logical scalar; array comparisons return a logical array." },
     ],
     links: &[

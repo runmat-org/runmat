@@ -23,7 +23,7 @@ Evidence kind: SemanticRealization. Criterion: The material target is a closed s
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | canonical_mixed_topology | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::assembly::tests::solver_mesh_material_regions_select_assigned_solid_materials` (crates/runmat-analysis/fea/src/assembly/mod.rs:2655) - Solver-mesh material regions select the assigned solid materials; beam, shell and cell roles are not covered by this test. |
+| shared_infrastructure | canonical_mixed_topology | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::assembly::tests::solver_mesh_material_regions_select_assigned_solid_materials` (crates/runmat-analysis/fea/src/assembly/mod.rs:2598) - Solver-mesh material regions select the assigned solid materials; beam, shell and cell roles are not covered by this test. |
 | shared_infrastructure | canonical_mixed_topology | public_study | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | native_process | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | durable | OPEN |  |
@@ -68,7 +68,7 @@ Evidence kind: SemanticRealization. Criterion: Material declarations are capabil
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| shared_infrastructure | canonical_mixed_topology | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::study::compilation::tests::structural_study_compilation_requires_capable_solid_material_before_planning` (crates/runmat-analysis/fea/src/study/compilation/tests.rs:21) - Structural study compilation requires a capable solid material before planning; acoustic, electrical and fluid capability checks are sibling cases.<br>`runmat-analysis-fea[lib]::study::compilation::tests::thermomechanical_study_requires_the_union_of_solid_capabilities` (crates/runmat-analysis/fea/src/study/compilation/tests.rs:145) - A thermomechanical study requires the union of solid capabilities. |
+| shared_infrastructure | canonical_mixed_topology | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::study::compilation::tests::structural_study_compilation_requires_capable_solid_material_before_planning` (crates/runmat-analysis/fea/src/study/compilation/tests.rs:21) - Structural study compilation requires a capable solid material before planning; acoustic, electrical and fluid capability checks are sibling cases.<br>`runmat-analysis-fea[lib]::study::compilation::tests::thermomechanical_study_requires_the_union_of_solid_capabilities` (crates/runmat-analysis/fea/src/study/compilation/tests.rs:147) - A thermomechanical study requires the union of solid capabilities. |
 | shared_infrastructure | canonical_mixed_topology | public_study | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | native_process | OPEN |  |
 | shared_infrastructure | canonical_mixed_topology | durable | OPEN |  |

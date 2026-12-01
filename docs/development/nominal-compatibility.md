@@ -126,9 +126,17 @@ specifies full and selective renaming. Verify conflicting or missing labels,
 repeated selectors and padded character rows against R2026a. The release
 archive pages could not be read during this review.
 
-The remaining legacy methods include `mergelevels` and `reorderlevels`.
-Assignment, concatenation,
-conversions, summary and grouping still need their legacy dispatch contracts.
+`mergelevels(A,oldlevels,newlevel)` follows the [mergelevels reference](https://www.mathworks.com/help/stats/nominal.mergelevels.html):
+the merged level takes the place of the earliest merged level, and without
+`newlevel` it keeps the first label in `oldlevels`. The page's example
+(`red` and `blue` into `purple`, then `getlevels` returning `purple green`)
+runs in `NOMINAL_FORMS`. `reorderlevels(A,newlevels)` requires every level
+exactly once. `ismember` compares nominal and categorical operands by label
+against text, with undefined elements matching nothing. Assignment,
+concatenation, `isequal`, `double` and `grp2idx` run in `NOMINAL_FORMS`
+(runmat-core `tests/data_family_programs.rs`), natively and in the browser.
+`summary` of a nominal array uses the categorical summary owner and counts
+each level per column. `pie` of a nominal array is not covered.
 RunMat's current ordinal constructor produces an ordinal categorical value.
 These methods accept only the distinct nominal class.
 

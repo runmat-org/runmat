@@ -7,10 +7,10 @@
 //! layouts, a bare name (`class = power`, `members = [C1, R1]`), a dotted pin string
 //! (`"RS.1"`, `"net.+5V"`) or the net a track, arc, via or pour is named after.
 
-use runmat_design_syntax::ast::{Expr, Headed};
-use runmat_design_syntax::lexical::FeaTokenKind;
-use runmat_design_syntax::tree::{NodeKind, SyntaxNode};
-use runmat_design_syntax::{Dialect, SourceSyntax};
+use runmat_language::ast::{Expr, Headed};
+use runmat_language::lexical::FeaTokenKind;
+use runmat_language::tree::{NodeKind, SyntaxNode};
+use runmat_language::{Dialect, SourceSyntax};
 use runmat_types::Span;
 
 /// One declared name.
@@ -51,10 +51,13 @@ pub struct SymbolTable {
 }
 
 /// Layout statements named after the net they carry, not declaring a name of their own.
-const NET_NAMED: &[&str] = &["track", "arc", "via", "pour"];
+const NET_NAMED: &[&str] = &["route", "pour"];
 
 fn is_circuit(dialect: Dialect) -> bool {
-    matches!(dialect, Dialect::Circuit | Dialect::CircuitLayout)
+    matches!(
+        dialect,
+        Dialect::Circuit | Dialect::CircuitLayout | Dialect::Module
+    )
 }
 
 impl SymbolTable {
@@ -78,7 +81,21 @@ impl SymbolTable {
                     let segments: Vec<(String, Span)> = node
                         .significant_tokens()
                         .filter(|token| token.kind() != FeaTokenKind::Dot)
-                        .map(|token| (token.text().to_string(), token.span()))
+                        .map(|token| {
+                            // A quoted segment (`R1."1"`) names what is inside its quotes.
+                            let text = token.text();
+                            let span = token.span();
+                            match text.strip_prefix('"').and_then(|t| t.strip_suffix('"')) {
+                                Some(inner) if token.kind() == FeaTokenKind::String => (
+                                    inner.to_string(),
+                                    Span {
+                                        start: span.start + 1,
+                                        end: span.end - 1,
+                                    },
+                                ),
+                                _ => (text.to_string(), span),
+                            }
+                        })
                         .collect();
                     if !segments.is_empty() {
                         paths.push((segments, node.trimmed_span()));
@@ -291,12 +308,12 @@ fn collect(
             NodeKind::Declaration | NodeKind::BlockStatement => {
                 let (keyword, name) = match child.kind() {
                     NodeKind::Declaration => {
-                        let d = runmat_design_syntax::ast::Declaration::cast(child.clone())
+                        let d = runmat_language::ast::Declaration::cast(child.clone())
                             .expect("a declaration node");
                         (d.keyword(), d.name())
                     }
                     _ => {
-                        let b = runmat_design_syntax::ast::BlockStatement::cast(child.clone())
+                        let b = runmat_language::ast::BlockStatement::cast(child.clone())
                             .expect("a block statement node");
                         (b.keyword(), b.name())
                     }
@@ -316,7 +333,7 @@ fn collect(
                 }
             }
             NodeKind::ValueStatement => {
-                let v = runmat_design_syntax::ast::ValueStatement::cast(child.clone())
+                let v = runmat_language::ast::ValueStatement::cast(child.clone())
                     .expect("a value statement node");
                 if let Some(name) = v.name() {
                     let keyword = v.keyword();
@@ -342,7 +359,7 @@ fn collect(
                 }
             }
             NodeKind::Assignment => {
-                let a = runmat_design_syntax::ast::Assignment::cast(child.clone())
+                let a = runmat_language::ast::Assignment::cast(child.clone())
                     .expect("an assignment node");
                 let target = a.target();
                 if let (Some(_), [name], Some(Expr::Call(call))) =
@@ -366,11 +383,42 @@ fn collect(
                     ));
                 }
             }
+            NodeKind::Import => {
+                let import =
+                    runmat_language::ast::Import::cast(child.clone()).expect("an import node");
+                let path = import.path();
+                let kind = path
+                    .as_deref()
+                    .and_then(runmat_language::document::kind_of_path)
+                    .unwrap_or("import")
+                    .to_string();
+                let named: Vec<runmat_language::ast::Name> = match import.namespace() {
+                    Some(namespace) => vec![namespace],
+                    None => import
+                        .specs()
+                        .into_iter()
+                        .map(|spec| spec.alias.unwrap_or(spec.name))
+                        .collect(),
+                };
+                for name in named {
+                    push(
+                        table,
+                        Symbol {
+                            kind: kind.clone(),
+                            name: name.text(),
+                            name_span: name_span(source, name.syntax()),
+                            span: child.trimmed_span(),
+                            parent,
+                            path: path.clone(),
+                        },
+                    );
+                }
+            }
             NodeKind::UseDeclaration => {
-                let u = runmat_design_syntax::ast::UseDeclaration::cast(child.clone())
-                    .expect("a use node");
+                let u =
+                    runmat_language::ast::UseDeclaration::cast(child.clone()).expect("a use node");
                 let path = match u.source() {
-                    Some(runmat_design_syntax::ast::UseSource::Path(p)) => Some(p),
+                    Some(runmat_language::ast::UseSource::Path(p)) => Some(p),
                     _ => None,
                 };
                 let named = u

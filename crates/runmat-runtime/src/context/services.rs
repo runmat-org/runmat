@@ -1,7 +1,7 @@
 use super::{
     RuntimeCallableArtifactService, RuntimeCapability, RuntimeCapabilityError, RuntimeContext,
-    RuntimeGraphicsPresentationService, RuntimePreferenceService, RuntimeTcpService,
-    RuntimeTimingService, RuntimeUserPathService,
+    RuntimeGraphicsPresentationService, RuntimePreferenceService, RuntimeSecretVault,
+    RuntimeTcpService, RuntimeTimingService, RuntimeUserPathService,
 };
 use crate::builtin::RuntimeBuiltinBinding;
 use crate::class_registry::RuntimeClass;
@@ -1879,8 +1879,7 @@ pub trait RuntimeAuthoredBuildPlan {
         self: Box<Self>,
         runtime: RuntimeContext,
         requested: Vec<String>,
-        skip: Vec<String>,
-        continue_on_failure: bool,
+        options: RuntimeBuildPlanRunOptions,
     ) -> Result<RuntimeServiceFuture<Result<(), RuntimeError>>, RuntimeError>;
 }
 
@@ -1899,6 +1898,8 @@ pub struct RuntimeBuildPlanRunOptions {
     pub skip: Vec<String>,
     pub continue_on_failure: bool,
     pub task_arguments: Option<super::RuntimeBuildTaskArguments>,
+    /// Build output detail (`buildtool -verbosity`); `Concise` by default.
+    pub verbosity: runmat_types::verbosity::Verbosity,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1958,12 +1959,14 @@ pub trait RuntimeProgramService {
     /// Invoke only after the ordinary callable resolver declined this name.
     #[cfg(not(target_arch = "wasm32"))]
     #[doc(hidden)]
+    /// `words` are the evaluated text arguments, so the function form also
+    /// accepts variables: `buildtool(task, "-skip", other)`.
     fn invoke_selected_build_tool_command(
         &self,
         _runtime: RuntimeContext,
         _source: crate::source_context::RuntimeSourceRef,
         _span: runmat_types::Span,
-        _word_count: usize,
+        _words: Vec<String>,
     ) -> Option<RuntimeServiceFuture<Result<crate::execution::RootedValueSequence, RuntimeError>>>
     {
         None
@@ -2112,8 +2115,6 @@ impl RuntimeServicePorts {
                 deny_ambient_local: false,
                 call: None,
                 builtin: None,
-                #[cfg(feature = "portfolio-qualification")]
-                portfolio_qualification: None,
                 base_workspace: None,
                 object: None,
                 host: None,
@@ -2123,7 +2124,9 @@ impl RuntimeServicePorts {
                 graphics_callbacks: None,
                 http: None,
                 preferences: None,
+                secret_vault: None,
                 user_path: None,
+                installation_settings: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 process: None,
                 tcp: None,
@@ -2182,7 +2185,12 @@ impl std::fmt::Debug for RuntimeServicePorts {
             )
             .field("http", &self.shared.http.is_some())
             .field("preferences", &self.shared.preferences.is_some())
+            .field("secret_vault", &self.shared.secret_vault.is_some())
             .field("user_path", &self.shared.user_path.is_some())
+            .field(
+                "installation_settings",
+                &self.shared.installation_settings.is_some(),
+            )
             .field("tcp", &self.shared.tcp.is_some())
             .field("error", &self.shared.error.is_some())
             .field("acceleration", &self.shared.acceleration.is_some())
@@ -2414,22 +2422,6 @@ impl RuntimeServicePorts {
             .or(self.shared.builtin.as_ref())
     }
 
-    #[cfg(feature = "portfolio-qualification")]
-    pub(crate) fn with_portfolio_qualification(
-        mut self,
-        qualification: Rc<crate::builtin::PortfolioQualification>,
-    ) -> Self {
-        Rc::make_mut(&mut self.shared).portfolio_qualification = Some(qualification);
-        self
-    }
-
-    #[cfg(feature = "portfolio-qualification")]
-    pub(crate) fn portfolio_qualification(
-        &self,
-    ) -> Option<&Rc<crate::builtin::PortfolioQualification>> {
-        self.shared.portfolio_qualification.as_ref()
-    }
-
     pub fn require_builtin(
         &self,
         operation: impl Into<String>,
@@ -2654,12 +2646,6 @@ impl RuntimeServicePorts {
         self
     }
 
-    pub(super) fn allows_foreground_script_vault(&self) -> bool {
-        !self.shared.deny_ambient_local
-            && self.shared.selected_local.is_none()
-            && self.shared.selected_ui.is_none()
-    }
-
     pub fn with_web_viewer(
         mut self,
         service: Rc<dyn crate::context::RuntimeWebViewerService>,
@@ -2795,6 +2781,15 @@ impl RuntimeServicePorts {
         })
     }
 
+    /// The presenter `drawnow` flushes through: the selected host, or a
+    /// headless presenter when the session has none. Headless sessions
+    /// complete the flush as MATLAB `-batch` does, without a display.
+    pub fn graphics_flush_presentation(&self) -> Rc<dyn RuntimeGraphicsPresentationService> {
+        self.graphics_presentation()
+            .cloned()
+            .unwrap_or_else(super::graphics_presentation::headless_graphics_presentation)
+    }
+
     pub fn require_graphics_presentation(
         &self,
         operation: impl Into<String>,
@@ -2844,6 +2839,22 @@ impl RuntimeServicePorts {
         preferences,
         RuntimePreferenceService,
         Preferences
+    );
+    port_accessors!(
+        with_installation_settings,
+        installation_settings,
+        require_installation_settings,
+        installation_settings,
+        RuntimePreferenceService,
+        Preferences
+    );
+    port_accessors!(
+        with_secret_vault,
+        secret_vault,
+        require_secret_vault,
+        secret_vault,
+        RuntimeSecretVault,
+        SecretVault
     );
     port_accessors!(
         with_user_path,

@@ -2,7 +2,7 @@
 //!
 //! - `manage.material`: a library material (`material.steel_1018`) on the part's outputs, or on
 //!   picked parts and bodies. A body that is an output's body sets that output's `material`;
-//!   any other body gets a `material = { body = …, material = … }` line. A part with no output
+//!   any other body gets an `assign <material> to <body>` line. A part with no output
 //!   gets one for its body (or a line per body when it has several).
 //! - `manage.appearance`: a display color (sRGB hex) on the part's outputs or the picked parts
 //!   and bodies. A body takes a color through its output, so a body without one is promoted
@@ -173,7 +173,7 @@ fn all_bodies(picks: &Picks) -> Result<Vec<(Reference, String)>, EditFailure> {
         .collect()
 }
 
-fn library_material(request: &EditRequest) -> Result<String, EditFailure> {
+pub(super) fn library_material(request: &EditRequest) -> Result<String, EditFailure> {
     let material = text_value(&request.values, "material").trim();
     if material.is_empty() {
         return Err(model("choose a material"));
@@ -377,6 +377,7 @@ fn equations(
             document.lets.push(LetDecl {
                 name: LetName::new(name),
                 kind: None,
+                import: None,
                 value: value.clone(),
             });
             summary = format!("Added {name} = {typed}");
@@ -434,6 +435,7 @@ fn promote(
 pub(super) fn edit(
     path: &str,
     text: &str,
+    files: &crate::runtime::Files,
     request: &EditRequest,
     picks: &Picks,
 ) -> Option<Result<(SourceChange, String), EditFailure>> {
@@ -442,8 +444,10 @@ pub(super) fn edit(
         "manage.appearance" => appearance(path, text, request, picks),
         "manage.equations" => equations(path, text, request),
         "part.body-promote" => promote(path, text, request, picks),
-        "manage.replace-reference" => replace::replace_reference(path, text, request, picks),
-        "manage.recognize-features" => recognize::recognize_features(path, text, request, picks),
+        "manage.replace-reference" => replace::replace_reference(path, text, files, request, picks),
+        "manage.recognize-features" => {
+            recognize::recognize_features(path, text, files, request, picks)
+        }
         _ => return None,
     })
 }

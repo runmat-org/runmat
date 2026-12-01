@@ -68,12 +68,12 @@ impl AccelProvider for CountingProvider {
 
 static WHICH_TEST_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
 
-fn workspace_guard() -> std::sync::MutexGuard<'static, ()> {
+fn workspace_guard() -> crate::workspace::WorkspaceTestGuard {
     crate::workspace::test_guard()
 }
 
 fn test_guard() -> (
-    std::sync::MutexGuard<'static, ()>,
+    crate::workspace::WorkspaceTestGuard,
     std::sync::MutexGuard<'static, ()>,
 ) {
     crate::builtins::wasm_registry::register_all();
@@ -288,6 +288,7 @@ fn which_all_keeps_distinct_definitions_at_the_same_display_path() {
                 .map(|owner| crate::user_functions::SemanticNameCandidate {
                     function: 17,
                     source: Some(crate::user_functions::SourceFunctionInfo {
+                        source_text: None,
                         source_id: runmat_types::SourceId(1),
                         name: name.into(),
                         function: 17,

@@ -16,19 +16,37 @@ pub(super) async fn submit(
         ));
     }
     let options = script_options(&values[1..], explicit_cluster)?;
-    if !matches!(
-        target,
-        runmat_runtime::parallel::cluster::BatchJobTarget::Local
-    ) {
+    let mut target = target;
+    if let Some(profile) = options.profile {
+        if String::try_from(profile).map_or(true, |text| text.is_empty()) {
+            return Err(crate::interpreter::errors::mex(
+                "RunMat:batch:InvalidProfile",
+                "batch Profile must be nonempty scalar text",
+            ));
+        }
+        // A saved local profile selects the local supervisor with its
+        // settings, as `parcluster(profile)` does.
+        let cluster = runmat_runtime::parallel::cluster::select(
+            &context.runtime,
+            runmat_runtime::call::FunctionArgumentView::from_slice(std::slice::from_ref(profile)),
+        )
+        .await?;
+        target = runmat_runtime::parallel::cluster::job_target(&context.runtime, &cluster)?;
+    }
+    let runmat_runtime::parallel::cluster::BatchJobTarget::Local(cluster) = target else {
         return Err(crate::interpreter::errors::mex(
             "RunMat:batch:UnsupportedProfile",
             "Script and expression jobs run on the local cluster; remote Script jobs are not available in this release",
         ));
-    }
+    };
     if !context.runtime.execution().supports_script_jobs() {
         return Err(crate::interpreter::errors::mex(
             "RunMat:batch:UnsupportedSignature",
-            "this host has no local job service that runs Script or expression jobs",
+            if cfg!(target_arch = "wasm32") {
+                "batch Script and expression jobs are not yet available in the browser in this release; run a function job with batch(fcn, N, {args})"
+            } else {
+                "this host has no local job service that runs Script or expression jobs"
+            },
         ));
     }
     runmat_runtime::context::host_allocation::require_unbounded_workspace(
@@ -36,20 +54,6 @@ pub(super) async fn submit(
         "batch",
         "Script capture and native transport require unrestricted workspace",
     )?;
-    if let Some(profile) = options.profile {
-        let text = String::try_from(profile).map_err(|_| {
-            crate::interpreter::errors::mex(
-                "RunMat:batch:InvalidProfile",
-                "batch Profile must be scalar text",
-            )
-        })?;
-        if !matches!(text.to_ascii_lowercase().as_str(), "local" | "processes") {
-            return Err(crate::interpreter::errors::mex(
-                "RunMat:batch:UnsupportedProfile",
-                "Script submission does not select remote or saved profiles",
-            ));
-        }
-    }
     let paths = options
         .attachments
         .map(|value| {
@@ -66,7 +70,9 @@ pub(super) async fn submit(
         .service_ports()
         .require_source_evaluation("batch Script capture")
         .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?;
-    let settings = options.settings.resolve(&context.runtime)?;
+    let settings = options
+        .settings
+        .resolve(&context.runtime, cluster.num_workers)?;
     // The Script and the user functions it calls resolve on the job's path.
     let lookup = settings
         .as_ref()
@@ -78,15 +84,21 @@ pub(super) async fn submit(
             options.workspace,
         )?
         .await?;
+    let task_hooks = settings
+        .as_ref()
+        .map(|settings| settings.task_hooks().to_vec())
+        .unwrap_or_default();
     let capture = match settings {
         Some(settings) => settings.wrap_script(capture),
         None => capture,
     };
-    let options = context
+    let mut options = context
         .runtime
         .execution()
         .local_job_options()
         .map_err(execution_error)?;
+    cluster.apply_to_job_options(&mut options);
+    options.task_hooks = task_hooks;
     let execution = context.runtime.execution();
     let pending = if paths.is_empty() {
         execution.submit_script_in_context(capture, options, &context.runtime)

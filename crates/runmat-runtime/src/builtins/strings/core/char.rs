@@ -83,6 +83,20 @@ async fn char_builtin(rest: crate::call::BuiltinArguments) -> crate::BuiltinResu
         return Ok(Value::CharArray(empty));
     }
 
+    // char(t, fmt) and char(t, fmt, locale) format a datetime array
+    // (www.mathworks.com/help/matlab/ref/datetime.char.html).
+    if (2..=3).contains(&rest.len()) && crate::builtins::datetime::is_datetime_object(&rest[0]) {
+        let value = gather_if_needed_async(&rest[0])
+            .await
+            .map_err(remap_char_flow)?;
+        if let Some(array) = crate::builtins::datetime::datetime_char_array_with_format(
+            &value,
+            &rest[1],
+            rest.get(2),
+        )? {
+            return Ok(Value::CharArray(array));
+        }
+    }
     let mut rows: Vec<Vec<Utf16CodeUnit>> = Vec::new();
     let mut max_width = 0usize;
 
@@ -146,6 +160,22 @@ fn value_to_char_rows(value: &Value) -> BuiltinResult<Vec<Vec<Utf16CodeUnit>>> {
     {
         return Ok(char_array_rows(&array));
     }
+    if let Some(array) = crate::builtins::datetime::calendar_duration_string_array(value)
+        .map_err(|err| char_flow(err.message().to_string()))?
+    {
+        // char(L): one row per element in column-major order.
+        return Ok(array
+            .data()
+            .iter()
+            .map(|text| {
+                text.as_str()
+                    .unwrap_or("NaN")
+                    .encode_utf16()
+                    .map(Utf16CodeUnit::from_raw)
+                    .collect()
+            })
+            .collect());
+    }
     match value {
         Value::CharArray(ca) => Ok(char_array_rows(ca)),
         Value::String(s) => Ok(vec![match s.as_str() {
@@ -178,6 +208,23 @@ fn value_to_char_rows(value: &Value) -> BuiltinResult<Vec<Vec<Utf16CodeUnit>>> {
             "char: complex inputs are not supported",
             &CHAR_ERROR_INVALID_INPUT,
         )),
+        // R2026a char(C): each element of a categorical array becomes one row
+        // holding its category name; undefined elements read '<undefined>'.
+        Value::Object(object) if object.is_class(runmat_types::standard::CATEGORICAL) => {
+            let labels = crate::builtins::table::categorical_observation_labels(object)
+                .map_err(remap_char_flow)?;
+            Ok(labels
+                .iter()
+                .map(|label| {
+                    label
+                        .as_deref()
+                        .unwrap_or("<undefined>")
+                        .encode_utf16()
+                        .map(Utf16CodeUnit::from_raw)
+                        .collect()
+                })
+                .collect())
+        }
         Value::Struct(_)
         | Value::StructArray(_)
         | Value::ObjectArray(_)

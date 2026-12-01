@@ -60,8 +60,8 @@ impl BatchJobSettings {
     /// MATLAB `Pool`: a nonnegative integer number of workers, or a
     /// `[min max]` range, for a pool the job's worker opens in addition to
     /// itself. The cluster needs `N+1` workers. 0 (the default) runs the job
-    /// on one worker. A pool for a job's worker is not available yet:
-    /// `resolve` validates the request and then refuses it.
+    /// on one worker. The job's worker opens the pool before the job runs,
+    /// and the job's `parfor`, `spmd` and `parfeval` use it.
     pub fn set_pool(&mut self, value: &Value) -> Result<(), RuntimeError> {
         let sizes: Vec<f64> = match value {
             Value::Num(number) => vec![*number],
@@ -102,11 +102,16 @@ impl BatchJobSettings {
         if maximum == 0 {
             return Ok(None);
         }
-        let minimum = minimum.max(1);
         let maximum = match cluster_workers {
             Some(workers) => maximum.min(workers.saturating_sub(1)),
             None => maximum,
         };
+        // A `[0 max]` range on a cluster with no spare worker runs the job
+        // without a pool, as `Pool` 0 does.
+        if minimum == 0 && maximum == 0 {
+            return Ok(None);
+        }
+        let minimum = minimum.max(1);
         if maximum < minimum {
             return Err(invalid(
                 "RunMat:batch:InsufficientWorkers",
@@ -180,9 +185,12 @@ impl BatchJobSettings {
     ///
     /// Browser workers have no native folder or process environment: there
     /// the default settings resolve to `None` and explicit ones are refused.
+    /// `cluster_workers` is the selected cluster object's `NumWorkers`; the
+    /// service's local capacity applies when no cluster object selected it.
     pub fn resolve(
         self,
         runtime: &RuntimeContext,
+        cluster_workers: Option<u32>,
     ) -> Result<Option<ResolvedBatchJobSettings>, RuntimeError> {
         if cfg!(target_arch = "wasm32") {
             let default = Self::default();
@@ -247,27 +255,22 @@ impl BatchJobSettings {
             );
         }
         let job_path = path.join(&PATH_LIST_SEPARATOR.to_string());
-        // The range and the cluster's N+1 workers are checked first, so an
-        // invalid request reports its own error.
-        if self
-            .pool_range(
-                runtime
-                    .execution()
-                    .local_cluster_capacity()
-                    .map(|capacity| capacity.num_workers),
-            )?
-            .is_some()
-        {
-            return Err(invalid(
-                "RunMat:batch:UnsupportedPool",
-                "batch jobs with a parallel pool (Pool > 0) are not available in this release",
-            ));
-        }
+        // The job's worker opens a pool as large as possible in this range,
+        // leaving one cluster worker for the job itself (the N+1 rule).
+        let pool = self.pool_range(cluster_workers.or_else(|| {
+            runtime
+                .execution()
+                .local_cluster_capacity()
+                .map(|capacity| capacity.num_workers)
+        }))?;
+        let task_hooks = super::search_path_task_hooks(runtime, &folder, &self.additional_paths)?;
         Ok(Some(ResolvedBatchJobSettings {
+            task_hooks,
             current_folder,
             environment,
             job_path,
             capture_diary: self.capture_diary,
+            pool,
         }))
     }
 }
@@ -281,6 +284,11 @@ pub struct ResolvedBatchJobSettings {
     /// `AutoAddClientPath` is true.
     job_path: String,
     capture_diary: bool,
+    /// `[min max]` workers of the job's pool; `None` for `Pool` 0.
+    pool: Option<[u32; 2]>,
+    /// taskStartup.m and taskFinish.m from `AdditionalPaths` or the
+    /// installation folder, read when the job was submitted.
+    task_hooks: Vec<runmat_execution::SearchPathTaskHook>,
 }
 
 impl ResolvedBatchJobSettings {
@@ -289,17 +297,18 @@ impl ResolvedBatchJobSettings {
     /// `AutoAddClientPath` is true. The client captures the Script's user
     /// functions through it, so they resolve as they would on the worker.
     pub fn job_lookup_runtime(&self, runtime: &RuntimeContext) -> RuntimeContext {
-        let mut entries = vec![self.current_folder.as_str()];
-        entries.extend(
-            self.job_path
-                .split(PATH_LIST_SEPARATOR)
-                .filter(|entry| !entry.is_empty() && *entry != self.current_folder),
-        );
         runtime.clone().with_search_path(std::sync::Arc::new(
-            crate::builtins::common::path_state::SearchPath::new(
-                entries.join(&PATH_LIST_SEPARATOR.to_string()),
+            crate::builtins::common::path_state::SearchPath::for_job(
+                PathBuf::from(&self.current_folder),
+                self.job_path.clone(),
             ),
         ))
+    }
+
+    /// The job's task hooks below `AttachedFiles`; a Script job's submitter
+    /// puts them in its job options.
+    pub fn task_hooks(&self) -> &[runmat_execution::SearchPathTaskHook] {
+        &self.task_hooks
     }
 
     /// Apply to a captured Script: the worker starts in `current_folder`, its
@@ -310,6 +319,7 @@ impl ResolvedBatchJobSettings {
         invocation.environment = self.environment_for(&invocation.environment)?;
         invocation.console = self.console_for(invocation.console);
         invocation.current_folder = Some(self.current_folder);
+        invocation.pool = self.pool;
         Ok(())
     }
 
@@ -323,6 +333,8 @@ impl ResolvedBatchJobSettings {
         call.environment = self.environment_for(&call.environment)?;
         call.console = self.console_for(call.console);
         options.current_folder = Some(self.current_folder);
+        options.pool = self.pool;
+        options.task_hooks = self.task_hooks;
         Ok(())
     }
 
@@ -482,6 +494,14 @@ mod tests {
         }
         settings.set_pool(&Value::Num(0.0)).unwrap();
         assert_eq!(settings.pool_range(Some(1)).unwrap(), None);
+        // `[0 max]` with no spare worker runs the job without a pool.
+        settings
+            .set_pool(&Value::Tensor(
+                runmat_value::Tensor::new(vec![0.0, 2.0], vec![1, 2]).unwrap(),
+            ))
+            .unwrap();
+        assert_eq!(settings.pool_range(Some(1)).unwrap(), None);
+        assert_eq!(settings.pool_range(Some(4)).unwrap(), Some([1, 2]));
     }
 
     #[test]
@@ -496,6 +516,8 @@ mod tests {
             environment: vec![("JOBVAR".into(), "1".into()), ("HOME".into(), "/h".into())],
             job_path: "/extra".into(),
             capture_diary: true,
+            pool: None,
+            task_hooks: Vec::new(),
         };
         let value = |env: &runmat_execution::EnvironmentSnapshot, name: &str| {
             env.entries()

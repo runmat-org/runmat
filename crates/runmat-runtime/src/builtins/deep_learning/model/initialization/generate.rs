@@ -158,14 +158,13 @@ pub(super) fn builtin(
                     format!("{function}: initializer fan geometry overflows"),
                 )
             })?;
-            let standard_deviation = (2.0 / denominator as f64).sqrt();
-            crate::builtins::common::random::generate_normal_scaled(
-                turn,
-                0.0,
-                standard_deviation,
-                count,
-                function,
-            )?
+            // R2026a 'glorot': uniform with zero mean and variance
+            // 2/(numIn + numOut), that is U(-b, b) with b = sqrt(6/(numIn + numOut)).
+            let bound = (6.0 / denominator as f64).sqrt();
+            crate::builtins::common::random::generate_uniform(turn, count, function)?
+                .into_iter()
+                .map(|unit| bound * (2.0 * unit - 1.0))
+                .collect()
         }
         I::He => {
             let (input, _) = fans(shape, function)?;

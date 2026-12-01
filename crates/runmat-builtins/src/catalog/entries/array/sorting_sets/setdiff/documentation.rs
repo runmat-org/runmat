@@ -74,7 +74,7 @@ const EXAMPLES: &[BuiltinExample] = &[
         id: "example-5",
         title: "Subtracting string arrays by row",
         program: "A = [\"alpha\" \"beta\"; \"gamma\" \"beta\"];\nB = [\"gamma\" \"beta\"; \"delta\" \"beta\"];\n[C, IA] = setdiff(A, B, 'rows', 'stable')",
-        display_output: Some("C =\n  1x2 string array\n    \"alpha\"    \"beta\"\nIA =\n     1"),
+        display_output: Some("C =\n  1×2 string array\n    \"alpha\"    \"beta\"\nIA =\n     1"),
         compatibility: BuiltinExampleCompatibility::Matlab,
         harness: BuiltinExampleHarness::Portable,
         fixture: BuiltinExampleFixture::None,

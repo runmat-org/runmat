@@ -183,6 +183,7 @@ fn grouped_image_convolution_has_distinct_compact_learnable_axes() {
                 stride: [1, 1],
                 dilation: [1, 1],
                 pad: [0; 4],
+                same: false,
                 filters: groups * 3,
                 has_bias: true,
                 groups: Some(GroupSpec {
@@ -487,7 +488,8 @@ fn image_input_split_selects_complex_training_minibatches() {
     let Some(Value::Tensor(loss)) = info.fields.get("TrainingLoss") else {
         panic!("loss history")
     };
-    assert_eq!(loss.materialize_f64(), vec![0.0]);
+    // One training loss per iteration.
+    assert_eq!(loss.materialize_f64(), vec![0.0, 0.0]);
 }
 
 #[test]
@@ -920,7 +922,11 @@ fn image_input_training_fits_on_all_observations_or_keeps_fixed_statistics() {
         let Some(Value::Tensor(loss)) = info.fields.get("TrainingLoss") else {
             panic!("loss history")
         };
-        assert_eq!(loss.materialize_f64(), vec![expected_loss]);
+        // One training loss per iteration; the two equal mini-batches
+        // average to the epoch loss.
+        let per_iteration = loss.materialize_f64();
+        assert_eq!(per_iteration.len(), 2);
+        assert!(((per_iteration[0] + per_iteration[1]) / 2.0 - expected_loss).abs() < 1e-12);
         if reset == Some(false) {
             assert_eq!(mean_of(trained), initial_mean);
         } else {
@@ -959,7 +965,8 @@ fn image_input_training_fits_on_all_observations_or_keeps_fixed_statistics() {
     let Some(Value::Tensor(loss)) = info.fields.get("TrainingLoss") else {
         panic!("loss history")
     };
-    assert_eq!(loss.materialize_f64(), vec![0.875]);
+    // One loss per iteration; the two mini-batches average to 0.875.
+    assert_eq!(loss.materialize_f64(), vec![1.625, 0.125]);
     for mode in ["rescale-zero-one", "rescale-symmetric"] {
         let layer = block_on(image_input_layer_builtin(
             Value::Tensor(Tensor::new(vec![2., 1., 1.], vec![1, 3]).unwrap()),

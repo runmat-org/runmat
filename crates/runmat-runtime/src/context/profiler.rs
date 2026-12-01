@@ -24,6 +24,7 @@ mod known_table;
 mod known_report;
 mod relations;
 mod html_export;
+mod full_report;
 pub use control::*;
 use identity::DefinitionIdentity;
 pub use identity::{ProfilerDefinitionSource, ProfilerDefinitionTarget};
@@ -433,13 +434,19 @@ impl RuntimeContext {
         capacities: ProfilerCapacities,
         history_mode: ProfilerHistoryMode,
     ) -> Result<PreparedProfilerCollector, ProfilerCollectorError> {
-        self.prepare_profiler_collector_with_capture(capacities, history_mode, None)
+        self.prepare_profiler_collector_with_capture(
+            capacities,
+            history_mode,
+            RuntimeObservationClockMode::Performance,
+            None,
+        )
     }
 
     fn prepare_profiler_collector_with_capture(
         &self,
         capacities: ProfilerCapacities,
         history_mode: ProfilerHistoryMode,
+        timer: RuntimeObservationClockMode,
         captured: Option<&CapturedHostAllocation>,
     ) -> Result<PreparedProfilerCollector, ProfilerCollectorError> {
         if self.cancellation().is_cancelled() {
@@ -453,7 +460,7 @@ impl RuntimeContext {
         let revision = self.state().profiler.borrow().revision;
         let clock = self
             .service_ports()
-            .physical_observation_clock(RuntimeObservationClockMode::Performance)
+            .physical_observation_clock(timer)
             .map_err(ProfilerCollectorError::ClockSelection)?
             .ok_or(ProfilerCollectorError::UnavailableClock)?;
         if self.cancellation().is_cancelled() {
@@ -530,7 +537,7 @@ impl RuntimeContext {
         }
         let clock = self
             .service_ports()
-            .physical_observation_clock(RuntimeObservationClockMode::Performance)
+            .physical_observation_clock(prepared.collector.clock.mode())
             .map_err(ProfilerCollectorError::ClockSelection)?
             .ok_or(ProfilerCollectorError::UnavailableClock)?;
         if clock.domain() != prepared.collector.clock.domain() {
@@ -915,7 +922,7 @@ impl RuntimeContext {
         let Some(guard) = self.admit_profiler_frame()? else {
             return Ok(self.unobserved_profiler_frame());
         };
-        self.profiler_parent = Some(guard.id);
+        self.fields_mut().profiler_parent = Some(guard.id);
         let frame = self.own_profiler_frame(guard);
         Ok((self, frame))
     }
@@ -1002,7 +1009,7 @@ impl RuntimeContext {
                 source,
             });
         }
-        self.profiler_parent = Some(guard.id);
+        self.fields_mut().profiler_parent = Some(guard.id);
         let frame = self.own_profiler_frame(guard);
         Ok((self, frame))
     }
@@ -1069,7 +1076,7 @@ impl RuntimeContext {
     }
 
     pub(super) fn without_profiler_parent(mut self) -> Self {
-        self.profiler_parent = None;
+        self.fields_mut().profiler_parent = None;
         self
     }
 
@@ -1098,7 +1105,7 @@ impl RuntimeContext {
         self.profiler_control_authority(allocation.as_ref())?;
         let selected = self
             .service_ports()
-            .physical_observation_clock(RuntimeObservationClockMode::Performance)
+            .physical_observation_clock(clock.mode())
             .map_err(ProfilerCollectorError::ClockSelection)?
             .ok_or(ProfilerCollectorError::UnavailableClock)?;
         if selected.domain() != clock.domain() {

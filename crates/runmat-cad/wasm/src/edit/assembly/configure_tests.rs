@@ -10,9 +10,10 @@ use runmat_cad::syntax::{parse_assembly_in, print_assembly};
 use runmat_cad::value::ValueExpr;
 use serde_json::{json, Value};
 
-const ARM: &str = "runmat 0.7\nstd 1\n\npart arm {\n    input length : length = 80 mm\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.length, 0 mm])\n        l2 = line(start = [input.length, 0 mm], end = [input.length, 10 mm])\n        l3 = line(start = [input.length, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 5 mm)\n    output arm = { body = feature.body.body }\n    configuration long = { length = 120 mm }\n}\n";
+const ARM: &str = "part arm {\n    input length : length = 80 mm\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.length, 0 mm])\n        l2 = line(start = [input.length, 0 mm], end = [input.length, 10 mm])\n        l3 = line(start = [input.length, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 5 mm)\n    output arm = { body = feature.body.body }\n    configuration long = { inputs = { length = 120 mm } }\n}\n";
 
-const RIG: &str = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part arm as arm\n}\n";
+const RIG: &str =
+    "import { arm } from \"./arm.part\"\n\nassembly rig {\n    instance arm : arm\n}\n";
 const PATH: &str = "/p/rig.assembly";
 
 fn files() -> Files {
@@ -108,8 +109,8 @@ fn a_configured_component_reads_its_inputs_in_display_units() {
 #[test]
 fn an_input_written_in_inches_reads_as_written_in_properties() {
     let text = RIG.replace(
-        "use part arm as arm",
-        "use part arm as arm {\n        configuration = { select = inputs, values = { length = 3.5 in } }\n    }",
+        "instance arm : arm\n",
+        "instance arm : arm = {\n        inputs = { length = 3.5 in }\n    }\n",
     );
     let (index, _, problems) =
         compile_assembly(PATH, &text, &files()).unwrap_or_else(|d| panic!("{d:?}"));

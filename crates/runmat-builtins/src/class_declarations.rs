@@ -13,13 +13,11 @@ mod optimization_exitflag;
 mod optimization_model;
 mod optimization_problem;
 mod optimization_variable;
-mod portfolio;
 pub use arrays::{
     CALENDAR_DAYS_PROPERTY, CALENDAR_MONTHS_PROPERTY, DATETIME_SERIAL_PROPERTY,
     DLARRAY_DATA_PROPERTY, DURATION_DAYS_PROPERTY,
 };
 pub use layers::*;
-pub use portfolio::{PortfolioCall, PortfolioProperty};
 
 /// Borrow the immutable shape protocol without rebuilding class/member
 /// declarations on each runtime structural query.
@@ -502,30 +500,20 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
         .into_iter()
         .find(|candidate| identity.is(*candidate))
     {
-        let mut methods = vec![ExternalMethodDeclaration {
-            name: StaticMethodName::new("zeros").owned(),
-            attributes: MethodAttributes {
-                access: MemberAccess::Public,
-                ..MethodAttributes::default()
+        // Every primitive numeric and logical class has a public static
+        // `empty` (MATLAB double.empty, single.empty, logical.empty, int8.empty, ...).
+        let methods = vec![
+            ExternalMethodDeclaration {
+                name: StaticMethodName::new("zeros").owned(),
+                attributes: MethodAttributes {
+                    access: MemberAccess::Public,
+                    ..MethodAttributes::default()
+                },
+                is_static: true,
+                callable: CallableIdentity::Builtin(BuiltinId("zeros".into())),
+                implicit_class_argument: Some(primitive.owned()),
             },
-            is_static: true,
-            callable: CallableIdentity::Builtin(BuiltinId("zeros".into())),
-            implicit_class_argument: Some(primitive.owned()),
-        }];
-        if [
-            standard::INT8,
-            standard::INT16,
-            standard::INT32,
-            standard::INT64,
-            standard::UINT8,
-            standard::UINT16,
-            standard::UINT32,
-            standard::UINT64,
-        ]
-        .into_iter()
-        .any(|class| identity.is(class))
-        {
-            methods.push(ExternalMethodDeclaration {
+            ExternalMethodDeclaration {
                 name: StaticMethodName::new("empty").owned(),
                 attributes: MethodAttributes {
                     access: MemberAccess::Public,
@@ -537,8 +525,8 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                     primitive.display_name()
                 ))),
                 implicit_class_argument: None,
-            });
-        }
+            },
+        ];
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),
             parent: None,

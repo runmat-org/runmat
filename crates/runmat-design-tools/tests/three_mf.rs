@@ -9,8 +9,12 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::process::Command;
 
-const PLATE: &str = r#"runmat 0.7
-std 1
+/// The project module the plate imports its aluminum from.
+/// The plate's material; its declared `color` is the 3MF base material's display color.
+const MATERIALS: &str =
+    "material aluminum_6061 = { mass_density = 2700 kg/m^3, color = \"#c7ccd4\" }\n";
+
+const PLATE: &str = r#"import { aluminum_6061 } from "./materials.module"
 
 part plate {
     sketch s on origin.xy {
@@ -20,26 +24,29 @@ part plate {
         l4 = line(start = l3.end, end = l1.start)
     }
     feature body = extrude(profile = sketch.s, distance = 10 mm)
-    output plate = { body = feature.body.body, part_number = "PL-80", material = "material.aluminum_6061" }
+    output plate = { body = feature.body.body, part_number = "PL-80", material = material.aluminum_6061 }
 }
 "#;
 
-const PAIR: &str = r#"runmat 0.7
-std 1
+const PAIR: &str = r#"import { plate } from "."
 
 assembly pair {
-    use part plate as lower
-    use part plate as upper {
-        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 10 mm] } }
+    instance lower : plate
+    instance upper : plate = {
+        placement = offset(translation = [0 mm, 0 mm, 10 mm])
     }
 }
 "#;
 
 fn files() -> Files {
-    [("/p/plate.part", PLATE), ("/p/pair.assembly", PAIR)]
-        .into_iter()
-        .map(|(k, v)| (k.to_owned(), v.to_owned()))
-        .collect()
+    [
+        ("/p/plate.part", PLATE),
+        ("/p/pair.assembly", PAIR),
+        ("/p/materials.module", MATERIALS),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    .collect()
 }
 
 fn export(path: &str) -> Vec<u8> {

@@ -218,21 +218,6 @@ pub struct Cli {
     #[arg(long = "function", requires_all = ["script", "cluster"])]
     pub script_function: Option<String>,
 
-    /// Allow an exact, case-sensitive script-vault name for this invocation.
-    #[cfg(target_os = "macos")]
-    #[arg(
-        long = "allow-secret",
-        value_name = "NAME",
-        requires = "script",
-        hide = true
-    )]
-    pub script_secret_names: Vec<String>,
-
-    /// Select the provisioned private script-vault keychain.
-    #[cfg(target_os = "macos")]
-    #[arg(long = "keychain", value_name = "PATH", requires_all = ["script", "script_secret_names"], hide = true)]
-    pub script_vault_keychain: Option<PathBuf>,
-
     /// Positional function inputs after -- when using the filename shorthand
     #[arg(last = true, requires = "script")]
     pub script_args: Vec<String>,
@@ -277,16 +262,6 @@ pub enum Commands {
         #[arg(short, long)]
         verbose: bool,
     },
-    /// Import a new script-vault entry into the selected private keychain.
-    #[cfg(target_os = "macos")]
-    #[command(hide = true)]
-    ScriptVaultAdd {
-        name: String,
-        #[arg(long, value_name = "PATH")]
-        keychain: PathBuf,
-        #[arg(long, required = true)]
-        stdin: bool,
-    },
     /// Run a MATLAB script or a .fea study or sweep
     Run {
         /// .m script or .fea document to run
@@ -301,17 +276,6 @@ pub enum Commands {
         /// Emit structured JSON for studies, sweeps and remote runs
         #[arg(long)]
         json: bool,
-        #[cfg(target_os = "macos")]
-        #[arg(long = "allow-secret", value_name = "NAME", hide = true)]
-        secret_names: Vec<String>,
-        #[cfg(target_os = "macos")]
-        #[arg(
-            long = "keychain",
-            value_name = "PATH",
-            requires = "secret_names",
-            hide = true
-        )]
-        vault_keychain: Option<PathBuf>,
         /// Positional inputs; scripts currently reject them rather than inventing argv semantics
         #[arg(last = true)]
         args: Vec<String>,
@@ -446,6 +410,14 @@ pub enum Commands {
     /// `runmat design run <file> <command> …` and `runmat design export <file> --format … …`
     Design {
         /// `run` or `export`, the file and the command's flags
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 1..)]
+        args: Vec<String>,
+    },
+    /// Format design files (.part, .assembly, .drawing, .circuit, .module, .circuit.layout) in
+    /// their canonical printed form, keeping comments: `runmat fmt <file or folder>... [--check]`
+    Fmt {
+        /// Files or folders, and `--check` (report files that aren't formatted; write nothing)
+        /// or `--root <dir>`
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 1..)]
         args: Vec<String>,
     },
@@ -677,20 +649,6 @@ pub enum Commands {
         #[command(subcommand)]
         command: super::JobRecoveryCommand,
     },
-}
-
-#[cfg(target_os = "macos")]
-impl Cli {
-    pub(crate) fn has_script_vault_opt_in(&self) -> bool {
-        self.has_shorthand_script_vault_options()
-            || matches!(&self.command, Some(Commands::ScriptVaultAdd { .. }))
-            || matches!(&self.command, Some(Commands::Run { secret_names, vault_keychain, .. })
-                if !secret_names.is_empty() || vault_keychain.is_some())
-    }
-
-    pub(crate) fn has_shorthand_script_vault_options(&self) -> bool {
-        !self.script_secret_names.is_empty() || self.script_vault_keychain.is_some()
-    }
 }
 
 #[derive(Subcommand, Clone)]

@@ -17,7 +17,7 @@ use crate::BuiltinResult;
 
 use super::super::{
     admit_training_cancellation, admit_training_observations, output_network, training_info,
-    LossKind, ShuffleMode, TrainingConfig,
+    LossKind, ShuffleMode, TrainingConfig, TrainingHistory,
 };
 use super::{
     admission::{prediction_domain, TrainingCaller, TrainingTarget},
@@ -27,6 +27,7 @@ use super::{
     loss,
     optimizer::NativeOptimizer,
     progress, resources,
+    validation::Validation,
 };
 use model::{
     execution::host::network::{self, HostError, HostValue},
@@ -54,6 +55,7 @@ fn admit_host_residency(
     source: &Value,
     input: &Value,
     layers: &[Value],
+    dag: Option<&model::topology::HostDag>,
     function: &'static str,
 ) -> BuiltinResult<()> {
     if explicit_resident(input) {
@@ -62,7 +64,7 @@ fn admit_host_residency(
             "explicit gpuArray input cannot enter host training",
         ));
     }
-    for row in model::parameters::view_layers(layers, function)? {
+    for row in model::parameters::view_layers_with_dag(layers, dag, function)? {
         if row.value.is_some_and(explicit_resident) {
             return Err(fail(
                 function,
@@ -121,14 +123,17 @@ async fn initialized_network(
             return Ok((network, roots));
         }
     }
-    let prepared_layers = model::layers_from_network_value(source.clone(), function)?;
+    // A branched graph initializes along its routes, as dlnetwork does.
+    let (routed_layers, dag) = model::training_layers_from_network_ref(source, function)?;
+    let prepared_layers = model::copy_layers_for_network(routed_layers)?;
     let _layer_roots = prepared_layers.1;
     let mut layers = prepared_layers.0;
     let slots = layers
         .try_data_mut_unique()
         .expect("private Layers destination");
     stage_image_statistics(slots, fitted_image_statistics, function)?;
-    let _initialized_roots = model::initialise_layers_in_runtime(runtime, slots, function).await?;
+    let _initialized_roots =
+        model::initialise_routed_layers_in_runtime(runtime, slots, dag.as_ref(), function).await?;
     let class = match caller {
         TrainingCaller::Trainnet => model::DLNETWORK_CLASS,
         TrainingCaller::TrainNetwork => {
@@ -192,13 +197,13 @@ fn attach_training_result(
     classes: Option<Value>,
     loss: LossKind,
     config: &TrainingConfig,
-    losses: &[f64],
+    history: &TrainingHistory,
     iteration: usize,
     function: &'static str,
 ) -> BuiltinResult<()> {
     network.replace_dl_property(
         "TrainingInfo",
-        training_info(config, losses, iteration, function)?,
+        training_info(config, history, iteration, function)?,
     )?;
     network.replace_dl_property("TrainedWith", Value::String(config.solver.as_str().into()))?;
     network.replace_dl_property(
@@ -231,7 +236,11 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
         crate::execution::RootedValueLease::for_values([input, target, source].into_iter())
             .map_err(|error| error.into_runtime_error())?;
     let function = caller.function();
-    let layers = model::layers_from_network_ref(source, function)?;
+    // Layers of a branched graph train in dependency order.
+    let sorted_source =
+        crate::builtins::deep_learning::graph::topologically_sorted_graph(source, function)?;
+    let source = sorted_source.as_ref().unwrap_or(source);
+    let (layers, dag) = model::training_layers_from_network_ref(source, function)?;
     model::validate_forward_layers(layers, function)?;
     if config.reset_input_normalization
         && layers.iter().any(|value| {
@@ -259,8 +268,8 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
     }
     let geometry =
         model::plan::host::admit_training_geometry(source, input, fit_image_statistics, function)?;
-    resources::admit(source, layers, function)?;
-    admit_host_residency(source, input, layers, function)?;
+    resources::admit(source, layers, dag.as_ref(), function)?;
+    admit_host_residency(source, input, layers, dag.as_ref(), function)?;
     let count = geometry
         .input_axes
         .axis_size(DeepLearningAxisLabel::Batch)
@@ -271,7 +280,13 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
     let loss_kind = admitted_target.loss();
     let classes = admitted_target.classes_value()?;
     let domain = prediction_domain(layers);
-    let factors = FactorPlan::admit(layers, function)?;
+    let factors = FactorPlan::admit(layers, dag.as_ref(), function)?;
+    let validation = match &config.validation {
+        Some((predictors, responses)) => {
+            Some(Validation::admit(caller, loss_kind, source, layers, predictors, responses).await?)
+        }
+        None => None,
+    };
     admit_training_cancellation(runtime, function)?;
     // Target preparation is deliberately ahead of initializer callbacks: a
     // malformed numerical target cannot consume random draws or user effects.
@@ -323,7 +338,12 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
         }
     };
     let mut optimizer = NativeOptimizer::new(factors);
-    let mut losses = Vec::new();
+    // One training loss per iteration (mini-batch), as MATLAB records it.
+    let mut history = TrainingHistory {
+        classification: loss_kind == LossKind::Classification,
+        ..TrainingHistory::default()
+    };
+    let total_iterations = config.max_epochs * count.div_ceil(config.mini_batch_size);
     let mut iteration = 0usize;
     let mut order: Vec<usize> = (0..count).collect();
     if matches!(config.shuffle, ShuffleMode::Once) {
@@ -375,6 +395,14 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
                     function,
                 )?,
             };
+            if history.classification {
+                history.accuracy.push(loss::accuracy(
+                    prediction,
+                    &target_batch,
+                    &execution.axes,
+                    function,
+                )?);
+            }
             let trace = execution
                 .trace
                 .take()
@@ -399,34 +427,55 @@ pub(in crate::builtins::deep_learning::supervised) async fn train(
                 iteration,
                 function,
             )?;
-            let Value::Object(updated) =
+            let Value::Object(mut updated) =
                 model::parameters::apply_updates(network, updates, function)?
             else {
                 unreachable!("parameter owner returns a network object")
             };
+            model::parameters::apply_batch_statistics(
+                &mut updated,
+                trace.batch_statistics(),
+                function,
+            )?;
             let updated_roots = crate::execution::RootedValueLease::for_traced(&updated)
                 .map_err(|error| error.into_runtime_error())?;
             network = updated;
             network_roots = updated_roots;
             epoch_loss += loss.value * indices.len() as f64;
             seen += indices.len();
+            history.loss.push(loss.value);
+            if let Some(validation) = &validation {
+                if iteration == 1
+                    || iteration.is_multiple_of(config.validation_frequency)
+                    || iteration == total_iterations
+                {
+                    let result = validation
+                        .evaluate(&network, loss_kind, domain, runtime, function)
+                        .await?;
+                    history
+                        .validation
+                        .push((iteration, result.loss, result.accuracy));
+                }
+            }
         }
         let epoch_loss = epoch_loss / seen as f64;
-        losses.push(epoch_loss);
         progress::epoch(epoch + 1, config.max_epochs, epoch_loss, config.verbose)?;
     }
     admit_training_cancellation(runtime, function)?;
+    if config.training_progress_plot {
+        progress::plot(&history, runtime).await?;
+    }
     attach_training_result(
         &mut network,
         classes,
         loss_kind,
         &config,
-        &losses,
+        &history,
         iteration,
         function,
     )?;
     let info = if requested_outputs == Some(2) {
-        Some(training_info(&config, &losses, iteration, function)?)
+        Some(training_info(&config, &history, iteration, function)?)
     } else {
         None
     };

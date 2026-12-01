@@ -51,7 +51,7 @@ fn scalar_numeric_indexed_store_bridge_preserves_class_for_bounded_growth_and_de
             0,
             &[Value::Num(1.0)],
             &[1, 1],
-            IndexedStorePlanMode::Grow,
+            IndexedStorePlanMode::GrowFrom { rhs_shape: &[1, 1] },
         ))
         .unwrap();
         let Value::Tensor(updated) =
@@ -65,7 +65,7 @@ fn scalar_numeric_indexed_store_bridge_preserves_class_for_bounded_growth_and_de
             0,
             &[Value::Num(3.0)],
             &[1, 1],
-            IndexedStorePlanMode::Grow,
+            IndexedStorePlanMode::GrowFrom { rhs_shape: &[1, 1] },
         ))
         .unwrap();
         let Value::Tensor(grown) =
@@ -155,7 +155,7 @@ fn character_and_logical_scalar_assignment_grow_through_shared_plan() {
         matches!(block_on(assign_with_plan(Value::Bool(true), &plan, Value::Bool(false))).unwrap(), Value::LogicalArray(v) if *v.data == [1, 0, 0])
     );
     assert!(
-        matches!(block_on(assign_with_plan(Value::CharArray(CharArray::new_row("a")), &plan, Value::CharArray(CharArray::new_row("z")))).unwrap(), Value::CharArray(v) if v.row_string().as_deref() == Some("a z"))
+        matches!(block_on(assign_with_plan(Value::CharArray(CharArray::new_row("a")), &plan, Value::CharArray(CharArray::new_row("z")))).unwrap(), Value::CharArray(v) if v.row_string().as_deref() == Some("a\0z"))
     );
     assert!(
         matches!(block_on(assign_with_plan(Value::String("a".into()),&plan,Value::String("z".into()))).unwrap(),Value::StringArray(value) if value.data()==["a","","z"])
@@ -178,7 +178,7 @@ fn character_and_logical_scalar_assignment_grow_through_shared_plan() {
             .iter_column_major()
             .map(runmat_value::Utf16CodeUnit::raw)
             .collect::<Vec<_>>(),
-        [0xd800, 32, 0]
+        [0xd800, 0, 0]
     );
 }
 
@@ -356,4 +356,40 @@ fn leading_dimension_growth_restrides_typed_and_complex_columns() {
         storage.imag(),
         &runmat_value::IntegerStorage::U64(vec![5, 6, 0, 7, 8, 0])
     );
+}
+
+#[test]
+fn colon_over_an_empty_dimension_takes_its_length_from_the_rhs() {
+    use crate::indexing::plan::{build_indexed_store_plan, IndexedStorePlanMode};
+
+    let plan = |colon_mask, numeric: &[Value], base: &[usize], rhs: &[usize]| {
+        block_on(build_indexed_store_plan(
+            2,
+            colon_mask,
+            0,
+            numeric,
+            base,
+            IndexedStorePlanMode::GrowFrom { rhs_shape: rhs },
+        ))
+        .unwrap()
+    };
+    // z = []; z(1,:) = [1 2]
+    let row = plan(0b10, &[Value::Num(1.0)], &[0, 0], &[1, 2]);
+    assert_eq!(row.base_shape[..], [1, 2]);
+    assert_eq!(row.indices.len(), 2);
+    // z = []; z(:,1) = [1; 2; 3]
+    let column = plan(0b01, &[Value::Num(1.0)], &[0, 0], &[3, 1]);
+    assert_eq!(column.base_shape[..], [3, 1]);
+    // z = []; z(2,:) = [4 5]: row 1 is filled with zeros.
+    let second = plan(0b10, &[Value::Num(2.0)], &[0, 0], &[1, 2]);
+    assert_eq!(second.base_shape[..], [2, 2]);
+    // z = []; z(1,:) = 5
+    let scalar = plan(0b10, &[Value::Num(1.0)], &[0, 0], &[1, 1]);
+    assert_eq!(scalar.base_shape[..], [1, 1]);
+    // z = zeros(0, 3); z(:,1) = [1; 2] keeps the 3 columns.
+    let kept = plan(0b01, &[Value::Num(1.0)], &[0, 3], &[2, 1]);
+    assert_eq!(kept.base_shape[..], [2, 3]);
+    // A colon over a nonempty dimension keeps that extent.
+    let bounded = plan(0b10, &[Value::Num(3.0)], &[2, 2], &[1, 2]);
+    assert_eq!(bounded.base_shape[..], [3, 2]);
 }

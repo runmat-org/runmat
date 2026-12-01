@@ -16,9 +16,9 @@ use runmat_builtins::{
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
+pub mod bench;
 mod measurement;
-#[cfg(not(target_arch = "wasm32"))]
-mod profiling;
+pub(crate) mod profiling;
 use measurement::{collect_samples, compute_median, determine_loop_count};
 
 const TARGET_BATCH_SECONDS: f64 = 0.005;

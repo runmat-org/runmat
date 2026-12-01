@@ -107,6 +107,6 @@ fn file_schema_is_a_host_table_not_a_guessed_scalar_struct() {
     );
     assert_eq!(
         PARQUETREAD_CATALOG_ENTRY.placement.portability,
-        crate::BuiltinPortability::NativeOnly
+        crate::BuiltinPortability::NativeAndWasm
     );
 }

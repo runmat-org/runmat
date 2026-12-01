@@ -108,8 +108,14 @@ async fn original_transitive_dependencies_survive_cold_native_execution_and_rede
             .iter()
             .map(|product| &product.manifest),
     ) {
-        assert_eq!(manifest.revisions.bytecode_schema, 28);
-        assert_eq!(manifest.revisions.function_registry_schema, 20);
+        // Fresh compiler output carries the default paired wire (bytecode 33
+        // and registry 25 since the automatic-statement revision).
+        let fresh = runmat_vm::InstructionWireRevision::default();
+        assert_eq!(manifest.revisions.bytecode_schema, fresh.bytecode_schema());
+        assert_eq!(
+            manifest.revisions.function_registry_schema,
+            fresh.function_registry_schema()
+        );
     }
     assert_eq!(
         restored

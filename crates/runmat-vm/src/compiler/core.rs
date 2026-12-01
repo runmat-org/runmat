@@ -273,23 +273,7 @@ fn hir_class_registrations_for_source(
                         .find(|candidate| {
                             candidate.class == class.declaration.id && candidate.property == *name
                         })
-                        .map(|candidate| match &candidate.literal {
-                            runmat_mir::MirClassDefaultLiteral::Num(value) => {
-                                PropertyDefaultLiteral::Num(*value)
-                            }
-                            runmat_mir::MirClassDefaultLiteral::Int(value) => {
-                                PropertyDefaultLiteral::Int(runmat_value::IntValue::from(value))
-                            }
-                            runmat_mir::MirClassDefaultLiteral::Bool(value) => {
-                                PropertyDefaultLiteral::Bool(*value)
-                            }
-                            runmat_mir::MirClassDefaultLiteral::String(value) => {
-                                PropertyDefaultLiteral::String(value.clone())
-                            }
-                            runmat_mir::MirClassDefaultLiteral::CharRow(value) => {
-                                PropertyDefaultLiteral::CharRow(value.clone())
-                            }
-                        });
+                        .map(|candidate| property_default_literal(&candidate.literal));
                     BytecodeClassProperty {
                         name: name.clone(),
                         is_hidden: property.declared_hidden(),
@@ -357,6 +341,38 @@ fn hir_class_registrations_for_source(
             }
         })
         .collect()
+}
+
+fn property_default_literal(
+    literal: &runmat_mir::MirClassDefaultLiteral,
+) -> PropertyDefaultLiteral {
+    use runmat_mir::MirClassDefaultLiteral as Mir;
+    let elements = |elements: &[Mir]| elements.iter().map(property_default_literal).collect();
+    match literal {
+        Mir::Num(value) => PropertyDefaultLiteral::Num(*value),
+        Mir::Int(value) => PropertyDefaultLiteral::Int(runmat_value::IntValue::from(value)),
+        Mir::Bool(value) => PropertyDefaultLiteral::Bool(*value),
+        Mir::String(value) => PropertyDefaultLiteral::String(value.clone()),
+        Mir::CharRow(value) => PropertyDefaultLiteral::CharRow(value.clone()),
+        Mir::Matrix {
+            rows,
+            cols,
+            elements: items,
+        } => PropertyDefaultLiteral::Matrix {
+            rows: *rows,
+            cols: *cols,
+            elements: elements(items),
+        },
+        Mir::Cell {
+            rows,
+            cols,
+            elements: items,
+        } => PropertyDefaultLiteral::Cell {
+            rows: *rows,
+            cols: *cols,
+            elements: elements(items),
+        },
+    }
 }
 
 pub(crate) fn class_declaration_instructions(
@@ -558,6 +574,13 @@ impl Compiler {
         body.validate_expression_regions().map_err(|error| {
             CompileError::new(format!("invalid MIR expression region: {error}"))
         })?;
+        // A malformed statement chain reports its typed identifier before
+        // the statement-output check classifies the statement by its steps.
+        for statement in body.blocks.iter().flat_map(|block| &block.statements) {
+            if let MirStmtKind::Expr(MirRvalue::SubscriptChain(chain)) = &statement.kind {
+                self.validate_subscript_chain(chain)?;
+            }
+        }
         body.validate_statement_outputs()
             .map_err(|error| CompileError::new(format!("invalid MIR statement output: {error}")))?;
         self.aggregate_proof = None;
@@ -649,6 +672,7 @@ impl Compiler {
         let exception_scopes = crate::compiler::exceptions::ExceptionScopes::analyze(body);
 
         for (block_index, block) in blocks.iter().enumerate() {
+            runmat_gc_api::safepoint_poll();
             self.pending_place_mutation = None;
             self.current_catch_scope = body
                 .catch_scopes
@@ -1023,6 +1047,17 @@ impl Compiler {
         let cursor_var = self.alloc_temp();
         let end_var = self.alloc_temp();
         let step_var = self.alloc_temp();
+        let count_var = self.alloc_temp();
+        let index_var = self.alloc_temp();
+        let slots = crate::bytecode::RangeLoopSlots {
+            start: cursor_var,
+            step: step_var,
+            stop: end_var,
+            count: count_var,
+            index: index_var,
+            binding: binding_slot,
+            entered: entered_flag,
+        };
 
         self.emit(Instr::LoadVar(init_flag));
         self.emit(Instr::LoadConst(0.0));
@@ -1042,15 +1077,34 @@ impl Compiler {
         self.emit(Instr::StoreVar(end_var));
         self.emit(Instr::LoadConst(1.0));
         self.emit(Instr::StoreVar(init_flag));
-        let after_update = self.emit(Instr::Jump(usize::MAX));
+        // Real double operands iterate colon's elements through the plan and
+        // next instructions; any other operands take the cursor loop below.
+        let plan_pc = self.emit(Instr::PlanRangeLoop {
+            slots,
+            generic_pc: usize::MAX,
+        });
+        let next_pc = self.instructions.len();
+        self.patch(already_initialized, Instr::JumpIfFalse(next_pc));
+        self.emit(Instr::NextRangeLoop {
+            slots,
+            generic_pc: usize::MAX,
+            exit_pc: usize::MAX,
+        });
+        let planned_body_jump = self.emit(Instr::Jump(usize::MAX));
+        pending_jumps.push((planned_body_jump, body_block, false));
         let increment_pc = self.instructions.len();
-        self.patch(already_initialized, Instr::JumpIfFalse(increment_pc));
         self.emit(Instr::LoadVar(cursor_var));
         self.emit(Instr::LoadVar(step_var));
         self.emit(Instr::Add);
         self.emit(Instr::StoreVar(cursor_var));
         let condition_pc = self.instructions.len();
-        self.patch(after_update, Instr::Jump(condition_pc));
+        self.patch(
+            plan_pc,
+            Instr::PlanRangeLoop {
+                slots,
+                generic_pc: condition_pc,
+            },
+        );
 
         self.emit(Instr::LoadVar(step_var));
         self.emit(Instr::LoadConst(0.0));
@@ -1086,6 +1140,14 @@ impl Compiler {
         pending_jumps.push((body_jump, body_block, false));
 
         let exit_pc = self.instructions.len();
+        self.patch(
+            next_pc,
+            Instr::NextRangeLoop {
+                slots,
+                generic_pc: increment_pc,
+                exit_pc,
+            },
+        );
         self.patch(zero_step_exit, Instr::Jump(exit_pc));
         self.patch(positive_step_exit, Instr::JumpIfFalse(exit_pc));
         self.patch(negative_step_exit, Instr::JumpIfFalse(exit_pc));
@@ -1195,6 +1257,7 @@ impl Compiler {
         stmt: &MirStmt,
         next: Option<&MirStmtKind>,
     ) -> Result<(), CompileError> {
+        runmat_gc_api::safepoint_poll();
         let _span_guard = SpanGuard::new(self, stmt.span);
         if let (Some(frame), MirStmtKind::Expr(MirRvalue::Call(call))) =
             (&mut self.frozen_initializer, &stmt.kind)
@@ -1294,9 +1357,9 @@ impl Compiler {
                         self.emit(Instr::Pop);
                         Ok(())
                     }
-                    runmat_mir::MirStatementOutputSource::AutomaticCall { ans } => {
+                    runmat_mir::MirStatementOutputSource::AutomaticCall { ans, display } => {
                         let ans_slot = self.mir_local_slot(ans)?;
-                        self.emit(Instr::PublishAutomaticStatement { ans_slot });
+                        self.emit(Instr::PublishAutomaticStatement { ans_slot, display });
                         Ok(())
                     }
                 }
@@ -1340,6 +1403,17 @@ impl Compiler {
                 self.compile_automatic_statement_subscript_chain(chain)
             }
             MirRvalue::Call(call) => {
+                // An executor intrinsic that takes the statement count
+                // (`fetchOutputs(F);`) stages its own optional first output.
+                if call
+                    .executor_intrinsic()
+                    .is_some_and(|intrinsic| intrinsic.takes_statement_nargout())
+                {
+                    if self.try_compile_parallel_call(call)? {
+                        return Ok(());
+                    }
+                    return Err(self.compile_error("invalid automatic statement call"));
+                }
                 if call.authored_arguments.is_some() {
                     return Err(self.compile_error(
                         "authored free-call arguments do not select automatic statement dispatch",
@@ -1349,6 +1423,20 @@ impl Compiler {
                     return Err(self.compile_error("automatic named statement lacks a static name"));
                 };
                 let (specs, _) = self.mir_call_arg_specs(&call.args)?;
+                // A nested function called as a statement shares its parent's
+                // variables exactly as the ordinary call does.
+                let capture_slots = match identity {
+                    CallableIdentity::BoundFunction(function) => {
+                        let captures = self
+                            .layout
+                            .as_ref()
+                            .and_then(|layout| layout.functions.get(function))
+                            .map(|layout| layout.captures.clone())
+                            .unwrap_or_default();
+                        self.semantic_capture_slots_for_call(*function, &captures)?
+                    }
+                    _ => None,
+                };
                 for arg in &call.args {
                     self.compile_mir_call_arg(arg)?;
                 }
@@ -1361,6 +1449,8 @@ impl Compiler {
                             .as_ref()
                             .map(|name| name.0.clone()),
                         specs,
+                        requested_outputs: call.requested_outputs.known_count().unwrap_or(1),
+                        capture_slots,
                     },
                     call,
                 );
@@ -2254,6 +2344,7 @@ impl Compiler {
                         bare_identifier: call.bare_identifier,
                         arg_count: call.args.len(),
                         out_count: output_count,
+                        statement_echo: call.statement_echo,
                     },
                     call,
                 );
@@ -3133,11 +3224,11 @@ impl Compiler {
     fn compile_mir_return(&mut self, values: &[MirOperand]) -> Result<(), CompileError> {
         match values.len() {
             0 => Ok(()),
-            1 => {
-                self.compile_mir_operand(&values[0])?;
-                self.emit(Instr::ReturnValue);
-                Ok(())
-            }
+            // Function outputs are read from the frame's output slots by the
+            // caller, which decides from the requested count whether an
+            // unassigned output is an error (nargout >= 1) or simply absent
+            // (a statement call at nargout = 0). Loading the output here
+            // would fail for an unassigned output before the caller decides.
             _ => {
                 self.emit(Instr::Return);
                 Ok(())
@@ -3674,32 +3765,24 @@ impl Compiler {
         if call.authored_arguments.is_some() {
             return self.compile_authored_free_call(call, requested_outputs);
         }
+        // A getSecret statement or assignment echo is masked through the
+        // dedicated instruction; every other use is an ordinary builtin call.
         let script_secret = matches!(&call.callee, MirCallee::Static(CallableIdentity::Builtin(id))
             if id.0 == runmat_mir::SCRIPT_SECRET_BUILTIN);
-        if script_secret || call.local_script_secret.is_some() {
-            let unsupported = || {
-                self.compile_error(
-                    "getSecret requires a direct local call with established result use",
-                )
-                .with_identifier("RunMat:getSecret:OutputUse")
-            };
-            let (true, Some(mode), [MirCallArg::Single(argument)]) = (
-                script_secret,
-                call.local_script_secret,
-                call.args.as_slice(),
-            ) else {
-                return Err(unsupported());
-            };
-            if !matches!(requested_outputs, ResolvedCallOutputCount::Fixed(count) if count == mode.requested_outputs())
-                || call.syntax != CallSyntax::Plain
-                || call.workspace_first_name.is_some()
-                || call.bare_identifier
+        if let (true, Some(mode), [MirCallArg::Single(argument)]) = (
+            script_secret,
+            call.local_script_secret,
+            call.args.as_slice(),
+        ) {
+            if matches!(requested_outputs, ResolvedCallOutputCount::Fixed(count) if count == mode.requested_outputs())
+                && call.syntax == CallSyntax::Plain
+                && call.workspace_first_name.is_none()
+                && !call.bare_identifier
             {
-                return Err(unsupported());
+                self.compile_mir_operand(argument)?;
+                self.emit_call(Instr::CallLocalScriptSecret(mode), call);
+                return Ok(());
             }
-            self.compile_mir_operand(argument)?;
-            self.emit_call(Instr::CallLocalScriptSecret(mode), call);
-            return Ok(());
         }
         let (specs, has_expansion) = self.mir_call_arg_specs(&call.args)?;
         if matches!(call.syntax, CallSyntax::Method | CallSyntax::DottedInvoke) {
@@ -3773,6 +3856,7 @@ impl Compiler {
                                 bare_identifier: call.bare_identifier,
                                 arg_count: call.args.len(),
                                 out_count,
+                                statement_echo: call.statement_echo,
                             },
                             call,
                         );
@@ -4356,7 +4440,7 @@ impl Compiler {
         Ok(())
     }
 
-    fn mir_call_arg_specs(
+    pub(super) fn mir_call_arg_specs(
         &self,
         args: &[MirCallArg],
     ) -> Result<(Vec<ArgumentSpec>, bool), CompileError> {

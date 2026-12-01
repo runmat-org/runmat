@@ -28,7 +28,7 @@ model mounting {
 }
 "#;
     let source = r#"
-import model mounting from "./library.fea"
+import { mounting } from "./library.fea"
 
 geometry part {
     construct {

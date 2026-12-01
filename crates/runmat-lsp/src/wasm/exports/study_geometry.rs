@@ -11,7 +11,7 @@
 //! ): void
 //! ```
 //!
-//! Without a provider, a study on a part or assembly reports at its `file =` that this browser
+//! Without a provider, a study on a part or assembly reports at its `design =` that this browser
 //! session can't regenerate RunMat MCAD geometry. `null` removes the provider.
 use wasm_bindgen::prelude::*;
 

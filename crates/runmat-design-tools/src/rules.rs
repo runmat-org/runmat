@@ -121,7 +121,7 @@ fn run(input: &RulesInput, files: &Files, check: &str) -> Result<RulesOutput, To
             DesignDiagnostic {
                 id: None,
                 severity: d.severity.clone(),
-                code: None,
+                code: d.code.clone(),
                 message: d.message.clone(),
                 cause: "root".into(),
                 root: None,

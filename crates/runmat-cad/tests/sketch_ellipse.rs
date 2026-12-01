@@ -10,7 +10,7 @@ use runmat_cad::value::{Evaluator, NoDynamicValues, ValueEnv};
 use runmat_geometry_kernel::op::SegmentKind;
 
 fn part(body: &str) -> String {
-    format!("runmat 0.7\nstd 1\n\npart p {{\n    sketch s1 on origin.xy {{\n{body}    }}\n}}\n")
+    format!("part p {{\n    sketch s1 on origin.xy {{\n{body}    }}\n}}\n")
 }
 
 fn sketch_of(text: &str) -> Sketch {
@@ -40,7 +40,7 @@ fn solve(sketch: &Sketch) -> Result<SolvedSketch, SketchSolveFailure> {
 fn an_ellipse_and_an_elliptical_arc_print_as_they_are_written() {
     let text = part(concat!(
         "        e1 = ellipse(center = [10 mm, 5 mm], major = 20 mm, minor = 8 mm, angle = 30 deg)\n",
-        "        e2 = ellipse(center = [0 mm, 0 mm], major = 6 mm, minor = 3 mm, start = [6 mm, 0 mm], end = [-6 mm, 0 mm], construction)\n",
+        "        e2 = ellipse(center = [0 mm, 0 mm], major = 6 mm, minor = 3 mm, start = [6 mm, 0 mm], end = [-6 mm, 0 mm], construction = true)\n",
         "        l1 = line(start = e2.end, end = e2.start)\n",
         "        constrain major_radius(e1) = 20 mm\n",
         "        constrain minor_radius(e1, id = m1) = 8 mm\n",

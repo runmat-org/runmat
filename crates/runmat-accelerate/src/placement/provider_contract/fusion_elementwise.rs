@@ -24,7 +24,7 @@ pub(crate) struct PhysicalWork {
     pub queue_submissions: u32,
     /// Numerical/adapter encoders plus actual no-op compute warmups; excludes
     /// the one noncompute flush in each materialization setup pair.
-    #[cfg(any(feature = "wgpu", test))]
+    #[cfg(feature = "wgpu")]
     pub compute_encoders: u32,
     /// Logical element visits in host staging and device representation
     /// adapters, excluding the primary fused program and transfer bytes.
@@ -459,7 +459,7 @@ fn analyze(
             scratch_bytes: 0,
             #[cfg(any(feature = "wgpu", test))]
             queue_submissions: 0,
-            #[cfg(any(feature = "wgpu", test))]
+            #[cfg(feature = "wgpu")]
             compute_encoders: 0,
             #[cfg(any(feature = "wgpu", test))]
             adapter_element_visits: 0,
@@ -524,7 +524,7 @@ fn analyze(
                 scratch_bytes,
                 #[cfg(any(feature = "wgpu", test))]
                 queue_submissions: _queue_submissions,
-                #[cfg(any(feature = "wgpu", test))]
+                #[cfg(feature = "wgpu")]
                 compute_encoders: _compute_encoders,
                 #[cfg(any(feature = "wgpu", test))]
                 adapter_element_visits,

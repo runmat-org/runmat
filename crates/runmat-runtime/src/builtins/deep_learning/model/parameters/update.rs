@@ -35,6 +35,69 @@ fn install(
     layers.publish(network)
 }
 
+/// Running statistics of the batch normalization layers after one training
+/// iteration (batchNormalizationLayer `MeanDecay` and `VarianceDecay`, 0.1
+/// by default): `TrainedMean = decay*mu + (1-decay)*TrainedMean`, and the
+/// same for `TrainedVariance` with the mini-batch variance. `statistics`
+/// holds (layer index, mini-batch mean, mini-batch variance).
+pub(in crate::builtins::deep_learning) fn apply_batch_statistics(
+    network: &mut ObjectInstance,
+    statistics: Vec<(usize, Vec<f64>, Vec<f64>)>,
+    function: &'static str,
+) -> BuiltinResult<()> {
+    if statistics.is_empty() {
+        return Ok(());
+    }
+    let context = crate::context::legacy::active();
+    let mut layers = EditedLayers::copy(network, context.as_ref(), function)?;
+    for (index, mean, variance) in statistics {
+        layers.edit_layer(index, |layer| {
+            for (property, decay, batch) in [
+                ("TrainedMean", "MeanDecay", &mean),
+                ("TrainedVariance", "VarianceDecay", &variance),
+            ] {
+                let decay = match layer.property(decay) {
+                    Some(Value::Num(value)) => *value,
+                    _ => 0.1,
+                };
+                let Some(Value::Tensor(current)) = layer.property(property) else {
+                    continue;
+                };
+                let old: Vec<f64> = match current.numeric_dtype() {
+                    NumericDType::F32 => current
+                        .as_f32_slice()
+                        .map(|values| values.iter().map(|&v| f64::from(v)).collect())
+                        .unwrap_or_default(),
+                    _ => current
+                        .as_f64_slice()
+                        .map(<[f64]>::to_vec)
+                        .unwrap_or_default(),
+                };
+                if old.len() != batch.len() {
+                    continue;
+                }
+                let next: Vec<f64> = old
+                    .iter()
+                    .zip(batch.iter())
+                    .map(|(old, new)| decay * new + (1.0 - decay) * old)
+                    .collect();
+                let shape = current.shape().to_vec();
+                let tensor = match current.numeric_dtype() {
+                    NumericDType::F32 => runmat_value::Tensor::from_f32(
+                        next.into_iter().map(|v| v as f32).collect(),
+                        shape,
+                    ),
+                    _ => runmat_value::Tensor::new(next, shape),
+                }
+                .map_err(|error| deep_learning_error(function, error))?;
+                layer.replace_dl_property(property, Value::Tensor(tensor))?;
+            }
+            Ok(())
+        })?;
+    }
+    layers.publish(network)
+}
+
 /// Atomic selected-role publication for the native trainer. Full topology,
 /// physical class, and canonical State admission happens before any edit.
 pub(in crate::builtins::deep_learning) fn apply_updates(

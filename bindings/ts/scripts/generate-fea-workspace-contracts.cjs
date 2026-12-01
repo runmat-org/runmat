@@ -6,7 +6,7 @@ const { renderReachable } = require("./fea-semantic-typegen/render.cjs");
 const { usedAliases } = require("./fea-semantic-typegen/wire-integers.cjs");
 const root = path.resolve(__dirname, "../../..");
 const workspaceContracts = "crates/runmat-workspace-contracts/src";
-const files = ["crates/runmat-fea-source/src", "crates/runmat-analysis/language/src", "crates/runmat-runtime/src/analysis/source", workspaceContracts].flatMap(value => rustFiles(path.join(root, value)));
+const files = ["crates/runmat-fea-source/src", "crates/runmat-analysis/language/src", "crates/runmat-language/src/semantic", "crates/runmat-runtime/src/analysis/source", workspaceContracts].flatMap(value => rustFiles(path.join(root, value)));
 files.push(...["crates/runmat-core/src/session/fea_workspace.rs", "crates/runmat-core/src/session/fea_working.rs", "crates/runmat-package/src/source/catalog.rs", "crates/runmat-execution/src/identity/program.rs"].map(value => path.join(root, value)));
 const registry = parseDeclarations(files);
 const externalTypes = ["FeaSourceCheckResult", "FeaWorkspaceFile", "FeaWorkspaceEdit", "SourceDigest"];

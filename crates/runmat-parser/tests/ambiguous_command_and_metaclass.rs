@@ -19,10 +19,11 @@ fn command_form_with_single_quoted_and_number_args() {
 
 #[test]
 fn command_form_not_triggered_when_arg_would_be_indexing() {
-    // Our parser treats this as command-form followed by simple tokens until '('; thus, this is invalid
-    // because '(' starts expression syntax without separator. Expect a parse error.
-    let res = parse("foo b(1)");
-    assert!(res.is_err());
+    // MATLAB command syntax passes `b(1)` as text, as in the page's
+    // `strcmp class(A) int8` example
+    // (www.mathworks.com/help/matlab/matlab_prog/command-vs-function-syntax.html).
+    let res = parse("foo b(1)").unwrap();
+    assert!(format!("{res:?}").contains("CommandCall(\"foo\""));
 }
 
 #[test]

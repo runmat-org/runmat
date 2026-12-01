@@ -123,6 +123,7 @@ fn issuer_revocation_is_visible_to_consumer_checkpoint() {
     let selected = CapturedNativePath {
         provider: Arc::new(NativeFsProvider),
         grant,
+        staged: None,
     };
     assert!(selected.check_current().is_ok());
     valid.store(false, Ordering::SeqCst);

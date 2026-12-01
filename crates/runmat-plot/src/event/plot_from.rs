@@ -277,6 +277,7 @@ impl ScenePlot {
                 lod_pixels: None,
                 packed: None,
                 owner_node_ids: Vec::new(),
+                pick_last: false,
                 visible: mesh.is_visible(),
             },
             PlotElement::Line3(line) => {

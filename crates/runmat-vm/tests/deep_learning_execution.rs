@@ -106,10 +106,10 @@ fn compiled_gru_binds_named_hidden_ports_and_differentiates_the_supplied_state()
         x = dlarray(single(reshape([1 1 2 2], 1, 2, 2)), 'CBT');
         h0 = dlarray(single([0.5 1.5]), 'CB');
         net = dlnetwork({sequenceInputLayer(1, 'Name', 'sequence'); gru}, x, h0);
-        assert(strcmp(net.InputNames(1), 'sequence'));
-        assert(strcmp(net.InputNames(2), 'memory/hidden'));
-        assert(strcmp(net.OutputNames(1), 'memory/out'));
-        assert(strcmp(net.OutputNames(2), 'memory/hidden'));
+        assert(strcmp(net.InputNames{1}, 'sequence'));
+        assert(strcmp(net.InputNames{2}, 'memory/hidden'));
+        assert(strcmp(net.OutputNames{1}, 'memory/out'));
+        assert(strcmp(net.OutputNames{2}, 'memory/hidden'));
         [y, h, state] = forward(net, x, h0);
         assert(strcmp(y.Format, 'CBT') && strcmp(h.Format, 'CB'));
         assert(isequal(h.Data, single([1.375 1.625])));
@@ -316,4 +316,140 @@ fn compiled_prediction_reverse_inverts_rank_changing_output_presentation() {
         "#,
     )
     .expect("compiled public callback retains the source CBT adjoint behind a BC prediction");
+}
+
+#[test]
+fn batch_normalization_predicts_with_trained_statistics_and_dlnetwork_initializes_constructed_layers(
+) {
+    // R2026a batchNormalizationLayer: prediction uses TrainedMean and
+    // TrainedVariance; dlnetwork initializes Scale (ones), Offset (zeros),
+    // TrainedMean (zeros) and TrainedVariance (ones), and the documented
+    // Glorot initializer for constructed convolution and fully connected layers.
+    execute_source(
+        r#"
+        layers = [imageInputLayer([4 4 2], Normalization="none", Name="in")
+            convolution2dLayer(3, 3, Name="conv")
+            batchNormalizationLayer(Name="bn")
+            reluLayer(Name="relu")
+            fullyConnectedLayer(5, Name="fc")
+            softmaxLayer(Name="sm")];
+        net = dlnetwork(layers);
+        assert(iscell(net.InputNames) && strcmp(net.InputNames{1}, 'in'));
+        assert(iscell(net.OutputNames) && strcmp(net.OutputNames{1}, 'sm'));
+        L = net.Learnables;
+        assert(height(L) == 6);
+        assert(isequal(L.Layer', ["conv" "conv" "bn" "bn" "fc" "fc"]));
+        assert(isequal(L.Parameter', ["Weights" "Bias" "Offset" "Scale" "Weights" "Bias"]));
+        W = extractdata(L.Value{1});
+        assert(isequal(size(W), [3 3 2 3]) && any(W(:) ~= 0));
+        assert(all(abs(W(:)) <= sqrt(6 / (9*2 + 9*3)) + 1e-6));
+        assert(isequal(size(extractdata(L.Value{3})), [1 1 3]) && all(extractdata(L.Value{3}) == 0));
+        assert(all(extractdata(L.Value{4}) == 1));
+        bn = net.Layers(3);
+        assert(isequal(size(bn.TrainedMean), [1 1 3]) && all(bn.TrainedMean(:) == 0));
+        assert(all(bn.TrainedVariance(:) == 1));
+        X = dlarray(rand(4, 4, 2, 3, 'single'), 'SSCB');
+        Y = predict(net, X);
+        assert(strcmp(dims(Y), 'CB') && isequal(size(Y), [5 3]));
+        y = extractdata(Y);
+        assert(isa(y, 'single') && ~isa(y, 'dlarray'));
+        assert(max(abs(sum(y, 1) - 1)) < 1e-5);
+
+        % Trained statistics: y = Scale.*(x - mean)./sqrt(var + eps) + Offset.
+        bn2 = batchNormalizationLayer(Name="bn", TrainedMean=reshape([1 -2], 1, 1, 2), ...
+            TrainedVariance=reshape([4 9], 1, 1, 2), Scale=reshape([2 1], 1, 1, 2), ...
+            Offset=reshape([0.5 -1], 1, 1, 2), Epsilon=1e-5);
+        net2 = dlnetwork([imageInputLayer([2 1 2], Normalization="none", Name="in"); bn2]);
+        x = reshape([3 5 1 4], 2, 1, 2);
+        z = extractdata(predict(net2, dlarray(x, 'SSC')));
+        want = reshape([2*(3-1)/sqrt(4+1e-5)+0.5, 2*(5-1)/sqrt(4+1e-5)+0.5, ...
+            (1+2)/sqrt(9+1e-5)-1, (4+2)/sqrt(9+1e-5)-1], 2, 1, 2);
+        assert(max(abs(z(:) - want(:))) < 1e-12);
+        assert(isempty(dims(dlarray(1:3))) && ischar(dims(dlarray(1:3))));
+        "#,
+    )
+    .expect("batch normalization inference and constructed-layer initialization");
+}
+
+#[test]
+fn traced_sum_along_a_dimension_records_its_own_adjoint() {
+    // R2026a dlarray.sum: sum(X) reduces the first non-singleton dimension,
+    // also inside dlfeval.
+    execute_source(
+        r#"
+        x = dlarray([1 2 3; 4 5 6]);
+        [s, g] = dlfeval(@f, x);
+        assert(extractdata(s) == 1*5 + 2*7 + 3*9);
+        assert(isequal(extractdata(g), [1 2 3; 1 2 3]));
+        function [s, g] = f(x)
+            y = sum(x);
+            s = sum(y .* [1 2 3], 'all');
+            g = dlgradient(s, x);
+        end
+        "#,
+    )
+    .expect("traced sum along a dimension");
+}
+
+#[test]
+fn same_padding_is_resolved_from_the_input_size_with_the_extra_cell_after() {
+    // R2026a convolution2dLayer and maxPooling2dLayer: Padding="same" keeps
+    // PaddingMode 'same' on the layer; at prediction the output has
+    // ceil(inputSize/Stride) elements and an odd total padding puts the
+    // extra row at the bottom and the extra column at the right.
+    execute_source(
+        r#"
+        x = reshape(1:20, 5, 4);
+        W3 = reshape([1 -2 3 0.5 1 -1 2 0 1], 3, 3);
+        conv = convolution2dLayer(3, 1, Padding="same", Name="conv", Weights=W3, Bias=0.25);
+        assert(strcmp(conv.PaddingMode, 'same') && isequal(conv.PaddingSize, [0 0 0 0]));
+        net = dlnetwork([imageInputLayer([5 4 1], Normalization="none", Name="in"); conv]);
+        y = extractdata(predict(net, dlarray(x, 'SSC')));
+        assert(isequal(size(y), [5 4]));
+        want = conv2(x, rot90(W3, 2), 'same') + 0.25;
+        assert(max(abs(y(:) - want(:))) < 1e-12);
+
+        % Even filter: total padding 1, all of it after.
+        W2 = [1 2; -1 3];
+        net = dlnetwork([imageInputLayer([5 4 1], Normalization="none", Name="in")
+            convolution2dLayer([2 2], 1, Padding="same", Name="c2", Weights=W2, Bias=0)]);
+        y = extractdata(predict(net, dlarray(x, 'SSC')));
+        xp = zeros(6, 5); xp(1:5, 1:4) = x;
+        want = zeros(5, 4);
+        for i = 1:5
+            for j = 1:4
+                want(i, j) = sum(W2 .* xp(i:i+1, j:j+1), 'all');
+            end
+        end
+        assert(isequal(size(y), [5 4]) && max(abs(y(:) - want(:))) < 1e-12);
+
+        % Stride 2: output ceil([5 4]/2) = [3 2]; height padding [1 1], width [0 1].
+        net = dlnetwork([imageInputLayer([5 4 1], Normalization="none", Name="in")
+            convolution2dLayer(3, 1, Stride=2, Padding="same", Name="c3", Weights=W3, Bias=0)]);
+        y = extractdata(predict(net, dlarray(x, 'SSC')));
+        xp = zeros(7, 5); xp(2:6, 1:4) = x;
+        want = zeros(3, 2);
+        for i = 1:3
+            for j = 1:2
+                want(i, j) = sum(W3 .* xp(2*i-1:2*i+1, 2*j-1:2*j+1), 'all');
+            end
+        end
+        assert(isequal(size(y), [3 2]) && max(abs(y(:) - want(:))) < 1e-12);
+
+        % Max pooling 2x2, stride 2: output [3 2]; the last row pools one row.
+        pool = maxPooling2dLayer(2, Stride=2, Padding="same", Name="pool");
+        assert(strcmp(pool.PaddingMode, 'same'));
+        net = dlnetwork([imageInputLayer([5 4 1], Normalization="none", Name="in"); pool]);
+        y = extractdata(predict(net, dlarray(-x, 'SSC')));
+        xp = -inf(6, 4); xp(1:5, 1:4) = -x;
+        want = zeros(3, 2);
+        for i = 1:3
+            for j = 1:2
+                want(i, j) = max(xp(2*i-1:2*i, 2*j-1:2*j), [], 'all');
+            end
+        end
+        assert(isequal(y, want));
+        "#,
+    )
+    .expect("'same' padding in the host executor");
 }

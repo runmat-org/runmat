@@ -16,7 +16,7 @@ Evidence kind: SemanticRealization. Criterion: The target authoring surface is t
 
 ## explicit_imports
 
-Evidence kind: SemanticRealization. Criterion: Composition uses explicit source-resolvable imports and named declarations, for example `import model bracket from "./models/bracket.fea"`. Equal definitions deduplicate by typed stable identity; conflicts fail with both source locations. There is no last-writer-wins override order, hidden template/default expansion, or Rust-side builtin that manufactures physical objects. Geometry-bound selectors...
+Evidence kind: SemanticRealization. Criterion: Composition uses explicit source-resolvable imports and named declarations, for example `import { bracket } from "./models/bracket.fea"`. Equal definitions deduplicate by typed stable identity; conflicts fail with both source locations. There is no last-writer-wins override order, hidden template/default expansion, or Rust-side builtin that manufactures physical objects. Geometry-bound selectors...
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|

@@ -8,7 +8,7 @@ fn host_payload(value: &Value, label: &'static str) -> BuiltinResult<Option<Loss
     {
         Ok(None)
     } else {
-        LossPayload::parse(value, label).map(Some)
+        LossPayload::parse(value, label, "crossentropy").map(Some)
     }
 }
 
@@ -67,6 +67,7 @@ pub(super) fn preflight_host_decidable(
     let mut options = ParsedLossOptions::from_view(
         rest.range(usize::from(positional_weights)..)
             .expect("crossentropy option suffix"),
+        "crossentropy",
     )?;
     let weights = if positional_weights {
         Some(&rest[0])
@@ -75,7 +76,7 @@ pub(super) fn preflight_host_decidable(
     };
     let mut host_weights = None;
     if let Some(value) = weights.filter(|value| !matches!(value, Value::GpuTensor(_))) {
-        host_weights = Some(LossWeights::parse(value, "weights")?);
+        host_weights = Some(LossWeights::parse(value, "weights", "crossentropy")?);
     }
     if let Some(key) = options.unknown_name() {
         return Err(deep_learning_error(
@@ -92,10 +93,10 @@ pub(super) fn preflight_host_decidable(
                 parse_classification_mode(value, "ClassificationMode")?;
             }
             OptionKey::Reduction => {
-                parse_reduction(value)?;
+                parse_reduction(value, "crossentropy")?;
             }
             OptionKey::NormalizationFactor => {
-                NormalizationFactor::parse(value)?;
+                NormalizationFactor::parse(value, "crossentropy")?;
             }
             OptionKey::DataFormat | OptionKey::WeightsFormat => {
                 scalar_text(value, "crossentropy")?;
@@ -103,7 +104,7 @@ pub(super) fn preflight_host_decidable(
             OptionKey::Mask => {
                 if let Some(shape) = prediction_shape.as_deref() {
                     let len = shape.iter().copied().product();
-                    mask_values_for_layout(value, shape, len)?;
+                    mask_values_for_layout(value, shape, len, "crossentropy")?;
                 }
             }
             OptionKey::Weights => {}
@@ -115,7 +116,8 @@ pub(super) fn preflight_host_decidable(
             .filter(|value| !matches!(value, Value::GpuTensor(_)))
             .map(|value| scalar_text(&value, "crossentropy"))
             .transpose()?;
-        let data_format = parse_loss_format(data_format.as_deref(), shape, "DataFormat")?;
+        let data_format =
+            parse_loss_format(data_format.as_deref(), shape, "DataFormat", "crossentropy")?;
         let effective_format = data_format.as_ref().or_else(|| {
             prediction_payload
                 .as_ref()
@@ -127,8 +129,12 @@ pub(super) fn preflight_host_decidable(
                 .filter(|value| !matches!(value, Value::GpuTensor(_)))
                 .map(|value| scalar_text(&value, "crossentropy"))
                 .transpose()?;
-            let weights_format =
-                parse_loss_format(weights_format.as_deref(), &weights.shape, "WeightsFormat")?;
+            let weights_format = parse_loss_format(
+                weights_format.as_deref(),
+                &weights.shape,
+                "WeightsFormat",
+                "crossentropy",
+            )?;
             weights.materialize_for_layout(
                 shape,
                 shape.iter().copied().product(),

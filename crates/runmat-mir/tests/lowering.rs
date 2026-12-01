@@ -2210,6 +2210,7 @@ fn zero_output_call_accepts_expanded_input_arguments() {
         requested_outputs: runmat_hir::RequestedOutputCount::Zero,
         fallback_policy: runmat_hir::CallableFallbackPolicy::ExternalBoundary,
         workspace_first_name: None,
+        statement_echo: false,
         bare_identifier: false,
         local_script_secret: None,
         authored_arguments: None,
@@ -2264,7 +2265,15 @@ fn await_statement_lowers_to_await_terminator_with_resume_block() {
         panic!("expected await terminator");
     };
     assert_eq!(resume, body.blocks[1].id);
-    assert_eq!(body.blocks[1].statements.len(), 1);
+    // `await(g);` resumes by assigning its result to ans (a semicolon hides
+    // display only), then runs `y = 1`.
+    assert!(matches!(
+        body.blocks[1]
+            .statements
+            .last()
+            .map(|statement| &statement.kind),
+        Some(MirStmtKind::Assign { .. })
+    ));
     assert!(matches!(
         body.blocks[1].terminator.kind,
         MirTerminatorKind::Return(_)
@@ -5174,4 +5183,33 @@ fn parfor_member_argument_has_the_effects_of_the_member_read() {
         "{argument:?}"
     );
     assert_eq!(argument, assigned);
+}
+
+#[test]
+fn parfor_reduction_accepts_a_call_operand() {
+    // MATLAB classifies `s` as a reduction variable whether the right operand
+    // is a temporary or a function call.
+    for source in [
+        "s = 0; parfor i = 1:4; s = s + helper(i); end;",
+        "s = 0; parfor i = 1:4; s = helper(i) + s; end;",
+        "s = 1; parfor i = 1:4; s = s * helper(i, 2); end;",
+        "s = 0; parfor i = 1:4; t = helper(i); s = s + t; end;",
+    ] {
+        let mir = lower_mir(source);
+        let store = analyze_assembly(&mir);
+        assert!(
+            store
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.code != "RM-MIR0019"),
+            "reduction with a call operand was rejected in {source}: {:?}\n{:#?}",
+            store.diagnostics,
+            mir.bodies
+                .values()
+                .flat_map(|body| body.blocks.iter().flat_map(|block| block.statements.iter()))
+                .map(|statement| &statement.kind)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(store.parallel.parfor_regions.len(), 1, "{source}");
+    }
 }

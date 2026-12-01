@@ -151,12 +151,8 @@ where
         }
     };
     for (selected, _) in &selected {
-        if !selected
-            .extension()
-            .and_then(|s| s.to_str())
-            .is_some_and(|s| s.eq_ignore_ascii_case("m"))
-        {
-            return Err("ordinary source checks require an indexed .m source".into());
+        if super::live_source::SourceFormat::of(selected).is_none() {
+            return Err("ordinary source checks require an .m, .mlx or .mlapp source".into());
         }
     }
     // Validate and retain the requested immutable source before entering the
@@ -231,7 +227,7 @@ async fn captured_content(
                 .await?
                 .text,
         ),
-        None => read(provider, path).await,
+        None => super::live_source::source_text(path, provider.read(path).await.map_err(display)?),
     }
 }
 
@@ -397,6 +393,28 @@ async fn check_document(
             .collect();
         AnalyzerFacts {
             source_revision: runmat_execution::Digest::sha256(&project.sources[0].text),
+            multiline: if options.analyzer_policy.is_some() {
+                diagnostics
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, diagnostic)| {
+                        let point = &diagnostic.primary;
+                        if point.line? >= point.end_line? {
+                            return None;
+                        }
+                        let source = project.source(Some(point.source_id))?;
+                        let extents = multiline_extents(
+                            &source.text,
+                            point.start..point.end,
+                            point.line?,
+                            point.column?,
+                        )?;
+                        Some((index, extents))
+                    })
+                    .collect()
+            } else {
+                Default::default()
+            },
             complexity: annotations
                 .complexity
                 .into_iter()
@@ -449,6 +467,35 @@ async fn check_document(
 
 async fn read(provider: &dyn runmat_filesystem::FsProvider, path: &Path) -> Result<String, String> {
     String::from_utf8(provider.read(path).await.map_err(display)?).map_err(display)
+}
+
+/// Split the same captured half-open span used by `CheckLocation`. Line
+/// separators do not occupy editor columns, and an exclusive endpoint at the
+/// start of the next line does not add a row for that line.
+pub(super) fn multiline_extents(
+    source: &str,
+    span: std::ops::Range<usize>,
+    first_line: usize,
+    first_column: usize,
+) -> Option<Vec<AnalyzerLineExtent>> {
+    Some(
+        source
+            .get(span)?
+            .split_inclusive('\n')
+            .enumerate()
+            .map(|(offset, fragment)| {
+                let text = fragment
+                    .strip_suffix('\n')
+                    .map_or(fragment, |line| line.strip_suffix('\r').unwrap_or(line));
+                let first_column = if offset == 0 { first_column } else { 1 };
+                AnalyzerLineExtent {
+                    line: first_line + offset,
+                    first_column,
+                    last_column: first_column + text.chars().count().saturating_sub(1),
+                }
+            })
+            .collect(),
+    )
 }
 fn merge(destination: &mut Option<DiscoveredSourceSymbols>, additional: DiscoveredSourceSymbols) {
     if let Some(destination) = destination {

@@ -196,6 +196,7 @@ fn convolution(
         stride,
         dilation,
         pad,
+        same: false,
         filters,
         has_bias: bias.is_some(),
         groups: (groups.get() > 1).then(|| conv::GroupSpec {
@@ -302,6 +303,7 @@ fn pooling(
         kernel,
         stride,
         pad,
+        same: false,
         policy,
         reduction: if average {
             pool::Reduction::Average

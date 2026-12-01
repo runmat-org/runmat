@@ -10,11 +10,11 @@ fn disp_preserves_rank_zero_scalar_and_rank_one_row_display() {
     let cases = [
         (
             Value::Tensor(Tensor::new(vec![7.0], Vec::new()).unwrap()),
-            "7\n",
+            "     7\n",
         ),
         (
             Value::Tensor(Tensor::new(vec![7.0, 8.0], vec![2]).unwrap()),
-            "     7       8\n",
+            "     7     8\n",
         ),
         (
             Value::ComplexTensor(ComplexTensor::new(vec![(1.0, 2.0)], Vec::new()).unwrap()),
@@ -173,9 +173,9 @@ fn formatted_display_text_scopes_all_options_and_does_not_emit_console_output() 
     assert_eq!(capture(Some(runtime.clone()), true, "compact"), plain);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
-    assert!(rich.contains("<b>Amount"), "{rich}");
+    assert!(rich.contains("<strong>Amount</strong>"), "{rich}");
     assert!(rich.contains("\n\n"), "{rich}");
-    assert!(!plain.contains("<b>"), "{plain}");
+    assert!(!plain.contains("<strong>"), "{plain}");
     assert!(!plain.contains("\n\n"), "{plain}");
     assert!(plain.contains("12.50") && plain.contains("true"), "{plain}");
     assert_eq!(get_display_format(), FormatMode::Long);
@@ -456,7 +456,7 @@ fn numeric_matrix_right_aligned() {
     let lines = format_for_disp(&Value::Tensor(tensor));
     assert_eq!(
         lines,
-        vec!["     1       2".to_string(), "     3       4".to_string()]
+        vec!["     1     2".to_string(), "     3     4".to_string()]
     );
 }
 
@@ -469,12 +469,12 @@ fn numeric_tensor_three_dimensional_pages() {
         lines,
         vec![
             "(:,:,1) =".to_string(),
-            "     1       3".to_string(),
-            "     2       4".to_string(),
+            "     1     3".to_string(),
+            "     2     4".to_string(),
             String::new(),
             "(:,:,2) =".to_string(),
-            "     5       7".to_string(),
-            "     6       8".to_string()
+            "     5     7".to_string(),
+            "     6     8".to_string()
         ]
     );
 }
@@ -536,7 +536,67 @@ fn string_array_left_aligned() {
 fn cell_array_summaries() {
     let cell = make_cell(vec![Value::Num(1.0), Value::String("alpha".into())], 1, 2).expect("cell");
     let lines = format_for_disp(&cell);
-    assert_eq!(lines, vec!["    [1]  \"alpha\"".to_string()]);
+    assert_eq!(lines, vec!["    {[1]}    {[\"alpha\"]}".to_string()]);
+}
+
+/// MATLAB R2026 cell display: every element in braces, four spaces apart;
+/// scalars and character rows in full, everything else as size and class.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
+fn cell_elements_display_in_braces() {
+    let empty_char = Value::CharArray(runmat_value::CharArray::literal(""));
+    let row = Value::CharArray(runmat_value::CharArray::new_row("a"));
+    let cell = make_cell(vec![empty_char, row], 1, 2).expect("cell");
+    assert_eq!(
+        format_for_disp(&cell),
+        vec!["    {0×0 char}    {'a'}".to_string()]
+    );
+    let matrix = Value::Tensor(Tensor::new(vec![1.0; 6], vec![2, 3]).expect("tensor"));
+    let empty = Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).expect("tensor"));
+    let inner = make_cell(vec![Value::Num(1.0)], 1, 1).expect("cell");
+    let cell = make_cell(vec![matrix, empty, inner, Value::Bool(true)], 2, 2).expect("cell");
+    assert_eq!(
+        format_for_disp(&cell),
+        vec![
+            "    {2×3 double}    {0×0 double}".to_string(),
+            "    {1×1 cell  }    {[       1]}".to_string(),
+        ]
+    );
+    // Short numeric rows show inline; numbers right-align inside the brackets.
+    let row = Value::Tensor(Tensor::new(vec![1.0, 2.0, 3.0], vec![1, 3]).expect("tensor"));
+    let matrix = Value::Tensor(Tensor::new(vec![1.0; 6], vec![2, 3]).expect("tensor"));
+    let text = Value::CharArray(runmat_value::CharArray::new_row("abc"));
+    let cell = make_cell(vec![Value::Num(1.0), text, row, matrix], 2, 2).expect("cell");
+    assert_eq!(
+        format_for_disp(&cell),
+        vec![
+            "    {[    1]}    {'abc'     }".to_string(),
+            "    {[1 2 3]}    {2×3 double}".to_string(),
+        ]
+    );
+    // MATLAB `cellfun` page: `{[1 2 3 4 5 6 7 8 9 10]}`; rows that fit show whole.
+    let eleven =
+        Value::Tensor(Tensor::new((1..=11).map(f64::from).collect(), vec![1, 11]).expect("tensor"));
+    let cell = make_cell(vec![eleven], 1, 1).expect("cell");
+    assert_eq!(
+        format_for_disp(&cell),
+        vec!["    {[1 2 3 4 5 6 7 8 9 10 11]}".to_string()]
+    );
+    // MATLAB `cell` page (R2023b and later): a long row shows as much as fits,
+    // then its size and class.
+    let hundred = Value::Tensor(
+        Tensor::new((1..=100).map(f64::from).collect(), vec![1, 100]).expect("tensor"),
+    );
+    let cell = make_cell(vec![hundred], 1, 1).expect("cell");
+    assert_eq!(
+        format_for_disp(&cell),
+        vec!["    {[1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 … ] (1×100 double)}".to_string()]
+    );
+    let flags = Value::LogicalArray(
+        runmat_value::LogicalArray::new(vec![1, 0], vec![1, 2]).expect("logical"),
+    );
+    let cell = make_cell(vec![flags], 1, 1).expect("cell");
+    assert_eq!(format_for_disp(&cell), vec!["    {[1 0]}".to_string()]);
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -546,7 +606,7 @@ fn struct_field_matrix_summarised() {
     let mut sv = runmat_value::UnboundedStructValueBuilder::new();
     sv.insert("A", Value::Tensor(tensor));
     let lines = render_value(&Value::Struct(sv.finish()), RenderMode::TopLevel);
-    assert_eq!(lines, vec!["    A: [2x2 double]".to_string()]);
+    assert_eq!(lines, vec!["    A: [2×2 double]".to_string()]);
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -614,7 +674,37 @@ fn integer_tensor_display_uses_exact_backing_storage() {
 
     let lines = format_for_disp(&Value::Tensor(tensor));
 
-    assert_eq!(lines, vec![format!("{}  {}", u64::MAX, 1_u64 << 63)]);
+    // One field for the array: the widest element after three spaces.
+    assert_eq!(lines, vec![format!("   {}    {}", u64::MAX, 1_u64 << 63)]);
+}
+
+/// MATLAB's integer and logical layout: `int8([-5.5 5.5])` is `   -6    6`
+/// (www.mathworks.com/help/matlab/ref/int8.html) and logical arrays show
+/// `   1   0   1`; double matrices keep the disp field (`     1     2`).
+#[test]
+fn integer_and_logical_arrays_share_one_field() {
+    let int8 = Tensor::new_integer(IntegerStorage::I8(vec![-6, 6]), vec![1, 2]).unwrap();
+    assert_eq!(format_for_disp(&Value::Tensor(int8)), vec!["   -6    6"]);
+    let mixed = Tensor::new_integer(IntegerStorage::I32(vec![1, 2, 100, 3]), vec![2, 2]).unwrap();
+    assert_eq!(
+        format_for_disp(&Value::Tensor(mixed)),
+        vec!["     1   100", "     2     3"]
+    );
+    let logical = LogicalArray::new(vec![1, 0, 1], vec![1, 3]).unwrap();
+    assert_eq!(
+        format_for_disp(&Value::LogicalArray(logical.clone())),
+        vec!["   1   0   1"]
+    );
+    let matrix = Tensor::new(vec![1.0, 2.0, 3.0], vec![1, 3]).unwrap();
+    assert_eq!(
+        crate::builtins::io::disp::dense_array_display_text(&Value::Tensor(matrix)).as_deref(),
+        Some("     1     2     3")
+    );
+    assert_eq!(
+        crate::builtins::io::disp::dense_array_display_text(&Value::LogicalArray(logical))
+            .as_deref(),
+        Some("   1   0   1")
+    );
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -627,7 +717,7 @@ fn integer_tensor_nested_summary_preserves_class() {
 
     let lines = render_value(&Value::Struct(fields.finish()), RenderMode::TopLevel);
 
-    assert_eq!(lines, vec!["    values: [1x2 int16]".to_string()]);
+    assert_eq!(lines, vec!["    values: [1×2 int16]".to_string()]);
 }
 
 #[test]
@@ -671,7 +761,7 @@ fn native_single_tensor_nested_summary_preserves_class() {
 
     let lines = render_value(&Value::Struct(fields.finish()), RenderMode::TopLevel);
 
-    assert_eq!(lines, vec!["    values: [1x2 single]".to_string()]);
+    assert_eq!(lines, vec!["    values: [1×2 single]".to_string()]);
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -687,16 +777,13 @@ fn integer_sparse_cell_summary_preserves_class() {
     .expect("integer sparse");
     let cell = make_cell(vec![Value::SparseTensor(sparse.clone())], 1, 1).expect("cell");
 
-    assert_eq!(
-        format_for_disp(&cell),
-        vec!["    [2x2 sparse uint64]".to_string()]
-    );
+    assert_eq!(format_for_disp(&cell), vec!["    {2×2 uint64}".to_string()]);
 
     let mut fields = runmat_value::UnboundedStructValueBuilder::new();
     fields.insert("values", Value::SparseTensor(sparse));
     assert_eq!(
         format_for_disp(&Value::Struct(fields.finish())),
-        vec!["    values: <sparse 2x2 uint64 nnz=2>".to_string()]
+        vec!["    values: <sparse 2×2 uint64 nnz=2>".to_string()]
     );
 }
 
@@ -718,14 +805,11 @@ fn typed_complex_integer_display_uses_exact_components_and_class() {
     fields.insert("values", Value::ComplexTensor(tensor.clone()));
     assert_eq!(
         render_value(&Value::Struct(fields.finish()), RenderMode::TopLevel),
-        vec!["    values: [1x2 complex uint64]".to_string()]
+        vec!["    values: [1×2 complex uint64]".to_string()]
     );
 
     let cell = make_cell(vec![Value::ComplexTensor(tensor)], 1, 1).expect("cell");
-    assert_eq!(
-        format_for_disp(&cell),
-        vec!["    [1x2 complex uint64]".to_string()]
-    );
+    assert_eq!(format_for_disp(&cell), vec!["    {1×2 uint64}".to_string()]);
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -791,4 +875,59 @@ fn disp_rejects_extra_arguments() {
     ))
     .expect_err("expected error");
     assert!(err.contains("too many input arguments"));
+}
+
+/// Field names are right-aligned so the colons line up. MATLAB documentation,
+/// "Structure Arrays" (matlab_prog/create-a-structure-array), "Create Scalar
+/// Structure" prints `       name: 'John Doe'`, `    billing: 127`,
+/// `       test: [3×3 double]`.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
+fn struct_field_names_are_right_aligned() {
+    let mut sv = runmat_value::UnboundedStructValueBuilder::new();
+    sv.insert("name", Value::CharArray(CharArray::new_row("John Doe")));
+    sv.insert("billing", Value::Num(127.0));
+    sv.insert("ok", Value::Bool(true));
+    let value = Value::Struct(sv.finish());
+    let expected = vec![
+        "       name: 'John Doe'".to_string(),
+        "    billing: 127".to_string(),
+        "         ok: 1".to_string(),
+    ];
+    assert_eq!(format_for_disp(&value), expected);
+    assert_eq!(format_for_display(&value), expected);
+}
+
+/// A cell inside a struct field or a cell shows its size in braces. MATLAB
+/// documentation, `cell` (ref/cell), "Create Cell Array": the row
+/// `{'text'}    {5×10×2 double}    {3×1 cell}`.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
+fn nested_cells_show_size_in_braces() {
+    let empty = make_cell(Vec::new(), 0, 0).expect("empty cell");
+    let column = make_cell(
+        vec![Value::Num(11.0), Value::Num(22.0), Value::Num(33.0)],
+        3,
+        1,
+    )
+    .expect("column cell");
+    let mut sv = runmat_value::UnboundedStructValueBuilder::new();
+    sv.insert("c", empty.clone());
+    sv.insert("items", column.clone());
+    assert_eq!(
+        format_for_disp(&Value::Struct(sv.finish())),
+        vec![
+            "        c: {0×0 cell}".to_string(),
+            "    items: {3×1 cell}".to_string(),
+        ]
+    );
+    let outer = make_cell(vec![Value::Num(1.0), empty, column], 1, 3).expect("outer cell");
+    assert_eq!(
+        format_for_disp(&outer),
+        vec!["    {[1]}    {0×0 cell}    {3×1 cell}".to_string()]
+    );
+    assert_eq!(
+        render_value(&make_cell(Vec::new(), 0, 0).unwrap(), RenderMode::Nested),
+        vec!["{0×0 cell}".to_string()]
+    );
 }

@@ -2,6 +2,7 @@
 //!
 //! `_State` is the single serialized state store. Layer HiddenState/CellState
 //! properties describe initial conditions, not a mutable second state store.
+use super::layer_collection::LayerSlots as _;
 use super::*;
 use crate::builtins::deep_learning::arguments::DeepLearningObjectEdit as _;
 
@@ -251,11 +252,57 @@ pub(in crate::builtins) fn apply(
     }
     let layers = super::layer_collection::stored_layers(&network, function)?;
     let admitted = table::validated_replacement(layers, replacement, function)?;
-    network.replace_dl_property(STORAGE_PROPERTY, admitted)?;
+    if !admitted.statistics.is_empty() {
+        let context = crate::context::legacy::active();
+        let mut edited =
+            super::layer_collection::EditedLayers::copy(&network, context.as_ref(), function)?;
+        for (key, value) in admitted.statistics {
+            edited.edit_layer(key.layer_index, |layer| {
+                let value =
+                    statistic_layer_value(value, layer.property(key.role.name()), function)?;
+                layer.replace_dl_property(key.role.name(), value).map(drop)
+            })?;
+        }
+        edited.publish(&mut network)?;
+    }
+    network.replace_dl_property(STORAGE_PROPERTY, admitted.stored)?;
     let initialized =
         super::parameters::all_filled(&network, function)? && all_filled(&network, function)?;
     network.replace_dl_property("Initialized", Value::Bool(initialized))?;
     Ok(Value::Object(network))
+}
+
+/// A State table value for a batch normalization statistic, as the layer
+/// stores it: the numeric payload of a dlarray, in the layer's current shape
+/// (for example 1-by-1-by-C for image input) when one is set.
+fn statistic_layer_value(
+    value: Value,
+    current: Option<&Value>,
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    let value = match value {
+        Value::Object(object) if object.class_name().is(DLARRAY_CLASS) => object
+            .properties()
+            .get("Data")
+            .cloned()
+            .unwrap_or_else(value_placeholder),
+        other => other,
+    };
+    let (Value::Tensor(tensor), Some(Value::Tensor(current))) = (&value, current) else {
+        return Ok(value);
+    };
+    if tensor.len() == current.len() && !current.shape().contains(&0) {
+        let reshaped = tensor
+            .clone()
+            .reshape(current.shape().to_vec())
+            .map_err(|error| deep_learning_error(function, error))?;
+        return Ok(Value::Tensor(reshaped));
+    }
+    Ok(value)
+}
+
+fn value_placeholder() -> Value {
+    Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).expect("empty tensor"))
 }
 
 #[cfg(test)]

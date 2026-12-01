@@ -34,8 +34,10 @@ pub fn gc_allocate_prepared_rooted<E>(
 ) -> std::result::Result<PreparedGcAllocation, GcRootedAllocationError<E>> {
     // The caller already roots the original children. Match ordinary GC's
     // opportunistic preflight before taking the no-collection allocation gate.
+    crate::gc_attach_current_thread();
+    crate::safepoint::poll(|| crate::value_handles(&value));
     if GC.should_collect() {
-        let _ = GC.collect_minor();
+        let _ = GC.collect_minor_automatic();
     }
     let gate = AllocationGate::enter(&GC);
     // allocate_inner releases its allocator mutex before returning. The gate
@@ -69,7 +71,8 @@ pub fn gc_allocate_prepared_rooted<E>(
         // On failure, result's lease retires normally. The live Value keeps
         // its actual payload claims until normal GC retirement; no refund is
         // fabricated just because this operation cannot return its handle.
-        GC.collect_minor().map_err(GcRootedAllocationError::Gc)?;
+        GC.collect_minor_automatic()
+            .map_err(GcRootedAllocationError::Gc)?;
     }
     Ok(result)
 }

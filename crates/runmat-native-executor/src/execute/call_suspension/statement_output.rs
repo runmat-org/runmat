@@ -39,7 +39,7 @@ pub(in crate::execute) fn begin_statement_output(
         .current_request
         .ok_or_else(|| NativeExecutorError::Host("statement output has no active site".into()))?;
     let value = match output.source {
-        MirStatementOutputSource::AutomaticCall { ans } => {
+        MirStatementOutputSource::AutomaticCall { ans, display } => {
             let (producer, result) = state.automatic_statement.take().ok_or_else(|| {
                 NativeExecutorError::Host(
                     "automatic statement output has no selected completion".into(),
@@ -68,6 +68,9 @@ pub(in crate::execute) fn begin_statement_output(
                 .insert(value.value().clone(), Some(&state.runtime))?;
             state.set_local(ans.0, reference)?;
             state.record_expression(reference);
+            if !display {
+                return Ok(());
+            }
             value
         }
         source => {

@@ -14,6 +14,33 @@ mod browser_tests;
 
 /// Values transferred to the physical owned CPU lane. Native jobs cross a
 /// thread boundary; the browser lane executes inline on its original worker.
+///
+/// Native payloads are `Send`, and GC handles are not, so a job queued on the
+/// native lane never holds a GC handle: collections that run while a job waits
+/// in the queue have nothing of it to root. Owned host data is accepted:
+///
+/// ```
+/// fn queue<P: runmat_runtime::execution::OwnedCpuPayload>(_: P) {}
+/// queue(vec![1.0_f64, 2.0]);
+/// ```
+///
+/// A GC handle is rejected:
+///
+/// ```compile_fail
+/// fn queue<P: runmat_runtime::execution::OwnedCpuPayload>(_: P) {}
+/// fn submit(handle: runmat_gc::GcHandle) {
+///     queue(handle);
+/// }
+/// ```
+///
+/// So is a Value, which can hold GC handles:
+///
+/// ```compile_fail
+/// fn queue<P: runmat_runtime::execution::OwnedCpuPayload>(_: P) {}
+/// fn submit(value: runmat_value::Value) {
+///     queue(value);
+/// }
+/// ```
 #[cfg(not(target_arch = "wasm32"))]
 pub trait OwnedCpuPayload: Send + 'static {}
 #[cfg(not(target_arch = "wasm32"))]

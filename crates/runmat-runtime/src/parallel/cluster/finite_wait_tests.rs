@@ -276,14 +276,14 @@ fn fixture(capacity: u64) -> (RuntimeContext, Rc<Jobs>, ManagedHostEffectLedger)
 
 #[test]
 fn selected_job_details_reports_one_current_state_without_partial_publication() {
-    use crate::builtins::io::disp::DETAILS_STAGED_BINDING;
+    use crate::builtins::io::disp::details_binding;
     use crate::dispatcher::call_selected_builtin_async_with_outputs;
 
     let (runtime, jobs, ledger) = fixture(1 << 20);
     let arguments = [Value::Job(jobs.job.clone())];
     let details = |runtime: &RuntimeContext| {
         futures::executor::block_on(call_selected_builtin_async_with_outputs(
-            DETAILS_STAGED_BINDING,
+            details_binding(),
             &arguments,
             0,
             Some(runtime.clone()),

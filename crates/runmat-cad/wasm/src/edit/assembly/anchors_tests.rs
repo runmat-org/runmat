@@ -17,12 +17,12 @@ fn plate(width: f64, split: bool) -> String {
     let sketch = format!(
         "{front}        l2 = line(start = [{w} mm, 0 mm], end = [{w} mm, 50 mm])\n        l3 = line(start = [{w} mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n"
     );
-    format!("runmat 0.7\nstd 1\n\npart plate {{\n    sketch s1 on origin.xy {{\n{sketch}    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output plate = {{ body = feature.body.body }}\n}}\n")
+    format!("part plate {{\n    sketch s1 on origin.xy {{\n{sketch}    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output plate = {{ body = feature.body.body }}\n}}\n")
 }
 
-const BLOCK: &str = "runmat 0.7\nstd 1\n\npart block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 20 mm])\n        l3 = line(start = [20 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 15 mm)\n    feature mc = mate_connector(\n        placement = { on = frame, frame = { frame = on_face, face = feature.body.face.start } }\n    )\n    output block = { body = feature.body.body }\n}\n";
+const BLOCK: &str = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 20 mm])\n        l3 = line(start = [20 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 15 mm)\n    feature mc = mate_connector(\n        placement = { on = frame, frame = { frame = on_face, face = feature.body.face.start } },\n    )\n    output block = { body = feature.body.body }\n}\n";
 
-const RIG: &str = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part plate as plate\n    use part block as block {\n        placement = { placement = offset, offset = { translation = [120 mm, 10 mm, 40 mm] } }\n    }\n}\n";
+const RIG: &str = "import { plate, block } from \".\"\n\nassembly rig {\n    instance plate : plate\n    instance block : block = {\n        placement = offset(translation = [120 mm, 10 mm, 40 mm])\n    }\n}\n";
 
 const TOP: &str = "/p/rig.assembly";
 
@@ -178,7 +178,7 @@ fn a_face_mate_follows_its_part_when_the_faces_renumber() {
         c.face("block", minus_x).1,
     );
     let part = &files["/p/plate.part"];
-    assert!(part.contains("publish mate_face1 = "), "{part}");
+    assert!(part.contains("export mate_face1 = "), "{part}");
     assert!(text.contains("published"), "{text}");
     assert!(
         (compile(&text, &files).transform("block")[9] - 0.080).abs() < 1e-6,
@@ -188,7 +188,7 @@ fn a_face_mate_follows_its_part_when_the_faces_renumber() {
     let grown = plate(100.0, true);
     let published = part
         .lines()
-        .filter(|l| l.contains("publish "))
+        .filter(|l| l.contains("export "))
         .collect::<Vec<_>>()
         .join("\n");
     let edited = grown.replace(
@@ -271,7 +271,7 @@ fn datum_and_connector_picks_solve() {
         c.face("block", bottom).1,
     );
     assert!(
-        planar["/p/plate.part"].contains("publish plane1 = "),
+        planar["/p/plate.part"].contains("export plane1 = "),
         "{}",
         planar["/p/plate.part"]
     );
@@ -287,7 +287,7 @@ fn datum_and_connector_picks_solve() {
         format!("occurrence:{}/datum:mc", uuid("block")),
     );
     assert!(
-        files["/p/block.part"].contains("publish mc = "),
+        files["/p/block.part"].contains("export mc = "),
         "{}",
         files["/p/block.part"]
     );

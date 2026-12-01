@@ -266,12 +266,22 @@ impl PlotOverlay {
         }
         let max_chars = labels
             .iter()
-            .map(|label| truncate_label(label, 14).chars().count())
+            .map(|label| label.to_string().chars().count())
             .max()
             .unwrap_or(0) as f32;
         let estimated_label_width = (max_chars * font_size_px * 0.55).max(font_size_px * 2.0);
         let slot_width = (axis_span_px / labels.len() as f32).max(1.0);
         ((estimated_label_width / slot_width).ceil().max(1.0)) as usize
+    }
+
+    /// Y-axis text labels stack vertically: they need one line of height per
+    /// slot, whatever their width.
+    fn label_stride_vertical(count: usize, axis_span_px: f32, font_size_px: f32) -> usize {
+        if count <= 1 || axis_span_px <= 1.0 {
+            return 1;
+        }
+        let slot_height = (axis_span_px / count as f32).max(1.0);
+        ((font_size_px * 1.3 / slot_height).ceil().max(1.0)) as usize
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -419,9 +429,7 @@ impl PlotOverlay {
         } else {
             labels
                 .iter()
-                .map(|label| {
-                    Self::approx_text_width_points(&truncate_label(label, 14), tick_font_size)
-                })
+                .map(|label| Self::approx_text_width_points(label, tick_font_size))
                 .fold(0.0_f32, f32::max)
         }
     }
@@ -441,15 +449,9 @@ impl PlotOverlay {
             .and_then(|(is_x, labels)| if is_x { Some(labels) } else { None });
 
         if let Some(labels) = explicit_tick_labels {
-            labels
-                .iter()
-                .map(|label| truncate_label(label, 14))
-                .collect()
+            labels.iter().map(|label| label.to_string()).collect()
         } else if let Some(labels) = categorical_tick_labels {
-            labels
-                .iter()
-                .map(|label| truncate_label(label, 14))
-                .collect()
+            labels.iter().map(|label| label.to_string()).collect()
         } else if let Some((x_min, x_max, _y_min, _y_max)) =
             plot_renderer.overlay_display_bounds_for_axes(axes_index)
         {
@@ -613,7 +615,8 @@ impl PlotOverlay {
                 28.0
             };
             // A multi-line title (sprintf with \n, or a cell of lines) needs a line per row.
-            let extra = Self::extra_title_lines(title) as f32 * 19.0;
+            let extra = Self::extra_title_lines(title) as f32 * 19.0
+                + Self::extra_title_lines(subtitle) as f32 * 16.0;
             ((base + extra) * scale).min(outer_h * 0.22)
         } else {
             0.0
@@ -706,7 +709,8 @@ impl PlotOverlay {
             } else {
                 28.0
             };
-            let extra = Self::extra_title_lines(title) as f32 * 19.0;
+            let extra = Self::extra_title_lines(title) as f32 * 19.0
+                + Self::extra_title_lines(subtitle) as f32 * 16.0;
             ((base + extra) * scale).min(outer.height().max(1.0) * 0.22)
         } else {
             0.0
@@ -2931,7 +2935,7 @@ impl PlotOverlay {
                             ui,
                             Pos2::new(x_screen, border_bottom + label_offset),
                             Align2::CENTER_CENTER,
-                            truncate_label(&label, 14),
+                            label.to_string(),
                             tick_font.clone(),
                             ruler.x_label,
                             x_tick_angle,
@@ -2965,7 +2969,7 @@ impl PlotOverlay {
                             [Pos2::new(x_screen, x_tick.0), Pos2::new(x_screen, x_tick.1)],
                             ruler.x_tick_stroke,
                         );
-                        let text = truncate_label(label, 14);
+                        let text = label.to_string();
                         Self::draw_tick_label(
                             ui,
                             Pos2::new(x_screen, border_bottom + label_offset),
@@ -3027,7 +3031,11 @@ impl PlotOverlay {
                     .filter(|labels| !labels.is_empty())
                 {
                     cat_y = true;
-                    let stride = Self::label_stride(labels, plot_rect.height(), tick_font.size);
+                    let stride = Self::label_stride_vertical(
+                        labels.len(),
+                        plot_rect.height(),
+                        tick_font.size,
+                    );
                     for (label_idx, label) in labels.iter().enumerate() {
                         if label_idx != 0
                             && label_idx != labels.len() - 1
@@ -3098,7 +3106,7 @@ impl PlotOverlay {
                             ruler.x_tick_stroke,
                         );
                         // Label
-                        let text = truncate_label(label, 14);
+                        let text = label.to_string();
                         Self::draw_tick_label(
                             ui,
                             Pos2::new(x_screen, border_bottom + label_offset),
@@ -3112,7 +3120,11 @@ impl PlotOverlay {
                     }
                 } else {
                     cat_y = true;
-                    let stride = Self::label_stride(&labels, plot_rect.height(), tick_font.size);
+                    let stride = Self::label_stride_vertical(
+                        labels.len(),
+                        plot_rect.height(),
+                        tick_font.size,
+                    );
                     // Draw Y categorical labels at integer positions (1..n)
                     for (label_idx, label) in labels.iter().enumerate() {
                         if label_idx != 0
@@ -3707,9 +3719,14 @@ impl PlotOverlay {
         if let Some((second_text, second_style)) = second {
             let first_style = first_style.cloned().unwrap_or_default();
             let second_style = second_style.cloned().unwrap_or_default();
+            // Stack the blocks: each line of the title takes 19 px and each
+            // line of the subtitle 16 px, centred as one block in the band.
+            let first_h = (1 + Self::extra_title_lines(Some(first_text))) as f32 * 19.0 * scale;
+            let second_h = (1 + Self::extra_title_lines(Some(second_text))) as f32 * 16.0 * scale;
+            let top = center.y - (first_h + second_h) / 2.0;
             Self::paint_styled_text(
                 ui.painter(),
-                egui::pos2(center.x, center.y - 8.0 * scale),
+                egui::pos2(center.x, top + first_h / 2.0),
                 Align2::CENTER_CENTER,
                 first_text,
                 Self::style_font_size(&first_style, 16.0, scale),
@@ -3718,7 +3735,7 @@ impl PlotOverlay {
             );
             Self::paint_styled_text(
                 ui.painter(),
-                egui::pos2(center.x, center.y + 9.0 * scale),
+                egui::pos2(center.x, top + first_h + second_h / 2.0),
                 Align2::CENTER_CENTER,
                 second_text,
                 Self::style_font_size(&second_style, 13.0, scale),
@@ -4747,21 +4764,6 @@ impl PlotOverlay {
 #[path = "figure_menu_overlay.rs"]
 mod figure_menu_overlay;
 use figure_menu_overlay::{paint_menu_bar, MenuWidgetState, OpenContextPopup};
-
-fn truncate_label(label: &str, max_len: usize) -> String {
-    if label.chars().count() <= max_len {
-        return label.to_string();
-    }
-    let mut out = String::new();
-    for (i, ch) in label.chars().enumerate() {
-        if i >= max_len - 1 {
-            break;
-        }
-        out.push(ch);
-    }
-    out.push('…');
-    out
-}
 
 fn hit_rect(rect: Rect) -> [f32; 4] {
     [rect.min.x, rect.min.y, rect.max.x, rect.max.y]

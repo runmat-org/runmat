@@ -46,10 +46,14 @@ doc!(MINUS,"calendarDuration.minus","Subtract stored calendar components.",
     "c = calmonths(3) - calmonths(1); n = calmonths(c);",
     "assert(n == 2); assert(iscalendarduration(c));",Matlab);
 doc!(EQ,"calendarDuration.eq","Compare calendar components for equality.",
-    "RunMat comparison returns host double zero/one rather than logical. Corresponding month and day components must either be exactly equal or differ by at most 1e-12. This compares stored components, not equivalent elapsed times anchored to a date. NaN components compare unequal; equal-sign infinities compare equal. Use explicit logical conversion when needed.",
+    "Returns a logical array (calendarDuration.html). Corresponding month and day components must either be exactly equal or differ by at most 1e-12. This compares stored components, not equivalent elapsed times anchored to a date. NaN components compare unequal; equal-sign infinities compare equal. Use explicit logical conversion when needed.",
     "tf = calmonths(2) == calmonths(2);",
-    "assert(isa(tf,'double')); assert(tf == 1);",RunMat);
+    "assert(islogical(tf)); assert(tf == 1);",RunMat);
 doc!(NE,"calendarDuration.ne","Compare calendar components for inequality.",
-    "Returns the double zero/one complement of calendarDuration equality, retaining its component tolerance and NaN/infinity behavior. It is not a logical output and does not compare date-anchored elapsed duration.",
+    "Returns the logical complement of calendarDuration equality, retaining its component tolerance and NaN/infinity behavior. It does not compare date-anchored elapsed duration.",
     "tf = calmonths(2) ~= calmonths(3);",
-    "assert(isa(tf,'double')); assert(tf == 1);",RunMat);
+    "assert(islogical(tf)); assert(tf == 1);",RunMat);
+doc!(SUBSREF,"calendarDuration.subsref","Index the elements of a calendarDuration array.",
+    "Parentheses indexing selects elements with the standard linear, subscript, colon, end and logical index rules and returns a calendarDuration of the selected shape; the month and day components move together (calendarDuration.html). Brace and member indexing are rejected.",
+    "c = calmonths(1:3); m = calmonths(c(2)); r = c([3 1]);",
+    "assert(m == 2); assert(iscalendarduration(r)); assert(isequal(size(r), [1 2]));",Matlab);

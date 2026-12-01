@@ -80,7 +80,9 @@ fn convert_with(
             }
         }
         Value::CharArray(array) => {
-            if crate::builtins::common::shape::effective_rank(&array.shape) > 2 || array.rows != 1 {
+            if crate::builtins::common::shape::effective_rank(&array.shape) > 2
+                || !(array.rows == 1 || (array.rows == 0 && array.cols == 0))
+            {
                 return Err(invalid(
                     "cannot convert multi-row char array to scalar string",
                 ));

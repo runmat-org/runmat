@@ -13,14 +13,14 @@ use crate::{
     IndexResultContext, IndexingSemantics, InheritanceDeclaration, LoweringContext, LoweringResult,
     MemberAccess, MemberName, MethodDeclaration, ModuleId, OperatorKind, PackageName,
     PlaceMutation, PlaceMutationKind, PropertyDeclaration, QualifiedName, ReferenceKind,
-    ReferenceResolution, RequestedOutputCount, ScriptVaultCallPolicy, SourceUnitKind, Span, StmtId,
-    StringLiteral, SymbolName, WorkspaceExportPolicy, WorkspaceVisibility, AWAIT_EXTENSION_NAME,
+    ReferenceResolution, RequestedOutputCount, SourceUnitKind, Span, StmtId, StringLiteral,
+    SymbolName, WorkspaceExportPolicy, WorkspaceVisibility, AWAIT_EXTENSION_NAME,
     NARGIN_BUILTIN_NAME, NARGOUT_BUILTIN_NAME, RUN_BUILTIN_NAME, SPAWN_EXTENSION_NAME,
 };
 use runmat_parser::{BinOp, Expr as AstExpr, Program as AstProgram, Stmt as AstStmt, UnOp};
 use runmat_types::{
     FunctionArgDefaultValue, FunctionArgDim, FunctionArgRangeInclusivity, FunctionArgSizeSpec,
-    FunctionArgValidationLiteral, FunctionArgValidator, ProgramSourceId, SCRIPT_SECRET_BUILTIN,
+    FunctionArgValidationLiteral, FunctionArgValidator, ProgramSourceId,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -80,6 +80,9 @@ struct ScopeFrame {
     external_bindings_visible: bool,
 }
 
+/// The build tool command name; its bare statement form takes no words.
+const BUILD_TOOL_NAME: &str = "buildtool";
+
 struct LoweringCtx {
     assembly: HirAssembly,
     hir_index: HirIndex,
@@ -94,7 +97,6 @@ struct LoweringCtx {
     top_level_await: Vec<bool>,
     runmat_extensions_enabled: bool,
     top_level_await_enabled: bool,
-    script_vault_entry: Option<FunctionId>,
     function_names: HashMap<String, FunctionId>,
     module_function_names: HashMap<ModuleId, HashMap<String, FunctionId>>,
     local_function_name_scopes: Vec<HashMap<String, FunctionId>>,
@@ -313,7 +315,6 @@ impl LoweringCtx {
             top_level_await: Vec::new(),
             runmat_extensions_enabled: context.runmat_extensions_enabled,
             top_level_await_enabled: context.top_level_await_enabled,
-            script_vault_entry: None,
             function_names: HashMap::new(),
             module_function_names: HashMap::new(),
             local_function_name_scopes: Vec::new(),
@@ -474,16 +475,6 @@ impl LoweringCtx {
         if !executable.is_empty() {
             ctx.module = modules_by_source[&primary_source];
             let entry_function = ctx.take_function_id();
-            if context.script_vault_calls == ScriptVaultCallPolicy::SelectedPrimaryScript
-                && context.primary_source.is_some()
-                && ctx.assembly.modules[ctx.module.0].source_unit == SourceUnitKind::ScriptFile
-                && prog.body.iter().enumerate().all(|(ordinal, stmt)| {
-                    source_for(ordinal) == primary_source
-                        || matches!(stmt, AstStmt::Function { .. } | AstStmt::ClassDef { .. })
-                })
-            {
-                ctx.script_vault_entry = Some(entry_function);
-            }
             ctx.assembly.modules[ctx.module.0].synthetic_entry_function = Some(entry_function);
             ctx.assembly.entrypoints.push(HirEntrypoint {
                 id: EntrypointId(ctx.assembly.entrypoints.len()),
@@ -509,6 +500,7 @@ impl LoweringCtx {
             })?;
             let locals = ctx.binding_ids_for_owner(entry_function);
             ctx.assembly.functions.push(HirFunction {
+                source_text: None,
                 id: entry_function,
                 module: ctx.module,
                 parent: None,
@@ -668,7 +660,14 @@ impl LoweringCtx {
             .last()
             .and_then(|aliases| aliases.get(name))
         {
-            if let Some(function) = self.function_names.get(target_name) {
+            // A private target is published either as the primary function of
+            // its own source or as a function declared in the current source.
+            if let Some(function) = self
+                .module_function_names
+                .get(&self.module)
+                .and_then(|names| names.get(target_name))
+                .or_else(|| self.function_names.get(target_name))
+            {
                 return Some(*function);
             }
         }
@@ -1001,10 +1000,13 @@ impl LoweringCtx {
             // Plain calls resolve constructors before scoped functions and builtins.
             // A constructor's object result remains observed even when its name
             // collides with a catalogued no-auto-output builtin.
-            if self
-                .resolve_imported_constructor_target(name, expr.span())?
-                .is_some()
-                || self.class_id_for_name(name).is_some()
+            // An ambiguous wildcard import is not a constructor here: the
+            // expression lowering reports it for a call (`C()`), and a bare
+            // name (`C;`) is left to ordinary variable resolution.
+            if matches!(
+                self.resolve_imported_constructor_target(name, expr.span()),
+                Ok(Some(_))
+            ) || self.class_id_for_name(name).is_some()
             {
                 return Ok(RequestedOutputCount::One);
             }
@@ -1035,6 +1037,13 @@ impl LoweringCtx {
                         RequestedOutputCount::One
                     },
                 );
+            }
+            // MATLAB's `buildtool` returns no outputs. A bare statement that
+            // no binding, local function or path function claims is the
+            // zero-word command; a late workspace variable still wins at run
+            // time through the workspace-first lookup.
+            if name == BUILD_TOOL_NAME {
+                return Ok(RequestedOutputCount::Zero);
             }
             // A catalogued no-auto-output call is an unobserved statement
             // invocation. Its own explicit console effect (if any) is still
@@ -1075,7 +1084,10 @@ impl LoweringCtx {
                 workspace_first_name: None,
                 bare_identifier: false,
             })
-        } else if !needs_dynamic_call_dispatch && requested_outputs.known_count() == Some(1) {
+        } else if !needs_dynamic_call_dispatch
+            && requested_outputs.known_count() == Some(1)
+            && indexing_context != runmat_types::ObjectIndexingContext::Statement
+        {
             HirExprKind::Index(
                 Box::new(base),
                 IndexingSemantics {
@@ -1470,6 +1482,7 @@ impl LoweringCtx {
                         span,
                     });
                     Ok(HirFunction {
+                        source_text: None,
                         id,
                         module: ctx.module,
                         parent,
@@ -2376,6 +2389,7 @@ impl LoweringCtx {
     }
 
     fn lower_stmt_hir(&mut self, stmt: &AstStmt) -> Result<Option<HirStmtNode>, HirError> {
+        runmat_gc_api::safepoint_poll();
         let span = stmt.span();
         let kind = match stmt {
             AstStmt::ExprStmt(expr, suppressed, _) => {
@@ -2394,7 +2408,12 @@ impl LoweringCtx {
                     external_binding_effect,
                     Some(runmat_builtins::BuiltinWorkspaceEffect::LoadsExternalBindings)
                 );
-                let requested_outputs = if *suppressed || loads_external_bindings {
+                // A semicolon hides display only. A call statement runs with
+                // nargout = 0 whether displayed or suppressed: MIR selects it
+                // for named calls, and a call through a variable or a dotted
+                // member (`h()`, `s.g()`) is a statement subscript chain that
+                // the executor invokes with nargout = 0 or indexes for a value.
+                let requested_outputs = if loads_external_bindings {
                     RequestedOutputCount::Zero
                 } else {
                     self.requested_outputs_for_expr_stmt(expr)?
@@ -2407,8 +2426,8 @@ impl LoweringCtx {
                 // Establish this scope's result binding only after resolving
                 // the expression: an initial read of ans is still undefined.
                 // Named-variable display and no-output calls never assign ans.
-                if !*suppressed
-                    && lowered.emits_statement_output()
+                // A suppressed statement assigns ans exactly like a displayed one.
+                if lowered.emits_statement_output()
                     && !matches!(lowered.kind, HirExprKind::Binding(_))
                 {
                     let binding = self.define_binding(
@@ -2642,6 +2661,9 @@ impl LoweringCtx {
                 wildcard: *wildcard,
                 span,
             }),
+            AstStmt::ImportFrom { from, names, .. } => {
+                return self.lower_stmt_hir(&import_from_assignment(from, names, span));
+            }
             AstStmt::Function { .. } | AstStmt::ClassDef { .. } => return Ok(None),
             AstStmt::Switch {
                 expr,
@@ -2837,6 +2859,7 @@ impl LoweringCtx {
     }
 
     fn lower_expr_semantic(&mut self, expr: &AstExpr) -> Result<HirExpr, HirError> {
+        runmat_gc_api::safepoint_poll();
         self.lower_expr_semantic_requested(expr, RequestedOutputCount::One)
     }
 
@@ -2926,6 +2949,17 @@ impl LoweringCtx {
                         .selected_bare_calls
                         .iter()
                         .any(|call| call.name == name)
+                    || name == BUILD_TOOL_NAME
+                    // A bare class or project function name calls it with no
+                    // arguments, the same target `name()` resolves to.
+                    || self.class_id_for_name(name).is_some()
+                    || self.known_project_symbols.contains(name)
+                    // An ambiguous wildcard import leaves the bare name to
+                    // ordinary variable resolution.
+                    || matches!(
+                        self.resolve_imported_constructor_target(name, span),
+                        Ok(Some(_))
+                    )
                 {
                     let mut call = self.call_for_name(
                         name,
@@ -3092,7 +3126,7 @@ impl LoweringCtx {
                 args: args
                     .iter()
                     .map(|arg| {
-                        if name == "buildtool" {
+                        if name == BUILD_TOOL_NAME {
                             if let Ok(word) = runmat_parser::build_tool::command_word(arg) {
                                 return CommandArgument::Word(SymbolName(word));
                             }
@@ -3115,7 +3149,12 @@ impl LoweringCtx {
                     });
                 HirExprKind::FunctionHandle(target)
             }
-            AstExpr::AnonFunc { params, body, span } => {
+            AstExpr::AnonFunc {
+                params,
+                body,
+                text,
+                span,
+            } => {
                 let function_id = self.take_function_id();
                 let function = self.with_scope(
                     function_id,
@@ -3123,11 +3162,21 @@ impl LoweringCtx {
                     FunctionModifiers::default(),
                     false,
                     |ctx| {
+                        // `@(~, x)` ignores an input: each `~` gets its own
+                        // compiler-owned slot (`$` cannot appear in source
+                        // names), so the body can never read it and two
+                        // ignored inputs do not share a binding.
                         let param_ids = params
                             .iter()
-                            .map(|param| {
+                            .enumerate()
+                            .map(|(index, param)| {
+                                let name = if param == "~" {
+                                    format!("__runmat$anon_ignored_{}_{index}", function_id.0)
+                                } else {
+                                    param.clone()
+                                };
                                 ctx.define_binding(
-                                    param,
+                                    &name,
                                     BindingRole::Parameter,
                                     BindingStorage::Lexical,
                                     *span,
@@ -3157,14 +3206,14 @@ impl LoweringCtx {
                         // prepared sequence and rooted function ABI as named
                         // `[varargout{1:nargout}] = ...` forwarding.
                         let body_span = body.span();
-                        let destination = AstStmt::MultiAssign(
+                        let forwarding = AstStmt::MultiAssign(
                             vec![runmat_parser::MultiAssignTarget::LValue(
                                 runmat_parser::LValue::IndexCell(
                                     Box::new(AstExpr::Ident(output_name, body_span)),
                                     vec![AstExpr::Range(
                                         Box::new(AstExpr::Number("1".into(), body_span)),
                                         None,
-                                        Box::new(AstExpr::Ident(nargout_name, body_span)),
+                                        Box::new(AstExpr::Ident(nargout_name.clone(), body_span)),
                                         body_span,
                                     )],
                                 ),
@@ -3173,11 +3222,29 @@ impl LoweringCtx {
                             true,
                             body_span,
                         );
+                        // Called with nargout = 0 (a statement `f()` / `f();`),
+                        // the body runs as a statement: a call body runs at
+                        // nargout = 0, and its value, when it has one, is the
+                        // frame's ans, which the caller receives as the
+                        // optional first output.
+                        let destination = AstStmt::If {
+                            cond: AstExpr::Binary(
+                                Box::new(AstExpr::Ident(nargout_name, body_span)),
+                                runmat_parser::BinOp::Equal,
+                                Box::new(AstExpr::Number("0".into(), body_span)),
+                                body_span,
+                            ),
+                            then_body: vec![AstStmt::ExprStmt(*body.clone(), true, body_span)],
+                            elseif_blocks: Vec::new(),
+                            else_body: Some(vec![forwarding]),
+                            span: body_span,
+                        };
                         let stmt = ctx.lower_stmt_hir(&destination)?.ok_or_else(|| {
                             HirError::new("anonymous result forwarding produced no statement")
                         })?;
                         let locals = ctx.binding_ids_for_owner(function_id);
                         Ok(HirFunction {
+                            source_text: Some(text.clone()),
                             id: function_id,
                             module: ctx.module,
                             parent: match ctx.scopes[ctx.scopes.len() - 2].owner {
@@ -3298,6 +3365,28 @@ impl LoweringCtx {
             AstExpr::Colon(_) => HirExprKind::Colon,
             AstExpr::EndKeyword(_) => HirExprKind::End,
             AstExpr::Member(base, name, _) => {
+                // A package function named without parentheses
+                // (`parallel.defaultProfile`) is a call with no arguments, as
+                // the parenthesized form is.
+                if let AstExpr::Ident(package, _) = &**base {
+                    let qualified_name = format!("{package}.{name}");
+                    if self.lookup_binding(package).is_none()
+                        && self.class_id_for_unqualified_name(package).is_none()
+                        && is_builtin(&qualified_name)
+                    {
+                        return Ok(HirExpr {
+                            id: self.alloc_expr_id(),
+                            kind: HirExprKind::Call(self.call_for_name(
+                                &qualified_name,
+                                Vec::new(),
+                                CallSyntax::Plain,
+                                requested_outputs,
+                                span,
+                            )?),
+                            span,
+                        });
+                    }
+                }
                 let lowered_base = if let AstExpr::Ident(class_name, _) = &**base {
                     if self.lookup_binding(class_name).is_none() {
                         if let Some(qualified) =
@@ -3723,18 +3812,6 @@ impl LoweringCtx {
             (
                 HirCallableRef::Imported(def_path.clone()),
                 CallKind::PackageFunction(def_path),
-            )
-        } else if name == SCRIPT_SECRET_BUILTIN
-            && syntax == CallSyntax::Plain
-            && self.script_vault_entry.is_some_and(|entry| {
-                let scope = self.current_scope();
-                scope.owner == BindingOwner::Function(entry) && !scope.external_bindings_visible
-            })
-        {
-            let builtin = BuiltinId(SCRIPT_SECRET_BUILTIN.to_owned());
-            (
-                HirCallableRef::Builtin(builtin.clone()),
-                CallKind::Builtin(builtin),
             )
         } else {
             (
@@ -4560,5 +4637,43 @@ fn binary_op(op: BinOp) -> OperatorKind {
         BinOp::LessEqual => OperatorKind::LessEqual,
         BinOp::Greater => OperatorKind::Greater,
         BinOp::GreaterEqual => OperatorKind::GreaterEqual,
+    }
+}
+
+/// The builtin an `import … from "…"` line calls: `__runmat_import_from(from)` gives the whole
+/// file, `__runmat_import_from(from, name, …)` one value per name.
+pub const IMPORT_FROM_BUILTIN: &str = "__runmat_import_from";
+
+/// `import * as arm from "arm.part"` as `arm = __runmat_import_from("arm.part")`, and
+/// `import { a, b as c } from "m.module"` as `[a, c] = __runmat_import_from("m.module", "a", "b")`.
+/// The statement is never displayed.
+fn import_from_assignment(
+    from: &str,
+    names: &runmat_parser::ImportFromNames,
+    span: runmat_parser::Span,
+) -> AstStmt {
+    let text = |t: &str| AstExpr::String(format!("\"{}\"", t.replace('"', "\"\"")), span);
+    let mut args = vec![text(from)];
+    match names {
+        runmat_parser::ImportFromNames::Namespace { alias, .. } => {
+            let call = AstExpr::FuncCall(IMPORT_FROM_BUILTIN.to_string(), args, span);
+            AstStmt::Assign(alias.clone(), call, true, span)
+        }
+        runmat_parser::ImportFromNames::Named(list) => {
+            args.extend(list.iter().map(|n| text(&n.name)));
+            let call = AstExpr::FuncCall(IMPORT_FROM_BUILTIN.to_string(), args, span);
+            if let [only] = list.as_slice() {
+                return AstStmt::Assign(only.local().to_string(), call, true, span);
+            }
+            let targets = list
+                .iter()
+                .map(|n| {
+                    runmat_parser::MultiAssignTarget::LValue(runmat_parser::LValue::Var(
+                        n.local().to_string(),
+                    ))
+                })
+                .collect();
+            AstStmt::MultiAssign(targets, call, true, span)
+        }
     }
 }

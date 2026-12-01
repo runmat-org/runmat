@@ -3,8 +3,6 @@ use super::*;
 
 pub(super) struct Guards {
     // Fields drop in declaration order: the original reverse lexical order.
-    #[cfg(not(target_arch = "wasm32"))]
-    _script_vault: Option<runmat_runtime::context::ScriptVaultLease>,
     _source_id: runmat_runtime::source_context::SourceContextGuard,
     _fallback_source: runmat_runtime::source_context::SourceContextGuard,
     _eval_hook: runmat_runtime::interaction::EvalHookGuard,
@@ -37,7 +35,6 @@ impl RunMatSession {
         input: &'a str,
         preserve_layout_var_names: bool,
         return_original_error: bool,
-        #[cfg(not(target_arch = "wasm32"))] vault: Option<ApprovedForegroundScriptVault>,
     ) -> std::result::Result<Prepared<'a>, RunError> {
         let _active = ActiveExecutionGuard::new(self).map_err(|err| {
             RunError::Runtime(
@@ -211,9 +208,6 @@ impl RunMatSession {
             Some(input),
         );
 
-        #[cfg(not(target_arch = "wasm32"))]
-        let (product, script_vault) = self.prepare_interactive_product(input, vault)?;
-        #[cfg(target_arch = "wasm32")]
         let product = self.prepare_interactive_product(input)?;
         let debug_trace =
             product.runtime.allows_value_tracing() && std::env::var("RUNMAT_DEBUG_REPL").is_ok();
@@ -238,8 +232,6 @@ impl RunMatSession {
                 stdin_events,
                 return_original_error,
                 guards: Guards {
-                    #[cfg(not(target_arch = "wasm32"))]
-                    _script_vault: script_vault,
                     _source_id: _source_id_guard,
                     _fallback_source: _fallback_source_guard,
                     _eval_hook: _eval_hook_guard,

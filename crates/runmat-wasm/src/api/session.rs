@@ -1593,9 +1593,11 @@ impl RunMatWasm {
             serde_wasm_bindgen::from_value(id).map_err(|error| js_error(&error.to_string()))?;
         let mut session = self.take_session()?;
         let _authority = self.prepare_browser_draft_selection(&mut session).await?;
-        let result = session.discard_fea_changes(id).await;
-        let result = result.map_err(|error| js_error(&error))?;
-        crate::wire::json_contract_to_js(&result).map_err(|error| js_error(&error.to_string()))
+        session
+            .discard_fea_changes(id)
+            .await
+            .map_err(|error| js_error(&error))?;
+        crate::wire::json_contract_to_js(&()).map_err(|error| js_error(&error.to_string()))
     }
 
     #[wasm_bindgen(js_name = browseFeaSource)]
@@ -2532,6 +2534,8 @@ impl RunMatWasm {
         }
     }
 
+    // One positional argument per JS parameter of the exported createFeaFieldScene.
+    #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = createFeaFieldScene)]
     pub async fn create_fea_field_scene(
         &self,
@@ -2713,6 +2717,28 @@ impl RunMatWasm {
             self.session.borrow_mut().install_host_service(host.clone());
             *selected = Some(host);
         }
+        Ok(())
+    }
+
+    /// Install the page's secret store for getSecret, setSecret and the rest
+    /// of the family. The handler receives `(request, signal)` and resolves
+    /// the reply; runtime/secret_vault.rs documents both shapes.
+    #[wasm_bindgen(js_name = setSecretHandler)]
+    pub fn set_secret_handler(&self, handler: JsValue) -> Result<(), JsValue> {
+        self.ensure_not_disposed()?;
+        if self.in_flight_session.get() {
+            return Err(js_error(
+                "Cannot change the secret handler during execution",
+            ));
+        }
+        let handler = handler
+            .dyn_into::<js_sys::Function>()
+            .map_err(|_| js_error("setSecretHandler expects a Function"))?;
+        self.session
+            .borrow_mut()
+            .install_secret_vault(std::rc::Rc::new(
+                crate::runtime::secret_vault::JsSecretVault::new(handler),
+            ));
         Ok(())
     }
 

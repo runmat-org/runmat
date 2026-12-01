@@ -916,6 +916,30 @@ async fn compose_frozen_source_view_async(
     Ok(out)
 }
 
+/// MATLAB function precedence within one folder puts a MEX file before a
+/// `.m` file of the same name
+/// (https://www.mathworks.com/help/matlab/matlab_prog/function-precedence-order.html).
+/// Such a `.m` file is not composed, so calls reach the MEX module through
+/// dynamic resolution.
+#[cfg(not(target_arch = "wasm32"))]
+async fn shadowed_by_sibling_mex(path: &Path) -> Result<bool, RuntimeError> {
+    if path.extension().and_then(|ext| ext.to_str()) != Some("m") {
+        return Ok(false);
+    }
+    let Some(suffix) = runmat_mex::mex_suffix() else {
+        return Ok(false);
+    };
+    let module = path.with_extension(suffix);
+    runmat_runtime::builtins::common::path_search::path_is_file(&module)
+        .await
+        .map_err(|error| error.into_runtime_error("source resolution"))
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn shadowed_by_sibling_mex(_path: &Path) -> Result<bool, RuntimeError> {
+    Ok(false)
+}
+
 async fn compose_loose_project_async(
     context: &ProjectCompilationContext,
     source_index: &runmat_config::project::ProjectSourceIndex,
@@ -938,6 +962,9 @@ async fn compose_loose_project_async(
             source_paths_equivalent(&path, &context.primary_source_path)
         };
         if is_primary {
+            continue;
+        }
+        if shadowed_by_sibling_mex(&path).await? {
             continue;
         }
         let contents = runmat_filesystem::read_to_string_async(&path).await;
@@ -1439,7 +1466,6 @@ impl RunMatSession {
                         } else {
                             WorkspaceBindings::Session
                         },
-                        runmat_hir::ScriptVaultCallPolicy::Denied,
                         frontend,
                     )
                 }
@@ -1702,20 +1728,18 @@ impl RunMatSession {
         &mut self,
         input: &str,
     ) -> std::result::Result<PreparedExecution, RunError> {
-        self.compile_interactive_input(input, runmat_hir::ScriptVaultCallPolicy::Denied)
+        self.compile_interactive_input(input)
     }
 
     pub(super) fn compile_interactive_input(
         &mut self,
         input: &str,
-        script_vault_calls: runmat_hir::ScriptVaultCallPolicy,
     ) -> std::result::Result<PreparedExecution, RunError> {
         self.compile_input_with_portable_source(
             input,
             None,
             None,
             WorkspaceBindings::Session,
-            script_vault_calls,
             FrontendProfile::default(),
         )
     }
@@ -1783,7 +1807,6 @@ impl RunMatSession {
         portable_source: Option<&crate::ExecutableSource>,
         test_authority: Option<&CapturedTestSourceAuthority<'_>>,
         bindings: WorkspaceBindings,
-        script_vault_calls: runmat_hir::ScriptVaultCallPolicy,
         frontend: FrontendProfile,
     ) -> std::result::Result<PreparedExecution, RunError> {
         let workspace_bindings = match bindings {
@@ -1822,10 +1845,18 @@ impl RunMatSession {
             frozen_initializers,
         ) = {
             let _span = info_span!("runtime.parse").entered();
-            let mut ast = runmat_parser::parse_with_profile(
-                input,
-                frontend.parse_profile(ParserOptions::new(self.compat_mode)),
-            )?;
+            let profile = frontend.parse_profile(ParserOptions::new(self.compat_mode));
+            // At the prompt, a workspace variable keeps `x -1` an expression,
+            // as a name assigned in the same submission does.
+            let mut ast = if repl_submission {
+                runmat_parser::parse_with_profile_and_variables(
+                    input,
+                    profile,
+                    workspace_bindings.keys().map(String::as_str),
+                )?
+            } else {
+                runmat_parser::parse_with_profile(input, profile)?
+            };
             if let Some(authority) = test_authority {
                 authority
                     .select_program(&mut ast, input, self.compat_mode)
@@ -1970,6 +2001,20 @@ impl RunMatSession {
             let source_catalog = companion.source_catalog.take();
             let project_symbol_aliases = std::mem::take(&mut companion.project_symbol_aliases);
             if !companion.statements.is_empty() {
+                let authored = companion
+                    .statements
+                    .iter()
+                    .filter_map(|discovered| match &discovered.statement {
+                        runmat_parser::Stmt::ClassDef { name, .. } => Some(name.clone()),
+                        _ => None,
+                    })
+                    .collect::<HashSet<_>>();
+                for discovered in &mut companion.statements {
+                    super::dynamic::lower_authored_default_constructor(
+                        &mut discovered.statement,
+                        &authored,
+                    );
+                }
                 ast.body.extend(
                     companion
                         .statements
@@ -2019,7 +2064,6 @@ impl RunMatSession {
                         .with_project_symbol_aliases(&project_symbol_aliases)
                         .with_top_level_sources(&source_table.statement_sources)
                         .with_primary_source(primary_source)
-                        .with_script_vault_calls(script_vault_calls)
                         .with_selected_bare_calls(selected_grid_call.as_slice())
                         .with_repl_submission(repl_submission)
                         .with_private_functions(
@@ -2359,10 +2403,12 @@ impl RunMatSession {
         let Some(identifier) = error.identifier.clone() else {
             return;
         };
-        let suffix = identifier
-            .split_once(':')
-            .map(|(_, suffix)| suffix)
-            .unwrap_or(identifier.as_str());
+        // Only the runtime's own namespace is renamed to the session's. A
+        // caller's identifier (`error('pkg:id', ...)`) is part of the
+        // exception's contract and is published unchanged.
+        let Some(suffix) = identifier.strip_prefix("RunMat:") else {
+            return;
+        };
         error.identifier = Some(format!("{}:{suffix}", self.error_namespace));
     }
 
@@ -2628,9 +2674,20 @@ mod source_discovery_tests {
         }
 
         let path = temp.path().join("buildfile.m");
-        let text = "function plan = buildfile()\nplan = buildplan(localfunctions);\nend\n\
-                    function observeTask(~)\n% Verify the original caller positions.\n\
-                    assert(nargin == 1);\nassert(helper('ignored', 7) == 27);\nend";
+        let text = r#"function plan = buildfile()
+plan = buildplan(localfunctions);
+plan.DefaultTasks = "observe";
+end
+function observeTask(~)
+% Verify the original caller positions.
+assert(nargin == 1);
+assert(helper('ignored', 7) == 27);
+fid = fopen('ordered-task.txt','w');
+assert(fid >= 0);
+fprintf(fid,'observe');
+fclose(fid);
+end
+"#;
         fs::write(&path, text).unwrap();
         fs::write(
             temp.path().join("helper.m"),
@@ -2685,22 +2742,36 @@ mod source_discovery_tests {
             task.description(),
             Some("Verify the original caller positions.")
         );
-        let invocation = crate::ProcedureInvocation {
-            target: crate::ProcedureTarget::SemanticFunction(task.origin().function),
-            arguments: vec![runmat_value::Value::string("discarded context")].into(),
-            requested_outputs: 0,
-        };
-        let result = futures::executor::block_on(session.invoke_executable(
-            &unit,
-            invocation,
-            &crate::InvocationControl::default(),
-        ))
-        .expect("invoke the original ordered task and companion through Core");
-        assert!(result.as_slice().is_empty());
-        assert!(
-            unit.portable_envelope().is_err(),
-            "the default transport stays closed"
-        );
+        #[cfg(not(target_arch = "wasm32"))]
+        futures::executor::block_on(async {
+            let control = crate::InvocationControl::default();
+            let selected = session
+                .select_build_file_source(Some(&path), &control)
+                .await
+                .expect("capture the BuildFile in the original session");
+            let output = selected.path.with_file_name("ordered-task.txt");
+            let file = session
+                .compile_selected_build_file_source(selected, &control)
+                .await
+                .expect("compile the captured BuildFile through the default frontend");
+            let plan = session
+                .author_selected_build_file(&file, &control)
+                .await
+                .expect("the original primary must return the authored Plan");
+            assert_eq!(plan.default_tasks().collect::<Vec<_>>(), ["observe"]);
+            let observe = plan.task("observe").expect("select the authored task");
+            assert_eq!(observe.actions().len(), 1);
+            assert_eq!(
+                observe.description(),
+                "Verify the original caller positions."
+            );
+            assert!(!output.exists(), "authoring must not execute the task");
+            session
+                .run_selected_build_plan(&file, &plan, &[], &control)
+                .await
+                .expect("the retained task must accept and discard the actual TaskContext");
+            assert_eq!(fs::read_to_string(output).unwrap(), "observe");
+        });
     }
 
     fn discovered_function_names(discovery: &CompanionSourceDiscovery) -> HashSet<String> {

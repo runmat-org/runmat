@@ -38,13 +38,17 @@ pub(super) async fn extract_local_archive(
     resource_lease: &ArchiveResourceLease,
 ) -> BuiltinResult<Vec<String>> {
     check_resource_lease(resource_lease)?;
-    let file = File::open_on(provider.as_ref(), path).map_err(|err| {
-        unzip_error_with_source(
-            &UNZIP_ERROR_IO,
-            format!("unzip: unable to open '{}': {err}", path.display()),
-            err,
-        )
-    })?;
+    // Browser providers may answer readFile with a Promise (the Desktop
+    // and test providers do), so the archive opens through the async path.
+    let file = File::open_async_on(provider.as_ref(), path)
+        .await
+        .map_err(|err| {
+            unzip_error_with_source(
+                &UNZIP_ERROR_IO,
+                format!("unzip: unable to open '{}': {err}", path.display()),
+                err,
+            )
+        })?;
     check_resource_lease(resource_lease)?;
     extract_archive(
         file,

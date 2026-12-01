@@ -1,7 +1,7 @@
 use super::*;
 #[test]
 fn timer_start_runs_function_callback_and_updates_state() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = timer_test_lock();
     reset_timer_state_for_tests();
     let calls = Arc::new(Mutex::new(0usize));
     let invoker_calls = calls.clone();
@@ -52,7 +52,7 @@ fn timer_start_runs_function_callback_and_updates_state() {
 
 #[test]
 fn timer_stop_claims_stop_callback_once_and_wait_does_not_stop() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = timer_test_lock();
     reset_timer_state_for_tests();
     let calls = Arc::new(Mutex::new(Vec::<String>::new()));
     let recorded = calls.clone();
@@ -85,7 +85,7 @@ fn timer_stop_claims_stop_callback_once_and_wait_does_not_stop() {
 
 #[test]
 fn fixed_rate_drop_counts_missed_slots_without_executing_them() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = timer_test_lock();
     let clock = Arc::new(Mutex::new(Duration::ZERO));
     reset_timer_state_for_tests_with_clock(Some(clock.clone()));
     let calls = Arc::new(Mutex::new(0usize));
@@ -129,7 +129,7 @@ fn fixed_rate_drop_counts_missed_slots_without_executing_them() {
 
 #[test]
 fn fixed_delay_and_fixed_spacing_use_distinct_callback_anchors() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = timer_test_lock();
     for (mode, expected) in [
         ("fixedDelay", Duration::from_millis(250)),
         ("fixedSpacing", Duration::from_millis(350)),
@@ -173,7 +173,7 @@ fn fixed_delay_and_fixed_spacing_use_distinct_callback_anchors() {
 
 #[test]
 fn fixed_rate_queue_runs_due_work_and_error_reports_backlog() {
-    let _lock = TIMER_TEST_LOCK.lock().unwrap();
+    let _lock = timer_test_lock();
     for (busy, expected_calls, expected_error) in [
         ("queue", 4usize, None),
         ("error", 1usize, Some("RunMat:timer:CallbackFailed")),

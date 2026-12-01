@@ -7,10 +7,7 @@ use runmat_cad::regen::kernel::{ExchangeDocument, ExchangeFormat, ExchangePart};
 use runmat_cad_wasm::runtime::regenerate_part;
 use serde_json::Value;
 
-const PLATE: &str = r#"runmat 0.7
-std 1
-
-part plate {
+const PLATE: &str = r#"part plate {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         l2 = line(start = l1.end, end = [80 mm, 50 mm])
@@ -21,10 +18,7 @@ part plate {
 }
 "#;
 
-const IMPORTED: &str = r#"runmat 0.7
-std 1
-
-part housing {
+const IMPORTED: &str = r#"part housing {
     feature step = import(source = "plate.step", digest = "unrecorded")
 }
 "#;
@@ -91,24 +85,22 @@ fn a_part_exports_exact_ap242_and_imports_back_from_the_requests_files() {
     );
 }
 
-const PAIR: &str = r#"runmat 0.7
-std 1
+const PAIR: &str = r#"import { plate } from "."
 
 assembly pair {
-    use part plate as lower
-    use part plate as upper {
-        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 10 mm] } }
+    instance lower : plate
+    instance upper : plate = {
+        placement = offset(translation = [0 mm, 0 mm, 10 mm])
     }
 }
 "#;
 
-const STACK: &str = r#"runmat 0.7
-std 1
+const STACK: &str = r#"import { pair } from "."
 
 assembly stack {
-    use assembly pair as base
-    use assembly pair as top {
-        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 20 mm] } }
+    instance base : pair
+    instance top : pair = {
+        placement = offset(translation = [0 mm, 0 mm, 20 mm])
     }
 }
 "#;
@@ -152,7 +144,7 @@ fn an_assembly_exports_its_hierarchy_and_face_names_as_ap242() {
     // Read back: the stack is 80 x 50 x 40 mm (four 10 mm plates).
     let mut files = files;
     files.insert("/p/stack.step".into(), text);
-    let housing = "runmat 0.7\nstd 1\n\npart housing {\n    feature step = import(source = \"stack.step\", digest = \"unrecorded\")\n}\n";
+    let housing = "part housing {\n    feature step = import(source = \"stack.step\", digest = \"unrecorded\")\n}\n";
     files.insert("/p/housing.part".into(), housing.into());
     let v = call(
         "/p/housing.part",
@@ -214,7 +206,7 @@ fn the_export_call_writes_a_part_and_an_assembly_that_import_back() {
         ("plate.step", step, 0.01),
         ("pair.step", pair["text"].as_str().unwrap(), 0.02),
     ] {
-        let housing = format!("runmat 0.7\nstd 1\n\npart housing {{\n    feature step = import(source = \"{name}\", digest = \"unrecorded\")\n}}\n");
+        let housing = format!("part housing {{\n    feature step = import(source = \"{name}\", digest = \"unrecorded\")\n}}\n");
         let files = serde_json::json!({ format!("/p/{name}"): text, "/p/housing.part": housing });
         let v = call("/p/housing.part", &housing, &files);
         let b = &v["display"]["data"]["bounds"];
@@ -251,10 +243,7 @@ fn the_export_call_writes_a_part_and_an_assembly_that_import_back() {
         .is_some_and(|m| !m.is_empty()));
 }
 
-const TILTED: &str = r#"runmat 0.7
-std 1
-
-part tilted {
+const TILTED: &str = r#"part tilted {
     input depth : length = 10 mm
     input tilt : angle = 0 deg
     sketch s on origin.xy {
@@ -267,12 +256,11 @@ part tilted {
 }
 "#;
 
-const TILTED_STUDY: &str = r#"runmat 0.7
-std 1
+const TILTED_STUDY: &str = r#"import { tilted } from "."
 
 assembly study {
-    use part tilted as arm {
-        configuration = { select = inputs, values = { depth = 12 mm, tilt = -20 deg } }
+    instance arm : tilted = {
+        inputs = { depth = 12 mm, tilt = -20 deg }
     }
 }
 "#;
@@ -316,7 +304,7 @@ fn a_configured_part_with_an_angle_input_exports_and_imports_back() {
 
     let mut files = files;
     files.insert("/p/study.step".into(), text);
-    let housing = "runmat 0.7\nstd 1\n\npart housing {\n    feature step = import(source = \"study.step\", digest = \"unrecorded\")\n}\n";
+    let housing = "part housing {\n    feature step = import(source = \"study.step\", digest = \"unrecorded\")\n}\n";
     files.insert("/p/housing.part".into(), housing.into());
     let v = call(
         "/p/housing.part",
@@ -337,10 +325,7 @@ fn a_configured_part_with_an_angle_input_exports_and_imports_back() {
 
 /// A 60 x 40 x 10 mm plate with a 5 mm blind hole whose 118° drill point is a cone with a
 /// negative semi-angle, and a 6 mm hole with a 12 mm, 90° countersink.
-const CONED: &str = r#"runmat 0.7
-std 1
-
-part coned {
+const CONED: &str = r#"part coned {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [60 mm, 0 mm])
         l2 = line(start = l1.end, end = [60 mm, 40 mm])
@@ -413,7 +398,7 @@ fn a_part_with_a_drill_point_and_a_countersink_exports_a_closed_named_coloured_s
     let file = dir.join("coned.step");
     std::fs::write(&file, &text).unwrap();
     let housing = format!(
-        "runmat 0.7\nstd 1\n\npart housing {{\n    feature step = import(source = \"{}\", digest = \"unrecorded\")\n}}\n",
+        "part housing {{\n    feature step = import(source = \"{}\", digest = \"unrecorded\")\n}}\n",
         // A Windows temp path has backslashes, which a source string must escape.
         file.display().to_string().replace('\\', "\\\\")
     );

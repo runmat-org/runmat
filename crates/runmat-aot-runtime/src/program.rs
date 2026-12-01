@@ -177,6 +177,7 @@ impl ProgramInvocationGuards {
                         )
                     })?;
                 Ok(runmat_runtime::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id,
                     name: function.name.clone(),
                     function: function_id,

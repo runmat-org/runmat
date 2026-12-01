@@ -338,7 +338,7 @@ fn fea_benchmark_conformance_manifest_gates() {
         artifact_root: Some(artifact_root.clone()),
         study_artifact_root: Some(artifact_root.join("studies")),
         // The memory this test harness admits for its runs.
-        publication_staging_bytes: Some(128 * 1024 * 1024),
+        publication_staging_cap_bytes: Some(128 * 1024 * 1024),
     })
     .expect("configure FEA runtime artifact roots for harness");
 

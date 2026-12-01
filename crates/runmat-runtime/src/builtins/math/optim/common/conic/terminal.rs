@@ -58,53 +58,59 @@ where
         Some(certificates) => certificates.infeasibility_certificate(cooperation).await?,
         None => None,
     };
-    Ok(super::recovery::checked_owned(
-        z,
-        model.identity,
-        cooperation,
-        initial,
-        async |candidate: &[BigRational], cooperation: &mut ScalarCooperation| {
-            let mut offset = 0;
-            for cone in model.cones {
-                let size = dimension(cone).expect("validated layout");
-                if !contains(
-                    cone,
-                    candidate[offset..offset + size].iter(),
-                    true,
-                    cooperation,
-                )
-                .await?
-                {
-                    return Ok(false);
-                }
-                offset += size;
+    let mut accept = async |candidate: &[BigRational],
+                            cooperation: &mut ScalarCooperation|
+           -> BuiltinResult<bool> {
+        let mut offset = 0;
+        for cone in model.cones {
+            let size = dimension(cone).expect("validated layout");
+            if !contains(
+                cone,
+                candidate[offset..offset + size].iter(),
+                true,
+                cooperation,
+            )
+            .await?
+            {
+                return Ok(false);
             }
-            for col in 0..model.f.len() {
-                let entries = model.a.colptr[col]..model.a.colptr[col + 1];
-                let Some(sum) = dot(
-                    entries.map(|entry| (model.a.nzval[entry], &candidate[model.a.rowval[entry]])),
-                    cooperation,
-                )
-                .await?
-                else {
-                    return Ok(false);
-                };
-                if !sum.is_zero() {
-                    return Ok(false);
-                }
-                cooperation.completed(1).await?;
-            }
-            let Some(rhs) = dot(model.b.iter().copied().zip(candidate), cooperation).await? else {
+            offset += size;
+        }
+        for col in 0..model.f.len() {
+            let entries = model.a.colptr[col]..model.a.colptr[col + 1];
+            let Some(sum) = dot(
+                entries.map(|entry| (model.a.nzval[entry], &candidate[model.a.rowval[entry]])),
+                cooperation,
+            )
+            .await?
+            else {
                 return Ok(false);
             };
-            if !rhs.is_negative() {
+            if !sum.is_zero() {
                 return Ok(false);
             }
-            domain(candidate, cooperation).await
-        },
-    )
-    .await?
-    .is_some())
+            cooperation.completed(1).await?;
+        }
+        let Some(rhs) = dot(model.b.iter().copied().zip(candidate), cooperation).await? else {
+            return Ok(false);
+        };
+        if !rhs.is_negative() {
+            return Ok(false);
+        }
+        domain(candidate, cooperation).await
+    };
+    if super::recovery::checked_owned(z, model.identity, cooperation, initial, &mut accept)
+        .await?
+        .is_some()
+    {
+        return Ok(true);
+    }
+    // Componentwise rounding cannot reproduce a certificate that combines
+    // rows with unequal weights; solve for one exactly on the numerical support.
+    match super::farkas_repair::propose(model, z, cooperation).await? {
+        Some(candidate) => accept(&candidate, cooperation).await,
+        None => Ok(false),
+    }
 }
 
 pub(crate) async fn descent_ray(

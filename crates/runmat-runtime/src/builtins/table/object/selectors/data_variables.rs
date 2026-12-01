@@ -113,14 +113,18 @@ pub(in crate::builtins::table) fn borrowed_text_equals(
 }
 
 pub(in crate::builtins::table) struct DataVariableMask<'a> {
-    names: &'a StringArray,
+    /// Variable storage; its keys were checked in order against the
+    /// declared VariableNames.
+    names: &'a StructValue,
     bits: HostTypedWorkspace<u8>,
     receipt: HostAllocationReceipt,
 }
 impl DataVariableMask<'_> {
     pub(in crate::builtins::table) fn name(&self, index: usize) -> &str {
-        self.names.data()[index]
-            .as_str()
+        self.names
+            .fields
+            .get_index(index)
+            .map(|(name, _)| name)
             .expect("validated variable name")
     }
     pub(in crate::builtins::table) fn selected(&self, index: usize) -> bool {
@@ -179,7 +183,7 @@ async fn mark_name(
     value: &Value,
     budget: &mut CpuCooperationBudget,
 ) -> BuiltinResult<()> {
-    for index in 0..mask.names.data().len() {
+    for index in 0..mask.names.fields.len() {
         let found = borrowed_text_equals(value, mask.name(index), false)?;
         step(runtime, mask, budget).await?;
         if found {
@@ -245,15 +249,19 @@ pub(in crate::builtins::table) async fn managed_data_variable_mask<'a>(
             ))
         }
     };
-    let names = match properties.fields.get(VARIABLE_NAMES) {
-        Some(Value::StringArray(names)) => names,
+    let declared = match properties
+        .fields
+        .get(VARIABLE_NAMES)
+        .and_then(TextList::read)
+    {
+        Some(names) => names,
         _ => {
             return Err(invalid_variable(
-                "DataVariables: canonical variable names require string-array storage",
+                "DataVariables: canonical variable names require a text list",
             ))
         }
     };
-    let width = names.data().len();
+    let width = declared.len();
     if width != variables.fields.len() {
         return Err(invalid_variable(
             "DataVariables: variable-name count disagrees with storage",
@@ -271,27 +279,16 @@ pub(in crate::builtins::table) async fn managed_data_variable_mask<'a>(
         .temporary_typed::<u8>(runtime, width)
         .map_err(|cause| allocation(runtime, cause))?;
     let mut mask = DataVariableMask {
-        names,
+        names: variables,
         bits,
         receipt,
     };
     let mut budget = runtime.cpu_cooperation();
-    for (index, name) in names.data().iter().enumerate() {
-        let name = name
-            .as_str()
-            .ok_or_else(|| invalid_variable("DataVariables: missing variable name"))?;
-        if !variables.fields.contains_key(name) {
+    for (index, name) in variables.fields.keys().enumerate() {
+        if !declared.matches(index, name) {
             return Err(invalid_variable(
                 "DataVariables: variable names disagree with storage",
             ));
-        }
-        for prior in &names.data()[..index] {
-            if prior.as_str() == Some(name) {
-                return Err(invalid_variable(
-                    "DataVariables: duplicate variable-name metadata",
-                ));
-            }
-            step(runtime, &mask, &mut budget).await?;
         }
         step(runtime, &mask, &mut budget).await?;
     }

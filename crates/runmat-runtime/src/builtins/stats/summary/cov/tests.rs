@@ -130,13 +130,27 @@ fn cov_two_vectors() {
 fn cov_row_vector_scalar_empty_and_paired_matrix_shapes_match_contract() {
     let row = Tensor::new(vec![1.0, 2.0, 3.0], vec![1, 3]).unwrap();
     let Value::Tensor(row_cov) = block_on(cov_builtin(
-        Value::Tensor(row),
+        Value::Tensor(row.clone()),
         crate::builtins::common::test_support::builtin_arguments(Vec::new()),
     ))
     .expect("row covariance") else {
         panic!("expected tensor");
     };
     assert_tensor_close(&row_cov, &[1.0], 1.0e-12);
+    // A distribution fitting one observation keeps its three predictors.
+    // It must not inherit the language cov(row) vector convention.
+    let (mean, covariance) = continuous_observation_moments(&row, CovNormalization::Unbiased)
+        .expect("single observation, three predictors");
+    assert_eq!(mean, [1.0, 2.0, 3.0]);
+    assert_eq!(covariance.shape(), [3, 3]);
+    assert_tensor_close(&covariance, &[0.0; 9], 0.0);
+
+    let x = Tensor::new(vec![1.0, 3.0, 5.0, 9.0], vec![2, 2]).unwrap();
+    let (mean, unbiased) = continuous_observation_moments(&x, CovNormalization::Unbiased).unwrap();
+    let (_, biased) = continuous_observation_moments(&x, CovNormalization::Biased).unwrap();
+    assert_eq!(mean, [2.0, 7.0]);
+    assert_tensor_close(&unbiased, &[2.0, 4.0, 4.0, 8.0], 0.0);
+    assert_tensor_close(&biased, &[1.0, 2.0, 2.0, 4.0], 0.0);
 
     let scalar = Tensor::new(vec![7.0], vec![1, 1]).unwrap();
     let Value::Tensor(scalar_cov) = block_on(cov_builtin(

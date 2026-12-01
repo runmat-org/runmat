@@ -8,8 +8,8 @@
 //!   whose target resolves, through the sub-assemblies among the files, to an occurrence of the
 //!   part (`input.<name> = …` lines and `configuration = …` selections).
 //! - [`rename_region_in_study`]: a region rename reaches a `.fea` study whose geometry reads
-//!   the part (`file = "…/<part>.part"`): `select name "<region>"` in that geometry names the
-//!   part's region and follows. A study's own region names (`region mount : face { … }`) are the
+//!   the part (`design = <part>`, imported from `"…/<part>.part"`): `select name "<region>"` in
+//!   that geometry names the part's region and follows. A study's own region names (`region mount : face { … }`) are the
 //!   study's and stay. Geometry read from another file (a STEP export, another part) is never
 //!   touched, even when its labels spell the same name.
 
@@ -22,11 +22,9 @@ use crate::ids::{FilePath, InputName};
 use crate::modules::{folder_of, normalize, ModuleScope};
 use crate::syntax::edit::{diff_source_in, EditFailure, SourceChange};
 use crate::syntax::{parse_assembly_in, parse_drawing_in, ASSEMBLY, DRAWING};
-use runmat_design_syntax::edit::{apply_edits, TextEdit};
-use runmat_design_syntax::lexical::{tokenize_fea, FeaTokenKind};
-use runmat_design_syntax::{
-    parse_fea, FeaDeclarationKind, FeaExpressionKind, FeaModuleItem, FeaStatementKind,
-};
+use runmat_language::edit::{apply_edits, TextEdit};
+use runmat_language::lexical::{tokenize_fea, FeaTokenKind};
+use runmat_language::{parse_fea, FeaDeclarationKind, FeaModuleItem};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -286,15 +284,10 @@ pub fn rename_region_in_study(
         if decl.kind != FeaDeclarationKind::Geometry {
             continue;
         }
-        let reads = decl.body.statements.iter().any(|s| match &s.kind {
-            FeaStatementKind::Assignment { target, value, .. } => {
-                target.segments.len() == 1
-                    && target.segments[0].text == "file"
-                    && matches!(&value.kind, FeaExpressionKind::String(f) if reads_part(f))
-            }
-            _ => false,
-        });
-        if reads {
+        if module
+            .geometry_file(decl)
+            .is_some_and(|file| reads_part(&file.path))
+        {
             spans.push(decl.body.span);
         }
     }

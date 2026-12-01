@@ -441,10 +441,11 @@ async fn qz_builtin(
     if n != m {
         return Err(invalid("qz matrix dimensions must agree"));
     }
-    let dtype = if dtype_a == NumericDType::F64 || dtype_b == NumericDType::F64 {
-        NumericDType::F64
-    } else {
+    // MATLAB combines single and double operands in single precision.
+    let dtype = if dtype_a == NumericDType::F32 || dtype_b == NumericDType::F32 {
         NumericDType::F32
+    } else {
+        NumericDType::F64
     };
     if matches!(&a, Value::GpuTensor(_)) || matches!(b, Value::GpuTensor(_)) {
         return Err(invalid(
@@ -566,10 +567,11 @@ pub(super) async fn generalized_ordeig(
             "two-input ordeig requires host generalized Schur factors",
         ));
     }
-    let dtype = if dtype_a == NumericDType::F64 || dtype_b == NumericDType::F64 {
-        NumericDType::F64
-    } else {
+    // MATLAB combines single and double operands in single precision.
+    let dtype = if dtype_a == NumericDType::F32 || dtype_b == NumericDType::F32 {
         NumericDType::F32
+    } else {
+        NumericDType::F64
     };
     let real = matches!(
         (aa, bb),

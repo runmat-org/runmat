@@ -3,6 +3,7 @@
 mod convert;
 mod options;
 mod render;
+mod stream;
 
 use convert::value_to_json;
 use options::{
@@ -10,6 +11,7 @@ use options::{
     prepare_option_layout,
 };
 use render::render_json;
+pub(in crate::builtins::io) use stream::{stream_structure_file, StructureFileSink};
 
 use std::collections::BTreeMap;
 use std::fmt::Write as FmtWrite;
@@ -138,9 +140,10 @@ async fn jsonencode_builtin(
     Ok(Value::CharArray(CharArray::new_row(&json_string)))
 }
 
-/// Write struct vectors as an array of objects while sharing the ordinary
-/// JSON leaf conversion, object, and array renderer.
-pub(in crate::builtins::io) fn encode_structure_file(
+/// The whole-document structure-file text; the streaming writer
+/// (`stream_structure_file`) is checked against it.
+#[cfg(test)]
+fn encode_structure_file(
     value: &Value,
     pretty_print: bool,
     convert_inf_and_nan: bool,

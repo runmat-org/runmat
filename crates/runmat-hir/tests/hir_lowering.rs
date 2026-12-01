@@ -37,7 +37,8 @@ fn implicit_ans_has_one_current_scope_binding_only_after_value_expression() {
         bindings[0].workspace_visibility,
         WorkspaceVisibility::ImplicitAns
     );
-    for source in ["1 + 1;\n", "disp(7)\n", "answer = 42;\nanswer\n"] {
+    // A suppressed value expression (`1 + 1;`) sets ans like a displayed one.
+    for source in ["disp(7)\n", "answer = 42;\nanswer\n"] {
         assert!(
             !lower_semantic(source)
                 .bindings
@@ -575,7 +576,22 @@ fn bare_builtin_identifier_statement_preserves_requested_output_count() {
         call.bare_identifier,
         "bare builtin identifier calls should retain source syntax"
     );
-    assert_eq!(call.requested_outputs, RequestedOutputCount::Zero);
+    // The bare form requests what `rand;` with parentheses requests; MIR
+    // decides whether the statement runs at nargout 0.
+    let explicit = lower_semantic("rand();");
+    let explicit_entry = explicit.modules[0].synthetic_entry_function.unwrap();
+    let explicit_function = explicit
+        .functions
+        .iter()
+        .find(|function| function.id == explicit_entry)
+        .unwrap();
+    let HirStmtKind::ExprStmt(explicit_expr, _) = &explicit_function.body.statements[0].kind else {
+        panic!("expected expression statement");
+    };
+    let HirExprKind::Call(explicit_call) = &explicit_expr.kind else {
+        panic!("expected a call");
+    };
+    assert_eq!(call.requested_outputs, explicit_call.requested_outputs);
 }
 
 #[test]
@@ -2082,30 +2098,24 @@ fn expr_stmt_output_policy_controls_binding_call_lowering_shape() {
         .find(|function| function.id == entry)
         .unwrap();
 
-    let HirStmtKind::ExprStmt(expr_unsuppressed, false) = &function.body.statements[1].kind else {
-        panic!("expected unsuppressed expression statement");
-    };
-    let HirExprKind::Index(_, indexing) = &expr_unsuppressed.kind else {
-        panic!("unsuppressed expression statement should lower as paren indexing");
-    };
-    assert!(matches!(indexing.kind, IndexKind::Paren));
-    assert!(matches!(
-        indexing.result_context,
-        IndexResultContext::ReadSingle
-    ));
-
-    let HirStmtKind::ExprStmt(expr_suppressed, true) = &function.body.statements[2].kind else {
-        panic!("expected semicolon-suppressed expression statement");
-    };
-    let HirExprKind::SubscriptChain(chain) = &expr_suppressed.kind else {
-        panic!("suppressed bound parentheses must retain the actual receiver route");
-    };
-    assert!(matches!(&chain.root.kind, HirExprKind::Binding(_)));
-    assert_eq!(chain.sequence_use, runmat_types::SequenceUse::Discard);
-    assert_eq!(
-        chain.context,
-        runmat_types::ObjectIndexingContext::Statement
-    );
+    // A call statement through a variable runs at nargout = 0 whether
+    // displayed or suppressed: both forms are the same statement subscript
+    // chain, which the executor invokes (a callable) or indexes (a value).
+    for (index, suppressed) in [(1, false), (2, true)] {
+        let HirStmtKind::ExprStmt(expr, flag) = &function.body.statements[index].kind else {
+            panic!("expected expression statement");
+        };
+        assert_eq!(*flag, suppressed);
+        let HirExprKind::SubscriptChain(chain) = &expr.kind else {
+            panic!("bound parentheses must retain the actual receiver route");
+        };
+        assert!(matches!(&chain.root.kind, HirExprKind::Binding(_)));
+        assert_eq!(chain.sequence_use, runmat_types::SequenceUse::RequireSingle);
+        assert_eq!(
+            chain.context,
+            runmat_types::ObjectIndexingContext::Statement
+        );
+    }
 }
 
 #[test]

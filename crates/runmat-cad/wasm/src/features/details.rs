@@ -23,9 +23,9 @@ fn mm(v: f64) -> Value {
     json!({ "form": "quantity", "value": v, "unit": "mm" })
 }
 
-/// The picks of `references`, at least `n` of them.
-fn refs(values: &Values, n: usize, what: &str) -> Result<Vec<String>, EditFailure> {
-    let all = picks_of(values, "references");
+/// The picks of `id`, at least `n` of them.
+fn at_least(values: &Values, id: &str, n: usize, what: &str) -> Result<Vec<String>, EditFailure> {
+    let all = picks_of(values, id);
     if all.len() < n {
         return Err(model(format!("pick {what}")));
     }
@@ -33,42 +33,46 @@ fn refs(values: &Values, n: usize, what: &str) -> Result<Vec<String>, EditFailur
 }
 
 /// A curve pick: a reference-curve or sketch feature, else an edge.
-fn curve(pick: &str, picks: &Picks) -> Result<Value, EditFailure> {
+pub(super) fn curve(pick: &str, picks: &Picks) -> Result<Value, EditFailure> {
     if let Some(id) = pick.strip_prefix("feature:") {
         return Ok(json!({ "curve": "feature", "feature": id }));
     }
     match picks.sketch(pick) {
         Ok(sketch) => Ok(json!({ "curve": "sketch", "sketch": sketch })),
-        Err(_) => Ok(json!({ "curve": "edge", "edge": picks.reference(pick)? })),
+        Err(_) => Ok(
+            json!({ "curve": "edge", "edge": picks.reference_of(pick, &["edge"], "an edge or a curve")? }),
+        ),
     }
 }
 
+/// Each type takes its own pick fields (the catalog shows only that type's), and a pick of the
+/// wrong kind is refused here, before the axis is written.
 fn axis(values: &Values, picks: &Picks) -> Result<Value, EditFailure> {
     Ok(match text(values, "type", "edge") {
         "edge" => {
-            let r = refs(values, 1, "a linear edge")?;
-            json!({ "axis": "of_edge", "edge": picks.reference(&r[0])? })
+            let e = one(values, "edge", "a linear edge")?;
+            json!({ "axis": "of_edge", "edge": picks.reference_of(&e, &["edge"], "a linear edge")? })
         }
         "two_planes" => {
-            let r = refs(values, 2, "two planes or planar faces")?;
+            let r = at_least(values, "planes", 2, "two planes or planar faces")?;
             json!({ "axis": "two_planes", "a": picks.plane(&r[0])?, "b": picks.plane(&r[1])? })
         }
         "two_points" => {
-            let r = refs(values, 2, "two points or vertices")?;
+            let r = at_least(values, "points", 2, "two points or vertices")?;
             json!({ "axis": "through", "a": picks.point(&r[0])?, "b": picks.point(&r[1])? })
         }
         "cylinder" => {
-            let r = refs(values, 1, "a cylindrical or conical face")?;
-            json!({ "axis": "of_face", "face": picks.reference(&r[0])? })
+            let f = one(values, "face", "a cylindrical or conical face")?;
+            json!({ "axis": "of_face", "face": picks.reference_of(&f, &["face"], "a cylindrical or conical face")? })
         }
         "point_face" => {
-            let r = refs(values, 2, "a point and a plane or planar face")?;
-            // Either order: the one that lowers as a point is the point.
-            let (p, f) = match picks.point(&r[0]) {
-                Ok(p) => (p, picks.plane(&r[1])?),
-                Err(_) => (picks.point(&r[1])?, picks.plane(&r[0])?),
-            };
-            json!({ "axis": "normal", "plane": f, "through": p })
+            let p = one(values, "point", "the point the axis passes through")?;
+            let f = one(
+                values,
+                "plane",
+                "the plane or planar face the axis is normal to",
+            )?;
+            json!({ "axis": "normal", "plane": picks.plane(&f)?, "through": picks.point(&p)? })
         }
         other => return Err(model(format!("there is no `{other}` axis"))),
     })
@@ -80,20 +84,21 @@ fn point(values: &Values, picks: &Picks) -> Result<Value, EditFailure> {
             "point_def": "at",
             "at": { "point": "coords", "x": value(values, "x", "mm")?, "y": value(values, "y", "mm")?, "z": value(values, "z", "mm")? },
         }),
-        "center" | "face_center" => {
-            let r = refs(values, 1, "a circular edge or a face")?;
-            json!({ "point_def": "center_of", "of": picks.reference(&r[0])? })
+        "center" => {
+            let e = one(values, "edge", "a circular edge")?;
+            json!({ "point_def": "center_of", "of": picks.reference_of(&e, &["edge"], "a circular edge")? })
+        }
+        "face_center" => {
+            let f = one(values, "face", "a face")?;
+            json!({ "point_def": "center_of", "of": picks.reference_of(&f, &["face"], "a face")? })
         }
         "intersection" => {
-            let r = refs(values, 2, "an axis or edge and a plane or face")?;
-            let (a, p) = match picks.axis(&r[0]) {
-                Ok(a) => (a, picks.plane(&r[1])?),
-                Err(_) => (picks.axis(&r[1])?, picks.plane(&r[0])?),
-            };
-            json!({ "point_def": "intersection", "axis": a, "plane": p })
+            let a = one(values, "axis", "an axis or edge")?;
+            let p = one(values, "plane", "a plane or face")?;
+            json!({ "point_def": "intersection", "axis": picks.axis(&a)?, "plane": picks.plane(&p)? })
         }
         "along_curve" => {
-            let r = refs(values, 1, "the edge or curve")?;
+            let c = one(values, "curve", "the edge or curve")?;
             let t = values
                 .get("parameter")
                 .and_then(Value::as_f64)
@@ -101,7 +106,7 @@ fn point(values: &Values, picks: &Picks) -> Result<Value, EditFailure> {
             if !(0.0..=1.0).contains(&t) {
                 return Err(model("the point sits a fraction 0 to 1 of the way along"));
             }
-            json!({ "point_def": "on_curve", "curve": curve(&r[0], picks)?, "parameter": { "form": "number", "value": t } })
+            json!({ "point_def": "on_curve", "curve": curve(&c, picks)?, "parameter": { "form": "number", "value": t } })
         }
         other => return Err(model(format!("there is no `{other}` point"))),
     })
@@ -217,7 +222,7 @@ mod tests {
     use serde_json::{json, Value};
 
     /// A 40 x 20 x 10 plate with a 6 mm bore, an open rib sketch on its top and a logo sketch.
-    const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n        c1 = circle(center = [20 mm, 10 mm], radius = 3 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    sketch logo on feature.body.face.end {\n        g1 = line(start = [4 mm, 4 mm], end = [10 mm, 4 mm])\n        g2 = line(start = [10 mm, 4 mm], end = [10 mm, 8 mm])\n        g3 = line(start = [10 mm, 8 mm], end = [4 mm, 8 mm])\n        g4 = line(start = [4 mm, 8 mm], end = [4 mm, 4 mm])\n    }\n    sketch web on origin.zx {\n        w1 = line(start = [10 mm, 5 mm], end = [20 mm, 30 mm])\n    }\n}\n";
+    const PLATE: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n        c1 = circle(center = [20 mm, 10 mm], radius = 3 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    sketch logo on feature.body.face.end {\n        g1 = line(start = [4 mm, 4 mm], end = [10 mm, 4 mm])\n        g2 = line(start = [10 mm, 4 mm], end = [10 mm, 8 mm])\n        g3 = line(start = [10 mm, 8 mm], end = [4 mm, 8 mm])\n        g4 = line(start = [4 mm, 8 mm], end = [4 mm, 4 mm])\n    }\n    sketch web on origin.zx {\n        w1 = line(start = [10 mm, 5 mm], end = [20 mm, 30 mm])\n    }\n}\n";
 
     /// Applies `command` and returns the new text, which must regenerate with no error.
     fn added(command: &str, values: Value) -> String {
@@ -279,17 +284,14 @@ mod tests {
 
     #[test]
     fn reference_axes_points_and_frames_from_the_canvas() {
-        let t = added("part.axis", json!({ "type": "edge", "references": [EDGE] }));
+        let t = added("part.axis", json!({ "type": "edge", "edge": EDGE }));
         assert!(t.contains("feature axis1 = "), "{t}");
         let t = added(
             "part.axis",
-            json!({ "type": "two_planes", "references": ["origin:top", "origin:front"] }),
+            json!({ "type": "two_planes", "planes": ["origin:top", "origin:front"] }),
         );
         assert!(t.contains("feature axis1 = "), "{t}");
-        let t = added(
-            "part.axis",
-            json!({ "type": "cylinder", "references": [BORE] }),
-        );
+        let t = added("part.axis", json!({ "type": "cylinder", "face": BORE }));
         assert!(t.contains("feature axis1 = "), "{t}");
         let t = added(
             "part.point",
@@ -298,7 +300,7 @@ mod tests {
         assert!(t.contains("feature point1 = ") && t.contains("7 mm"), "{t}");
         let t = added(
             "part.point",
-            json!({ "type": "along_curve", "references": [EDGE], "parameter": 0.25 }),
+            json!({ "type": "along_curve", "curve": EDGE, "parameter": 0.25 }),
         );
         assert!(t.contains("feature point1 = ") && t.contains("0.25"), "{t}");
         let t = added(
@@ -306,5 +308,55 @@ mod tests {
             json!({ "type": "face", "face": [TOP] }),
         );
         assert!(t.contains("feature frame1 = "), "{t}");
+        // The centre of a circular edge is written here; the OCCT host's tests rebuild it
+        // (this kernel draws no circles).
+        let request = json!({ "command": "part.point", "values": { "type": "center", "edge": "edges_between(feature.body.face.side(s1.c1), feature.body.face.end)" } });
+        let out: Value = serde_json::from_str(&edit_json(
+            "/p/plate.part",
+            PLATE,
+            &Files::new(),
+            &request.to_string(),
+        ))
+        .unwrap();
+        assert_eq!(out["ok"], true, "{out}");
+    }
+
+    /// Applies `command` and returns its refusal; nothing is written.
+    fn refused(command: &str, values: Value) -> String {
+        let request = json!({ "command": command, "values": values });
+        let out: Value = serde_json::from_str(&edit_json(
+            "/p/plate.part",
+            PLATE,
+            &Files::new(),
+            &request.to_string(),
+        ))
+        .unwrap();
+        assert_eq!(out["ok"], false, "{command}: {out}");
+        out["message"].as_str().unwrap_or_default().to_owned()
+    }
+
+    #[test]
+    fn a_pick_of_the_wrong_kind_is_refused_before_the_datum_is_written() {
+        let m = refused("part.axis", json!({ "type": "cylinder", "face": EDGE }));
+        assert!(m.contains("is an edge"), "{m}");
+        let m = refused("part.axis", json!({ "type": "edge", "edge": TOP }));
+        assert!(m.contains("is a face"), "{m}");
+        let m = refused("part.point", json!({ "type": "face_center", "face": EDGE }));
+        assert!(m.contains("is an edge"), "{m}");
+        let m = refused("part.point", json!({ "type": "along_curve", "curve": TOP }));
+        assert!(m.contains("is a face"), "{m}");
+        let m = refused(
+            "part.chamfer",
+            json!({ "type": "equal", "edges": ["vertex_of(feature.body.face.side(s1.l1), feature.body.face.side(s1.l2), feature.body.face.end)"], "distance": 1 }),
+        );
+        assert!(m.contains("is a vertex"), "{m}");
+        let m = refused(
+            "part.chamfer",
+            json!({ "type": "vertex", "vertices": [EDGE], "distance": 1, "distance2": 1 }),
+        );
+        assert!(m.contains("is an edge"), "{m}");
+        // Sheet metal commands need a sheet: this plate has none.
+        let m = refused("sheet-metal.hem", json!({ "edges": [EDGE] }));
+        assert!(m.contains("base flange"), "{m}");
     }
 }

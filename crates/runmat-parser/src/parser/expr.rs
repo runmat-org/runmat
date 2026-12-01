@@ -503,12 +503,13 @@ impl Parser {
                 }
                 Token::At => {
                     let start = info.position;
+                    let first_token = self.pos - 1;
                     if self.consume(&Token::LParen) {
                         let mut params = Vec::new();
                         if !self.consume(&Token::RParen) {
-                            params.push(self.expect_ident_syntax()?);
+                            params.push(self.expect_ident_or_tilde()?);
                             while self.consume(&Token::Comma) {
-                                params.push(self.expect_ident_syntax()?);
+                                params.push(self.expect_ident_or_tilde()?);
                             }
                             if !self.consume(&Token::RParen) {
                                 return Err(self.error_with_expected(
@@ -519,9 +520,11 @@ impl Parser {
                         }
                         let body = self.parse_nested_expr()?;
                         let span = self.span_from(start, body.span().end);
+                        let text = self.anonymous_function_text(first_token, self.pos);
                         Ok(Expr::AnonFunc {
                             params,
                             body: Box::new(body),
+                            text,
                             span,
                         })
                     } else {
@@ -590,69 +593,84 @@ impl Parser {
     }
 
     fn parse_matrix(&mut self) -> Result<Expr, SyntaxError> {
+        let rows = self.parse_element_rows(Token::RBracket)?;
+        Ok(Expr::Tensor(rows, Span::default()))
+    }
+
+    /// Rows of a `[...]` or `{...}` literal. Elements are separated by commas
+    /// or whitespace and rows by semicolons, the same in both brackets.
+    fn parse_element_rows(&mut self, close: Token) -> Result<Vec<Vec<Expr>>, SyntaxError> {
         self.skip_newlines();
         let mut rows = Vec::new();
-        if self.peek_token() == Some(&Token::RBracket) {
-            return Ok(Expr::Tensor(rows, Span::default()));
+        if self.peek_token() == Some(&close) {
+            return Ok(rows);
         }
         loop {
             self.skip_newlines();
-            if self.peek_token() == Some(&Token::RBracket) {
+            if self.peek_token() == Some(&close) {
                 break;
             }
-            let mut row = Vec::new();
-            row.push(self.parse_matrix_expr()?);
-            loop {
-                if self.consume(&Token::Newline) {
-                    continue;
-                }
-                if self.consume(&Token::Comma) {
-                    row.push(self.parse_matrix_expr()?);
-                    continue;
-                }
-                if matches!(
-                    self.peek_token(),
-                    Some(Token::Semicolon) | Some(Token::RBracket)
-                ) {
-                    break;
-                }
-                match self.peek_token() {
-                    Some(token)
-                        if token.can_be_identifier()
-                            || matches!(
-                                token,
-                                Token::Integer
-                                    | Token::RadixInteger
-                                    | Token::Float
-                                    | Token::Str
-                                    | Token::LParen
-                                    | Token::LBracket
-                                    | Token::LBrace
-                                    | Token::At
-                                    | Token::Plus
-                                    | Token::Minus
-                                    | Token::Colon
-                                    | Token::True
-                                    | Token::False
-                            ) =>
-                    {
-                        row.push(self.parse_matrix_expr()?);
-                    }
-                    _ => {
-                        break;
-                    }
-                }
-            }
+            let row = self.parse_literal_row(close.clone())?;
             rows.push(row);
-            if self.consume(&Token::Semicolon) {
+            if self.consume(&Token::Semicolon) || self.consume(&Token::Newline) {
                 self.skip_newlines();
+                while self.consume(&Token::Semicolon) {
+                    self.skip_newlines();
+                }
                 continue;
             } else {
                 break;
             }
         }
         self.skip_newlines();
-        Ok(Expr::Tensor(rows, Span::default()))
+        Ok(rows)
+    }
+
+    /// One row of a matrix or cell literal. Elements separate by commas or
+    /// whitespace; the row ends at `;`, a line break (a `...` continuation
+    /// never reaches the parser) or the closing token. A trailing comma
+    /// before the row end is allowed.
+    fn parse_literal_row(&mut self, close: Token) -> Result<Vec<Expr>, SyntaxError> {
+        let mut row = vec![self.parse_matrix_expr()?];
+        loop {
+            if self.peek_token() == Some(&Token::Newline) {
+                break;
+            }
+            if self.consume(&Token::Comma) {
+                match self.peek_token() {
+                    Some(Token::Newline | Token::Semicolon) => break,
+                    Some(token) if *token == close => break,
+                    _ => {}
+                }
+                row.push(self.parse_matrix_expr()?);
+                continue;
+            }
+            match self.peek_token() {
+                Some(token)
+                    if token.can_be_identifier()
+                        || matches!(
+                            token,
+                            Token::Integer
+                                | Token::RadixInteger
+                                | Token::Float
+                                | Token::Str
+                                | Token::LParen
+                                | Token::LBracket
+                                | Token::LBrace
+                                | Token::At
+                                | Token::Plus
+                                | Token::Minus
+                                | Token::Colon
+                                | Token::True
+                                | Token::False
+                        ) =>
+                {
+                    row.push(self.parse_matrix_expr()?);
+                }
+                _ => break,
+            }
+        }
+        Ok(row)
     }
 
     fn parse_matrix_expr(&mut self) -> Result<Expr, SyntaxError> {
@@ -664,30 +682,7 @@ impl Parser {
     }
 
     fn parse_cell(&mut self) -> Result<Expr, SyntaxError> {
-        let mut rows = Vec::new();
-        self.skip_newlines();
-        if self.peek_token() == Some(&Token::RBrace) {
-            return Ok(Expr::Cell(rows, Span::default()));
-        }
-        loop {
-            self.skip_newlines();
-            if self.peek_token() == Some(&Token::RBrace) {
-                break;
-            }
-            let mut row = Vec::new();
-            row.push(self.parse_nested_expr()?);
-            while self.consume(&Token::Comma) {
-                row.push(self.parse_nested_expr()?);
-            }
-            rows.push(row);
-            if self.consume(&Token::Semicolon) {
-                self.skip_newlines();
-                continue;
-            } else {
-                break;
-            }
-        }
-        self.skip_newlines();
+        let rows = self.parse_element_rows(Token::RBrace)?;
         Ok(Expr::Cell(rows, Span::default()))
     }
 

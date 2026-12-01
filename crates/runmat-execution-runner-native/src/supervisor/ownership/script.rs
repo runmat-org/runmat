@@ -108,9 +108,6 @@ impl DurableScriptWorkerGrant<'_> {
             return Err(invalid("Script staging differs from its lease-owned job"));
         }
         self.validate(config, request, graph)?;
-        if let Some(attachments) = attachments {
-            attachments.require_data_only().map_err(invalid)?;
-        }
         self.lease.validate_graph_hook_capture(attachments)
     }
 }

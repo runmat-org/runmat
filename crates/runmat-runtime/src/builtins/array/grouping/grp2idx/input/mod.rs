@@ -33,7 +33,11 @@ impl GroupingInput {
             Value::String(value) => Ok(text::scalar(value)),
             Value::Cell(value) => text::cellstr(value),
             Value::CharArray(value) => text::characters(value),
-            Value::Object(value) if value.is_class(runmat_types::standard::CATEGORICAL) => {
+            // Legacy nominal arrays group like categorical arrays (stats/grp2idx.html).
+            Value::Object(value)
+                if value.is_class(runmat_types::standard::CATEGORICAL)
+                    || value.is_class(runmat_types::standard::NOMINAL) =>
+            {
                 categorical::prepare(value)
             }
             Value::Object(value) if value.is_class(runmat_types::standard::DATETIME) => {

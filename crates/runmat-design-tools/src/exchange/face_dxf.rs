@@ -11,18 +11,20 @@ fn fail(message: String) -> ToolError {
     ToolError::new("invalid_arguments", message)
 }
 
-/// The DXF text of the face `pick` (its reference text, as the canvas picks it) of the part.
+/// The DXF text of the face `pick` (its reference text, as the canvas picks it) of the part,
+/// regenerated in the workspace `files` so its module imports resolve.
 pub fn face_dxf(
     path: &str,
     text: &str,
+    files: &runmat_cad_wasm::runtime::Files,
     pick: &str,
     configuration: Option<&str>,
 ) -> Result<String, ToolError> {
-    let part = runmat_cad_wasm::runtime::regenerate_part_in(
+    let part = runmat_cad_wasm::runtime::regenerate_part_configured_in_files(
         path,
         text,
+        files,
         configuration,
-        &Default::default(),
     )
     .map_err(|d| {
         ToolError::new(

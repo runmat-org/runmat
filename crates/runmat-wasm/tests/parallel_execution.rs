@@ -58,6 +58,47 @@ end
     assert_no_error(&payload, "browser scheduler messages");
 }
 
+/// The browser session opens no listening ports: pctconfig() reports
+/// portrange 0 and an empty hostname, and changing a setting is refused
+/// after validation, leaving the settings unchanged.
+#[wasm_bindgen_test]
+async fn browser_pctconfig_reports_and_refuses_settings() {
+    let options = Object::new();
+    Reflect::set(&options, &JsValue::from_str("enableGpu"), &JsValue::FALSE).unwrap();
+    let runtime = runmat_wasm::init_runmat(options.into()).await.unwrap();
+    let source = r#"
+config = pctconfig();
+assert(isstruct(config) && isequal(fieldnames(config), {'portrange'; 'hostname'}));
+assert(isequal(config.portrange, 0));
+assert(ischar(config.hostname) && isempty(config.hostname));
+caught = '';
+message = '';
+try
+  pctconfig('hostname', 'fdm4', 'portrange', [21000 22000]);
+catch err
+  caught = err.identifier;
+  message = err.message;
+end
+assert(strcmp(caught, 'RunMat:pctconfig:UnavailableInBrowser'), caught);
+assert(contains(message, 'not yet available in the browser in this release'), message);
+caught = '';
+try
+  pctconfig('portrange', [3 2]);
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:pctconfig:InvalidPortRange'), caught);
+config = pctconfig();
+assert(isequal(config.portrange, 0) && isempty(config.hostname));
+answer = 1;
+"#;
+    let payload = runtime
+        .execute_request_js(source_request("browser-pctconfig.m", source, 1))
+        .await
+        .expect("browser pctconfig request completes");
+    assert_no_error(&payload, "browser pctconfig");
+}
+
 /// Language errors arrive in the payload, not as a rejected promise.
 fn assert_no_error(payload: &JsValue, label: &str) {
     let error = Reflect::get(payload, &JsValue::from_str("error")).unwrap();

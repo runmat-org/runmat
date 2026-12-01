@@ -699,7 +699,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn emits_basic_warning() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         let result = warning_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![Value::from("Hello world!")],
@@ -719,7 +721,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn emits_warning_with_identifier_and_format() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         let args = vec![
             Value::from("runmat:demo:test"),
@@ -740,7 +744,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn off_suppresses_warning() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         let state = warning_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![Value::from("off"), Value::from("all")],
@@ -758,7 +764,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn once_only_emits_first_warning() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         let state = warning_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![Value::from("once"), Value::from("all")],
@@ -786,7 +794,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn error_mode_promotes_to_error() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         let previous = warning_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![Value::from("error"), Value::from("all")],
@@ -806,7 +816,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn query_returns_state_struct() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         warning_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![Value::from("off"), Value::from("runmat:demo:test")],
@@ -828,7 +840,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn state_struct_restores_mode() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         let snapshot = warning_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![Value::from("query"), Value::from("all")],
@@ -856,7 +870,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn set_mode_backtrace_via_state() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         let prev = warning_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![Value::from("on"), Value::from("backtrace")],
@@ -875,7 +891,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn set_mode_verbose_via_state() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         let prev = warning_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![Value::from("on"), Value::from("verbose")],
@@ -894,7 +912,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn special_mode_rejects_invalid_state() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         let err = unwrap_error(
             warning_builtin(crate::builtins::common::test_support::builtin_arguments(
@@ -913,7 +933,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn set_mode_last_requires_identifier() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         let err = unwrap_error(
             warning_builtin(crate::builtins::common::test_support::builtin_arguments(
@@ -944,7 +966,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn default_returns_snapshot() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         warning_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![Value::from("off"), Value::from("runmat:demo:snapshot")],
@@ -977,7 +1001,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn default_special_modes_reset() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         warning_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![Value::from("on"), Value::from("verbose")],
@@ -1006,7 +1032,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn query_backtrace_and_verbose() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         warning_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![Value::from("on"), Value::from("verbose")],
@@ -1027,7 +1055,9 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn apply_state_struct_special_modes() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         let mut backtrace = runmat_value::UnboundedStructValueBuilder::new();
         backtrace
@@ -1083,7 +1113,9 @@ pub(crate) mod tests {
 
     #[test]
     fn warning_gates_nonscalar_integer_format_arrays() {
-        let _guard = TEST_LOCK.lock().expect("test lock");
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_manager();
         let values = Value::Tensor(
             Tensor::new_integer(IntegerStorage::U64(vec![1, u64::MAX]), vec![1, 2])

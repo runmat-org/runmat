@@ -362,7 +362,7 @@ pub(crate) fn loads(
         .filter(|c| !c.is_empty() && *c != "default");
     let density = files
         .get(&part)
-        .and_then(|t| crate::mass::part_mass(&part, t, configuration).ok())
+        .and_then(|t| crate::mass::part_mass(&part, t, files, configuration).ok())
         .and_then(|r| r.parts.first().and_then(|p| p.density));
     Ok(Handoff {
         file: part.rsplit('/').next().unwrap_or(&part).to_owned(),

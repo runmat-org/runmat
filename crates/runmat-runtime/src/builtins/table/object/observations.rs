@@ -50,10 +50,7 @@ pub(crate) fn table_select_observations_owned(
         }
     };
     let names = match props.fields.get(ROW_NAMES) {
-        Some(Value::StringArray(names)) if names.data().is_empty() => None,
-        Some(names @ Value::Cell(values)) if values.data().is_empty() => {
-            Some(super::row_names::select_owned(runtime, names, 0, &[])?)
-        }
+        Some(names) if TextList::read(names).is_some_and(|names| names.is_empty()) => None,
         Some(names) => Some(super::row_names::select_owned(
             runtime, names, height, rows,
         )?),
@@ -156,8 +153,9 @@ pub(crate) fn table_replace_observations_owned(
         .map(RootedValue::value)
         .or_else(|| props.fields.get(ROW_NAMES));
     match names {
-        Some(Value::StringArray(names))
-            if names.data().is_empty() || names.data().len() == height => {}
+        Some(names)
+            if TextList::read(names)
+                .is_some_and(|names| names.is_empty() || names.len() == height) => {}
         _ => {
             return Err(invalid_variable(
                 "table RowNames must be empty or match the new observation count",

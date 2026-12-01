@@ -6,10 +6,10 @@ use crate::builtins::table::import::parquet_temporal::{
 };
 use crate::builtins::table::import::{ParquetWriteAxis, PARQUET_AXIS_METADATA};
 use arrow_array::{
-    builder::{LargeListBuilder, LargeStringBuilder},
-    ArrayRef, BooleanArray, Float32Array, Float64Array, Int16Array, Int32Array, Int64Array,
-    Int8Array, LargeStringArray, RecordBatch, StructArray, Time64MicrosecondArray,
-    TimestampMicrosecondArray, UInt16Array, UInt32Array, UInt64Array, UInt8Array,
+    builder::LargeStringBuilder, ArrayRef, BooleanArray, Float32Array, Float64Array, Int16Array,
+    Int32Array, Int64Array, Int8Array, LargeStringArray, RecordBatch, StructArray,
+    Time64MicrosecondArray, TimestampMicrosecondArray, UInt16Array, UInt32Array, UInt64Array,
+    UInt8Array,
 };
 use arrow_schema::{Field, Schema};
 use parquet::arrow::arrow_writer::ArrowWriterOptions;
@@ -28,8 +28,9 @@ pub(super) fn encode(
     variables: &StructValue,
     options: Options,
     axis: Option<ParquetWriteAxis<'_>>,
+    row_names: Option<(String, Vec<String>)>,
 ) -> BuiltinResult<Vec<u8>> {
-    if original_names.is_empty() && axis.is_none() {
+    if original_names.is_empty() && axis.is_none() && row_names.is_none() {
         return Err(invalid("a Parquet file needs at least one variable"));
     }
     if original_names.len() != options.names.len() {
@@ -47,28 +48,27 @@ pub(super) fn encode(
             let column_error = |cause: crate::RuntimeError| {
                 invalid(format!("variable '{original}': {}", cause.message()))
             };
-            if let Value::Object(object) = value {
-                if object.is_class(runmat_types::standard::CATEGORICAL) {
-                    let categories =
-                        parquet_category::encode(object, height).map_err(column_error)?;
-                    let field = Field::new(
-                        name,
-                        categories.array.data_type().clone(),
-                        categories.array.is_nullable(),
-                    )
-                    .with_dict_is_ordered(categories.ordinal)
-                    .with_metadata(categories.metadata);
-                    return Ok((field, categories.array));
-                }
-            }
-            let array = column(value, height, legacy).map_err(column_error)?;
-            Ok((
-                Field::new(name, array.data_type().clone(), array.is_nullable()),
-                array,
-            ))
+            field_and_column(name, value, height, legacy).map_err(column_error)
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
-    let axis_count = usize::from(axis.is_some());
+    let axis_count = usize::from(axis.is_some()) + usize::from(row_names.is_some());
+    if let Some((name, labels)) = row_names {
+        if options.names.contains(&name) {
+            return Err(invalid(
+                "row-name column name conflicts with an exported variable name",
+            ));
+        }
+        let array: ArrayRef = Arc::new(
+            labels
+                .iter()
+                .map(|label| Some(label.as_str()))
+                .collect::<LargeStringArray>(),
+        );
+        analyzed.insert(
+            0,
+            (Field::new(name, array.data_type().clone(), false), array),
+        );
+    }
     if let Some(axis) = axis {
         if options.names.contains(&axis.name) {
             return Err(invalid(
@@ -157,16 +157,39 @@ fn column_shape(shape: &[usize], height: usize) -> bool {
     shape.first() == Some(&height) && shape.iter().skip(1).all(|&extent| extent == 1)
 }
 
-fn column(value: &Value, height: usize, legacy: bool) -> BuiltinResult<ArrayRef> {
-    column_inner(value, height, legacy, true)
-}
-
-fn column_inner(
+/// One table variable as an Arrow field and column. Categorical variables
+/// keep their dictionary, ordinal flag and category metadata at any depth.
+fn field_and_column(
+    name: &str,
     value: &Value,
     height: usize,
     legacy: bool,
-    allow_nested: bool,
-) -> BuiltinResult<ArrayRef> {
+) -> BuiltinResult<(Field, ArrayRef)> {
+    if let Value::Object(object) = value {
+        if object.is_class(runmat_types::standard::CATEGORICAL) {
+            let categories = parquet_category::encode(object, height)?;
+            let field = Field::new(
+                name,
+                categories.array.data_type().clone(),
+                categories.array.is_nullable(),
+            )
+            .with_dict_is_ordered(categories.ordinal)
+            .with_metadata(categories.metadata);
+            return Ok((field, categories.array));
+        }
+    }
+    let array = column(value, height, legacy)?;
+    Ok((
+        Field::new(name, array.data_type().clone(), array.is_nullable()),
+        array,
+    ))
+}
+
+fn column(value: &Value, height: usize, legacy: bool) -> BuiltinResult<ArrayRef> {
+    column_inner(value, height, legacy)
+}
+
+fn column_inner(value: &Value, height: usize, legacy: bool) -> BuiltinResult<ArrayRef> {
     let array: ArrayRef = match value {
         Value::Num(value) if height == 1 => {
             Arc::new(Float64Array::from(vec![(!value.is_nan()).then_some(*value)]))
@@ -225,10 +248,7 @@ fn column_inner(
         }
         Value::Cell(value) if column_shape(&value.shape, height) => {
             if value.data().iter().any(|item| !matches!(item, Value::CharArray(_))) {
-                if !allow_nested {
-                    return Err(invalid("nested table children must be flat columns"));
-                }
-                return string_list_column(value.data());
+                return list_column(value.data(), legacy);
             }
             let mut text = LargeStringBuilder::new();
             for item in value.data() {
@@ -243,7 +263,10 @@ fn column_inner(
             }
             Arc::new(text.finish())
         }
-        Value::Object(object) if allow_nested && object.is_class(runmat_types::standard::TABLE) => {
+        Value::Object(object)
+            if object.is_class(runmat_types::standard::TABLE)
+                || object.is_class(runmat_types::standard::TIMETABLE) =>
+        {
             nested_table_column(object, height, legacy)?
         }
         _ if crate::builtins::duration::is_duration_object(value) => {
@@ -261,72 +284,177 @@ fn column_inner(
     Ok(array)
 }
 
-fn string_list_column(cells: &[Value]) -> BuiltinResult<ArrayRef> {
-    let mut lists = LargeListBuilder::new(LargeStringBuilder::new());
+/// MATLAB cells other than cellstr become Arrow LargeList arrays
+/// (www.mathworks.com/help/matlab/import_export/datatype-mappings-matlab-parquet.html,
+/// "cell"): each cell holds one list element, a vector of one type, a string
+/// array, or a nested cell for a list of lists. Missing strings and NaN
+/// values are null list items; an empty array is an empty list.
+fn list_column(cells: &[Value], legacy: bool) -> BuiltinResult<ArrayRef> {
+    let mut children = Vec::with_capacity(cells.len());
     for item in cells {
-        match item {
-            Value::String(value) => lists.values().append_option(value.as_str()),
-            Value::StringArray(values) if column_shape(values.shape(), values.data().len()) => {
-                for value in values.data() {
-                    lists.values().append_option(value.as_str());
-                }
-            }
-            _ => {
-                return Err(invalid(
-                    "LIST cells must contain string scalars or string column vectors",
-                ))
-            }
-        }
-        // An empty typed vector still produces a present list of length zero.
-        lists.append(true);
+        children.push(list_item(item, legacy)?);
     }
-    Ok(Arc::new(lists.finish()))
+    let child_type = children
+        .iter()
+        .find(|child| !child.is_empty())
+        .or_else(|| children.first())
+        .map(|child| child.data_type().clone())
+        .unwrap_or(arrow_schema::DataType::Float64);
+    let mut offsets = Vec::with_capacity(children.len() + 1);
+    offsets.push(0_i64);
+    let mut parts: Vec<ArrayRef> = Vec::with_capacity(children.len());
+    for child in children {
+        let child = if child.data_type() == &child_type {
+            child
+        } else if child.is_empty() {
+            arrow_array::new_empty_array(&child_type)
+        } else {
+            return Err(invalid(format!(
+                "LIST cells must hold one element type; found {} and {}",
+                child_type,
+                child.data_type()
+            )));
+        };
+        let last = *offsets.last().expect("first offset");
+        offsets.push(last + child.len() as i64);
+        parts.push(child);
+    }
+    let refs = parts.iter().map(|part| part.as_ref()).collect::<Vec<_>>();
+    let values = if refs.is_empty() {
+        arrow_array::new_empty_array(&child_type)
+    } else {
+        arrow_select::concat::concat(&refs).map_err(codec_error)?
+    };
+    let field = Arc::new(Field::new_list_field(child_type, true));
+    Ok(Arc::new(
+        arrow_array::LargeListArray::try_new(
+            field,
+            arrow_buffer::OffsetBuffer::new(offsets.into()),
+            values,
+            None,
+        )
+        .map_err(codec_error)?,
+    ))
 }
 
+fn list_item(item: &Value, legacy: bool) -> BuiltinResult<ArrayRef> {
+    let vector = |shape: &[usize]| {
+        let count: usize = shape.iter().product();
+        let non_unit = shape.iter().filter(|&&extent| extent != 1).count();
+        (non_unit <= 1 || count == 0).then_some(count)
+    };
+    let len = match item {
+        Value::Cell(cell) => return list_column(cell.data(), legacy),
+        Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::String(_) => Some(1),
+        Value::CharArray(chars) if chars.rows <= 1 => {
+            let text = if chars.cols == 0 {
+                String::new()
+            } else {
+                scalar_text(item, "LIST text")?
+            };
+            return Ok(Arc::new(LargeStringArray::from(vec![text.as_str()])));
+        }
+        Value::Tensor(value) => vector(value.shape()),
+        Value::LogicalArray(value) => vector(&value.shape),
+        Value::StringArray(value) => vector(value.shape()),
+        _ => None,
+    }
+    .ok_or_else(|| {
+        invalid("LIST cells must hold vectors, string arrays, character vectors, or cells")
+    })?;
+    if len == 0 && matches!(item, Value::Tensor(_)) {
+        return Ok(arrow_array::new_empty_array(
+            &arrow_schema::DataType::Float64,
+        ));
+    }
+    flat_values(item, len, legacy)
+}
+
+/// A vector of `len` values in column-major order, whatever its orientation.
+fn flat_values(item: &Value, len: usize, legacy: bool) -> BuiltinResult<ArrayRef> {
+    match item {
+        Value::Tensor(value) => {
+            let column = value.clone().reshape(vec![len, 1]).map_err(invalid)?;
+            column_inner(&Value::Tensor(column), len, legacy)
+        }
+        Value::LogicalArray(value) => Ok(Arc::new(BooleanArray::from(
+            value.data.iter().map(|&bit| bit != 0).collect::<Vec<_>>(),
+        ))),
+        Value::StringArray(value) => Ok(Arc::new(
+            value
+                .data()
+                .iter()
+                .map(|text| text.as_str())
+                .collect::<LargeStringArray>(),
+        )),
+        other => column_inner(other, len, legacy),
+    }
+}
+
+/// A nested table or timetable becomes an Arrow Struct. Its row names, or a
+/// nested timetable's row times, are a leading field named for the first
+/// dimension (www.mathworks.com/help/matlab/import_export/datatype-mappings-matlab-parquet.html,
+/// "nested table" and "nested timetable"). Children may be any supported
+/// variable, including further tables and LIST cells.
 fn nested_table_column(
     object: &ObjectInstance,
     height: usize,
     legacy: bool,
 ) -> BuiltinResult<ArrayRef> {
     use crate::builtins::table::{
-        selected_row_names, table_height, table_variable_names_from_object, table_variables_ref,
+        table_height, table_variable_names_from_object, table_variables_ref,
     };
     if object.selected_class().is_some()
         || object.has_native_payload()
         || table_height(object)? != height
-        || selected_row_names(object, &[])?.is_some()
     {
         return Err(invalid(
-            "nested tables must have the same height and no row names",
+            "nested tables must have the same height as the table",
         ));
     }
     let names = table_variable_names_from_object(object)?;
     let variables =
         table_variables_ref(object)?.ok_or_else(|| invalid("missing nested variable storage"))?;
-    if names.is_empty() {
-        return Err(invalid(
-            "a nested Parquet table needs at least one variable",
+    let mut fields = Vec::with_capacity(names.len() + 1);
+    let mut columns = Vec::with_capacity(names.len() + 1);
+    if let Some(axis) = crate::builtins::table::import::parquet_write_axis(object, height)
+        .map_err(|cause| invalid(cause.message()))?
+    {
+        let array = column(axis.value, height, legacy)?;
+        fields.push(Field::new(
+            axis.name,
+            array.data_type().clone(),
+            array.is_nullable(),
         ));
+        columns.push(array);
     }
-    let mut fields = Vec::with_capacity(names.len());
-    let mut columns = Vec::with_capacity(names.len());
+    if let Some((name, labels)) =
+        crate::builtins::table::import::parquet_write_row_names(object, height)
+            .map_err(|cause| invalid(cause.message()))?
+    {
+        let array: ArrayRef = Arc::new(
+            labels
+                .iter()
+                .map(|label| Some(label.as_str()))
+                .collect::<LargeStringArray>(),
+        );
+        fields.push(Field::new(name, array.data_type().clone(), false));
+        columns.push(array);
+    }
     for name in names {
         let value = variables
             .fields
             .get(&name)
             .ok_or_else(|| invalid("missing nested table variable"))?;
-        let array = column_inner(value, height, legacy, false)?;
-        if !crate::builtins::table::import::plain_nested_parquet_field(array.data_type()) {
-            return Err(invalid(
-                "nested tables require supported flat string, double, integer, or logical columns",
-            ));
-        }
-        fields.push(Field::new(
-            name,
-            array.data_type().clone(),
-            array.is_nullable(),
-        ));
+        let (field, array) = field_and_column(&name, value, height, legacy)
+            .map_err(|cause| invalid(format!("nested variable '{name}': {}", cause.message())))?;
+        fields.push(field);
         columns.push(array);
+    }
+    if fields.is_empty() {
+        return Err(invalid(
+            "a nested Parquet table needs at least one variable",
+        ));
     }
     Ok(Arc::new(
         StructArray::try_new(fields.into(), columns, None).map_err(codec_error)?,
@@ -449,8 +577,212 @@ mod tests {
     use parquet::basic::{LogicalType, TimeUnit as ParquetTimeUnit};
     use runmat_value::{zoned_datetime::PosixInstant, NumericStorage, StringElement, Tensor};
 
+    /// Documented nested forms (www.mathworks.com/help/matlab/import_export/datatype-mappings-matlab-parquet.html):
+    /// table row names become a leading variable; non-cellstr cells become
+    /// LargeList columns (numeric, logical, string, nested cells); nested
+    /// tables and timetables become Structs carrying their row names or
+    /// row times and any child type.
+    #[test]
+    fn parquetwrite_encodes_row_names_lists_and_nested_structs() {
+        let _files = crate::builtins::common::test_support::filesystem::native_files();
+        use arrow_array::{LargeListArray, StructArray as Structs};
+        use runmat_value::CellArray;
+        let call = |name: &str, args: Vec<Value>| {
+            futures::executor::block_on(crate::call_builtin_async(name, &args))
+                .unwrap()
+                .value()
+                .clone()
+        };
+        let num = |data: Vec<f64>, rows: usize, cols: usize| {
+            Value::Tensor(Tensor::new(data, vec![rows, cols]).unwrap())
+        };
+        let cell = |items: Vec<Value>, rows: usize, cols: usize| {
+            Value::Cell(CellArray::new(items, rows, cols).unwrap())
+        };
+        let text = |items: &[&str]| {
+            cell(
+                items.iter().map(|item| Value::from(*item)).collect(),
+                1,
+                items.len(),
+            )
+        };
+        let logical = |bits: Vec<u8>, cols: usize| {
+            Value::LogicalArray(runmat_value::LogicalArray::new(bits, vec![1, cols]).unwrap())
+        };
+        let strings = |items: Vec<StringElement>, cols: usize| {
+            Value::StringArray(
+                runmat_value::StringArray::from_elements_unbounded(items, vec![1, cols]).unwrap(),
+            )
+        };
+        // T = table({[1 2 3]; NaN; zeros(1,0)}, {true; [false true]; logical([])},
+        //     {["x" "y"]; string(missing); "z"}, {{[1 2], 3}; {}; {4}}, RowNames={'a','b','c'})
+        let table_t = call(
+            "table",
+            vec![
+                cell(
+                    vec![
+                        num(vec![1., 2., 3.], 1, 3),
+                        Value::Num(f64::NAN),
+                        num(vec![], 1, 0),
+                    ],
+                    3,
+                    1,
+                ),
+                cell(
+                    vec![
+                        Value::Bool(true),
+                        logical(vec![0, 1], 2),
+                        logical(vec![], 0),
+                    ],
+                    3,
+                    1,
+                ),
+                cell(
+                    vec![
+                        strings(vec![StringElement::text("x"), StringElement::text("y")], 2),
+                        strings(vec![StringElement::Missing], 1),
+                        Value::string("z"),
+                    ],
+                    3,
+                    1,
+                ),
+                cell(
+                    vec![
+                        cell(vec![num(vec![1., 2.], 1, 2), Value::Num(3.)], 1, 2),
+                        cell(vec![], 0, 0),
+                        cell(vec![Value::Num(4.)], 1, 1),
+                    ],
+                    3,
+                    1,
+                ),
+                Value::from("VariableNames"),
+                text(&["nums", "flags", "words", "deep"]),
+                Value::from("RowNames"),
+                text(&["a", "b", "c"]),
+            ],
+        );
+        let categories = call(
+            "categorical",
+            vec![Value::StringArray(
+                runmat_value::StringArray::new(vec!["a".into(), "b".into()], vec![2, 1]).unwrap(),
+            )],
+        );
+        let inner = call(
+            "table",
+            vec![
+                num(vec![1., 2.], 2, 1),
+                categories,
+                cell(vec![num(vec![1., 2.], 1, 2), num(vec![], 0, 0)], 2, 1),
+                Value::from("VariableNames"),
+                text(&["p", "c", "l"]),
+                Value::from("RowNames"),
+                text(&["r1", "r2"]),
+            ],
+        );
+        let row_times = call("hours", vec![num(vec![1., 2.], 2, 1)]);
+        let tt = call(
+            "timetable",
+            vec![
+                row_times,
+                num(vec![5., 6.], 2, 1),
+                Value::from("VariableNames"),
+                text(&["v"]),
+            ],
+        );
+        let table_n = call(
+            "table",
+            vec![
+                num(vec![1., 2.], 2, 1),
+                inner,
+                tt,
+                Value::from("VariableNames"),
+                text(&["x", "inner", "tt"]),
+            ],
+        );
+        let values = vec![table_t, table_n];
+        for (name, table) in ["T", "N"].iter().zip(values) {
+            let Value::Object(object) = &table else {
+                panic!("{name} must be a table")
+            };
+            let names = crate::builtins::table::table_variable_names_from_object(object).unwrap();
+            let rows = crate::builtins::table::table_height(object).unwrap();
+            let variables = crate::builtins::table::table_variables_ref(object)
+                .unwrap()
+                .unwrap();
+            let no_options: BuiltinArguments = RootedValues::new(Vec::new()).unwrap().into();
+            let opts = Options::parse(no_options.view(), names.clone(), rows).unwrap();
+            let row_names =
+                crate::builtins::table::import::parquet_write_row_names(object, rows).unwrap();
+            let encoded = encode(rows, &names, variables, opts, None, row_names).unwrap();
+            let reader =
+                ParquetRecordBatchReaderBuilder::try_new(bytes::Bytes::from(encoded)).unwrap();
+            let schema = reader.schema().clone();
+            let batch = reader.build().unwrap().next().unwrap().unwrap();
+            if *name == "T" {
+                // The first dimension name of the table (RunMat's default).
+                assert!(schema.field(0).name().starts_with("Row"));
+                assert_eq!(schema.field(0).data_type(), &DataType::LargeUtf8);
+                let nums = batch
+                    .column(1)
+                    .as_any()
+                    .downcast_ref::<LargeListArray>()
+                    .unwrap();
+                assert_eq!(nums.value_offsets(), &[0, 3, 4, 4]);
+                assert_eq!(nums.value_type(), DataType::Float64);
+                assert!(nums.values().is_null(3), "NaN is a null list item");
+                let flags = batch
+                    .column(2)
+                    .as_any()
+                    .downcast_ref::<LargeListArray>()
+                    .unwrap();
+                assert_eq!(flags.value_type(), DataType::Boolean);
+                assert_eq!(flags.value_offsets(), &[0, 1, 3, 3]);
+                let words = batch
+                    .column(3)
+                    .as_any()
+                    .downcast_ref::<LargeListArray>()
+                    .unwrap();
+                assert_eq!(words.value_type(), DataType::LargeUtf8);
+                assert!(words.values().is_null(2));
+                let deep = batch
+                    .column(4)
+                    .as_any()
+                    .downcast_ref::<LargeListArray>()
+                    .unwrap();
+                assert!(matches!(deep.value_type(), DataType::LargeList(_)));
+                assert_eq!(deep.value_offsets(), &[0, 2, 2, 3]);
+            } else {
+                let inner = batch.column(1).as_any().downcast_ref::<Structs>().unwrap();
+                let fields = inner
+                    .fields()
+                    .iter()
+                    .map(|field| field.name().as_str())
+                    .collect::<Vec<_>>();
+                assert!(fields[0].starts_with("Row"));
+                assert_eq!(fields[1..], ["p", "c", "l"]);
+                assert!(matches!(
+                    inner.column(2).data_type(),
+                    DataType::Dictionary(_, _)
+                ));
+                assert!(matches!(
+                    inner.column(3).data_type(),
+                    DataType::LargeList(_)
+                ));
+                let tt = batch.column(2).as_any().downcast_ref::<Structs>().unwrap();
+                assert_eq!(tt.fields()[0].name(), "Time");
+                assert_eq!(
+                    tt.column(0).data_type(),
+                    &DataType::Time64(TimeUnit::Microsecond)
+                );
+            }
+        }
+    }
+
     #[test]
     fn parquetwrite_emits_exact_columns_and_row_groups() {
+        // Real files written and read back: keep a mock provider installed by
+        // another test off this thread.
+        let _files = crate::builtins::common::test_support::filesystem::native_files();
         let exact = vec![u64::MAX, 1 << 55, 7];
         let data =
             Tensor::from_numeric_storage(NumericStorage::U64(exact.clone()), vec![3, 1]).unwrap();
@@ -537,7 +869,7 @@ mod tests {
             .map(str::to_owned)
             .to_vec();
         let opts = Options::parse(args.view(), names.clone(), 3).unwrap();
-        let encoded = encode(3, &names, &vars, opts, None).unwrap();
+        let encoded = encode(3, &names, &vars, opts, None, None).unwrap();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("time.parquet");
         std::fs::write(&path, &encoded).unwrap();
@@ -926,7 +1258,15 @@ mod tests {
                 expected
             );
         }
-        let wrong_element = Value::Cell(CellArray::new(vec![Value::Num(1.0)], 1, 1).unwrap());
+        // A numeric cell is a documented LIST element (MATLAB cell -> LargeList).
+        let numeric_element = Value::Cell(CellArray::new(vec![Value::Num(1.0)], 1, 1).unwrap());
+        let list = column(&numeric_element, 1, false).unwrap();
+        assert!(
+            matches!(list.data_type(), DataType::LargeList(item) if item.data_type() == &DataType::Float64)
+        );
+        let wrong_element = Value::Cell(
+            CellArray::new(vec![Value::Struct(runmat_value::StructValue::new())], 1, 1).unwrap(),
+        );
         assert!(matches!(
             column(&wrong_element, 1, false),
             Err(error) if error.identifier() == Some("RunMat:parquetwrite:InvalidArgument")
@@ -961,7 +1301,7 @@ mod tests {
         let Value::Object(object) = &mut source else {
             panic!("expected timetable");
         };
-        set_timetable_row_times(None, object, Some(row_times)).unwrap();
+        set_timetable_row_times(None, object, Some(row_times), None).unwrap();
         let properties = table_public_properties(object).unwrap();
         let dimensions = Value::StringArray(
             runmat_value::StringArray::new(
@@ -1071,12 +1411,9 @@ mod tests {
                 .unwrap()
                 .fields
                 .get("DimensionNames"),
-            Some(&Value::StringArray(
-                runmat_value::StringArray::new(
-                    vec!["Capture_Time".into(), "Variables".into()],
-                    vec![1, 2],
-                )
-                .unwrap()
+            Some(&crate::builtins::table::cellstr_value(
+                &["Capture_Time", "Variables"],
+                [1, 2]
             )),
         );
         let named = read(
@@ -1093,10 +1430,9 @@ mod tests {
             ["elapsed"]
         );
         let properties = table_public_properties(&named).unwrap();
-        let Value::StringArray(dims) = &properties.fields["DimensionNames"] else {
-            panic!("dimension names");
-        };
-        assert_eq!(dims.data()[0].as_str(), Some("civil"));
+        let (dims, _) =
+            crate::builtins::table::text_list_strings(&properties.fields["DimensionNames"]);
+        assert_eq!(dims[0], "civil");
         let explicit = duration_object_from_days_tensor(
             None,
             Tensor::new(vec![0.25, 0.125, 0.25], vec![1, 3]).unwrap(),

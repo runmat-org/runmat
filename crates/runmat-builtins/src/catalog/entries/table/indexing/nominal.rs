@@ -5,7 +5,8 @@ mod documentation;
 use documentation::{
     ADDLEVELS_DOCUMENTATION, DROPLEVELS_DOCUMENTATION, GETLABELS_DOCUMENTATION,
     GETLEVELS_DOCUMENTATION, ISLEVEL_DOCUMENTATION, ISUNDEFINED_DOCUMENTATION,
-    LEVELCOUNTS_DOCUMENTATION, SETLABELS_DOCUMENTATION, SUBSREF_DOCUMENTATION,
+    LEVELCOUNTS_DOCUMENTATION, MERGELEVELS_DOCUMENTATION, REORDERLEVELS_DOCUMENTATION,
+    SETLABELS_DOCUMENTATION, SUBSREF_DOCUMENTATION,
 };
 
 const A: BuiltinParamDescriptor = BuiltinParamDescriptor {
@@ -137,6 +138,55 @@ const DROPLEVELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 const ADDLEVELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "B = nominal.addlevels(A, newlevels)",
+        inputs: &[
+            A,
+            BuiltinParamDescriptor {
+                name: "newlevels",
+                ..QUERY
+            },
+        ],
+        outputs: &[UPDATED],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: ERRORS,
+};
+const MERGELEVELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "B = nominal.mergelevels(A, oldlevels)",
+            inputs: &[
+                A,
+                BuiltinParamDescriptor {
+                    name: "oldlevels",
+                    ..QUERY
+                },
+            ],
+            outputs: &[UPDATED],
+        },
+        BuiltinSignatureDescriptor {
+            label: "B = nominal.mergelevels(A, oldlevels, newlevel)",
+            inputs: &[
+                A,
+                BuiltinParamDescriptor {
+                    name: "oldlevels",
+                    ..QUERY
+                },
+                BuiltinParamDescriptor {
+                    name: "newlevel",
+                    ..QUERY
+                },
+            ],
+            outputs: &[UPDATED],
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: ERRORS,
+};
+const REORDERLEVELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "B = nominal.reorderlevels(A, newlevels)",
         inputs: &[
             A,
             BuiltinParamDescriptor {
@@ -306,6 +356,24 @@ pub(super) const SUBSREF_ENTRY: BuiltinCatalogEntry = super::entry(
     SUBSREF_DOCUMENTATION,
     &SUBSREF_DESCRIPTOR,
     super::inference::nominal_subsref,
+    false,
+    &[],
+);
+pub(super) const MERGELEVELS_ENTRY: BuiltinCatalogEntry = super::entry(
+    BuiltinCatalogProvenance::new(file!(), module_path!()),
+    "nominal.mergelevels",
+    MERGELEVELS_DOCUMENTATION,
+    &MERGELEVELS_DESCRIPTOR,
+    super::inference::nominal_mergelevels,
+    false,
+    &[],
+);
+pub(super) const REORDERLEVELS_ENTRY: BuiltinCatalogEntry = super::entry(
+    BuiltinCatalogProvenance::new(file!(), module_path!()),
+    "nominal.reorderlevels",
+    REORDERLEVELS_DOCUMENTATION,
+    &REORDERLEVELS_DESCRIPTOR,
+    super::inference::nominal_reorderlevels,
     false,
     &[],
 );

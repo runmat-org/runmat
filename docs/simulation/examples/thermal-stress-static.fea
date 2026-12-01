@@ -1,3 +1,5 @@
+import { steel } from "./thermal-stress-static.materials.module"
+
 geometry bar {
     file = "./geometry/bar.step"
     units = mm
@@ -11,21 +13,6 @@ mesh bar on geometry.bar {
         order = quadratic
         target_size = 0.05 m
         maximum_deviation = 0.001 m
-    }
-}
-
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
-    }
-    thermal {
-        reference_temperature = 293.15 K
-        modulus_temperature_coefficient = 0 K^-1
-        conductivity = 45 W/m/K
-        specific_heat = 500 J/kg/K
-        expansion_coefficient = 0.000012 K^-1
     }
 }
 

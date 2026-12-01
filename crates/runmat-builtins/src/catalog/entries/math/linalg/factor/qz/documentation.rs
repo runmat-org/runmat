@@ -5,7 +5,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         heading: "Generalized Schur form",
         paragraphs: &[
             "[AA,BB,Q,Z] = qz(A,B) factors a finite dense square floating pencil without forming inv(B) or B\\A. The retained transforms satisfy Q*A*Z=AA and Q*B*Z=BB. Singular B is admitted.",
-            "The documented default is complex triangular form. qz(A,B,'real') requires real coefficients and retains real 1-by-1 and conjugate-pair 2-by-2 blocks. Single/Double class follows the wider coefficient class; all outputs are host-resident in this implementation.",
+            "The documented default is complex triangular form. qz(A,B,'real') requires real coefficients and retains real 1-by-1 and conjugate-pair 2-by-2 blocks. Outputs are single when either coefficient matrix is single and double otherwise, the MATLAB rule for combining single and double; all outputs are host-resident in this implementation.",
             "The optional fifth and sixth outputs are right and left generalized eigenvectors derived from the retained Schur factors, not a second full QZ pass. A regular defective pencil may have dependent eigenvector columns. A 0/0 indeterminate eigenvalue or an uncertifiable numerical solve raises a typed numerical error rather than publishing a fabricated vector.",
         ],
     },

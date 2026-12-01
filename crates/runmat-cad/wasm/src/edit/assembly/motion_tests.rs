@@ -1,14 +1,14 @@
 //! Motion studies from the canvas: a study added on a hinge, solved frame by frame in the
 //! compile's `motion` rows (poses, drive values, the tracked component's speed), changed from
 //! its row, refused on a mate that can't be driven, and deleted.
-use crate::edit::edit_json;
+use crate::edit::{assembly_item_form, edit_json};
 use crate::runtime::{compile_assembly, Files};
 use serde_json::{json, Value};
 
-const BLOCK: &str = "runmat 0.7\nstd 1\n\npart block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 20 mm])\n        l3 = line(start = [20 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 15 mm)\n    output block = { body = feature.body.body }\n}\n";
+const BLOCK: &str = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 20 mm])\n        l3 = line(start = [20 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 15 mm)\n    output block = { body = feature.body.body }\n}\n";
 
 /// A base and an arm on a revolute hinge at the base's top corner, free to turn about Z.
-const HINGE: &str = "runmat 0.7\nstd 1\n\nassembly hinge {\n    use part block as base\n    use part block as arm {\n        fixed = false\n        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 15 mm] } }\n    }\n    connector pivot = { occurrence = [{ name = base }], anchor = { anchor = explicit, offset = { translation = [0 mm, 0 mm, 15 mm] } } }\n    connector root = { occurrence = [{ name = arm }], anchor = { anchor = origin } }\n    mate hinge = { kind = { mate = revolute }, a = pivot, b = root }\n}\n";
+const HINGE: &str = "import { block } from \".\"\n\nassembly hinge {\n    instance base : block\n    instance arm : block = {\n        fixed = false\n        placement = offset(translation = [0 mm, 0 mm, 15 mm])\n    }\n    connector pivot = { occurrence = [{ name = base }], anchor = explicit(offset = { translation = [0 mm, 0 mm, 15 mm] }) }\n    connector root = { occurrence = [{ name = arm }], anchor = origin }\n    mate hinge = { kind = { mate = revolute }, a = pivot, b = root }\n}\n";
 
 const PATH: &str = "/p/hinge.assembly";
 
@@ -209,13 +209,17 @@ fn a_mate_position_is_saved_moved_to_and_deleted() {
 /// reaction on the arm is projected per frame.
 #[test]
 fn a_dynamic_study_swings_the_arm_under_gravity() {
-    let solid = BLOCK.replace(
-        "output block = { body = feature.body.body }",
-        "output block = { body = feature.body.body, material = \"aluminum_6061\" }",
+    let solid = format!(
+        "import {{ aluminum_6061 }} from \"./materials.module\"\n\n{}",
+        BLOCK.replace(
+            "output block = { body = feature.body.body }",
+            "output block = { body = feature.body.body, material = \"aluminum_6061\" }",
+        )
     );
     let files: Files = [("/p/block.part", solid.as_str())]
         .map(|(p, t)| (p.to_owned(), t.to_owned()))
         .into();
+    let files = crate::test_materials::with(files);
     let text = HINGE.replace(
         "    mate hinge",
         "    motion fall = { kind = dynamic, duration = 0.5 s, gravity = [0 m/s^2, -9.80665 m/s^2, 0 m/s^2] }\n    mate hinge",
@@ -262,5 +266,67 @@ fn a_dynamic_study_names_a_part_without_a_material() {
     assert!(
         problems.contains("has no mass: give its part a material"),
         "{problems}"
+    );
+}
+
+#[test]
+fn edit_reopens_an_animation_study_filled_and_confirm_changes_it_in_place() {
+    let text = run(
+        HINGE,
+        json!({ "command": "motion.animation", "values": {
+            "name": "swing", "mate": "mate:/hinge", "quantity": "angle",
+            "from_angle": 0, "to_angle": 90, "duration": 2, "profile": "linear" } }),
+    );
+    let form = assembly_item_form(PATH, &text, &files(), "motion:swing").unwrap();
+    assert_eq!(form.command, "motion.animation");
+    let v = Value::Object(form.values.clone());
+    assert_eq!(v["name"], "swing", "{v}");
+    assert_eq!(v["mate"], json!(["mate:/hinge"]), "{v}");
+    assert_eq!(v["quantity"], "angle", "{v}");
+    assert_eq!(v["to_angle"].as_f64(), Some(90.0), "{v}");
+    assert_eq!(v["duration"].as_f64(), Some(2.0), "{v}");
+    assert_eq!(v["profile"], "linear", "{v}");
+    let mut values = form.values.clone();
+    values.insert("to_angle".into(), json!(45));
+    let edited = run(
+        &text,
+        json!({ "command": "motion.animation", "values": values, "replace": "motion:swing" }),
+    );
+    assert_eq!(edited.matches("motion ").count(), 1, "{edited}");
+    assert!(
+        edited.contains("45 deg") && !edited.contains("90 deg"),
+        "{edited}"
+    );
+}
+
+#[test]
+fn edit_reopens_a_dynamic_study_in_basic_motion() {
+    let text = HINGE.replace(
+        "    mate hinge",
+        "    motion fall = { kind = dynamic, duration = 0.5 s, gravity = [0 m/s^2, -9.80665 m/s^2, 0 m/s^2] }\n    mate hinge",
+    );
+    let form = assembly_item_form(PATH, &text, &files(), "motion:fall").unwrap();
+    assert_eq!(form.command, "motion.basic");
+    let v = Value::Object(form.values);
+    assert_eq!(v["name"], "fall", "{v}");
+    assert_eq!(v["gravity"], "-y", "{v}");
+    assert_eq!(v["quantity"], "angle", "{v}");
+}
+
+#[test]
+fn a_saved_position_starts_the_mate_controller_on_move() {
+    let held = HINGE.replace(
+        "mate = revolute }",
+        "mate = revolute, angle = { target = exact, value = 30 deg } }",
+    );
+    let text = run(
+        &held,
+        json!({ "command": "motion.mate-controller", "values": { "name": "open", "action": "save", "mates": ["mate:/hinge"] } }),
+    );
+    let form = assembly_item_form(PATH, &text, &files(), "position:open").unwrap();
+    assert_eq!(form.command, "motion.mate-controller");
+    assert_eq!(
+        Value::Object(form.values),
+        json!({ "name": "open", "action": "move", "mates": [] })
     );
 }

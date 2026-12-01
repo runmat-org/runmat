@@ -78,10 +78,15 @@ fn admit(request: &BrowserWorkerRequest) -> Result<(), String> {
 
 /// The request is moved into this invocation exactly once. The controller
 /// retains only its actual assignment and cancellation source, not input roots.
+///
+/// `secret_vault` is the owning page's getSecret store, relayed by the worker
+/// host (`WorkerProgramInvocation.setSecretHandler`). Without one, the
+/// getSecret family reports that no secret store is available.
 pub(crate) async fn execute(
     request: BrowserWorkerRequest,
     assignment: ProgramExecutionAssignment,
     cancellation: CancellationToken,
+    secret_vault: Option<Rc<dyn runmat_runtime::context::RuntimeSecretVault>>,
 ) -> ProgramTaskTerminal {
     if let Err(message) = admit(&request) {
         drop(request);
@@ -111,6 +116,10 @@ pub(crate) async fn execute(
         .with_workspace(workspace_service.clone())
         .with_base_workspace(workspace_service)
         .with_local_tasks(supervisor.submission_port(runtime.local_identity()));
+    let ports = match secret_vault {
+        Some(vault) => ports.with_secret_vault(vault),
+        None => ports,
+    };
     let runtime = runtime.with_service_ports(ports);
     let job = match &request {
         BrowserWorkerRequest::Direct(request) => request.job_id,

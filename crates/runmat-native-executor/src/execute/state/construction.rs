@@ -504,7 +504,7 @@ impl HostState {
             }));
         let source = function.source.0;
         let mut state = Self {
-            function,
+            function: std::rc::Rc::new(function),
             functions,
             runtime,
             inherited_catch,
@@ -512,7 +512,6 @@ impl HostState {
             locals,
             values: BTreeMap::new(),
             liveness: None,
-            transient_ordered_product: ordered_inputs.is_some(),
             roots,
             last_error: None,
             host_failure: None,

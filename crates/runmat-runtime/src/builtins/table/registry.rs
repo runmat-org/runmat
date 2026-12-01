@@ -154,6 +154,7 @@ fn register_descriptor_class(
             properties,
             methods: if name == PARQUET_DATASTORE_CLASS
                 || name == runmat_builtins::ROWFILTER_STANDARD_CLASS
+                || name == CATEGORICAL_CLASS
             {
                 crate::class_registry::standard_runtime_methods(name)
             } else {
@@ -182,7 +183,15 @@ fn register_dictionary_class() {
         );
     }
     let mut methods = HashMap::new();
-    for method_name in [OBJECT_SUBSREF_METHOD, OBJECT_SUBSASGN_METHOD] {
+    // keys, isKey and numEntries are callable as functions, as in
+    // www.mathworks.com/help/matlab/ref/dictionary.html (Object Functions).
+    for method_name in [
+        OBJECT_SUBSREF_METHOD,
+        OBJECT_SUBSASGN_METHOD,
+        runmat_types::StaticMethodName::new("keys"),
+        runmat_types::StaticMethodName::new("isKey"),
+        runmat_types::StaticMethodName::new("numEntries"),
+    ] {
         methods.insert(
             method_name.into(),
             crate::class_registry::RuntimeMethod {

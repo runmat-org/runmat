@@ -1,5 +1,5 @@
 pub(super) mod execute;
-mod filesystem;
+pub(super) mod filesystem;
 mod plan;
 mod result;
 mod single;

@@ -121,6 +121,38 @@ pub(super) async fn plot_handles_with_runtime(
         &runmat_builtins::PLOT_ERROR_TOO_MANY_OUTPUTS,
         BUILTIN_NAME,
     )?;
+    if let Some(results) = args
+        .first()
+        .filter(|value| crate::builtins::stats::ml::lime::is_lime_object(value))
+    {
+        return crate::builtins::stats::ml::lime::plot_lime(runtime, None, results)
+            .await
+            .map(|handle| vec![handle]);
+    }
+    if args.len() == 2
+        && args
+            .get(1)
+            .is_some_and(crate::builtins::stats::ml::lime::is_lime_object)
+    {
+        let axes = args.first().cloned();
+        return crate::builtins::stats::ml::lime::plot_lime(runtime, axes, &args[1])
+            .await
+            .map(|handle| vec![handle]);
+    }
+    // R2026a plot(lgraph) and plot(net) draw the network architecture.
+    if args.len() == 1
+        && args
+            .first()
+            .is_some_and(crate::builtins::deep_learning::graph::is_plottable_layer_graph)
+    {
+        let graph = args.first().expect("one argument").clone();
+        // Boxed: the layer-graph drawing calls plot for its lines.
+        return Box::pin(crate::builtins::deep_learning::graph::plot_layer_graph(
+            &graph,
+        ))
+        .await
+        .map(|handle| vec![handle]);
+    }
     let cancellation = runtime.map(crate::context::RuntimeContext::cancellation);
     let check_geometry = || {
         if let (Some(runtime), Some(original)) = (runtime, cancellation.as_ref()) {

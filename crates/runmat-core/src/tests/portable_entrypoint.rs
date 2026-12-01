@@ -213,6 +213,7 @@ fn portable_function_request_invokes_the_admitted_local_registry_body() {
     )
     .expect("program artifact");
     let request = ProgramExecutionRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
@@ -1369,8 +1370,7 @@ fn portable_script_entrypoint_rejects_registry_and_layout_identity_mismatches() 
         .expect("function registry payload");
     let registry: runmat_vm::FunctionRegistry =
         serde_json::from_slice(&registry_payload.bytes).expect("decode function registry");
-    let local_function = registry
-        .resolve_name("localPlusOne")
+    let local_function = crate::tests::local_function_named(&registry, "localPlusOne")
         .and_then(|function| registry.get(function))
         .expect("local function body");
 
@@ -1391,8 +1391,7 @@ fn portable_script_entrypoint_rejects_registry_and_layout_identity_mismatches() 
     );
 
     let local_mir_function = unit
-        .functions()
-        .resolve_name("localPlusOne")
+        .native_function_id("localPlusOne")
         .expect("local MIR function identity");
     assert_ne!(
         unit.mir().functions[&local_mir_function].kind,
@@ -1451,8 +1450,7 @@ fn portable_script_entrypoint_rejects_registry_and_layout_identity_mismatches() 
         )
         .expect("script function identity fits this host"),
     );
-    let local_function = registry
-        .resolve_name("localPlusOne")
+    let local_function = crate::tests::local_function_named(&registry, "localPlusOne")
         .expect("local function identity");
     let script_layout = layout
         .entrypoints

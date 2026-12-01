@@ -238,6 +238,44 @@ async fn pause_source_breakpoint(
     interp_engine::check_cancelled(runtime)
 }
 
+/// Completed slot changes must release their canonical owners before cleanup
+/// admission inspects surviving aliases. This publication keeps the live frame
+/// and never snapshots it. The selected completion must exist before its GC
+/// observers can queue a callback.
+fn publish_cleanup_mutations(
+    selected: &runmat_runtime::context::RuntimeContext,
+) -> Result<(), RuntimeError> {
+    if selected.has_cleanup_candidates() {
+        selected
+            .service_ports()
+            .workspace()
+            .map_or(Ok(()), |workspace| {
+                workspace.publish_admitted_mutations_with_context(selected)
+            })
+    } else {
+        Ok(())
+    }
+}
+
+/// The loop completes an instruction synchronously only when no cleanup target
+/// existed before it. When the instruction created the first target, the loop
+/// runs this: the same completion bracket the dispatch future uses, over the
+/// finished result.
+async fn complete_ready_dispatch(
+    runtime: &runmat_runtime::context::RuntimeContext,
+    result: Result<Option<interp_dispatch::DispatchHandled>, RuntimeError>,
+) -> Result<Option<interp_dispatch::DispatchHandled>, RuntimeError> {
+    let (result, cleanup) = runtime
+        .function_cleanup_scope()?
+        .run_with_post_poll(
+            runtime,
+            std::future::ready(result),
+            publish_cleanup_mutations,
+        )
+        .await?;
+    runmat_runtime::runtime_error::complete_with_cleanup(result, cleanup)
+}
+
 async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult {
     let InstructionLoopContext {
         bytecode,
@@ -468,7 +506,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             fusion_plan
                 .as_ref()
                 .filter(|_| !precise_dispatch)
-                .and_then(|plan| plan.group_for_pc_clone(*pc)),
+                .and_then(|plan| plan.group_starting_at_pc_clone(*pc)),
             fusion_accel_graph.as_ref(),
         ) {
             if plan.group.span.start == *pc
@@ -795,8 +833,8 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                 !matches!(label, crate::bytecode::EmitLabel::InternalCapture)
                     && vars.get(*var_index).is_some()
             }
-            Instr::PublishAutomaticStatement { .. } => {
-                sequence_register.automatic_statement_has_value()
+            Instr::PublishAutomaticStatement { display, .. } => {
+                *display && sequence_register.automatic_statement_has_value()
             }
             _ => false,
         } && context.runtime.stops_on_debugger_event(
@@ -805,8 +843,9 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         // The installed region supplies only request-local, instruction-scoped
         // host evidence. The ordinary dispatcher still owns execution and
         // restores the outer runtime before any result or catch is handled.
-        #[cfg(feature = "native-accel")]
-        let outer_runtime = context.runtime.clone();
+        // The outer runtime is copied only when this instruction installs a
+        // projected runtime, and restored after dispatch.
+        let mut outer_runtime: Option<runmat_runtime::context::RuntimeContext> = None;
         #[cfg(feature = "native-accel")]
         let host_kind = host_instruction_kind(
             &bytecode.instructions[*pc],
@@ -831,7 +870,13 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                     | VmFusionHostInstruction::Intrinsic(_)
                     | VmFusionHostInstruction::Reduction
             ) {
-                context.runtime = outer_runtime.clone().with_vm_fusion_host_route(Some(route));
+                // One clone: the routed copy replaces the context and the
+                // original is restored after the instruction.
+                let routed = context
+                    .runtime
+                    .clone()
+                    .with_vm_fusion_host_route(Some(route));
+                outer_runtime = Some(std::mem::replace(&mut context.runtime, routed));
             }
         }
         let warning_capture = context.runtime.fresh_debugger_warning_capture()?;
@@ -846,9 +891,10 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             }
             projected
         });
-        #[cfg(not(feature = "native-accel"))]
-        let previous_dispatch_runtime = dispatch_runtime.as_ref().map(|_| context.runtime.clone());
         if let Some(runtime) = &dispatch_runtime {
+            if outer_runtime.is_none() {
+                outer_runtime = Some(context.runtime.clone());
+            }
             context.runtime = runtime.clone();
         }
         #[cfg(all(
@@ -909,102 +955,129 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                 #[cfg(feature = "native-accel")]
                 fusion_observations.abort();
             })?;
-        let cleanup = context.runtime.function_cleanup_scope()?;
-        let source_id = bytecode
-            .source_id
-            .and_then(|source| source.resolve_in(&context.runtime));
-        let dispatch_future = interp_dispatch::dispatch_instruction(
-            interp_dispatch::DispatchMeta {
-                instr: &bytecode.instructions[*pc],
-                bytecode,
-                #[cfg(feature = "native-accel")]
-                private_temp_load: private_temp_bridges.iter().copied().find(|bridge| {
-                    bridge.load_pc == *pc
-                        && matches!(
-                            &bytecode.instructions[*pc],
-                            Instr::LoadVar(slot) if *slot == bridge.slot
-                        )
-                }),
-                var_names: &bytecode.var_names,
-                function_registry,
-                source_id,
-                call_arg_spans,
-                invocation_arity,
-                current_function_name,
-            },
-            interp_dispatch::DispatchState {
+        // Instructions that complete synchronously skip the dispatch future,
+        // its cleanup bracket and the source lookup when nothing projects the
+        // runtime, catches, or owns a cleanup target. They run the same
+        // dispatch functions the future polls.
+        let ready_dispatch = dispatch_runtime.is_none()
+            && outer_runtime.is_none()
+            && active_catch.is_none()
+            && test_diagnostics.is_none()
+            && !catch_runtime.has_cleanup_candidates();
+        let ready_result = if ready_dispatch {
+            interp_dispatch::try_dispatch_ready_scalar(
+                &bytecode.instructions[*pc],
                 stack,
-                vars: &mut *vars,
-                sequence_register: &mut *sequence_register,
-                context: &mut *context,
-                try_stack: &mut *try_stack,
-                imports: &mut *imports,
-                global_aliases,
-                persistent_aliases: &mut *persistent_aliases,
-                missing_input_slots: &mut *missing_input_slots,
-                pc: &mut *pc,
-            },
-            interp_dispatch::DispatchHooks {
-                store_var_before_overwrite: &mut store_var_before_overwrite,
-                store_var_after_store: &mut store_var_after_store,
-                store_local_before_local_overwrite: &mut store_local_before_local_overwrite,
-                store_local_before_var_overwrite: &mut store_local_before_var_overwrite,
-                store_local_after_store: &mut store_local_after_store,
-                store_local_after_fallback_store: &mut store_local_after_fallback_store,
-            },
-        );
-        let cleanup_runtime = &catch_runtime;
-        let dispatch_future = async move {
-            // The cleanup owner releases completed dispatch captures before
-            // post-poll publication inspects surviving workspace aliases.
-            let (result, cleanup) = cleanup
-                .run_with_post_poll(cleanup_runtime, dispatch_future, |selected| {
-                    // Completed slot changes must release their canonical owners
-                    // before cleanup admission inspects surviving aliases. This
-                    // publication keeps the live frame and never snapshots it.
-                    // The selected completion must exist before its GC observers
-                    // can queue a callback.
-                    if selected.has_cleanup_candidates() {
-                        selected
-                            .service_ports()
-                            .workspace()
-                            .map_or(Ok(()), |workspace| {
-                                workspace.publish_admitted_mutations_with_context(selected)
-                            })
-                    } else {
-                        Ok(())
-                    }
-                })
-                .await?;
-            runmat_runtime::runtime_error::complete_with_cleanup(result, cleanup)
+                &mut *pc,
+                &context.runtime,
+            )
+        } else {
+            None
         };
-        let dispatch_result = {
-            let mut dispatch = std::pin::pin!(dispatch_future);
-            let observed_dispatch = TestDiagnosticInstructionScope::observe(
-                test_diagnostics.as_ref(),
-                source_id,
-                bytecode.instr_spans.get(executed_pc).copied(),
-                dispatch.as_mut(),
-            );
-            if let Some(exception) = active_catch {
-                dispatch_runtime
-                    .as_ref()
-                    .unwrap_or(catch_runtime)
-                    .scope_active_catch_unboxed_shared(Some(exception), observed_dispatch)
-                    .await
-            } else if let Some(runtime) = &dispatch_runtime {
-                runtime.scope(observed_dispatch).await
+        let ready_immediate = ready_result.is_none()
+            && ready_dispatch
+            && interp_dispatch::is_immediate_instruction(&bytecode.instructions[*pc]);
+        let dispatch_result = if let Some(result) = ready_result {
+            if catch_runtime.has_cleanup_candidates() {
+                complete_ready_dispatch(catch_runtime, result).await
             } else {
-                observed_dispatch.await
+                result
+            }
+        } else {
+            let source_id = if ready_immediate {
+                None
+            } else {
+                bytecode
+                    .source_id
+                    .and_then(|source| source.resolve_in(&context.runtime))
+            };
+            let (meta, state, hooks) = (
+                interp_dispatch::DispatchMeta {
+                    instr: &bytecode.instructions[*pc],
+                    bytecode,
+                    #[cfg(feature = "native-accel")]
+                    private_temp_load: private_temp_bridges.iter().copied().find(|bridge| {
+                        bridge.load_pc == *pc
+                            && matches!(
+                                &bytecode.instructions[*pc],
+                                Instr::LoadVar(slot) if *slot == bridge.slot
+                            )
+                    }),
+                    var_names: &bytecode.var_names,
+                    function_registry,
+                    source_id,
+                    call_arg_spans,
+                    invocation_arity,
+                    current_function_name,
+                },
+                interp_dispatch::DispatchState {
+                    stack,
+                    vars: &mut *vars,
+                    sequence_register: &mut *sequence_register,
+                    context: &mut *context,
+                    try_stack: &mut *try_stack,
+                    imports: &mut *imports,
+                    global_aliases,
+                    persistent_aliases: &mut *persistent_aliases,
+                    missing_input_slots: &mut *missing_input_slots,
+                    pc: &mut *pc,
+                },
+                interp_dispatch::DispatchHooks {
+                    store_var_before_overwrite: &mut store_var_before_overwrite,
+                    store_var_after_store: &mut store_var_after_store,
+                    store_local_before_local_overwrite: &mut store_local_before_local_overwrite,
+                    store_local_before_var_overwrite: &mut store_local_before_var_overwrite,
+                    store_local_after_store: &mut store_local_after_store,
+                    store_local_after_fallback_store: &mut store_local_after_fallback_store,
+                },
+            );
+            if ready_immediate {
+                let result = interp_dispatch::dispatch_ready_immediate(meta, state, hooks);
+                if catch_runtime.has_cleanup_candidates() {
+                    complete_ready_dispatch(catch_runtime, result).await
+                } else {
+                    result
+                }
+            } else {
+                let cleanup = catch_runtime.function_cleanup_scope()?;
+                let dispatch_future = interp_dispatch::dispatch_instruction(meta, state, hooks);
+                let cleanup_runtime = &catch_runtime;
+                let dispatch_future = async move {
+                    // The cleanup owner releases completed dispatch captures before
+                    // post-poll publication inspects surviving workspace aliases.
+                    let (result, cleanup) = cleanup
+                        .run_with_post_poll(
+                            cleanup_runtime,
+                            dispatch_future,
+                            publish_cleanup_mutations,
+                        )
+                        .await?;
+                    runmat_runtime::runtime_error::complete_with_cleanup(result, cleanup)
+                };
+                {
+                    let mut dispatch = std::pin::pin!(dispatch_future);
+                    let observed_dispatch = TestDiagnosticInstructionScope::observe(
+                        test_diagnostics.as_ref(),
+                        source_id,
+                        bytecode.instr_spans.get(executed_pc).copied(),
+                        dispatch.as_mut(),
+                    );
+                    if let Some(exception) = active_catch {
+                        dispatch_runtime
+                            .as_ref()
+                            .unwrap_or(catch_runtime)
+                            .scope_active_catch_unboxed_shared(Some(exception), observed_dispatch)
+                            .await
+                    } else if let Some(runtime) = &dispatch_runtime {
+                        runtime.scope(observed_dispatch).await
+                    } else {
+                        observed_dispatch.await
+                    }
+                }
             }
         };
-        #[cfg(feature = "native-accel")]
-        {
-            context.runtime = outer_runtime;
-        }
-        #[cfg(not(feature = "native-accel"))]
-        if let Some(previous) = previous_dispatch_runtime {
-            context.runtime = previous;
+        if let Some(outer) = outer_runtime {
+            context.runtime = outer;
         }
         if let Some(capture) = warning_capture {
             for _ in 0..capture.count() {
@@ -1344,11 +1417,13 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             | Instr::CreateExternalFuture(_, _, _)
             | Instr::ScheduleFeval { .. }
             | Instr::SubmitBatch { .. }
+            | Instr::SubmitJob { .. }
             | Instr::Spawn
             | Instr::SpawnOn
             | Instr::Await
             | Instr::FetchOutputs { .. }
             | Instr::FetchNext { .. }
+            | Instr::WaitFutures { .. }
             | Instr::EnsurePool(_)
             | Instr::CurrentPool(_)
             | Instr::CallBuiltinMulti(_, _, _)
@@ -1417,7 +1492,9 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             | Instr::CreateMatrixFromSequences { .. }
             | Instr::CreateRange(_)
             | Instr::PackToRow(_)
-            | Instr::PackToCol(_) => unreachable!("handled by dispatch_instruction"),
+            | Instr::PackToCol(_)
+            | Instr::PlanRangeLoop { .. }
+            | Instr::NextRangeLoop { .. } => unreachable!("handled by dispatch_instruction"),
             Instr::StochasticEvolution { .. } => {
                 unreachable!("stochastic source is dispatched before opcode cloning")
             }

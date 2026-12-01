@@ -38,6 +38,7 @@ async fn request_for_source(source_text: &str) -> ProgramExecutionRequest {
         expected_artifact_id: None,
     };
     let request: ProgramExecutionRequest = ProgramExecutionRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

@@ -158,11 +158,19 @@ fn training_controls_have_one_typed_admission_authority() {
         ],
     );
     assert!(TrainingConfig::from_value(&valid, "trainnet").is_ok());
+    let progress = options(
+        "adam",
+        &[
+            ("Plots", Value::String("training-progress".into())),
+            ("ValidationFrequency", Value::Num(7.0)),
+        ],
+    );
+    let progress = TrainingConfig::from_value(&progress, "trainnet").unwrap();
+    assert!(progress.training_progress_plot && progress.validation_frequency == 7);
     for extra in [
-        ("ValidationData", Value::Num(1.0)),
         ("LearnRateSchedule", Value::String("piecewise".into())),
         ("GradientThreshold", Value::Num(1.0)),
-        ("Plots", Value::String("training-progress".into())),
+        ("Plots", Value::String("confusion".into())),
         ("Mystery", Value::Num(1.0)),
     ] {
         let value = options("adam", std::slice::from_ref(&extra));

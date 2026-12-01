@@ -7,7 +7,7 @@ use std::future::Future;
 use std::mem::{align_of, size_of};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
 use futures::future::{select, Either};
@@ -165,9 +165,12 @@ impl RandomTurnGate {
     }
 }
 
+/// The turn gate of this thread's context-free stream (see `FALLBACK_RNG`).
 fn fallback_gate() -> Arc<RandomTurnGate> {
-    static GATE: OnceLock<Arc<RandomTurnGate>> = OnceLock::new();
-    Arc::clone(GATE.get_or_init(|| Arc::new(RandomTurnGate::default())))
+    thread_local! {
+        static GATE: Arc<RandomTurnGate> = Arc::new(RandomTurnGate::default());
+    }
+    GATE.with(Arc::clone)
 }
 
 /// Passed by mutable reference to nested samplers; never reacquired there.

@@ -15,6 +15,7 @@ pub const DESIGN_EXTENSIONS: &[&str] = &[
     ".circuit",
     ".circuit.layout",
     ".circuit.lock",
+    ".module",
     ".step",
     ".stp",
     ".lib",
@@ -68,7 +69,9 @@ fn walk(dir: &Path, files: &mut Files, depth: usize) {
 pub fn source_path(path: &Path) -> String {
     #[cfg(windows)]
     {
-        runmat_cad::modules::normalize(&path.to_string_lossy().replace('\\', "/"))
+        runmat_language::semantic::workspace_path::normalize(
+            &path.to_string_lossy().replace('\\', "/"),
+        )
     }
     #[cfg(not(windows))]
     {

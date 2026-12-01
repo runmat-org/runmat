@@ -9,6 +9,7 @@ mod fixture;
 
 #[test]
 fn selected_context_without_host_never_falls_back_to_conflicting_ambient_host() {
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     let directory = tempdir().expect("tempdir");
     let path = directory.path().join("no-selected-host.m");
     std::fs::write(&path, "value = 1;\n").expect("fixture");
@@ -35,6 +36,7 @@ fn selected_context_without_host_never_falls_back_to_conflicting_ambient_host() 
 
 #[test]
 fn sibling_pending_navigation_keeps_exact_selected_hosts_and_drop_lifetimes() {
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     let directory = tempdir().expect("tempdir");
     let first_path = directory.path().join("first.m");
     let second_path = directory.path().join("second.m");
@@ -88,6 +90,7 @@ fn sibling_pending_navigation_keeps_exact_selected_hosts_and_drop_lifetimes() {
 
 #[test]
 fn selected_host_retirement_keeps_typed_cause_and_never_uses_ambient_host() {
+    let _files = crate::builtins::common::test_support::filesystem::native_files();
     let directory = tempdir().expect("tempdir");
     let path = directory.path().join("retired.m");
     std::fs::write(&path, "value = 1;\n").expect("fixture");

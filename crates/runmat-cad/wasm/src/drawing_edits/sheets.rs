@@ -61,13 +61,19 @@ pub fn edit(
                 };
                 let wanted = text(values, "name", "").trim().to_owned();
                 let taken = |n: &str| d.document.sheets.iter().any(|s| s.name == n);
-                let name = if !wanted.is_empty() && !taken(&wanted) {
+                // A sheet is a scope, `sheet s2 { … }`: its name is an identifier. Its number in
+                // the title block is its position.
+                let name = if !wanted.is_empty() && !runmat_language::json::is_identifier(&wanted) {
+                    return Err(model(format!(
+                        "`{wanted}` can't name a sheet: use letters, digits and `_`, starting with a letter (`s2`)"
+                    )));
+                } else if !wanted.is_empty() && !taken(&wanted) {
                     wanted
                 } else if !wanted.is_empty() {
                     return Err(model(format!("the drawing has a sheet `{wanted}` already")));
                 } else {
                     (1..)
-                        .map(|n| n.to_string())
+                        .map(|n| format!("s{n}"))
                         .find(|n| !taken(n))
                         .expect("a free name")
                 };

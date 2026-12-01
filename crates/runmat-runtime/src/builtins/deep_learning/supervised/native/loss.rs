@@ -25,6 +25,40 @@ pub(super) struct LossResult {
     pub(super) output_gradient: Tensor,
 }
 
+/// The percentage of channel vectors (observations) whose largest score is
+/// in the target's class channel: trainNetwork's training and validation
+/// accuracy. The first channel wins a tie.
+pub(super) fn accuracy(
+    prediction: &Tensor,
+    target: &Tensor,
+    axes: &AxisPlan,
+    function: &'static str,
+) -> BuiltinResult<f64> {
+    let geometry =
+        softmax::ChannelGeometry::new(prediction, axes).map_err(|error| fail(function, error))?;
+    if geometry.samples() == 0 {
+        return Ok(f64::NAN);
+    }
+    let scores = prediction.materialize_f64();
+    let targets = target.materialize_f64();
+    let class = |values: &[f64], base: usize| {
+        (0..geometry.channels()).fold(0, |best, channel| {
+            if values[geometry.offset(base, channel)] > values[geometry.offset(base, best)] {
+                channel
+            } else {
+                best
+            }
+        })
+    };
+    let correct = (0..geometry.samples())
+        .filter(|&sample| {
+            let base = geometry.base(sample);
+            class(&scores, base) == class(&targets, base)
+        })
+        .count();
+    Ok(100.0 * correct as f64 / geometry.samples() as f64)
+}
+
 fn fail(function: &'static str, detail: impl std::fmt::Display) -> crate::RuntimeError {
     deep_learning_error(function, format!("{function}: {detail}"))
 }

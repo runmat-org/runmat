@@ -50,7 +50,8 @@ pub const TALL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         description: "`T = tall(A)` retains a host value in the current session. Use `gather(T)` to recover its class, shape, and values.",
         keywords: &["tall", "deferred", "gather", "table"],
         related: &["gather", "arrayDatastore", "fileDatastore", "parquetDatastore", "table", "timetable", "tail", "extract", "uplus", "uminus"],
-        sections: &[BuiltinDocumentationSection {
+        sections: &[
+            BuiltinDocumentationSection {
             heading: "Supported inputs and operations",
             paragraphs: &[
                 "Pass a dense host numeric, logical, string, character, or cell array, a table, or a timetable. The tall value shares the source data until you gather it.",
@@ -66,7 +67,12 @@ pub const TALL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "A native, unrestricted session with an immutable range-capable provider can gather tables or timetables from a `parquetDatastore` over selected files or folders. The first file binds variable names, selected columns and row times. Gather decodes one row group at a time and `gather(tail(T,k))` retains the last `k` rows. File, row-group, and positive integer `ReadSize` settings preserve the same gathered row order.",
                 "Gather the value before saving it, querying its size, or applying a table predicate. Finite-managed tall execution, file-backed unary arithmetic, nonuniform partial-file output, other datastore sources, and custom-object batches are unavailable.",
             ],
-        }],
+        },
+        BuiltinDocumentationSection {
+            heading: "Remote locations",
+            paragraphs: &["A location may be a remote folder, file or wildcard pattern given by its full URL: `s3://bucket/path`, `wasbs://container@account/path`, `gs://bucket/path`, `hdfs:///path` or `hdfs://host:port/path`, and `runmat-server://org/project/path` for a RunMat server project. The host that starts the run lists the remote objects in the run's immutable input inventory with each object's version (its ETag or generation, its modification time and length on HDFS, or the server's content hash). Reads use that version: object stores answer with `If-Match` where the service supports it; otherwise RunMat compares the version before and after each read. A remote object that changed after the run started fails the read with an error that names it; run again to read the new version. A remote location that the inventory does not list is refused inside the run, as an unlisted local file is. Credentials come from the environment variables listed in Work with Remote Data (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_DEFAULT_REGION`; `MW_WASB_SAS_TOKEN` or `MW_WASB_SECRET_KEY`; the Hadoop installation variables), plus `GOOGLE_APPLICATION_CREDENTIALS` for `gs://` and `RUNMAT_SERVER_URL` and `RUNMAT_API_KEY` for `runmat-server://`."],
+        },
+        ],
         examples: &[BuiltinExample {
             id: "gather-in-memory-source",
             title: "Gather a tall array",

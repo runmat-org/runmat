@@ -1,5 +1,8 @@
 // Lid-driven cavity at Re = 100 (Ghia, Ghia and Shin 1982). A unit square section with a thin
 // spanwise slab closed by symmetry planes, so the flow is the two-dimensional benchmark flow.
+
+import { benchmark_fluid } from "./fluid-cavity-re100.materials.module"
+
 geometry cavity {
     file = "./geometry/cavity-slab.step"
     units = m
@@ -17,14 +20,6 @@ mesh cavity on geometry.cavity {
         order = linear
         target_size = 0.02 m
         maximum_deviation = 0.001 m
-    }
-}
-
-material benchmark_fluid {
-    mass_density = 1 kg/m^3
-    fluid {
-        law = incompressible_newtonian
-        dynamic_viscosity = 0.01 Pa*s
     }
 }
 

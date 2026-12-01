@@ -21,6 +21,7 @@ fn number(values: &Map<String, Value>, key: &str) -> Option<f64> {
 pub(super) fn cost(
     path: &str,
     text: &str,
+    files: &crate::runtime::Files,
     configuration: Option<&str>,
     values: &Map<String, Value>,
 ) -> Result<Analysis, String> {
@@ -41,7 +42,7 @@ pub(super) fn cost(
         .unwrap_or("")
         .trim()
         .to_owned();
-    let report = crate::mass::part_mass(path, text, configuration)?;
+    let report = crate::mass::part_mass(path, text, files, configuration)?;
     let part = report.parts.first();
     let density = part.and_then(|p| p.density);
     let mass = part.and_then(|p| p.mass);

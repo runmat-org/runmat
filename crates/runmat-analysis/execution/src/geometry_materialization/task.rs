@@ -63,6 +63,7 @@ pub fn build_geometry_task_submission(
     let resources = task_resources(&prepared.request)?;
     Ok(TaskSubmission {
         request: TaskRequest {
+            controls: Default::default(),
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),
             id: task_id,

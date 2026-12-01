@@ -24,6 +24,8 @@ mod native_path_intent;
 mod provider_path;
 mod captured_read;
 mod resource;
+#[cfg(not(target_arch = "wasm32"))]
+mod local_job_attachments;
 mod selected_provider;
 mod source_overlay;
 mod staged_output;
@@ -34,6 +36,7 @@ pub use file_lock::ExclusiveFileLock;
 mod publication;
 pub use publication::{AtomicCreateResult, AtomicReplaceOutcome, PublicationDurability};
 pub mod remote;
+pub mod remote_location;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod sandbox;
 #[cfg(target_arch = "wasm32")]
@@ -50,6 +53,8 @@ pub use dialog::*;
 pub use invocation::{
     register_invocation_filesystem_resolver, InvocationFilesystem, InvocationFilesystemSelection,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use local_job_attachments::LocalJobAttachmentFilesystem;
 pub use mapped_backing::{
     capture_mapped_backing, capture_mapped_backing_on, CapturedMappedBacking, FsMappedBacking,
     FsMappedWriteDisposition, FsMappedWriteFailure, FsMappedWriteOutcome,
@@ -67,7 +72,8 @@ pub use native_path::{
 pub use native_path_intent::NativePathIntent;
 pub use provider_path::{
     capture_provider_file_url, capture_provider_for_paths, capture_provider_path,
-    is_portable_relative, normalize_virtual_path, CapturedProviderPaths, FsPathNamespace,
+    is_portable_relative, logical_path_string, normalize_virtual_path, provider_for_captured_path,
+    CapturedProviderPaths, FsPathNamespace,
 };
 use provider_path::{capture_provider_many, capture_provider_pair};
 pub use remote::{RemoteFsConfig, RemoteFsProvider};
@@ -686,6 +692,16 @@ pub trait FsProvider: Send + Sync + 'static {
     async fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
     /// Read an immutable version through the provider's normal authorization.
     /// Never fall back to a live head when the version is unavailable.
+    /// The version id and size that pin a file's current content as an
+    /// immutable run input. `read_version` and `read_version_range` given
+    /// that id read exactly that content later, or fail when it changed.
+    /// Remote-location backends implement it; others refuse.
+    async fn input_version(&self, _path: &Path) -> io::Result<(String, u64)> {
+        Err(io::Error::new(
+            ErrorKind::Unsupported,
+            "this storage cannot pin file versions",
+        ))
+    }
     async fn read_version(
         &self,
         _path: &Path,
@@ -1018,6 +1034,94 @@ struct ProviderState {
 }
 
 static PROVIDER_STATE: OnceCell<RwLock<ProviderState>> = OnceCell::new();
+
+thread_local! {
+    static THREAD_PROVIDER: std::cell::RefCell<Option<ThreadProvider>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[derive(Clone)]
+struct ThreadProvider {
+    provider: Arc<dyn FsProvider>,
+    current_dir_override: Option<PathBuf>,
+}
+
+/// The ambient provider and virtual CWD for the calling thread: a provider
+/// pinned to this thread with [`pin_thread_provider`], otherwise the
+/// process-wide provider.
+pub(crate) fn ambient_state() -> (Arc<dyn FsProvider>, Option<PathBuf>) {
+    if let Some(pinned) = THREAD_PROVIDER.with(|slot| slot.borrow().clone()) {
+        return (pinned.provider, pinned.current_dir_override);
+    }
+    let state = provider_state_lock()
+        .read()
+        .expect("filesystem provider lock poisoned");
+    (state.provider.clone(), state.current_dir_override.clone())
+}
+
+/// Pin an ambient provider to the calling thread. Operations that capture
+/// their provider on this thread use it instead of the process-wide provider,
+/// so a process-wide swap by other code (for example a test installing a mock
+/// filesystem) does not reach them. A selected Runtime invocation or captured
+/// read scope still takes precedence, as it does over the process provider.
+/// The guard restores the thread's previous ambient provider when dropped and
+/// cannot leave the thread.
+pub fn pin_thread_provider(provider: Arc<dyn FsProvider>) -> ThreadProviderGuard {
+    let current_dir_override = provider.current_dir_override();
+    let previous = THREAD_PROVIDER.with(|slot| {
+        slot.borrow_mut().replace(ThreadProvider {
+            provider,
+            current_dir_override,
+        })
+    });
+    ThreadProviderGuard {
+        previous,
+        _thread: std::marker::PhantomData,
+    }
+}
+
+pub struct ThreadProviderGuard {
+    previous: Option<ThreadProvider>,
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+impl Drop for ThreadProviderGuard {
+    fn drop(&mut self) {
+        let previous = self.previous.take();
+        THREAD_PROVIDER.with(|slot| *slot.borrow_mut() = previous);
+    }
+}
+
+/// Publish a virtual CWD to the ambient owner that `provider` came from.
+fn publish_ambient_dir(provider: &Arc<dyn FsProvider>, directory: PathBuf) -> io::Result<()> {
+    let changed = || {
+        io::Error::new(
+            ErrorKind::Interrupted,
+            "filesystem provider changed before working-directory publication",
+        )
+    };
+    let pinned = THREAD_PROVIDER.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        slot.as_mut().map(|pinned| {
+            if !Arc::ptr_eq(&pinned.provider, provider) {
+                return Err(changed());
+            }
+            pinned.current_dir_override = Some(directory.clone());
+            Ok(())
+        })
+    });
+    if let Some(result) = pinned {
+        return result;
+    }
+    let mut state = provider_state_lock()
+        .write()
+        .expect("filesystem provider lock poisoned");
+    if !Arc::ptr_eq(&state.provider, provider) {
+        return Err(changed());
+    }
+    state.current_dir_override = Some(directory);
+    Ok(())
+}
 static PROVIDER_OVERRIDE_LOCK: OnceCell<Mutex<()>> = OnceCell::new();
 
 fn provider_state_lock() -> &'static RwLock<ProviderState> {
@@ -1034,13 +1138,58 @@ fn provider_state_lock() -> &'static RwLock<ProviderState> {
     })
 }
 
+static PROVIDER_OVERRIDE_LOCK_ORDER: OnceCell<fn() -> Option<&'static str>> = OnceCell::new();
+
+/// Install a lock-order check for [`provider_override_lock`]. Test fixtures
+/// whose locks must be taken after the provider lock register a function
+/// that names such a lock when the current thread holds it. The first
+/// registration wins; later ones are ignored.
+pub fn set_provider_override_lock_order_check(check: fn() -> Option<&'static str>) {
+    let _ = PROVIDER_OVERRIDE_LOCK_ORDER.set(check);
+}
+
+thread_local! {
+    static PROVIDER_OVERRIDE_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Holds [`provider_override_lock`]. The lock is re-entrant on the holding
+/// thread: nested guards only count, and the outermost guard releases it.
+#[must_use = "the provider override lock is released when the guard drops"]
+pub struct ProviderOverrideGuard {
+    _guard: Option<MutexGuard<'static, ()>>,
+}
+
+impl Drop for ProviderOverrideGuard {
+    fn drop(&mut self) {
+        PROVIDER_OVERRIDE_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    }
+}
+
 /// Serializes tests and embedders that temporarily replace the process-wide
 /// filesystem provider.
-pub fn provider_override_lock() -> MutexGuard<'static, ()> {
-    PROVIDER_OVERRIDE_LOCK
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+///
+/// Re-entrant on one thread, so a test helper that takes the lock can run
+/// inside a test that already holds it. Test lock order: this lock first, then
+/// any GC or runtime test-state lock. The outermost acquisition panics when a
+/// registered lock-order check reports that the current thread already holds
+/// one of those later locks; taking the locks in the other order could
+/// deadlock against a thread that takes them in order.
+pub fn provider_override_lock() -> ProviderOverrideGuard {
+    let outermost = PROVIDER_OVERRIDE_DEPTH.with(|depth| depth.get() == 0);
+    let guard = outermost.then(|| {
+        if let Some(held) = PROVIDER_OVERRIDE_LOCK_ORDER.get().and_then(|check| check()) {
+            panic!(
+                "the filesystem provider lock was requested while this thread holds {held}; \
+                 take the provider lock first"
+            );
+        }
+        PROVIDER_OVERRIDE_LOCK
+            .get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    });
+    PROVIDER_OVERRIDE_DEPTH.with(|depth| depth.set(depth.get() + 1));
+    ProviderOverrideGuard { _guard: guard }
 }
 
 fn current_dir_override() -> Option<PathBuf> {
@@ -1053,11 +1202,7 @@ fn current_dir_override() -> Option<PathBuf> {
     if let Some((_, directory)) = captured_read::snapshot() {
         return directory;
     }
-    provider_state_lock()
-        .read()
-        .expect("filesystem provider lock poisoned")
-        .current_dir_override
-        .clone()
+    ambient_state().1
 }
 
 #[cfg(test)]
@@ -1131,11 +1276,7 @@ pub fn current_provider() -> Arc<dyn FsProvider> {
     if let Some((provider, _)) = captured_read::snapshot() {
         return provider;
     }
-    provider_state_lock()
-        .read()
-        .expect("filesystem provider lock poisoned")
-        .provider
-        .clone()
+    ambient_state().0
 }
 
 /// Capture the installed provider and its effective working directory as one
@@ -1155,12 +1296,7 @@ pub fn current_provider_with_current_dir() -> io::Result<(Arc<dyn FsProvider>, P
             directory.ok_or_else(captured_read::missing_directory)?,
         ));
     }
-    let (provider, virtual_dir) = {
-        let state = provider_state_lock()
-            .read()
-            .expect("filesystem provider lock poisoned");
-        (state.provider.clone(), state.current_dir_override.clone())
-    };
+    let (provider, virtual_dir) = ambient_state();
     let dir = match virtual_dir {
         Some(dir) => dir,
         None => {
@@ -1276,12 +1412,7 @@ pub async fn set_current_dir_async(path: impl AsRef<Path>) -> io::Result<()> {
     if captured_read::set_local_directory(path.as_ref()).await? {
         return Ok(());
     }
-    let (provider, selected_dir) = {
-        let state = provider_state_lock()
-            .read()
-            .expect("filesystem provider lock poisoned");
-        (state.provider.clone(), state.current_dir_override.clone())
-    };
+    let (provider, selected_dir) = ambient_state();
     if let Some(base) = selected_dir {
         let mut target = PathBuf::from(path.as_ref());
         if !provider.path_namespace().is_absolute(&target) {
@@ -1298,17 +1429,7 @@ pub async fn set_current_dir_async(path: impl AsRef<Path>) -> io::Result<()> {
                 format!("Not a directory: {}", canonical.display()),
             ));
         }
-        let mut state = provider_state_lock()
-            .write()
-            .expect("filesystem provider lock poisoned");
-        if !Arc::ptr_eq(&state.provider, &provider) {
-            return Err(io::Error::new(
-                ErrorKind::Interrupted,
-                "filesystem provider changed before working-directory publication",
-            ));
-        }
-        state.current_dir_override = Some(canonical);
-        Ok(())
+        publish_ambient_dir(&provider, canonical)
     } else {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -1559,16 +1680,26 @@ pub async fn data_upload_chunk_async(
 
 /// Copy a file from `from` to `to`, truncating the destination when it exists.
 /// Returns the number of bytes written, matching `std::fs::copy`.
+/// Either side may be a remote location; each side uses its own provider.
 pub fn copy_file(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
-    let (provider, from, to) = capture_provider_pair(from.as_ref(), to.as_ref())?;
+    let (source, from, target, to) = if remote_location::is_remote_location(from.as_ref())
+        || remote_location::is_remote_location(to.as_ref())
+    {
+        let (source, from) = capture_provider_path(from.as_ref())?;
+        let (target, to) = capture_provider_path(to.as_ref())?;
+        (source, from, target, to)
+    } else {
+        let (provider, from, to) = capture_provider_pair(from.as_ref(), to.as_ref())?;
+        (Arc::clone(&provider), from, provider, to)
+    };
     let mut reader = OpenOptions::new()
         .read(true)
-        .open_on(provider.as_ref(), &from)?;
+        .open_on(source.as_ref(), &from)?;
     let mut writer = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
-        .open_on(provider.as_ref(), &to)?;
+        .open_on(target.as_ref(), &to)?;
     io::copy(&mut reader, &mut writer)
 }
 
@@ -1603,7 +1734,7 @@ pub fn copy_file_on(provider: &dyn FsProvider, from: &Path, to: &Path) -> io::Re
 
 #[path = "copy_stream.rs"]
 mod copy_stream;
-pub use copy_stream::{copy_file_on_async, FsCopyCheckpoint, FsCopyError};
+pub use copy_stream::{copy_file_between_async, copy_file_on_async, FsCopyCheckpoint, FsCopyError};
 
 #[cfg(test)]
 #[path = "copy_tests.rs"]
@@ -1650,7 +1781,7 @@ mod tests {
     use std::sync::Mutex;
     use tempfile::tempdir;
 
-    fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+    fn test_lock() -> crate::ProviderOverrideGuard {
         provider_override_lock()
     }
 

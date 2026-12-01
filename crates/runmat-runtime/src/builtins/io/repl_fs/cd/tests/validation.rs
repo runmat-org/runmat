@@ -2,7 +2,7 @@ use runmat_value::{CharArray, StringArray, Value};
 
 use super::support::{call, DirGuard};
 
-fn locked() -> (std::sync::MutexGuard<'static, ()>, DirGuard) {
+fn locked() -> (runmat_filesystem::ProviderOverrideGuard, DirGuard) {
     let lock = runmat_filesystem::provider_override_lock();
     let guard = DirGuard::new();
     (lock, guard)

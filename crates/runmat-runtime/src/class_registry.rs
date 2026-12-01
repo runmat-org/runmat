@@ -7,9 +7,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
 use std::sync::Once;
-use std::thread::ThreadId;
 
 use runmat_gc_api::{GcHandle, Trace, Tracer};
 use runmat_types::{
@@ -19,6 +17,7 @@ use runmat_types::{
 };
 use runmat_value::Value;
 
+pub mod default_literal;
 mod event_data;
 mod lineage;
 mod object_literal;
@@ -26,6 +25,7 @@ mod registration;
 mod retained;
 mod revision;
 mod selected;
+pub(crate) mod model_class;
 pub use object_literal::construct_class_literal_in_context;
 pub mod declaration;
 pub use event_data::{
@@ -37,7 +37,6 @@ pub use registration::{
 };
 pub use retained::visit_static_property_retained_values;
 pub use revision::ClassRegistryRevision;
-#[cfg(test)]
 pub(crate) use selected::display_metadata_unavailable;
 pub(crate) use selected::{checked_receiver_facts, checked_receiver_projection};
 pub use selected::{
@@ -80,10 +79,7 @@ pub(crate) fn receiver_property_declaration(
     }
 }
 
-/// Resolve an ordinary value's declared property without granting another
-/// class definition authority over a staged native receiver. Portfolio can
-/// read and replace its declared stored properties before it has a named
-/// language constructor. These writes do not run constructor validation.
+/// Resolve an ordinary value's declared property.
 pub(crate) fn lookup_value_receiver_property(
     object: &runmat_value::ObjectInstance,
     name: &MemberName,
@@ -91,30 +87,8 @@ pub(crate) fn lookup_value_receiver_property(
     runmat_value::SelectedReceiverPropertyDeclaration,
     ClassIdentity,
 )> {
-    if !object.is_authored_portfolio() {
-        return lookup_property(object.class_name(), name)
-            .map(|(property, owner)| (receiver_property_declaration(property), owner));
-    }
-    let (declaration_index, property) = runmat_builtins::PortfolioProperty::stored_member(&name.0)?;
-    object.property(property.name())?;
-    let attrs = property.attributes();
-    Some((
-        runmat_value::SelectedReceiverPropertyDeclaration {
-            display: Some(runmat_types::PropertyDisplayFacts {
-                declaration_index,
-                is_hidden: Some(attrs.is_hidden),
-                is_abstract: None,
-            }),
-            is_static: attrs.is_static,
-            is_constant: attrs.is_constant,
-            is_dependent: attrs.is_dependent,
-            get_access: attrs.get_access,
-            set_access: attrs.set_access,
-            // These declarations refer to values stored on this receiver.
-            constant: None,
-        },
-        object.class_name().clone(),
-    ))
+    lookup_property(object.class_name(), name)
+        .map(|(property, owner)| (receiver_property_declaration(property), owner))
 }
 
 #[derive(Debug, Clone)]
@@ -248,8 +222,6 @@ thread_local! {
     static FALLBACK_STATE: RefCell<RuntimeClassState> = RefCell::new(RuntimeClassState::for_session());
     static CONTEXT_STATES: RefCell<Vec<std::rc::Weak<crate::context::RuntimeContextState>>> =
         const { RefCell::new(Vec::new()) };
-    static STATIC_VALUE_THREAD_REGISTRATION: StaticValueThreadRegistration =
-        const { StaticValueThreadRegistration };
 }
 
 #[derive(Debug, Clone)]
@@ -332,46 +304,25 @@ pub(crate) fn register_context_state(state: &std::rc::Rc<crate::context::Runtime
     });
 }
 
-static STATIC_VALUE_THREADS: once_cell::sync::Lazy<Mutex<HashSet<ThreadId>>> =
-    once_cell::sync::Lazy::new(|| Mutex::new(HashSet::new()));
-
-struct StaticValueThreadRegistration;
-
 fn ensure_gc_root_provider() {
     static REGISTER: Once = Once::new();
     REGISTER.call_once(|| {
         runmat_gc::register_external_root_provider(
             "runmat-runtime-class-statics",
             static_property_gc_roots,
-            static_property_values_exist_on_other_threads,
         );
     });
 }
 
-impl Drop for StaticValueThreadRegistration {
-    fn drop(&mut self) {
-        if let Ok(mut threads) = STATIC_VALUE_THREADS.lock() {
-            threads.remove(&std::thread::current().id());
-        }
-    }
-}
-
+/// This thread's static property values are GC roots the collector reads at
+/// the thread's safepoints.
 fn mark_static_values_thread_active() {
-    STATIC_VALUE_THREAD_REGISTRATION.with(|_| {});
-    if let Ok(mut threads) = STATIC_VALUE_THREADS.lock() {
-        threads.insert(std::thread::current().id());
-    }
+    runmat_gc::gc_note_external_roots_on_current_thread();
 }
 
-pub fn static_property_values_exist_on_other_threads() -> bool {
-    let current = std::thread::current().id();
-    STATIC_VALUE_THREADS
-        .lock()
-        .map(|threads| threads.iter().any(|thread_id| *thread_id != current))
-        .unwrap_or(false)
-}
-
-pub fn static_property_gc_roots() -> Vec<GcHandle> {
+/// This thread's static property roots, or `None` while its class state is
+/// mutably borrowed.
+pub fn static_property_gc_roots() -> Option<Vec<GcHandle>> {
     struct RootCollector(Vec<GcHandle>);
     impl Tracer for RootCollector {
         fn mark(&mut self, handle: GcHandle) {
@@ -379,9 +330,8 @@ pub fn static_property_gc_roots() -> Vec<GcHandle> {
         }
     }
     let mut collector = RootCollector(Vec::new());
-    retained::visit_values(&mut |value| value.trace(&mut collector))
-        .expect("static property registry is borrowed during GC root inspection");
-    collector.0
+    retained::visit_values(&mut |value| value.trace(&mut collector))?;
+    Some(collector.0)
 }
 
 fn primitive_class_registry() -> HashMap<ClassIdentity, RegisteredRuntimeClass> {
@@ -497,10 +447,6 @@ pub fn has_intrinsic_implicit_constructor(name: &ClassIdentity) -> bool {
     ]
     .into_iter()
     .any(|class| name.is(class))
-}
-
-fn is_selected_framework_method_base(name: &ClassIdentity) -> bool {
-    name.is(standard::UNIT_TEST_CASE) || name.is(standard::UNIT_TEST_PARALLELIZABLE)
 }
 
 pub fn register_class(def: RuntimeClass<impl Into<DirectSuperclasses>>) {

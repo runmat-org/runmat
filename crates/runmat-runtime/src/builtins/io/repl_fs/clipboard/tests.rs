@@ -137,11 +137,6 @@ fn clipboard_text_actions_use_only_selected_host_and_preserve_permission_failure
 fn clipboard_rejects_unimplemented_forms_and_invalid_text_before_host_effects() {
     for (args, outputs, identifier) in [
         (
-            vec![Value::from("copy"), Value::Num(1.)],
-            0,
-            "RunMat:clipboard:NumericFormattingUnavailable",
-        ),
-        (
             vec![Value::from("pastespecial")],
             1,
             "RunMat:clipboard:ImportToolUnavailable",
@@ -231,4 +226,40 @@ fn clipboard_cancellation_retires_pending_read_without_console_or_ambient_fallba
     )
     .is_err());
     assert!(unstarted.request.borrow().is_none());
+}
+
+/// clipboard.html: numeric and logical data are copied as mat2str text.
+#[test]
+fn clipboard_copies_numeric_data_as_mat2str_text() {
+    use runmat_value::{LogicalArray, Tensor};
+    for (data, expected) in [
+        (
+            Value::Tensor(Tensor::new(vec![1.0, 3.0, 2.0, 4.0], vec![2, 2]).unwrap()),
+            "[1 2;3 4]",
+        ),
+        (Value::Num(std::f64::consts::PI), "3.14159265358979"),
+        (
+            Value::LogicalArray(LogicalArray::new(vec![1, 0], vec![1, 2]).unwrap()),
+            "[true false]",
+        ),
+        (Value::Complex(1.0, -2.0), "1-2i"),
+    ] {
+        let host = Host::reply(Ok(ClipboardResponse::Written));
+        call(selected(host.clone()), vec![Value::from("copy"), data], 0).unwrap();
+        assert_eq!(
+            host.request.borrow().as_deref(),
+            Some(&ClipboardRequest::WriteText {
+                text: expected.into()
+            })
+        );
+    }
+    let host = Host::reply(Ok(ClipboardResponse::Written));
+    let cell = Value::Cell(runmat_value::CellArray::new(vec![Value::Num(1.0)], 1, 1).unwrap());
+    assert_eq!(
+        call(selected(host.clone()), vec![Value::from("copy"), cell], 0)
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:clipboard:InvalidArgument")
+    );
+    assert!(host.request.borrow().is_none());
 }

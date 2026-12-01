@@ -263,8 +263,9 @@ impl FeaSourceCheckResult {
                 .find(|v| v.module_path == module && &v.policy_id == name)
                 .cloned()
                 .map(FeaObjectDefinition::Execution),
-            // A table is lowered into the boundaries that use it; it has no standalone object.
-            FeaSymbolKind::Function | FeaSymbolKind::Table => {
+            // A table is lowered into the boundaries that use it, and a design into the geometry
+            // that names it; neither has a standalone object.
+            FeaSymbolKind::Function | FeaSymbolKind::Table | FeaSymbolKind::Design => {
                 return Err(FeaQueryError::DefinitionUnavailable)
             }
         }

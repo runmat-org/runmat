@@ -265,10 +265,8 @@ pub(super) fn pre_effect_sites(
     // can use that observation. A preceding call, conditional branch, or
     // effectful argument may change path/source state first; those sites
     // retain ordinary dynamic dispatch instead of being selected early.
-    let Some(frontier) = direct_pre_effect_call(function) else {
-        return Vec::new();
-    };
-    sites.retain(|site| site.expression == frontier.id);
+    let frontier = direct_pre_effect_calls(function);
+    sites.retain(|site| frontier.iter().any(|call| site.expression == call.id));
     sites
 }
 
@@ -316,35 +314,91 @@ pub(super) fn numeric_text_entry_sites(function: &HirFunction) -> Vec<HirUnresol
         .collect()
 }
 
-fn direct_pre_effect_call(function: &HirFunction) -> Option<&HirExpr> {
+fn direct_pre_effect_calls(function: &HirFunction) -> Vec<&HirExpr> {
     // Named/nested callable issuance is not its invocation boundary. A later
     // caller may mutate source state before entering it, and argument
     // validators can run before the first body statement.
     if function.kind != FunctionKind::Anonymous || !function.argument_validations.is_empty() {
-        return None;
+        return Vec::new();
     }
+    // The canonical anonymous body holds the same source call twice, once per
+    // nargout branch. Its condition reads only the ABI-owned count, so either
+    // copy is the body's first possible effect.
+    let expressions = if let Some(body) = anonymous_forwarding_body(function) {
+        vec![body.statement, body.forwarded]
+    } else {
+        let [statement] = function.body.statements.as_slice() else {
+            return Vec::new();
+        };
+        match &statement.kind {
+            HirStmtKind::Assign(HirPlace::Binding(_), expression, _)
+            | HirStmtKind::ExprStmt(expression, _) => vec![expression],
+            _ => return Vec::new(),
+        }
+    };
+    if expressions.iter().all(|expression| {
+        let HirExprKind::Call(call) = &expression.kind else {
+            return false;
+        };
+        matches!(&call.callee, HirCallableRef::Unresolved(_))
+            && call.args.iter().all(side_effect_free_input)
+    }) {
+        expressions
+    } else {
+        Vec::new()
+    }
+}
+
+/// The compiler-owned anonymous body
+/// `if nargout == 0, <body>; else [varargout{1:nargout}] = <body>; end`.
+/// Called at nargout 0 (a call statement), the body runs as a statement and
+/// its value becomes the optional first output (MATLAB R2026a,
+/// https://www.mathworks.com/help/matlab/ref/nargout.html Tips); otherwise it
+/// forwards the requested outputs.
+pub(super) struct AnonymousForwardingBody<'a> {
+    pub(super) statement: &'a HirExpr,
+    pub(super) forwarded: &'a HirExpr,
+}
+
+pub(super) fn anonymous_forwarding_body(
+    function: &HirFunction,
+) -> Option<AnonymousForwardingBody<'_>> {
     let [statement] = function.body.statements.as_slice() else {
         return None;
     };
-    let expression = match &statement.kind {
-        HirStmtKind::Assign(HirPlace::Binding(_), expression, _)
-        | HirStmtKind::ExprStmt(expression, _) => expression,
-        HirStmtKind::SequenceAssign {
-            target,
-            value,
-            suppressed: _,
-        } if anonymous_output_forwarding_target(function, target) => value,
-        _ => return None,
-    };
-    let HirExprKind::Call(call) = &expression.kind else {
+    let HirStmtKind::If {
+        cond,
+        then_body,
+        elseif_blocks,
+        else_body: Some(else_body),
+    } = &statement.kind
+    else {
         return None;
     };
-    if !matches!(&call.callee, HirCallableRef::Unresolved(_))
-        || !call.args.iter().all(side_effect_free_input)
-    {
+    let count = function.abi.implicit_nargout?;
+    let statement_branch = matches!(&cond.kind,
+        HirExprKind::Binary(left, runmat_hir::OperatorKind::Equal, right)
+            if matches!(left.kind, HirExprKind::Binding(binding) if binding == count)
+                && matches!(&right.kind, HirExprKind::Number(number) if number == "0"));
+    if !statement_branch || !elseif_blocks.is_empty() {
         return None;
     }
-    Some(expression)
+    let ([then_statement], [else_statement]) = (
+        then_body.statements.as_slice(),
+        else_body.statements.as_slice(),
+    ) else {
+        return None;
+    };
+    let HirStmtKind::ExprStmt(statement, _) = &then_statement.kind else {
+        return None;
+    };
+    let HirStmtKind::SequenceAssign { target, value, .. } = &else_statement.kind else {
+        return None;
+    };
+    anonymous_output_forwarding_target(function, target).then_some(AnonymousForwardingBody {
+        statement,
+        forwarded: value,
+    })
 }
 
 /// Unknown-output anonymous calls lower to `varargout{1:nargout} = call()`.

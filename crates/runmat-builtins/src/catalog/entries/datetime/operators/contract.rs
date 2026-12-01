@@ -5,7 +5,7 @@ const INPUTS: [BuiltinParamDescriptor; 2] = [
 ];
 const OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "out", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None,
-    description: "Logical comparison of zoned datetimes, double 0/1 comparison of unzoned datetimes, datetime arithmetic result, or duration elapsed time between two datetimes.",
+    description: "Logical comparison result, datetime arithmetic result, or duration elapsed time between two datetimes.",
 }];
 pub const DATETIME_OPERATOR_ERROR_INVALID_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DATETIME.OPERATOR.INVALID_INPUT", identifier: Some("RunMat:datetime:InvalidInput"),
@@ -23,7 +23,7 @@ pub const DATETIME_OPERATOR_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescr
     inputs: &INTEGER_INPUTS, computation_domain: BuiltinIntegerComputationDomain::FloatingPoint,
     output_class: BuiltinIntegerOutputClassRule::FunctionSpecific, overflow: BuiltinIntegerOverflowRule::Error,
     backend: BuiltinIntegerBackendRule::HostOnly, overload: BuiltinIntegerOverloadKind::SameSizeOrScalar,
-    notes: "The left receiver is datetime, not integer. Numeric comparisons publish double 0/1 and numeric plus/minus publish datetime with double serial storage. Arrays require exact shape equality unless one operand has one element. No resident download is admitted.",
+    notes: "The left receiver is datetime, not integer. Numeric comparisons return logical values and numeric plus/minus publish datetime with double serial storage. Arrays require exact shape equality unless one operand has one element. No resident download is admitted.",
 }];
 const fn entry(
     name: &'static str,

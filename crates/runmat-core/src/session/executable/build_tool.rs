@@ -256,6 +256,9 @@ impl RunMatSession {
                     .await?;
                 Ok(BuildToolOutcome::Ran)
             }
+            BuildToolAction::Init => Err(build_file_error(
+                "-init creates a build file and does not run a selected one",
+            )),
         }
     }
 
@@ -752,6 +755,7 @@ impl RunMatSession {
                 skip,
                 task_arguments,
                 reporting,
+                runmat_types::verbosity::Verbosity::default(),
                 || {
                     ensure_invocation_allowed(control, &runtime)?;
                     check_task_admission(&runtime)?;

@@ -224,6 +224,59 @@ pub(crate) fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
                     == crate::object::resolve::enumeration_member_name(b)
         }
 
+        (left @ Value::Object(a), right @ Value::Object(b))
+            if crate::builtins::table::is_categorical_operand(left)
+                && crate::builtins::table::is_categorical_operand(right) =>
+        {
+            crate::builtins::table::categorical_values_equal(a, b, nan_equal)
+        }
+
+        // duration values are equal when they hold the same elapsed times; the
+        // display Format does not take part (duration.html, isequal.html).
+        (a @ Value::Object(_), b @ Value::Object(_))
+            if crate::builtins::duration::is_duration_object(a)
+                && crate::builtins::duration::is_duration_object(b) =>
+        {
+            use crate::builtins::duration::duration_tensor_from_duration_value;
+            match (
+                duration_tensor_from_duration_value(a),
+                duration_tensor_from_duration_value(b),
+            ) {
+                (Ok(a), Ok(b)) => real_numeric_views_equal(
+                    &RealNumericView::Tensor(&a),
+                    &RealNumericView::Tensor(&b),
+                    nan_equal,
+                ),
+                _ => false,
+            }
+        }
+
+        // calendarDuration values are equal when their month and day/time
+        // components match element by element (calendarDuration.html).
+        (a @ Value::Object(_), b @ Value::Object(_))
+            if crate::builtins::datetime::is_calendar_duration_object(a)
+                && crate::builtins::datetime::is_calendar_duration_object(b) =>
+        {
+            use crate::builtins::datetime::calendar_duration_tensors_from_value;
+            match (
+                calendar_duration_tensors_from_value(a),
+                calendar_duration_tensors_from_value(b),
+            ) {
+                (Ok((a_months, a_days)), Ok((b_months, b_days))) => {
+                    real_numeric_views_equal(
+                        &RealNumericView::Tensor(&a_months),
+                        &RealNumericView::Tensor(&b_months),
+                        nan_equal,
+                    ) && real_numeric_views_equal(
+                        &RealNumericView::Tensor(&a_days),
+                        &RealNumericView::Tensor(&b_days),
+                        nan_equal,
+                    )
+                }
+                _ => false,
+            }
+        }
+
         (a @ Value::Object(_), b @ Value::Object(_))
             if crate::builtins::datetime::is_datetime_object(a)
                 && crate::builtins::datetime::is_datetime_object(b) =>

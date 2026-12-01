@@ -78,7 +78,8 @@ fn imports_and_nested_metaclass_on_one_line() {
 fn stress_dynamic_member_with_surrounding_tokens_parses() {
     // Dynamic member expressions are valid in expression position.
     assert!(parse("foo 'a' s.(1)").is_ok());
-    // These token streams remain invalid in command-form position.
-    assert!(parse("before s.(x) after").is_err());
+    // MATLAB command syntax passes the words as text
+    // (www.mathworks.com/help/matlab/matlab_prog/command-vs-function-syntax.html).
+    assert!(format!("{:?}", parse("before s.(x) after").unwrap()).contains("CommandCall"));
     assert!(parse("cmd ...\n s.(x)").is_err());
 }

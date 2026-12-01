@@ -30,17 +30,23 @@ impl XmlPathOwner {
         })
     }
 
-    pub(super) fn resolve(self, path: PathBuf) -> XmlFsPath {
+    pub(super) fn resolve(self, path: PathBuf) -> io::Result<XmlFsPath> {
         let path = if self.provider.path_namespace().is_absolute(&path) {
             path
         } else {
             self.cwd.join(path)
         };
-        XmlFsPath {
-            provider: self.provider,
+        let provider = fs::provider_for_captured_path(&self.provider, &path)?;
+        let lease = if Arc::ptr_eq(&provider, &self.provider) {
+            self.lease
+        } else {
+            None
+        };
+        Ok(XmlFsPath {
+            provider,
             path,
-            lease: self.lease,
-        }
+            lease,
+        })
     }
 }
 
@@ -70,6 +76,15 @@ impl XmlFsPath {
         let bytes = self.provider.read(&self.path).await?;
         self.check_current()?;
         Ok(bytes)
+    }
+
+    /// Begin a staged replacement of the destination, or `None` when the
+    /// provider cannot stage one.
+    pub(super) fn begin_staged_replace(&self) -> io::Result<Option<Box<dyn fs::FsStagedOutput>>> {
+        self.check_current()?;
+        let staged = self.provider.begin_staged_replace(&self.path)?;
+        self.check_current()?;
+        Ok(staged)
     }
 
     pub(super) async fn write(&self, bytes: &[u8]) -> io::Result<()> {

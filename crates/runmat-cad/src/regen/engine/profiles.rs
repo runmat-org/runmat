@@ -21,26 +21,6 @@ pub(super) fn rot_apply(r: &[[f64; 3]; 3], p: [f64; 3]) -> [f64; 3] {
     ]
 }
 
-/// A sketch spline as a kernel segment: the interpolating cubic through its solved points.
-pub(super) fn spline_segment(
-    id: &crate::ids::SketchEntityId,
-    count: usize,
-    closed: bool,
-    solved: &SolvedSketch,
-) -> Option<ProfileSegment> {
-    let points: Vec<[f64; 2]> = SketchGeometry::spline_roles(count, closed)
-        .into_iter()
-        .map(|r| solved.point(id, r))
-        .collect::<Option<_>>()?;
-    let kind = runmat_geometry_kernel::interpolate::interpolate(&points, closed)?;
-    Some(ProfileSegment {
-        curve: id.clone(),
-        kind,
-        start: points[0],
-        end: if closed { points[0] } else { *points.last()? },
-    })
-}
-
 /// Closed loops from a solved sketch: explicit loops as listed, or every closed chain of
 /// non-construction lines and arcs (circles are loops alone). The outer loop (largest area)
 /// comes first.
@@ -90,9 +70,11 @@ pub(crate) fn curve_segment(
                 end: [c[0] + r, c[1]],
             })
         }
-        SketchGeometry::Spline { points, closed } => {
-            spline_segment(id, points.len(), *closed, solved)
-        }
+        SketchGeometry::Spline {
+            points,
+            closed,
+            fit,
+        } => solved.spline_segment(id, points.len(), *closed, fit),
         SketchGeometry::Ellipse { start, .. } => solved.ellipse_segment(id, start.is_some()),
         // Text is closed loops of its own (`text_loops`), not one segment.
         SketchGeometry::Point { .. } | SketchGeometry::Text { .. } => None,
@@ -113,13 +95,14 @@ pub(super) fn build_loops(
         for l in explicit {
             // A text listed alone is every loop of its outline.
             if let [id] = l.as_slice() {
-                if let Some(SketchGeometry::Text { text, .. }) = sketch
+                if let Some(SketchGeometry::Text { text, along, .. }) = sketch
                     .entities
                     .iter()
                     .find(|e| &e.id == id)
                     .map(|e| &e.geometry)
                 {
-                    loops.extend(solved.text_loops(id, text));
+                    let curve = along.as_ref().and_then(&seg_of);
+                    loops.extend(solved.text_loops(id, text, curve.as_ref()));
                     continue;
                 }
             }
@@ -161,8 +144,11 @@ pub(super) fn build_loops(
         }
     } else {
         for e in sketch.entities.iter().filter(|e| !e.construction) {
-            if let SketchGeometry::Text { text, .. } = &e.geometry {
-                loops.extend(solved.text_loops(&e.id, text));
+            if let SketchGeometry::Text { text, along, .. } = &e.geometry {
+                let curve = along
+                    .as_ref()
+                    .and_then(|c| curve_segment(sketch, solved, c));
+                loops.extend(solved.text_loops(&e.id, text, curve.as_ref()));
             }
         }
         let mut pool: Vec<ProfileSegment> = sketch
@@ -335,10 +321,13 @@ pub(super) fn build_path(
                     .point(&e.id, PointRole::End)
                     .ok_or("path arc not solved")?,
             },
-            SketchGeometry::Spline { points, closed } => {
-                spline_segment(&e.id, points.len(), *closed, solved)
-                    .ok_or("path spline not solved")?
-            }
+            SketchGeometry::Spline {
+                points,
+                closed,
+                fit,
+            } => solved
+                .spline_segment(&e.id, points.len(), *closed, fit)
+                .ok_or("path spline not solved")?,
             SketchGeometry::Circle { .. } => {
                 // A circle closes on itself: on its own it is the whole path (a loft section).
                 let center = solved

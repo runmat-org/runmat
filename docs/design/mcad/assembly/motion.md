@@ -9,9 +9,6 @@ A motion study moves a mechanism by driving one of its mates through a range of 
 This hinge turns an arm a quarter turn on its base over 2 seconds:
 
 ```part file=block.part
-runmat 0.7
-std 1
-
 part block {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])
@@ -25,17 +22,16 @@ part block {
 ```
 
 ```assembly file=hinge.assembly
-runmat 0.7
-std 1
+import { block } from "./block.part"
 
 assembly hinge {
-    use part block as base
-    use part block as arm {
+    instance base : block
+    instance arm : block = {
         fixed = false
-        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 15 mm] } }
+        placement = offset(translation = [0 mm, 0 mm, 15 mm])
     }
-    connector pivot = { occurrence = [{ name = base }], anchor = { anchor = explicit, offset = { translation = [0 mm, 0 mm, 15 mm] } } }
-    connector root = { occurrence = [{ name = arm }], anchor = { anchor = origin } }
+    connector pivot = { occurrence = [{ name = base }], anchor = explicit(offset = { translation = [0 mm, 0 mm, 15 mm] }) }
+    connector root = { occurrence = [{ name = arm }], anchor = origin }
     mate hinge = { kind = { mate = revolute }, a = pivot, b = root }
 
     motion open_close = { duration = 2 s, drives = [{ mate = hinge, from = 0 deg, to = 90 deg }], law = cycloidal, track = arm }

@@ -1,6 +1,3 @@
-use crate::OperationDiagnostic;
-use runmat_types::{OperationFacts, OperationIdentity, OperationOverloadFacts};
-
 mod geometry;
 mod output;
 
@@ -8,75 +5,17 @@ pub use geometry::geometry_operation_extension;
 pub use output::output_operation_extension;
 pub(crate) use output::OutputOperation;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OperationResolutionRequest {
-    pub operation: OperationIdentity,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedOperationFacts {
-    pub operation: OperationFacts,
-}
-
-pub trait AnalysisOperationCatalog {
-    fn fingerprint(&self) -> [u8; 32];
-
-    fn resolve(
-        &self,
-        request: &OperationResolutionRequest,
-    ) -> Result<ResolvedOperationFacts, OperationDiagnostic>;
-}
-
-pub struct BorrowedAnalysisOperationCatalog<'a> {
-    fingerprint: [u8; 32],
-    operations: &'a [OperationFacts],
-}
-
-impl<'a> BorrowedAnalysisOperationCatalog<'a> {
-    pub fn new(fingerprint: [u8; 32], operations: &'a [OperationFacts]) -> Self {
-        Self {
-            fingerprint,
-            operations,
-        }
-    }
-
-    pub fn overloads(&self, operation: &OperationIdentity) -> Option<&[OperationOverloadFacts]> {
-        self.operations
-            .iter()
-            .find(|candidate| &candidate.identity == operation)
-            .map(|candidate| candidate.overloads.as_slice())
-    }
-}
-
-impl AnalysisOperationCatalog for BorrowedAnalysisOperationCatalog<'_> {
-    fn fingerprint(&self) -> [u8; 32] {
-        self.fingerprint
-    }
-
-    fn resolve(
-        &self,
-        request: &OperationResolutionRequest,
-    ) -> Result<ResolvedOperationFacts, OperationDiagnostic> {
-        self.operations
-            .iter()
-            .find(|candidate| candidate.identity == request.operation)
-            .cloned()
-            .map(|operation| ResolvedOperationFacts { operation })
-            .ok_or_else(|| OperationDiagnostic {
-                code: "fea.operation.unknown".to_string(),
-                message: format!("unknown analysis operation `{}`", request.operation),
-            })
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::{
+        AnalysisOperationCatalog, BorrowedAnalysisOperationCatalog, OperationResolutionRequest,
+    };
     use runmat_types::{
         OperationDistribution, OperationEffectFacts, OperationFrontend, OperationLoweringId,
         OperationOverloadIdentity, OperationQuantityRule, OperationSignature,
         TopologyApplicability,
     };
+    use runmat_types::{OperationFacts, OperationIdentity};
 
     fn operation() -> OperationFacts {
         OperationFacts {

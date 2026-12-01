@@ -132,11 +132,16 @@ async fn disp_builtin(
             record_console_line(ConsoleStream::Stdout, lines?.join("\n"))?;
             return Ok(empty_return_value());
         }
+        if let Some(lines) = default_object_display_lines(&runtime, &value).await {
+            record_console_line(ConsoleStream::Stdout, lines?.join("\n"))?;
+            return Ok(empty_return_value());
+        }
     }
     let host_value = gather_if_needed_async(&value)
         .await
         .map_err(disp_gather_error)?;
-    let lines = format_for_disp(&host_value);
+    let lines = crate::builtins::deep_learning::display::display_lines(&host_value)
+        .unwrap_or_else(|| format_for_disp(&host_value));
 
     if !lines.is_empty() {
         let body = lines.join("\n");
@@ -146,15 +151,17 @@ async fn disp_builtin(
     Ok(empty_return_value())
 }
 
-mod render;
+pub(crate) mod render;
 #[cfg(test)]
-pub(crate) use render::DETAILS_STAGED_BINDING;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) use render::details_binding;
 pub(crate) mod formatted_text;
 #[cfg(test)]
 use render::render_value;
 use render::FinitePreview;
 pub(crate) use render::{
-    format_for_disp, format_for_display, format_member_lines, write_display_string_element,
+    default_object_display_lines, dense_array_display_text, display_atom, format_for_disp,
+    format_for_display, format_member_lines, write_display_string_element,
 };
 
 /// Publish a supported preview without allocating ordinary formatting storage

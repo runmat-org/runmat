@@ -217,9 +217,24 @@ impl RunMatSession {
                 directory.settings_file(),
                 driver.handle().clone(),
             )?);
-            runtime_services
+            // Values in the OS credential store, names and metadata next to
+            // the settings document: one vault for CLI and Desktop sessions.
+            let secrets = std::rc::Rc::new(runmat_runtime::context::NativeSecretVault::new(
+                directory.secrets_index_file(),
+            ));
+            let runtime_services = runtime_services
                 .with_preferences(settings.clone())
                 .with_user_path(settings)
+                .with_secret_vault(secrets);
+            match runmat_config::runtime::InstallationSettingsLocation::discover() {
+                Some(location) => runtime_services.with_installation_settings(std::rc::Rc::new(
+                    runmat_runtime::context::NativePreferenceService::new(
+                        location.settings_file(),
+                        driver.handle().clone(),
+                    )?,
+                )),
+                None => runtime_services,
+            }
         } else {
             // The first async hydration returns CapabilityUnavailable before
             // source resolution; no session-memory fallback can hide storage.
@@ -283,7 +298,6 @@ impl RunMatSession {
         let runtime_services = runtime_services.with_program(program_service.clone());
         let canonical_device_route_ports = runtime_services.clone();
         let runtime_context = runtime_context.with_service_ports(runtime_services);
-        #[cfg(not(target_arch = "wasm32"))]
         if parent_context.is_none() {
             runtime_context.enable_native_profiler_control_defaults();
         }
@@ -311,6 +325,7 @@ impl RunMatSession {
             startup_user_path_authority,
             startup_environment_path,
             user_path_hydrated: false,
+            product_settings_applied: false,
             #[cfg(not(target_arch = "wasm32"))]
             native_build_project: None,
             #[cfg(not(target_arch = "wasm32"))]

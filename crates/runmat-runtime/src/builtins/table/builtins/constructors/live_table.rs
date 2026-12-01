@@ -103,8 +103,8 @@ pub(super) async fn try_create(
 }
 
 fn project(id: u32, position: [f64; 4], data: &Value) -> BuiltinResult<Preview> {
-    if let Some((object, fields, names)) = live_table_columns(data)? {
-        return project_table(id, position, object, fields, names);
+    if let Some((object, fields)) = live_table_columns(data)? {
+        return project_table(id, position, object, fields);
     }
     let [height, width] = matrix_shape(data)?;
     let labels = (0..width.min(Preview::MAX_COLUMNS))
@@ -120,9 +120,11 @@ fn project(id: u32, position: [f64; 4], data: &Value) -> BuiltinResult<Preview> 
 }
 
 /// Borrow the exact Data column order, independent of preview truncation.
+/// The variable storage keys are the column names, checked in order against
+/// the declared VariableNames.
 pub(crate) fn live_table_columns(
     data: &Value,
-) -> BuiltinResult<Option<(&ObjectInstance, &StructValue, &StringArray)>> {
+) -> BuiltinResult<Option<(&ObjectInstance, &StructValue)>> {
     let Value::Object(object) = data else {
         return Ok(None);
     };
@@ -136,13 +138,23 @@ pub(crate) fn live_table_columns(
     let Some(Value::Struct(properties)) = object.property(TABLE_PROPERTIES_FIELD) else {
         return Err(unsupported());
     };
-    let Some(Value::StringArray(names)) = properties.fields.get(VARIABLE_NAMES) else {
+    let Some(names) = properties
+        .fields
+        .get(VARIABLE_NAMES)
+        .and_then(crate::builtins::table::object::TextList::read)
+    else {
         return Err(unsupported());
     };
-    if names.validate_layout().is_err() || names.data().len() != fields.fields.len() {
+    if names.len() != fields.fields.len()
+        || !fields
+            .fields
+            .keys()
+            .enumerate()
+            .all(|(index, key)| names.matches(index, key))
+    {
         return Err(unsupported());
     }
-    Ok(Some((object, fields, names)))
+    Ok(Some((object, fields)))
 }
 
 fn project_table(
@@ -150,15 +162,12 @@ fn project_table(
     position: [f64; 4],
     object: &ObjectInstance,
     fields: &StructValue,
-    names: &StringArray,
 ) -> BuiltinResult<Preview> {
     let height = table_height(object)?;
     let width = fields.fields.len();
     let mut labels = Vec::new();
     let mut columns = Vec::new();
-    for name in names.data().iter().take(Preview::MAX_COLUMNS) {
-        let name = name.as_str().ok_or_else(unsupported)?;
-        let column = fields.fields.get(name).ok_or_else(unsupported)?;
+    for (name, column) in fields.fields.iter().take(Preview::MAX_COLUMNS) {
         if matrix_shape(column)? != [height, 1] {
             return Err(invalid_argument(
                 "uitable: the live table preview requires scalar values per variable row",

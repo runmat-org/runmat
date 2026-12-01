@@ -6,7 +6,7 @@ use crate::runtime::compile_part;
 use serde_json::json;
 
 /// A 40 x 20 x 5 mm plate centred on the origin, with an empty sketch on its top face.
-const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [-20 mm, -10 mm], end = [20 mm, -10 mm])\n        l2 = line(start = l1.end, end = [20 mm, 10 mm])\n        l3 = line(start = l2.end, end = [-20 mm, 10 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 5 mm)\n    sketch top on feature.body.face.end {\n    }\n}\n";
+const PLATE: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [-20 mm, -10 mm], end = [20 mm, -10 mm])\n        l2 = line(start = l1.end, end = [20 mm, 10 mm])\n        l3 = line(start = l2.end, end = [-20 mm, 10 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 5 mm)\n    sketch top on feature.body.face.end {\n    }\n}\n";
 
 /// The solved entities of sketch `id`, in millimetres: (kind, start, end) of each.
 fn solved(text: &str, id: &str) -> Vec<(String, [f64; 2], [f64; 2])> {
@@ -142,7 +142,7 @@ fn intersection_cuts_the_body_with_the_sketch_plane() {
 
 #[test]
 fn silhouette_outlines_a_pin_seen_from_the_side_and_refuses_a_flat_face() {
-    let pin = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        c1 = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 30 mm)\n    sketch side on origin.zx {\n    }\n}\n";
+    let pin = "part plate {\n    sketch s1 on origin.xy {\n        c1 = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 30 mm)\n    sketch side on origin.zx {\n    }\n}\n";
     let out = applied(
         pin,
         "sketch.use-edges",
@@ -266,4 +266,21 @@ fn offset_of_a_model_edge_with_a_sketch_curve_offsets_both() {
     );
     assert_eq!(text.matches("from = project(").count(), 1, "{text}");
     assert!(text.contains("radius = 5 mm"), "{text}");
+}
+
+#[test]
+fn a_sketch_refuses_the_edges_of_a_feature_after_it() {
+    // `s1` comes before `body`: projecting body's edges into it would be a forward reference.
+    let out = run(
+        PLATE,
+        "sketch.use-edges",
+        json!({ "sketch": "s1", "type": "project", "items": ["feature.body.face.end"] }),
+    );
+    assert_eq!(out["ok"], false, "{out}");
+    assert!(
+        out["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("comes after sketch `s1`")),
+        "{out}"
+    );
 }

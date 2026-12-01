@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // The air inside a compact sedan's cabin, from the firewall to the rear parcel shelf: 1.9 m
 // long, 1.15 m from floor to headliner, 1.4 m wide at the doors and 1.25 m across the side
 // glass above the belt line. The faces carry the cabin's linings, so a study gives each its
@@ -44,18 +41,22 @@ part cabin {
     feature upper = extrude(profile = sketch.upper_s, distance = input.glass_width)
     feature cabin_air = boolean.union(target = feature.lower.body, tools = [feature.upper.body])
 
-    region headliner : face = { select = [feature.upper.face.side(upper_s.roof_line)], expect = exactly_one, label = "Headliner" }
+    region headliner : face = {
+        select = [feature.upper.face.side(upper_s.roof_line)]
+        expect = exactly_one
+        label = Headliner
+    }
     region glazing : face = {
         select = [
             feature.upper.face.side(upper_s.windshield),
             feature.upper.face.side(upper_s.rear_glass),
             feature.upper.face.start,
-            feature.upper.face.end
-        ],
-        expect = at_least_one,
-        label = "Glazing"
+            feature.upper.face.end,
+        ]
+        expect = one_or_more
+        label = Glazing
     }
-    region floor : face = { select = [feature.lower.face.side(lower_s.floor)], expect = exactly_one, label = "Floor" }
+    region floor : face = { select = [feature.lower.face.side(lower_s.floor)], expect = exactly_one, label = Floor }
     region trim : face = {
         select = [
             feature.lower.face.side(lower_s.seat_back),
@@ -64,11 +65,11 @@ part cabin {
             feature.lower.face.side(lower_s.firewall),
             feature.lower.face.start,
             feature.lower.face.end,
-            feature.upper.face.side(upper_s.parcel)
-        ],
-        expect = at_least_one,
-        label = "Trim"
+            feature.upper.face.side(upper_s.parcel),
+        ]
+        expect = one_or_more
+        label = Trim
     }
 
-    output air = { body = feature.lower.body, label = "Cabin air", color = "#CFE3F5" }
+    output air = { body = feature.lower.body, color = "#CFE3F5", label = "Cabin air" }
 }

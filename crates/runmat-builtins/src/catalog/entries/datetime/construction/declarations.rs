@@ -4,7 +4,8 @@ use runmat_types::{CallInference, CallRequest, EffectKind, ExecutionStackRequire
 
 pub use super::contracts::{
     DATETIME_DESCRIPTOR, DATETIME_ERRORS, DATETIME_ERROR_INVALID_ARGUMENT,
-    DATETIME_ERROR_INVALID_INPUT, DATETIME_INTEGER_CAPABILITIES,
+    DATETIME_ERROR_INVALID_INPUT, DATETIME_INTEGER_CAPABILITIES, NAT_DESCRIPTOR,
+    NAT_ERROR_INVALID_INPUT,
 };
 
 pub const DATETIME_RAW_DATENUM_EXTENSION: BuiltinExtensionDescriptor = BuiltinExtensionDescriptor {
@@ -40,7 +41,7 @@ pub const DATETIME_EXTENSIONS: [BuiltinExtensionDescriptor; 4] = [
     DATETIME_GPU_INPUT_EXTENSION,
 ];
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&DATETIME_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&DATETIME_CATALOG_ENTRY, &NAT_CATALOG_ENTRY];
 
 pub const DATETIME_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
@@ -85,6 +86,48 @@ pub const DATETIME_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     bindings: &REQUIRED_DEFAULT_BINDING,
     extensions: &DATETIME_EXTENSIONS,
     integer_capabilities: &DATETIME_INTEGER_CAPABILITIES,
+    integer_audit: None,
+    suppress_auto_output: false,
+};
+
+pub const NAT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    audience: crate::BuiltinCatalogAudience::Public,
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    identity: BuiltinCatalogIdentity { name: "NaT" },
+    category: "datetime/construction",
+    documentation: documentation::NAT_DOCUMENTATION,
+    descriptor: &NAT_DESCRIPTOR,
+    contract: BuiltinContractDeclaration {
+        maturity: BuiltinContractMaturity::Complete,
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
+            inference::infer_nat as fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
+        )),
+        compatibility: BuiltinCompatibility::Matlab,
+        async_behavior: BuiltinAsyncBehavior::MaySuspend,
+        purity: BuiltinPurity::Pure,
+        semantic_kind: BuiltinSemanticKind::General,
+        workspace_effect: None,
+        environment_effect: None,
+        effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
+        capabilities: &[],
+    },
+    placement: BuiltinPlacementContract {
+        preparation: BuiltinOperandPreparation::RuntimeOwned,
+        portability: BuiltinPortability::NativeAndWasm,
+        accelerator: BuiltinAcceleratorPolicy::Forbidden,
+        residency: BuiltinResidencyPolicy::Host,
+        fusion: BuiltinFusionPolicy::Boundary,
+        distributed: BuiltinDistributedPolicy::Unsupported,
+    },
+    link: BuiltinLinkContract {
+        reachability: BuiltinReachability::Always,
+        policy: BuiltinLinkPolicy::PortableRuntime,
+        execution_stack: ExecutionStackRequirement::Any,
+        artifact_dependencies: &[],
+    },
+    bindings: &REQUIRED_DEFAULT_BINDING,
+    extensions: &[],
+    integer_capabilities: &[],
     integer_audit: None,
     suppress_auto_output: false,
 };

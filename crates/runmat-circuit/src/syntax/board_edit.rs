@@ -8,7 +8,10 @@
 //! - a changed statement is replaced in place, keeping the comments around it and every value
 //!   that still reads the same as written (`12 mil` stays `12 mil`; [`keep_written`]);
 //! - a removed statement takes its own lines and the comment lines directly above it;
-//! - an added statement goes next to its neighbours of the same kind, in print order.
+//! - an added statement goes next to its neighbours of the same kind, in print order;
+//! - a track, via, pour, keepout, text, graphic or dimension whose text doesn't write its id
+//!   takes `id = …`, so the next read gives it the same id (a hand-written file gains its ids
+//!   on its first edit).
 //!
 //! Statements are compared by kind (footprints with footprints, copper with copper), matched
 //! by printed text and then by site, and kept in order by a longest increasing subsequence, so
@@ -23,8 +26,8 @@
 
 use super::board::authored::keep_written;
 use super::board::{
-    canonical, parse_board, print_board, same_board, statements, statements_where, Group,
-    ParsedBoard, Printed,
+    canonical, list_text, parse_board, print_board, route_text, same_board, statements,
+    statements_where, Group, ParsedBoard, Printed, RouteKey, RouteList, RouteStatement,
 };
 use crate::eco::{ApplyError, ApplyOptions, ApplyReport, EcoPlan};
 use crate::geom::poly::Polygon;
@@ -33,9 +36,9 @@ use crate::layer_set::CopperIndex;
 use crate::layout::*;
 use crate::library::Pool;
 use crate::room_formats::{RoomFormatError, RoomFormatOptions, RoomFormatReport};
-use runmat_design_syntax::edit::{apply_edits, EditError, TextEdit};
-use runmat_design_syntax::json::INDENT;
-use runmat_design_syntax::FeaSyntaxDiagnostic;
+use runmat_language::edit::{apply_edits, EditError, TextEdit};
+use runmat_language::json::INDENT;
+use runmat_language::FeaSyntaxDiagnostic;
 use runmat_types::Span;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
@@ -88,12 +91,21 @@ fn own_range(source: &str, span: Span) -> Span {
     while end < bytes.len() && matches!(bytes[end], b' ' | b'\t') {
         end += 1;
     }
+    // A track or via of a route takes the comma after it.
+    let mut own = span;
+    if end < bytes.len() && bytes[end] == b',' {
+        end += 1;
+        own.end = end;
+        while end < bytes.len() && matches!(bytes[end], b' ' | b'\t') {
+            end += 1;
+        }
+    }
     if source[end..].starts_with("//") {
         end += source[end..].find('\n').unwrap_or(source.len() - end);
     }
     let alone_after = end == bytes.len() || bytes[end] == b'\n';
     if !(alone_before && alone_after) {
-        return span;
+        return own;
     }
     if end < bytes.len() {
         end += 1;
@@ -117,7 +129,7 @@ fn own_range(source: &str, span: Span) -> Span {
 /// The offset just after a statement's line (where a statement after it goes).
 fn after_line(source: &str, span: Span) -> Option<usize> {
     let r = own_range(source, span);
-    (r != span || r.end == source.len()).then_some(r.end)
+    (r.end == source.len() || source.as_bytes()[r.end - 1] == b'\n').then_some(r.end)
 }
 
 /// Longest increasing subsequence of `values` (indices into it).
@@ -144,6 +156,68 @@ fn stable_indices(values: &[usize]) -> BTreeSet<usize> {
     out
 }
 
+/// The key statements are matched under: their group, and a track's or via's route.
+type MatchKey = (Group, Option<Option<String>>);
+
+fn match_key(group: Group, route: &Option<RouteKey>) -> MatchKey {
+    (group, route.as_ref().map(|r| r.net.clone()))
+}
+
+/// The leading whitespace of the line `at` is on.
+fn indent_at(source: &str, at: usize) -> &str {
+    let start = source[..at].rfind('\n').map_or(0, |i| i + 1);
+    let line = &source[start..];
+    &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
+}
+
+/// Whether a `,` follows `span` (spaces between).
+fn comma_after(source: &str, span: Span) -> bool {
+    source[span.end..]
+        .trim_start_matches([' ', '\t'])
+        .starts_with(',')
+}
+
+/// The offset just after the line `at` is on, when only whitespace follows `at` there.
+fn after_line_end(source: &str, at: usize) -> Option<usize> {
+    let rest = &source[at..];
+    let n = rest.find('\n')?;
+    rest[..n].trim().is_empty().then_some(at + n + 1)
+}
+
+/// The start of the line `at` is on, when only whitespace precedes `at` there.
+fn line_start_before(source: &str, at: usize) -> Option<usize> {
+    let start = source[..at].rfind('\n').map_or(0, |i| i + 1);
+    source[start..at].trim().is_empty().then_some(start)
+}
+
+/// The ids of the items that write theirs, each with its kind.
+fn item_ids(b: &Board) -> Vec<(u8, ItemId)> {
+    let keys = |k: u8, ids: Vec<ItemId>| ids.into_iter().map(move |id| (k, id));
+    keys(0, b.tracks.keys().copied().collect())
+        .chain(keys(1, b.vias.keys().copied().collect()))
+        .chain(keys(2, b.zones.keys().copied().collect()))
+        .chain(keys(3, b.keepouts.keys().copied().collect()))
+        .chain(keys(4, b.texts.keys().copied().collect()))
+        .chain(keys(5, b.graphics.keys().copied().collect()))
+        .chain(keys(6, b.dimensions.keys().copied().collect()))
+        .collect()
+}
+
+/// Whether the printer writes the item's id in a statement of `group`: copper, vias, pours,
+/// keepouts, texts, graphics and dimensions do; footprints and fiducials go by their names.
+fn carries_id(group: Group) -> bool {
+    matches!(
+        group,
+        Group::Copper
+            | Group::Via
+            | Group::Pour
+            | Group::Keepout
+            | Group::Text
+            | Group::Graphic
+            | Group::Dimension
+    )
+}
+
 /// The minimal edits turning `source` (read as `parsed`) into a source for `new`.
 pub fn diff_board(
     source: &str,
@@ -154,7 +228,8 @@ pub fn diff_board(
         return Err(EditFailure::Invalid(parsed.diagnostics.clone()));
     };
     let reprint = || {
-        let text = print_board(new, &parsed.uses);
+        let text =
+            runmat_language::comments::keep_comments(source, &print_board(new, &parsed.uses));
         Ok(SourceChange {
             edits: vec![TextEdit::replace(
                 Span {
@@ -175,19 +250,25 @@ pub fn diff_board(
         .map(|p| (p.site, p.text))
         .collect();
     let printed: Vec<Printed> = statements(new);
-    // Per group: old statements in source order, new ones in print order.
-    let mut old_by_group: BTreeMap<Group, Vec<usize>> = BTreeMap::new();
+    // Per key: old statements in source order, new ones in print order.
+    let mut old_by_group: BTreeMap<MatchKey, Vec<usize>> = BTreeMap::new();
     for (i, s) in parsed.statements.iter().enumerate() {
-        old_by_group.entry(s.group).or_default().push(i);
+        old_by_group
+            .entry(match_key(s.group, &s.route))
+            .or_default()
+            .push(i);
     }
-    let mut new_by_group: BTreeMap<Group, Vec<usize>> = BTreeMap::new();
+    let mut new_by_group: BTreeMap<MatchKey, Vec<usize>> = BTreeMap::new();
     for (j, p) in printed.iter().enumerate() {
-        new_by_group.entry(p.group).or_default().push(j);
+        new_by_group
+            .entry(match_key(p.group, &p.route))
+            .or_default()
+            .push(j);
     }
     // new index → (old index, exact)
     let mut kept: BTreeMap<usize, (usize, bool)> = BTreeMap::new();
-    let mut groups: BTreeSet<Group> = old_by_group.keys().copied().collect();
-    groups.extend(new_by_group.keys().copied());
+    let mut groups: BTreeSet<MatchKey> = old_by_group.keys().cloned().collect();
+    groups.extend(new_by_group.keys().cloned());
     for g in &groups {
         let olds = old_by_group.get(g).map(Vec::as_slice).unwrap_or_default();
         let news = new_by_group.get(g).map(Vec::as_slice).unwrap_or_default();
@@ -235,23 +316,44 @@ pub fn diff_board(
         }
     }
     let kept_old: BTreeSet<usize> = kept.values().map(|(i, _)| *i).collect();
+    // Routes: the nets and lists the new board writes; an old route or list without any goes
+    // whole.
+    let new_lists: BTreeSet<RouteKey> = printed.iter().filter_map(|p| p.route.clone()).collect();
+    let new_nets: BTreeSet<Option<String>> = new_lists.iter().map(|k| k.net.clone()).collect();
+    let route_of: HashMap<&Option<String>, &RouteStatement> =
+        parsed.routes.iter().map(|r| (&r.net, r)).collect();
+    let mut gone: BTreeSet<RouteKey> = BTreeSet::new();
     let mut edits: Vec<TextEdit> = Vec::new();
+    for r in &parsed.routes {
+        if !new_nets.contains(&r.net) {
+            edits.push(TextEdit::delete(own_range(source, r.span)));
+            for list in [RouteList::Tracks, RouteList::Vias] {
+                gone.insert(RouteKey {
+                    net: r.net.clone(),
+                    list,
+                });
+            }
+            continue;
+        }
+        for l in &r.lists {
+            let key = RouteKey {
+                net: r.net.clone(),
+                list: l.list,
+            };
+            if !new_lists.contains(&key) {
+                edits.push(TextEdit::delete(own_range(source, l.entry)));
+                gone.insert(key);
+            }
+        }
+    }
     for (i, s) in parsed.statements.iter().enumerate() {
-        if !kept_old.contains(&i) {
-            edits.push(TextEdit::delete(own_range(source, s.span)));
+        if kept_old.contains(&i) || s.route.as_ref().is_some_and(|k| gone.contains(k)) {
+            continue;
         }
+        edits.push(TextEdit::delete(own_range(source, s.span)));
     }
-    for (&j, &(i, exact)) in &kept {
-        if !exact {
-            let span = parsed.statements[i].span;
-            edits.push(TextEdit::replace(
-                span,
-                keep_written(&source[span.start..span.end], &printed[j].text),
-            ));
-        }
-    }
-    // Insertions, each after the kept statement before it in its group, else before the
-    // kept statement after it, else after the last kept statement before it in print order.
+    // A track or via gaining a line after it takes a comma first.
+    let mut comma: BTreeSet<usize> = BTreeSet::new();
     let open_line = {
         let after_brace = block.start + 1;
         match source[after_brace..].find('\n') {
@@ -261,40 +363,158 @@ pub fn diff_board(
             _ => return reprint(),
         }
     };
+    // The span a statement anchors inserts at: a track's or via's route, for a statement
+    // outside it.
+    let outer = |i: usize| -> Span {
+        let s = &parsed.statements[i];
+        match &s.route {
+            Some(k) => route_of.get(&k.net).map_or(s.span, |r| r.span),
+            None => s.span,
+        }
+    };
     let mut inserts: BTreeMap<usize, String> = BTreeMap::new();
     let mut insert_order: Vec<usize> = Vec::new();
+    let mut push_insert = |at: usize, text: &str| {
+        inserts
+            .entry(at)
+            .or_insert_with(|| {
+                insert_order.push(at);
+                String::new()
+            })
+            .push_str(text);
+    };
+    let mut written: BTreeSet<RouteKey> = BTreeSet::new();
+    let mut written_nets: BTreeSet<Option<String>> = BTreeSet::new();
     for (j, p) in printed.iter().enumerate() {
         if kept.contains_key(&j) {
             continue;
         }
-        let same: &[usize] = &new_by_group[&p.group];
+        let same: &[usize] = &new_by_group[&match_key(p.group, &p.route)];
         let prev_same = same
             .iter()
             .rev()
             .filter(|&&x| x < j)
             .find_map(|x| kept.get(x));
         let next_same = same.iter().filter(|&&x| x > j).find_map(|x| kept.get(x));
+        if let Some(key) = &p.route {
+            // Beside a kept track or via of its list.
+            if let Some((i, _)) = prev_same {
+                let span = parsed.statements[*i].span;
+                let Some(at) = after_line(source, span) else {
+                    return reprint();
+                };
+                if !comma_after(source, span) {
+                    comma.insert(*i);
+                }
+                let indent = indent_at(source, span.start);
+                push_insert(at, &format!("{indent}{},\n", p.text));
+                continue;
+            }
+            if let Some((i, _)) = next_same {
+                let span = parsed.statements[*i].span;
+                let Some(at) = Some(own_range(source, span).start)
+                    .filter(|s| *s == 0 || source.as_bytes()[s - 1] == b'\n')
+                else {
+                    return reprint();
+                };
+                let indent = indent_at(source, span.start);
+                push_insert(at, &format!("{indent}{},\n", p.text));
+                continue;
+            }
+            let route = route_of.get(&key.net).filter(|r| new_nets.contains(&r.net));
+            match route {
+                // Into the route's list: after its `[` line.
+                Some(r) if !gone.contains(key) && r.lists.iter().any(|l| l.list == key.list) => {
+                    let l = r.lists.iter().find(|l| l.list == key.list).expect("found");
+                    let Some(at) = after_line_end(source, l.items.start + 1) else {
+                        return reprint();
+                    };
+                    let indent = format!("{}{INDENT}", indent_at(source, l.items.start));
+                    push_insert(at, &format!("{indent}{},\n", p.text));
+                }
+                // A new list in the route: tracks after its `{` line, vias before its `}`.
+                Some(r) => {
+                    if !written.insert(key.clone()) {
+                        continue;
+                    }
+                    let records: Vec<&str> = printed
+                        .iter()
+                        .filter(|q| q.route.as_ref() == Some(key))
+                        .map(|q| q.text.as_str())
+                        .collect();
+                    let at = match key.list {
+                        RouteList::Tracks => source[r.span.start..r.span.end]
+                            .find('{')
+                            .and_then(|b| after_line_end(source, r.span.start + b + 1)),
+                        RouteList::Vias => line_start_before(source, r.span.end - 1),
+                    };
+                    let Some(at) = at else {
+                        return reprint();
+                    };
+                    push_insert(at, &format!("{}\n", list_text(key.list, &records)));
+                }
+                // A new route, after the statement before it in print order.
+                None => {
+                    if !written_nets.insert(key.net.clone()) {
+                        continue;
+                    }
+                    let elements: Vec<(RouteList, &str)> = printed
+                        .iter()
+                        .filter_map(|q| {
+                            let k = q.route.as_ref()?;
+                            (k.net == key.net).then_some((k.list, q.text.as_str()))
+                        })
+                        .collect();
+                    let at = match kept.range(..j).next_back() {
+                        Some((_, (i, _))) => after_line(source, outer(*i)),
+                        None => Some(open_line),
+                    };
+                    let Some(at) = at else {
+                        return reprint();
+                    };
+                    push_insert(
+                        at,
+                        &format!("{INDENT}{}\n", route_text(key.net.as_deref(), &elements)),
+                    );
+                }
+            }
+            continue;
+        }
+        // Insertions, each after the kept statement before it in its group, else before the
+        // kept statement after it, else after the last kept statement before it in print order.
         let at = if let Some((i, _)) = prev_same {
-            after_line(source, parsed.statements[*i].span)
+            after_line(source, outer(*i))
         } else if let Some((i, _)) = next_same {
-            Some(own_range(source, parsed.statements[*i].span).start)
+            Some(own_range(source, outer(*i)).start)
                 .filter(|s| *s == 0 || source.as_bytes()[s - 1] == b'\n')
         } else {
             match kept.range(..j).next_back() {
-                Some((_, (i, _))) => after_line(source, parsed.statements[*i].span),
+                Some((_, (i, _))) => after_line(source, outer(*i)),
                 None => Some(open_line),
             }
         };
         let Some(at) = at else {
             return reprint();
         };
-        let text = inserts.entry(at).or_insert_with(|| {
-            insert_order.push(at);
-            String::new()
-        });
-        text.push_str(INDENT);
-        text.push_str(&p.text);
-        text.push('\n');
+        push_insert(at, &format!("{INDENT}{}\n", p.text));
+    }
+    for (&j, &(i, exact)) in &kept {
+        let span = parsed.statements[i].span;
+        let tail = if comma.contains(&i) { "," } else { "" };
+        // An item the printer writes an id for keeps it only once its text writes it: the
+        // next read would number it again, so it takes its id now.
+        let stamp = !parsed.statements[i].written_id && carries_id(parsed.statements[i].group);
+        if !exact || stamp {
+            edits.push(TextEdit::replace(
+                span,
+                format!(
+                    "{}{tail}",
+                    keep_written(&source[span.start..span.end], &printed[j].text)
+                ),
+            ));
+        } else if !tail.is_empty() {
+            edits.push(TextEdit::insert(span.end, tail.to_owned()));
+        }
     }
     for at in insert_order {
         edits.push(TextEdit::insert(
@@ -331,9 +551,10 @@ pub fn edit_board<T>(
     let fits = reread
         .board
         .as_ref()
-        .is_some_and(|b| canonical(b) == canonical(&board));
+        .is_some_and(|b| canonical(b) == canonical(&board) && item_ids(b) == item_ids(&board));
     if !fits {
-        let text = print_board(&board, &parsed.uses);
+        let text =
+            runmat_language::comments::keep_comments(source, &print_board(&board, &parsed.uses));
         change = SourceChange {
             edits: vec![TextEdit::replace(
                 Span {
@@ -438,37 +659,61 @@ fn item_changes(old: &Board, new: &Board) -> Option<(Vec<ItemId>, Vec<ItemId>, V
 
 /// The minimal edits for an edit that only changed, added or removed items: each changed
 /// statement is replaced, each removed one deleted, each added one goes after the last
-/// statement of its kind. `None` when the general diff is needed.
+/// statement of its kind (a track or via after the last of its route's list). `None` when the
+/// general diff is needed: a route or list appears or empties, or a track or via changes net.
 fn diff_items(
     source: &str,
     parsed: &ParsedBoard,
+    old: &Board,
     new: &Board,
     (changed, added, removed): &(Vec<ItemId>, Vec<ItemId>, Vec<ItemId>),
 ) -> Option<Vec<TextEdit>> {
     let printed_ids: BTreeSet<ItemId> = changed.iter().chain(added).copied().collect();
     let printed = statements_where(new, &|id| printed_ids.contains(&id));
-    let text_of: HashMap<ItemId, (&str, Group)> = printed
+    let text_of: HashMap<ItemId, (&str, Group, &Option<RouteKey>)> = printed
         .iter()
         .filter_map(|p| {
             p.item
                 .filter(|i| printed_ids.contains(i))
-                .map(|i| (i, (p.text.as_str(), p.group)))
+                .map(|i| (i, (p.text.as_str(), p.group, &p.route)))
         })
         .collect();
-    let mut at_of: HashMap<ItemId, Span> = HashMap::new();
+    let mut at_of: HashMap<ItemId, (Span, &Option<RouteKey>)> = HashMap::new();
     let mut last_of: HashMap<Group, Span> = HashMap::new();
+    let mut last_in: HashMap<&RouteKey, Span> = HashMap::new();
     for s in &parsed.statements {
         if let Some(i) = s.item {
-            at_of.insert(i, s.span);
+            at_of.insert(i, (s.span, &s.route));
         }
-        last_of.insert(s.group, s.span);
+        match &s.route {
+            Some(k) => {
+                last_in.insert(k, s.span);
+            }
+            None => {
+                last_of.insert(s.group, s.span);
+            }
+        }
+    }
+    // Every list the new board writes was written before; a track or via keeps its net.
+    let new_lists: BTreeSet<&RouteKey> = printed.iter().filter_map(|p| p.route.as_ref()).collect();
+    if new_lists.len() != last_in.len() || new_lists.iter().any(|k| !last_in.contains_key(k)) {
+        return None;
+    }
+    let net_of = |b: &Board, id: &ItemId| {
+        b.tracks
+            .get(id)
+            .map(|t| t.net)
+            .or_else(|| b.vias.get(id).map(|v| v.net))
+    };
+    if changed.iter().any(|id| net_of(old, id) != net_of(new, id)) {
+        return None;
     }
     let mut edits = Vec::new();
     for id in removed {
-        edits.push(TextEdit::delete(own_range(source, *at_of.get(id)?)));
+        edits.push(TextEdit::delete(own_range(source, at_of.get(id)?.0)));
     }
     for id in changed {
-        let span = *at_of.get(id)?;
+        let span = at_of.get(id)?.0;
         edits.push(TextEdit::replace(
             span,
             keep_written(source.get(span.start..span.end)?, text_of.get(id)?.0),
@@ -476,12 +721,19 @@ fn diff_items(
     }
     let mut inserts: BTreeMap<usize, String> = BTreeMap::new();
     for id in added {
-        let (text, group) = text_of.get(id)?;
-        let at = after_line(source, *last_of.get(group)?)?;
-        let s = inserts.entry(at).or_default();
-        s.push_str(INDENT);
-        s.push_str(text);
-        s.push('\n');
+        let (text, group, route) = text_of.get(id)?;
+        let (span, line) = match route {
+            Some(k) => {
+                let span = *last_in.get(k)?;
+                if !comma_after(source, span) {
+                    return None;
+                }
+                (span, format!("{}{text},\n", indent_at(source, span.start)))
+            }
+            None => (*last_of.get(group)?, format!("{INDENT}{text}\n")),
+        };
+        let at = after_line(source, span)?;
+        inserts.entry(at).or_default().push_str(&line);
     }
     for (at, text) in inserts {
         edits.push(TextEdit::insert(at, text));
@@ -502,8 +754,14 @@ pub fn edit_parsed<T>(
     };
     let mut board = old.clone();
     let out = edit(&mut board).map_err(EditFailure::Model)?;
-    if let Some(change) = item_changes(old, &board) {
-        if let Some(edits) = diff_items(source, parsed, &board, &change) {
+    // Only a file whose items all write their ids takes item-only edits: diff_board writes
+    // the ids an older file left out.
+    let all_written = parsed
+        .statements
+        .iter()
+        .all(|s| s.written_id || !carries_id(s.group));
+    if let Some(change) = item_changes(old, &board).filter(|_| all_written) {
+        if let Some(edits) = diff_items(source, parsed, old, &board, &change) {
             if let Ok(edited) = apply_edits(source, &edits) {
                 if fits_items(path, source, parsed, &edited, &board, &change) {
                     return Ok((
@@ -523,9 +781,10 @@ pub fn edit_parsed<T>(
     let fits = reread
         .board
         .as_ref()
-        .is_some_and(|b| canonical(b) == canonical(&board));
+        .is_some_and(|b| canonical(b) == canonical(&board) && item_ids(b) == item_ids(&board));
     if !fits {
-        let text = print_board(&board, &parsed.uses);
+        let text =
+            runmat_language::comments::keep_comments(source, &print_board(&board, &parsed.uses));
         change = SourceChange {
             edits: vec![TextEdit::replace(
                 Span {
@@ -665,6 +924,8 @@ pub enum BoardEdit {
         name: String,
         outline: Polygon,
         members: Vec<String>,
+        /// The room an Edit reopened (its old name): a new name renames it in place.
+        replaces: Option<String>,
     },
     /// `board.route`: a routed path as track segments on one layer.
     Route {
@@ -698,6 +959,8 @@ pub enum BoardEdit {
         outline: Polygon,
         layers: Vec<String>,
         rules: KeepoutRules,
+        /// The keepout an Edit reopened (`keepout:<id>`): it goes, and this one takes its place.
+        replaces: Option<u64>,
     },
     /// `board.dimension`.
     Dimension {
@@ -705,6 +968,8 @@ pub enum BoardEdit {
         a: Point,
         b: Point,
         offset: Coord,
+        /// The dimension an Edit reopened (`dimension:<id>`): it goes, and this one takes its place.
+        replaces: Option<u64>,
     },
     /// `board.rules`: adds a rule, or replaces the rule with the same id.
     Rule(crate::board_rules::RuleSpec),
@@ -726,6 +991,9 @@ pub enum BoardEdit {
         at: Point,
         side: Side,
         diameter: Coord,
+        /// The test point an Edit reopened (its designator): it goes, and this one takes its
+        /// place and its designator.
+        replaces: Option<String>,
     },
 }
 
@@ -908,12 +1176,23 @@ pub fn apply_board_edit(
             name,
             outline,
             members,
+            replaces,
         } => {
             let room = Room {
                 name: name.clone(),
                 outline: outline.clone(),
                 members: members.clone(),
             };
+            if let Some(old) = replaces.as_ref().filter(|old| *old != name) {
+                if board.rooms.iter().any(|r| &r.name == name) {
+                    return Err(format!("the board already has a room `{name}`"));
+                }
+                match board.rooms.iter_mut().find(|r| &r.name == old) {
+                    Some(r) => *r = room,
+                    None => return Err(format!("the board has no room `{old}`")),
+                }
+                return Ok(());
+            }
             match board.rooms.iter_mut().find(|r| &r.name == name) {
                 Some(r) => *r = room,
                 None => board.rooms.push(room),
@@ -983,11 +1262,15 @@ pub fn apply_board_edit(
             outline,
             layers,
             rules,
+            replaces,
         } => {
             let layers = layers
                 .iter()
                 .map(|l| copper_of(board, l))
                 .collect::<Result<Vec<_>, _>>()?;
+            if let Some(old) = replaces {
+                board.keepouts.remove(&ItemId(*old));
+            }
             let id = board.alloc();
             board.keepouts.insert(
                 id,
@@ -1005,7 +1288,11 @@ pub fn apply_board_edit(
             a,
             b,
             offset,
+            replaces,
         } => {
+            if let Some(old) = replaces {
+                board.dimensions.remove(&ItemId(*old));
+            }
             let id = board.alloc();
             board.dimensions.insert(
                 id,
@@ -1066,11 +1353,23 @@ pub fn apply_board_edit(
             at,
             side,
             diameter,
+            replaces,
         } => {
             let net_id = board
                 .net(net)
                 .ok_or_else(|| format!("the board has no net `{net}`"))?;
             let package = test_point_package(*diameter);
+            let mut at = *at;
+            if let Some(old) = replaces {
+                let f = board
+                    .footprint_by_ref(old)
+                    .filter(|f| f.properties.get("board_only").is_some_and(|v| v == "true"))
+                    .ok_or_else(|| format!("the board has no test point `{old}`"))?;
+                let id = f.id;
+                at = f.at;
+                board.footprints.remove(&id);
+            }
+            let at = &at;
             let mut n = 1;
             while board.footprint_by_ref(&format!("TP{n}")).is_some() {
                 n += 1;

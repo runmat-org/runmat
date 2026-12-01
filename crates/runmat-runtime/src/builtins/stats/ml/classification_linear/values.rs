@@ -218,6 +218,16 @@ pub(super) fn logical_scalar(value: &Value, name: &str) -> BuiltinResult<bool> {
     }
 }
 
+pub(super) fn nonnegative_scalar(value: &Value, name: &str) -> BuiltinResult<f64> {
+    let value = numeric_scalar(value, name)?;
+    if !value.is_finite() || value < 0.0 {
+        return Err(fitclinear_invalid(format!(
+            "fitclinear: {name} must be a nonnegative scalar"
+        )));
+    }
+    Ok(value)
+}
+
 pub(super) fn positive_integer(value: &Value, name: &str) -> BuiltinResult<usize> {
     let value = numeric_scalar(value, name)?;
     let upper_exclusive = (1u128 << usize::BITS) as f64;

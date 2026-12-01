@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // A plain journal bearing: a 50 mm steel shaft running in a 40 mm long bronze bush, and the oil
 // film between them, fed through a 4 mm hole at the top of the bush. The radial clearance is
 // 50 um (c / R = 0.002, a usual figure for a 50 mm journal); under load the shaft sits
@@ -9,6 +6,9 @@ std 1
 // Hand check, short-bearing theory at 0.6 eccentricity: Sommerfeld number about 0.12; with ISO
 // VG 46 at 40 degC and 3000 rpm that carries about 6 kN.
 // Change `clearance` or `eccentricity` and re-run the study.
+
+import { bronze_cc493k, steel_42crmo4 } from "./materials.module"
+
 part bearing {
     input shaft_diameter : length = 50 mm
     input clearance : length = 0.05 mm
@@ -40,7 +40,11 @@ part bearing {
     sketch feed_s on plane.feed_plane {
         hole = circle(center = [input.bush_length / 2, 0 mm], radius = input.feed / 2)
     }
-    feature feed_hole = extrude(profile = sketch.feed_s, distance = let.ro - let.r + input.feed_stub, mode = add(targets = [feature.film.body]))
+    feature feed_hole = extrude(
+        profile = sketch.feed_s,
+        distance = let.ro - let.r + input.feed_stub,
+        mode = add(targets = [feature.film.body]),
+    )
     feature oil = boolean.subtract(target = feature.film.body, tools = [feature.shaft.body], keep_tools = true)
 
     // The bush: its outside, less the oil.
@@ -48,13 +52,32 @@ part bearing {
         outside = circle(center = [0 mm, 0 mm], radius = let.ro)
     }
     feature bush = extrude(profile = sketch.bush_s, distance = input.bush_length)
-    feature bush_cut = boolean.subtract(target = feature.bush.body, tools = [feature.film.body, feature.shaft.body], keep_tools = true)
+    feature bush_cut = boolean.subtract(
+        target = feature.bush.body,
+        tools = [feature.film.body, feature.shaft.body],
+        keep_tools = true,
+    )
 
-    region shaft_surface : face = { select = [feature.shaft.face.side(shaft_s.journal)], expect = at_least_one, body = feature.film.body, label = "Shaft surface" }
-    region bush_surface : face = { select = [feature.film.face.side(bore_s.bore)], expect = at_least_one, body = feature.film.body, label = "Bush surface" }
-    region feed : face = { select = [feature.feed_hole.face.end], expect = exactly_one, body = feature.film.body, label = "Feed hole" }
+    region shaft_surface : face = {
+        select = [feature.shaft.face.side(shaft_s.journal)]
+        expect = one_or_more
+        label = "Shaft surface"
+        body = feature.film.body
+    }
+    region bush_surface : face = {
+        select = [feature.film.face.side(bore_s.bore)]
+        expect = one_or_more
+        label = "Bush surface"
+        body = feature.film.body
+    }
+    region feed : face = {
+        select = [feature.feed_hole.face.end]
+        expect = exactly_one
+        label = "Feed hole"
+        body = feature.film.body
+    }
 
-    output film = { body = feature.film.body, label = "Film", color = "#D08A1E" }
-    output shaft = { body = feature.shaft.body, label = "Shaft", material = "steel_42crmo4", color = "#9AA3AD" }
-    output bush = { body = feature.bush.body, label = "Bush", material = "bronze_cc493k", color = "#B08D57" }
+    output film = { body = feature.film.body, color = "#D08A1E", label = Film }
+    output shaft = { body = feature.shaft.body, material = steel_42crmo4, color = "#9AA3AD", label = Shaft }
+    output bush = { body = feature.bush.body, material = bronze_cc493k, color = "#B08D57", label = Bush }
 }

@@ -22,7 +22,7 @@ use runmat_cad::model::PartDocument;
 use runmat_cad::refs::{Reference, TopoKind};
 use runmat_cad::syntax::edit::{edit_part, EditFailure, SourceChange};
 use runmat_cad::syntax::parse_part;
-use runmat_design_syntax::edit::TextEdit;
+use runmat_language::edit::TextEdit;
 use runmat_types::Span;
 use std::collections::BTreeMap;
 

@@ -1,8 +1,8 @@
-runmat 0.7
-std 1
-
 // A vision sensor: a stereo camera's lens in its bezel (the obstacle-sensing pairs at the nose
 // and under the belly). Its origin is the lens centre on the shell, looking along +z.
+
+import { glass } from "../../materials.module"
+
 part vision_sensor {
     feature base = plane.offset(base = origin.xy, distance = -1.6 mm)
     sketch s on plane.base {
@@ -14,5 +14,10 @@ part vision_sensor {
         c = circle(center = [0 mm, 0 mm], radius = 2.6 mm)
     }
     feature well = extrude(profile = sketch.g, distance = 0.4 mm, mode = cut)
-    output vision_sensor = { body = feature.bezel.body, part_number = "CD-VS-610", material = "glass", color = "#101216" }
+    output vision_sensor = {
+        body = feature.bezel.body
+        part_number = "CD-VS-610"
+        material = glass
+        color = "#101216"
+    }
 }

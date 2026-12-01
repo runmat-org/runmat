@@ -100,6 +100,7 @@ impl PreparedShader {
     pub(crate) fn source(&self) -> &str {
         self.source.as_str()
     }
+    #[cfg(feature = "wgpu")]
     pub(crate) fn into_source(self) -> ClaimedString {
         self.source
     }

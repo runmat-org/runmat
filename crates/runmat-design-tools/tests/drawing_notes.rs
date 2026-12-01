@@ -29,7 +29,7 @@ fn layout_lines(drawing: &str, id: &str) -> Vec<(String, f64, f64)> {
         &files("l_bracket_notes", drawing),
     ))
     .unwrap();
-    out["projection"]["data"]["layouts"]["1"]["primitives"]
+    out["projection"]["data"]["layouts"]["s1"]["primitives"]
         .as_array()
         .unwrap()
         .iter()

@@ -62,7 +62,7 @@ impl super::super::NativeExecutionService {
                 None
             } else {
                 let files =
-                    runmat_runtime::execution::CapturedExplicitGraphAttachments::capture_data(
+                    runmat_runtime::execution::CapturedExplicitGraphAttachments::capture_script_job(
                         runtime, original, paths,
                     )
                     .await?;
@@ -73,10 +73,27 @@ impl super::super::NativeExecutionService {
             receipt.check_issuing_context(runtime)?;
             super::super::job_output::require_local_bridge_workspace(runtime)?;
             runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
+            if let Some(threads) = options.num_threads {
+                // A Script request always carries its captured controls.
+                let controls = request.invocation_controls.as_mut().ok_or_else(|| {
+                    ExecutionServiceError::Failed("Script job lacks captured controls".into())
+                })?;
+                controls.num_threads = Some(threads);
+            }
+            if !options.task_hooks.is_empty() {
+                let controls = request.invocation_controls.as_mut().ok_or_else(|| {
+                    ExecutionServiceError::Failed("Script job lacks captured controls".into())
+                })?;
+                controls.task_hooks = options.task_hooks.clone();
+            }
             let outputs = request.recipe.outputs.clone();
-            let submitted = self
-                .durable
-                .submit_script_graph(request, options, attachments)?;
+            let store = options.job_storage_location.clone();
+            let submitted = self.store_bridge(store.as_deref())?.submit_script_graph(
+                request,
+                options,
+                attachments,
+            )?;
+            self.record_store_job(submitted.handle.id, store.as_deref());
             if submitted.handle.outputs != outputs {
                 return Err(ExecutionServiceError::InvalidOutputContract);
             }
@@ -147,10 +164,10 @@ impl super::super::NativeExecutionService {
                     "application output delivery is already in progress".into(),
                 )
             })?
-            .pump(&self.durable, handle, runtime);
+            .pump(&self.job_bridge(handle.id)?, handle, runtime);
         if progress.is_err() {
             return Err(record.output.borrow_mut().settle_failure(
-                &self.durable,
+                &self.job_bridge(handle.id)?,
                 handle,
                 runtime,
                 &record.authority,
@@ -163,7 +180,7 @@ impl super::super::NativeExecutionService {
         {
             return Ok(None);
         }
-        let Some(response) = self.durable.try_response(handle)? else {
+        let Some(response) = self.job_bridge(handle.id)?.try_response(handle)? else {
             return Ok(None);
         };
         record

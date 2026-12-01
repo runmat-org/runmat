@@ -56,9 +56,6 @@ Where an entity has no single maker, name it by the entities around it:
 This part rounds the edge between its first side face and its top face, drills a hole on its top face, and names the top face as a region:
 
 ```part
-runmat 0.7
-std 1
-
 part block {
     sketch outline on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [60 mm, 0 mm])
@@ -71,17 +68,17 @@ part block {
         face = feature.body.face.end,
         at = { a = point(30 mm, 20 mm, 20 mm) },
         diameter = 6.6 mm,
-        through_all
+        through_all = true,
     )
     feature round = fillet(
         edges = [edges_between(feature.body.face.side(outline.l1), feature.body.face.end)],
-        radius = 2 mm
+        radius = 2 mm,
     )
 
     region top : face = { select = [feature.body.face.end], expect = exactly_one }
-    region bore : face = { select = [feature.bolt.face.wall(a)], expect = at_least_one, label = "Bolt bore" }
+    region bore : face = { select = [feature.bolt.face.wall(a)], expect = one_or_more, label = "Bolt bore" }
 
-    publish top = region(region = top)
+    export top = region(region = top)
 
     output block = { body = feature.body.body, part_number = "BK-60" }
 }
@@ -94,20 +91,20 @@ A region is a named, checked selection. `region <name> : <kind> = { select = [â€
 | `expect` | Meaning |
 |---|---|
 | `exactly_one` | one entity; zero or several is an error |
-| `at_least_one` | one or more |
+| `one_or_more` | one or more |
 | `any` | zero is allowed |
 
 `label` gives the region the name its faces carry in a STEP export, so a study selects them with `select name "Bolt bore"`. `body = feature.<name>.body` limits a region to one body's copy of a shared face, as when a fluid body fills a part.
 
 ## Published names
 
-`publish` makes an item readable from other files under a stable name. An assembly attaches to a published frame, a drawing dimensions a published face, and another part reads a published value:
+`export` makes an item readable from other files under a stable name. An assembly attaches to a published frame, a drawing dimensions a published face, and another part reads a published value:
 
 | Form | Publishes |
 |---|---|
-| `publish top = region(region = top)` | a region |
-| `publish pitch = value(input = pitch)` | an input's value |
-| `publish half = let(name = half)` | a let's value |
+| `export top = region(region = top)` | a region |
+| `export pitch = value(input = pitch)` | an input's value |
+| `export half = let(name = half)` | a let's value |
 
 Another file reads a published value as `part.<design>.publish.<name>`. See [Outputs, regions and published values](/docs/mcad/part/regions-and-publish).
 

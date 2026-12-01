@@ -21,12 +21,14 @@ use runmat_value::{NumericDType, Tensor, Value};
 enum Shape<'a> {
     Borrowed(&'a [usize]),
     Pair([usize; 2]),
+    Owned(Vec<usize>),
 }
 impl Shape<'_> {
     fn as_slice(&self) -> &[usize] {
         match self {
             Self::Borrowed(shape) => shape,
             Self::Pair(shape) => shape,
+            Self::Owned(shape) => shape,
         }
     }
 }
@@ -34,6 +36,8 @@ impl Shape<'_> {
 enum Source<'a> {
     Now,
     Serial(NumericView<'a>),
+    /// Wall-clock serials of a zoned datetime in its own TimeZone.
+    Local(Tensor),
     Datevec {
         tensor: &'a Tensor,
         rows: usize,
@@ -70,6 +74,18 @@ impl<'a> Plan<'a> {
     async fn one(value: &'a Value, work: &mut CalendarWork<'_>) -> BuiltinResult<Self> {
         if let Value::Object(object) = value {
             if object.is_class(DATETIME_CLASS) {
+                if runmat_value::zoned_datetime::ZonedArray::from_object(object)
+                    .map_err(datetime_error)?
+                    .is_some()
+                {
+                    let local = super::super::local_serial_tensor_for_object(object)?;
+                    return Ok(Self {
+                        shape: Shape::Owned(local.shape().to_vec()),
+                        len: local.len(),
+                        source: Source::Local(local),
+                        text_scratch: 0,
+                    });
+                }
                 let serial = match runmat_value::zoned_datetime::civil_serial(object)
                     .map_err(datetime_error)?
                 {
@@ -228,6 +244,7 @@ impl<'a> Plan<'a> {
                 super::super::current_naive_local(Some(runtime))?,
             )),
             Source::Serial(values) => Ok(values.at(index)),
+            Source::Local(values) => Ok(tensor::tensor_value_f64(values, index)),
             Source::Datevec { tensor, rows, cols } => {
                 let component = |column: usize| {
                     if column < *cols {

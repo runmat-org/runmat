@@ -84,6 +84,13 @@ impl FixFailure {
             format!("No automatic fix is available in '{path}'."),
         )
     }
+    /// Fixes edit `.m` text only; Live Scripts and apps are left unchanged.
+    fn packaged(path: &str) -> Self {
+        Self::new(
+            "RunMat:CodeAnalyzer:PackagedSourceFix",
+            format!("Fixing issues in Live Scripts and apps is not supported: '{path}'."),
+        )
+    }
     fn changed() -> Self {
         Self::new(
             "RunMat:CodeAnalyzer:StaleSource",
@@ -220,6 +227,14 @@ pub async fn fix_report_builtin(
     })
 }
 
+fn is_packaged_source(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("mlx") || extension.eq_ignore_ascii_case("mlapp")
+        })
+}
+
 type Batches = BTreeMap<usize, Vec<(usize, AnalyzerReplacement)>>;
 
 async fn apply_selected(
@@ -254,6 +269,10 @@ async fn apply_selected(
         }
     }
     for (index, row) in rows.iter().copied().enumerate() {
+        if is_packaged_source(row.path) {
+            failures[index] = Some(FixFailure::packaged(row.path));
+            continue;
+        }
         if !row.automatic {
             failures[index] = Some(FixFailure::manual(row.path));
             continue;

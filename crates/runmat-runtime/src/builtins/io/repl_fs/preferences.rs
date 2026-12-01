@@ -5,6 +5,7 @@ pub(crate) mod getpref;
 pub(crate) mod ispref;
 mod preparation;
 mod service;
+pub(crate) mod secrets;
 pub(crate) mod setpref;
 pub(crate) mod settings;
 

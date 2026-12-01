@@ -11,9 +11,9 @@
 
 use super::board_edit::SourceChange;
 use super::{component_statement, connection_statement, parse_circuit, print_circuit};
-use crate::ir::Design;
-use runmat_design_syntax::edit::{apply_edits, TextEdit};
-use runmat_design_syntax::json::INDENT;
+use crate::ir::{Design, Written};
+use runmat_language::edit::{apply_edits, TextEdit};
+use runmat_language::json::INDENT;
 use runmat_types::Span;
 
 /// The minimal edits turning `source` (read as `old`) into a source for `new`.
@@ -23,7 +23,9 @@ pub fn diff_circuit(
     old: &Design,
     new: &Design,
 ) -> Result<SourceChange, String> {
-    let new_text = print_circuit(new).map_err(|e| e.0)?;
+    let printed = print_circuit(new).map_err(|e| e.0)?;
+    // A reprint keeps the source's comments and blank-line grouping.
+    let new_text = runmat_language::comments::keep_comments(source, &printed);
     let reprint = || SourceChange {
         edits: vec![TextEdit::replace(
             Span {
@@ -66,9 +68,14 @@ pub fn diff_circuit(
     for (name, sheet) in &new.sheets {
         let before = &old.sheets[name];
         for (a, b) in before.components.iter().zip(&sheet.components) {
+            // Each in its written field order, so an unchanged statement compares equal and a
+            // changed one keeps the author's order.
+            let order = old
+                .written
+                .order(&Written::key("component", Some(name), &a.name));
             let (ta, tb) = (
-                component_statement(a).map_err(|e| e.0)?,
-                component_statement(b).map_err(|e| e.0)?,
+                component_statement(a, order).map_err(|e| e.0)?,
+                component_statement(b, order).map_err(|e| e.0)?,
             );
             if ta != tb && !replace((a.source.start, a.source.end), tb) {
                 return Ok(reprint());
@@ -90,7 +97,7 @@ pub fn diff_circuit(
     let reads_back = parse_circuit(path, &edited)
         .design
         .and_then(|d| print_circuit(&d).ok())
-        .is_some_and(|t| t == new_text);
+        .is_some_and(|t| t == printed);
     if !reads_back {
         return Ok(reprint());
     }

@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // A 5-inch cone driver in a flat baffle, and the air in front of it. The diaphragm is the
 // cone's front face, 130 mm across at the baffle and 25 mm deep to its 50 mm dust cap; the
 // baffle is the rest of the plane it sits in; the air is a 600 x 600 x 400 mm box in front.
@@ -36,19 +33,23 @@ part loudspeaker {
     feature cone = loft(profiles = [sketch.cap_s, sketch.rim_s])
     feature front = boolean.union(target = feature.air.body, tools = [feature.cone.body])
 
-    region diaphragm : face = { select = [feature.cone.face.start, feature.cone.face.side(cap_s.cap)], expect = at_least_one, label = "Diaphragm" }
-    region baffle : face = { select = [feature.air.face.start], expect = at_least_one, label = "Baffle" }
+    region diaphragm : face = {
+        select = [feature.cone.face.start, feature.cone.face.side(cap_s.cap)]
+        expect = one_or_more
+        label = Diaphragm
+    }
+    region baffle : face = { select = [feature.air.face.start], expect = one_or_more, label = Baffle }
     region outer_boundary : face = {
         select = [
             feature.air.face.end,
             feature.air.face.side(air_s.bottom),
             feature.air.face.side(air_s.right),
             feature.air.face.side(air_s.top),
-            feature.air.face.side(air_s.left)
-        ],
-        expect = at_least_one,
+            feature.air.face.side(air_s.left),
+        ]
+        expect = one_or_more
         label = "Outer boundary"
     }
 
-    output air = { body = feature.air.body, label = "Air", color = "#CFE3F566" }
+    output air = { body = feature.air.body, color = "#CFE3F566", label = Air }
 }

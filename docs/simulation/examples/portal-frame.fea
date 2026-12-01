@@ -1,3 +1,5 @@
+import { steel } from "./portal-frame.materials.module"
+
 geometry frame {
     file = "./geometry/portal-frame.step"
     units = mm
@@ -14,14 +16,6 @@ mesh frame on geometry.frame {
     lines {
         target_size = 250 mm
         maximum_deviation = 0.1 mm
-    }
-}
-
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
     }
 }
 

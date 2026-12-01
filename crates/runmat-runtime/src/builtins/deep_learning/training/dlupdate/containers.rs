@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) async fn dlupdate_struct_array(
     runtime: Option<&crate::context::RuntimeContext>,
-    function: &Value,
+    function: &LeafUpdate<'_>,
     reference: &StructArray,
     values: &[Value],
     requested_outputs: usize,
@@ -94,7 +94,7 @@ pub(super) async fn dlupdate_struct_array(
 
 pub(super) async fn dlupdate_struct(
     runtime: Option<&crate::context::RuntimeContext>,
-    function: &Value,
+    function: &LeafUpdate<'_>,
     reference: &StructValue,
     values: &[Value],
     requested_outputs: usize,
@@ -195,7 +195,7 @@ pub(super) async fn dlupdate_struct(
 
 pub(super) async fn dlupdate_cell(
     runtime: Option<&crate::context::RuntimeContext>,
-    function: &Value,
+    function: &LeafUpdate<'_>,
     reference: &CellArray,
     values: &[Value],
     requested_outputs: usize,

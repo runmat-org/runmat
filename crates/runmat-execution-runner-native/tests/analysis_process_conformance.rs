@@ -77,6 +77,9 @@ mod remote_families;
 #[cfg(feature = "occt-native")]
 #[path = "analysis_process_conformance/assessment_publication.rs"]
 mod assessment_publication;
+#[cfg(feature = "occt-native")]
+#[path = "analysis_process_conformance/result_transaction.rs"]
+mod result_transaction;
 #[path = "analysis_process_conformance/electrothermal.rs"]
 mod electrothermal;
 #[cfg(feature = "occt-native")]
@@ -184,16 +187,10 @@ fn run() {
 }
 
 async fn parent() {
-    // This standalone process is the invocation host, as CLI bootstrap is in
-    // the product. Capture the same finite host publication allowance rather
-    // than accidentally testing numerical completion under an embedded default.
-    runmat_runtime::analysis::configure_fea_runtime(runmat_runtime::analysis::FeaRuntimeConfig {
-        publication_staging_bytes: Some(
-            runmat_execution_runner_native::publication_staging_bytes().unwrap(),
-        ),
-        ..Default::default()
-    })
-    .unwrap();
+    // This standalone process is the invocation host, as the CLI is in the product. It sets no
+    // publication cap, so each publication stages within its run's admitted memory, or this
+    // machine's memory before a run installs one.
+    runmat_runtime::analysis::configure_fea_runtime(Default::default()).unwrap();
     if std::env::args_os().any(|argument| argument == "--remote-families-only") {
         #[cfg(feature = "occt-native")]
         remote_families::run().await;
@@ -264,6 +261,22 @@ async fn parent() {
         electrothermal::run().await;
         return;
     }
+    if std::env::args_os().any(|argument| argument == "--result-transaction-only") {
+        #[cfg(feature = "occt-native")]
+        result_transaction::run().await;
+        #[cfg(not(feature = "occt-native"))]
+        panic!("result transaction conformance requires occt-native");
+        #[cfg(feature = "occt-native")]
+        return;
+    }
+    if std::env::args_os().any(|argument| argument == "--large-publication-only") {
+        #[cfg(feature = "occt-native")]
+        result_transaction::large_publication::run().await;
+        #[cfg(not(feature = "occt-native"))]
+        panic!("large publication conformance requires occt-native");
+        #[cfg(feature = "occt-native")]
+        return;
+    }
     if std::env::args_os().any(|argument| argument == "--magnetic-authored-only") {
         #[cfg(feature = "occt-native")]
         magnetic_authored::run().await;
@@ -284,6 +297,8 @@ async fn parent() {
         signal::run_acoustic().await;
         return;
     }
+    #[cfg(feature = "occt-native")]
+    result_transaction::run().await;
     #[cfg(feature = "occt-native")]
     magnetic_authored::run().await;
     #[cfg(feature = "occt-native")]

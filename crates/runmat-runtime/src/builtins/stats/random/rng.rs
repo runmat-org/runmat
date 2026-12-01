@@ -56,7 +56,10 @@ async fn rng_builtin(
     }
 
     ensure_rng_state_extensions(args.view())?;
-    let command = parse_command(args.view())?;
+    let mut command = parse_command(args.view())?;
+    if matches!(command, ParsedCommand::Default) && default_keyword(args.view())? {
+        command = settings_default(runtime.as_ref()).await?;
+    }
     let mut turn = random::acquire_turn(runtime.as_ref(), NAME).await?;
     let previous = random::snapshot_in_turn(&mut turn)?;
     apply_command(runtime.as_ref(), &mut turn, command)?;
@@ -65,11 +68,51 @@ async fn rng_builtin(
     snapshot_to_value(previous)
 }
 
+/// `rng default` (not the `twister` keyword) selects the generator named by
+/// `matlab.general.randomnumbers.DefaultAlgorithm` and `DefaultSeed`.
+fn default_keyword(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResult<bool> {
+    Ok(args.len() == 1 && keyword_of(&args[0])?.as_deref() == Some("default"))
+}
+
+async fn settings_default(
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<ParsedCommand> {
+    let Some(runtime) = runtime else {
+        return Ok(ParsedCommand::Default);
+    };
+    let selected = crate::context::settings::factory::default_generator(runtime)
+        .await
+        .map_err(crate::context::settings::language::service_error)?;
+    match selected {
+        None => Ok(ParsedCommand::Default),
+        Some((algorithm, seed)) if algorithm == "twister" => Ok(if seed == random::DEFAULT_USER_SEED {
+            ParsedCommand::Default
+        } else {
+            ParsedCommand::Seed(seed)
+        }),
+        Some((algorithm, seed)) => match random::EngineKind::from_name(&algorithm) {
+            Some(kind) => Ok(ParsedCommand::Engine { kind, seed }),
+            None => Err(rng_error_with(
+                &RNG_ERROR_GENERATOR_UNSUPPORTED,
+                format!(
+                    "rng: default generator '{algorithm}' (matlab.general.randomnumbers.DefaultAlgorithm) is not supported in RunMat"
+                ),
+            )),
+        },
+    }
+}
+
 #[derive(Debug, Clone)]
 enum ParsedCommand {
     Default,
     Seed(u64),
+    /// `rng(seed, name)` for a generator other than twister.
+    Engine {
+        kind: random::EngineKind,
+        seed: u64,
+    },
     Shuffle,
+    ShuffleEngine(random::EngineKind),
     Restore(RngSnapshot),
 }
 
@@ -105,21 +148,24 @@ fn parse_double_args(first: &Value, second: &Value) -> BuiltinResult<ParsedComma
     }
     let seed = parse_seed_scalar(first, "rng: seed")?;
     ensure_direct_seed_range(seed)?;
-    let generator = parse_generator(second)?;
-    if generator != RngAlgorithm::Twister {
-        return Err(rng_error_with(
+    match parse_generator(second)? {
+        RngAlgorithm::Twister => Ok(ParsedCommand::Seed(seed)),
+        RngAlgorithm::Engine(kind) => Ok(ParsedCommand::Engine { kind, seed }),
+        generator => Err(rng_error_with(
             &RNG_ERROR_GENERATOR_UNSUPPORTED,
             format!(
                 "rng: generator '{}' is not supported for new seeds",
                 generator.as_str()
             ),
-        ));
+        )),
     }
-    Ok(ParsedCommand::Seed(seed))
 }
 
 fn parse_keyword(keyword: &str, generator: Option<RngAlgorithm>) -> BuiltinResult<ParsedCommand> {
     let algo = generator.unwrap_or(RngAlgorithm::Twister);
+    if let (RngAlgorithm::Engine(kind), "shuffle") = (algo, keyword) {
+        return Ok(ParsedCommand::ShuffleEngine(kind));
+    }
     if algo != RngAlgorithm::Twister {
         return Err(rng_error_with(
             &RNG_ERROR_GENERATOR_UNSUPPORTED,
@@ -156,6 +202,21 @@ fn apply_command(
         ParsedCommand::Shuffle => {
             let seed = shuffle_seed(runtime)?;
             random::set_seed_in_turn(turn, seed)?;
+            Ok(())
+        }
+        ParsedCommand::Engine { kind, seed } => {
+            random::apply_snapshot_in_turn(
+                turn,
+                RngSnapshot::new(random::RandomState::seeded_engine(kind, seed), Some(seed)),
+            )?;
+            Ok(())
+        }
+        ParsedCommand::ShuffleEngine(kind) => {
+            let seed = shuffle_seed(runtime)?;
+            random::apply_snapshot_in_turn(
+                turn,
+                RngSnapshot::new(random::RandomState::seeded_engine(kind, seed), Some(seed)),
+            )?;
             Ok(())
         }
         ParsedCommand::Restore(snapshot) => {
@@ -213,6 +274,7 @@ pub(crate) fn snapshot_from_value(value: &Value) -> BuiltinResult<RngSnapshot> {
     let state = match generator {
         RngAlgorithm::Twister => parse_mt_state(state_value)?,
         RngAlgorithm::RunMatLcgV1 => random::RandomState::Lcg(parse_state_scalar(state_value)?),
+        RngAlgorithm::Engine(kind) => parse_engine_state(kind, state_value)?,
     };
     Ok(RngSnapshot {
         state,
@@ -234,6 +296,9 @@ fn parse_generator_keyword(keyword: &str) -> BuiltinResult<RngAlgorithm> {
     match keyword {
         "twister" | "default" => Ok(RngAlgorithm::Twister),
         "runmat-lcg-v1" => Ok(RngAlgorithm::RunMatLcgV1),
+        other if random::EngineKind::from_name(other).is_some() => Ok(RngAlgorithm::Engine(
+            random::EngineKind::from_name(other).expect("checked generator name"),
+        )),
         other => Err(rng_error_with(
             &RNG_ERROR_GENERATOR_UNSUPPORTED,
             format!("rng: generator '{other}' is not supported"),
@@ -389,6 +454,28 @@ fn parse_mt_state(value: &Value) -> BuiltinResult<random::RandomState> {
             format!("rng: invalid twister state: {error}"),
         )
     })?
+}
+
+fn parse_engine_state(
+    kind: random::EngineKind,
+    value: &Value,
+) -> BuiltinResult<random::RandomState> {
+    let invalid = |detail: String| {
+        rng_error_with(
+            &RNG_ERROR_INVALID_ARGUMENT,
+            format!("rng: invalid {} State: {detail}", kind.as_str()),
+        )
+    };
+    let Value::Tensor(tensor) = value else {
+        return Err(invalid("State must be a uint32 column vector".into()));
+    };
+    let Some(IntegerStorage::U32(values)) = tensor.integer_storage() else {
+        return Err(invalid("State must have uint32 storage".into()));
+    };
+    if tensor.shape().len() != 2 || tensor.shape()[1] != 1 {
+        return Err(invalid("State must be a uint32 column vector".into()));
+    }
+    random::RandomState::from_engine_words(kind, values).map_err(invalid)
 }
 
 fn parse_state_scalar(value: &Value) -> BuiltinResult<u64> {
@@ -931,6 +1018,59 @@ pub(crate) mod tests {
         ))
         .unwrap_err();
         assert_eq!(err.identifier(), RNG_ERROR_SEED_NONNEGATIVE.identifier);
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[test]
+    fn rng_selects_and_restores_every_documented_generator() {
+        let _guard = random::test_guard();
+        for name in [
+            "simdTwister",
+            "combRecursive",
+            "multFibonacci",
+            "philox",
+            "threefry",
+            "v4",
+            "v5uniform",
+            "v5normal",
+        ] {
+            random::reset_rng();
+            let args = |values: Vec<Value>| {
+                crate::builtins::common::test_support::builtin_arguments(values)
+            };
+            block_on(rng_builtin(
+                None,
+                args(vec![Value::Num(7.0), Value::from(name)]),
+            ))
+            .unwrap_or_else(|error| panic!("rng(7, {name}): {error:?}"));
+            let first = draw_uniform(6, name).expect("uniform");
+            assert!(first.iter().all(|u| *u > 0.0 && *u < 1.0), "{name}");
+            let saved = block_on(rng_builtin(None, args(Vec::new()))).expect("query");
+            let Value::Struct(fields) = &saved else {
+                panic!("rng state structure")
+            };
+            assert_eq!(
+                fields.fields.get("Type"),
+                Some(&Value::string(name.to_owned()))
+            );
+            assert_eq!(fields.fields.get("Seed"), Some(&Value::Num(7.0)));
+            let next = draw_uniform(6, name).expect("uniform");
+            block_on(rng_builtin(None, args(vec![saved]))).expect("restore");
+            assert_eq!(draw_uniform(6, name).expect("uniform"), next, "{name}");
+            block_on(rng_builtin(
+                None,
+                args(vec![Value::Num(7.0), Value::from(name)]),
+            ))
+            .expect("reseed");
+            assert_eq!(draw_uniform(6, name).expect("uniform"), first, "{name}");
+            block_on(rng_builtin(
+                None,
+                args(vec![Value::Num(8.0), Value::from(name)]),
+            ))
+            .expect("reseed");
+            assert_ne!(draw_uniform(6, name).expect("uniform"), first, "{name}");
+        }
+        random::reset_rng();
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -87,6 +87,8 @@ macro_rules! with_instruction_function_references {
             | crate::bytecode::Instr::Pop
             | crate::bytecode::Instr::Unpack(..)
             | crate::bytecode::Instr::StochasticEvolution { .. }
+            | crate::bytecode::Instr::PlanRangeLoop { .. }
+            | crate::bytecode::Instr::NextRangeLoop { .. }
             | crate::bytecode::Instr::CreateMatrix(..)
             | crate::bytecode::Instr::CreateMatrixFromSequences { .. }
             | crate::bytecode::Instr::CreateRange(..)
@@ -170,11 +172,13 @@ macro_rules! with_instruction_function_references {
             | crate::bytecode::Instr::CallFevalExpandMultiOutputUsingOutputSlot(..)
             | crate::bytecode::Instr::ScheduleFeval { .. }
             | crate::bytecode::Instr::SubmitBatch { .. }
+            | crate::bytecode::Instr::SubmitJob { .. }
             | crate::bytecode::Instr::Spawn
             | crate::bytecode::Instr::SpawnOn
             | crate::bytecode::Instr::Await
             | crate::bytecode::Instr::FetchOutputs { .. }
             | crate::bytecode::Instr::FetchNext { .. }
+            | crate::bytecode::Instr::WaitFutures { .. }
             | crate::bytecode::Instr::EnsurePool(..)
             | crate::bytecode::Instr::CurrentPool(..)
             | crate::bytecode::Instr::ExecuteParfor { .. }

@@ -7,7 +7,7 @@ use runmat_analysis_core::{
     AuthoredNumericExpressionKind, AuthoredNumericOperator, AuthoredParameterizedSignal,
     AuthoredSignalExpression, CoordinateFrame, PhysicalQuantityKind, SignalId,
 };
-use runmat_design_syntax::{FeaBinaryOperator, FeaUnaryOperator};
+use runmat_language::{FeaBinaryOperator, FeaUnaryOperator};
 
 pub(super) fn depends_on_model_input(value: &CheckedExpression) -> bool {
     match &value.kind {

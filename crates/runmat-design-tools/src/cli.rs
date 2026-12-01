@@ -98,6 +98,129 @@ fn usage(io: &mut Io) -> ExitCode {
     ExitCode::from(2)
 }
 
+/// The design files the formatter reads.
+const FORMATTED: &[&str] = &[
+    ".part",
+    ".assembly",
+    ".drawing",
+    ".circuit",
+    ".module",
+    ".circuit.layout",
+];
+
+fn formatted_files(path: &Path, out: &mut Vec<PathBuf>) {
+    if path.is_dir() {
+        let Ok(entries) = std::fs::read_dir(path) else {
+            return;
+        };
+        let mut entries: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        entries.sort();
+        for entry in entries {
+            let name = entry.file_name().unwrap_or_default().to_string_lossy();
+            if name.starts_with('.') || name == "target" || name == "node_modules" {
+                continue;
+            }
+            if entry.is_dir() {
+                formatted_files(&entry, out);
+            } else if FORMATTED.iter().any(|x| name.ends_with(x)) {
+                out.push(entry);
+            }
+        }
+    } else {
+        out.push(path.to_path_buf());
+    }
+}
+
+/// `runmat fmt` on design files: `args` are files or folders and the flags. Each file is
+/// rewritten in its canonical printed form ([`crate::format`]); `--check` writes nothing and
+/// lists the files that would change, and fails when there are any. A file with errors is
+/// reported and left as it is, and fails the run.
+pub fn fmt(args: &[String], io: &mut Io) -> ExitCode {
+    let (mut check, mut root, mut paths) = (false, None, Vec::new());
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--check" => check = true,
+            "--root" => root = it.next().map(PathBuf::from),
+            p if !p.starts_with("--") => paths.push(PathBuf::from(p)),
+            _ => {
+                tell!(
+                    io,
+                    "usage: runmat fmt <file or folder>... [--check] [--root <dir>]"
+                );
+                return ExitCode::from(2);
+            }
+        }
+    }
+    if paths.is_empty() {
+        tell!(
+            io,
+            "usage: runmat fmt <file or folder>... [--check] [--root <dir>]"
+        );
+        return ExitCode::from(2);
+    }
+    let mut files = Vec::new();
+    for p in &paths {
+        match std::fs::canonicalize(p) {
+            Ok(f) => formatted_files(&f, &mut files),
+            Err(e) => {
+                tell!(io, "{}: {e}", p.display());
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    let mut workspaces: std::collections::BTreeMap<PathBuf, crate::Files> = Default::default();
+    let (mut changed, mut failed) = (0usize, 0usize);
+    for file in files {
+        let base = root
+            .clone()
+            .and_then(|r| std::fs::canonicalize(r).ok())
+            .unwrap_or_else(|| crate::workspace::project_root(&file));
+        let workspace = workspaces
+            .entry(base.clone())
+            .or_insert_with(|| crate::workspace::read_workspace(&base));
+        let path = source_path(&file);
+        let text = match std::fs::read_to_string(&file) {
+            Ok(t) => t,
+            Err(e) => {
+                tell!(io, "{}: {e}", file.display());
+                failed += 1;
+                continue;
+            }
+        };
+        match crate::format::format_design(&path, &text, workspace) {
+            Ok(formatted) if formatted == text => {}
+            Ok(formatted) => {
+                changed += 1;
+                if check {
+                    say!(io, "{}", file.display());
+                } else if let Err(e) = std::fs::write(&file, &formatted) {
+                    tell!(io, "{}: {e}", file.display());
+                    failed += 1;
+                } else {
+                    workspace.insert(path, formatted);
+                    say!(io, "formatted {}", file.display());
+                }
+            }
+            Err(e) => {
+                tell!(io, "{}: {e}", file.display());
+                failed += 1;
+            }
+        }
+    }
+    if check && changed > 0 {
+        tell!(
+            io,
+            "{changed} file(s) are not formatted; run `runmat fmt` on them"
+        );
+    }
+    if failed > 0 || (check && changed > 0) {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
 /// `runmat check` on design files: `args` are the files and the flags.
 pub fn check(args: &[String], io: &mut Io) -> ExitCode {
     crate::kernel::install();
@@ -311,6 +434,7 @@ fn run(args: &[String], io: &mut Io) -> ExitCode {
         command: command.clone(),
         values: values.as_object().cloned().unwrap_or_default(),
         selection,
+        replace: None,
     };
     let answer = crate::circuit_values::with_native_values(&files, || {
         crate::commands::run(&path, &text, &files, &request)

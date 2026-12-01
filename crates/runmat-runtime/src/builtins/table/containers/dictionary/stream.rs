@@ -254,7 +254,6 @@ pub(super) fn element_shape(value: &Value) -> Shape<'_> {
 
 #[derive(Clone, Copy)]
 pub(in crate::builtins::table) enum Query<'a> {
-    #[cfg_attr(not(test), allow(dead_code))]
     Payload(&'a Value),
     Typed(&'a ObjectIndexSelector),
 }

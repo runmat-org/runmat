@@ -91,21 +91,14 @@ pub(super) async fn dispatch(
         }
         _ => unreachable!("ordinary semantic-call route received another instruction"),
     };
-    #[cfg(not(target_arch = "wasm32"))]
-    let command_span = span.filter(|span| {
-        out_count == 0
-            && matches!(&identity, runmat_hir::CallableIdentity::DynamicName(name) if name.0 == "buildtool")
-            && source_ref.is_some_and(|source| {
-                context.runtime.service_ports().program().is_some_and(|service| {
-                    service.is_selected_build_tool_command(&context.runtime, source, *span, arg_count)
-                })
-            })
-    });
-    #[cfg(target_arch = "wasm32")]
-    let command_span = {
-        let _ = span;
-        None
-    };
+    let command_span = calls::selected_build_tool_command_span(
+        &context.runtime,
+        &identity,
+        out_count,
+        source_ref,
+        span,
+        arg_count,
+    );
     #[cfg(not(target_arch = "wasm32"))]
     if command_span.is_some() {
         let runtime = &context.runtime;

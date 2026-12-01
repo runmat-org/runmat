@@ -482,3 +482,13 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
     finish_fixed(entry, request, output, diagnostics)
 }
+
+/// `NaT(...)`: a datetime array whose size depends on the size inputs.
+pub(super) fn infer_nat(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let shape = if request.arguments.is_empty() {
+        ShapeFact::Scalar
+    } else {
+        ShapeFact::Unknown
+    };
+    finish_fixed(entry, request, datetime(shape), Vec::new())
+}

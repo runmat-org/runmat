@@ -1,6 +1,6 @@
 //! A drawing's revision table (ASME Y14.35, ISO 7200): one row per released revision, oldest
 //! first, written in the drawing itself:
-//! `table revisions = revision(rows = [{ rev = "A", description = "Initial release", date = "2026-11-05", by = "RunMat" }], sheet = "1", at = [10, 287])`.
+//! `table revisions = revision(rows = [{ rev = "A", description = "Initial release", date = "2026-11-05", by = "RunMat" }], at = [10, 287] mm)`, inside its `sheet` block.
 //! The title block's revision field reads the newest row when the drawn part sets no
 //! `revision` property.
 

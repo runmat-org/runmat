@@ -168,7 +168,7 @@ const fn method(
     });
     entry.contract.purity = BuiltinPurity::Impure;
     entry.contract.effects = effects;
-    entry.placement.portability = BuiltinPortability::NativeOnly;
+    entry.placement.portability = BuiltinPortability::NativeAndWasm;
     entry
 }
 

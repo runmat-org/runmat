@@ -5,7 +5,7 @@ use crate::indexing::{
     plan::admission::Owner,
     read_slice::sparse::output::Element,
     write_slice::sparse::{
-        delete::{rebuild, Axis},
+        delete::{rebuild, relinearize, Axis},
         merge,
     },
 };
@@ -43,10 +43,13 @@ pub(super) async fn assign(
                 } else if source.cols == 1 {
                     (Axis::Rows, index - 1)
                 } else {
-                    return Err(mex(
-                        "UnsupportedDeletion",
-                        "Linear sparse deletion is only supported for vectors",
-                    ));
+                    // A matrix becomes a row of its survivors (shared geometry).
+                    let shape = crate::indexing::write_slice::linear_deleted_shape(
+                        &[source.rows, source.cols],
+                        total - 1,
+                        false,
+                    );
+                    return relinearize(context, source, &[index - 1], shape[0], shape[1]);
                 }
             }
             [row, column] => {
@@ -59,8 +62,8 @@ pub(super) async fn assign(
                     (Axis::Rows, row - 1)
                 } else {
                     return Err(mex(
-                        "UnsupportedDeletion",
-                        "Sparse deletion requires selecting complete rows or columns",
+                        "NullAssignmentNonColonIndex",
+                        "A null assignment can have only one non-colon index.",
                     ));
                 }
             }

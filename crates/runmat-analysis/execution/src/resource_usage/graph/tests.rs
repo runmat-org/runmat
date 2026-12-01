@@ -65,6 +65,7 @@ fn original(plan: &FeaResourcePlan, first: FirstAttempt) -> TaskExecutionEvidenc
         .unwrap();
     let submission = TaskSubmission {
         request: TaskRequest {
+            controls: Default::default(),
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),
             id: TaskId::derive(&[b"usage-history"]),

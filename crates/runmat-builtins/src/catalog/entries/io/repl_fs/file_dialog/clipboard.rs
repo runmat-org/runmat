@@ -12,7 +12,7 @@ const ACTION: BuiltinParamDescriptor = BuiltinParamDescriptor {
 };
 const DATA: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "data", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required,
-    default: None, description: "Character vector or nonmissing string scalar. Documented numeric formatting remains unsupported.",
+    default: None, description: "Character vector, nonmissing string scalar, or numeric or logical array (copied as its `mat2str` text).",
 };
 const TEXT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "contents",
@@ -50,7 +50,7 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         BuiltinErrorDescriptor {
             code: "RM.CLIPBOARD.ARGUMENT",
             identifier: Some("RunMat:clipboard:InvalidArgument"),
-            when: "Action, data, arity, UTF-16 text or output count is invalid.",
+            when: "Action, data (for example a cell array), arity, UTF-16 text or output count is invalid.",
             message: "invalid clipboard arguments",
         },
         BuiltinErrorDescriptor {
@@ -70,12 +70,6 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             identifier: Some("RunMat:clipboard:InvalidHostResponse"),
             when: "A read receives a write acknowledgement or a write receives text.",
             message: "clipboard response differs from action",
-        },
-        BuiltinErrorDescriptor {
-            code: "RM.CLIPBOARD.NUMERIC",
-            identifier: Some("RunMat:clipboard:NumericFormattingUnavailable"),
-            when: "Numeric copy requires unimplemented pinned clipboard formatting.",
-            message: "numeric clipboard formatting unavailable",
         },
         BuiltinErrorDescriptor {
             code: "RM.CLIPBOARD.IMPORT",
@@ -115,12 +109,12 @@ pub(in super::super) const CLIPBOARD_CATALOG_ENTRY: BuiltinCatalogEntry = Builti
     descriptor: &DESCRIPTOR,
     documentation: BuiltinDocumentation {
         authority: BuiltinDocumentationAuthority::Catalog, title: Some("clipboard"), slug: Some("clipboard"),
-        summary: "Copy text to or read text from the selected application clipboard.",
+        summary: "Copy text or numeric data to, or read text from, the selected application clipboard.",
         description: "Use `clipboard('copy','results')` to copy text and `text = clipboard('paste')` to read it. These operations require an explicitly installed session clipboard host.",
         keywords: &["clipboard", "copy", "paste", "host"], related: &["inputdlg", "questdlg", "importdata"],
         sections: &[
             BuiltinDocumentationSection { heading: "Text calling forms", paragraphs: &[
-                "Copy accepts a character vector or nonmissing string scalar and returns no outputs. Paste returns a character row; a successful host report of no retrievable text returns empty characters. Invalid action, shape, malformed UTF-16, input count and output count are refused before host effects. Text is not reformatted or printed to the console.",
+                "Copy accepts a character vector, a nonmissing string scalar, or a numeric or logical array and returns no outputs. A numeric or logical array is copied as its `mat2str` text: `clipboard('copy',[1 2;3 4])` places `[1 2;3 4]` on the clipboard, `pi` places `3.14159265358979`, and `[true false]` places `[true false]`. gpuArray data is gathered first. Paste returns a character row; a successful host report of no retrievable text returns empty characters. Invalid action, shape, malformed UTF-16, input count and output count are refused before host effects. Text is not reformatted or printed to the console.",
                 "The host owns its actual capacity and permission rules. Current host transport/text allocation requires an unrestricted workspace; managed finite calls fail before host access. No artificial clipboard-size compatibility limit is imposed.",
             ] },
             BuiltinDocumentationSection { heading: "Selected host and platform behavior", paragraphs: &[
@@ -129,8 +123,8 @@ pub(in super::super) const CLIPBOARD_CATALOG_ENTRY: BuiltinCatalogEntry = Builti
                 "Cancellation retires pending host requests and discards late reads. Hosts must stop queued writes when the supplied signal aborts. If the platform already accepted a write, cancellation cannot undo that effect or promise that the clipboard is unchanged. The default native CLI and portable workers have no installed clipboard presenter; they report unavailable. No real user clipboard is accessed by the test fixtures.",
             ] },
             BuiltinDocumentationSection { heading: "Remaining documented forms", paragraphs: &[
-                "MATLAB documents numeric-array copy and clipboard('pastespecial'). Numeric class, complex, shape, separator and precision formatting require pinned evidence and remain unsupported; convert data explicitly to the desired text before copying. pastespecial requires the interactive Import Tool and its structure-array result contract. It reports ImportToolUnavailable until that real presenter and result transport exist. Automatic CSV parsing is not substituted for the Import Tool.",
-                "The R2026a direct reference could not be retrieved in this checkpoint. The accessible official reference currently identifies R2026b. Whole-row compatibility, numeric formatting, Import Tool behavior, platform clipboard implementations and pinned edge/output comparisons remain open.",
+                "clipboard('pastespecial') imports through the interactive Import Tool and returns its structure-array result. RunMat has no Import Tool yet, so the form reports ImportToolUnavailable before any host access.",
+                "Reference: www.mathworks.com/help/matlab/ref/clipboard.html.",
             ] },
         ],
         example_exemption: Some("Examples require an explicitly selected clipboard host. Verification uses isolated fake hosts and never accesses a user's clipboard."),

@@ -77,9 +77,7 @@ fn skeleton() -> String {
     }
     s += "\n";
     for (name, ..) in frames() {
-        s += &format!(
-            "    publish {name} = datum(datum = {{ datum = feature, feature = {name} }})\n"
-        );
+        s += &format!("    publish {name} = datum(datum = feature(feature = {name}))\n");
     }
     for input in [
         "span",
@@ -121,7 +119,7 @@ fn airliner() -> String {
     s += &use_("assembly", "nose_gear", "nose_gear", &[attach("nose_gear")]);
     // The view it opens on: three-quarters from ahead and above the floor grid, so both engines,
     // both wings and the gear read.
-    s += "\n    view hero = { from = [-0.68, -0.62, 0.42], up = [0, 0, 1], default = true }\n";
+    s += "\n    camera hero = { from = [-0.68, -0.62, 0.42], up = [0, 0, 1], default = true }\n";
     s += "}\n";
     s
 }

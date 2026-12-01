@@ -40,7 +40,7 @@ fn discarded_parentheses(
         panic!("expected receiver-selected parentheses: {expr:?}");
     };
     assert!(matches!(chain.root.kind, HirExprKind::Binding(id) if id == binding));
-    assert_eq!(chain.sequence_use, runmat_types::SequenceUse::Discard);
+    assert_eq!(chain.sequence_use, runmat_types::SequenceUse::RequireSingle);
     assert_eq!(
         chain.context,
         runmat_types::ObjectIndexingContext::Statement

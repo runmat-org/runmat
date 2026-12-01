@@ -99,3 +99,40 @@ impl ProviderCapabilitySnapshot {
             .any(|operation| operation.family == family && operation.identity == *identity)
     }
 }
+
+/// An immutable capability snapshot retained by its provider together with
+/// the SHA-256 digest of its serialized form. The digest is computed once,
+/// when the provider sets its snapshot, so placement does not re-serialize
+/// and re-hash the snapshot on every request.
+#[derive(Debug, Clone)]
+pub struct RetainedProviderCapability {
+    snapshot: ProviderCapabilitySnapshot,
+    digest: runmat_execution::Digest,
+}
+
+impl RetainedProviderCapability {
+    pub fn new(snapshot: ProviderCapabilitySnapshot) -> serde_json::Result<Self> {
+        let digest = runmat_execution::Digest::sha256_serialized(&snapshot)?;
+        Ok(Self { snapshot, digest })
+    }
+
+    pub fn snapshot(&self) -> &ProviderCapabilitySnapshot {
+        &self.snapshot
+    }
+
+    pub fn digest(&self) -> runmat_execution::Digest {
+        self.digest
+    }
+}
+
+/// Digest of the provider's capability snapshot. A provider that retains its
+/// snapshot returns the digest computed at construction; otherwise the owned
+/// snapshot is serialized and hashed.
+pub fn provider_capability_digest(
+    provider: &dyn AccelProvider,
+) -> serde_json::Result<runmat_execution::Digest> {
+    match provider.capability_snapshot_digest() {
+        Some(digest) => Ok(digest),
+        None => runmat_execution::Digest::sha256_serialized(&provider.capability_snapshot()),
+    }
+}

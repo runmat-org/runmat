@@ -45,6 +45,7 @@ pub(super) fn read_graphic(kind: &str, f: &mut Fields, span: Span) -> Read<Graph
         },
         other => {
             return Err(diagnostic(
+                "circuit.board.invalid",
                 span,
                 format!(
                     "`{other}` is not a graphic; expected line, rect, circle, arc, polygon or text"
@@ -112,7 +113,7 @@ pub(super) fn graphic_text(g: &Graphic, mut r: Rec) -> (&'static str, String) {
                 .put("text", name_text(text))
                 .len("size", *size);
             if *angle != 0.0 {
-                r.put("angle", f64_text(*angle));
+                r.put("angle", deg_text(*angle));
             }
             "text"
         }

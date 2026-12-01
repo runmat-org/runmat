@@ -50,6 +50,7 @@ pub fn export_fabrication(
         .and_then(|l| l.parsed.board.as_ref())
     else {
         return Err(vec![Diagnostic::error(
+            "circuit.fabrication.no_board",
             path,
             Some(text),
             0,

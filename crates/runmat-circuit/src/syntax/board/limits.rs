@@ -4,7 +4,7 @@
 use super::*;
 use crate::board_rules::{RuleSpec, RuleValue};
 use crate::geom::Coord;
-use runmat_design_syntax::json::quote;
+use runmat_language::json::quote;
 
 pub(super) fn read_bend(v: &Val) -> Read<Bend> {
     let mut f = Fields::of(v, "bend")?;
@@ -61,6 +61,7 @@ pub(super) fn read_limits(v: &Val, path: &str) -> Read<FabLimits> {
         let t = text(c)?;
         let set = Capability::from_word(&t).ok_or_else(|| {
             diagnostic(
+                "circuit.board.rules",
                 c.span,
                 format!(
                     "`{t}` is not a board-house capability; expected standard, advanced or hdi"
@@ -101,11 +102,11 @@ pub(super) const VIA_KINDS: [(ViaKind, &str); 4] = [
 pub(super) fn rule_value(v: &Val) -> Read<RuleValue> {
     Ok(match &v.v {
         V::Qty(t, unit) if time_scale(unit).is_some() => RuleValue::Time(
-            t.parse::<f64>().map_err(|_| diagnostic(v.span, "expected a delay: `300 ps`, `0.3 ns`"))?
+            t.parse::<f64>().map_err(|_| diagnostic("circuit.board.rules", v.span, "expected a delay: `300 ps`, `0.3 ns`"))?
                 * time_scale(unit).unwrap_or(1.0),
         ),
         V::Qty(t, unit) if matches!(unit.as_str(), "ohm" | "ohms" | "Ω") => RuleValue::Num(
-            t.parse::<f64>().map_err(|_| diagnostic(v.span, "expected an impedance: `50 ohm`"))?,
+            t.parse::<f64>().map_err(|_| diagnostic("circuit.board.rules", v.span, "expected an impedance: `50 ohm`"))?,
         ),
         V::Qty(..) => RuleValue::Len(len(v)?),
         V::Num(t) if t.contains(['.', 'e', 'E']) => RuleValue::Num(num(v)?),
@@ -122,7 +123,7 @@ pub(super) fn rule_value(v: &Val) -> Read<RuleValue> {
                         .find(|(_, n)| *n == t)
                         .map(|(k, _)| *k)
                         .ok_or_else(|| {
-                            diagnostic(
+                            diagnostic("circuit.board.rules", 
                                 i.span,
                                 format!("`{t}` is not a via kind; expected through, blind, buried or micro"),
                             )
@@ -130,7 +131,7 @@ pub(super) fn rule_value(v: &Val) -> Read<RuleValue> {
                 })
                 .collect::<Read<_>>()?,
         ),
-        V::Rec(_) => return Err(diagnostic(v.span, "a rule value is a length, number, flag or text")),
+        V::Rec(_) => return Err(diagnostic("circuit.board.rules", v.span, "a rule value is a length, number, flag or text")),
     })
 }
 
@@ -175,10 +176,17 @@ pub(super) fn read_rule(id: &str, v: &Val) -> Read<RuleSpec> {
         (Some(s), None) => RuleSpec::single(id, &text(s)?),
         (None, Some(b)) => match list(b)? {
             [a, c] => RuleSpec::pair(id, &text(a)?, &text(c)?),
-            _ => return Err(diagnostic(b.span, "`between` takes two selectors")),
+            _ => {
+                return Err(diagnostic(
+                    "circuit.board.rules",
+                    b.span,
+                    "`between` takes two selectors",
+                ))
+            }
         },
         _ => {
             return Err(diagnostic(
+                "circuit.board.rules",
                 v.span,
                 "a rule has `select = \"<selector>\"` or `between = [\"<a>\", \"<b>\"]`",
             ))
@@ -201,6 +209,7 @@ pub(super) fn read_fabrication(v: &Val) -> Read<crate::fab::settings::FabSetting
         let t = text(p)?;
         out.preset = FabPreset::from_word(&t).ok_or_else(|| {
             diagnostic(
+                "circuit.board.rules",
                 p.span,
                 format!("`{t}` is not a preset; expected fab_house, assembly, full or custom"),
             )
@@ -212,8 +221,13 @@ pub(super) fn read_fabrication(v: &Val) -> Read<crate::fab::settings::FabSetting
             .iter()
             .map(|i| {
                 let t = text(i)?;
-                FabOutput::from_word(&t)
-                    .ok_or_else(|| diagnostic(i.span, format!("`{t}` is not a fabrication output")))
+                FabOutput::from_word(&t).ok_or_else(|| {
+                    diagnostic(
+                        "circuit.board.rules",
+                        i.span,
+                        format!("`{t}` is not a fabrication output"),
+                    )
+                })
             })
             .collect::<Read<_>>()?;
     }
@@ -236,7 +250,11 @@ pub(super) fn read_fabrication(v: &Val) -> Read<crate::fab::settings::FabSetting
         if let Some(d) = gf.get("decimals") {
             let n = whole(d)?;
             if n != 5 && n != 6 {
-                return Err(diagnostic(d.span, "Gerber decimals are 5 or 6"));
+                return Err(diagnostic(
+                    "circuit.board.rules",
+                    d.span,
+                    "Gerber decimals are 5 or 6",
+                ));
             }
             out.gerber.decimals = n as u8;
         }
@@ -248,6 +266,7 @@ pub(super) fn read_fabrication(v: &Val) -> Read<crate::fab::settings::FabSetting
             let t = text(s)?;
             out.pick_place.sides = PlaceSides::from_word(&t).ok_or_else(|| {
                 diagnostic(
+                    "circuit.board.rules",
                     s.span,
                     format!("`{t}` is not a side choice; expected both, separate, top or bottom"),
                 )
@@ -265,7 +284,7 @@ pub(super) fn read_fabrication(v: &Val) -> Read<crate::fab::settings::FabSetting
                 .iter()
                 .map(|i| {
                     let t = text(i)?;
-                    BomColumn::from_word(&t).ok_or_else(|| diagnostic(i.span, format!("`{t}` is not a BOM column; expected designators, quantity, value, package, mpn or manufacturer")))
+                    BomColumn::from_word(&t).ok_or_else(|| diagnostic("circuit.board.rules", i.span, format!("`{t}` is not a BOM column; expected designators, quantity, value, package, mpn or manufacturer")))
                 })
                 .collect::<Read<_>>()?;
         }
@@ -278,8 +297,13 @@ pub(super) fn read_fabrication(v: &Val) -> Read<crate::fab::settings::FabSetting
 
 fn unit_of(v: &Val) -> Read<crate::fab::LengthUnit> {
     let t = text(v)?;
-    crate::fab::LengthUnit::from_word(&t)
-        .ok_or_else(|| diagnostic(v.span, format!("`{t}` is not a unit; expected mm or inch")))
+    crate::fab::LengthUnit::from_word(&t).ok_or_else(|| {
+        diagnostic(
+            "circuit.board.rules",
+            v.span,
+            format!("`{t}` is not a unit; expected mm or inch"),
+        )
+    })
 }
 
 /// The settings as the layout writes them; [`read_fabrication`] reads them back.

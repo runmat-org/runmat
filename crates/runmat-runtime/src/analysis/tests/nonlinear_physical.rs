@@ -10,18 +10,23 @@ use runmat_types::physical::Quantity;
 
 fn fixture(order: ElementOrder, root: &Path) -> (AnalysisModel, SolverMeshArtifact) {
     // Exercise dimensional authored material lowering; the model/mesh below is a typed fixture.
+    std::fs::write(
+        root.join("metal.module"),
+        r#"material metal = {
+    mass_density = 1 kg/m^3
+    elastic = { youngs_modulus = 1200 Pa
+              poisson_ratio = 0.25 }
+    plastic = { law = j2_isotropic_linear_hardening
+              yield_stress = 5 Pa
+              isotropic_hardening_modulus = 30 Pa }
+}
+"#,
+    )
+    .unwrap();
     let program = source::check_fea_source_in_root(
         root,
         &root.join("material.fea"),
-        br#"material metal {
-    mass_density = 1 kg/m^3
-    elastic { youngs_modulus = 1200 Pa
-              poisson_ratio = 0.25 }
-    plastic { law = "j2_isotropic_linear_hardening"
-              yield_stress = 5 Pa
-              isotropic_hardening_modulus = 30 Pa }
-}"#
-        .to_vec(),
+        b"import { metal } from \"./metal.module\"\n".to_vec(),
     )
     .unwrap();
     assert!(program.is_valid(), "{:#?}", program.diagnostics);

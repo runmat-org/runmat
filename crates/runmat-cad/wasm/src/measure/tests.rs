@@ -6,11 +6,11 @@ use crate::analyze::{analyze_json, Analysis};
 use runmat_cad::display::PartDisplay;
 
 /// A 100 × 10 × 10 mm block from the origin.
-const BLOCK: &str = "runmat 0.7\nstd 1\n\npart block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}\n";
+const BLOCK: &str = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}\n";
 /// A radius 10 mm, 8 mm tall cylinder on the origin.
-const BOSS: &str = "runmat 0.7\nstd 1\n\npart boss {\n    sketch s1 on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 8 mm)\n}\n";
+const BOSS: &str = "part boss {\n    sketch s1 on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 8 mm)\n}\n";
 /// The boss 50 mm along X and 30 mm up from the block.
-const RIG: &str = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part block as block\n    use part boss as boss {\n        placement = { placement = offset, offset = { translation = [150 mm, 5 mm, 30 mm] } }\n    }\n}\n";
+const RIG: &str = "import { block, boss } from \".\"\n\nassembly rig {\n    instance block : block\n    instance boss : boss = {\n        placement = offset(translation = [150 mm, 5 mm, 30 mm])\n    }\n}\n";
 
 fn files() -> Files {
     [("/p/block.part", BLOCK), ("/p/boss.part", BOSS)]
@@ -556,7 +556,7 @@ fn reference_picks_resolve_like_topology_picks() {
 }
 
 /// Two bosses side by side, 40 mm apart, both 8 mm tall.
-const TWINS: &str = "runmat 0.7\nstd 1\n\npart twins {\n    sketch s1 on origin.xy {\n        a = circle(center = [0 mm, 0 mm], radius = 10 mm)\n        b = circle(center = [40 mm, 0 mm], radius = 10 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 8 mm)\n}\n";
+const TWINS: &str = "part twins {\n    sketch s1 on origin.xy {\n        a = circle(center = [0 mm, 0 mm], radius = 10 mm)\n        b = circle(center = [40 mm, 0 mm], radius = 10 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 8 mm)\n}\n";
 
 #[test]
 fn coplanar_circles_draw_their_axis_distance_not_a_zero_normal_distance() {

@@ -1820,7 +1820,8 @@ export type FeaSymbolKind = "geometry"
   | "sweep"
   | "execution"
   | "table"
-  | "function";
+  | "function"
+  | "design";
 
 export type FeaWorkspaceEdit = {
   path: string;

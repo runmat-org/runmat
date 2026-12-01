@@ -1,10 +1,9 @@
 //! Intake for the legacy TensorFlow-Keras 2 model interchange.
 mod architecture;
 mod json;
-#[cfg(not(target_arch = "wasm32"))]
-mod native_model;
-#[cfg(not(target_arch = "wasm32"))]
+mod hdf5_model;
 mod network;
+mod spatial;
 #[cfg(test)]
 mod tests;
 
@@ -154,12 +153,23 @@ async fn read_json(
     runtime: Option<&RuntimeContext>,
     function: &'static str,
 ) -> BuiltinResult<Vec<u8>> {
+    read_file(filename, MAX_CONFIG_BYTES, runtime, function).await
+}
+
+/// Read a model or weight file (bare names search the current folder and path)
+/// through the captured filesystem provider, capped at `maximum` bytes.
+async fn read_file(
+    filename: &str,
+    maximum: usize,
+    runtime: Option<&RuntimeContext>,
+    function: &'static str,
+) -> BuiltinResult<Vec<u8>> {
     let path = Path::new(filename);
     let read = |path: &Path| {
         // The path lives in its caller until this bounded read completes.
         // The model reader owns provider and revision capture.
         let path = path.to_owned();
-        async move { read_model_file(&path, MAX_CONFIG_BYTES, "Keras").await }
+        async move { read_model_file(&path, maximum, "Keras").await }
     };
     let diagnostic = |source| {
         crate::build_runtime_error(format!("{function}: reading '{filename}': {source}"))
@@ -256,12 +266,7 @@ pub(super) async fn from_file(
     let filename = path_text(file, FUNCTION)?;
     let options = options(arguments)?;
     if is_hdf5(&filename) || options.weights == Some(true) {
-        #[cfg(not(target_arch = "wasm32"))]
         return network::layers_from_file(&filename, options, runtime).await;
-        #[cfg(target_arch = "wasm32")]
-        return Err(unsupported(
-            "native HDF5 model files and weights are unavailable on this target",
-        ));
     }
     require_json(&filename, FUNCTION)?;
     let bytes = read_json(&filename, runtime, FUNCTION).await?;
@@ -276,18 +281,7 @@ pub(super) async fn network_from_file(
     requested_outputs: Option<usize>,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        network::from_file(runtime, requested_outputs, args).await
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = (runtime, requested_outputs, args);
-        Err(unsupported_for(
-            NETWORK,
-            "native HDF5 is unavailable on this target",
-        ))
-    }
+    network::from_file(runtime, requested_outputs, args).await
 }
 
 fn from_json(

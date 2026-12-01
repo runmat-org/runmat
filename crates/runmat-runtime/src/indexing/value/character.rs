@@ -131,9 +131,16 @@ pub(super) fn assign(
         |physical, rows, cols| {
             let logical = CharArray::column_major_position(rows, cols, physical)
                 .ok_or_else(index_out_of_bounds)?;
-            Ok(value
-                .column_major_value_at(logical)
-                .unwrap_or(Utf16CodeUnit::from_raw(u16::from(b' '))))
+            // Existing characters keep their subscripts; MATLAB fills the
+            // grown region with zeros (char(0)).
+            let (row, col) = (logical % rows.max(1), logical / rows.max(1));
+            Ok(if row < value.rows && col < value.cols {
+                value
+                    .column_major_value_at(row + col * value.rows)
+                    .ok_or_else(index_out_of_bounds)?
+            } else {
+                Utf16CodeUnit::from_raw(0)
+            })
         },
         |bytes, rows, cols| scatter(&owner, bytes, rows, cols, plan, rhs, rhs_len),
     )
@@ -208,4 +215,40 @@ fn construct(
     .map_err(shape_error)?;
     owner.check()?;
     Ok(output)
+}
+
+/// `c(subscripts) = []` with the shared null-assignment geometry.
+pub(super) fn delete(
+    context: Option<&RuntimeContext>,
+    source: CharArray,
+    plan: &IndexPlan,
+    rhs: &Value,
+) -> Result<Value, RuntimeError> {
+    if !crate::indexing::write_slice::is_empty_delete_rhs(rhs) {
+        return Err(semantic_error(
+            "DeletionRequiresEmptyRhs",
+            "Indexed deletion requires empty RHS",
+        ));
+    }
+    if plan.indices.is_empty() {
+        return Ok(Value::CharArray(source));
+    }
+    let layout = crate::indexing::write_slice::deletion_layout(plan, &source.shape)?;
+    construct(
+        context,
+        SharedShape::new_unmanaged(layout.shape),
+        |physical, rows, cols| {
+            let ordinal = CharArray::column_major_position(rows, cols, physical)
+                .ok_or_else(index_out_of_bounds)?;
+            let position = *layout
+                .survivors
+                .get(ordinal)
+                .ok_or_else(index_out_of_bounds)?;
+            source
+                .column_major_value_at(position)
+                .ok_or_else(index_out_of_bounds)
+        },
+        |_, _, _| Ok(()),
+    )
+    .map(Value::CharArray)
 }

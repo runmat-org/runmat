@@ -155,15 +155,15 @@ pub fn build(dir: &Path, stage: Stage) -> Build {
                 ]
             })
             .collect();
-        for applies in ["tracks", "vias"] {
+        for kept in ["tracks", "vias"] {
             b.run(
                 "board.keepout",
-                json!({ "points": ring, "applies": applies, "layer": "B.Cu" }),
+                json!({ "points": ring, "tracks": kept == "tracks", "vias": kept == "vias", "pads": false, "pours": false, "components": false, "layer": "B.Cu" }),
                 &[],
             );
         }
     }
-    b.run("board.keepout", json!({ "points": [[-19.5, -19.5], [19.5, -19.5], [19.5, 19.5], [-19.5, 19.5]], "applies": "components", "layer": "B.Cu" }), &[]);
+    b.run("board.keepout", json!({ "points": [[-19.5, -19.5], [19.5, -19.5], [19.5, 19.5], [-19.5, 19.5]], "tracks": false, "vias": false, "pads": false, "pours": false, "components": true, "layer": "B.Cu" }), &[]);
     // Each phase node is a solid top-copper pour joining its high side's sources, its low side's
     // drain tab and its motor pad (room-local millimetres).
     let phases: [(&str, [[f64; 2]; 4]); 3] = [
@@ -213,7 +213,7 @@ pub fn build(dir: &Path, stage: Stage) -> Build {
                 .collect();
             b.run(
                 "board.keepout",
-                json!({ "points": ring, "applies": "tracks", "layer": "F.Cu" }),
+                json!({ "points": ring, "tracks": true, "vias": false, "pads": false, "pours": false, "components": false, "layer": "F.Cu" }),
                 &[],
             );
         }

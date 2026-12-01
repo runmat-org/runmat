@@ -15,6 +15,13 @@ fn declared_or_stored(
     if obj.deferred_tall().is_some() {
         return Ok(MemberPresence::Absent);
     }
+    // A graphics or app handle stores its properties in the figure and app
+    // registries, so the object carries none of them. Report the storage as
+    // unknown: `ax.Position(3)` then reads the property through `get` and
+    // indexes the value, as it does for a stored property of any class.
+    if obj.graphics_receiver().is_some() {
+        return Ok(MemberPresence::Unknown);
+    }
     let selected = crate::class_registry::checked_receiver_projection(obj)?;
     if obj.properties().contains_key(&field.0)
         || obj.has_dynamic_property(&field.0)

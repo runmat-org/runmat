@@ -86,6 +86,15 @@ async fn strcmp_builtin(
     let b = gather_if_needed_async(&b)
         .await
         .map_err(remap_strcmp_flow)?;
+    // R2026a strcmp: "If both inputs are character arrays, tf is a scalar", and text is
+    // identical when "the size and content of each are the same". So two char arrays compare
+    // as whole arrays (strcmp(char(zeros(0,0)),'') is true); row-wise comparison applies only
+    // when a multi-row char array meets a cell or string array.
+    if let (Value::CharArray(left), Value::CharArray(right)) = (&a, &b) {
+        return Ok(Value::Bool(
+            left.shape() == right.shape() && left.data() == right.data(),
+        ));
+    }
     let left = TextCollection::from_argument(BUILTIN_NAME, a, "first argument")
         .map_err(|_| strcmp_error(&STRCMP_ERROR_INVALID_INPUT))?;
     let right = TextCollection::from_argument(BUILTIN_NAME, b, "second argument")
@@ -215,10 +224,40 @@ pub(crate) mod tests {
     fn strcmp_char_array_to_char_array() {
         let left = CharArray::from_unicode_scalars(vec!['a', 'b', 'c', 'd'], 2, 2).unwrap();
         let right = CharArray::from_unicode_scalars(vec!['a', 'b', 'x', 'y'], 2, 2).unwrap();
-        let result =
-            strcmp_builtin(Value::CharArray(left), Value::CharArray(right)).expect("strcmp");
-        let expected = LogicalArray::new(vec![1, 0], vec![2, 1]).unwrap();
-        assert_eq!(result, Value::LogicalArray(expected));
+        let result = strcmp_builtin(Value::CharArray(left.clone()), Value::CharArray(right))
+            .expect("strcmp");
+        // R2026a: "If both inputs are character arrays, tf is a scalar."
+        assert_eq!(result, Value::Bool(false));
+        let same =
+            strcmp_builtin(Value::CharArray(left.clone()), Value::CharArray(left)).expect("strcmp");
+        assert_eq!(same, Value::Bool(true));
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[test]
+    fn strcmp_empty_char_arrays_compare_by_size_and_content() {
+        // R2026a: text is identical "if the size and content of each are the same".
+        let empty = || Value::CharArray(CharArray::from_code_units(Vec::new(), 0, 0).unwrap());
+        assert_eq!(
+            strcmp_builtin(empty(), empty()).expect("strcmp"),
+            Value::Bool(true)
+        );
+        let row_empty = Value::CharArray(CharArray::from_code_units(Vec::new(), 1, 0).unwrap());
+        assert_eq!(
+            strcmp_builtin(empty(), row_empty).expect("strcmp"),
+            Value::Bool(false)
+        );
+        let abc = CharArray::from_unicode_scalars(vec!['a', 'b', 'c'], 1, 3).unwrap();
+        let abd = CharArray::from_unicode_scalars(vec!['a', 'b', 'd'], 1, 3).unwrap();
+        assert_eq!(
+            strcmp_builtin(Value::CharArray(abc.clone()), Value::CharArray(abc.clone()))
+                .expect("strcmp"),
+            Value::Bool(true)
+        );
+        assert_eq!(
+            strcmp_builtin(Value::CharArray(abc), Value::CharArray(abd)).expect("strcmp"),
+            Value::Bool(false)
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -276,8 +315,19 @@ pub(crate) mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
+    fn strcmp_empty_char_literal_is_one_empty_text() {
+        let result = strcmp_builtin(
+            Value::CharArray(CharArray::literal("")),
+            Value::String("".into()),
+        )
+        .expect("strcmp");
+        assert_eq!(result, Value::Bool(true));
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[test]
     fn strcmp_char_array_empty_rows_returns_empty() {
-        let chars = CharArray::from_code_units(Vec::new(), 0, 0).unwrap();
+        let chars = CharArray::from_code_units(Vec::new(), 0, 3).unwrap();
         let result = strcmp_builtin(Value::CharArray(chars), Value::String("anything".into()))
             .expect("strcmp");
         match result {

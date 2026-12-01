@@ -618,7 +618,7 @@ fn statement_output_roots(statement: &MirStmtKind) -> Vec<MirLocalId> {
             .collect(),
         MirStmtKind::WorkspaceEffect { bindings, .. } => bindings.clone(),
         MirStmtKind::StatementOutput(output) => match output.source {
-            runmat_mir::MirStatementOutputSource::AutomaticCall { ans } => vec![ans],
+            runmat_mir::MirStatementOutputSource::AutomaticCall { ans, .. } => vec![ans],
             _ => Vec::new(),
         },
         MirStmtKind::Expr(_)

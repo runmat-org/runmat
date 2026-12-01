@@ -4,7 +4,7 @@
 //! so the caller falls back to the faceted writer.
 
 use crate::{kind_of, text_of, DesignKind, Files, ToolError};
-use runmat_cad_wasm::exchange::{assembly_step_in, part_step_in};
+use runmat_cad_wasm::exchange::{assembly_step_in, part_step_in_files};
 
 fn not_compiled(path: &str, message: String) -> ToolError {
     ToolError::new(
@@ -23,7 +23,7 @@ pub fn exact_step_in(
     let text = text_of(files, path)?;
     match kind_of(path)? {
         DesignKind::Part => {
-            part_step_in(path, text, configuration).map_err(|m| not_compiled(path, m))
+            part_step_in_files(path, text, files, configuration).map_err(|m| not_compiled(path, m))
         }
         DesignKind::Assembly => {
             assembly_step_in(path, text, files, configuration).map_err(|m| not_compiled(path, m))

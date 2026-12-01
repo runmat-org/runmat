@@ -122,7 +122,7 @@ GROUPS = {
         "runmat-analysis-language",
         "runmat-analysis-qualification",
         "runmat-fea-source",
-        "runmat-design-syntax",
+        "runmat-language",
         "runmat-design-commands",
         "runmat-geometry-core",
         "runmat-geometry-fixtures",

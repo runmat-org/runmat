@@ -8,6 +8,7 @@ mod calendar;
 mod elapsed;
 mod explicit;
 mod regular;
+mod width;
 
 pub(super) struct Prepared {
     pub(super) columns: Vec<GroupColumn>,
@@ -79,6 +80,10 @@ async fn apply(
     include_right: bool,
     table: bool,
 ) -> BuiltinResult<()> {
+    if width::is_temporal_scheme(scheme) {
+        let labels = width::project(runtime, column.value(), scheme, include_right).await?;
+        return retain_labels(out, column, "disc", labels);
+    }
     if matches!(scheme, Value::Object(object) if object.is_class(runmat_types::standard::DATETIME))
     {
         let labels = explicit::project(runtime, column.value(), scheme, include_right).await?;

@@ -4,9 +4,8 @@ use super::facts::problems;
 use super::{plural, Level, Link, Ran, Relation};
 use crate::check::{check, CheckInput};
 use crate::{dependency_files, DesignKind, Files};
-use runmat_design_syntax::{
-    FeaDeclarationKind, FeaExpressionKind, FeaModuleItem, FeaStatementKind,
-};
+use runmat_language::semantic::workspace_path;
+use runmat_language::{FeaDeclarationKind, FeaModuleItem};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static MODELS_CHECKED: AtomicBool = AtomicBool::new(true);
@@ -43,36 +42,34 @@ pub fn related_candidates(path: &str, project: &[String]) -> Vec<String> {
     out
 }
 
-/// The files a study's `geometry { file = "…" }` declarations name, resolved against the study's
-/// folder. This is the FEA module graph's own rule for a study's geometry sources.
+/// The files a study's geometry declarations read (`file = "…"`, or the part or assembly a
+/// `design = <name>` names), resolved against the study's folder. This is the FEA module graph's
+/// own rule for a study's geometry sources.
 pub fn study_geometry_files(study_path: &str, text: &str) -> Vec<String> {
-    let module = runmat_design_syntax::parse_fea(text);
-    let mut out = Vec::new();
-    for item in &module.items {
-        let FeaModuleItem::Declaration(decl) = item else {
-            continue;
-        };
-        if decl.kind != FeaDeclarationKind::Geometry {
-            continue;
-        }
-        for statement in &decl.body.statements {
-            let FeaStatementKind::Assignment { target, value, .. } = &statement.kind else {
-                continue;
-            };
-            if target.segments.len() != 1 || target.segments[0].text != "file" {
-                continue;
+    runmat_language::parse_fea(text)
+        .geometry_files()
+        .into_iter()
+        .map(|(_, file)| workspace_path::resolve_path(study_path, &file.path))
+        .collect()
+}
+
+/// The `.module` files a study imports materials from, resolved against the study's folder.
+pub fn study_module_files(study_path: &str, text: &str) -> Vec<String> {
+    runmat_language::parse_fea(text)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            FeaModuleItem::Import(import) if import.imports_modules() => {
+                Some(workspace_path::resolve_path(study_path, &import.source))
             }
-            if let FeaExpressionKind::String(relative) = &value.kind {
-                out.push(runmat_circuit::runtime::resolve_path(study_path, relative));
-            }
-        }
-    }
-    out
+            _ => None,
+        })
+        .collect()
 }
 
 /// A study's syntax standing and the studies it declares.
 fn study_status(text: &str) -> (String, Level) {
-    let module = runmat_design_syntax::parse_fea(text);
+    let module = runmat_language::parse_fea(text);
     let studies: Vec<&str> = module
         .items
         .iter()
@@ -122,7 +119,7 @@ fn user_relation(other: &str) -> Option<Relation> {
         DesignKind::Layout => Some(Relation::Board),
         DesignKind::Drawing => Some(Relation::Drawing),
         DesignKind::Assembly => Some(Relation::Assembly),
-        DesignKind::Part | DesignKind::Circuit => None,
+        DesignKind::Part | DesignKind::Circuit | DesignKind::Module => None,
     }
 }
 
@@ -130,6 +127,7 @@ fn user_relation(other: &str) -> Option<Relation> {
 fn uses(other: &str, text: &str, path: &str, files: &Files) -> bool {
     if is_study(other) {
         study_geometry_files(other, text).iter().any(|p| p == path)
+            || study_module_files(other, text).iter().any(|p| p == path)
     } else {
         dependency_files(other, text, files)
             .iter()
@@ -271,10 +269,15 @@ mod tests {
 
     #[test]
     fn a_study_names_its_geometry_files_relative_to_itself() {
-        let text = "geometry bracket {\n    file = \"../parts/bracket.part\"\n    units = mm\n}\n";
+        let text = "import { bracket } from \"../parts/bracket.part\"\n\ngeometry bracket {\n    design = bracket\n}\n";
         assert_eq!(
             study_geometry_files("/studies/load.fea", text),
             ["/parts/bracket.part"]
+        );
+        let text = "import { oak } from \"../shop/woods.module\"\n";
+        assert_eq!(
+            study_module_files("/studies/load.fea", text),
+            ["/shop/woods.module"]
         );
         let (status, level) = study_status("study s { }\n");
         assert_eq!(level, Level::Ok, "{status}");

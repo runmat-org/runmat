@@ -17,7 +17,6 @@ occt-native = ["runmat-geometry-io/occt-native", "runmat-analysis-execution/occt
 runmat-simulation-usage = { workspace = true }
 runmat-fea-admission-native = { workspace = true }
 runmat-server-client = { workspace = true }
-sysinfo = { version = "0.30", default-features = false }
 runmat-cpu-execution = { workspace = true }
 runmat-analysis-core = { workspace = true }
 runmat-analysis-execution = { workspace = true }
@@ -69,6 +68,7 @@ uuid = { workspace = true, features = ["serde"] }
 tempfile = "3.20"
 tracing = "0.1"
 rusqlite = { version = "0.32", features = ["bundled", "blob"] }
+runmat-gc = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem"] }
@@ -77,7 +77,6 @@ windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem"] }
 libc = "0.2"
 
 [dev-dependencies]
-runmat-gc = { workspace = true }
 runmat-logging = { workspace = true }
 rcgen = "0.14"
 runmat-geometry-fixtures = { workspace = true }

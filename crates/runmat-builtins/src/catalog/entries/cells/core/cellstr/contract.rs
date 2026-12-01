@@ -66,7 +66,7 @@ pub const CELLSTR_INTEGER_AUDIT: BuiltinIntegerAuditDescriptor = BuiltinIntegerA
 pub const CELLSTR_CELL_INPUT_EXTENSION: BuiltinExtensionDescriptor = BuiltinExtensionDescriptor {
     id: "cellstr-cell-input",
     mode: BuiltinExtensionMode::RunMatOnly,
-    description: "cellstr with a cell-array input is a RunMat extension",
+    description: "cellstr with string scalars inside a cell-array input is a RunMat extension",
     error_identifier: Some("RunMat:compatibility:CellstrCellInputExtension"),
 };
 pub const CELLSTR_SYMBOLIC_INPUT_EXTENSION: BuiltinExtensionDescriptor =

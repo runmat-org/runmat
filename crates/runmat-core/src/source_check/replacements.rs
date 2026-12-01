@@ -167,8 +167,14 @@ async fn apply_on(
                     revision,
                     wire_selection,
                 } => {
-                    let publication =
-                        prepare_write(parent.into(), name, revision, file.bytes, request)?;
+                    let publication = prepare_write(
+                        parent.into(),
+                        name,
+                        Vec::new(),
+                        revision,
+                        file.bytes,
+                        request,
+                    )?;
                     let staged = WorkspaceTransaction::stage_streamed_edits(
                         provider,
                         &publication,
@@ -300,11 +306,17 @@ fn prepare(
     name: &Path,
     request: AnalyzerSourceEdits,
 ) -> Result<WorkspacePublicationRequest, RuntimeError> {
-    if !snapshot.excluded_subtrees.is_empty() {
-        return Err(invalid(
-            "the provider returned unexpected source exclusions",
-        ));
+    // A provider may keep its own subtrees out of every capture (a native
+    // workspace excludes its publication journal). The edited file must not be
+    // in one, and the publication names the same exclusions as the revision.
+    if snapshot
+        .excluded_subtrees
+        .iter()
+        .any(|excluded| name.starts_with(excluded))
+    {
+        return Err(invalid("the provider excluded the edited source"));
     }
+    let excluded_subtrees = snapshot.excluded_subtrees;
     let mut versions = snapshot
         .files
         .into_iter()
@@ -315,12 +327,20 @@ fn prepare(
             "the provider returned more than one captured source",
         ));
     }
-    prepare_write(root, name, snapshot.revision, original.bytes, request)
+    prepare_write(
+        root,
+        name,
+        excluded_subtrees,
+        snapshot.revision,
+        original.bytes,
+        request,
+    )
 }
 
 fn prepare_write(
     root: PathBuf,
     name: &Path,
+    excluded_subtrees: Vec<PathBuf>,
     revision: WorkspaceRevision,
     original: Vec<u8>,
     mut request: AnalyzerSourceEdits,
@@ -371,7 +391,7 @@ fn prepare_write(
     Ok(WorkspacePublicationRequest {
         id: WorkspacePublicationId::new(),
         root,
-        excluded_subtrees: Vec::new(),
+        excluded_subtrees,
         expected_revision: revision,
         edits: vec![WorkspaceEdit::Write {
             path: name.into(),

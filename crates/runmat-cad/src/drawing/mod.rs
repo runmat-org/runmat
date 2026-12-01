@@ -36,7 +36,6 @@ use crate::assembly::model::RelPath;
 use crate::assembly::options::AxisValue;
 use crate::diagnostics::{Cause, DiagCode, DiagnosticReport, Severity, Site, Subject};
 use crate::ids::{ConfigurationName, FilePath, PropertyName};
-use crate::model::VersionHeader;
 use crate::refs::name::EntityName;
 use crate::refs::reference::Reference;
 use crate::regen::kernel::KernelError;
@@ -664,7 +663,7 @@ pub enum TableKind {
     /// The drawing's general notes: a numbered list under a "NOTES:" heading, each note
     /// wrapping with a hanging indent in a column `width` wide (the title block's width when
     /// unset), above the title block (ISO 7200) unless placed by hand:
-    /// `table notes = notes(rows = ["Dimensions in millimeters.", …], sheet = "1")`.
+    /// `table notes = notes(rows = ["Dimensions in millimeters.", …])`, inside its `sheet` block.
     Notes {
         #[serde(default)]
         rows: Vec<String>,
@@ -695,8 +694,6 @@ pub struct DrawingTable {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DrawingDocument {
     pub path: FilePath,
-    #[serde(default)]
-    pub header: VersionHeader,
     pub formats: Vec<SheetFormat>,
     pub sheets: Vec<Sheet>,
     pub views: Vec<View>,
@@ -705,6 +702,15 @@ pub struct DrawingDocument {
 }
 
 impl DrawingDocument {
+    /// How a sheet is called to people: its number, which is its position (the title block's
+    /// sheet number), or its name when the drawing has no such sheet.
+    pub fn sheet_label(&self, name: &str) -> String {
+        self.sheets
+            .iter()
+            .position(|sheet| sheet.name == name)
+            .map_or_else(|| name.to_string(), |index| (index + 1).to_string())
+    }
+
     pub fn view(&self, name: &str) -> Option<&View> {
         self.views.iter().find(|v| v.name == name)
     }
@@ -1047,7 +1053,7 @@ pub fn check_drawing_with(
             }
             if let Some(at) = notes_model(doc, &t.sheet) {
                 for (i, row) in rows.iter().enumerate() {
-                    for field in fields_in(row) {
+                    for field in runmat_language::template::fields(row) {
                         if note_field(model, at, &doc.tables, field).is_none() {
                             rep.diagnostics.push(
                                 DiagCode::DrawingReference,
@@ -1427,7 +1433,7 @@ pub fn check_drawing_with(
                         format!("note `{}`: {message}", a.id),
                     );
                 }
-                for field in fields_in(text) {
+                for field in runmat_language::template::fields(text) {
                     if note_field(model, &v.model, &doc.tables, field).is_none() {
                         rep.diagnostics.push(
                             DiagCode::DrawingReference,
@@ -1584,18 +1590,6 @@ pub fn check_drawing_with(
         rep.title_blocks.insert(sh.name.clone(), rows);
     }
     rep
-}
-
-/// The `{field}` names in a note's text.
-fn fields_in(text: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut rest = text;
-    while let Some(i) = rest.find('{') {
-        let Some(j) = rest[i..].find('}') else { break };
-        out.push(&rest[i + 1..i + j]);
-        rest = &rest[i + j + 1..];
-    }
-    out
 }
 
 /// The model a sheet's general notes fill their `{field}`s from: the first view's on the sheet,

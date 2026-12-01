@@ -88,7 +88,9 @@ impl MirBody {
                     MirStmtKind::Expr(value) => {
                         assignment_roots.clear();
                         assignment_span = None;
-                        let produces_value = value.has_statement_result();
+                        // A suppressed nargout-0 call may still produce ans.
+                        let produces_value = value.has_statement_result()
+                            || value.may_have_automatic_statement_result();
                         let direct_binding = match value {
                             crate::MirRvalue::Use(crate::MirOperand::Local(local)) => self
                                 .locals
@@ -119,7 +121,7 @@ impl MirBody {
                                 }
                                 previous_expression = None;
                             }
-                            MirStatementOutputSource::AutomaticCall { ans } => {
+                            MirStatementOutputSource::AutomaticCall { ans, .. } => {
                                 if output.label != MirStatementOutputLabel::Ans
                                     || previous_expression != Some((statement.span, None, true))
                                     || !self.locals.iter().any(|local| {

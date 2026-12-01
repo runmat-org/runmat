@@ -224,6 +224,120 @@ pub(crate) fn serial_tensor_for_object(obj: &ObjectInstance) -> BuiltinResult<Te
     }
 }
 
+/// Civil (wall-clock) serial dates of a datetime array. An unzoned array
+/// stores them directly; a zoned array maps each instant to the clock time in
+/// its own TimeZone, the frame in which MATLAB reports the components of a
+/// zoned datetime (hour, day, ymd, datenum, ...). NaT maps to NaN.
+pub(crate) fn local_serial_tensor_for_object(obj: &ObjectInstance) -> BuiltinResult<Tensor> {
+    let Some((clocks, shape)) = local_clocks_for_zoned_object(obj)? else {
+        return serial_tensor_for_object(obj);
+    };
+    let serials = clocks
+        .into_iter()
+        .map(|clock| clock.map_or(f64::NAN, serial_for_clock))
+        .collect();
+    Tensor::new(serials, shape).map_err(|err| datetime_error(format!("datetime: {err}")))
+}
+
+/// The clock times of a zoned array in its own TimeZone at full (nanosecond)
+/// precision, with their shape; `None` for an unzoned array. NaT is `None`.
+/// Components such as `second` read these directly, so they keep the
+/// nanoseconds that a serial date (about 10 microseconds) cannot carry.
+#[allow(clippy::type_complexity)]
+pub(crate) fn local_clocks_for_zoned_object(
+    obj: &ObjectInstance,
+) -> BuiltinResult<Option<(Vec<Option<NaiveDateTime>>, Vec<usize>)>> {
+    let Some(zoned) =
+        runmat_value::zoned_datetime::ZonedArray::from_object(obj).map_err(datetime_error)?
+    else {
+        return Ok(None);
+    };
+    let calendar = crate::context::ZonedCivilCalendar::capture(zoned.time_zone(), None)?;
+    let mut clocks = Vec::with_capacity(zoned.len());
+    for index in 0..zoned.len() {
+        clocks.push(match zoned.at(index).map_err(datetime_error)? {
+            Some(instant) => Some(
+                calendar
+                    .at(instant)
+                    .ok_or_else(|| {
+                        datetime_error("datetime: instant is outside the supported calendar range")
+                    })?
+                    .naive_local(),
+            ),
+            None => None,
+        });
+    }
+    Ok(Some((clocks, zoned.shape().to_vec())))
+}
+
+/// The serial date of a clock time, chosen among the nearest doubles so that
+/// it reads back in the same whole second (`naive_from_datenum` floors the
+/// seconds, and one ulp of a present-day serial is about 10 microseconds).
+fn serial_for_clock(clock: NaiveDateTime) -> f64 {
+    let serial = datenum_from_naive(clock);
+    let whole = clock.and_utc().timestamp();
+    [serial, serial.next_up(), serial.next_down()]
+        .into_iter()
+        .find(|candidate| {
+            naive_from_datenum(*candidate).is_ok_and(|read| read.and_utc().timestamp() == whole)
+        })
+        .unwrap_or(serial)
+}
+
+/// The clock time of a serial date, snapped to the whole second when it lies
+/// within 50 microseconds of one. A present-day serial resolves only about
+/// 10 microseconds, so a clock time such as 02:30:00 must not read back as
+/// 02:29:59.99999 before it is placed in a time zone; genuine fractions of a
+/// second are kept.
+pub(crate) fn clock_from_serial(serial: f64) -> BuiltinResult<NaiveDateTime> {
+    const SNAP_NANOS: u32 = 50_000;
+    let naive = naive_from_datenum(serial)?;
+    let nanos = naive.nanosecond();
+    let base = naive.with_nanosecond(0).unwrap_or(naive);
+    if nanos < SNAP_NANOS {
+        Ok(base)
+    } else if nanos > 1_000_000_000 - SNAP_NANOS {
+        base.checked_add_signed(Duration::seconds(1))
+            .ok_or_else(|| {
+                datetime_error("datetime: serial date number is outside the supported range")
+            })
+    } else {
+        Ok(naive)
+    }
+}
+
+pub(crate) fn is_zoned_datetime(value: &Value) -> BuiltinResult<bool> {
+    match value {
+        Value::Object(obj) => Ok(runmat_value::zoned_datetime::ZonedArray::from_object(obj)
+            .map_err(datetime_error)?
+            .is_some()),
+        _ => Ok(false),
+    }
+}
+
+/// Days since the POSIX epoch of each instant of a zoned array (NaT is NaN):
+/// an order-preserving key for comparing instants across zones.
+pub(crate) fn instant_day_tensor(value: &Value) -> BuiltinResult<Tensor> {
+    let Value::Object(obj) = value else {
+        return Err(datetime_error("datetime: expected a zoned datetime value"));
+    };
+    let zoned = runmat_value::zoned_datetime::ZonedArray::from_object(obj)
+        .map_err(datetime_error)?
+        .ok_or_else(|| datetime_error("datetime: expected a zoned datetime value"))?;
+    let mut days = Vec::with_capacity(zoned.len());
+    for index in 0..zoned.len() {
+        days.push(match zoned.at(index).map_err(datetime_error)? {
+            Some(instant) => {
+                let (seconds, nanos) = instant.parts();
+                (seconds as f64 + f64::from(nanos) * 1e-9) / SECONDS_PER_DAY
+            }
+            None => f64::NAN,
+        });
+    }
+    Tensor::new(days, zoned.shape().to_vec())
+        .map_err(|err| datetime_error(format!("datetime: {err}")))
+}
+
 pub(crate) fn datetime_object_from_serial_tensor(
     runtime: Option<&crate::context::RuntimeContext>,
     serials: Tensor,

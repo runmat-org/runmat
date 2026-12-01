@@ -5,6 +5,8 @@ use crate::{CompatMode, Expr, SyntaxError};
 use super::Parser;
 
 mod debugger;
+mod generic;
+pub(super) use generic::assigned_names;
 
 #[derive(Clone, Copy)]
 struct CommandVerb {
@@ -329,8 +331,8 @@ const COMMAND_VERBS: &[CommandVerb] = &[
         name: "format",
         arg_kind: CommandArgKind::Keyword {
             allowed: &[
-                "short", "long", "shortE", "longE", "shortG", "longG", "rat", "rational", "hex",
-                "compact", "loose",
+                "short", "long", "shortE", "longE", "shortG", "longG", "shortEng", "longEng",
+                "bank", "rat", "rational", "hex", "compact", "loose",
             ],
             optional: true,
         },
@@ -351,6 +353,9 @@ impl Parser {
         } else {
             self.parse_command_args(&name_token.lexeme)
         };
+        if name_token.lexeme.eq_ignore_ascii_case("format") {
+            merge_two_word_format(&mut args);
+        }
         if let Some(command) = self.lookup_command(&name_token.lexeme) {
             self.normalize_command_args(command, &mut args[..])?;
         }
@@ -361,6 +366,19 @@ impl Parser {
             false,
             span,
         ))
+    }
+
+    /// Command syntax for a name outside the verb table and debugger forms.
+    pub(super) fn try_parse_generic_command(&mut self) -> Option<Result<crate::Stmt, SyntaxError>> {
+        if self.debugger_command_form().is_some() {
+            return None;
+        }
+        let name = self.tokens.get(self.pos)?;
+        if self.lookup_command(&name.lexeme).is_some() {
+            return None;
+        }
+        let command = self.generic_command()?;
+        Some(self.parse_generic_command_stmt(command))
     }
 
     pub(super) fn can_start_command_form(&self) -> bool {
@@ -507,7 +525,17 @@ impl Parser {
                 Some(Token::Str) => {
                     let token = self.next().unwrap();
                     let span = self.span_from(token.position, token.end);
-                    args.push(Expr::String(token.lexeme, span));
+                    // Command syntax passes text as character vectors, so a
+                    // double-quoted word keeps its quotes: `disp "string"` is
+                    // `disp('"string"')` (command-vs-function-syntax.html).
+                    if token.lexeme.starts_with('"') && self.lookup_command(verb).is_none() {
+                        args.push(Expr::String(
+                            format!("'{}'", token.lexeme.replace('\'', "''")),
+                            span,
+                        ));
+                    } else {
+                        args.push(Expr::String(token.lexeme, span));
+                    }
                 }
                 Some(Token::Minus)
                     if self.can_parse_dash_option_arg(verb)
@@ -628,6 +656,21 @@ impl Parser {
             end = token.end;
             self.pos += 1;
         }
+        if self.pos > start_index {
+            if let Some(after) = self.skip_task_argument_suffix(verb, self.pos) {
+                // `buildtool test("tests",OutputDetail="concise")`: the
+                // parenthesized task arguments belong to the same word.
+                for index in self.pos..after {
+                    let token = &self.tokens[index];
+                    if index > self.pos && !self.tokens_adjacent(index - 1, index) {
+                        text.push(' ');
+                    }
+                    text.push_str(&token.lexeme);
+                    end = token.end;
+                }
+                self.pos = after;
+            }
+        }
 
         if self.pos == start_index {
             None
@@ -658,12 +701,50 @@ impl Parser {
             }
             index += 1;
         }
+        if index > start {
+            if let Some(after) = self.skip_task_argument_suffix(verb, index) {
+                index = after;
+            }
+        }
 
         if index == start {
             false
         } else {
             *offset += index - start;
             true
+        }
+    }
+
+    /// The index after a parenthesized task-argument list written directly
+    /// after a `buildtool` task name, or `None` when there is none. The list
+    /// must close on the same statement line.
+    fn skip_task_argument_suffix(&self, verb: &str, index: usize) -> Option<usize> {
+        if !verb.eq_ignore_ascii_case("buildtool")
+            || !matches!(
+                self.tokens.get(index).map(|t| &t.token),
+                Some(Token::LParen)
+            )
+            || !self.tokens_adjacent(index - 1, index)
+            || !self.tokens.get(index - 1)?.token.can_be_identifier()
+        {
+            return None;
+        }
+        let mut depth = 0usize;
+        let mut cursor = index;
+        loop {
+            match &self.tokens.get(cursor)?.token {
+                Token::LParen | Token::LBracket | Token::LBrace => depth += 1,
+                Token::RParen | Token::RBracket | Token::RBrace => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        return Some(cursor + 1);
+                    }
+                }
+                Token::Newline => return None,
+                Token::Semicolon if depth == 1 => return None,
+                _ => {}
+            }
+            cursor += 1;
         }
     }
 
@@ -883,4 +964,31 @@ fn extract_keyword(expr: &Expr) -> Option<String> {
         Expr::String(s, _) => Some(s.trim_matches(&['"', '\''][..]).to_string()),
         _ => None,
     }
+}
+
+/// `format long g` is the two-word spelling of `format longG`, and likewise
+/// `short e`, `long e`, `short g`, `short eng` and `long eng`
+/// (www.mathworks.com/help/matlab/ref/format.html).
+fn merge_two_word_format(args: &mut Vec<Expr>) {
+    let [style, variant] = args.as_slice() else {
+        return;
+    };
+    let (Some(style_word), Some(variant_word)) = (extract_keyword(style), extract_keyword(variant))
+    else {
+        return;
+    };
+    if !["short", "long"]
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(&style_word))
+        || !["e", "g", "eng"]
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(&variant_word))
+    {
+        return;
+    }
+    let span = crate::Span {
+        start: style.span().start,
+        end: variant.span().end,
+    };
+    *args = vec![Expr::Ident(format!("{style_word}{variant_word}"), span)];
 }

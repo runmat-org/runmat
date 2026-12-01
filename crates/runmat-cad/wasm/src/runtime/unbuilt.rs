@@ -37,6 +37,7 @@ pub(super) fn diagnostic(
         (false, true) => "draw nothing",
     };
     Diagnostic {
+        code: "cad.asm.unbuilt".into(),
         path: path.to_owned(),
         start: 0,
         end: 0,

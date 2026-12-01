@@ -66,6 +66,7 @@ pub(super) fn prepare(
                 .analysis_selection_id()
                 .unwrap(),
         );
+    fs::write(project.path().join("src/materials.module"), MATERIALS).unwrap();
     fs::write(project.path().join("src/main.fea"), source).unwrap();
     [
         imported.source_face_ids[&0].clone(),
@@ -99,7 +100,19 @@ pub(super) fn verify_faces(mesh: &SolverMeshArtifact, ids: &[PersistentEntityId;
     }
 }
 
+const MATERIALS: &str = r#"material dielectric = {
+    electrical = {
+        reference_temperature = 293.15 K
+        conductivity = 3 A/V/m
+        resistive_heating_coefficient = 0 K^-1
+        relative_permittivity = 4
+        relative_permeability = 1
+    }
+}
+"#;
+
 const STUDY: &str = r#"
+import { dielectric } from "./materials.module"
 geometry part {
     file = "./unit-box.brep"
     units = m
@@ -114,15 +127,6 @@ mesh volume on geometry.part {
     tetrahedra { order = ORDER
         target_size = 0.5 m
         maximum_deviation = 0.02 m }
-}
-material dielectric {
-    electrical {
-        reference_temperature = 293.15 K
-        conductivity = 3 A/V/m
-        resistive_heating_coefficient = 0 K^-1
-        relative_permittivity = 4
-        relative_permeability = 1
-    }
 }
 model electric {
     electromagnetic { equation = EQUATION }

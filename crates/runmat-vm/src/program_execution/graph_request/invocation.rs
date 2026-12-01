@@ -20,9 +20,11 @@ pub(super) fn invoke_selected_root<'a>(
         GraphInvocationRoots::Builtin { name, .. } => Either::Left(Either::Right(Either::Left(
             builtin(request, selected, runtime, values, name),
         ))),
-        GraphInvocationRoots::ParallelRegion { region, .. } => Either::Left(Either::Right(
-            Either::Right(parallel_region(request, selected, runtime, values, *region)),
-        )),
+        GraphInvocationRoots::ParallelRegion { region, owner, .. } => {
+            Either::Left(Either::Right(Either::Right(parallel_region(
+                request, selected, runtime, values, *region, *owner,
+            ))))
+        }
         GraphInvocationRoots::ScriptWorkspace { .. } => Either::Right(std::future::ready(Err(
             failure("script workspace execution is not implemented by this worker"),
         ))),
@@ -91,9 +93,49 @@ async fn parallel_region(
     runtime: &runmat_runtime::context::RuntimeContext,
     values: RootedValues,
     region: runmat_types::ParallelRegionId,
+    owner: Option<GraphNodeRef>,
 ) -> Result<RootedValueSequence, ProgramExecutionResponse> {
-    let Some(primary) = selected.units.first() else {
-        return Err(failure("parallel graph has no primary selected unit"));
+    let (unit, view, runtime, values) = match owner {
+        Some(owner) => {
+            let owned = region_owner(request, selected, values, owner).await?;
+            (owned.unit, Some(owned.view), owned.runtime, owned.values)
+        }
+        None => (
+            selected
+                .units
+                .first()
+                .ok_or_else(|| failure("parallel graph has no primary selected unit"))?,
+            None,
+            runtime.clone(),
+            values,
+        ),
+    };
+    let owning_body;
+    let bytecode = if unit
+        .bytecode()
+        .parfor_regions
+        .iter()
+        .any(|candidate| candidate.contract.id == region)
+    {
+        unit.bytecode()
+    } else {
+        // Regions in non-entrypoint bodies live on their function, as on the
+        // client. Region ordinals are unique within this one unit.
+        let registry = view.as_ref().unwrap_or_else(|| unit.registry());
+        let body = unit
+            .registry()
+            .functions
+            .values()
+            .find(|body| {
+                body.parfor_regions
+                    .iter()
+                    .any(|candidate| candidate.contract.id == region)
+            })
+            .ok_or_else(|| {
+                failure("worker could not find the requested parallel region in its exact program")
+            })?;
+        owning_body = body.execution_bytecode(registry);
+        &owning_body
     };
     let callable = ProgramCallable::parallel_region(region);
     let value = super::super::execute_parallel_region_values(
@@ -101,22 +143,87 @@ async fn parallel_region(
         &request.context,
         request.requested_outputs,
         &request.recipe,
-        primary.bytecode(),
-        runtime,
+        bytecode,
+        &runtime,
         values,
     )
     .await
     .map_err(|error| match error {
         super::super::ParallelRegionError::Contract(response) => response,
         super::super::ParallelRegionError::Runtime(error) => {
-            graph_runtime_failure_response(error, runtime, selected)
+            graph_runtime_failure_response(error, &runtime, selected)
         }
     })?;
     value.with_owned(|value| {
         let sequence = ValueSequence::single(value)
             .map_err(|error| failure(format!("parallel graph result is invalid: {error}")))?;
         RootedValueSequence::new(sequence).map_err(|error| {
-            graph_runtime_failure_response(error.into_runtime_error(), runtime, selected)
+            graph_runtime_failure_response(error.into_runtime_error(), &runtime, selected)
         })
+    })
+}
+
+struct RegionOwner<'a> {
+    unit: &'a crate::program_execution::unit_admission::RetainedExecutableUnit,
+    view: crate::FunctionRegistry,
+    runtime: runmat_runtime::context::RuntimeContext,
+    values: RootedValues,
+}
+
+/// Resolve the selected body named by a region's owner root and drop that
+/// root from the region's captures. The owner selects the unit, its runtime
+/// and the definition view the region body runs under.
+async fn region_owner<'a>(
+    request: &GraphExecutionRequest,
+    selected: &'a SelectedWorkerGraph,
+    values: RootedValues,
+    owner: GraphNodeRef,
+) -> Result<RegionOwner<'a>, ProgramExecutionResponse> {
+    let Some(runmat_execution::value::GraphNode::Callable(node)) =
+        request.graph.nodes.get(owner.0 as usize)
+    else {
+        return Err(failure("parallel region owner is not a callable node"));
+    };
+    let runmat_execution::value::GraphCallableOwner::Bound(bound) = node.owner else {
+        return Err(failure("parallel region owner has no admitted bound body"));
+    };
+    let unit = selected.unit(bound).map_err(failure)?;
+    let binding = selected
+        .bindings
+        .get(&bound)
+        .ok_or_else(|| failure("parallel region owner definition is absent"))?
+        .clone();
+    let view = unit
+        .registry()
+        .owned_view(runmat_hir::FunctionId(binding.function), &binding.authority)
+        .ok_or_else(|| failure("parallel region owner definition graph is incomplete"))?;
+    let runtime = selected.runtime_for_unit(bound.unit).map_err(failure)?;
+    let values = values
+        .with_owned_output_storage_async(|storage| async move {
+            let mut owned = storage.try_into_owned().map_err(|_| {
+                failure("parallel region captures require their original collection owner")
+            })?;
+            match owned.try_remove(0) {
+                Some(Value::BoundFunctionHandle(handle))
+                    if handle.function == binding.function
+                        && handle.authority == binding.authority => {}
+                _ => {
+                    return Err(failure(
+                        "parallel region owner differs from its selected bound body",
+                    ))
+                }
+            }
+            owned.try_into_storage().map_err(|_| {
+                failure("parallel region captures could not republish their collection owner")
+            })
+        })
+        .await?;
+    let values = RootedValues::from_output_storage_in_context(values, &runtime)
+        .map_err(|error| graph_runtime_failure_response(error, &runtime, selected))?;
+    Ok(RegionOwner {
+        unit,
+        view,
+        runtime,
+        values,
     })
 }

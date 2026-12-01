@@ -140,7 +140,7 @@ fn write_month<'a>(
     let mut writer = text.as_mut_slice();
     writeln!(
         writer,
-        "                 {} {year}",
+        "                   {} {year}",
         month_name(month, true)
     )
     .and_then(|()| writer.write_all(b"     S     M    Tu     W    Th     F     S\n"))

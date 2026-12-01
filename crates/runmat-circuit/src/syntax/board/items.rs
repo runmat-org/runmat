@@ -25,6 +25,7 @@ impl Ctx<'_> {
     pub(super) fn net(&self, name: &str, span: Span) -> Read<NetId> {
         self.nets.get(name).copied().ok_or_else(|| {
             diagnostic(
+                "circuit.board.invalid",
                 span,
                 format!("`{name}` is not a net of this board; declare it with `net {name}`"),
             )
@@ -44,6 +45,7 @@ impl Ctx<'_> {
         let key = text(pv)?;
         let package = self.packages.get(&key).cloned().ok_or_else(|| {
             diagnostic(
+                "circuit.board.invalid",
                 pv.span,
                 format!("package `{key}` is not defined in this layout"),
             )
@@ -51,7 +53,11 @@ impl Ctx<'_> {
         let mut pad_nets = BTreeMap::new();
         if let Some(pads) = f.get("pads") {
             let V::Rec(entries) = &pads.v else {
-                return Err(diagnostic(pads.span, "pads are `{ \"1\" = <net>, … }`"));
+                return Err(diagnostic(
+                    "circuit.board.invalid",
+                    pads.span,
+                    "pads are `{ \"1\" = <net>, … }`",
+                ));
             };
             for (pad, net) in entries {
                 pad_nets.insert(pad.clone(), self.net(&text(net)?, net.span)?);
@@ -60,7 +66,11 @@ impl Ctx<'_> {
         let properties = match f.get("properties") {
             Some(p) => {
                 let V::Rec(entries) = &p.v else {
-                    return Err(diagnostic(p.span, "properties are `{ <name> = \"…\", … }`"));
+                    return Err(diagnostic(
+                        "circuit.board.invalid",
+                        p.span,
+                        "properties are `{ <name> = \"…\", … }`",
+                    ));
                 };
                 entries
                     .iter()
@@ -103,15 +113,16 @@ impl Ctx<'_> {
         Ok(fp)
     }
 
-    pub(super) fn track(&self, id: ItemId, word: &'static str, h: &Head) -> Read<Track> {
-        let net = self.head_net(h)?;
-        let mut f = Fields::of(need_value(h)?, word)?;
+    /// A route's track: a segment, or an arc through `mid`.
+    pub(super) fn track(&self, id: ItemId, net: Option<NetId>, v: &Val) -> Read<Track> {
+        let mut f = Fields::of(v, "track")?;
+        f.get("id");
         let layer = self.layers.copper(f.need("layer")?)?;
         let width = len(f.need("width")?)?;
-        let geom = if word == words::ARC {
+        let geom = if let Some(mid) = f.get("mid") {
             TrackGeom::Arc {
                 start: point(f.need("from")?)?,
-                mid: point(f.need("mid")?)?,
+                mid: point(mid)?,
                 end: point(f.need("to")?)?,
             }
         } else {
@@ -132,9 +143,16 @@ impl Ctx<'_> {
         Ok(t)
     }
 
-    pub(super) fn via(&self, id: ItemId, h: &Head, copper: CopperIndex) -> Read<Via> {
-        let net = self.head_net(h)?;
-        let mut f = Fields::of(need_value(h)?, "via")?;
+    /// A route's via.
+    pub(super) fn via(
+        &self,
+        id: ItemId,
+        net: Option<NetId>,
+        v: &Val,
+        copper: CopperIndex,
+    ) -> Read<Via> {
+        let mut f = Fields::of(v, "via")?;
+        f.get("id");
         let (from, to) = match f.get("layers") {
             None => (0, copper.saturating_sub(1)),
             Some(v) => match list(v)? {
@@ -144,6 +162,7 @@ impl Ctx<'_> {
                 }
                 _ => {
                     return Err(diagnostic(
+                        "circuit.board.invalid",
                         v.span,
                         "a via's layers are its first and last copper layer: `[F.Cu, In2.Cu]`",
                     ))
@@ -173,6 +192,7 @@ impl Ctx<'_> {
     pub(super) fn pour(&self, id: ItemId, h: &Head) -> Read<Zone> {
         let net = self.head_net(h)?;
         let mut f = Fields::of(need_value(h)?, "pour")?;
+        f.get("id");
         let name = f.or("name", String::new(), text)?;
         let layers = self.copper_list(f.need("layers")?)?;
         let outline = polygon(&mut f)?;
@@ -192,6 +212,7 @@ impl Ctx<'_> {
     pub(super) fn keepout(&self, id: ItemId, h: &Head) -> Read<Keepout> {
         let name = h.name.clone().map(|n| n.0).unwrap_or_default();
         let mut f = Fields::of(need_value(h)?, "keepout")?;
+        f.get("id");
         let outline = polygon(&mut f)?;
         let layers = f.or("layers", Vec::new(), |v| self.copper_list(v))?;
         let rules = KeepoutRules {

@@ -3,6 +3,18 @@ mod test_helpers;
 
 use test_helpers::execute_source;
 
+/// Run a program the way a session does: as the text of one source file.
+/// Local functions are visible by name only inside their own file, and an
+/// anonymous function's text comes from the source catalog, so these checks
+/// need the program's source.
+fn execute_source_file(
+    source: &str,
+) -> Result<runmat_runtime::execution::RootedValues, Box<runmat_runtime::RuntimeError>> {
+    let bytecode = test_helpers::compile_source(source).map_err(Box::new)?;
+    test_helpers::interpret_with_program_source(&bytecode, "/tmp/closures_source_file.m", source)
+        .map_err(Box::new)
+}
+
 fn execute_source_with_extensions(
     source: &str,
 ) -> Result<runmat_runtime::execution::RootedValues, Box<runmat_runtime::RuntimeError>> {
@@ -16,6 +28,15 @@ fn closure_simple_no_capture() {
     assert!(vars
         .iter()
         .any(|v| matches!(v, runmat_value::Value::Num(n) if (*n - 3.0).abs() < 1e-9)));
+}
+
+#[test]
+fn closure_ignores_tilde_inputs() {
+    // `@(~, y, ~)` takes three inputs and reads only the second.
+    let vars = execute_source("f = @(~, y, ~) y * 10; r = f(1, 4, 9);").unwrap();
+    assert!(vars
+        .iter()
+        .any(|v| matches!(v, runmat_value::Value::Num(n) if (*n - 40.0).abs() < 1e-9)));
 }
 
 #[test]
@@ -164,7 +185,7 @@ fn str2func_and_func2str_round_trip_for_builtin_handle() {
     let vars = execute_source("f = str2func('sin'); name = func2str(f); y = feval(f, 0);").unwrap();
     assert!(vars
         .iter()
-        .any(|v| matches!(v, runmat_value::Value::String(s) if s == "sin")));
+        .any(|v| matches!(v, runmat_value::Value::CharArray(c) if c.row_string().as_deref() == Some("sin"))));
     assert!(vars
         .iter()
         .any(|v| matches!(v, runmat_value::Value::Num(n) if n.abs() < 1e-9)));
@@ -538,4 +559,92 @@ fn ode23_accepts_two_output_assignment() {
             false
         }
     }));
+}
+
+#[test]
+fn nargin_and_nargout_report_declared_counts_of_handles_and_names() {
+    execute_source_file(
+        r#"
+        function y = add2(a, b)
+            y = a + b;
+        end
+        function [s, varargout] = spread(x, varargin)
+            s = x;
+            varargout = varargin;
+        end
+        function out = probe()
+            out = [nargin('add2'), nargin(@spread), nargout('spread')];
+        end
+        assert(nargin(@(x, y) x + y) == 2);
+        assert(nargin(@() 1) == 0);
+        assert(nargin(@(~, y) y) == 2);
+        assert(nargout(@(x) x) == -1);
+        assert(nargin('add2') == 2);
+        assert(nargin("add2") == 2);
+        assert(nargin(@add2) == 2);
+        assert(nargout(@add2) == 1);
+        assert(nargin(@spread) == -2);
+        assert(nargout('spread') == -2);
+        assert(isequal(probe(), [2, -2, -2]));
+        "#,
+    )
+    .expect("declared counts");
+}
+
+#[test]
+fn nargin_and_nargout_take_a_handle_from_a_member_argument() {
+    // `nargin(s.f)` passes an argument that may expand to several values, so
+    // it reaches the VM intrinsic through the expanded builtin call path.
+    execute_source_file(
+        r#"
+        s = struct('f', @(a, b) a + b);
+        assert(nargin(s.f) == 2);
+        assert(nargout(s.f) == -1);
+        c = {@(x) x};
+        assert(nargin(c{1}) == 1);
+        "#,
+    )
+    .expect("declared counts of member arguments");
+}
+
+#[test]
+fn nargin_of_an_unknown_function_or_non_text_errors() {
+    let err =
+        execute_source("n = nargin('no_such_function_for_nargin');").expect_err("unknown function");
+    assert_eq!(err.identifier(), Some("RunMat:UndefinedFunction"));
+    let err = execute_source("n = nargout(42);").expect_err("non-text input");
+    assert_eq!(err.identifier(), Some("RunMat:InvalidInput"));
+}
+
+#[test]
+fn func2str_returns_normalized_anonymous_text() {
+    execute_source_file(
+        r#"
+        f = @(src, evt) disp(evt.EventName);
+        assert(strcmp(func2str(f), '@(src,evt)disp(evt.EventName)'));
+        assert(ischar(func2str(f)) && isrow(func2str(f)));
+        k = 3;
+        g = @(x) [x k] + 1;
+        assert(strcmp(func2str(g), '@(x)[x,k]+1'));
+        "#,
+    )
+    .expect("anonymous text");
+}
+
+#[test]
+fn function_handle_member_assignment_creates_a_struct_from_an_undefined_root() {
+    let vars = execute_source(
+        "s.f = @(a,b) a+b; r = s.f(2,3); k = isstruct(s); t.g = @sin; t.h = @(x) x; n = numel(fieldnames(t));",
+    )
+    .expect("a member assignment to an undefined root creates a struct");
+    for expected in [5.0, 1.0, 2.0] {
+        assert!(
+            vars.iter().any(|value| match value {
+                runmat_value::Value::Num(n) => (*n - expected).abs() < 1e-9,
+                runmat_value::Value::Bool(flag) => (expected - f64::from(*flag)).abs() < 1e-9,
+                _ => false,
+            }),
+            "missing {expected}: {vars:?}"
+        );
+    }
 }

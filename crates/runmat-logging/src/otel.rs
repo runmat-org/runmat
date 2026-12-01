@@ -54,7 +54,10 @@ impl std::fmt::Debug for StartupHeaders {
     }
 }
 
-#[cfg(any(feature = "otlp", feature = "browser-otlp"))]
+#[cfg(any(
+    all(feature = "otlp", not(target_arch = "wasm32")),
+    all(feature = "browser-otlp", target_arch = "wasm32")
+))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SignalOptions {
     pub endpoint: String,
@@ -119,7 +122,10 @@ impl OtelOptions {
         Ok(())
     }
 
-    #[cfg(any(feature = "otlp", feature = "browser-otlp"))]
+    #[cfg(any(
+        all(feature = "otlp", not(target_arch = "wasm32")),
+        all(feature = "browser-otlp", target_arch = "wasm32")
+    ))]
     pub(crate) fn signal_options(
         &self,
         signal: &str,

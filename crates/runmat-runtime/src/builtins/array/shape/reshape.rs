@@ -226,7 +226,7 @@ async fn reshape_nominal(
         .await
 }
 
-fn reshape_value(value: Value, dims: &[usize]) -> crate::BuiltinResult<Value> {
+pub(crate) fn reshape_value(value: Value, dims: &[usize]) -> crate::BuiltinResult<Value> {
     match value {
         Value::Tensor(tensor) => tensor
             .reshape(dims.to_vec())

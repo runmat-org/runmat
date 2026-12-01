@@ -99,6 +99,32 @@ impl CapturedFilesystemAuthority {
         }
     }
 
+    /// The provider for one path: the remote backend for a remote location,
+    /// else the captured provider.
+    fn provider_for(&self, path: &Path) -> io::Result<Arc<dyn FsProvider>> {
+        vfs::provider_for_captured_path(&self.provider, path)
+    }
+
+    /// One provider for a rename. Paths on two providers (a local folder and
+    /// a remote location, or two storage locations) fail with
+    /// `CrossesDevices`; movefile then moves by copying.
+    fn provider_for_pair(&self, from: &Path, to: &Path) -> io::Result<Arc<dyn FsProvider>> {
+        let source = self.provider_for(from)?;
+        let target = self.provider_for(to)?;
+        if Arc::ptr_eq(&source, &target) {
+            Ok(source)
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::CrossesDevices,
+                format!(
+                    "'{}' and '{}' are on different storage locations",
+                    from.display(),
+                    to.display()
+                ),
+            ))
+        }
+    }
+
     fn check(&self) -> io::Result<()> {
         if self
             .cancellation

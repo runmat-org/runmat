@@ -129,6 +129,7 @@ fn analyze_body_impl(
     let spmd_exits = crate::analysis::parallel::spmd_exit_projections(body);
 
     while let Some(block_index_value) = worklist.pop_front() {
+        runmat_gc_api::safepoint_poll();
         let Some(input) = entries[block_index_value].clone() else {
             continue;
         };
@@ -494,7 +495,7 @@ fn transfer_statement(
             }
         }
         MirStmtKind::StatementOutput(output) => {
-            if let crate::MirStatementOutputSource::AutomaticCall { ans } = output.source {
+            if let crate::MirStatementOutputSource::AutomaticCall { ans, .. } = output.source {
                 state.effects.0.insert(EffectKind::WorkspaceWrite);
                 if let Some(local) = state.locals.get_mut(ans.0) {
                     local.set(

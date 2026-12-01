@@ -8,17 +8,14 @@ use serde_json::{json, Value};
 const PATH: &str = "/p/reg.circuit";
 const LOCK: &str = "/p/reg.circuit.lock";
 
-const BLANK: &str = r#"runmat 0.7
-std 1
-
-circuit reg {
+const BLANK: &str = r#"circuit reg {
     root = main
 
     sheet main {
-        component U1 = { part = "LDO-3V3-SOT23" }
+        component U1 : "LDO-3V3-SOT23"
         // The input capacitor.
-        component C1 = { part = "C0603-1U-50V" }
-        connect = [U1.VIN, "C1.1"]
+        component C1 : "C0603-1U-50V"
+        connect [U1.VIN, C1."1"]
     }
 }
 "#;
@@ -42,6 +39,7 @@ impl Project {
 
     fn run(&self, command: &str, values: Value) -> Result<(Project, String), String> {
         let request = EditRequest {
+            replace: None,
             command: command.into(),
             values: values.as_object().cloned().unwrap_or_default(),
             selection: Vec::new(),
@@ -124,7 +122,7 @@ fn a_part_lands_where_it_is_clicked_with_the_next_designator() {
         .unwrap();
     assert_eq!(summary, "placed R1 (R0402-10K) on sheet main");
     // One line added after the last component; the comment and the connect stay.
-    assert!(p2.circuit.contains("        component C1 = { part = \"C0603-1U-50V\" }\n        component R1 = { part = \"R0402-10K\", value = 10 kohm ± 1 % }\n"), "{}", p2.circuit);
+    assert!(p2.circuit.contains("        component C1 : \"C0603-1U-50V\"\n        component R1 : \"R0402-10K\" = { value = 10 kohm ± 1 % }\n"), "{}", p2.circuit);
     assert!(p2.circuit.contains("// The input capacitor."));
     // Places snap to the grid the lock counts (y down from the paper's top edge), so a clicked
     // point lands within half a grid step.
@@ -183,8 +181,7 @@ fn a_library_record_is_embedded_once_and_placed() {
         p2.circuit
     );
     assert!(
-        p2.circuit
-            .contains("component U2 = { part = \"TEST-BUCK-1\" }"),
+        p2.circuit.contains("component U2 : \"TEST-BUCK-1\""),
         "{}",
         p2.circuit
     );
@@ -199,9 +196,7 @@ fn a_library_record_is_embedded_once_and_placed() {
         json!({ "part": record, "at": "point:127,60.96" }),
     );
     assert_eq!(p3.circuit.matches("part \"TEST-BUCK-1\"").count(), 1);
-    assert!(p3
-        .circuit
-        .contains("component U3 = { part = \"TEST-BUCK-1\" }"));
+    assert!(p3.circuit.contains("component U3 : \"TEST-BUCK-1\""));
 }
 
 #[test]
@@ -216,18 +211,16 @@ fn paste_copies_parts_under_fresh_designators_with_their_properties() {
     assert_eq!(summary, "pasted R1 as R2, C1 as C2");
     assert!(
         p2.circuit
-            .contains("component R2 = { part = \"R0402-10K\", value = 4.7 kohm ± 1 % }"),
+            .contains("component R2 : \"R0402-10K\" = { value = 4.7 kohm ± 1 % }"),
         "{}",
         p2.circuit
     );
-    assert!(p2
-        .circuit
-        .contains("component C2 = { part = \"C0603-1U-50V\" }"));
+    assert!(p2.circuit.contains("component C2 : \"C0603-1U-50V\""));
     // The originals keep their designators and connections; the copies join no net.
     assert!(p2
         .circuit
-        .contains("component R1 = { part = \"R0402-10K\", value = 4.7 kohm ± 1 % }"));
-    assert!(p2.circuit.contains(r#"connect = [U1.VIN, "C1.1"]"#));
+        .contains("component R1 : \"R0402-10K\" = { value = 4.7 kohm ± 1 % }"));
+    assert!(p2.circuit.contains(r#"connect [U1.VIN, C1."1"]"#));
     let (x0, y0, _, _) = p2.symbol("R1");
     let (x, y, rot, _) = p2.symbol("R2");
     assert!(
@@ -256,8 +249,8 @@ fn paste_copies_parts_under_fresh_designators_with_their_properties() {
 fn a_pasted_group_keeps_the_wires_between_its_parts_and_its_rails() {
     // U1 and C1 share the VIN net; C1.2 and U1.GND sit on the global GND rail.
     let text = BLANK.replace(
-        "connect = [U1.VIN, \"C1.1\"]",
-        "net GND = { global = true }\n        connect = [U1.VIN, \"C1.1\"]\n        connect = [net.GND, U1.GND, \"C1.2\"]",
+        "connect [U1.VIN, C1.\"1\"]",
+        "net GND = { global = true }\n        connect [U1.VIN, C1.\"1\"]\n        connect [net.GND, U1.GND, C1.\"2\"]",
     );
     let p = Project {
         circuit: text,
@@ -272,7 +265,7 @@ fn a_pasted_group_keeps_the_wires_between_its_parts_and_its_rails() {
         .unwrap();
     assert_eq!(summary, "pasted U1 as U2, C1 as C2 with 2 connections");
     // The copies are wired to each other on a new net, and to the rail they were on.
-    assert!(p2.circuit.contains("component C2 = { part = \"C0603-1U-50V\" }\n        connect = [U1.GND, U2.GND, \"C2.2\"]\n        connect = [U2.VIN, \"C2.1\"]\n"), "{}", p2.circuit);
+    assert!(p2.circuit.contains("component C2 : \"C0603-1U-50V\"\n        connect [U1.GND, U2.GND, C2.\"2\"]\n        connect [U2.VIN, C2.\"1\"]\n"), "{}", p2.circuit);
     let index = p2.index();
     let pins: Vec<_> = index
         .schematic
@@ -306,7 +299,7 @@ fn a_pasted_group_keeps_the_wires_between_its_parts_and_its_rails() {
         .unwrap();
     assert_eq!(summary, "pasted C1 as C2 with 1 connection");
     assert!(
-        p3.circuit.contains("connect = [\"C1.2\", \"C2.2\"]"),
+        p3.circuit.contains("connect [C1.\"2\", C2.\"2\"]"),
         "{}",
         p3.circuit
     );
@@ -316,8 +309,8 @@ fn a_pasted_group_keeps_the_wires_between_its_parts_and_its_rails() {
 fn a_pasted_group_names_its_copy_of_a_named_net_after_it() {
     // U1's output joins C1 by the local net +3V3, drawn by its labels.
     let text = BLANK.replace(
-        "connect = [U1.VIN, \"C1.1\"]",
-        "net \"+3V3\"\n        connect = [\"net.+3V3\", U1.VOUT, \"C1.1\"]",
+        "connect [U1.VIN, C1.\"1\"]",
+        "net \"+3V3\"\n        connect [net.\"+3V3\", U1.VOUT, C1.\"1\"]",
     );
     let p = Project {
         circuit: text,
@@ -333,7 +326,7 @@ fn a_pasted_group_names_its_copy_of_a_named_net_after_it() {
     assert_eq!(summary, "pasted U1 as U2, C1 as C2 with 1 connection");
     assert!(
         p2.circuit
-            .contains("net \"+3V3_2\"\n        connect = [\"net.+3V3_2\", U2.VOUT, \"C2.1\"]"),
+            .contains("net \"+3V3_2\"\n        connect [net.\"+3V3_2\", U2.VOUT, C2.\"1\"]"),
         "{}",
         p2.circuit
     );
@@ -400,18 +393,15 @@ fn a_moved_part_keeps_its_wires_and_mirror_flips_it() {
 }
 
 /// A root sheet with one child instance whose name isn't its sheet's (`sens` draws `sensors`).
-const NESTED: &str = r#"runmat 0.7
-std 1
-
-circuit reg {
+const NESTED: &str = r#"circuit reg {
     root = main
 
     sheet sensors {
-        component R1 = { part = "R0402-10K" }
+        component R1 : "R0402-10K"
     }
 
     sheet main {
-        component U1 = { part = "LDO-3V3-SOT23" }
+        component U1 : "LDO-3V3-SOT23"
         instance sens = { sheet = sensors }
     }
 }
@@ -427,6 +417,7 @@ fn a_part_placed_on_a_child_page_lands_on_the_sheet_that_instance_draws() {
     // later page of the same instance (`#2`).
     for page in ["sheet:/sens", "sheet:/sens#2"] {
         let request = EditRequest {
+            replace: None,
             command: "schematic.place-part".into(),
             values: json!({ "part": "C0603-1U-50V", "at": ["point:50,50"] })
                 .as_object()
@@ -445,7 +436,7 @@ fn a_part_placed_on_a_child_page_lands_on_the_sheet_that_instance_draws() {
         let sensors =
             &text[text.find("sheet sensors {").unwrap()..text.find("sheet main {").unwrap()];
         assert!(
-            sensors.contains("component C1 = { part = \"C0603-1U-50V\" }"),
+            sensors.contains("component C1 : \"C0603-1U-50V\""),
             "{page}: {text}"
         );
     }

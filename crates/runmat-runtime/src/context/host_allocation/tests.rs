@@ -288,12 +288,16 @@ fn finite_case_insensitive_count_uses_measured_literal_workspace() {
     }
     assert_eq!(ledger.snapshot().live_reserved_bytes, baseline);
 
+    // count admits the shared regex owner's scratch peak in finite sessions;
+    // a denied admission is count's allocation failure (strings/search/count.rs).
     let regex = crate::builtins::strings::core::compat::pattern_object(r"\p{L}+");
     assert_eq!(
         invoke("count", &[Value::from("word"), regex])
             .unwrap_err()
             .identifier(),
-        Some("RunMat:Placement:InsufficientResourceEvidence")
+        // General regular expressions are funded through the shared regex
+        // owner in finite sessions; this scratch peak exceeds the ledger.
+        Some("RunMat:count:AllocationFailed")
     );
     assert_eq!(ledger.snapshot().live_reserved_bytes, baseline);
 
@@ -2383,7 +2387,9 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
         },
     ))
     .unwrap();
-    let status = projection.into_language_value().unwrap().unwrap();
+    let status = futures::executor::block_on(projection.into_language_value(&context))
+        .unwrap()
+        .unwrap();
     let Value::Struct(fields) = status.value() else {
         panic!("status structure");
     };

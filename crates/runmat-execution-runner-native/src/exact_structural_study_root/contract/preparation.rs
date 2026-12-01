@@ -122,6 +122,7 @@ pub fn prepare_exact_structural_study_root(
             .map(|object| ValuePayload::Object(Box::new(object.reference.clone()))),
     );
     let request = ProgramExecutionRequest {
+        controls: Default::default(),
         console: None,
         environment: runmat_execution::EnvironmentSnapshot::default(),
         schema_version: PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,

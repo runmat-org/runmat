@@ -107,11 +107,11 @@ mod tests {
         let files = [
             (
                 "/p/sim/study.assembly",
-                "runmat 0.7\nstd 1\n\nassembly study {\n    use part arm from \"../mech/arm\" as arm\n}\n",
+                "import { arm } from \"../mech/arm\"\n\nassembly study {\n    instance arm : arm\n}\n",
             ),
             (
                 "/p/mech/arm/arm.part",
-                "runmat 0.7\nstd 1\n\npart arm {\n    feature s = import(source = \"./arm.step\", digest = arm_step)\n}\n",
+                "part arm {\n    feature s = import(source = \"./arm.step\", digest = arm_step)\n}\n",
             ),
             ("/p/mech/arm/arm.step", "ISO-10303-21;"),
             ("/p/elsewhere/unrelated.part", "runmat 0.7\n"),

@@ -24,6 +24,25 @@ impl RunMatSession {
         self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
         Ok(())
     }
+
+    /// Select the installation-scoped settings document that holds
+    /// `InstallationValue` layers. Hosts install it before first execution;
+    /// without one, installation values are absent and cannot be written.
+    pub fn install_installation_settings(
+        &mut self,
+        service: Rc<dyn RuntimePreferenceService>,
+    ) -> anyhow::Result<()> {
+        if self.user_path_hydrated || self.is_executing {
+            anyhow::bail!("installation settings must be installed before first execution");
+        }
+        let ports = self
+            .runtime_context
+            .service_ports()
+            .clone()
+            .with_installation_settings(service);
+        self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -82,6 +101,113 @@ mod tests {
     }
 
     #[test]
+    fn installation_layer_follows_reference_precedence_and_lifetime() {
+        let installation = Rc::new(IsolatedMemoryPreferenceService::new());
+        let mut session = RunMatSession::with_options(false, false).expect("session");
+        session.set_compat_mode(runmat_parser::CompatMode::RunMat);
+        session
+            .install_application_settings(Rc::new(IsolatedMemoryPreferenceService::new()))
+            .unwrap();
+        session
+            .install_installation_settings(installation.clone())
+            .unwrap();
+        // R2026a clearInstallationValue / hasInstallationValue / Setting
+        // references: temporary, then personal, then installation, then factory.
+        execute(
+            &mut session,
+            r#"
+                s = settings();
+                g = addGroup(s, 'editorlike');
+                x = addSetting(g, 'MaxWidth');
+                assert(~hasInstallationValue(x));
+                assert(~hasActiveValue(x));
+                x.InstallationValue = 80;
+                assert(hasInstallationValue(x));
+                assert(hasActiveValue(x));
+                assert(x.InstallationValue == 80);
+                assert(x.ActiveValue == 80);
+                x.PersonalValue = 70;
+                assert(x.ActiveValue == 70);
+                x.TemporaryValue = 60;
+                assert(x.ActiveValue == 60);
+                shown = evalc('s.editorlike.MaxWidth');
+                assert(contains(shown, "    InstallationValue: 80"));
+                assert(contains(shown, "         FactoryValue: <no value>"));
+                clearTemporaryValue(x);
+                clearPersonalValue(x);
+                assert(x.ActiveValue == 80);
+                x.InstallationValue = 81;
+                assert(x.ActiveValue == 81);
+                clearInstallationValue(x);
+                assert(~hasInstallationValue(x));
+                assert(~hasActiveValue(x));
+                caught = false;
+                try
+                    clearInstallationValue(x);
+                catch
+                    caught = true;
+                end
+                assert(caught);
+                x.InstallationValue = 90;
+                ro = addSetting(g, 'Fixed', 'PersonalValue', 1, 'ReadOnly', true);
+                ro.InstallationValue = 2;
+                assert(ro.InstallationValue == 2);
+                assert(ro.ActiveValue == 1);
+            "#,
+        );
+        drop(session);
+
+        // Installation values persist in the installation document, which a
+        // later session with a different personal document still sees.
+        let mut later = RunMatSession::with_options(false, false).expect("later session");
+        later.set_compat_mode(runmat_parser::CompatMode::RunMat);
+        later
+            .install_application_settings(Rc::new(IsolatedMemoryPreferenceService::new()))
+            .unwrap();
+        later.install_installation_settings(installation).unwrap();
+        execute(
+            &mut later,
+            r#"
+                s = settings();
+                g = addGroup(s, 'editorlike');
+                x = addSetting(g, 'MaxWidth');
+                assert(x.InstallationValue == 90);
+                assert(x.ActiveValue == 90);
+            "#,
+        );
+    }
+
+    #[test]
+    fn settings_reject_root_settings_and_list_children_in_creation_order() {
+        let mut session = RunMatSession::with_options(false, false).expect("session");
+        session.set_compat_mode(runmat_parser::CompatMode::RunMat);
+        session
+            .install_application_settings(Rc::new(IsolatedMemoryPreferenceService::new()))
+            .unwrap();
+        execute(
+            &mut session,
+            r#"
+                s = settings();
+                caught = false;
+                try
+                    addSetting(s, 'Loose');
+                catch err
+                    caught = contains(err.message, 'root settings group');
+                end
+                assert(caught);
+                addGroup(s, 'mysettings');
+                addGroup(s, 'mytest');
+                addGroup(s, 'alpha');
+                names = fieldnames(s);
+                assert(isequal(names, {'matlab'; 'mysettings'; 'mytest'; 'alpha'}));
+                shown = evalc('s');
+                order = strfind(shown, 'mysettings') < strfind(shown, 'alpha');
+                assert(order);
+            "#,
+        );
+    }
+
+    #[test]
     fn isolated_authority_serves_both_ports_across_real_sessions_and_hydration() {
         let _serial = runmat_filesystem::provider_override_lock();
         let root = "/settings-example";
@@ -124,7 +250,7 @@ mod tests {
         );
         execute(
             &mut first,
-            "s = settings(); x = addSetting(s, 'Limit', 'ValidationFcn', @checkSettingLimit, 'PersonalValue', 7); assert(x.ActiveValue == 7);",
+            "s = settings(); g = addGroup(s, 'reopen'); x = addSetting(g, 'Limit', 'ValidationFcn', @checkSettingLimit, 'PersonalValue', 7); assert(x.ActiveValue == 7);",
         );
         drop(first);
 
@@ -144,7 +270,7 @@ mod tests {
         execute(
             &mut later,
             r#"
-                s = settings(); x = s.Limit;
+                s = settings(); x = s.reopen.Limit;
                 assert(x.ActiveValue == 7);
                 caught = false;
                 try

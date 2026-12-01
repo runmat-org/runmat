@@ -237,11 +237,14 @@ pub fn note_fusion_gate(
     has_barrier: bool,
     live_result_count: Option<usize>,
 ) {
-    let detail = format!(
-        "plan={} kind={:?} span=[{}..{}]",
-        plan.index, plan.group.kind, plan.group.span.start, plan.group.span.end
-    );
-    interpreter_timing.flush_host_span("before_fusion", Some(detail.as_str()));
+    // Format the span detail only when host span timing will log it.
+    if interpreter_timing.is_enabled() {
+        let detail = format!(
+            "plan={} kind={:?} span=[{}..{}]",
+            plan.index, plan.group.kind, plan.group.span.start, plan.group.span.end
+        );
+        interpreter_timing.flush_host_span("before_fusion", Some(detail.as_str()));
+    }
     log_fusion_span_window(plan, bytecode, pc);
     if fusion_debug_enabled() {
         log::trace!(

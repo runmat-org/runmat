@@ -13,20 +13,31 @@ use crate::{builtins::common::tensor, BuiltinResult};
 use super::{deep_learning_error, gather_args, numeric_scalar, object, scalar_text};
 
 mod admission;
+mod ctc;
 mod format;
 mod gpu;
 mod host;
 mod mask;
 mod options;
+mod regression;
 mod weights;
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) use ctc::__runmat_wasm_register_builtin_ctc_builtin;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use regression::{
+    __runmat_wasm_register_builtin_huber_builtin, __runmat_wasm_register_builtin_l1loss_builtin,
+    __runmat_wasm_register_builtin_l2loss_builtin, __runmat_wasm_register_builtin_mse_builtin,
+};
+
 use format::{
-    batch_size, batch_size_for_shape, column_major_strides, parse_loss_format, reduce_mask_included,
+    batch_size, batch_size_for_shape, column_major_strides, mask_included_coefficients,
+    parse_loss_format, reduce_mask_included,
 };
 use gpu::try_crossentropy_gpu;
 use host::{
-    evaluate_crossentropy_terms, is_crossentropy_option_name, require_loss_payload_compatible,
-    LossPayload,
+    crossentropy_term_derivatives, evaluate_crossentropy_terms, is_crossentropy_option_name,
+    require_loss_payload_compatible, LossPayload,
 };
 use mask::{mask_values_for_layout, LossMask};
 use options::{
@@ -122,8 +133,9 @@ pub(super) async fn crossentropy_builtin(
         (predictions, targets)
     };
 
-    let predictions = LossPayload::parse(&predictions, "predictions")?;
-    let targets = LossPayload::parse(&targets, "targets")?;
+    let prediction_input = predictions;
+    let predictions = LossPayload::parse(&prediction_input, "predictions", "crossentropy")?;
+    let targets = LossPayload::parse(&targets, "targets", "crossentropy")?;
     if predictions.data.len() != targets.data.len() {
         return Err(deep_learning_error(
             "crossentropy",
@@ -144,6 +156,7 @@ pub(super) async fn crossentropy_builtin(
         Some(LossWeights::parse(
             &args.pop_front().expect("positional weights"),
             "weights",
+            "crossentropy",
         )?)
     } else {
         None
@@ -167,6 +180,19 @@ pub(super) async fn crossentropy_builtin(
         weighted_losses.push(loss * weight * mask);
     }
 
+    // Inside dlfeval, traced predictions record the loss on the tape. The
+    // targets, weights and mask are constants of the trace.
+    let local_derivative = |coefficients: Option<Vec<f64>>| -> BuiltinResult<Vec<f64>> {
+        let terms = crossentropy_term_derivatives(&predictions.data, &targets.data, &options.mode);
+        Ok(terms
+            .iter()
+            .enumerate()
+            .map(|(idx, term)| {
+                let scale = coefficients.as_ref().map_or(1.0, |entries| entries[idx]);
+                term * weights[idx] * mask[idx] * scale
+            })
+            .collect())
+    };
     match options.reduction {
         CrossentropyReduction::Sum => {
             let normalized = options.reduce_sum(&predictions, &weighted_losses, &mask)?;
@@ -176,9 +202,35 @@ pub(super) async fn crossentropy_builtin(
                     "crossentropy: reduction produced a non-finite loss",
                 ));
             }
+            if let Some(traced) = super::autodiff::traced_local_derivative_output(
+                &prediction_input,
+                vec![normalized],
+                vec![1, 1],
+                predictions.dtype,
+                String::new(),
+                true,
+                || local_derivative(Some(options.reduce_coefficients(&predictions, &mask)?)),
+                "crossentropy",
+            )? {
+                return Ok(traced);
+            }
             predictions.materialize_scalar(normalized)
         }
-        CrossentropyReduction::None => predictions.materialize_array(weighted_losses, false),
+        CrossentropyReduction::None => {
+            if let Some(traced) = super::autodiff::traced_local_derivative_output(
+                &prediction_input,
+                weighted_losses.clone(),
+                predictions.shape.clone(),
+                predictions.dtype,
+                String::new(),
+                false,
+                || local_derivative(None),
+                "crossentropy",
+            )? {
+                return Ok(traced);
+            }
+            predictions.materialize_array(weighted_losses, false)
+        }
     }
 }
 

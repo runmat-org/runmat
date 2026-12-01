@@ -275,7 +275,7 @@ pub(super) async fn day_builtin(
             .transpose()?
     };
     let serials = match &value {
-        Value::Object(obj) if obj.is_class(DATETIME_CLASS) => serial_tensor_for_object(obj)?,
+        Value::Object(obj) if obj.is_class(DATETIME_CLASS) => local_serial_tensor_for_object(obj)?,
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
             let (serials, shape) =
                 parse_legacy_day_text(runtime.as_ref(), value, legacy_input_format.as_deref())?;
@@ -429,6 +429,30 @@ pub(super) fn isdatetime_builtin(
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
     super::operators::remaining::predicate(runtime.as_ref(), args.view())
+}
+
+/// `tf = isnat(A)`: true where an element of the datetime array A is NaT
+/// (Not-a-Time), with the size of A. Any other input class is an error
+/// (MATLAB R2026a isnat reference).
+#[runmat_macros::runtime_builtin(
+    name = "isnat",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::datetime"
+)]
+pub(super) fn isnat_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> crate::BuiltinResult<Value> {
+    if !is_datetime_object(&value) {
+        return Err(
+            crate::build_runtime_error("isnat: input must be a datetime array")
+                .with_builtin("isnat")
+                .with_identifier("RunMat:isnat:InvalidInput")
+                .build(),
+        );
+    }
+    crate::builtins::missing::datetime_nat_mask(runtime.as_ref(), &value)
 }
 
 #[runmat_macros::runtime_builtin(

@@ -4,7 +4,7 @@ keywords: [.part file, .assembly file, .drawing file, MCAD file format, text CAD
 ---
 # MCAD file reference
 
-RunMat MCAD keeps each part, assembly and drawing in its own text file. This page lists every statement each file kind takes; the linked pages hold the full reference with examples. The [design language](/docs/design-language) pages cover what all design files share: the header, values and units, names, folders and `use`.
+RunMat MCAD keeps each part, assembly and drawing in its own text file. This page lists every statement each file kind takes; the linked pages hold the full reference with examples. The [design language](/docs/design-language) pages cover what all design files share: the header, values and units, names, folders and imports.
 
 ## `.part`
 
@@ -17,16 +17,16 @@ A part file declares one part: `part <name> { … }`. The name matches the file 
 | `sketch <name> on <plane> { … }` | a constrained 2D sketch | [Sketches and constraints](/docs/mcad/part/sketches) |
 | `feature <name> = <operation>(…)` | a step of the feature history | [Features](/docs/mcad/part/features) |
 | `output <name> = { body, part_number, material, … }` | a part the file delivers | [Outputs, regions and published values](/docs/mcad/part/regions-and-publish#outputs) |
-| `material = { body, material }` | a body's material | [Outputs](/docs/mcad/part/regions-and-publish#outputs) |
+| `assign <material> to <body>` | a body's material | [Outputs](/docs/mcad/part/regions-and-publish#outputs) |
 | `region <name> : <kind> = { select, expect, label }` | a named, checked selection | [Regions](/docs/mcad/part/regions-and-publish#regions) |
-| `publish <name> = …` | a region, value or frame other files read | [Published values](/docs/mcad/part/regions-and-publish#published-values) |
+| `export <name> = …` | a region, value or frame other files read | [Published values](/docs/mcad/part/regions-and-publish#published-values) |
 | `datum`, `tolerance`, `size`, `location`, `finish`, `treatment` | semantic PMI | [PMI](/docs/mcad/part/regions-and-publish#pmi) |
-| `annotation <name> = <kind>(…)`, `view <name> = { from, up }` | 3D annotations and annotation views | [3D annotations](/docs/mcad/part/regions-and-publish#3d-annotations) |
+| `annotation <name> = <kind>(…)`, `camera <name> = { from, up }` | 3D annotations and annotation views | [3D annotations](/docs/mcad/part/regions-and-publish#3d-annotations) |
 | `configuration <name> = { … }` | a member of the product family | [Configurations](/docs/mcad/part/configurations) |
 | `link <kind> <item> to "<target>"` | a traceable link | [Links](/docs/mcad/part/regions-and-publish#links) |
 | `settings = { units, decimals, standard, tolerance }` | the units and decimals readouts use, the drafting standard and the ISO 2768-1 general tolerance | [Document settings](/docs/mcad/guides/model-a-part#document-settings) |
 | `sheet_metal = { gauges, gauge, bend_table, k }` | the gauge and bend rule every sheet body follows | [Gauges and bend tables](/docs/mcad/guides/sheet-metal#gauges-and-bend-tables) |
-| `feature_def <name> = { params, features }` | a reusable feature other parts insert with `library(def = …)` | [Library features and parts](/docs/mcad/part/features#library-features-and-parts) |
+| `feature_def <name> = { params, features }` | a reusable feature the part calls as `<name>(…)`; a module writes it as `feature_def <name> { … }` | [Feature definitions](/docs/mcad/part/features#feature-definitions) |
 
 ## `.assembly`
 
@@ -35,7 +35,7 @@ An assembly file declares one assembly: `assembly <name> { … }`.
 | Statement | Declares | Reference |
 |---|---|---|
 | `input`, `let` | parameters and values, which occurrences can pass to their designs | [Values and units](/docs/design-language/values-and-units) |
-| `use part <design> as <occurrence> { … }`, `use assembly …` | an occurrence: a placed part or sub-assembly | [Occurrences and mates](/docs/mcad/assembly/mates#occurrences) |
+| `instance <occurrence> : <design> = { … }`, with the design imported | an occurrence: a placed part or sub-assembly | [Occurrences and mates](/docs/mcad/assembly/mates#occurrences) |
 | `connector <name> = { occurrence, anchor, offset, flip }` | a frame that mates join | [Connectors](/docs/mcad/assembly/mates#connectors) |
 | `mate <name> = { kind, a, b }` | a joint between two connectors | [Mates](/docs/mcad/assembly/mates#mates) |
 | `sketch <name> on <plane> { … }` | a sketch on an origin plane or on a connector (`plane.<connector>`) | [Sketches in an assembly](/docs/mcad/assembly/sketches) |
@@ -43,20 +43,17 @@ An assembly file declares one assembly: `assembly <name> { … }`.
 | `pattern <name> = <layout>(seeds = […], …)` | keyed copies of occurrences | [Patterns](/docs/mcad/assembly/patterns-and-mirrors#pattern-layouts) |
 | `mirror <name> = { seeds, plane, hand }` | reflected copies | [Mirrors](/docs/mcad/assembly/patterns-and-mirrors#mirrors) |
 | `fasteners <name> = { layout, fastener, stack, exceptions }` | a fastener set along a path | [Fasteners](/docs/mcad/assembly/patterns-and-mirrors#fasteners) |
-| `publish <name> = …` | frames and values for the assembly's own users | [Published values](/docs/mcad/part/regions-and-publish#published-values) |
+| `export <name> = …` | frames and values for the assembly's own users | [Published values](/docs/mcad/part/regions-and-publish#published-values) |
 | `part_number = "…"` | the assembly's part number | |
 | `options = { axes, rules, groups, configurations }` | a configurable product: option axes, rules between them, effectivity groups and named configurations | [Options](#options) |
 | `exploded <name> = { … }` | an exploded state for drawings and instructions ([Exploded views](/docs/mcad/assembly/exploded-views)) | |
-| `view <name> = { from, up, default }` | a saved camera | |
+| `camera <name> = { from, up, default }` | a saved camera | |
 
 ### Options
 
 A configurable assembly declares its option axes, the rules between them and its named configurations; occurrences take `when` conditions on the axes. The validator checks that alternatives sharing an occurrence name are exclusive, that every legal configuration has each `required` occurrence, and that each named configuration obeys the rules.
 
 ```part file=engine_a.part
-runmat 0.7
-std 1
-
 part engine_a {
     sketch s on origin.xy {
         c = circle(center = [0 mm, 0 mm], radius = 40 mm)
@@ -67,9 +64,6 @@ part engine_a {
 ```
 
 ```part file=engine_b.part
-runmat 0.7
-std 1
-
 part engine_b {
     sketch s on origin.xy {
         c = circle(center = [0 mm, 0 mm], radius = 45 mm)
@@ -80,27 +74,32 @@ part engine_b {
 ```
 
 ```assembly fragment
-use part engine_a as engine {
-    when = { when = is, axis = engine, value = a }
-    required = true
-}
-use part engine_b as engine {
-    when = { when = is, axis = engine, value = b }
-    required = true
-}
+import { engine_a } from "./engine_a.part"
+import { engine_b } from "./engine_b.part"
 
-options = {
-    axes = [
-        { name = engine, domain = { domain = enum, values = [a, b] }, default = a },
-        { name = freighter, domain = { domain = bool }, default = false }
-    ],
-    rules = [
-        {
-            name = freighter_needs_engine_b,
-            condition = { when = any, of = [{ when = not, of = { when = is, axis = freighter, value = true } }, { when = is, axis = engine, value = b }] }
-        }
-    ],
-    configurations = [{ name = freighter, values = { engine = b, freighter = true } }]
+assembly airliner {
+    instance engine : engine_a = {
+        when = is(axis = engine, value = a)
+        required = true
+    }
+    instance engine : engine_b = {
+        when = is(axis = engine, value = b)
+        required = true
+    }
+
+    options = {
+        axes = [
+            { name = engine, domain = enum(values = [a, b]), default = a },
+            { name = freighter, domain = bool, default = false },
+        ]
+        rules = [
+            {
+                name = freighter_needs_engine_b
+                condition = { when = any, of = [{ when = not, of = { when = is, axis = freighter, value = true } }, { when = is, axis = engine, value = b }] }
+            },
+        ]
+        configurations = [{ name = freighter, values = { engine = b, freighter = true } }]
+    }
 }
 ```
 
@@ -111,7 +110,7 @@ A drawing file declares one drawing: `drawing <name> { … }`.
 | Statement | Declares | Reference |
 |---|---|---|
 | `format <name> = { size, title_block }` | a sheet format and its title block | [Formats and sheets](/docs/mcad/drawing/views-and-annotations#formats-and-sheets) |
-| `sheet "<name>" = { format, scale, projection }` | a sheet | [Formats and sheets](/docs/mcad/drawing/views-and-annotations#formats-and-sheets) |
+| `sheet <name> { format = …  scale = …  projection = …  view …  table … }` | a sheet with its views and tables | [Formats and sheets](/docs/mcad/drawing/views-and-annotations#formats-and-sheets) |
 | `view <name> = <kind>(…)` | a view of a part or an assembly | [Views](/docs/mcad/drawing/views-and-annotations#views) |
 | `annotation <name> = <kind>(…)` | a dimension, callout, GD&T frame, symbol, note or balloon | [Annotations](/docs/mcad/drawing/views-and-annotations#annotations) |
 | `table <name> = <kind>(…)` | a BOM, hole, revision, bend, weld or cut-list table | [Tables](/docs/mcad/drawing/views-and-annotations#tables) |

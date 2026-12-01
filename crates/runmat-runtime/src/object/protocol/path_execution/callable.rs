@@ -113,6 +113,26 @@ pub(super) async fn invoke(
         .await
 }
 
+/// A statement call `h()` / `h();`: nargout = 0, keeping the callee's first
+/// output when it returned one.
+pub(super) async fn invoke_for_statement(
+    runtime: Option<&RuntimeContext>,
+    target: Value,
+    arguments: crate::call::BuiltinArguments,
+    input_callsite: Option<crate::callsite::CallsiteInfo>,
+) -> Result<RootedValueSequence, RuntimeError> {
+    let target = crate::execution::RootedValue::in_optional_context(target, runtime)?;
+    let selected = crate::call::descriptor::RepeatableCallable::select_rooted(
+        runtime,
+        target,
+        &RuntimeFunctionResolver,
+    )?
+    .with_callsite(input_callsite);
+    selected
+        .invoke_retained_for_statement(runtime, arguments)
+        .await
+}
+
 struct RuntimeFunctionResolver;
 
 impl crate::call::descriptor::FunctionNameResolver for RuntimeFunctionResolver {

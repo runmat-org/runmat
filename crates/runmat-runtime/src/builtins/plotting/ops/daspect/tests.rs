@@ -273,7 +273,9 @@ fn daspect_numeric_axes_alias_is_compatibility_gated() {
     drop(strict);
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     assert!(daspect_builtin_source(vec![alias]).is_ok());
-    assert!(daspect_builtin_source(vec![Value::Num(ax + 0.5)]).is_err());
+    // A non-integer scalar is neither an axes alias nor a 3-element ratio.
+    // (Axes handles can be large enough that `ax + 0.5` rounds back to `ax`.)
+    assert!(daspect_builtin_source(vec![Value::Num(1.5)]).is_err());
 }
 
 fn ratio(values: &[f64]) -> Value {

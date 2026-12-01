@@ -12,6 +12,7 @@ use runmat_runtime::{
 use runmat_value::{Value, ValueSequence};
 
 use super::job_output::DurableCallerOutput;
+use std::collections::HashMap;
 mod workspace;
 
 impl super::NativeExecutionService {
@@ -89,7 +90,9 @@ impl super::NativeExecutionService {
         }
         // Only portable programs can be imported without a local selected receipt.
         // The supervisor validates the complete original handle before returning metadata.
-        let lookup = self.durable.raw_output_attempt(handle.clone(), 1)?;
+        let lookup = self
+            .job_bridge(handle.id)?
+            .raw_output_attempt(handle.clone(), 1)?;
         if lookup.workload_kind != crate::supervisor::LocalJobWorkloadKind::Program {
             return Err(ExecutionServiceError::UnknownHandle);
         }
@@ -140,9 +143,25 @@ impl super::NativeExecutionService {
         if candidates.is_empty() {
             return Ok(());
         }
-        let expired = self
-            .durable
-            .expired_job_receipts(candidates.iter().map(|(id, _)| *id).collect())?;
+        // Each store answers for its own jobs.
+        let mut by_store: HashMap<Option<std::path::PathBuf>, Vec<runmat_execution::JobId>> =
+            HashMap::new();
+        {
+            let state = self.state.lock().expect("native service poisoned");
+            for (id, _) in &candidates {
+                by_store
+                    .entry(state.store_jobs.get(id).cloned())
+                    .or_default()
+                    .push(*id);
+            }
+        }
+        let mut expired = Vec::new();
+        for (store, ids) in by_store {
+            expired.extend(
+                self.store_bridge(store.as_deref())?
+                    .expired_job_receipts(ids)?,
+            );
+        }
         let mut state = self.state.lock().expect("native service poisoned");
         let mut retired = Vec::new();
         for id in expired {
@@ -153,6 +172,7 @@ impl super::NativeExecutionService {
                     .is_some_and(|record| Rc::ptr_eq(record, original))
                 {
                     retired.extend(state.durable_jobs.remove(&id));
+                    state.store_jobs.remove(&id);
                 }
             }
         }
@@ -166,6 +186,11 @@ pub(super) enum JobResultAuthority {
     Direct,
     SelectedGraph(Rc<dyn GraphResultReceipt>),
     SelectedScript(Rc<dyn GraphResultReceipt>),
+    /// A Graph or Script job another session submitted, which this session
+    /// found through `cluster.Jobs`. Its state, console text, cancellation
+    /// and failures are readable; decoding its outputs needs the issuing
+    /// session's selected program, so a fetch refuses.
+    Listed,
 }
 
 impl JobResultAuthority {
@@ -174,7 +199,7 @@ impl JobResultAuthority {
         runtime: &RuntimeContext,
     ) -> Result<(), ExecutionServiceError> {
         match self {
-            Self::Direct => Ok(()),
+            Self::Direct | Self::Listed => Ok(()),
             Self::SelectedGraph(receipt) | Self::SelectedScript(receipt) => {
                 receipt.check_issuing_context(runtime)
             }
@@ -183,7 +208,7 @@ impl JobResultAuthority {
 
     pub(super) fn same_admission(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Direct, Self::Direct) => true,
+            (Self::Direct, Self::Direct) | (Self::Listed, Self::Listed) => true,
             (Self::SelectedGraph(left), Self::SelectedGraph(right)) => {
                 left.same_selected_admission(right.as_ref())
             }
@@ -200,10 +225,10 @@ impl JobResultAuthority {
         failure: &runmat_execution::ProgramRuntimeFailure,
     ) -> Result<runmat_runtime::RuntimeError, ExecutionServiceError> {
         match self {
-            Self::Direct => Ok(
-                ExecutionServiceError::RuntimeFailure(Box::new(failure.clone()))
-                    .into_runtime_error_in_context(Some(runtime)),
-            ),
+            Self::Direct | Self::Listed => Ok(ExecutionServiceError::RuntimeFailure(Box::new(
+                failure.clone(),
+            ))
+            .into_runtime_error_in_context(Some(runtime))),
             Self::SelectedGraph(receipt) | Self::SelectedScript(receipt) => {
                 receipt.decode_failure_in_context(runtime, failure)
             }
@@ -219,6 +244,19 @@ impl JobResultAuthority {
         self.check_context(runtime)?;
         match self {
             Self::SelectedScript(_) => Err(ExecutionServiceError::InvalidOutputContract),
+            Self::Listed => match response {
+                ProgramExecutionResponse::RuntimeFailure { failure } => {
+                    Err(self.decode_failure(runtime, &failure)?.into())
+                }
+                ProgramExecutionResponse::Failure { message } => {
+                    Err(ExecutionServiceError::Failed(message))
+                }
+                _ => Err(runmat_runtime::runtime_error::semantic_error(
+                    "RunMat:fetchOutputs:IssuingSessionRequired",
+                    "this job ran a program another session selected; fetch its outputs in that session",
+                )
+                .into()),
+            },
             Self::Direct => {
                 let value = crate::durable::decode_outputs(response, requested)?;
                 (match value {

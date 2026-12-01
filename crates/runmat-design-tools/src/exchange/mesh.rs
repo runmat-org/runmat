@@ -11,6 +11,9 @@ use super::stem;
 pub struct Mesh {
     pub name: String,
     pub material: Option<String>,
+    /// The display color: the body's own, else its material's declared color
+    /// ([`runmat_cad::appearance`]).
+    pub color: [f32; 4],
     pub positions: Vec<[f64; 3]>,
     pub triangles: Vec<[u32; 3]>,
 }
@@ -63,6 +66,7 @@ impl Scene3d {
                         format!("{}#{i}", p.name)
                     },
                     material: b.material.clone(),
+                    color: b.color,
                     positions,
                     triangles: b.triangles.clone(),
                 });
@@ -70,6 +74,14 @@ impl Scene3d {
         }
         out
     }
+}
+
+/// A display color written as four numbers.
+fn rgba(v: &Value) -> Option<[f32; 4]> {
+    let c = v.as_array()?;
+    (c.len() == 4).then_some(())?;
+    let at = |i: usize| c[i].as_f64().map(|x| x as f32);
+    Some([at(0)?, at(1)?, at(2)?, at(3)?])
 }
 
 pub(super) fn floats(v: &Value) -> Vec<f64> {
@@ -82,6 +94,7 @@ fn body_mesh(name: String, material: Option<String>, body: &Value) -> Mesh {
     let mut mesh = Mesh {
         name,
         material,
+        color: runmat_cad::appearance::CAD_FACE_RGBA,
         positions: Vec::new(),
         triangles: Vec::new(),
     };
@@ -131,6 +144,7 @@ fn exact_body_mesh(
     let mut mesh = Mesh {
         name,
         material,
+        color: runmat_cad::appearance::CAD_FACE_RGBA,
         positions: Vec::new(),
         triangles: Vec::new(),
     };
@@ -195,11 +209,11 @@ pub fn model_scene_with(
     };
     match kind_of(path)? {
         DesignKind::Part => {
-            let part = runmat_cad_wasm::runtime::regenerate_part_in(
+            let part = runmat_cad_wasm::runtime::regenerate_part_configured_in_files(
                 path,
                 text,
+                files,
                 configuration,
-                &Default::default(),
             )
             .map_err(not_compiled)?;
             let output = part.document.parts.first();
@@ -220,10 +234,15 @@ pub fn model_scene_with(
                     .bodies
                     .get(body["index"].as_u64().unwrap_or(0) as usize)
                     .and_then(|b| part.kernel.tessellate(&b.handle, options).ok());
-                bodies.push(match exact {
+                let mut mesh = match exact {
                     Some(m) => exact_body_mesh(name, material.clone(), &m),
                     None => body_mesh(name, material.clone(), body),
-                });
+                };
+                // The body's own color, else the part's appearance.
+                mesh.color = rgba(&body["color"])
+                    .or_else(|| rgba(&display["appearance"]))
+                    .unwrap_or(runmat_cad::appearance::CAD_FACE_RGBA);
+                bodies.push(mesh);
             }
             // A part's bodies are placed where they are, each under its own name.
             for (i, b) in bodies.iter().enumerate() {
@@ -268,7 +287,9 @@ pub fn model_scene_with(
                         } else {
                             format!("{name}#{i}")
                         };
-                        exact_body_mesh(n, p.material.clone(), body)
+                        let mut mesh = exact_body_mesh(n, p.material.clone(), body);
+                        mesh.color = p.appearance;
+                        mesh
                     })
                     .collect();
                 scene.shapes.push(Shape {
@@ -354,12 +375,13 @@ pub fn glb(meshes: &[Mesh]) -> Vec<u8> {
     let mut views = Vec::new();
     let mut gl_meshes = Vec::new();
     let mut nodes = Vec::new();
-    let mut materials: Vec<Option<String>> = Vec::new();
+    let mut materials: Vec<(Option<String>, [f32; 4])> = Vec::new();
     for m in meshes.iter().filter(|m| !m.triangles.is_empty()) {
-        let material = match materials.iter().position(|x| *x == m.material) {
+        let key = (m.material.clone(), m.color);
+        let material = match materials.iter().position(|x| *x == key) {
             Some(k) => k,
             None => {
-                materials.push(m.material.clone());
+                materials.push(key);
                 materials.len() - 1
             }
         };
@@ -399,8 +421,8 @@ pub fn glb(meshes: &[Mesh]) -> Vec<u8> {
         "scenes": [{ "nodes": (0..nodes.len()).collect::<Vec<_>>() }],
         "nodes": nodes,
         "meshes": gl_meshes,
-        "materials": materials.iter().map(|m| {
-            let (_, color) = runmat_cad::appearance::material_appearance(m.as_deref());
+        "materials": materials.iter().map(|(m, color)| {
+            let color = *color;
             let mut mat = json!({ "name": m.as_deref().unwrap_or("design"), "pbrMetallicRoughness": { "baseColorFactor": color, "metallicFactor": 0.1, "roughnessFactor": 0.6 } });
             if color[3] < 0.98 {
                 mat["alphaMode"] = json!("BLEND");

@@ -12,15 +12,15 @@ pub(super) fn render_json(value: &JsonValue, options: &JsonEncodeOptions) -> Str
     writer.finish()
 }
 
-struct JsonWriter {
-    output: String,
-    pretty: bool,
-    indent: usize,
-    whole_float_point: bool,
+pub(super) struct JsonWriter {
+    pub(super) output: String,
+    pub(super) pretty: bool,
+    pub(super) indent: usize,
+    pub(super) whole_float_point: bool,
 }
 
 impl JsonWriter {
-    fn new(pretty: bool) -> Self {
+    pub(super) fn new(pretty: bool) -> Self {
         Self {
             output: String::new(),
             pretty,
@@ -33,7 +33,7 @@ impl JsonWriter {
         self.output
     }
 
-    fn write_value(&mut self, value: &JsonValue) {
+    pub(super) fn write_value(&mut self, value: &JsonValue) {
         match value {
             JsonValue::Null => self.output.push_str("null"),
             JsonValue::Bool(true) => self.output.push_str("true"),
@@ -172,7 +172,7 @@ impl JsonWriter {
         self.output.push('}');
     }
 
-    fn write_indent(&mut self) {
+    pub(super) fn write_indent(&mut self) {
         if self.pretty {
             for _ in 0..self.indent {
                 self.output.push_str("    ");
@@ -181,7 +181,7 @@ impl JsonWriter {
     }
 }
 
-fn escape_json_string(value: &str) -> String {
+pub(super) fn escape_json_string(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for ch in value.chars() {
         match ch {

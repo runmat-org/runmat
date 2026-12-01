@@ -31,9 +31,13 @@ impl GpuLossFactor {
                 Ok(GpuLossFactorParse::Supported(Some(Self::Resident(handle))))
             }
             other => {
-                let weights = LossWeights::parse(&other, "weights")?;
-                let weights_format =
-                    parse_loss_format(weights_format, &weights.shape, "WeightsFormat")?;
+                let weights = LossWeights::parse(&other, "weights", "crossentropy")?;
+                let weights_format = parse_loss_format(
+                    weights_format,
+                    &weights.shape,
+                    "WeightsFormat",
+                    "crossentropy",
+                )?;
                 let materialized = weights.materialize_for_layout(
                     shape,
                     len,
@@ -63,7 +67,7 @@ impl GpuLossFactor {
                 Ok(GpuLossFactorParse::Supported(Some(Self::Resident(handle))))
             }
             other => Ok(GpuLossFactorParse::Supported(Some(Self::Host(
-                mask_values_for_layout(&other, shape, len)?,
+                mask_values_for_layout(&other, shape, len, "crossentropy")?,
             )))),
         }
     }

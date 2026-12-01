@@ -178,6 +178,7 @@ impl Checker<'_> {
         let mut pending = vec![first];
         let mut visited = BTreeSet::new();
         while let Some(index) = pending.pop() {
+            runmat_gc_api::safepoint_poll();
             if !visited.insert(index) {
                 continue;
             }

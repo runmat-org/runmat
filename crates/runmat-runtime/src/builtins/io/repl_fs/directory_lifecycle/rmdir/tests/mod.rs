@@ -2,12 +2,10 @@ mod removal;
 mod symbolic_links;
 mod validation;
 
-use std::sync::MutexGuard;
-
 use super::super::result::DirectoryOutcome;
 use runmat_value::Value;
 
-pub(super) fn lock() -> MutexGuard<'static, ()> {
+pub(super) fn lock() -> runmat_filesystem::ProviderOverrideGuard {
     runmat_filesystem::provider_override_lock()
 }
 

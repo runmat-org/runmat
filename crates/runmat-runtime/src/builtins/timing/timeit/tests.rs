@@ -279,6 +279,7 @@ fn install_test_callbacks(
             .iter()
             .map(
                 |(function, owner)| crate::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id: runmat_types::SourceId(*function),
                     name: format!("timeit_fixture_{function}"),
                     function: *function,

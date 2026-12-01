@@ -12,7 +12,7 @@ use crate::{
     CheckedCallArgument, CheckedExpression, CheckedExpressionKind, CheckedFeaStatement,
     CheckedFeaStatementKind, FeaContextualWord,
 };
-use runmat_design_syntax::FeaModelDefinitionKind;
+use runmat_language::FeaModelDefinitionKind;
 use runmat_types::physical::parse_unit_expression;
 use runmat_types::PhysicalDimension;
 

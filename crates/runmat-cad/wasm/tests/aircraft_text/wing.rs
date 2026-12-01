@@ -478,13 +478,13 @@ pub fn wing() -> String {
     }
     let rib_seeds: Vec<String> = (1..=ribs).map(|k| format!("rib{k}")).collect();
     s += &format!(
-        "    mirror ribs_port = {{\n        seeds = [{}],\n        plane = {{ plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] }},\n        hand = symmetric(point = [0 mm, 10 mm, 0 mm], normal = [0, 1, 0])\n    }}\n",
+        "    mirror ribs_port = {{\n        seeds = [{}],\n        plane = explicit(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0]),\n        hand = symmetric(point = [0 mm, 10 mm, 0 mm], normal = [0, 1, 0])\n    }}\n",
         rib_seeds.join(", ")
     );
     // A mirror of a pattern reflects its seed and every instance; the rivet is symmetric about
     // its own y = 0.
-    s += "    mirror rivets_port = {\n        seeds = [front_upper_cap, front_lower_cap, rear_upper_cap, rear_lower_cap],\n        plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] },\n        hand = symmetric(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])\n    }\n";
-    s += "    mirror engine_port = {\n        seeds = [engine],\n        plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] },\n        hand = symmetric(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])\n    }\n";
+    s += "    mirror rivets_port = {\n        seeds = [front_upper_cap, front_lower_cap, rear_upper_cap, rear_lower_cap],\n        plane = explicit(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0]),\n        hand = symmetric(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])\n    }\n";
+    s += "    mirror engine_port = {\n        seeds = [engine],\n        plane = explicit(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0]),\n        hand = symmetric(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])\n    }\n";
     s += "}\n";
     s
 }

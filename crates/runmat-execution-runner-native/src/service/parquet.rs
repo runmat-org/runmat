@@ -126,6 +126,7 @@ pub(super) async fn run<'a>(
                 file_bytes: input.file.metadata().map_err(unavailable)?.1,
             };
             let task = TaskRequest {
+                controls: Default::default(),
                 schema_version: TASK_REQUEST_SCHEMA_VERSION,
                 id,
                 scope_id: service.scope_id,

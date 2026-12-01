@@ -208,3 +208,71 @@ fn a_pair_net_on_three_parts_is_refused_as_not_point_to_point() {
     let err = route_pair(&mut b, p, n, 0, mm(0.2), mm(0.15)).unwrap_err();
     assert!(err.contains("USB_DP") && err.contains("3 part(s)"), "{err}");
 }
+
+/// The io project with a second header J2 and pair LVDS from J1 pins 5 and 6 to J2 pins 1 and 2:
+/// both ends sit side by side on 2.54 mm headers, with the next row of pins right behind them.
+fn io_with_header_pair() -> runmat_circuit::runtime::Files {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/projects/io/");
+    let read = |n: &str| std::fs::read_to_string(format!("{dir}{n}")).unwrap();
+    let rep = |s: String, a: &str, b: &str| {
+        assert!(s.contains(a), "missing {a}");
+        s.replacen(a, b, 1)
+    };
+    let mut circuit = rep(
+        read("io.circuit"),
+        "        component C900 : \"C0805-10U\"\n",
+        "        component C900 : \"C0805-10U\"\n        component J2 : \"HDR-2x05\"\n",
+    );
+    circuit = rep(circuit, "J100.\"5\", J100.\"6\", ", "");
+    circuit = rep(circuit, "        diff_pair AIN01", "        connect [net.LVDS_P, J1.\"5\", J2.\"1\"]\n        connect [net.LVDS_N, J1.\"6\", J2.\"2\"]\n        diff_pair LVDS = { p = LVDS_P, n = LVDS_N }\n        diff_pair AIN01");
+    let j1 = "\"1\" = AIN0, \"10\" = GND, \"2\" = AIN1, \"9\" = GND }";
+    let j1_lvds =
+        "\"1\" = AIN0, \"10\" = GND, \"2\" = AIN1, \"5\" = LVDS_P, \"6\" = LVDS_N, \"9\" = GND }";
+    let mut layout = rep(
+        read("io.circuit.layout"),
+        "    net AIN1\n",
+        "    net AIN1\n    net LVDS_N\n    net LVDS_P\n",
+    );
+    layout = rep(layout, &format!("at = [97, 10] mm, pads = {{ {j1} }}"), &format!("at = [97, 10] mm, pads = {{ {j1_lvds} }}\n    footprint J2 = {{ package = \"PinHeader_2x05_P2.54mm_Vertical\", at = [80, 40] mm, pads = {{ \"1\" = LVDS_P, \"2\" = LVDS_N }} }}"));
+    layout = rep(
+        layout,
+        "        footprint J100 = \"/J100\"\n",
+        "        footprint J100 = \"/J100\"\n        footprint J2 = \"/J2\"\n",
+    );
+    layout = rep(layout, &format!("            pads = {{ {j1}\n        }}\n"), &format!("            pads = {{ {j1_lvds}\n        }}\n        component \"/J2\" = {{\n            designator = J2\n            package = \"PinHeader_2x05_P2.54mm_Vertical\"\n            pads = {{ \"1\" = LVDS_P, \"2\" = LVDS_N }}\n        }}\n"));
+    [
+        ("io.circuit", circuit),
+        ("io.circuit.layout", layout),
+        ("io.circuit.lock", read("io.circuit.lock")),
+    ]
+    .into_iter()
+    .map(|(n, t)| (format!("/p/{n}"), t))
+    .collect()
+}
+
+#[test]
+fn a_pair_between_header_pins_merges_clear_of_the_next_row() {
+    use runmat_circuit::runtime::{self, CompileOptions, EditRequest};
+    let files = io_with_header_pair();
+    let layout = "/p/io.circuit.layout";
+    // A straight stub out of pins 1 and 2 merges across pin 3's pad; the router merges from the
+    // pads instead. No width given: the board's 0.15 mm minimum, not the 0.12 mm fallback.
+    let request = EditRequest {
+        replace: None,
+        command: "board.diff-pair".into(),
+        values: serde_json::json!({ "pair": "net:LVDS_P" })
+            .as_object()
+            .cloned()
+            .unwrap(),
+        selection: Vec::new(),
+        options: CompileOptions::default(),
+    };
+    let out = runtime::edit(layout, &files[layout], &files, &request)
+        .unwrap_or_else(|e| panic!("{}", e.message));
+    assert!(
+        out.summary
+            .starts_with("Routed LVDS on F.Cu at 0.150 mm width, 0.150 mm gap"),
+        "{}",
+        out.summary
+    );
+}

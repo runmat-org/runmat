@@ -1,12 +1,14 @@
 use crate::*;
 use runmat_types::{CallInference, CallRequest};
 
+mod categorical;
 mod descriptor;
 mod dictionary_subsasgn;
 mod dictionary_subsref;
 mod inference;
 mod integer;
 mod nominal;
+mod object_functions;
 mod table_subsasgn;
 mod table_subsref;
 #[cfg(test)]
@@ -27,8 +29,18 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &nominal::ISLEVEL_ENTRY,
     &nominal::ISUNDEFINED_ENTRY,
     &nominal::LEVELCOUNTS_ENTRY,
+    &nominal::MERGELEVELS_ENTRY,
+    &nominal::REORDERLEVELS_ENTRY,
     &nominal::SETLABELS_ENTRY,
     &nominal::SUBSREF_ENTRY,
+    &categorical::NOMINAL_SUBSASGN_ENTRY,
+    &categorical::CATEGORICAL_SUBSREF_ENTRY,
+    &categorical::CATEGORICAL_SUBSASGN_ENTRY,
+    &categorical::CATEGORIES_ENTRY,
+    &object_functions::KEYS_ENTRY,
+    &object_functions::ISKEY_ENTRY,
+    &object_functions::NUMENTRIES_ENTRY,
+    &object_functions::ISUNDEFINED_ENTRY,
 ];
 
 const fn entry(

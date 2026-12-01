@@ -12,11 +12,15 @@ fn logical(value: &str) -> LogicalSourcePath {
 fn proposal() -> FeaChangeSetRequest {
     FeaChangeSetRequest { base: None, changes: vec![
         FeaSourceChange::Rename { from: logical("supports.fea"), to: logical("shared.fea") },
-        FeaSourceChange::Write { path: logical("main.fea"), source: "import model supports from \"./shared.fea\"\nmodel assembly { include model.supports }\n".into() },
+        FeaSourceChange::Write { path: logical("main.fea"), source: "import { supports } from \"./shared.fea\"\nmodel assembly { include model.supports }\n".into() },
     ] }
 }
 fn initial(provider: &dyn FsProvider) {
-    block_on(provider.write(Path::new("/main.fea"), b"import model supports from \"./supports.fea\"\nmodel assembly { include model.supports }\n")).unwrap();
+    block_on(provider.write(
+        Path::new("/main.fea"),
+        b"import { supports } from \"./supports.fea\"\nmodel assembly { include model.supports }\n",
+    ))
+    .unwrap();
     block_on(provider.write(Path::new("/supports.fea"), b"model supports {}\n")).unwrap();
 }
 

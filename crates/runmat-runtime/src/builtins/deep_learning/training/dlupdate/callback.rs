@@ -3,10 +3,35 @@ use super::*;
 
 pub(super) async fn dlupdate_leaf(
     runtime: Option<&crate::context::RuntimeContext>,
-    function: &Value,
+    function: &LeafUpdate<'_>,
     values: &[Value],
     requested_outputs: usize,
 ) -> BuiltinResult<RootedValues> {
+    let function = match function {
+        LeafUpdate::Callback(function) => *function,
+        LeafUpdate::Adam {
+            controls,
+            fresh_average,
+            fresh_square,
+        } => {
+            let outputs = super::super::adam::adam_leaf_values(
+                runtime,
+                values,
+                controls,
+                *fresh_average,
+                *fresh_square,
+            )
+            .await?;
+            let outputs = outputs
+                .into_iter()
+                .take(requested_outputs)
+                .collect::<Vec<_>>();
+            return RootedValues::from_output_storage(runmat_value::OutputListStorage::unbounded(
+                outputs,
+            ))
+            .map_err(|error| error.into_runtime_error());
+        }
+    };
     let call = match runtime {
         Some(runtime) => {
             crate::call_feval_async_with_outputs_in_context(

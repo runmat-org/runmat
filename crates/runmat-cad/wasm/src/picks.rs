@@ -11,12 +11,12 @@
 //! exactly the model value its source text would.
 
 use crate::runtime::compile_part;
-use runmat_cad::model::{FeatureKind, PartDocument};
+use runmat_cad::model::{FeatureKind, PartDocument, SketchGeometry};
 use runmat_cad::syntax::edit::EditFailure;
 use runmat_cad::syntax::value::CadValues;
-use runmat_design_syntax::ast::Statement;
-use runmat_design_syntax::json::ValueSyntax;
-use runmat_design_syntax::{parse_source, Dialect};
+use runmat_language::ast::Statement;
+use runmat_language::json::ValueSyntax;
+use runmat_language::{parse_source, Dialect};
 use serde_json::{json, Value};
 use std::cell::OnceCell;
 
@@ -32,7 +32,7 @@ fn model(message: impl Into<String>) -> EditFailure {
 
 /// One expression's model value, as the part grammar lowers it.
 pub fn lower_text(text: &str) -> Result<Value, EditFailure> {
-    let source = format!("runmat 0.7\nstd 1\n\npart probe {{\n    let probe = {text}\n}}\n");
+    let source = format!("part probe {{\n    let probe = {text}\n}}\n");
     let syntax = parse_source(Dialect::Part, source);
     if !syntax.diagnostics.is_empty() {
         return Err(model(format!("`{text}` isn't a reference")));
@@ -67,12 +67,20 @@ pub fn topo(reference: &Value) -> &'static str {
     }
 }
 
+/// "a face", "an edge": a topology kind with its article, for messages.
+pub fn a_kind(kind: &str) -> String {
+    match kind {
+        "edge" => "an edge".to_owned(),
+        other => format!("a {other}"),
+    }
+}
+
 /// What a part's picks resolve against: its document, and (when a pick names a body by its
 /// index) its display.
 pub struct Picks<'a> {
     pub document: &'a PartDocument,
     path: &'a str,
-    text: &'a str,
+    pub(crate) text: &'a str,
     display: OnceCell<Value>,
 }
 
@@ -102,6 +110,14 @@ impl<'a> Picks<'a> {
             .as_array()
             .map(Vec::as_slice)
             .unwrap_or_default()
+    }
+
+    /// Sketch `id` as the regenerated part draws it, solved (points in metres).
+    pub(crate) fn sketch_display(&self, id: &str) -> Option<&Value> {
+        self.display()["sketches"]
+            .as_array()?
+            .iter()
+            .find(|s| s["id"].as_str() == Some(id))
     }
 
     /// Sketch `id`'s plane as the regenerated part draws it.
@@ -197,6 +213,23 @@ impl<'a> Picks<'a> {
         picks.iter().map(|p| self.reference(p)).collect()
     }
 
+    /// A reference of one of `kinds` (`face`, `edge`, `vertex`, `body`): any other kind is
+    /// refused before the edit is written, with `what` naming what the field wants.
+    pub fn reference_of(
+        &self,
+        pick: &str,
+        kinds: &[&str],
+        what: &str,
+    ) -> Result<Value, EditFailure> {
+        let v = self.reference(pick)?;
+        let kind = topo(&v);
+        if kinds.contains(&kind) {
+            Ok(v)
+        } else {
+            Err(model(format!("`{pick}` is {}; pick {what}", a_kind(kind))))
+        }
+    }
+
     /// A plane: a datum plane, or a planar face.
     pub fn plane(&self, pick: &str) -> Result<Value, EditFailure> {
         let not_a_plane = || {
@@ -209,6 +242,9 @@ impl<'a> Picks<'a> {
             return Ok(v);
         }
         if v.get("ref").is_some() {
+            if matches!(topo(&v), "edge" | "vertex") {
+                return Err(not_a_plane());
+            }
             return Ok(json!({ "on": "face", "face": v }));
         }
         Err(not_a_plane())
@@ -273,7 +309,7 @@ impl<'a> Picks<'a> {
         if v.get("point").is_some() {
             return Ok(v);
         }
-        if v.get("ref").is_some() {
+        if v.get("ref").is_some() && topo(&v) == "vertex" {
             return Ok(json!({ "point": "vertex", "vertex": v }));
         }
         Err(model(format!("`{pick}` isn't a point or a vertex")))
@@ -314,8 +350,40 @@ impl<'a> Picks<'a> {
         }
     }
 
-    /// A sketch entity pick (`sketch.s1.l1`) as (sketch, entity).
+    /// A sketch entity pick (`sketch.s1.l1`) as (sketch, entity). A whole sketch (`feature:s1`)
+    /// stands for its one line when it draws exactly one (a bend line's sketch).
     pub fn sketch_entity(&self, pick: &str) -> Result<(String, String), EditFailure> {
+        if let Some(id) = pick
+            .strip_prefix("feature:")
+            .or_else(|| pick.strip_prefix("sketch:"))
+        {
+            let lines: Vec<&str> = self
+                .document
+                .features
+                .iter()
+                .find(|f| f.id.0 == id)
+                .and_then(|f| match &f.kind {
+                    FeatureKind::Sketch(sketch) => Some(sketch),
+                    _ => None,
+                })
+                .map(|sketch| {
+                    sketch
+                        .entities
+                        .iter()
+                        .filter(|e| !e.construction)
+                        .filter(|e| matches!(e.geometry, SketchGeometry::Line { .. }))
+                        .map(|e| e.id.0.as_str())
+                        .collect()
+                })
+                .ok_or_else(|| model(format!("`{pick}` isn't a sketch entity")))?;
+            return match lines.as_slice() {
+                [line] => Ok((id.to_owned(), (*line).to_owned())),
+                _ => Err(model(format!(
+                    "`{id}` draws {} lines: pick the one to use",
+                    lines.len()
+                ))),
+            };
+        }
         let rest = pick
             .strip_prefix("sketch.")
             .ok_or_else(|| model(format!("`{pick}` isn't a sketch entity")))?;
@@ -356,5 +424,22 @@ mod tests {
         let plane = lower_text("origin.xy").unwrap();
         assert_eq!(plane["on"], "datum");
         assert!(lower_text("3 mm").is_err() || lower_text("3 mm").unwrap().get("ref").is_none());
+    }
+
+    #[test]
+    fn a_sketch_with_one_line_stands_for_that_line() {
+        let text = "part p {\n    sketch s1 on origin.xy {\n        b1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n    }\n    sketch s2 on origin.xy {\n        a = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n        b = line(start = [10 mm, 0 mm], end = [10 mm, 5 mm])\n    }\n}\n";
+        let parsed = runmat_cad::syntax::parse_part("/p.part", text);
+        let document = parsed.document.expect("parses");
+        let picks = Picks::new(&document, "/p.part", text);
+        assert_eq!(
+            picks.sketch_entity("feature:s1").unwrap(),
+            ("s1".to_owned(), "b1".to_owned())
+        );
+        assert_eq!(
+            picks.sketch_entity("sketch.s2.b").unwrap(),
+            ("s2".to_owned(), "b".to_owned())
+        );
+        assert!(picks.sketch_entity("feature:s2").is_err());
     }
 }

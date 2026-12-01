@@ -7,8 +7,8 @@ use crate::library::Package;
 use crate::syntax::footprint_decl;
 use crate::syntax::forms::record_of;
 use crate::syntax::printer::record;
-use runmat_design_syntax::ast::Expr;
-use runmat_design_syntax::json::INDENT;
+use runmat_language::ast::Expr;
+use runmat_language::json::INDENT;
 use runmat_types::Span;
 
 /// Reads the package a layout keys `key`.

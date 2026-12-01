@@ -28,7 +28,20 @@ pub async fn copy_file_on_async<C: FsCopyCheckpoint>(
     to: &Path,
     checkpoint: &mut C,
 ) -> Result<u64, FsCopyError<C::Error>> {
-    if !provider.path_namespace().is_absolute(from) || !provider.path_namespace().is_absolute(to) {
+    copy_file_between_async(provider, from, provider, to, checkpoint).await
+}
+
+/// Copy from `from` on `source` to `to` on `target`. The providers may differ
+/// (for example a local folder and a remote location); each opens its own
+/// handle, and the bytes stream through the same bounded chunks.
+pub async fn copy_file_between_async<C: FsCopyCheckpoint>(
+    source: &dyn FsProvider,
+    from: &Path,
+    target: &dyn FsProvider,
+    to: &Path,
+    checkpoint: &mut C,
+) -> Result<u64, FsCopyError<C::Error>> {
+    if !source.path_namespace().is_absolute(from) || !target.path_namespace().is_absolute(to) {
         return Err(FsCopyError::Io(io::Error::new(
             io::ErrorKind::InvalidInput,
             "copy_file_on_async requires captured absolute paths",
@@ -38,7 +51,7 @@ pub async fn copy_file_on_async<C: FsCopyCheckpoint>(
         .checkpoint(0)
         .await
         .map_err(FsCopyError::Checkpoint)?;
-    let mut reader = provider
+    let mut reader = source
         .open_async(
             from,
             &OpenFlags {
@@ -52,7 +65,7 @@ pub async fn copy_file_on_async<C: FsCopyCheckpoint>(
         .checkpoint(0)
         .await
         .map_err(FsCopyError::Checkpoint)?;
-    let mut writer = provider
+    let mut writer = target
         .open_async(
             to,
             &OpenFlags {

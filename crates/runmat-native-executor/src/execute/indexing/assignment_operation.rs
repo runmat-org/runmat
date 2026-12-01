@@ -44,7 +44,7 @@ pub(super) async fn assign_paren_owned(
             .map_err(NativeExecutorError::from);
         }
     }
-    let plan = plan_for_assignment(&base, &selectors, !delete).await?;
+    let plan = plan_for_assignment(&base, &selectors, &rhs, !delete).await?;
     if host_assignment_eligible(&base, &rhs, delete) {
         return assign_host_with_plan(Some(runtime), base, &plan, rhs, delete);
     }
@@ -177,6 +177,16 @@ pub(super) async fn assign_paren_owned(
             }
         }
         Value::LogicalArray(value) => assign_logical(runtime, value, &plan, &rhs, delete).await,
+        value @ (Value::CharArray(_) | Value::String(_)) => {
+            let mutation = if delete {
+                runmat_types::PlaceMutationKind::Delete
+            } else {
+                runmat_types::PlaceMutationKind::IndexedAssign
+            };
+            index_value::mutate_with_plan(Some(runtime), value, &plan, rhs, mutation)
+                .await
+                .map_err(NativeExecutorError::from)
+        }
         _ => Err(NativeExecutorError::from(semantic_error(
             "SliceNonTensor",
             "Indexed assignment is unsupported for this value",
@@ -214,16 +224,18 @@ pub(super) fn host_assignment_eligible(base: &Value, rhs: &Value, delete: bool) 
 pub(super) fn plan_for_assignment_host(
     base: &Value,
     selectors: &MaterializedSelectors,
+    rhs: &Value,
     allow_growth: bool,
 ) -> NativeExecutorResult<Option<IndexPlan>> {
     let shape = value_shape(base);
+    let rhs_shape = value_shape(rhs);
     build_indexed_store_plan_host(
         selectors.dims,
         selectors.colon_mask,
         selectors.end_mask,
         selectors.numeric.values(),
         &shape,
-        assignment_mode(base, allow_growth),
+        assignment_mode(base, &rhs_shape, allow_growth),
     )
     .map_err(NativeExecutorError::from)
 }
@@ -271,13 +283,8 @@ pub(super) fn assign_host_with_plan(
                 )
                 .map_err(NativeExecutorError::from);
             }
-            let indices = runmat_runtime::context::host_allocation::initialize_host_array(
-                runtime,
-                plan.indices.len(),
-                |ordinal| Ok(plan.indices[ordinal] as usize + 1),
-            )?;
-            runmat_runtime::object::cell::assign_cell_paren_linear_indices_with_policy_in_context(
-                runtime, value, &indices, &rhs, false,
+            runmat_runtime::object::cell::assign_cell_with_plan_in_context(
+                runtime, value, plan, &rhs,
             )
             .map_err(NativeExecutorError::from)
         }
@@ -342,10 +349,12 @@ async fn object_scalar_indices(
 pub(super) async fn plan_for_assignment(
     base: &Value,
     selectors: &MaterializedSelectors,
+    rhs: &Value,
     allow_growth: bool,
 ) -> NativeExecutorResult<IndexPlan> {
     let shape = value_shape(base);
-    let mode = assignment_mode(base, allow_growth);
+    let rhs_shape = value_shape(rhs);
+    let mode = assignment_mode(base, &rhs_shape, allow_growth);
     build_indexed_store_plan(
         selectors.dims,
         selectors.colon_mask,
@@ -358,7 +367,11 @@ pub(super) async fn plan_for_assignment(
     .map_err(NativeExecutorError::from)
 }
 
-fn assignment_mode(base: &Value, allow_growth: bool) -> IndexedStorePlanMode {
+fn assignment_mode<'a>(
+    base: &Value,
+    rhs_shape: &'a [usize],
+    allow_growth: bool,
+) -> IndexedStorePlanMode<'a> {
     if allow_growth
         && (matches!(base, Value::Object(object) if object.half_array().is_some())
             || matches!(
@@ -372,9 +385,12 @@ fn assignment_mode(base: &Value, allow_growth: bool) -> IndexedStorePlanMode {
                     | Value::LogicalArray(_)
                     | Value::GpuTensor(_)
                     | Value::ComplexTensor(_)
+                    | Value::CharArray(_)
+                    | Value::String(_)
+                    | Value::Cell(_)
             ))
     {
-        IndexedStorePlanMode::Grow
+        IndexedStorePlanMode::GrowFrom { rhs_shape }
     } else {
         IndexedStorePlanMode::Bounded
     }

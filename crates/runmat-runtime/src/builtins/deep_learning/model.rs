@@ -56,12 +56,16 @@ pub(in crate::builtins) use predict::predict_deep_learning_object_in_runtime;
 
 #[cfg(test)]
 pub(in crate::builtins) use construction::network_object;
-pub(in crate::builtins::deep_learning) use construction::network_object_from_layer_graph;
+pub(in crate::builtins::deep_learning) use construction::{
+    copy_layers_for_network, network_object_from_layer_graph, training_layers_from_network_ref,
+};
 pub(in crate::builtins) use construction::{
     is_deep_learning_network_object, layers_from_network_ref, layers_from_network_value,
     network_object_from_layer_cell,
 };
-pub(in crate::builtins::deep_learning) use initialization::initialise_layers_in_runtime;
+pub(in crate::builtins::deep_learning) use initialization::{
+    initialise_layers_in_runtime, initialise_routed_layers_in_runtime,
+};
 pub(in crate::builtins) use parameters::{
     apply as apply_learnables, project as project_learnables, validate_matching_networks,
 };
@@ -312,6 +316,23 @@ async fn dlnetwork_in_scope(
             "dlnetwork: at most one output is supported",
         ));
     }
+    // `net = dlnetwork` is an empty, uninitialized network to build with
+    // addLayers and connectLayers.
+    let empty_args;
+    let args = if args.is_empty() {
+        let empty = [
+            Value::Cell(
+                runmat_value::CellArray::new(Vec::new(), 0, 1)
+                    .map_err(|error| deep_learning_error("dlnetwork", error.to_string()))?,
+            ),
+            Value::String("Initialize".into()),
+            Value::Bool(false),
+        ];
+        empty_args = crate::call::BuiltinArguments::from_borrowed(&empty, runtime)?;
+        &empty_args
+    } else {
+        &args
+    };
     let Some((layers_value, mut rest)) = args.view().split_first() else {
         return Err(deep_learning_error(
             "dlnetwork",
@@ -323,14 +344,17 @@ async fn dlnetwork_in_scope(
             if graph.class_name().is(LAYER_GRAPH_CLASS) && graph.property("Layers").is_some() =>
         {
             let layers = layer_collection::stored_layers(graph, "dlnetwork")?;
-            let (_, dag) = topology::Topology::for_dlnetwork(
+            // An uninitialized network may be disconnected: admission waits
+            // for the Initialize option.
+            let dag = topology::Topology::for_dlnetwork(
                 layers,
                 graph.property("Connections"),
                 "dlnetwork",
-            )?;
+            )
+            .map(|(_, dag)| dag);
             (layers, dag)
         }
-        other => (layers_from_network_ref(other, "dlnetwork")?, None),
+        other => (layers_from_network_ref(other, "dlnetwork")?, Ok(None)),
     };
     let mut examples = Vec::new();
     while let Some((Value::Object(object), tail)) = rest.split_first() {
@@ -341,6 +365,18 @@ async fn dlnetwork_in_scope(
         rest = tail;
     }
     let options = parse_network_options(rest)?;
+    let dag = match dag {
+        Ok(dag) => dag,
+        Err(error) if options.initialize => return Err(error),
+        Err(_) => {
+            topology::Topology::for_uninitialized_dlnetwork(
+                layers,
+                topology::connections_value(layers_value),
+                "dlnetwork",
+            )?
+            .1
+        }
+    };
     validate_forward_layers(layers, "dlnetwork")?;
     options.preflight_layers(layers, "dlnetwork")?;
     if !examples.is_empty() {

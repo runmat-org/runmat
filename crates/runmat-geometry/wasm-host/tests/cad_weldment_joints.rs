@@ -3,10 +3,7 @@
 
 use serde_json::{json, Value};
 
-const LAYOUT: &str = r#"runmat 0.7
-std 1
-
-part frame {
+const LAYOUT: &str = r#"part frame {
     sketch layout on origin.xy {
         bottom = line(start = [0 mm, 0 mm], end = [200 mm, 0 mm])
         right = line(start = [200 mm, 0 mm], end = [200 mm, 100 mm])

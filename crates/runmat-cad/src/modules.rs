@@ -1,23 +1,19 @@
-//! Design files composed as modules: folders are scopes, and designs name each other by
-//! kind-qualified symbol (report 12, design B, §3).
+//! Design files composed as modules: a file names another file's design only through an
+//! import (report 12, design B, §3; 0.7.4 language §3.3).
 //!
-//! - **Same folder:** every design and `.m` file in a folder is in scope with no `use`.
-//!   `use part seat_frame as left` places the folder's `part seat_frame`.
-//! - **Other folders:** `use part seat_frame from "./cabin" as left` names one design in another
-//!   folder; a file-level `use "./cabin" as cabin` brings a folder in under an alias, and
-//!   `use cabin.part.seat_frame as left` names a design in it.
-//! - **Packages:** a `+hardware` folder in the referring folder or any folder above it is the
-//!   package `hardware` (`use part rivet from hardware as r`, nested `+a/+b` is `a.b`), as MATLAB
-//!   reaches `+pkg/fn.m` as `pkg.fn`.
-//! - **Pins:** `use part wing_skeleton from "//wing/skeleton" @ "R3" as skeleton`; `//` is the
-//!   project root (the outermost folder holding `runmat.toml`).
-//! - **Files:** `from` may name one design file instead of its folder:
-//!   `model = { part = l_bracket, from = "../l_bracket.part" }` or
-//!   `use part seat_frame from "./cabin/seat_frame.part" as left`. The named design must be one
-//!   the file declares; with no name (`model = { from = "../l_bracket.part" }`) the file's own
-//!   design is used. See [`file_form`].
-//! - A `file = "arm.part"` key names a design by path, and is an error that says which symbol to
+//! - **Files:** `import { seat_frame } from "./cabin/seat_frame.part"` names one design a file
+//!   declares; `import { seat_frame as left } from …` gives it another local name.
+//! - **Folders:** `import { seat_frame } from "./cabin"` names the design the folder holds;
+//!   `import * as cabin from "./cabin"` brings the folder in, and `cabin.seat_frame` names it.
+//! - **Packages:** a `+hardware` folder in the importing folder or any folder above it is the
+//!   package `hardware` (nested `+a/+b` is `a.b`), as MATLAB reaches `+pkg/fn.m` as `pkg.fn`.
+//! - **Pins:** `import { wing_skeleton } from "//wing/skeleton" @ "R3"`; `//` is the project
+//!   root (the outermost folder holding `runmat.toml`).
+//! - A design named by its file path (`file = "arm.part"`) is an error that gives the import to
 //!   write. Non-design sources (STEP) keep their paths.
+//!
+//! Imports map local names to `{kind, name, from}` symbols (`crate::syntax::imports`) before
+//! [`bind`] runs; [`file_form`] covers a `from` that names one file.
 //!
 //! The model keeps one identity for a definition: its resolved file ([`DefinitionRef`]). Text
 //! holds the symbol. [`bind`] turns the symbols a parse lowered into files through a
@@ -28,64 +24,23 @@
 
 use crate::ids::FilePath;
 use crate::scope::{Binding, FolderIndex, ProjectScope, ScopeProblem, UseDecl};
-use runmat_design_syntax::ast::{Headed, Item, Statement, UseSource};
-use runmat_design_syntax::json::Json;
-use runmat_design_syntax::{parse_source, Dialect};
+use runmat_language::ast::{Headed, Item, Statement, UseSource};
+use runmat_language::json::Json;
+use runmat_language::{parse_source, Dialect};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod file_form;
+pub mod shared;
+mod written;
 pub use file_form::relative;
+use written::from_text;
+pub use written::{file_text, import_path, with_written_froms, written_froms};
 
-/// The kinds a design declares, with their file extensions.
-pub const DESIGN_KINDS: &[(&str, &str)] = &[
-    ("part", ".part"),
-    ("assembly", ".assembly"),
-    ("circuit", ".circuit"),
-    ("drawing", ".drawing"),
-];
-
-/// The kind a design file's extension declares (`.circuit.layout` is not a definition).
-pub fn kind_of_file(path: &str) -> Option<&'static str> {
-    DESIGN_KINDS
-        .iter()
-        .find(|(_, ext)| path.ends_with(ext))
-        .map(|(k, _)| *k)
-}
-
-/// Whether a `from` path names one design file (the file form) rather than a folder.
-pub fn is_file_path(from: &str) -> bool {
-    kind_of_file(from).is_some() || from.ends_with(".circuit.layout")
-}
-
-/// The folder holding `path`: `""` for a relative top-level file, `"/"` for a file at the root
-/// of an absolute workspace (`/airliner.assembly`).
-pub fn folder_of(path: &str) -> &str {
-    match path.rsplit_once('/') {
-        Some(("", _)) if path.starts_with('/') => "/",
-        Some((d, _)) => d,
-        None => "",
-    }
-}
-
-/// `a/./b/../c` → `a/c`, keeping a leading `/`.
-pub fn normalize(path: &str) -> String {
-    let mut out: Vec<&str> = Vec::new();
-    for seg in path.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                out.pop();
-            }
-            s => out.push(s),
-        }
-    }
-    let joined = out.join("/");
-    if path.starts_with('/') {
-        format!("/{joined}")
-    } else {
-        joined
-    }
-}
+/// The workspace paths every design file type names files by.
+pub use runmat_language::semantic::workspace_path::{
+    ancestors, folder_of, is_file_path, kind_of_file, normalize, stem_name, DESIGN_KINDS,
+};
+use runmat_language::semantic::workspace_path::{package_path, stem};
 
 fn join(folder: &str, rel: &str) -> String {
     if folder.is_empty() {
@@ -93,54 +48,6 @@ fn join(folder: &str, rel: &str) -> String {
     } else {
         normalize(&format!("{folder}/{rel}"))
     }
-}
-
-fn stem(file: &str) -> &str {
-    let name = file.rsplit('/').next().unwrap_or(file);
-    name.split('.').next().unwrap_or(name)
-}
-
-/// The name standing for a file's single design: its stem, each character a name cannot hold
-/// written `_` (`engine-a.part` → `engine_a`).
-pub fn stem_name(file: &str) -> String {
-    let mut name: String = stem(file)
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if name.chars().next().is_none_or(|c| c.is_ascii_digit()) {
-        name.insert(0, '_');
-    }
-    name
-}
-
-/// The ancestors of `folder`, nearest first, ending at the workspace root (`""` or `/`).
-pub fn ancestors(folder: &str) -> Vec<String> {
-    let mut out = vec![folder.to_string()];
-    let mut at = folder.to_string();
-    while !at.is_empty() && at != "/" {
-        at = match at.rsplit_once('/') {
-            Some(("", _)) if at.starts_with('/') => "/".into(),
-            Some((d, _)) => d.into(),
-            None => String::new(),
-        };
-        out.push(at.clone());
-    }
-    out
-}
-
-/// The `+a/+b` folder path of the package `a.b`.
-fn package_path(package: &str) -> String {
-    package
-        .split('.')
-        .map(|s| format!("+{s}"))
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 /// The `kind name` pairs a design file declares, and its file-level and occurrence `use` lines:
@@ -196,6 +103,16 @@ pub fn scan(path: &str, text: &str) -> FileHeader {
                     }
                 }
             }
+            Item::Import(import) if import.is_list_form() && !import.is_export() => {
+                for u in runmat_language::document::import_items(&import) {
+                    out.uses.push(UseDecl {
+                        symbol: u.symbol,
+                        from: u.from,
+                        alias: u.alias,
+                        revision: u.revision,
+                    });
+                }
+            }
             Item::Use(u) => {
                 let from = match u.source() {
                     Some(UseSource::Path(p)) => p,
@@ -226,6 +143,9 @@ pub struct ModuleScope {
     pub declared: BTreeMap<String, Vec<(String, String)>>,
     /// Folder-to-folder edges from occurrence `use` lines, for the cycle check.
     occurrence_edges: BTreeMap<String, BTreeSet<String>>,
+    /// The texts of the `.module` files, which hold the materials and other shared
+    /// declarations files import ([`shared`]).
+    pub module_texts: BTreeMap<String, String>,
 }
 
 impl ModuleScope {
@@ -263,6 +183,10 @@ impl ModuleScope {
                 }
                 continue;
             }
+            if path.ends_with(".module") {
+                s.row(&folder);
+                s.module_texts.insert(path.to_string(), text.to_string());
+            }
             if kind_of_file(path).is_none() {
                 continue;
             }
@@ -284,6 +208,18 @@ impl ModuleScope {
             let folder = folder_of(&path).to_string();
             for u in header.uses {
                 let target = s.module_folder(&folder, &u.from).unwrap_or(u.from.clone());
+                // An import of one design file depends on that file's folder, for the cycle
+                // check. A `.module` holds shared declarations (materials, inputs, profiles) and
+                // names no designs, so importing one from a folder above is no folder cycle.
+                if is_file_path(&u.from) && !u.from.ends_with(".module") {
+                    let file_folder = folder_of(&target).to_string();
+                    if file_folder != folder {
+                        s.occurrence_edges
+                            .entry(folder.clone())
+                            .or_default()
+                            .insert(file_folder);
+                    }
+                }
                 s.row(&folder).uses.push(UseDecl { from: target, ..u });
             }
             for from in header.occurrence_froms {
@@ -350,6 +286,10 @@ impl ModuleScope {
         name: &str,
         from: Option<&str>,
     ) -> Result<String, String> {
+        if kind.is_empty() {
+            let kind = self.kind_of(doc, name, from)?;
+            return self.locate(doc, &kind, name, from);
+        }
         let folder = folder_of(doc).to_string();
         if let Some(f) = from.filter(|f| is_file_path(f)) {
             return self.locate_in_file(&folder, kind, name, f);
@@ -492,6 +432,10 @@ fn site(key: &str, obj: &[(String, Json)]) -> Option<(Site, String, String)> {
         }
     }
     if key == "model" {
+        // A model imported from a folder: its kind is the declaration's.
+        if let Some(n) = text(get("design")) {
+            return Some((Site::Model, String::new(), n));
+        }
         for (k, _) in DESIGN_KINDS {
             if let Some(n) = text(get(k)) {
                 return Some((Site::Model, (*k).into(), n));
@@ -579,28 +523,22 @@ fn file_form_errors(json: &Json, key: &str, at: &str, errors: &mut Vec<(String, 
                     .find(|(k, _)| k == "file")
                     .and_then(|(_, v)| v.as_str())
                 {
-                    if let Some(kind) = kind_of_file(file) {
+                    if kind_of_file(file).is_some() {
                         let name = stem_name(file);
-                        let folder = folder_of(file);
-                        let from = if folder.is_empty() {
-                            String::new()
+                        let path = if file.starts_with('.') || file.starts_with('/') {
+                            file.to_string()
                         } else {
-                            format!(", from = \"./{folder}\"")
+                            format!("./{file}")
                         };
-                        let written = if is_definition_key(key) {
-                            format!(
-                                "`use {kind} {name} as …`{}",
-                                if folder.is_empty() {
-                                    String::new()
-                                } else {
-                                    format!(" with `from \"./{folder}\"`")
-                                }
-                            )
+                        let named = if is_definition_key(key) {
+                            format!("`{{ kind = …, name = {name} }}`")
                         } else if interface {
-                            format!("`part = {name}{from}`")
+                            format!("`part = {name}`")
                         } else {
-                            format!("`model = {{ {kind} = {name}{from} }}`")
+                            format!("`model = {name}`")
                         };
+                        let written =
+                            format!("`import {{ {name} }} from \"{path}\"`, then {named}");
                         errors.push((
                             at.to_string(),
                             format!("name the design: write {written}, not the file \"{file}\""),
@@ -642,6 +580,18 @@ pub fn bind(json: &mut Json, doc: &str, scope: &ModuleScope) -> Vec<(String, Str
             .find(|(k, _)| k == "from")
             .and_then(|(_, v)| v.as_str())
             .map(str::to_string);
+        // A definition names a design only through an import (`syntax::imports`), which gives
+        // it a `from`; the file's folder is not searched.
+        if from.is_none() && matches!(site, Site::Definition) {
+            errors.push((
+                at.to_string(),
+                format!(
+                    "`{name}` is not imported: add `import {{ {name} }} from \"./{name}.{}\"` (or the file that declares it)",
+                    if kind.is_empty() { "part" } else { kind.as_str() }
+                ),
+            ));
+            return;
+        }
         let file = match scope.locate(doc, &kind, &name, from.as_deref()) {
             Ok(f) => f,
             Err(e) => {
@@ -652,6 +602,13 @@ pub fn bind(json: &mut Json, doc: &str, scope: &ModuleScope) -> Vec<(String, Str
         take(obj, "from");
         match site {
             Site::Definition => {
+                // A folder import gives the name without its kind; the file gives it.
+                if kind.is_empty() {
+                    if let Some(found) = kind_of_file(&file) {
+                        take(obj, "kind");
+                        put_first(obj, None, "kind", Json::String(found.into()));
+                    }
+                }
                 take(obj, "name");
                 put_first(obj, Some("kind"), "file", Json::String(file.clone()));
                 if name != stem_name(&file) {
@@ -663,7 +620,7 @@ pub fn bind(json: &mut Json, doc: &str, scope: &ModuleScope) -> Vec<(String, Str
                 put_first(obj, Some("frame"), "file", Json::String(file));
             }
             Site::Model => {
-                take(obj, &kind);
+                take(obj, if kind.is_empty() { "design" } else { &kind });
                 put_first(obj, None, "file", Json::String(file));
             }
         }
@@ -709,6 +666,8 @@ pub fn module_text(doc: &str, file: &str) -> Option<String> {
 /// - a `definition` (`{kind, file, part?}`) → `{kind, name, from?}`;
 /// - an interface frame (`{frame = interface, file, …}`) → `{frame = interface, part, from?, …}`;
 /// - a drawing `model` (`{file, …}`) → `{<kind> = name, from?, …}`.
+///
+/// `from` names the file ([`file_text`]); a design in the same folder has none.
 pub fn unbound(key: &str, value: &Json, doc: &str) -> Option<Json> {
     let Json::Object(obj) = value else {
         return None;
@@ -737,8 +696,8 @@ pub fn unbound(key: &str, value: &Json, doc: &str) -> Option<Json> {
     };
     take(&mut obj, "file");
     put_first(&mut obj, after, name_key, Json::String(name));
-    if let Some(f) = module_text(doc, &file) {
-        put_first(&mut obj, Some(name_key), "from", Json::String(f));
+    if let Some(from) = from_text(doc, &file) {
+        put_first(&mut obj, Some(name_key), "from", Json::String(from));
     }
     Some(Json::Object(obj))
 }
@@ -779,10 +738,10 @@ pub fn dependencies(path: &str, text: &str) -> Vec<String> {
     froms.extend(header.uses.iter().map(|u| u.from.clone()));
     let mut same_folder = false;
     for node in syntax.syntax().descendants() {
-        use runmat_design_syntax::tree::NodeKind;
+        use runmat_language::tree::NodeKind;
         match node.kind() {
             NodeKind::UseDeclaration => {
-                if let Some(u) = runmat_design_syntax::ast::UseDeclaration::cast(node.clone()) {
+                if let Some(u) = runmat_language::ast::UseDeclaration::cast(node.clone()) {
                     if u.is_same_folder() {
                         same_folder = true;
                     }

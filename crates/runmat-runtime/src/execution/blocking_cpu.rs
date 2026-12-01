@@ -52,18 +52,24 @@ fn native_owner() -> Result<Arc<Mutex<mpsc::Sender<OwnedCpuJob>>>, ExecutionServ
         std::thread::Builder::new()
             .name("runmat-blocking-cpu".into())
             .spawn(move || {
-                futures::executor::block_on(async move {
-                    while let Some(job) = receive.next().await {
-                        // Each job owns its inputs, response and reservations.
-                        // Unwinding retires that invocation; it must not close
-                        // the persistent lane or replay any of the failed work.
-                        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run()))
-                            .is_err()
-                        {
-                            log::error!("owned CPU job panicked before publication");
-                        }
+                // The idle wait for the next job is a GC safe region: once a
+                // job has run on this lane the thread is an attached mutator,
+                // and collections on other threads must not wait for it while
+                // it idles. A queued job holds no GC handle: its payload is
+                // `OwnedCpuPayload` (`Send`) and GC handles are not `Send`, so
+                // the queue has no roots to publish. A job that needs GC data
+                // carries an owned copy (see the test below).
+                while let Some(job) =
+                    runmat_gc::gc_safe_region(|| futures::executor::block_on(receive.next()))
+                {
+                    // Each job owns its inputs, response and reservations.
+                    // Unwinding retires that invocation; it must not close
+                    // the persistent lane or replay any of the failed work.
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run())).is_err()
+                    {
+                        log::error!("owned CPU job panicked before publication");
                     }
-                });
+                }
             })
             .map_err(|error| error.to_string())?;
         Ok(Arc::new(Mutex::new(send)))
@@ -359,5 +365,55 @@ mod tests {
         assert_eq!(result_retired.load(Ordering::SeqCst), 1);
         assert_eq!(reservation_retired.load(Ordering::SeqCst), 1);
         assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    }
+
+    /// A queued job cannot hold a GC handle (`OwnedCpuPayload` is `Send`), so
+    /// a job that needs GC data carries an owned copy. A collection that runs
+    /// while the lane thread, an attached mutator, waits in a safe region and
+    /// a second job waits in the queue completes, and the queued job still
+    /// sees its copy after the source object's only root was dropped.
+    #[test]
+    fn collection_with_a_queued_job_completes_and_the_job_keeps_its_owned_copy() {
+        use runmat_value::Value;
+        let _gc = runmat_gc::gc_test_guard();
+        let source = CancellationSource::new();
+        let budget =
+            CpuCooperationBudget::new(Rc::new(RuntimeExecutionService::new()), source.token());
+        let service = native_default_blocking_cpu_service();
+
+        let rooted = runmat_gc::gc_allocate_rooted(Value::Num(41.0)).expect("rooted fixture");
+        let copied = match runmat_gc::gc_clone_value(&rooted.handle()).expect("fixture value") {
+            Value::Num(value) => value,
+            other => panic!("unexpected fixture value {other:?}"),
+        };
+        drop(rooted);
+
+        let (entered, entered_signal) = futures::channel::oneshot::channel::<()>();
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let running = budget.run_owned_blocking(Some(service.as_ref()), (), move || {
+            // Allocating attaches the lane thread as a mutator.
+            runmat_gc::gc_allocate(Value::Num(0.0)).expect("lane allocation");
+            runmat_gc::gc_safe_region(|| {
+                let _ = entered.send(());
+                gate.recv().expect("test releases the running job");
+            });
+        });
+        let queued = budget.run_owned_blocking(Some(service.as_ref()), (), move || copied + 1.0);
+        let collect = async move {
+            entered_signal
+                .await
+                .expect("running job entered its safe region");
+            let before = runmat_gc::gc_collection_epoch();
+            runmat_gc::gc_collect_major().expect("collection while a job is queued");
+            assert!(
+                runmat_gc::gc_collection_epoch() > before,
+                "the collection completed instead of deferring"
+            );
+            release.send(()).expect("running job waits on the gate");
+        };
+        let (running, queued, ()) =
+            futures::executor::block_on(futures::future::join3(running, queued, collect));
+        running.expect("running job");
+        assert_eq!(queued.expect("queued job"), 42.0);
     }
 }

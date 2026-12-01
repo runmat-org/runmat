@@ -138,18 +138,9 @@ fn delete_tensor_linear(
     t: Tensor,
     idx: usize,
 ) -> Result<Value, RuntimeError> {
-    let (rows, cols) = dense_linear_dimensions(t.shape());
-    let total = rows
-        .checked_mul(cols)
-        .ok_or_else(|| mex("IndexOutOfBounds", "Index out of bounds"))?;
+    let total = t.len();
     if idx == 0 || idx > total {
         return Err(mex("IndexOutOfBounds", "Index out of bounds"));
-    }
-    if !(rows == 1 || cols == 1) {
-        return Err(mex(
-            "UnsupportedDeletion",
-            "Linear deletion is only supported for vectors",
-        ));
     }
     delete_tensor_at_index_in_context(context, t, idx - 1)
 }
@@ -159,18 +150,9 @@ fn delete_complex_linear(
     t: ComplexTensor,
     idx: usize,
 ) -> Result<Value, RuntimeError> {
-    let total = t
-        .rows()
-        .checked_mul(t.cols())
-        .ok_or_else(|| mex("IndexOutOfBounds", "Index out of bounds"))?;
+    let total = t.len();
     if idx == 0 || idx > total {
         return Err(mex("IndexOutOfBounds", "Index out of bounds"));
-    }
-    if !(t.rows() == 1 || t.cols() == 1) {
-        return Err(mex(
-            "UnsupportedDeletion",
-            "Linear deletion is only supported for vectors",
-        ));
     }
     delete_complex_at_index_in_context(context, t, idx - 1)
 }
@@ -337,10 +319,28 @@ pub async fn assign_tensor_scalar_in_context(
             return Err(mex("SubscriptOutOfBounds", "Subscript out of bounds"));
         }
         if delete {
-            return Err(mex(
-                "UnsupportedDeletion",
-                "Indexed deletion is only supported for linear vector indices",
-            ));
+            if !is_empty_tensor(rhs) {
+                return Err(mex(
+                    "DeletionRequiresEmptyRhs",
+                    "Indexed deletion requires empty RHS",
+                ));
+            }
+            let selectors = [
+                crate::indexing::selectors::SliceSelector::Scalar(i),
+                crate::indexing::selectors::SliceSelector::Scalar(indices[1]),
+            ];
+            let plan = match context {
+                Some(context) => crate::indexing::plan::build_index_plan_in_context(
+                    context,
+                    &selectors,
+                    2,
+                    t.shape(),
+                )?,
+                None => crate::indexing::plan::build_index_plan(&selectors, 2, t.shape())?,
+            };
+            return crate::indexing::write_slice::delete_tensor_with_plan_in_context(
+                context, t, &plan, rhs,
+            );
         }
         if matches!(rhs, Value::Complex(_, _) | Value::ComplexTensor(_)) {
             return dense_scalar::assign_complex(
@@ -847,14 +847,18 @@ mod tests {
         .expect_err("rank-zero cached geometry has no rows");
         assert_eq!(subscript.identifier(), Some("RunMat:SubscriptOutOfBounds"));
 
-        let deletion = block_on(assign_tensor_scalar(
+        // The rank-zero tensor holds one element; deleting it leaves 0×0,
+        // the same as the planned deletion owner.
+        let Value::Tensor(deleted) = block_on(assign_tensor_scalar(
             rank_zero.clone(),
             &[1],
             &Value::Tensor(Tensor::zeros(vec![0, 0])),
             true,
         ))
-        .expect_err("rank-zero cached geometry has no deletable linear index");
-        assert_eq!(deletion.identifier(), Some("RunMat:IndexOutOfBounds"));
+        .expect("rank-zero linear deletion") else {
+            panic!("expected tensor");
+        };
+        assert_eq!(deleted.shape(), [0, 0]);
 
         let rank_one = Tensor::new(vec![1.0, 2.0], vec![2]).expect("rank-one tensor");
         let Value::Tensor(grown) = block_on(assign_tensor_scalar(
@@ -1113,14 +1117,26 @@ mod tests {
             Some("RunMat:SubscriptOutOfBounds")
         );
 
+        // Linear deletion from a sparse matrix leaves a row of survivors.
         let deletion = block_on(assign_sparse_scalar(
             runmat_value::SparseTensor::zeros(2, 2),
             &[1],
             &Value::Tensor(Tensor::zeros(vec![0, 0])),
             true,
         ))
-        .expect_err("matrix linear deletion must remain unsupported");
-        assert_eq!(deletion.identifier(), Some("RunMat:UnsupportedDeletion"));
+        .expect("matrix linear deletion");
+        assert!(matches!(deletion, Value::SparseTensor(ref s) if s.rows == 1 && s.cols == 3));
+        let two_subscripts = block_on(assign_sparse_scalar(
+            runmat_value::SparseTensor::zeros(2, 2),
+            &[1, 2],
+            &Value::Tensor(Tensor::zeros(vec![0, 0])),
+            true,
+        ))
+        .expect_err("two non-colon subscripts");
+        assert_eq!(
+            two_subscripts.identifier(),
+            Some("RunMat:NullAssignmentNonColonIndex")
+        );
 
         let nonempty_deletion = block_on(assign_sparse_scalar(
             sparse.clone(),

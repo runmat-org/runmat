@@ -167,6 +167,37 @@ async fn uint64_empty_builtin(args: crate::call::BuiltinArguments) -> BuiltinRes
 }
 
 #[runtime_builtin(
+    name = "double.empty",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::array::creation::empty"
+)]
+async fn double_empty_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    validate_outputs()?;
+    let shape = parse_shape(&args).await?;
+    build_empty(EmptyClass::Double, shape).await
+}
+#[runtime_builtin(
+    name = "single.empty",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::array::creation::empty"
+)]
+async fn single_empty_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    validate_outputs()?;
+    let shape = parse_shape(&args).await?;
+    build_empty(EmptyClass::Single, shape).await
+}
+#[runtime_builtin(
+    name = "logical.empty",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::array::creation::empty"
+)]
+async fn logical_empty_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
+    validate_outputs()?;
+    let shape = parse_shape(&args).await?;
+    build_empty(EmptyClass::Logical, shape).await
+}
+
+#[runtime_builtin(
     name = "half.empty",
     binding_variant = "default",
     builtin_path = "crate::builtins::array::creation::empty",
@@ -252,6 +283,37 @@ fn split_class_arg(
 }
 
 async fn parse_shape(args: &crate::call::BuiltinArguments) -> BuiltinResult<Vec<usize>> {
+    let values: Vec<Value> = args.iter().cloned().collect();
+    parse_shape_values(&values).await
+}
+
+/// `ClassName.empty(n)`, `ClassName.empty(sz1,...,szN)` and `ClassName.empty(sz)`
+/// for a registered class without its own static `empty` method (the method
+/// lookup selects an authored one first): an object array of the class with the
+/// requested empty size. `None` when `name` is not `Class.empty` for a
+/// registered class.
+pub(crate) async fn registered_class_empty(
+    name: &str,
+    args: &crate::call::BuiltinArguments,
+) -> Option<BuiltinResult<Value>> {
+    let (class, method) = name.rsplit_once('.')?;
+    if method != crate::object::resolve::CLASS_EMPTY_METHOD {
+        return None;
+    }
+    let class = runmat_types::ClassIdentity::new(class).ok()?;
+    crate::class_registry::get_class(&class)?;
+    Some(
+        async {
+            let shape = parse_shape(args).await?;
+            runmat_value::ObjectArray::empty(class, shape)
+                .map(Value::ObjectArray)
+                .map_err(internal_error)
+        }
+        .await,
+    )
+}
+
+async fn parse_shape_values(args: &[Value]) -> BuiltinResult<Vec<usize>> {
     let mut shape = if args.is_empty() {
         vec![0, 0]
     } else if args.len() == 1 {

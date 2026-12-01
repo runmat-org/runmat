@@ -7,10 +7,7 @@
 
 use serde_json::{json, Value};
 
-const PLATE: &str = r#"runmat 0.7
-std 1
-
-part plate {
+const PLATE: &str = r#"part plate {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         l2 = line(start = l1.end, end = [80 mm, 50 mm])
@@ -18,20 +15,17 @@ part plate {
         l4 = line(start = l3.end, end = l1.start)
     }
     feature body = extrude(profile = sketch.s, distance = 10 mm)
-    output plate = { body = feature.body.body, material = "material.aluminum_6061" }
+    output plate = { body = feature.body.body, material = material.aluminum_6061 }
 }
 "#;
 
-const TUBE: &str = r#"runmat 0.7
-std 1
-
-part tube {
+const TUBE: &str = r#"part tube {
     sketch s on origin.yz {
         outer = circle(center = [0 mm, 0 mm], radius = 5 mm)
         inner = circle(center = [0 mm, 0 mm], radius = 4 mm)
     }
     feature body = extrude(profile = sketch.s, distance = 120 mm)
-    output tube = { body = feature.body.body, material = "material.aluminum_6061" }
+    output tube = { body = feature.body.body, material = material.aluminum_6061 }
 }
 "#;
 
@@ -40,7 +34,7 @@ part tube {
 fn skid(sink: f64) -> String {
     let z = 5.0 - sink;
     format!(
-        "runmat 0.7\nstd 1\n\nassembly skid {{\n    use part plate as plate\n    use part tube as left {{\n        fixed = false\n        placement = {{ placement = offset, offset = {{ translation = [0 mm, 10 mm, -20 mm] }} }}\n    }}\n    use part tube as right {{\n        fixed = false\n        placement = {{ placement = offset, offset = {{ translation = [0 mm, 40 mm, -20 mm] }} }}\n    }}\n    connector under_left = {{ occurrence = [{{ name = plate }}], anchor = {{ anchor = explicit, offset = {{ translation = [-20 mm, 10 mm, 0 mm] }} }} }}\n    connector under_right = {{ occurrence = [{{ name = plate }}], anchor = {{ anchor = explicit, offset = {{ translation = [-20 mm, 40 mm, 0 mm] }} }} }}\n    connector left_top = {{ occurrence = [{{ name = left }}], anchor = {{ anchor = explicit, offset = {{ translation = [0 mm, 0 mm, {z} mm] }} }} }}\n    connector right_top = {{ occurrence = [{{ name = right }}], anchor = {{ anchor = explicit, offset = {{ translation = [0 mm, 0 mm, {z} mm] }} }} }}\n    mate left_mount = {{ kind = {{ mate = fasten }}, a = under_left, b = left_top }}\n    mate right_mount = {{ kind = {{ mate = fasten }}, a = under_right, b = right_top }}\n}}\n"
+        "import {{ plate }} from \"./plate.part\"\nimport {{ tube }} from \"./tube.part\"\n\nassembly skid {{\n    instance plate : plate\n    instance left : tube = {{\n        fixed = false\n        placement = offset(translation = [0 mm, 10 mm, -20 mm])\n    }}\n    instance right : tube = {{\n        fixed = false\n        placement = offset(translation = [0 mm, 40 mm, -20 mm])\n    }}\n    connector under_left = {{ occurrence = [{{ name = plate }}], anchor = explicit(offset = {{ translation = [-20 mm, 10 mm, 0 mm] }}) }}\n    connector under_right = {{ occurrence = [{{ name = plate }}], anchor = explicit(offset = {{ translation = [-20 mm, 40 mm, 0 mm] }}) }}\n    connector left_top = {{ occurrence = [{{ name = left }}], anchor = explicit(offset = {{ translation = [0 mm, 0 mm, {z} mm] }}) }}\n    connector right_top = {{ occurrence = [{{ name = right }}], anchor = explicit(offset = {{ translation = [0 mm, 0 mm, {z} mm] }}) }}\n    mate left_mount = {{ kind = {{ mate = fasten }}, a = under_left, b = left_top }}\n    mate right_mount = {{ kind = {{ mate = fasten }}, a = under_right, b = right_top }}\n}}\n"
     )
 }
 
@@ -141,7 +135,7 @@ fn mates_place_the_tubes_and_inspect_finds_a_sunk_tube_overlapping() {
 
 #[test]
 fn an_overview_here_lists_the_drawing_and_assembly_that_use_a_part_without_regenerating_them() {
-    let drawing = "runmat 0.7\nstd 1\n\ndrawing tube {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [{ label = \"Title\", source = { source = literal, text = \"Tube\" } }] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = { part = tube }, at = [200, 150], display = hidden_lines)\n}\n";
+    let drawing = "import { tube } from \".\"\n\ndrawing tube {\n    format a3 = { size = iso(name = A3), title_block = [{ label = \"Title\", source = literal(text = \"Tube\") }] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view front = standard(orientation = front, model = tube, at = [200, 150] mm, display = hidden_lines)\n    }\n}\n";
     let clear = skid(0.0);
     let files = [
         ("/p/plate.part", PLATE),
@@ -245,10 +239,7 @@ fn on_the_drone_a_change_checks_only_its_pairs_and_a_ray_finds_the_lower_shell()
 
 /// A skid clamp: a 12 mm block, 14 wide and 20 tall, with a 8.2 mm bore along it 5 mm above
 /// its base.
-const CLAMP: &str = r#"runmat 0.7
-std 1
-
-part skid_clamp {
+const CLAMP: &str = r#"part skid_clamp {
     sketch s on origin.yz {
         l1 = line(start = [-7 mm, 0 mm], end = [7 mm, 0 mm])
         l2 = line(start = l1.end, end = [7 mm, 20 mm])
@@ -257,21 +248,18 @@ part skid_clamp {
         bore = circle(center = [0 mm, 5 mm], radius = 4.1 mm)
     }
     feature body = extrude(profile = sketch.s, distance = 12 mm)
-    output clamp = { body = feature.body.body, material = "material.aluminum_6061" }
+    output clamp = { body = feature.body.body, material = material.aluminum_6061 }
 }
 "#;
 
 /// A carbon skid tube, 8 mm outside, 100 mm long.
-const SKID_TUBE: &str = r#"runmat 0.7
-std 1
-
-part skid_tube {
+const SKID_TUBE: &str = r#"part skid_tube {
     sketch s on origin.yz {
         outer = circle(center = [0 mm, 0 mm], radius = 4 mm)
         inner = circle(center = [0 mm, 0 mm], radius = 3.4 mm)
     }
     feature body = extrude(profile = sketch.s, distance = 100 mm)
-    output tube = { body = feature.body.body, material = "material.aluminum_6061" }
+    output tube = { body = feature.body.body, material = material.aluminum_6061 }
 }
 "#;
 
@@ -386,16 +374,13 @@ fn on_the_drone_a_clamp_seats_under_the_belly_and_a_tube_in_its_bore_in_two_call
 }
 
 /// A 120 mm carbon skid tube, 8 mm outside.
-const LONG_TUBE: &str = r#"runmat 0.7
-std 1
-
-part skid_tube_long {
+const LONG_TUBE: &str = r#"part skid_tube_long {
     sketch s on origin.yz {
         outer = circle(center = [0 mm, 0 mm], radius = 4 mm)
         inner = circle(center = [0 mm, 0 mm], radius = 3.4 mm)
     }
     feature body = extrude(profile = sketch.s, distance = 120 mm)
-    output tube = { body = feature.body.body, material = "material.aluminum_6061" }
+    output tube = { body = feature.body.body, material = material.aluminum_6061 }
 }
 "#;
 
@@ -555,23 +540,28 @@ fn on_the_drone_two_tubes_in_four_levelled_clamps_overlap_nothing_and_each_seati
     let check = tool("design.check", json!({ "path": assembly }), &files);
     assert_eq!(check["data"]["errors"], 0, "{check:#}");
     eprintln!("clamp heights {heights:?} mm; seconds per seating {seconds:?}");
-    // The first seating regenerates the assembly's bodies; each later one reuses them and takes
-    // about 3 s here (the median, so a busy machine's odd slow call doesn't fail it; a seating
-    // that regenerates its neighbours again takes about 50 s).
+    // The first seating regenerates the assembly's bodies; each later one reuses them. The
+    // first seating is this machine's calibration, so the budget scales with the runner: a
+    // later seating takes about 1/20 of it (10-13 s after 220-320 s on the shared GCP CI
+    // slots, about 3 s on a dedicated 16-core runner), and a seating that regenerates its
+    // neighbours again does the first seating's kind of work (about 50 s where a reuse takes
+    // 3 s). The median keeps a busy machine's odd slow call from failing the test.
+    let first = seconds[0].1;
     let mut later: Vec<f64> = seconds[1..].iter().map(|(_, s)| *s).collect();
     later.sort_by(f64::total_cmp);
     let median = later[later.len() / 2];
     assert!(
-        median < 10.0,
-        "the median seating after the first took {median:.1} s: {seconds:?}"
+        median < first / 4.0,
+        "the median seating after the first took {median:.1} s, more than a quarter of the \
+         first seating's {first:.1} s: {seconds:?}"
     );
 }
 
 #[test]
 fn a_block_seated_under_a_plate_stops_its_offset_short_and_pressed_in_reports_the_overlap_volume() {
-    const BLOCK: &str = "runmat 0.7\nstd 1\n\npart block {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = l1.end, end = [20 mm, 10 mm])\n        l3 = line(start = l2.end, end = [0 mm, 10 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature box = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
+    const BLOCK: &str = "part block {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = l1.end, end = [20 mm, 10 mm])\n        l3 = line(start = l2.end, end = [0 mm, 10 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature box = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
     // The plate lifted to z = 100 mm, fixed.
-    const RIG: &str = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part plate as plate {\n        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 100 mm] } }\n    }\n}\n";
+    const RIG: &str = "import { plate } from \".\"\n\nassembly rig {\n    instance plate : plate = {\n        placement = offset(translation = [0 mm, 0 mm, 100 mm])\n    }\n}\n";
     let files = [
         ("/p/plate.part", PLATE),
         ("/p/mech/block.part", BLOCK),
@@ -623,10 +613,7 @@ fn a_block_seated_under_a_plate_stops_its_offset_short_and_pressed_in_reports_th
 /// A landing-gear leg, sketched square to the tube and extruded 8 mm along it: a 16 × 4 mm pad
 /// on top, a web down and 25 mm out toward -y, and a foot 38 mm down holding the tube's 8.4 mm
 /// bore (the `bore` region). Its box's top is centred 12.5 mm out from the pad.
-const LEG: &str = r#"runmat 0.7
-std 1
-
-part skid_leg {
+const LEG: &str = r#"part skid_leg {
     sketch s on origin.yz {
         l1 = line(start = [8 mm, 0 mm], end = [-8 mm, 0 mm])
         l2 = line(start = l1.end, end = [-33 mm, -30 mm])
@@ -638,22 +625,19 @@ part skid_leg {
         bore = circle(center = [-25 mm, -38 mm], radius = 4.2 mm)
     }
     feature body = extrude(profile = sketch.s, distance = 8 mm)
-    output leg = { body = feature.body.body, material = "material.aluminum_6061" }
-    region bore : face = { select = [feature.body.face.side(s.bore)], expect = at_least_one }
+    output leg = { body = feature.body.body, material = material.aluminum_6061 }
+    region bore : face = { select = [feature.body.face.side(s.bore)], expect = one_or_more }
 }
 "#;
 
 /// A 160 mm carbon skid tube, 8 mm outside.
-const SKID_160: &str = r#"runmat 0.7
-std 1
-
-part skid_tube_160 {
+const SKID_160: &str = r#"part skid_tube_160 {
     sketch s on origin.yz {
         outer = circle(center = [0 mm, 0 mm], radius = 4 mm)
         inner = circle(center = [0 mm, 0 mm], radius = 3.4 mm)
     }
     feature body = extrude(profile = sketch.s, distance = 160 mm)
-    output tube_160 = { body = feature.body.body, material = "material.aluminum_6061" }
+    output tube_160 = { body = feature.body.body, material = material.aluminum_6061 }
 }
 "#;
 

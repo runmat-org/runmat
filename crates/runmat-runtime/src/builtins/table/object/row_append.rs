@@ -458,8 +458,11 @@ impl TabularRowAppend {
             }
         }
         let props = table_public_properties(source)?;
-        if !matches!(props.fields.get(ROW_NAMES), Some(Value::StringArray(names)) if names.data().is_empty())
-            && !matches!(props.fields.get(ROW_NAMES), Some(Value::Cell(names)) if names.data().is_empty())
+        if !props
+            .fields
+            .get(ROW_NAMES)
+            .and_then(TextList::read)
+            .is_some_and(|names| names.is_empty())
         {
             return Err(invalid_variable(
                 "streamed row append requires unnamed rows; unique names across discarded batches need a separate index",
@@ -494,22 +497,14 @@ impl TabularRowAppend {
                 continue;
             };
             let output = if matches!(field, VARIABLE_UNITS | VARIABLE_DESCRIPTIONS) {
-                let Value::StringArray(elements) = input else {
-                    return Err(invalid_variable(
-                        "row append requires typed variable metadata",
-                    ));
-                };
-                if elements.data().len() != names.len() {
+                let elements = text_list_names(input, field)?;
+                if elements.iter().all(String::is_empty) {
+                    continue;
+                }
+                if elements.len() != names.len() {
                     return Err(invalid_variable(
                         "row append variable metadata has the wrong width",
                     ));
-                }
-                if elements
-                    .data()
-                    .iter()
-                    .all(|entry| entry.as_str() == Some(""))
-                {
-                    continue;
                 }
                 let ordered = self
                     .names
@@ -518,19 +513,19 @@ impl TabularRowAppend {
                         names
                             .iter()
                             .position(|candidate| candidate == name)
-                            .map(|index| elements.data()[index].clone())
+                            .map(|index| elements[index].clone())
                             .ok_or_else(|| {
                                 invalid_variable("row append variable metadata cannot be aligned")
                             })
                     })
-                    .collect::<BuiltinResult<_>>()?;
-                Value::StringArray(
-                    StringArray::from_elements_unbounded(ordered, vec![1, names.len()])
-                        .map_err(invalid_variable)?,
-                )
+                    .collect::<BuiltinResult<Vec<_>>>()?;
+                variable_metadata_cell(Some(runtime), &ordered)?
+                    .into_value_and_lease()
+                    .0
             } else {
                 let empty_text = field == DESCRIPTION
-                    && matches!(input, Value::String(value) if value.as_str() == Some(""));
+                    && (matches!(input, Value::String(value) if value.as_str() == Some(""))
+                        || matches!(input, Value::CharArray(chars) if chars.data().is_empty()));
                 let empty = empty_text
                     || value_dimensions_borrowed(input)
                         .is_ok_and(|dimensions| dimensions.as_slice().contains(&0));

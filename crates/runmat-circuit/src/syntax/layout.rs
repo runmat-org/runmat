@@ -5,9 +5,6 @@
 //! comparator settings the board was last updated with.
 //!
 //! ```text
-//! runmat 0.7
-//! std 1
-//!
 //! layout ctl {
 //!     sync {
 //!         version = 1
@@ -42,11 +39,9 @@
 
 use crate::eco::{BoardSync, ComparatorOptions, Difference, SyncedComponent};
 use crate::layout::Board;
-use runmat_design_syntax::ast::{Expr, Headed, Item, Statement};
-use runmat_design_syntax::json::{
-    is_bare_word, lower_expr, print_json, quote, Json, PlainData, INDENT,
-};
-use runmat_design_syntax::{parse_source, Dialect, FeaSyntaxDiagnostic, FeaSyntaxDiagnosticKind};
+use runmat_language::ast::{Expr, Headed, Item, Statement};
+use runmat_language::json::{is_bare_word, lower_expr, print_json, quote, Json, PlainData, INDENT};
+use runmat_language::{parse_source, Dialect, FeaSyntaxDiagnostic};
 use runmat_types::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -54,6 +49,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// package and `sync { }` statements). The highlighter is generated from this table.
 pub mod words {
     pub const LAYOUT: &str = "layout";
+    /// `circuit = io`: the imported circuit the layout lays out.
+    pub const CIRCUIT: &str = "circuit";
     pub const SYNC: &str = "sync";
     pub const VERSION: &str = "version";
     pub const COMPARE: &str = "compare";
@@ -74,6 +71,11 @@ pub mod words {
     pub const NET: &str = "net";
     pub const ROOM: &str = "room";
     pub const FIDUCIAL: &str = "fiducial";
+    /// `route GND = { tracks = [ … ], vias = [ … ] }`: a net's copper.
+    pub const ROUTE: &str = "route";
+    /// A route's lists, and the site words of their elements (`track[3]`, `arc[0]`, `via[7]`).
+    pub const TRACKS: &str = "tracks";
+    pub const VIAS: &str = "vias";
     pub const TRACK: &str = "track";
     pub const ARC: &str = "arc";
     pub const VIA: &str = "via";
@@ -107,9 +109,7 @@ pub mod words {
         NET,
         ROOM,
         FIDUCIAL,
-        TRACK,
-        ARC,
-        VIA,
+        ROUTE,
         POUR,
         KEEPOUT,
         TEXT,
@@ -191,12 +191,8 @@ pub struct ParsedLayout {
     pub diagnostics: Vec<FeaSyntaxDiagnostic>,
 }
 
-fn diagnostic(span: Span, message: impl Into<String>) -> FeaSyntaxDiagnostic {
-    FeaSyntaxDiagnostic {
-        kind: FeaSyntaxDiagnosticKind::InvalidExpression,
-        span,
-        message: message.into(),
-    }
+fn diagnostic(code: &str, span: Span, message: impl Into<String>) -> FeaSyntaxDiagnostic {
+    FeaSyntaxDiagnostic::coded(code, span, message)
 }
 
 type Read<T> = Result<T, FeaSyntaxDiagnostic>;
@@ -221,6 +217,7 @@ pub fn parse_layout(path: &str, source: &str) -> ParsedLayout {
         }
         if seen {
             out.diagnostics.push(diagnostic(
+                "circuit.declaration.duplicate",
                 declaration.keyword_span(),
                 "a file holds one `layout`",
             ));
@@ -231,6 +228,7 @@ pub fn parse_layout(path: &str, source: &str) -> ParsedLayout {
         let stem = Dialect::CircuitLayout.stem(path);
         if !path.is_empty() && name != stem {
             out.diagnostics.push(diagnostic(
+                "circuit.declaration.name_mismatch",
                 declaration.name().map_or(declaration.span(), |n| n.span()),
                 format!("this layout is named `{name}`; its file is `{stem}`"),
             ));
@@ -249,6 +247,7 @@ pub fn parse_layout(path: &str, source: &str) -> ParsedLayout {
             }
             if out.section.is_some() {
                 out.diagnostics.push(diagnostic(
+                    "circuit.layout.invalid",
                     section.keyword_span(),
                     "a layout holds one `sync` section",
                 ));
@@ -256,8 +255,11 @@ pub fn parse_layout(path: &str, source: &str) -> ParsedLayout {
             }
             out.section = Some(statement.span());
             if let Some(name) = section.name() {
-                out.diagnostics
-                    .push(diagnostic(name.span(), "the `sync` section takes no name"));
+                out.diagnostics.push(diagnostic(
+                    "circuit.layout.invalid",
+                    name.span(),
+                    "the `sync` section takes no name",
+                ));
             }
             let statements = section.block().map(|b| b.statements()).unwrap_or_default();
             let mut reader = SectionReader::default();
@@ -270,6 +272,7 @@ pub fn parse_layout(path: &str, source: &str) -> ParsedLayout {
     }
     if !seen {
         out.diagnostics.push(diagnostic(
+            "circuit.layout.invalid",
             Span::default(),
             "expected a `layout <name> { … }` declaration",
         ));
@@ -318,10 +321,13 @@ impl SectionReader {
                     };
                     match read {
                         Some(v) if version.is_none() => version = Some((v, statement.span())),
-                        Some(_) => self
-                            .diagnostics
-                            .push(diagnostic(statement.span(), "`version` is given twice")),
+                        Some(_) => self.diagnostics.push(diagnostic(
+                            "circuit.record.duplicate_field",
+                            statement.span(),
+                            "`version` is given twice",
+                        )),
                         None => self.diagnostics.push(diagnostic(
+                            "circuit.layout.invalid",
                             statement.span(),
                             "`version` is a whole number: `version = 1`",
                         )),
@@ -332,6 +338,7 @@ impl SectionReader {
         match version {
             None => {
                 self.diagnostics.push(diagnostic(
+                    "circuit.layout.invalid",
                     span,
                     format!("the sync section starts with `version = {SYNC_VERSION}`"),
                 ));
@@ -339,6 +346,7 @@ impl SectionReader {
             }
             Some((v, at)) if v > SYNC_VERSION => {
                 self.diagnostics.push(diagnostic(
+                    "circuit.layout.invalid",
                     at,
                     format!(
                         "this sync section is version {v}, written by a newer RunMat; this \
@@ -348,7 +356,7 @@ impl SectionReader {
                 return;
             }
             Some((v, at)) if v != SYNC_VERSION => {
-                self.diagnostics.push(diagnostic(
+                self.diagnostics.push(diagnostic("circuit.layout.invalid", 
                     at,
                     format!("there is no sync section version {v}; this release reads version {SYNC_VERSION}"),
                 ));
@@ -362,8 +370,11 @@ impl SectionReader {
                 Statement::Assignment(a) if a.target() == [words::VERSION] => {}
                 Statement::Assignment(a) if a.target() == [words::COMPARE] => {
                     if compare_seen {
-                        self.diagnostics
-                            .push(diagnostic(at, "`compare` is given twice"));
+                        self.diagnostics.push(diagnostic(
+                            "circuit.record.duplicate_field",
+                            at,
+                            "`compare` is given twice",
+                        ));
                         continue;
                     }
                     compare_seen = true;
@@ -380,6 +391,7 @@ impl SectionReader {
                     self.note(result);
                 }
                 _ => self.diagnostics.push(diagnostic(
+                    "circuit.layout.invalid",
                     at,
                     "expected `version`, `compare`, `footprint`, `component`, `net_class`, \
                      `diff_pair` or `component_class`",
@@ -406,6 +418,7 @@ impl SectionReader {
                         keys::PADS => component.pads = string_map(v, at)?,
                         other => {
                             return Err(diagnostic(
+                                "circuit.layout.invalid",
                                 at,
                                 format!("a synced component has no `{other}`"),
                             ))
@@ -426,6 +439,7 @@ impl SectionReader {
                         "n" => n = Some(string(v, at)?),
                         other => {
                             return Err(diagnostic(
+                                "circuit.layout.invalid",
                                 at,
                                 format!("a differential pair has no `{other}`"),
                             ))
@@ -433,7 +447,11 @@ impl SectionReader {
                     }
                 }
                 let (Some(p), Some(n)) = (p, n) else {
-                    return Err(diagnostic(at, "a differential pair is `{ p = …, n = … }`"));
+                    return Err(diagnostic(
+                        "circuit.layout.invalid",
+                        at,
+                        "a differential pair is `{ p = …, n = … }`",
+                    ));
                 };
                 sync.diff_pairs.insert(name.clone(), (p, n)).is_some()
             }
@@ -443,49 +461,71 @@ impl SectionReader {
                 .is_some(),
             other => {
                 return Err(diagnostic(
+                    "circuit.layout.invalid",
                     at,
                     format!("`{other}` does not start a sync statement"),
                 ))
             }
         };
         if taken {
-            return Err(diagnostic(at, format!("{word} `{name}` is given twice")));
+            return Err(diagnostic(
+                "circuit.record.duplicate_field",
+                at,
+                format!("{word} `{name}` is given twice"),
+            ));
         }
         Ok(())
     }
 }
 
 fn value(expr: Option<Expr>, at: Span) -> Read<Json> {
-    let expr = expr.ok_or_else(|| diagnostic(at, "expected `= <value>`"))?;
+    let expr =
+        expr.ok_or_else(|| diagnostic("circuit.layout.invalid", at, "expected `= <value>`"))?;
     lower_expr(&expr, &PlainData, "", &mut Vec::new())
-        .map_err(|error| diagnostic(error.span, error.message))
+        .map_err(|error| diagnostic("circuit.layout.invalid", error.span, error.message))
 }
 
 fn string(value: &Json, at: Span) -> Read<String> {
     match value {
         Json::String(s) => Ok(s.clone()),
-        _ => Err(diagnostic(at, "expected a name or quoted text")),
+        _ => Err(diagnostic(
+            "circuit.layout.invalid",
+            at,
+            "expected a name or quoted text",
+        )),
     }
 }
 
 fn boolean(value: &Json, at: Span) -> Read<bool> {
     match value {
         Json::Bool(b) => Ok(*b),
-        _ => Err(diagnostic(at, "expected `true` or `false`")),
+        _ => Err(diagnostic(
+            "circuit.layout.invalid",
+            at,
+            "expected `true` or `false`",
+        )),
     }
 }
 
 fn strings(value: &Json, at: Span) -> Read<Vec<String>> {
     match value {
         Json::Array(items) => items.iter().map(|v| string(v, at)).collect(),
-        _ => Err(diagnostic(at, "expected a list `[ … ]`")),
+        _ => Err(diagnostic(
+            "circuit.layout.invalid",
+            at,
+            "expected a list `[ … ]`",
+        )),
     }
 }
 
 fn record(value: &Json, at: Span) -> Read<&[(String, Json)]> {
     match value {
         Json::Object(entries) => Ok(entries),
-        _ => Err(diagnostic(at, "expected a record `{ … }`")),
+        _ => Err(diagnostic(
+            "circuit.layout.invalid",
+            at,
+            "expected a record `{ … }`",
+        )),
     }
 }
 
@@ -504,6 +544,7 @@ fn read_compare(value: &Json, at: Span) -> Read<ComparatorOptions> {
                 for word in strings(v, at)? {
                     let d = Difference::parse(&word).ok_or_else(|| {
                         diagnostic(
+                            "circuit.layout.invalid",
                             at,
                             format!(
                                 "`{word}` is not a difference type; expected one of {}",
@@ -523,6 +564,7 @@ fn read_compare(value: &Json, at: Span) -> Read<ComparatorOptions> {
             keys::CLASSES_PER_CHANNEL => o.classes_per_channel = boolean(v, at)?,
             other => {
                 return Err(diagnostic(
+                    "circuit.layout.invalid",
                     at,
                     format!("the comparator has no setting `{other}`"),
                 ))
@@ -631,7 +673,7 @@ pub fn print_sync(section: &SyncSection, depth: usize) -> String {
 /// A new `.circuit.layout` file holding only the section.
 pub fn print_layout(layout: &str, section: &SyncSection) -> String {
     format!(
-        "runmat 0.7\nstd 1\n\n{} {} {{\n{INDENT}{}\n}}\n",
+        "{} {} {{\n{INDENT}{}\n}}\n",
         words::LAYOUT,
         name(layout),
         print_sync(section, 1)
@@ -657,6 +699,7 @@ pub fn write_sync(
     }
     let Some(block) = parsed.block else {
         return Err(vec![diagnostic(
+            "circuit.layout.invalid",
             Span::default(),
             "the layout declaration has no `{ … }` block",
         )]);
@@ -775,9 +818,11 @@ mod tests {
 
     #[test]
     fn writing_replaces_only_the_section() {
-        let before = "runmat 0.7\nstd 1\n\n// The controller board.\nlayout ctl {\n    outline = \"keep me\"\n}\n";
+        let before = "// The controller board.\nlayout ctl {\n    outline = \"keep me\"\n}\n";
         let added = write_sync("ctl.circuit.layout", before, &sample()).unwrap();
-        assert!(added.starts_with("runmat 0.7\nstd 1\n\n// The controller board.\nlayout ctl {\n    outline = \"keep me\"\n    sync {\n"));
+        assert!(added.starts_with(
+            "// The controller board.\nlayout ctl {\n    outline = \"keep me\"\n    sync {\n"
+        ));
         assert!(added.ends_with("    }\n}\n"));
         let parsed = parse_layout("ctl.circuit.layout", &added);
         assert_eq!(parsed.sync, Some(sample()));

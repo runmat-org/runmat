@@ -63,10 +63,6 @@ async fn run_cli_inner(
         }
     }
     if cli.generate_config {
-        #[cfg(target_os = "macos")]
-        if cli.has_script_vault_opt_in() {
-            anyhow::bail!("Script vault access cannot be combined with configuration export");
-        }
         let sample_config = ConfigLoader::generate_sample_config();
         println!("{sample_config}");
         return Ok(());
@@ -76,14 +72,6 @@ async fn run_cli_inner(
     apply_cli_overrides(&mut resolved.config, &cli, &sources);
     mark_cli_sources(&mut resolved, &cli, &sources);
     let config = resolved.config;
-
-    #[cfg(target_os = "macos")]
-    if cli.has_script_vault_opt_in() {
-        // Vault commands own a fresh local host. Bypass logging, telemetry,
-        // graphics and ordinary worker/FEA host installation.
-        configure_gc_from_config(&config)?;
-        return dispatch::dispatch(&cli, &config).await;
-    }
 
     // Configuration inspection/editing must not initialize execution, GPU or
     // collectors. The values and sources here include explicit CLI overrides.
@@ -446,13 +434,12 @@ fn configure_analysis_from_config(config: &RunMatRuntimeConfig) -> Result<()> {
             .study_artifact_root
             .clone()
             .or_else(|| Some(artifact_root.join("studies"))),
-        // The run's admitted memory (the shared machine-capacity authority).
-        publication_staging_bytes: Some(
-            runmat_execution_runner_native::publication_staging_bytes()
-                .map_err(|err| anyhow::anyhow!("Failed to size FEA publication memory: {err}"))?,
-        ),
+        // No cap: each publication stages within its run's admitted memory.
+        publication_staging_cap_bytes: None,
     })
     .map_err(|err| anyhow::anyhow!("Failed to configure FEA runtime: {err}"))?;
+    // Result reads before the first run stage within this machine's memory (the runtime's
+    // default); each run installs its own pool.
     Ok(())
 }
 

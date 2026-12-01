@@ -16,6 +16,8 @@ use runmat_thread_local::runmat_thread_local;
 use runmat_value::Value;
 use std::collections::{HashMap, HashSet};
 
+#[path = "builtins/declared_arity.rs"]
+mod declared_arity;
 #[path = "builtins/dynamic_base_target.rs"]
 mod dynamic_base_target;
 #[path = "builtins/eval_hir_sites.rs"]
@@ -40,7 +42,7 @@ pub use source_evaluation::{
     evaluate_session_source_with_dynamic_admission_in_context, DynamicSessionEvalAdmission,
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum VmIntrinsicBuiltin {
     Nargin,
     Nargout,
@@ -229,6 +231,7 @@ pub fn vm_intrinsic_builtin(
     name: &str,
     arg_count: usize,
     invocation_arity: runmat_runtime::context::RuntimeInvocationArity,
+    function_registry: &FunctionRegistry,
 ) -> Result<Value, RuntimeError> {
     let Some(intrinsic) = VmIntrinsicBuiltin::classify(name) else {
         return Err(mex(
@@ -238,6 +241,15 @@ pub fn vm_intrinsic_builtin(
     };
     let args = collect_call_args(stack, arg_count)?;
     match intrinsic {
+        // nargin(fun) / nargout(fun): the declared count of another function.
+        VmIntrinsicBuiltin::Nargin | VmIntrinsicBuiltin::Nargout if args.len() == 1 => {
+            let side = if intrinsic == VmIntrinsicBuiltin::Nargin {
+                declared_arity::DeclaredSide::Inputs
+            } else {
+                declared_arity::DeclaredSide::Outputs
+            };
+            declared_arity::declared_count(function_registry, side, &args[0]).map(Value::Num)
+        }
         VmIntrinsicBuiltin::Nargin => {
             validate_intrinsic_arg_count(intrinsic.name(), args.len(), 0)?;
             let (nin, _) = invocation_arity.intrinsic_counts();
@@ -2159,7 +2171,7 @@ fn compile_dynamic_workspace_eval_inner_typed(
             .iter()
             .map(|(name, id)| (name.clone(), *id)),
     );
-    let lowering = runmat_hir::lower(
+    let mut lowering = runmat_hir::lower(
         ast,
         &runmat_hir::LoweringContext::new(lowering_bindings)
             .with_bound_functions(&bound_names)
@@ -2174,9 +2186,20 @@ fn compile_dynamic_workspace_eval_inner_typed(
             &format!("{builtin}: lowering error: {err}"),
         ),
     })?;
-    let Some(entrypoint) = lowering.assembly.entrypoints.first() else {
+    let Some(entrypoint) = lowering.assembly.entrypoints.first().cloned() else {
         return Ok(None);
     };
+    if requested_outputs > 0 {
+        // `x = eval(expression)` evaluates the expression for its value: a
+        // call in it requests one output and the result never goes to ans.
+        // Without the entrypoint's statement-result binding, MIR lowers the
+        // terminal expression statement as a value whose Pop the result
+        // capture below converts into the retained slot.
+        lowering
+            .assembly
+            .statement_result_bindings
+            .remove(&entrypoint.target);
+    }
     let mir = runmat_mir::lowering::lower_assembly(&lowering.assembly).map_err(|err| {
         mex(
             "DynamicWorkspaceLower",
@@ -2614,9 +2637,24 @@ fn remap_instr_slots(instr: &mut Instr, slot_remap: &HashMap<usize, usize>) {
             }
         }
         Instr::EmitStackTop { label } => remap_emit_label(label, slot_remap),
+        Instr::PublishAutomaticStatement { ans_slot, .. } => remap_slot(ans_slot, slot_remap),
+        Instr::CallAutomaticStatement {
+            capture_slots: Some(capture_slots),
+            ..
+        } => {
+            for slot in capture_slots {
+                remap_slot(slot, slot_remap);
+            }
+        }
         Instr::EmitVar { var_index, label } => {
             remap_slot(var_index, slot_remap);
             remap_emit_label(label, slot_remap);
+        }
+        Instr::PlanRangeLoop { slots, .. } | Instr::NextRangeLoop { slots, .. } => {
+            *slots = slots.map(|mut slot| {
+                remap_slot(&mut slot, slot_remap);
+                slot
+            });
         }
         _ => {}
     }
@@ -2928,6 +2966,9 @@ mod tests {
         let empty_bindings = HashMap::new();
         remap_dynamic_workspace_slots(&mut literal, &empty_bindings, 8)
             .expect("reserve unnamed target extent");
+        // `1;` binds ans like a displayed statement, so its remapped locals
+        // can sit past the target extent; the result slot follows both.
+        let result_slot = literal.var_count.max(8);
         let literal_result = retain_dynamic_result_slot(
             &mut literal,
             1,
@@ -2941,11 +2982,11 @@ mod tests {
         assert_eq!(
             literal_result,
             Some(DynamicEvalResult {
-                slot: 8,
+                slot: result_slot,
                 source_display: false,
             })
         );
-        assert_eq!(literal.var_count, 9);
+        assert_eq!(literal.var_count, result_slot + 1);
 
         let mut named = compile_test_source("x = 1;");
         let named_binding = HashMap::from([("x".to_string(), 0)]);

@@ -1,5 +1,8 @@
 // Hero study of /physics/conjugate-heat-transfer: a 200 x 100 x 12 mm aluminium cold plate with
 // two 10 x 4 mm water passages, heated across its top face.
+
+import { water, aluminum } from "./cold-plate.materials.module"
+
 geometry plate {
     file = "./geometry/cold-plate.step"
     units = m
@@ -18,32 +21,6 @@ mesh plate on geometry.plate {
         order = linear
         target_size = 0.002 m
         maximum_deviation = 0.0002 m
-    }
-}
-
-material water {
-    mass_density = 997 kg/m^3
-    fluid {
-        law = incompressible_newtonian
-        dynamic_viscosity = 0.00089 Pa*s
-    }
-    thermal {
-        reference_temperature = 293.15 K
-        modulus_temperature_coefficient = 0 K^-1
-        conductivity = 0.6 W/m/K
-        specific_heat = 4180 J/kg/K
-        expansion_coefficient = 0.0002 K^-1
-    }
-}
-
-material aluminum {
-    mass_density = 2700 kg/m^3
-    thermal {
-        reference_temperature = 293.15 K
-        modulus_temperature_coefficient = 0 K^-1
-        conductivity = 167 W/m/K
-        specific_heat = 896 J/kg/K
-        expansion_coefficient = 0.000023 K^-1
     }
 }
 

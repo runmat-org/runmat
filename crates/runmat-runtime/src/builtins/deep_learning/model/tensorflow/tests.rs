@@ -842,6 +842,7 @@ const IMAGE_BIAS: &str = "conv2d/bias/.ATTRIBUTES/VARIABLE_VALUE";
 #[cfg(not(target_arch = "wasm32"))]
 enum SpatialTail<'a> {
     Pool(&'a str),
+    MaxPool(&'a str),
     Linear,
     Softmax,
     Classifier { batch: i64, int64_content: bool },
@@ -1024,8 +1025,13 @@ fn spatial_model(
             serving.push(unary("probabilities", "Softmax", "relu:activations:0"));
             ("probabilities:softmax:0", &dims)
         }
-        Some(SpatialTail::Pool(mode)) => {
-            let mut avg = unary("avg", "AvgPool", "relu:activations:0");
+        Some(tail @ (SpatialTail::Pool(_) | SpatialTail::MaxPool(_))) => {
+            let (op, mode) = match tail {
+                SpatialTail::Pool(mode) => ("AvgPool", mode),
+                SpatialTail::MaxPool(mode) => ("MaxPool", mode),
+                _ => unreachable!(),
+            };
+            let mut avg = unary("avg", op, "relu:activations:0");
             for (key, values) in [("ksize", [1, 2, 2, 1]), ("strides", [1, 1, 2, 1])] {
                 let mut list = Vec::new();
                 bytes(&mut list, 3, values);
@@ -1319,6 +1325,41 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
             output.as_f32_slice().unwrap(),
             [1., 1., 1., 1., big, big, 7., 17., 27., 37., 47., 57.]
         );
+    }
+
+    // R2026a importTensorFlowNetwork maps MaxPool to maxPooling2dLayer.
+    // The ReLU planes above pooled by 2x2 windows with strides [1 2]: SAME
+    // pads one row at the bottom and one column at the right.
+    for (padding, shape, expected) in [
+        (
+            "SAME",
+            [2, 2, 2],
+            &[64., 64., 6., 6., 36., 36., 54., 54.][..],
+        ),
+        ("VALID", [1, 1, 2], &[64., 36.][..]),
+    ] {
+        std::fs::write(
+            directory.path().join("saved_model.pb"),
+            spatial_model(&hwio, None, false, Some(SpatialTail::MaxPool(padding))),
+        )
+        .unwrap();
+        let net = import("dlnetwork", Some(image_size(3.))).unwrap();
+        let Value::Object(network) = net.value() else {
+            panic!("typed max-pooled dlnetwork");
+        };
+        let Some(Value::ObjectArray(layers)) = network.property("Layers") else {
+            panic!("typed layer column");
+        };
+        let Some(Value::Object(pool)) = layers.data().last() else {
+            panic!("typed max pooling layer");
+        };
+        assert!(pool.class_name().is(K::MaxPooling2D.class()));
+        let pooled = predict(net.value());
+        let Value::Tensor(pooled) = pooled.value() else {
+            panic!("max-pooled image tensor");
+        };
+        assert_eq!(pooled.shape(), shape);
+        assert_eq!(pooled.as_f32_slice(), Some(expected));
     }
 
     for (padding, shape, expected) in [
@@ -1642,4 +1683,230 @@ fn tensor_flow_saved_model_imports_nhwc_convolution_with_image_size() {
         [Some("left".into()), Some("right".into())]
     );
     verify_scores(scores, [first, second, 1. - first, 1. - second]);
+}
+
+fn conv_1x1(name: &str, input: &str, kernel: &str) -> Vec<u8> {
+    let mut conv = node(name, "Conv2D", &[input, kernel]);
+    attr_dtype(&mut conv, "T");
+    let mut list = Vec::new();
+    bytes(&mut list, 3, [1; 4]);
+    let mut attr = Vec::new();
+    bytes(&mut attr, 1, list);
+    map(&mut conv, 5, "strides", attr);
+    let mut attr = Vec::new();
+    bytes(&mut attr, 2, "VALID");
+    map(&mut conv, 5, "padding", attr);
+    conv
+}
+
+/// A two-branch NHWC graph: conv+bias+relu and conv+relu branches read the
+/// same input, ConcatV2 joins them on channels, then Reshape, MatMul and
+/// Softmax. `axis` is the ConcatV2 axis word.
+fn branched_model(axis: i32) -> Vec<u8> {
+    let dims = [-1, 2, 2, 1];
+    let mut graph = Vec::new();
+    let mut library = Vec::new();
+    bytes(&mut graph, 1, placeholder("image", 1, &dims));
+    bytes(
+        &mut graph,
+        1,
+        call("PartitionedCall", "image", "branched_inference"),
+    );
+    let mut add = node(
+        "bias_a",
+        "BiasAdd",
+        &["conv_a:output:0", "offset_a:output:0"],
+    );
+    attr_dtype(&mut add, "T");
+    let mut axis_node = node("axis", "Const", &[]);
+    typed_attr(&mut axis_node, "dtype", 3);
+    let mut words = Vec::new();
+    integer(&mut words, 1, 3);
+    shape(&mut words, 2, &[]);
+    integer(&mut words, 7, axis as i64 as u64);
+    let mut attr = Vec::new();
+    bytes(&mut attr, 8, words);
+    map(&mut axis_node, 5, "value", attr);
+    let mut concat = node(
+        "concat",
+        "ConcatV2",
+        &[
+            "relu_a:activations:0",
+            "relu_b:activations:0",
+            "axis:output:0",
+        ],
+    );
+    attr_dtype(&mut concat, "T");
+    typed_attr(&mut concat, "Tidx", 3);
+    let mut count = Vec::new();
+    integer(&mut count, 3, 2);
+    map(&mut concat, 5, "N", count);
+    let mut size = node("flatten/shape", "Const", &[]);
+    typed_attr(&mut size, "dtype", 3);
+    let mut words = Vec::new();
+    integer(&mut words, 1, 3);
+    shape(&mut words, 2, &[2]);
+    integer(&mut words, 7, u64::MAX);
+    integer(&mut words, 7, 8);
+    let mut attr = Vec::new();
+    bytes(&mut attr, 8, words);
+    map(&mut size, 5, "value", attr);
+    let mut reshape = node(
+        "flatten/Reshape",
+        "Reshape",
+        &["concat:output:0", "flatten/shape:output:0"],
+    );
+    attr_dtype(&mut reshape, "T");
+    typed_attr(&mut reshape, "Tshape", 3);
+    // Feature f of the C-order flatten is channel f % 2: score 1 sums the
+    // first branch and score 2 the second.
+    let mut head = [0.; 16];
+    for feature in 0..8 {
+        head[feature * 2 + feature % 2] = 1.;
+    }
+    let mut dense = node(
+        "head",
+        "MatMul",
+        &["flatten/Reshape:output:0", "head_kernel:output:0"],
+    );
+    attr_dtype(&mut dense, "T");
+    let nodes = vec![
+        constant("kernel_a", &[1, 1, 1, 1], &[2.], false),
+        conv_1x1("conv_a", "x", "kernel_a:output:0"),
+        constant("offset_a", &[1], &[1.], false),
+        add,
+        unary("relu_a", "Relu", "bias_a:output:0"),
+        constant("kernel_b", &[1, 1, 1, 1], &[-1.], false),
+        conv_1x1("conv_b", "x", "kernel_b:output:0"),
+        unary("relu_b", "Relu", "conv_b:output:0"),
+        axis_node,
+        concat,
+        size,
+        reshape,
+        constant("head_kernel", &[8, 2], &head, false),
+        dense,
+        unary("probabilities", "Softmax", "head:product:0"),
+    ];
+    bytes(
+        &mut library,
+        1,
+        function(
+            "branched_inference",
+            "output",
+            "probabilities:softmax:0",
+            &nodes,
+        ),
+    );
+    bytes(&mut graph, 2, library);
+    let mut meta = Vec::new();
+    let mut info = Vec::new();
+    bytes(&mut info, 4, "serve");
+    bytes(&mut info, 5, "2.15.0");
+    bytes(&mut meta, 1, info);
+    bytes(&mut meta, 2, graph);
+    let mut signature = Vec::new();
+    map(
+        &mut signature,
+        1,
+        "image",
+        shaped_endpoint("image:0", &dims),
+    );
+    map(
+        &mut signature,
+        2,
+        "output",
+        shaped_endpoint("PartitionedCall:0", &[-1, 2]),
+    );
+    bytes(&mut signature, 3, "tensorflow/serving/predict");
+    map(&mut meta, 5, "serving_default", signature);
+    let mut model = Vec::new();
+    integer(&mut model, 1, 1);
+    bytes(&mut model, 2, meta);
+    model
+}
+
+/// Branched graphs: two consumers of the input, a BiasAdd folded into one
+/// branch, and ConcatV2 on NHWC channels published as
+/// depthConcatenationLayer with named connections.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn tensor_flow_saved_model_imports_branched_concat_graph() {
+    use crate::dispatcher::call_builtin_async;
+    use futures::executor::block_on;
+    use runmat_builtins::DeepLearningLayerKind as K;
+    use runmat_value::{Tensor, Value};
+
+    let _provider = runmat_filesystem::provider_override_lock();
+    let import = |axis: i32, target: &str| {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(
+            directory.path().join("saved_model.pb"),
+            branched_model(axis),
+        )
+        .unwrap();
+        let folder = Value::string(directory.path().to_string_lossy().into_owned());
+        block_on(call_builtin_async(
+            super::NAME,
+            &[
+                folder,
+                Value::string("TargetNetwork"),
+                Value::string(target),
+                Value::string("OutputLayerType"),
+                Value::string("classification"),
+                Value::string("Verbose"),
+                Value::Bool(false),
+            ],
+        ))
+    };
+    let error = import(1, "dlnetwork").unwrap_err();
+    assert!(
+        error.message().contains("channel axis"),
+        "{}",
+        error.message()
+    );
+    // x = [1 -2; 3 -4]: branch 1 relu(2x+1) sums to 10, branch 2 relu(-x) to 6.
+    let image = Value::Tensor(Tensor::from_f32(vec![1., 3., -2., -4.], vec![2, 2, 1]).unwrap());
+    let expected = [
+        1. / (1. + (-4f64).exp()),
+        (-4f64).exp() / (1. + (-4f64).exp()),
+    ];
+    for (axis, target) in [(3, "dlnetwork"), (-1, "dagnetwork")] {
+        let net = import(axis, target).unwrap();
+        let Value::Object(network) = net.value() else {
+            panic!("typed network");
+        };
+        let Some(Value::ObjectArray(layers)) = network.property("Layers") else {
+            panic!("typed layer column");
+        };
+        let concat = layers
+            .data()
+            .iter()
+            .position(|layer| {
+                matches!(layer, Value::Object(layer)
+                    if layer.class_name().is(K::DepthConcatenation.class()))
+            })
+            .expect("depth concatenation layer");
+        assert_eq!(concat, 5);
+        assert_eq!(
+            layers.data().len(),
+            if target == "dlnetwork" { 9 } else { 10 }
+        );
+        let output = block_on(call_builtin_async(
+            "predict",
+            &[net.value().clone(), image.clone()],
+        ))
+        .unwrap();
+        let Value::Tensor(scores) = output.value() else {
+            panic!("typed scores");
+        };
+        let scores = scores
+            .as_f32_slice()
+            .map(|values| values.iter().map(|&v| f64::from(v)).collect::<Vec<_>>())
+            .or_else(|| scores.as_f64_slice().map(<[f64]>::to_vec))
+            .expect("real scores");
+        assert_eq!(scores.len(), 2, "{target}");
+        for (score, expected) in scores.iter().zip(expected) {
+            assert!((score - expected).abs() < 1e-5, "{target}: {scores:?}");
+        }
+    }
 }

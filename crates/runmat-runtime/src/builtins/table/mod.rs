@@ -20,24 +20,28 @@ mod tests;
 
 pub(crate) use self::binary::{finish_binary_owned, plan_binary, TabularBinaryPlan};
 pub(crate) use self::containers::{
-    categorical_categories, categorical_compare, categorical_declared_levels,
-    categorical_extrema_to_value, categorical_from_args, categorical_label_view,
-    categorical_labels, categorical_levels_for_observations, categorical_max_evaluate,
-    categorical_min_evaluate, categorical_observation_labels, timetable_row_times,
-    CategoricalComparison,
+    categorical_categories, categorical_compare, categorical_concat_codes,
+    categorical_concat_finish, categorical_declared_levels, categorical_extrema_to_value,
+    categorical_from_args, categorical_label_view, categorical_labels,
+    categorical_levels_for_observations, categorical_max_evaluate, categorical_min_evaluate,
+    categorical_observation_labels, categorical_values_equal, is_categorical_operand,
+    timetable_row_times, CategoricalComparison, CategoricalLabelView,
 };
-#[cfg(any(test, feature = "portfolio-qualification"))]
-pub(crate) use self::containers::{
-    categorical_from_static_levels_in_captured_context, CategoricalLabelView,
+pub(crate) use self::containers::{dictionary_entries, string_cell_dictionary};
+pub use self::display::{
+    categorical_display_text, categorical_summary, table_display_text, table_summary_text,
 };
 pub(crate) use self::display::{categorical_label_at, ManagedTablePreview};
-pub use self::display::{table_display_text, table_summary_text};
 use self::facade::*;
 pub use self::metadata::*;
+pub(crate) use self::object::empty_table_with_rows;
 pub(crate) use self::object::sortrows_table_view;
+pub(crate) use self::object::table_from_columns_with_properties;
 pub(crate) use self::object::table_replace_variables_like_owned;
 #[cfg(feature = "plot-core")]
 pub(crate) use self::object::{aggregate_heatmap_table, HeatmapAggregation};
+#[cfg(test)]
+pub(crate) use self::object::{cellstr_value, text_list_strings};
 pub use self::object::{
     is_table_value, is_tabular_object, sortrows_table, table_from_columns, table_height,
     table_replace_variables_like, table_variable_names_from_object, table_variables, table_width,
@@ -45,7 +49,7 @@ pub use self::object::{
 pub(crate) use self::object::{
     parse_data_variable_selector, parse_variable_selector_for_object, publish_variable_changes,
     select_rows, select_rows_in_context, selected_row_names, table_from_columns_like,
-    table_variables_ref, value_row_count,
+    table_row_names_value, table_variables_ref, value_row_count,
 };
 pub use self::prelude::{TABLE_CLASS, TIMETABLE_CLASS};
 pub use self::registry::ensure_table_class_registered;

@@ -8,12 +8,10 @@ use num_rational::BigRational;
 use num_traits::{Signed, Zero};
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod enclosure;
 mod contradiction;
 use contradiction::Contradiction;
-#[cfg(any(test, feature = "portfolio-qualification"))]
-mod enclosure;
-#[cfg(any(test, feature = "portfolio-qualification"))]
-pub(crate) use enclosure::CoordinateEnclosure;
 
 #[derive(Clone)]
 pub(crate) struct ExactLowerBound(BigRational);
@@ -287,7 +285,7 @@ impl<'view, 'data> LinearCertificates<'view, 'data> {
 
     /// Verify a caller's exact linear objective on these same issued rows.
     /// A tangent objective can contain coefficients that are not binary64.
-    #[cfg(any(test, feature = "portfolio-qualification"))]
+    #[cfg(test)]
     pub(super) async fn lower_bound_for_exact_cost(
         &self,
         dual: &[f64],

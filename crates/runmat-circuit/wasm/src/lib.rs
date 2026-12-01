@@ -112,6 +112,38 @@ pub fn review(path: &str, text: &str, files: &str, options: &str) -> String {
     json(&runtime::review(path, text, &files, &options))
 }
 
+/// What an Edit reads: the item's Outline id and the variant being viewed.
+#[derive(Default, serde::Deserialize)]
+struct EditFormRequest {
+    id: String,
+    #[serde(default)]
+    options: CompileOptions,
+}
+
+/// Edit on an item: the command that changes it and the values it reopens with
+/// (`{ ok, command, values }`), or why no form can show it.
+#[wasm_bindgen]
+pub fn edit_form(path: &str, text: &str, files: &str, request: &str) -> String {
+    let (files, request) = match (
+        crate::files(files),
+        parse::<EditFormRequest>(request, "request"),
+    ) {
+        (Ok(f), Ok(r)) => (f, r),
+        (Err(m), _) | (_, Err(m)) => return error_json(&m),
+    };
+    match runtime::edit_form(path, text, &files, &request.options, &request.id) {
+        Ok(form) => {
+            serde_json::json!({ "ok": true, "command": form.command, "values": form.values })
+                .to_string()
+        }
+        Err(e) => {
+            let mut v = serde_json::to_value(&e).unwrap_or_default();
+            v["ok"] = serde_json::Value::Bool(false);
+            v.to_string()
+        }
+    }
+}
+
 /// Runs a catalog command: each changed file's text and its minimal edits.
 #[wasm_bindgen]
 pub fn edit(path: &str, text: &str, files: &str, request: &str) -> String {
@@ -204,18 +236,18 @@ mod tests {
 
     #[test]
     fn a_layout_without_its_circuit_is_a_diagnostic() {
-        let text = "runmat 0.7\nstd 1\n\nuse circuit io\n\nlayout io {\n}\n";
-        // The circuit is named by symbol, so the host lists the layout's folder.
+        let text = "import { io } from \"./io.circuit\"\n\nlayout io {\n    circuit = io\n}\n";
+        // The import names the circuit's file, so the host reads that file.
         let deps: Vec<String> =
             serde_json::from_str(&dependencies("/p/io.circuit.layout", text)).unwrap();
-        assert_eq!(deps, vec!["/p/".to_owned()]);
+        assert_eq!(deps, vec!["/p/io.circuit".to_owned()]);
         let out: serde_json::Value =
             serde_json::from_str(&compile("/p/io.circuit.layout", text, "{}", "")).unwrap();
         assert!(out.get("index").is_none());
         assert!(out["diagnostics"][0]["message"]
             .as_str()
             .unwrap()
-            .contains("no `circuit io` in this folder"));
+            .contains("\"./io.circuit\" can't be read"));
     }
 }
 

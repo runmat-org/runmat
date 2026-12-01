@@ -107,7 +107,8 @@ fn coefficients_table(
         Value::Object(object) => object,
         _ => unreachable!("table_from_columns returns object"),
     };
-    let row_names = string_column(names.to_vec())?;
+    let coefficient_names = string_column(names.to_vec())?;
+    let row_names = crate::builtins::table::table_row_names_value(runtime, names)?;
     let mut updates = Vec::new();
     for name in ["Properties", "__table_properties"] {
         if let Some(Value::Struct(props)) = object.properties().get(name) {
@@ -122,7 +123,7 @@ fn coefficients_table(
             updates.push((name, replacement.into_value_and_lease().0));
         }
     }
-    updates.push(("__CoefficientNames", row_names));
+    updates.push(("__CoefficientNames", coefficient_names));
     crate::execution::object::replacement::replace_properties(
         runtime,
         &mut object,

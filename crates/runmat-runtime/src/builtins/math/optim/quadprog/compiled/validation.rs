@@ -1,7 +1,5 @@
 //! Original compiled-model authority is additional to ordinary QP checks.
 use super::*;
-#[cfg(any(test, feature = "portfolio-qualification"))]
-use crate::builtins::math::optim::common::point_projection::ProjectPoint;
 use crate::builtins::math::optim::common::point_projection::{KeepPoint, PointProjection};
 pub(in crate::builtins::math::optim) use crate::builtins::math::optim::linprog::compiled::CertificateCandidate;
 use conic::LinearRowRole;
@@ -101,18 +99,7 @@ impl Default for SuppliedModel<KeepPoint> {
     }
 }
 
-impl SuppliedModel<KeepPoint> {
-    #[cfg(any(test, feature = "portfolio-qualification"))]
-    pub(in crate::builtins::math::optim::quadprog) fn projected<P>(
-        projection: P,
-        tight_row: Option<usize>,
-    ) -> SuppliedModel<ProjectPoint<P>> {
-        SuppliedModel {
-            projection: ProjectPoint(projection),
-            tight_row,
-        }
-    }
-}
+impl SuppliedModel<KeepPoint> {}
 
 impl<P: PointProjection> Validation for SuppliedModel<P> {
     async fn project_solution(

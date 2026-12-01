@@ -53,6 +53,9 @@ fn describe(kind: &FieldKind) -> String {
             Some(d) if !d.is_empty() => format!("text, default `{d}`"),
             _ => "text".to_owned(),
         },
+        FieldKind::Part => {
+            "part record from the Library search: `mpn`, `manufacturer`, `package`, pins".to_owned()
+        }
         FieldKind::List { item, .. } => format!("list of {}", describe(item)),
     }
 }

@@ -853,7 +853,10 @@ fn revisions_are_rejected_before_the_body_is_deserialized() {
     // statement even if a caller manufactures instruction metadata directly.
     let auto = Bytecode::with_instructions(
         vec![
-            Instr::PublishAutomaticStatement { ans_slot: 0 },
+            Instr::PublishAutomaticStatement {
+                ans_slot: 0,
+                display: true,
+            },
             Instr::Return,
         ],
         1,

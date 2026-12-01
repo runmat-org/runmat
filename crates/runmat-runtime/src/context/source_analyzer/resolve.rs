@@ -22,9 +22,13 @@ pub(super) fn path_failure(builtin: &str, error: std::io::Error) -> RuntimeError
     failure
 }
 
+/// Plain `.m` files, Live Scripts (`.mlx`) and apps (`.mlapp`) are checked.
 pub(super) fn has_m_extension(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("m"))
+    path.extension().is_some_and(|extension| {
+        ["m", "mlx", "mlapp"]
+            .iter()
+            .any(|known| extension.eq_ignore_ascii_case(known))
+    })
 }
 
 fn is_bare_m_filename(name: &str) -> bool {
@@ -92,7 +96,7 @@ pub(super) async fn resolve_file(
         {
             return Err(unsupported_format(builtin, requested));
         }
-        find_file_with_extensions(requested, &[".m"], builtin)
+        find_file_with_extensions(requested, &[".m", ".mlx", ".mlapp"], builtin)
             .await
             .map_err(search_error)?
             .ok_or_else(missing)?
@@ -106,7 +110,7 @@ fn unsupported_format(builtin: &str, requested: &str) -> RuntimeError {
     failure(
         builtin,
         "RunMat:CodeAnalyzer:UnsupportedSourceFormat",
-        format_args!("'{requested}' is not an .m source file"),
+        format_args!("'{requested}' is not an .m, .mlx or .mlapp source file"),
     )
 }
 

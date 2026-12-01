@@ -84,6 +84,26 @@ pub fn write_number(out: &mut dyn fmt::Write, value: f64, mode: FormatMode) -> f
     }
 }
 
+/// Write a single-precision value. The long styles show the digits a single
+/// carries (format.html: "long" has 7 digits after the decimal point for
+/// single, "longE" and "longG" likewise), and hex shows its 32 bits; the other
+/// styles match double.
+pub fn write_single_number(out: &mut dyn fmt::Write, value: f32, mode: FormatMode) -> fmt::Result {
+    let v = f64::from(value);
+    if !value.is_finite() || mode == FormatMode::Plus {
+        return write_number(out, v, mode);
+    }
+    let v = if v == 0.0 { 0.0 } else { v };
+    match mode {
+        FormatMode::Hex => write!(out, "{:08x}", value.to_bits()),
+        FormatMode::Long => write_fixed_or_scientific(out, v, 7, 7),
+        FormatMode::LongE => write_scientific(out, v, 7),
+        FormatMode::LongG => write_compact(out, v, 7),
+        FormatMode::LongEng => write_engineering(out, v, Some(6)),
+        other => write_number(out, v, other),
+    }
+}
+
 // Used only for scientific notation or the compact fixed interval [1e-4, 1e6).
 // The largest supported mantissa has 19 fractional digits; even with a sign,
 // point, seven integer digits, and an exponent, the scratch fits on the stack.
@@ -386,12 +406,15 @@ impl fmt::Display for Value {
             }
             Value::BoundFunctionHandle(handle) => write!(f, "@{}", handle.name),
             Value::ScopedFunctionHandle(_) => write!(f, "@<invocation-scoped callable>"),
-            Value::Closure(c) => write!(
-                f,
-                "<closure {} captures={}>",
-                c.function_name,
-                c.captures.len()
-            ),
+            Value::Closure(c) => match c.source_text() {
+                Some(text) => write!(f, "{text}"),
+                None => write!(
+                    f,
+                    "<closure {} captures={}>",
+                    c.function_name,
+                    c.captures.len()
+                ),
+            },
             Value::ClassRef(name) => write!(f, "<class {name}>"),
             Value::MException(e) => write!(
                 f,
@@ -500,8 +523,8 @@ mod display_tests {
         )
         .expect("tensor");
         let rendered = tensor.to_string();
-        assert!(rendered.contains("(:, :, 1) ="));
-        assert!(rendered.contains("(:, :, 2) ="));
+        assert!(rendered.contains("(:,:,1) ="));
+        assert!(rendered.contains("(:,:,2) ="));
         assert!(rendered.contains("  1  0  0"));
     }
 
@@ -536,7 +559,7 @@ mod display_tests {
         .expect("uint64 nd tensor");
         assert_eq!(
             tensor.to_string(),
-            "(:, :, 1, 1) =\n  18446744073709551615\n\n(:, :, 2, 1) =\n  9007199254740993\n\n(:, :, 1, 2) =\n  7\n\n(:, :, 2, 2) =\n  8"
+            "(:,:,1,1) =\n  18446744073709551615\n\n(:,:,2,1) =\n  9007199254740993\n\n(:,:,1,2) =\n  7\n\n(:,:,2,2) =\n  8"
         );
     }
 
@@ -551,8 +574,8 @@ mod display_tests {
         let logical =
             LogicalArray::new(vec![1, 0, 0, 1, 1, 0, 0, 1], vec![2, 2, 2]).expect("logical");
         let rendered = logical.to_string();
-        assert!(rendered.contains("(:, :, 1) ="));
-        assert!(rendered.contains("(:, :, 2) ="));
+        assert!(rendered.contains("(:,:,1) ="));
+        assert!(rendered.contains("(:,:,2) ="));
 
         let large = LogicalArray::new(vec![1; 4097], vec![1, 1, 4097]).expect("large logical");
         assert_eq!(large.to_string(), "1x1x4097 logical array");
@@ -566,8 +589,8 @@ mod display_tests {
         )
         .expect("complex");
         let rendered = complex.to_string();
-        assert!(rendered.contains("(:, :, 1) ="));
-        assert!(rendered.contains("(:, :, 2) ="));
+        assert!(rendered.contains("(:,:,1) ="));
+        assert!(rendered.contains("(:,:,2) ="));
     }
 
     #[test]

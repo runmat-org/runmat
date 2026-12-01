@@ -33,6 +33,16 @@ fn double(shape: ShapeFact) -> ValueFact {
     out.residency = ResidencyFact::Host;
     out
 }
+fn logical(shape: ShapeFact) -> ValueFact {
+    let storage = if shape.element_count() == Some(1) {
+        StorageFact::Scalar
+    } else {
+        StorageFact::Dense
+    };
+    let mut out = ValueFact::proven(ValueKindFact::Logical, shape, storage);
+    out.residency = ResidencyFact::Host;
+    out
+}
 fn class(shape: ShapeFact, runtime_class: runmat_types::StaticClassIdentity) -> ValueFact {
     let mut out = ValueFact::proven(
         ValueKindFact::Object(ObjectFact {
@@ -126,7 +136,7 @@ fn binary(
         _ => ShapeFact::Unknown,
     };
     let out = if comparison {
-        double(shape)
+        logical(shape)
     } else if plus && rhs.is_some_and(|v| object(v, runmat_types::standard::DATETIME) == Some(true))
     {
         class(shape, runmat_types::standard::DATETIME)
@@ -150,4 +160,32 @@ pub(super) fn minus(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
 }
 pub(super) fn comparison(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     binary(request, entry, false, true)
+}
+pub(super) fn subsref(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if request.arguments.len() != 2 {
+        diagnostics.push(argument_error(
+            "RM-CALENDAR-SUBSREF-ARITY",
+            "subsref expects receiver and index path",
+            0,
+        ));
+    }
+    if let Some(receiver) = request.arguments.first() {
+        if object(receiver, runmat_types::standard::CALENDAR_DURATION) == Some(false) {
+            diagnostics.push(argument_error(
+                "RM-CALENDAR-SUBSREF-RECEIVER",
+                "expected calendarDuration receiver",
+                0,
+            ));
+        }
+    }
+    finish_fixed(
+        entry,
+        request,
+        class(
+            ShapeFact::Unknown,
+            runmat_types::standard::CALENDAR_DURATION,
+        ),
+        diagnostics,
+    )
 }

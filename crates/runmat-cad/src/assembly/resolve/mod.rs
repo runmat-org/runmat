@@ -109,6 +109,11 @@ pub struct OccNode {
     pub reference: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<MaterialRef>,
+    /// The declaration `material` names, from the file that set it (the part, or the assembly
+    /// whose occurrence or override set it). Its look and density are that declaration's, even
+    /// when another file in the tree declares the same name differently.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material_declaration: Option<crate::appearance::MaterialDeclaration>,
     #[serde(default)]
     pub properties: Vec<Property>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -348,9 +353,20 @@ pub struct ResolvedAssembly {
     pub stats: ResolveStats,
     /// The top scope's mate system, when the request kept it.
     pub mate_system: Option<Box<MateSystem>>,
+    /// The `color` and `section_lining` of every material the assemblies and parts in the
+    /// tree import, by declaration ([`crate::appearance::MaterialDeclaration::key`]): an
+    /// occurrence's material reads its look here through its `material_declaration`. Two
+    /// modules that declare one name give two entries.
+    pub material_looks: crate::appearance::DeclaredLooks,
 }
 
 impl ResolvedAssembly {
+    /// The look of `node`'s material: its declaration's.
+    pub fn material_look(&self, node: &OccNode) -> Option<&crate::appearance::MaterialLook> {
+        self.material_looks
+            .get(&node.material_declaration.as_ref()?.key())
+    }
+
     pub fn root(&self) -> NodeId {
         0
     }
@@ -555,6 +571,22 @@ pub(super) struct Resolver<'a, 'b> {
     pub deferred_fasteners: BTreeSet<NodeId>,
     /// The top scope's mate system ([`ResolveRequest::keep_mate_system`]).
     pub mate_system: Option<Box<MateSystem>>,
+    /// Material looks gathered from the assemblies and definitions resolved, by declaration.
+    pub material_looks: crate::appearance::DeclaredLooks,
+    /// Each assembly file's own material looks, by local name: an override reads the
+    /// declaration its material names in the file that wrote it.
+    pub file_looks: BTreeMap<FilePath, crate::appearance::Looks>,
+}
+
+impl Resolver<'_, '_> {
+    /// Adds `looks` to the tree's material looks, by declaration.
+    pub(super) fn gather_looks(&mut self, looks: &crate::appearance::Looks) {
+        for look in looks.values() {
+            self.material_looks
+                .entry(look.declaration.key())
+                .or_insert_with(|| look.clone());
+        }
+    }
 }
 
 pub fn resolve(top: &FilePath, req: &ResolveRequest, ctx: &ResolveContext<'_>) -> ResolvedAssembly {
@@ -593,6 +625,8 @@ pub fn resolve_metered(
         deferred: BTreeMap::new(),
         deferred_fasteners: BTreeSet::new(),
         mate_system: None,
+        material_looks: Default::default(),
+        file_looks: BTreeMap::new(),
     };
     let mut variant = BTreeMap::new();
     let doc = match ctx.source.assembly(top, req.revision.as_ref()) {
@@ -654,6 +688,7 @@ pub fn resolve_metered(
         represented_by_ancestor: false,
         reference: false,
         material: None,
+        material_declaration: None,
         properties: doc.properties.clone(),
         part_number: doc.part_number.clone(),
         prototype: 0,
@@ -801,6 +836,7 @@ impl<'a, 'b> Resolver<'a, 'b> {
             diagnostics: self.diags,
             stats: self.stats,
             mate_system: self.mate_system,
+            material_looks: self.material_looks,
         }
     }
 

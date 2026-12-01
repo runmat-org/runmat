@@ -195,10 +195,16 @@ impl TabularFsOwner {
                 .ok_or_else(|| io::Error::other("relative path has no captured directory"))?
                 .join(path)
         };
+        let provider = fs::provider_for_captured_path(&self.provider, &path)?;
+        let lease = if Arc::ptr_eq(&provider, &self.provider) {
+            self.lease
+        } else {
+            None
+        };
         let captured = TabularFsPath {
-            provider: self.provider,
+            provider,
             path,
-            lease: self.lease,
+            lease,
         };
         captured.check()?;
         Ok(captured)

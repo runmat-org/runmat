@@ -25,6 +25,15 @@ use super::BrowserExecutionService;
 
 use super::physical_exit::{physical_exit_certified, retain_until_physical_exit};
 
+/// The owned work's task, its execution scope, and the receiver of its result.
+type ScheduledOwnedBuiltin = (
+    TaskId,
+    ExecutionScopeId,
+    oneshot::Receiver<
+        Result<runmat_runtime::execution::RootedValueSequence, ExecutionServiceError>,
+    >,
+);
+
 pub(super) struct OwnedTask {
     completion: Option<
         oneshot::Sender<
@@ -195,16 +204,7 @@ impl BrowserExecutionService {
         &self,
         request: runmat_execution::OwnedBuiltinWorkRequest,
         retained_scratch: Option<Arc<ManagedHostEffectStageReservation>>,
-    ) -> Result<
-        (
-            TaskId,
-            ExecutionScopeId,
-            oneshot::Receiver<
-                Result<runmat_runtime::execution::RootedValueSequence, ExecutionServiceError>,
-            >,
-        ),
-        ExecutionServiceError,
-    > {
+    ) -> Result<ScheduledOwnedBuiltin, ExecutionServiceError> {
         if !self.has_owned_cpu_worker() {
             return Err(ExecutionServiceError::Infrastructure(
                 "owned CPU work requires an installed isolated browser execution host".into(),
@@ -262,6 +262,7 @@ impl BrowserExecutionService {
             .driver
             .handle(DriverCommand::Submit(Box::new(TaskSubmission {
                 request: TaskRequest {
+                    controls: Default::default(),
                     id: task_id,
                     scope_id,
                     pool_id: self.pool_id,

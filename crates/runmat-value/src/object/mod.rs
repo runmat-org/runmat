@@ -63,7 +63,7 @@ pub use memmap::{
     MemmapReceiverState,
 };
 use native::NativeObjectPayload;
-pub use native::{ObjectPersistencePayloadKind, PortfolioCovarianceCertificate};
+pub use native::ObjectPersistencePayloadKind;
 pub use numeric_factor::{
     DenseOrthogonalFactorData, FactorPermutation, NativeDenseFactorMatrix,
     NumericFactorBufferAdoption, NumericFactorCandidate, NumericFactorData, NumericFactorKind,

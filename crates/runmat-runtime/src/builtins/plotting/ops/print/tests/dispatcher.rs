@@ -13,8 +13,9 @@ use runmat_accelerate_api::ThreadProviderGuard;
 #[cfg(feature = "plot-core")]
 #[test]
 fn dispatcher_uses_selected_compatibility_and_requested_output_count() {
-    let _plot = setup();
+    // Provider lock first, then the plot fixture's global test state (lane G's lock order).
     let _filesystem_lock = runmat_filesystem::provider_override_lock();
+    let _plot = setup();
     block_on(plot_builtin(vec![
         Value::Tensor(tensor(&[0.0, 1.0, 2.0])),
         Value::Tensor(tensor(&[2.0, 1.0, 3.0])),
@@ -103,8 +104,9 @@ fn assert_renderer_unavailable(error: &RuntimeError) {
 #[cfg(not(feature = "plot-core"))]
 #[test]
 fn feature_disabled_dispatch_fails_before_filesystem_capture() {
-    let _plot = setup();
+    // Provider lock first, then the plot fixture's global test state (lane G's lock order).
     let _filesystem_lock = runmat_filesystem::provider_override_lock();
+    let _plot = setup();
     let filesystem = Arc::new(CountingFilesystem::new());
     let _filesystem = runmat_filesystem::replace_provider(filesystem.clone());
     let matlab = runtime(crate::context::RuntimeLanguageMode::Matlab);
@@ -158,8 +160,9 @@ fn feature_disabled_dispatch_fails_before_filesystem_capture() {
 #[cfg(not(feature = "plot-core"))]
 #[test]
 fn known_invalid_host_argument_precedes_renderer_capability() {
-    let _plot = setup();
+    // Provider lock first, then the plot fixture's global test state (lane G's lock order).
     let _filesystem_lock = runmat_filesystem::provider_override_lock();
+    let _plot = setup();
     let filesystem = Arc::new(CountingFilesystem::new());
     let _filesystem = runmat_filesystem::replace_provider(filesystem.clone());
     let runtime = runtime(crate::context::RuntimeLanguageMode::RunMat);

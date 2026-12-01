@@ -93,6 +93,7 @@ const FAMILY: &[&str] = &[
     "ismember",
     "paddata",
     "extract",
+    "isnat",
 ];
 
 #[wasm_bindgen_test(async)]
@@ -221,8 +222,78 @@ async fn write_browser_file(provider: &JsValue, path: &str, contents: &str) {
         .expect("browser file saved");
 }
 
+// The native executor tests run the same programs
+// (runmat-core `tests/data_family_forms.rs`).
+#[allow(dead_code)]
+mod data_family_programs {
+    include!("../../runmat-core/src/tests/data_family_programs.rs");
+}
+
+/// Every documented paddata, extract and writestruct form, the duration
+/// arithmetic they rely on and the zoned datetime forms, as the native suite
+/// runs them.
 #[wasm_bindgen_test(async)]
-async fn data_family_text_set_padding_structure_and_extraction_forms_execute_in_browser() {
+async fn data_family_documented_forms_execute_in_browser() {
+    use data_family_programs::*;
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    runtime
+        .set_fs_provider(shared::test_fs_provider())
+        .expect("select the browser filesystem");
+    let programs: &[(&str, &str)] = &[
+        ("paddata_arrays.m", PADDATA_ARRAYS),
+        ("paddata_patterns.m", PADDATA_PATTERNS),
+        ("paddata_containers.m", PADDATA_CONTAINERS),
+        ("paddata_tables.m", PADDATA_TABLES),
+        ("paddata_row_axes.m", PADDATA_ROW_AXES),
+        ("paddata_nested_zoned.m", PADDATA_NESTED_ZONED),
+        ("extract_forms.m", EXTRACT_FORMS),
+        ("extract_missing.m", EXTRACT_MISSING),
+        ("writestruct_forms.m", WRITESTRUCT_FORMS),
+        ("data_defects_round_four.m", DATA_DEFECTS_ROUND_FOUR),
+        ("duration_forms.m", DURATION_FORMS),
+        ("zoned_datetime_forms.m", ZONED_DATETIME_FORMS),
+        ("grouptransform_forms.m", GROUPTRANSFORM_FORMS),
+        ("nominal_forms.m", NOMINAL_FORMS),
+        ("categorical_indexing_forms.m", CATEGORICAL_INDEXING_FORMS),
+        ("timetable_dimension_forms.m", TIMETABLE_DIMENSION_FORMS),
+        ("matrix_deletion_forms.m", MATRIX_DELETION_FORMS),
+        ("corpus_language_forms.m", CORPUS_LANGUAGE_FORMS),
+        ("date_forms.m", DATE_FORMS),
+        ("calendar_forms.m", CALENDAR_FORMS),
+        ("tabular_forms.m", TABULAR_FORMS),
+        ("unary_forms.m", UNARY_FORMS),
+        ("deletion_leftover_forms.m", DELETION_LEFTOVER_FORMS),
+        (
+            "formatted_display_text_forms.m",
+            FORMATTED_DISPLAY_TEXT_FORMS,
+        ),
+        ("validate_attributes_forms.m", VALIDATE_ATTRIBUTES_FORMS),
+        ("temporal_text_forms.m", TEMPORAL_TEXT_FORMS),
+        ("evalc_callsite_forms.m", EVALC_CALLSITE_FORMS),
+        ("round_fifteen_forms.m", ROUND_FIFTEEN_FORMS),
+        ("round_sixteen_setup.m", "x16 = 5;"),
+        ("round_sixteen_forms.m", ROUND_SIXTEEN_FORMS),
+        ("round_seventeen_forms.m", ROUND_SEVENTEEN_FORMS),
+        ("round_eighteen_forms.m", ROUND_EIGHTEEN_FORMS),
+        ("round_twenty_forms.m", ROUND_TWENTY_FORMS),
+        ("round_twenty_one_forms.m", ROUND_TWENTY_ONE_FORMS),
+        ("round_twenty_two_forms.m", ROUND_TWENTY_TWO_FORMS),
+    ];
+    let mut failures = Vec::new();
+    for (name, program) in programs {
+        let program = program.replace("@DIR@", "/");
+        let payload = execute(&runtime, name, &program).await;
+        if let Some(error) = payload.error {
+            failures.push(format!("{name}: {error:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[wasm_bindgen_test(async)]
+async fn data_family_text_set_and_enumeration_forms_execute_in_browser() {
     let runtime = runmat_wasm::init_runmat(init_options())
         .await
         .expect("initialize browser runtime without GPU");
@@ -240,40 +311,6 @@ async fn data_family_text_set_padding_structure_and_extraction_forms_execute_in_
              assert(isequal(ismember([\"b\" \"q\"], {'a','b'}), [true false]));\n\
              try\n    ismember({'a', 1}, {'a'});\n    error('expected a type error');\n\
              catch err\n    assert(strcmp(err.identifier, 'RunMat:ismember:UnsupportedInputType'), err.identifier);\nend",
-        ),
-        (
-            "paddata_forms.m",
-            "assert(isequal(paddata([1 2 3], 5, Side=\"both\", Pattern=\"edge\"), [1 1 2 3 3]));\n\
-             assert(isequal(paddata([1 2; 3 4], [3 3], FillValue=9), [1 2 9; 3 4 9; 9 9 9]));\n\
-             assert(isequal(paddata(\"ab\", 3), [\"ab\" \"\" \"\"]));\n\
-             T = table([1;2], 'RowNames', {'r1','r2'});\n\
-             P = paddata(T, 3, Side=\"leading\");\n\
-             assert(height(P) == 3 && isequal(P.Var1, [0;1;2]));\n\
-             TT = timetable(datetime(2024, 1, 1) + hours((0:2)'), [1; 2; 3]);\n\
-             Q = paddata(TT, 4);\n\
-             assert(abs(datenum(Q.Properties.RowTimes(4)) - datenum(datetime(2024, 1, 1, 3, 0, 0))) < 1e-9);",
-        ),
-        (
-            "writestruct_roundtrip.m",
-            "S = struct('Ensemble', struct('Music', 'Jazz', 'Instrument', struct('typeAttribute', 'wind', 'Text', 'Trumpet')));\n\
-             writestruct(S, '/band.xml');\n\
-             x = fileread('/band.xml');\n\
-             assert(contains(x, '<Instrument type=\"wind\">') && contains(x, '<Music>Jazz</Music>'), x);\n\
-             R = readstruct('/band.xml');\n\
-             assert(strcmp(R.Ensemble.Music, \"Jazz\"));\n\
-             J = struct('name', \"Trio\", 'v', [5 NaN]);\n\
-             writestruct(J, '/j.json', PrettyPrint=false);\n\
-             j = fileread('/j.json');\n\
-             assert(contains(j, '\"name\":\"Trio\"') && contains(j, 'NaN'), j);",
-        ),
-        (
-            "extract_patterns.m",
-            "assert(isequal(extract(\"abc 12 de 345\", digitsPattern), [\"12\"; \"345\"]));\n\
-             assert(isequal(extract([\"x1\"; \"y2\"], digitsPattern), [\"1\"; \"2\"]));\n\
-             assert(isequal(extract(\"RunMat\", 4), \"M\"));\n\
-             assert(isequal(extract({'a:b'}, \":\"), {':'}));\n\
-             r = extract([\"a1\"; missing], digitsPattern);\n\
-             assert(r(1) == \"1\" && ismissing(r(2)));",
         ),
     ];
     for (name, program) in programs {
@@ -321,6 +358,73 @@ async fn data_family_text_set_padding_structure_and_extraction_forms_execute_in_
     assert!(
         payload.error.is_none(),
         "eq_enum.m failed: {:?}",
+        payload.error
+    );
+}
+
+/// The getSecret family against a page-owned store installed with
+/// setSecretHandler: the handler keeps values in a JavaScript Map, and the
+/// program reads, lists, renames and removes them.
+#[wasm_bindgen_test(async)]
+async fn secret_family_uses_the_page_secret_handler() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    let handler = js_sys::Function::new_with_args(
+        "request, signal",
+        "const store = globalThis.__runmatSecrets ??= new Map();\n\
+         const has = (name) => store.has(name);\n\
+         switch (request.op) {\n\
+           case 'read': return has(request.name) ? { value: store.get(request.name).value } : { error: 'NotFound' };\n\
+           case 'exists': return { exists: has(request.name) };\n\
+           case 'list': return { secrets: [...store.keys()].sort().map((name) => ({ name, metadata: store.get(name).metadata })) };\n\
+           case 'write':\n\
+             if (has(request.name) && !request.overwrite) return { error: 'AlreadyExists' };\n\
+             store.set(request.name, { value: request.value, metadata: has(request.name) ? store.get(request.name).metadata : [] });\n\
+             return {};\n\
+           case 'remove': if (!store.delete(request.name)) return { error: 'NotFound' }; return {};\n\
+           case 'rename':\n\
+             if (!has(request.from)) return { error: 'NotFound' };\n\
+             if (has(request.to)) return { error: 'AlreadyExists' };\n\
+             store.set(request.to, store.get(request.from)); store.delete(request.from); return {};\n\
+           case 'readMetadata': return has(request.name) ? { metadata: store.get(request.name).metadata } : { error: 'NotFound' };\n\
+           case 'writeMetadata':\n\
+             if (!has(request.name)) return { error: 'NotFound' };\n\
+             store.get(request.name).metadata = request.metadata; return {};\n\
+         }\n\
+         return { error: 'Unavailable' };",
+    );
+    runtime
+        .set_secret_handler(handler.into())
+        .expect("install the page secret handler");
+    // setSecret asks for the value in a masked input dialog.
+    let prompt = js_sys::Function::new_with_args(
+        "request, signal",
+        "if (request.fields.length !== 1 || request.fields[0].masked !== true) {\n\
+           return Promise.reject(new Error('expected one masked field'));\n\
+         }\n\
+         return Promise.resolve({ kind: 'submitted', values: ['browser-value-7'] });",
+    );
+    runtime
+        .set_input_dialog_handler(prompt.into())
+        .expect("install the input dialog handler");
+    let program = "setSecret(\"Team/Api\");\n\
+         assert(isSecret(\"Team/Api\") && ~isSecret(\"Other\"));\n\
+         assert(getSecret(\"Team/Api\") == \"browser-value-7\");\n\
+         setSecretMetadata(\"Team/Api\", dictionary(\"Owner\", {\"ops\"}));\n\
+         m = getSecretMetadata(\"Team/Api\");\n\
+         assert(isequal(m(\"Owner\"), {\"ops\"}));\n\
+         t = listSecrets;\n\
+         assert(height(t) == 1 && t.SecretName(1) == \"Team/Api\");\n\
+         renameSecret(\"Team/Api\", \"Renamed\");\n\
+         assert(~isSecret(\"Team/Api\") && isSecret(\"Renamed\"));\n\
+         removeSecret(\"Renamed\");\n\
+         try\n    getSecret(\"Renamed\");\n    error('expected NotFound');\n\
+         catch err\n    assert(strcmp(err.identifier, 'RunMat:getSecret:NotFound'), err.identifier);\nend";
+    let payload = execute(&runtime, "secrets.m", program).await;
+    assert!(
+        payload.error.is_none(),
+        "secrets.m failed: {:?}",
         payload.error
     );
 }

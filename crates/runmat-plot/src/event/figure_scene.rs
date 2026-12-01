@@ -695,6 +695,7 @@ pub(super) fn append_geometry_scene_chunks(
         lod_pixels,
         packed,
         owner_node_ids,
+        pick_last,
         visible,
     } = plot
     else {
@@ -769,7 +770,8 @@ pub(super) fn append_geometry_scene_chunks(
         .with_label(label.clone().unwrap_or_else(|| mesh_id_for_chunk.clone()))
         .with_regions(region_metadata)
         .with_instances(instances.clone(), lod_pixels)
-        .with_owner_node_ids(owner_node_ids.clone()),
+        .with_owner_node_ids(owner_node_ids.clone())
+        .with_pick_last(pick_last),
     );
 
     if let Some(edge_render_data) = mesh.edge_render_data() {
@@ -850,6 +852,7 @@ pub(super) fn scene_chunk_to_mesh_plot(
         lod_pixels: chunk.lod_pixels,
         packed: None,
         owner_node_ids: chunk.owner_node_ids.clone(),
+        pick_last: chunk.pick_last,
         visible: chunk.visible,
     })
 }

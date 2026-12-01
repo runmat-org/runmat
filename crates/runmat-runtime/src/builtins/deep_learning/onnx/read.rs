@@ -105,10 +105,11 @@ pub(super) fn model(bytes: &[u8]) -> Result<Graph<'_>> {
             }
         }
     }
-    // Version 10 also admits RunMat's existing exporter output. Only the
-    // model/graph/tensor fields explicitly listed here are interpreted.
-    if !matches!(ir, Some(3..=10)) {
-        return Err(Unsupported("supported ONNX IR versions are 3 through 10"));
+    // IR 11 is the current ONNX specification; version 10 also admits
+    // RunMat's existing exporter output. Only the model/graph/tensor fields
+    // explicitly listed here are interpreted.
+    if !matches!(ir, Some(3..=11)) {
+        return Err(Unsupported("supported ONNX IR versions are 3 through 11"));
     }
     let opset = opset.ok_or(Invalid("missing ONNX opset"))?;
     if !(6..=20).contains(&opset) {

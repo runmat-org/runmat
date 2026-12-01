@@ -192,12 +192,11 @@ fn execute_inner(
     if state.skip_optimized_site(request) {
         return Ok(NativeSiteOutcome::continue_execution());
     }
-    let block = state
-        .function
+    let function = std::rc::Rc::clone(&state.function);
+    let block = function
         .blocks
         .iter()
         .find(|block| block.id.0 == request.block)
-        .cloned()
         .ok_or_else(|| {
             NativeExecutorError::Host(format!("native block {} is unavailable", request.block))
         })?;
@@ -253,7 +252,6 @@ fn execute_inner(
             .instructions
             .iter()
             .find(|instruction| site_matches(instruction, request))
-            .cloned()
             .ok_or_else(|| {
                 NativeExecutorError::Host("native instruction site is unavailable".into())
             })?;
@@ -328,7 +326,13 @@ fn execute_inner(
             && state.has_for_loop(block.id)
             && matches!(block.terminator.kind, NativeTerminatorKind::For { .. });
         if !retained_for_iterable {
-            match execute_instruction(state, &instruction) {
+            let executed = match for_range_iterable(block, instruction) {
+                Some((output, body, (start, step, end))) => {
+                    execute_for_range(state, block.id, body, output, start, step, end)
+                }
+                None => execute_instruction(state, instruction),
+            };
+            match executed {
                 Ok(()) => state.finish_contextual_site()?,
                 Err(NativeExecutorError::CallSuspended) => {
                     return super::call_suspension::publish(state, call, request, exit);
@@ -405,6 +409,60 @@ fn runtime_source(
         start: source.span.start,
         end: source.span.end,
     }
+}
+
+type RangeOperands<'a> = (
+    &'a runmat_mir::MirOperand,
+    Option<&'a runmat_mir::MirOperand>,
+    &'a runmat_mir::MirOperand,
+);
+
+/// The `start:step:end` operands when `instruction` evaluates the iterable of
+/// the block's `for` terminator.
+fn for_range_iterable<'a>(
+    block: &'a runmat_native_codegen::NativeBlock,
+    instruction: &'a NativeInstruction,
+) -> Option<(
+    runmat_native_codegen::NativeValueId,
+    runmat_native_codegen::NativeBlockId,
+    RangeOperands<'a>,
+)> {
+    let NativeTerminatorKind::For { iterable, body, .. } = &block.terminator.kind else {
+        return None;
+    };
+    let NativeOperation::Rvalue {
+        value: runmat_mir::MirRvalue::Range { start, step, end },
+        ..
+    } = &instruction.operation
+    else {
+        return None;
+    };
+    match instruction.outputs.as_slice() {
+        [output] if output.value == *iterable => {
+            Some((output.value, body.target, (start, step.as_ref(), end)))
+        }
+        _ => None,
+    }
+}
+
+fn execute_for_range(
+    state: &mut HostState,
+    header: runmat_native_codegen::NativeBlockId,
+    body: runmat_native_codegen::NativeBlockId,
+    output: runmat_native_codegen::NativeValueId,
+    start: &runmat_mir::MirOperand,
+    step: Option<&runmat_mir::MirOperand>,
+    end: &runmat_mir::MirOperand,
+) -> NativeExecutorResult<()> {
+    match super::operand::evaluate_for_range(state, start, step, end)? {
+        super::operand::ForRangeIterable::Progression(iterator) => {
+            state.start_for_loop(header, body, iterator);
+        }
+        super::operand::ForRangeIterable::Value(value) => {
+            state.values.insert(output, value);
+        }
+    }
+    Ok(())
 }
 
 fn execute_instruction(
@@ -546,6 +604,17 @@ fn execute_statement(
                     instruction.site.point,
                 )?;
             }
+            // A call statement's ans is a statement root: later blocks read
+            // its SSA value (for example the join after an anonymous body's
+            // nargout == 0 branch), so publish the slot it now holds.
+            if let runmat_mir::MirStatementOutputSource::AutomaticCall { ans, .. } = output.source {
+                let value = state.locals.get(ans.0).copied().ok_or_else(|| {
+                    NativeExecutorError::Host("statement ans root is out of bounds".into())
+                })?;
+                for root in &instruction.outputs {
+                    state.values.insert(root.value, value);
+                }
+            }
         }
         MirStmtKind::Expr(_) => {
             state.pending_assign = None;
@@ -609,7 +678,7 @@ fn execute_terminator(
                     ));
                 }
                 None => {
-                    let condition = value_for(state, *condition)?;
+                    let condition = terminator_value(state, terminator, *condition)?;
                     let value = state.arena.get(condition)?.clone();
                     return super::call_suspension::begin_branch_truth(state, value);
                 }
@@ -673,7 +742,8 @@ fn execute_terminator(
                         ));
                     }
                     None => {
-                        let value = state.arena.get(value_for(state, *discriminant)?)?.clone();
+                        let reference = terminator_value(state, terminator, *discriminant)?;
+                        let value = state.arena.get(reference)?.clone();
                         let rooted = runmat_runtime::execution::RootedValue::new(value).map_err(
                             |error| NativeExecutorError::from(error.into_runtime_error()),
                         )?;
@@ -683,7 +753,8 @@ fn execute_terminator(
             if let Some((case, _)) = cases.get(index) {
                 // Read this case only after the previous equality and truth
                 // completions reconciled workspace effects.
-                let case = state.arena.get(value_for(state, *case)?)?.clone();
+                let reference = terminator_value(state, terminator, *case)?;
+                let case = state.arena.get(reference)?.clone();
                 return super::call_suspension::begin_switch_equality(
                     state,
                     index,
@@ -721,10 +792,20 @@ fn execute_terminator(
                     ));
                 }
                 None if !state.has_for_loop(block) => {
-                    let source = state.arena.get(value_for(state, *iterable)?)?.clone();
+                    let reference = terminator_value(state, terminator, *iterable)?;
+                    let source = state.arena.get(reference)?.clone();
                     return super::call_suspension::begin_for_capture(state, source);
                 }
                 None => {}
+            }
+            // A range element or the end of the loop needs no runtime call:
+            // bind it here instead of suspending for the next column.
+            if let Some(next) = state.next_ready_for_iteration(block)? {
+                if let Some(reference) = next {
+                    state.observe_loop_backedge(terminator.site.point);
+                    return take_edge(state, body, 0, Some((*binding, reference)), None);
+                }
+                return take_edge(state, exit, 1, None, None);
             }
             super::call_suspension::begin_for_next(state, block)
         }
@@ -743,39 +824,28 @@ fn execute_terminator(
                     "native return cannot satisfy the requested output window".into(),
                 ));
             }
-            let fixed_outputs = if state.function.abi.fixed_outputs.is_empty()
-                && state.function.abi.varargout.is_none()
-            {
-                values
-                    .iter()
-                    .map(|value| state.arena.get(value_for(state, *value)?).cloned())
-                    .collect::<NativeExecutorResult<Vec<_>>>()?
-            } else {
-                let output_locals = state.function.abi.fixed_outputs.clone();
-                output_locals
+            let outputs = if requested_outputs == 0 {
+                // A call statement: the optional first output, when the
+                // window (one value at nargout 0) can hold it.
+                optional_first_output(state, terminator)?
+                    .filter(|_| call.result_capacity >= 1)
                     .into_iter()
-                    .map(|local| return_local_value(state, terminator, local))
-                    .collect::<NativeExecutorResult<Vec<_>>>()?
+                    .collect::<Vec<_>>()
+            } else {
+                function_return_outputs(state, terminator, values, requested_outputs)?
             };
-            let varargout = state
-                .function
-                .abi
-                .varargout
-                .map(|local| return_local_value(state, terminator, local))
-                .transpose()?;
-            let outputs = runmat_runtime::call::function_abi::collect_function_outputs(
-                &state.function.name,
-                &fixed_outputs,
-                varargout.as_ref(),
-                requested_outputs,
-            )?;
+            let produced = if requested_outputs == 0 {
+                outputs.len() as u32
+            } else {
+                call.requested_outputs
+            };
             for (index, value) in outputs.into_iter().enumerate() {
                 let reference = state.arena.insert(value, Some(&state.runtime))?;
                 // SAFETY: NativeCall validation guarantees a writable result
                 // slice of result_capacity elements for this invocation.
                 unsafe { *call.results.add(index) = reference };
             }
-            *exit = NativeExit::completed(call.requested_outputs);
+            *exit = NativeExit::completed(produced);
             Ok(NativeSiteOutcome::exit())
         }
         NativeTerminatorKind::Unreachable => Err(NativeExecutorError::Host(
@@ -852,6 +922,105 @@ fn execute_terminator(
 
 fn parallel_region_token(region: runmat_types::ParallelRegionId) -> u64 {
     (u64::from(region.0.function.0) << 32) | u64::from(region.0.ordinal)
+}
+
+/// The outputs a caller that requested `requested_outputs` (>= 1) receives.
+fn function_return_outputs(
+    state: &mut HostState,
+    terminator: &NativeTerminator,
+    values: &[runmat_native_codegen::NativeValueId],
+    requested_outputs: usize,
+) -> NativeExecutorResult<Vec<runmat_value::Value>> {
+    let fixed_outputs =
+        if state.function.abi.fixed_outputs.is_empty() && state.function.abi.varargout.is_none() {
+            values
+                .iter()
+                .map(|value| state.arena.get(value_for(state, *value)?).cloned())
+                .collect::<NativeExecutorResult<Vec<_>>>()?
+        } else {
+            let output_locals = state.function.abi.fixed_outputs.clone();
+            output_locals
+                .into_iter()
+                .map(|local| return_local_value(state, terminator, local))
+                .collect::<NativeExecutorResult<Vec<_>>>()?
+        };
+    let varargout = state
+        .function
+        .abi
+        .varargout
+        .map(|local| return_local_value(state, terminator, local))
+        .transpose()?;
+    Ok(
+        runmat_runtime::call::function_abi::collect_function_outputs(
+            &state.function.name,
+            &fixed_outputs,
+            varargout.as_ref(),
+            requested_outputs,
+        )?,
+    )
+}
+
+/// MATLAB R2026a (https://www.mathworks.com/help/matlab/ref/nargout.html
+/// Tips): a function called at nargout 0 returns its first output when its
+/// body assigned it: the first fixed output, else varargout{1}. An anonymous
+/// function ran its body as a statement at nargout 0; the frame's ans is that
+/// value. A function that assigned nothing returns nothing.
+fn optional_first_output(
+    state: &mut HostState,
+    terminator: &NativeTerminator,
+) -> NativeExecutorResult<Option<runmat_value::Value>> {
+    if state.function.source_role == runmat_types::FunctionSourceRole::Anonymous {
+        let ans = state
+            .function
+            .locals
+            .iter()
+            .find(|local| local.name.as_deref() == Some("ans"))
+            .map(|local| local.id);
+        return match ans {
+            Some(local) => assigned_local_value(state, terminator, local),
+            None => Ok(None),
+        };
+    }
+    if let Some(first) = state.function.abi.fixed_outputs.first().copied() {
+        return assigned_local_value(state, terminator, first);
+    }
+    let Some(varargout) = state.function.abi.varargout else {
+        return Ok(None);
+    };
+    Ok(match assigned_local_value(state, terminator, varargout)? {
+        Some(runmat_value::Value::Cell(cell)) => {
+            runmat_runtime::object::cell::expand_all_cell_values(&cell)?
+                .into_iter()
+                .next()
+        }
+        _ => None,
+    })
+}
+
+/// The value of an output local the body assigned, or None while it still
+/// holds the frame's unassigned (null) reference.
+fn assigned_local_value(
+    state: &mut HostState,
+    terminator: &NativeTerminator,
+    local: runmat_native_codegen::NativeLocalId,
+) -> NativeExecutorResult<Option<runmat_value::Value>> {
+    if let Some(reference) = state.declared_session_reference(local.0 as usize)? {
+        if reference.is_null() {
+            return Ok(None);
+        }
+        return state.arena.get(reference).cloned().map(Some);
+    }
+    let reference = terminator
+        .frame_state
+        .locals
+        .iter()
+        .find(|candidate| candidate.local == local)
+        .and_then(|candidate| state.values.get(&candidate.value).copied())
+        .filter(|reference| !reference.is_null());
+    match reference {
+        Some(reference) => state.arena.get(reference).cloned().map(Some),
+        None => Ok(None),
+    }
 }
 
 fn return_local_value(
@@ -964,6 +1133,32 @@ pub(super) fn redirect_exception(
     state.bind_catch_exception(target, exception)?;
     let _ = take_edge(state, &handler.catch_edge, 1, None, Some(reference))?;
     state.resume_request_for_block(target).map(Some)
+}
+
+/// Read a terminator operand. A condition, switch value or `for` iterable
+/// that names an unassigned workspace-first local (`if false`, `switch pi`
+/// after a statement that may load workspace bindings) has no SSA value yet.
+/// Resolve it exactly as an instruction operand read of that local does:
+/// the builtin constant of that name, or MATLAB's undefined-variable error.
+fn terminator_value(
+    state: &mut HostState,
+    terminator: &NativeTerminator,
+    value: runmat_native_codegen::NativeValueId,
+) -> NativeExecutorResult<NativeValueRef> {
+    let reference = value_for(state, value)?;
+    if !reference.is_null() {
+        return Ok(reference);
+    }
+    let Some(local) = terminator
+        .frame_state
+        .locals
+        .iter()
+        .find(|local| local.value == value)
+        .map(|local| local.local.0 as usize)
+    else {
+        return Ok(reference);
+    };
+    state.read_unassigned_workspace_operand(local)
 }
 
 fn value_for(

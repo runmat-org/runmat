@@ -64,6 +64,7 @@ pub(super) fn original_program_submission(
     let callable = ProgramCallable::semantic(ProgramFunctionId(7), None);
     let task = runmat_execution_runner::TaskSubmission {
         request: runmat_execution::task::TaskRequest {
+            controls: Default::default(),
             schema_version: runmat_execution::task::TASK_REQUEST_SCHEMA_VERSION,
             console: None,
             environment: runmat_execution::EnvironmentSnapshot::default(),

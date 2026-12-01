@@ -591,11 +591,61 @@ pub(crate) async fn try_call_retained_builtin_sequence_with_outputs(
     try_call_retained_builtin_sequence_with_outputs_policy(
         name,
         args,
-        output_count,
+        Some(output_count),
         context,
         RetainedDispatchPolicy::Normal,
     )
     .await
+}
+
+/// Call a builtin for a suppressed statement `f();`: nargout = 0 with no
+/// explicit output request, so the builtin returns its ordinary first value
+/// (which becomes ans) or performs its no-output form, such as a plot.
+pub(crate) async fn try_call_retained_builtin_sequence_for_statement(
+    name: &str,
+    args: crate::call::BuiltinArguments,
+    context: Option<&crate::context::RuntimeContext>,
+) -> Result<Option<crate::execution::RootedValueSequence>, RuntimeError> {
+    let _presentation = crate::output_context::push_output_count(0)?;
+    Ok(try_call_retained_builtin_sequence_with_outputs_policy(
+        name,
+        args,
+        None,
+        context,
+        RetainedDispatchPolicy::Normal,
+    )
+    .await?
+    .map(|result| nargout_zero_outputs(name, result)))
+}
+
+/// A builtin called with nargout = 0 hands back only an output it produces at
+/// nargout = 0. A builtin whose catalog contract has no output at nargout = 0
+/// (`suppress_auto_output`, or every signature returns nothing), such as
+/// `wait`, `disp` or `fprintf`, returns nothing there, whatever placeholder
+/// value its body returns; a statement call then leaves ans unchanged (MATLAB
+/// R2026a nargout Tips; the ans reference page). Builtins whose nargout = 0
+/// form returns a value (`sin(0)` assigns ans) keep it.
+fn nargout_zero_outputs(
+    name: &str,
+    result: crate::execution::RootedValueSequence,
+) -> crate::execution::RootedValueSequence {
+    if !result.value().is_empty()
+        && (runmat_builtins::suppresses_auto_output(name)
+            || runmat_builtins::builtin_declares_zero_outputs(name))
+    {
+        return crate::execution::RootedValueSequence::empty();
+    }
+    result
+}
+
+/// Borrowed-argument form of [`try_call_retained_builtin_sequence_for_statement`].
+pub async fn try_call_builtin_sequence_for_statement_in_context(
+    context: &crate::context::RuntimeContext,
+    name: &str,
+    args: &[Value],
+) -> Result<Option<crate::execution::RootedValueSequence>, RuntimeError> {
+    let args = crate::call::BuiltinArguments::from_borrowed(args, Some(context))?;
+    try_call_retained_builtin_sequence_for_statement(name, args, Some(context)).await
 }
 
 /// Explicit registered-builtin bypass: no semantic, method, distributed or
@@ -610,7 +660,7 @@ pub(crate) async fn call_retained_registered_builtin_sequence_with_outputs(
     try_call_retained_builtin_sequence_with_outputs_policy(
         name,
         args,
-        output_count,
+        Some(output_count),
         context,
         RetainedDispatchPolicy::RegisteredOnly,
     )
@@ -621,7 +671,7 @@ pub(crate) async fn call_retained_registered_builtin_sequence_with_outputs(
 async fn try_call_retained_builtin_sequence_with_outputs_policy(
     name: &str,
     args: crate::call::BuiltinArguments,
-    output_count: usize,
+    output_count: Option<usize>,
     context: Option<&crate::context::RuntimeContext>,
     policy: RetainedDispatchPolicy,
 ) -> Result<Option<crate::execution::RootedValueSequence>, RuntimeError> {
@@ -635,7 +685,7 @@ async fn try_call_retained_builtin_sequence_with_outputs_policy(
                 .scope(try_call_retained_builtin_sequence_with_policy(
                     name,
                     args,
-                    Some(output_count),
+                    output_count,
                     Some(context.clone()),
                     observation.clone(),
                     policy,
@@ -646,7 +696,7 @@ async fn try_call_retained_builtin_sequence_with_outputs_policy(
             try_call_retained_builtin_sequence_with_policy(
                 name,
                 args,
-                Some(output_count),
+                output_count,
                 None,
                 None,
                 policy,
@@ -2775,6 +2825,7 @@ mod tests {
         let catalog = crate::user_functions::install_source_function_catalog(Some(
             std::sync::Arc::new(vec![
                 crate::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id: runmat_types::SourceId(1),
                     name: "unpublished_method_body".into(),
                     function: binding.function,
@@ -2784,6 +2835,7 @@ mod tests {
                     definition_owners: None,
                 },
                 crate::user_functions::SourceFunctionInfo {
+                    source_text: None,
                     source_id: runmat_types::SourceId(1),
                     name: "unpublished_instance_body".into(),
                     function: instance_binding.function,

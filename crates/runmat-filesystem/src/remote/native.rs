@@ -581,6 +581,44 @@ impl RemoteInner {
     }
 }
 
+/// Bytes for one staged replacement; [`crate::FsStagedOutput::publish`]
+/// sends them through one upload session.
+struct StagedUpload {
+    provider: RemoteFsProvider,
+    path: String,
+    data: Vec<u8>,
+}
+
+#[async_trait(?Send)]
+impl crate::FsStagedOutput for StagedUpload {
+    async fn write_chunk(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.data.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    async fn flush_and_sync(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
+    async fn publish(self: Box<Self>) -> Result<(), crate::FsPublicationFailure> {
+        self.provider
+            .upload_versioned_file(&self.path, &self.data, false, false, None)
+            .map(|_| ())
+            .map_err(|error| {
+                // A server without upload sessions refuses at start, before
+                // anything changes; other failures may follow the commit.
+                if error.kind() == ErrorKind::Unsupported {
+                    crate::FsPublicationFailure::not_published(error)
+                } else {
+                    crate::FsPublicationFailure::new(
+                        crate::FsPublicationDisposition::Indeterminate,
+                        error,
+                    )
+                }
+            })
+    }
+}
+
 pub struct RemoteFsProvider {
     inner: Arc<RemoteInner>,
     workspace_auth: Option<Arc<dyn NativeWorkspaceAuth>>,
@@ -641,6 +679,31 @@ impl RemoteFsProvider {
             .inner
             .post_json("/data/chunks/upload-targets", request)?;
         Ok(response.targets)
+    }
+
+    /// Read one range of a project file's current content.
+    pub(crate) fn read_live_range(
+        &self,
+        path: &Path,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        if length == 0 {
+            return Ok(Vec::new());
+        }
+        let normalized = self.normalize(path);
+        self.inner.download_chunk(&normalized, offset, length)
+    }
+
+    /// The metadata of a project file, synchronously.
+    pub(crate) fn live_metadata(&self, path: &Path) -> io::Result<FsMetadata> {
+        let normalized = self.normalize(path);
+        Ok(self.inner.fetch_metadata(&normalized)?.into())
+    }
+
+    /// The content-hash sentinel of a sharded file: not a content version.
+    pub(crate) fn is_manifest_hash(hash: &str) -> bool {
+        hash == MANIFEST_HASH
     }
 
     fn normalize(&self, path: &Path) -> String {
@@ -1502,6 +1565,22 @@ impl FsProvider for RemoteFsProvider {
                 readonly,
             },
         )
+    }
+
+    /// The workspace's upload session is a staged upload: chunks land in the
+    /// session and `complete` commits the file in one step, so writers that
+    /// require a staged replacement (writetable, writecell, parquetwrite)
+    /// publish through it.
+    fn begin_staged_replace(
+        &self,
+        resolved_absolute_destination: &Path,
+    ) -> io::Result<Option<Box<dyn crate::FsStagedOutput>>> {
+        self.ensure_parent_exists(resolved_absolute_destination)?;
+        Ok(Some(Box::new(StagedUpload {
+            provider: self.clone(),
+            path: self.normalize(resolved_absolute_destination),
+            data: Vec::new(),
+        })))
     }
 
     async fn atomic_create_new(&self, path: &Path, bytes: &[u8]) -> io::Result<AtomicCreateResult> {

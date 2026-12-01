@@ -44,13 +44,7 @@ pub(super) fn assign_cell(
     plan: &IndexPlan,
     rhs: &Value,
 ) -> Result<Value, RuntimeError> {
-    crate::object::cell::assign_cell_paren_linear_indices_with_policy_in_context(
-        context,
-        value,
-        &one_based_indices(context, plan)?,
-        rhs,
-        false,
-    )
+    crate::object::cell::assign_cell_with_plan_in_context(context, value, plan, rhs)
 }
 
 pub(super) fn integer_scalar_tensor(value: IntValue) -> Result<Tensor, RuntimeError> {

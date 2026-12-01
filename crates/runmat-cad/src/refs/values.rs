@@ -183,7 +183,7 @@ pub fn published_sites(doc: &PartDocument) -> Vec<(Site, &ValueExpr)> {
     for i in &doc.inputs {
         out.push((value_site(format!("input.{}", i.name)), &i.default));
     }
-    for l in &doc.lets {
+    for l in doc.lets.iter().filter(|l| l.import.is_none()) {
         out.push((value_site(format!("let.{}", l.name)), &l.value));
     }
     for c in &doc.configurations {

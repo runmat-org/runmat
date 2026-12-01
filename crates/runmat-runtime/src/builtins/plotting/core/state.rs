@@ -1641,6 +1641,12 @@ impl PlotTestLockGuard {
 
 #[doc(hidden)]
 pub fn lock_plot_test_registry() -> PlotTestLockGuard {
+    // The registry lock is not reentrant: a second request from the thread
+    // that holds it would wait for itself and hang the whole suite.
+    assert!(
+        !TEST_PLOT_OUTER_LOCK_HELD.with(|flag| flag.get()),
+        "this thread already holds the plot test lock; take it once per test and pass the guard to helpers"
+    );
     // Plot fixtures may also use RNG or acceleration fixtures. Acquire their
     // shared outer guard first so both nesting orders have one lock order.
     #[cfg(test)]
@@ -4390,8 +4396,13 @@ fn registry() -> PlotRegistryGuard<'static> {
     });
     let guard = REGISTRY
         .get_or_init(|| Mutex::new(PlotRegistry::default()))
-        .lock()
-        .expect("plot registry poisoned");
+        .lock();
+    // A test that fails while it holds the registry must not make every
+    // later test fail on the poisoned lock, so tests recover the data.
+    #[cfg(test)]
+    let guard = guard.unwrap_or_else(|poisoned| poisoned.into_inner());
+    #[cfg(not(test))]
+    let guard = guard.expect("plot registry poisoned");
     #[cfg(test)]
     {
         PlotRegistryGuard::new(guard, test_lock)
@@ -5091,11 +5102,18 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
             .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
         // Clearing replaces the contents and their scene lease. The figure
         // object stays live while child receivers and old scene pins retire.
-        let mut successor = FigureState::new_unowned(
-            handle,
-            state.take_figure_receiver(),
-            FigureState::blank(state.figure.kind()),
-        );
+        // clf removes the figure's children; figure properties (Name,
+        // NumberTitle, Visible, Position, Color, Tag) are kept, as in MATLAB,
+        // where only clf('reset') restores them.
+        // https://www.mathworks.com/help/releases/R2026a/matlab/ref/clf.html
+        let mut blank = FigureState::blank(state.figure.kind());
+        blank.name = state.figure.name.clone();
+        blank.number_title = state.figure.number_title;
+        blank.visible = state.figure.visible;
+        blank.position = state.figure.position;
+        blank.background_color = state.figure.background_color;
+        let mut successor = FigureState::new_unowned(handle, state.take_figure_receiver(), blank);
+        successor.tag = std::mem::take(&mut state.tag);
         #[cfg(any(test, feature = "app-ui"))]
         {
             successor.figure_value = state.figure_value.take();

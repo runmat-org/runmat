@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 part housing {
     feature step = import(source = "supplier/housing.step", digest = d2)
 

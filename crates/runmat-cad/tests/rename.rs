@@ -5,10 +5,7 @@ use runmat_cad::syntax::edit::EditFailure;
 use runmat_cad::syntax::parse_part;
 use runmat_cad::syntax::rename::{rename_in_drawing, rename_part_item, RenameKind};
 
-const PLATE: &str = r#"runmat 0.7
-std 1
-
-part plate {
+const PLATE: &str = r#"part plate {
     input width : length = 40 mm
     sketch s1 on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])
@@ -25,8 +22,8 @@ part plate {
     feature hole = extrude(profile = sketch.s2, distance = 10 mm)
     feature round = fillet(edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)], radius = 1 mm)
     region top : face = { select = [feature.body.face.end], expect = exactly_one }
-    publish deck = region(region = top)
-    configuration short = { width = 30 mm, suppress = [feature.round] }
+    export deck = region(region = top)
+    configuration short = { inputs = { width = 30 mm }, suppress = [feature.round] }
     rollback_after = round
 }
 "#;
@@ -97,14 +94,20 @@ fn a_clash_or_a_bad_name_is_refused_with_the_reason() {
 
 #[test]
 fn a_drawing_of_the_part_follows_a_feature_rename() {
-    let drawing = r#"runmat 0.7
-std 1
+    let drawing = r#"import { plate } from "."
 
 drawing plate {
-    format a3 = { size = { size = iso, name = A3 }, title_block = [] }
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view front = standard(orientation = front, sheet = "1", model = { part = plate }, at = [100, 100], display = visible_lines)
-    view a_a = section(from = front, plane = feature.body.face.start, label = A, sheet = "1", model = { part = plate }, at = [200, 100], display = visible_lines)
+    format a3 = { size = iso(name = A3), title_block = [] }
+
+    sheet s1 {
+        format = a3
+        scale = 1/1
+        projection = third_angle
+
+        view front = standard(orientation = front, model = plate, at = [100, 100] mm, display = visible_lines)
+        view a_a = section(from = front, plane = feature.body.face.start, label = A, model = plate, at = [200, 100] mm, display = visible_lines)
+    }
+
     annotation t = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)
 }
 "#;
@@ -205,10 +208,7 @@ fn every_corpus_feature_renames_cleanly() {
     assert!(renamed > 15, "only {renamed} features renamed");
 }
 
-const BRACKET: &str = r#"runmat 0.7
-std 1
-
-part bracket {
+const BRACKET: &str = r#"part bracket {
     input width : length = 40 mm
     sketch s1 on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])
@@ -223,10 +223,7 @@ part bracket {
 "#;
 
 /// Another part with an input of the same name: its values never follow.
-const SPACER: &str = r#"runmat 0.7
-std 1
-
-part spacer {
+const SPACER: &str = r#"part spacer {
     input width : length = 5 mm
     sketch s1 on origin.xy {
         c1 = circle(center = [0 mm, 0 mm], radius = input.width)
@@ -236,32 +233,28 @@ part spacer {
 }
 "#;
 
-const SUB: &str = r#"runmat 0.7
-std 1
+const SUB: &str = r#"import { bracket, spacer } from "."
 
 assembly sub {
-    use part bracket as left {
-        configuration = { select = inputs, values = { width = 30 mm } }
+    instance left : bracket = {
+        inputs = { width = 30 mm }
     }
-    use part spacer as gap {
-        configuration = { select = inputs, values = { width = 6 mm } }
+    instance gap : spacer = {
+        inputs = { width = 6 mm }
     }
 }
 "#;
 
-const TOP: &str = r#"runmat 0.7
-std 1
+const TOP: &str = r#"import { sub, bracket } from "."
 
 assembly top {
-    use assembly sub as unit {
-        override left {
-            input.width = 25 mm
-        }
-        override gap {
-            input.width = 7 mm
+    instance unit : sub = {
+        overrides = {
+            left = { inputs = { width = 25 mm } }
+            gap = { inputs = { width = 7 mm } }
         }
     }
-    use part bracket as spare
+    instance spare : bracket
 }
 "#;
 
@@ -292,19 +285,27 @@ fn an_input_rename_reaches_assemblies_that_set_it() {
     // The occurrence's own values follow; the spacer's input of the same name stays.
     let sub = follow("/p/sub.assembly", SUB).expect("sub sets the bracket's width");
     assert!(
-        sub.source.contains("values = { span = 30 mm }"),
+        sub.source.contains("inputs = { span = 30 mm }"),
         "{}",
         sub.source
     );
     assert!(
-        sub.source.contains("values = { width = 6 mm }"),
+        sub.source.contains("inputs = { width = 6 mm }"),
         "{}",
         sub.source
     );
     // An override whose target resolves through the sub-assembly to the bracket follows.
     let top = follow("/p/top.assembly", TOP).expect("top overrides the bracket's width");
-    assert!(top.source.contains("input.span = 25 mm"), "{}", top.source);
-    assert!(top.source.contains("input.width = 7 mm"), "{}", top.source);
+    assert!(
+        top.source.contains("left = { inputs = { span = 25 mm } }"),
+        "{}",
+        top.source
+    );
+    assert!(
+        top.source.contains("gap = { inputs = { width = 7 mm } }"),
+        "{}",
+        top.source
+    );
     assert!(!top.reprinted, "{}", top.source);
     // An assembly that sets no input of the part isn't touched.
     let none = rename_input_in_assembly(
@@ -323,9 +324,10 @@ fn an_input_rename_reaches_assemblies_that_set_it() {
 #[test]
 fn a_region_rename_reaches_studies_whose_geometry_reads_the_part() {
     use runmat_cad::syntax::rename::rename_region_in_study;
-    let study = r#"geometry bracket {
-    file = "../parts/bracket.part"
-    units = mm
+    let study = r#"import { bracket } from "../parts/bracket.part"
+
+geometry bracket {
+    design = bracket
     region mount : face { select name "mount"; expect exactly_one }
 }
 

@@ -156,13 +156,24 @@ pub(super) fn dispatch_instruction<'a>(
         InstructionDispatchFamily::Call => controlled_instruction(dispatch_call(meta, state)),
         InstructionDispatchFamily::Indexing => admitted_instruction(suspend_indexing(meta, state)),
         InstructionDispatchFamily::Object => admitted_instruction(suspend_object(meta, state)),
-        InstructionDispatchFamily::Arithmetic => match suspend_arithmetic(meta, state) {
-            Ok(future) => InstructionDispatchFuture::stack_mutation(future),
-            Err(error) => InstructionDispatchFuture::ready(Err(error)),
-        },
+        InstructionDispatchFamily::Arithmetic => {
+            if let Some(result) =
+                arithmetic::try_scalar_double(meta.instr, state.stack, &state.context.runtime)
+            {
+                return InstructionDispatchFuture::ready(
+                    result.map(|()| Some(DispatchHandled::Generic(DispatchDecision::FallThrough))),
+                );
+            }
+            match suspend_arithmetic(meta, state) {
+                Ok(future) => InstructionDispatchFuture::stack_mutation(future),
+                Err(error) => InstructionDispatchFuture::ready(Err(error)),
+            }
+        }
         InstructionDispatchFamily::Output => {
-            if let Instr::PublishAutomaticStatement { ans_slot } = meta.instr {
-                admitted_instruction(suspend_automatic_output(meta, state, hooks, *ans_slot))
+            if let Instr::PublishAutomaticStatement { ans_slot, display } = meta.instr {
+                admitted_instruction(suspend_automatic_output(
+                    meta, state, hooks, *ans_slot, *display,
+                ))
             } else {
                 admitted_instruction(suspend_output(meta, state))
             }
@@ -171,6 +182,46 @@ pub(super) fn dispatch_instruction<'a>(
         InstructionDispatchFamily::Aggregate => {
             admitted_instruction(suspend_aggregate(meta, state))
         }
+    }
+}
+
+/// Instructions the loop may complete synchronously, without building the
+/// dispatch future, when no projected runtime, active catch or cleanup target
+/// applies. The future path above handles the same instructions identically.
+pub(super) fn is_immediate(instruction: &Instr) -> bool {
+    route::family(instruction) == route::InstructionDispatchFamily::Immediate
+}
+
+/// Scalar double arithmetic and branches on a host scalar complete without
+/// suspending. Returns `None` when the instruction needs the dispatch future.
+pub(super) fn try_dispatch_ready_scalar(
+    instruction: &Instr,
+    stack: &mut crate::interpreter::stack::InterpreterStack,
+    pc: &mut usize,
+    runtime: &runmat_runtime::context::RuntimeContext,
+) -> Option<DispatchResult> {
+    match route::family(instruction) {
+        route::InstructionDispatchFamily::Arithmetic => {
+            arithmetic::try_scalar_double(instruction, stack, runtime).map(|result| {
+                result.map(|()| Some(DispatchHandled::Generic(DispatchDecision::FallThrough)))
+            })
+        }
+        route::InstructionDispatchFamily::Logical => {
+            let Instr::JumpIfFalse(target) = instruction else {
+                return None;
+            };
+            let truth = runmat_runtime::condition::control_flow_truth_from_host_scalar(
+                stack.as_slice().last()?,
+                "if condition",
+            )?;
+            Some(crate::interpreter::stack::pop_value(stack).and_then(|_| {
+                Ok(Some(DispatchHandled::Generic(apply_control_flow_action(
+                    crate::ops::control_flow::jump_if_false(truth?, *target),
+                    pc,
+                ))))
+            }))
+        }
+        _ => None,
     }
 }
 
@@ -347,6 +398,7 @@ fn suspend_automatic_output<'a>(
     state: DispatchState<'a>,
     hooks: DispatchHooks<'a>,
     ans_slot: usize,
+    display: bool,
 ) -> Result<AdmittedDispatchFuture<'a>, RuntimeError> {
     let runtime = state.context.runtime.clone();
     runmat_runtime::execution::admit_domain_continuation_with(&runtime, move || async move {
@@ -384,6 +436,9 @@ fn suspend_automatic_output<'a>(
             hooks.store_var_before_overwrite,
             hooks.store_var_after_store,
         )?;
+        if !display {
+            return Ok(());
+        }
         runmat_runtime::console::emit_statement_value(
             &state.context.runtime,
             Some("ans"),

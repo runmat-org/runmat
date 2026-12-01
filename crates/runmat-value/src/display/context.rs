@@ -126,6 +126,16 @@ impl DisplayFormatOwner {
         presentation.numeric = mode;
         self.cell().set(presentation);
     }
+
+    pub fn spacing(&self) -> DisplaySpacing {
+        self.cell().get().spacing
+    }
+
+    pub fn set_spacing(&self, spacing: DisplaySpacing) {
+        let mut presentation = self.cell().get();
+        presentation.spacing = spacing;
+        self.cell().set(presentation);
+    }
 }
 
 runmat_thread_local! {

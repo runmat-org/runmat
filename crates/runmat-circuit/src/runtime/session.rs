@@ -177,11 +177,12 @@ impl Session {
         self.schematic = None;
         let circuit_text = inputs.get(circuit_path).cloned().ok_or_else(|| {
             vec![Diagnostic::error(
+                "circuit.file.unreadable",
                 path,
                 Some(text),
                 0,
                 0,
-                format!("{circuit_path} can't be read; the layout's `use circuit` line names it"),
+                format!("{circuit_path} can't be read; the layout's import names it"),
             )]
         })?;
         let project = load_with(circuit_path, &circuit_text, &inputs, options, false)?;
@@ -197,6 +198,7 @@ impl Session {
             &project.pool,
             &erc,
             &findings,
+            &project.lock,
         );
         super::values::note_files(&mut index, &inputs);
         self.schematic = Some(SchematicState {
@@ -242,9 +244,10 @@ impl Session {
         self.timings = SessionTimings::default();
         let t = now();
         let (circuit_path, layout_path) = if is_layout(path) {
-            let circuit = layout_circuit(path, &head_uses(Dialect::CircuitLayout, text), files);
+            let circuit =
+                layout_circuit(path, text, &head_uses(Dialect::CircuitLayout, text), files);
             let Some(Ok(circuit)) = circuit else {
-                // The whole reader reports a missing or unresolved `use circuit` line.
+                // The whole reader reports a missing or unresolved circuit import.
                 return load(path, text, files, options).map(|_| ());
             };
             (circuit, path.to_owned())
@@ -373,7 +376,16 @@ impl Session {
             let (mut rules, errors) = BoardRules::for_board(board);
             let rule_errors: Vec<Diagnostic> = errors
                 .into_iter()
-                .map(|e| Diagnostic::error(&path, Some(text), 0, 0, format!("{e:?}")))
+                .map(|e| {
+                    Diagnostic::error(
+                        "circuit.board.rules",
+                        &path,
+                        Some(text),
+                        0,
+                        0,
+                        format!("{e:?}"),
+                    )
+                })
                 .collect();
             rules.rebuild(&BoardGraph::new(board, &pairs));
             (rules, rule_errors)
@@ -729,6 +741,8 @@ impl Session {
         files: &Files,
         request: &EditRequest,
     ) -> Result<EditOutput, EditError> {
+        let reopened = request.reopened();
+        let request = &*reopened;
         // Schematic, library and simulation commands edit the circuit's files, and the board
         // commands that need the project work across both; the rest are board edits on the
         // kept board.

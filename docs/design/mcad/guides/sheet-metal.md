@@ -37,7 +37,22 @@ sheet_metal = { gauges = steel, gauge = "16", bend_table = din6935 }
 | `steel` | 3 to 28 | Manufacturers' Standard Gauge for sheet steel (16 gauge is 0.0598 in, 1.519 mm) |
 | `aluminum` | 8 to 24 | Brown & Sharpe gauge, $d = 0.005\,\text{in} \times 92^{(36-n)/39}$ (ASTM B258), to four decimal places of an inch |
 
-A built-in row bends at an inside radius equal to its thickness, with the DIN 6935 K-factor for that ratio, 0.325. A shop's own table is a CSV file in the project with the columns `gauge,thickness_mm,bend_radius_mm,k_factor`; choose **A table in the project** and name the file. An empty gauge goes back to each feature's own thickness and radius.
+A built-in row bends at an inside radius equal to its thickness, with the DIN 6935 K-factor for that ratio, 0.325. A shop's own table is a CSV file in the project with the columns `gauge,thickness_mm,bend_radius_mm,k_factor`; choose **A table in the project** and name the file.
+
+A shop's tables and bend rules can also live in a module, where every part imports them by name:
+
+```module
+table shop_gauges : gauge = { rows = [{ gauge = 16, thickness = 1.5 mm, bend_radius = 2 mm, k = 0.4 }] }
+table shop_bends : bend = { rows = [{ thickness = 1.5 mm, radius = 2 mm, angle = 90 deg, allowance = 3.6 mm }] }
+rule shop_k : k_factor = { k = 0.42 }
+```
+
+```part fragment
+import { shop_gauges, shop_k } from "./shop.module"
+sheet_metal = { gauges = shop_gauges, gauge = "16", bend_table = shop_k }
+```
+
+`gauges` names a `table : gauge`. `bend_table` names a `table : bend` or a bend `rule`: `k_factor` (`k`), `din6935`, `bend_deduction` or `bend_allowance` (`value`, a length per 90° bend). A name the part imports is read before the built-in tables and the project's files, so an imported `steel` replaces the built-in `steel` table; the import line notes it. Through a namespace import the names are written `gauges = shop.shop_gauges` and `bend_table = shop.shop_k`. A table in the project is named by its file path (`gauges = tables/steel.csv`). An empty gauge goes back to each feature's own thickness and radius.
 
 **Bend table** sets the rule every bend develops by:
 
@@ -50,10 +65,15 @@ A table file is part of what the part depends on: saving a change to it rebuilds
 
 ## 2. Flanges, reliefs and formed features
 
-```part file=vent_cover.part
-runmat 0.7
-std 1
+The part's material is declared in the project's `materials.module`, which the part imports:
 
+```module file=materials.module
+/// Steel DC01
+material steel_dc01 = { mass_density = 7850 kg/m^3 }
+```
+
+```part file=vent_cover.part
+import { steel_dc01 } from "./materials.module"
 part vent_cover {
     sketch s_plate on origin.xy {
         e1 = line(start = [0 mm, 0 mm], end = [120 mm, 0 mm])
@@ -63,44 +83,44 @@ part vent_cover {
     }
     feature base = sheet_metal.base_flange(
         profile = sketch.s_plate,
-        rules = { thickness = 1.5 mm, bend_radius = 2 mm, rule = k_factor(k = 0.44) }
+        rules = { thickness = 1.5 mm, bend_radius = 2 mm, rule = k_factor(k = 0.44) },
     )
     feature front = sheet_metal.edge_flange(
         edges = [edges_between(feature.base.face.sheet(plate, ordinal = 1), feature.base.face.sheet_edge(e1))],
         length = 20 mm,
         angle = 90 deg,
-        length_reference = tangent
+        length_reference = tangent,
     )
     feature side = sheet_metal.edge_flange(
         edges = [edges_between(feature.base.face.sheet(plate, ordinal = 1), feature.base.face.sheet_edge(e2))],
         length = 20 mm,
         angle = 90 deg,
-        length_reference = tangent
+        length_reference = tangent,
     )
     feature back = sheet_metal.edge_flange(
         edges = [edges_between(feature.base.face.sheet(plate, ordinal = 1), feature.base.face.sheet_edge(e3))],
         length = 20 mm,
         angle = 90 deg,
-        length_reference = tangent
+        length_reference = tangent,
     )
     feature relief = sheet_metal.corner_relief(
         corners = [feature.base.face.sheet(plate, ordinal = 1)],
-        relief = rectangular(size = 3 mm)
+        relief = rectangular(size = 3 mm),
     )
     feature louver1 = sheet_metal.form_tool(
         tool = louver(length = 50 mm, width = 6 mm, height = 4 mm),
         face = feature.base.face.sheet(plate, ordinal = 1),
         at = point(45 mm, 40 mm, 1.5 mm),
-        rotation = 90 deg
+        rotation = 90 deg,
     )
     feature louver2 = sheet_metal.form_tool(
         tool = louver(length = 50 mm, width = 6 mm, height = 4 mm),
         face = feature.base.face.sheet(plate, ordinal = 1),
         at = point(75 mm, 40 mm, 1.5 mm),
-        rotation = 90 deg
+        rotation = 90 deg,
     )
     feature flat = sheet_metal.flat_pattern(fixed_face = feature.base.face.sheet(plate, ordinal = 1))
-    output vent_cover = { body = feature.base.body, part_number = "VC-120", material = "material.steel_dc01" }
+    output vent_cover = { body = feature.base.body, part_number = "VC-120", material = material.steel_dc01 }
 }
 ```
 
@@ -117,7 +137,7 @@ Other operations add hems, jogs, miter flanges, sketched and lofted bends, tabs 
 feature sheet = sheet_metal.convert_to_sheet_metal(
     fixed_face = feature.body.face.start,
     bend_edges = [],
-    rules = { thickness = 1.5 mm, bend_radius = 1 mm, rule = k_factor(k = 0.44) }
+    rules = { thickness = 1.5 mm, bend_radius = 1 mm, rule = k_factor(k = 0.44) },
 )
 ```
 
@@ -137,21 +157,27 @@ feature sheet = sheet_metal.convert_to_sheet_metal(
 A `flat_pattern` view draws the developed outline with its bend lines and a note on each bend (direction, angle, radius and allowance). A `bend` table lists the bends in the order of their lines.
 
 ```drawing file=vent_cover_flat.drawing
-runmat 0.7
-std 1
+import { vent_cover } from "./vent_cover.part"
 
 drawing vent_cover_flat {
     format a3 = {
-        size = { size = iso, name = A3 },
+        size = iso(name = A3)
         title_block = [
-            { label = "Title", source = { source = literal, text = "Vent cover, flat pattern" } },
-            { label = "Part number", source = { source = property, name = part_number } },
-            { label = "Scale", source = { source = scale } }
+            { label = "Title", source = literal(text = "Vent cover, flat pattern") },
+            { label = "Part number", source = property(name = part_number) },
+            { label = "Scale", source = scale() },
         ]
     }
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view flat = flat_pattern(feature = flat, sheet = "1", model = { part = vent_cover }, at = [200, 170], display = visible_lines)
-    table bends = bend(view = flat, sheet = "1", at = [20, 120])
+
+    sheet s1 {
+        format = a3
+        scale = 1/1
+        projection = third_angle
+
+        view flat = flat_pattern(feature = flat, model = vent_cover, at = [200, 170] mm, display = visible_lines)
+
+        table bends = bend(view = flat, at = [20, 120] mm)
+    }
 }
 ```
 

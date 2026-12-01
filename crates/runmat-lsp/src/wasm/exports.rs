@@ -23,6 +23,7 @@ use crate::core::design::{
 use crate::core::fea::{analyze_fea_source, is_fea_uri, FeaDocumentAnalysis};
 use crate::core::workspace::workspace_symbols_with_project_async;
 
+mod m_imports;
 mod source_workspace;
 #[cfg(target_arch = "wasm32")]
 mod study_geometry;
@@ -432,10 +433,13 @@ fn design_files() -> DesignFiles {
     files
 }
 
-/// The files a design document reads beyond itself (workspace paths), so the host can supply
-/// those that aren't open with `setDesignFiles`.
+/// The files a design document, or an `.m` document's imports, read beyond itself (workspace
+/// paths), so the host can supply those that aren't open with `setDesignFiles`.
 #[wasm_bindgen(js_name = "designDependencies")]
 pub fn design_dependencies_of(uri: String, text: String) -> Result<JsValue, JsValue> {
+    if let Some(paths) = m_imports::dependencies(&uri, &text) {
+        return to_js(&paths);
+    }
     let Some(parsed) = Url::parse(&uri).ok() else {
         return to_js(&Vec::<String>::new());
     };
@@ -623,6 +627,13 @@ pub fn completion(_uri: String, _line: u32, _character: u32) -> Result<JsValue, 
             items: analysis.completion_items(),
         });
     }
+    let imported = m_imports::completion(&_uri, &doc.text, &position);
+    if !imported.is_empty() {
+        return to_js(&CompletionList {
+            is_incomplete: false,
+            items: imported,
+        });
+    }
     let Some(analysis) = doc.analysis.as_ref() else {
         return to_js(&CompletionList {
             is_incomplete: true,
@@ -654,6 +665,9 @@ pub fn hover(_uri: String, _line: u32, _character: u32) -> Result<JsValue, JsVal
         return analysis
             .hover(&doc.text, &position)
             .map_or(Ok(JsValue::NULL), |hover| to_js(&hover));
+    }
+    if let Some(hover) = m_imports::hover(&_uri, &doc.text, &position) {
+        return to_js(&hover);
     }
     let Some(analysis) = doc.analysis.as_ref() else {
         return Ok(JsValue::NULL);
@@ -758,6 +772,9 @@ pub async fn definition(_uri: String, _line: u32, _character: u32) -> Result<JsV
                 .into_iter()
                 .collect::<Vec<_>>(),
         );
+    }
+    if let Some(location) = m_imports::definition(&_uri, &doc.text, &position) {
+        return to_js(&vec![location]);
     }
     let Some(analysis) = doc.analysis.as_ref() else {
         return Ok(JsValue::NULL);
@@ -984,7 +1001,8 @@ pub fn diagnostics(_uri: String) -> Result<JsValue, JsValue> {
     let Some(analysis) = doc.analysis.as_ref() else {
         return to_js(&Vec::<Diagnostic>::new());
     };
-    let diags: Vec<Diagnostic> = diagnostics_for_document(&doc.text, analysis);
+    let mut diags: Vec<Diagnostic> = diagnostics_for_document(&doc.text, analysis);
+    diags.extend(m_imports::diagnostics(&_uri, &doc.text));
     to_js(&diags)
 }
 
@@ -1045,7 +1063,7 @@ mod tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
-    const STEEL: &str = "material steel {\n    mass_density = 7850 kg/m^3\n    elastic {\n        youngs_modulus = 200 GPa\n        poisson_ratio = 0.3\n    }\n}\n";
+    const STEEL: &str = "material steel = {\n    mass_density = 7850 kg/m^3\n    elastic = {\n        youngs_modulus = 200 GPa\n        poisson_ratio = 0.3\n    }\n}\n";
 
     /// Whether the open study's import was refused as escaping its source root.
     fn import_refused(uri: &str) -> bool {
@@ -1067,10 +1085,10 @@ mod tests {
     async fn workspace_roots_bound_what_a_study_may_read() {
         let provider = runmat_filesystem::MemoryFsProvider::new();
         provider
-            .write_project_path("/cloud/project/materials.fea", STEEL.as_bytes())
+            .write_project_path("/cloud/project/materials.module", STEEL.as_bytes())
             .unwrap();
         provider
-            .write_project_path("/cloud/outside.fea", STEEL.as_bytes())
+            .write_project_path("/cloud/outside.module", STEEL.as_bytes())
             .unwrap();
         let _provider = runmat_filesystem::replace_provider(std::sync::Arc::new(provider));
         set_workspace_roots(
@@ -1081,13 +1099,13 @@ mod tests {
         let inside = "file:///cloud/project/simulation/inside.fea";
         open_document(
             inside.to_string(),
-            "import material steel from \"../materials.fea\"\n".to_string(),
+            "import { steel } from \"../materials.module\"\n".to_string(),
         )
         .await;
         let above = "file:///cloud/project/simulation/above.fea";
         open_document(
             above.to_string(),
-            "import material steel from \"../../outside.fea\"\n".to_string(),
+            "import { steel } from \"../../outside.module\"\n".to_string(),
         )
         .await;
         assert!(!import_refused(inside));
@@ -1098,7 +1116,7 @@ mod tests {
             .expect("clear workspace roots");
         change_document(
             above.to_string(),
-            "import material steel from \"../../outside.fea\"\n".to_string(),
+            "import { steel } from \"../../outside.module\"\n".to_string(),
         )
         .await;
         assert!(!import_refused(above));

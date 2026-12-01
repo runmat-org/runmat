@@ -57,14 +57,22 @@ pub fn gc_with_registered_root_reachability<R>(
     excluded_temporary: &[RootId],
     decide: impl FnOnce(Option<RegisteredRootReachability>) -> R,
 ) -> R {
+    crate::safepoint::poll(Vec::new);
+    let world = crate::safepoint::stop_the_world(crate::StopKind::Explicit);
     let _admission = crate::ROOT_ADMISSION.read();
-    decide(snapshot(targets, source_registrations, excluded_temporary))
+    let foreign_roots = world.as_ref().and_then(|world| world.foreign_roots.clone());
+    decide(
+        foreign_roots.and_then(|foreign| {
+            snapshot(targets, source_registrations, excluded_temporary, foreign)
+        }),
+    )
 }
 
 fn snapshot(
     targets: &[GcHandle],
     sources: &[RootId],
     temporary: &[RootId],
+    foreign_roots: Vec<GcHandle>,
 ) -> Option<RegisteredRootReachability> {
     use std::sync::atomic::Ordering;
 
@@ -80,12 +88,13 @@ fn snapshot(
     }
     let mut excluded = sources.to_vec();
     excluded.extend_from_slice(temporary);
-    let mut starts = vec![crate::external_roots()];
+    let mut starts = vec![crate::external_roots()?];
+    starts[0].extend(foreign_roots);
     starts[0].extend(crate::GC.root_ptrs.try_lock()?.keys().copied());
     if starts[0].len() > MAX_TRACED_EDGES {
         return None;
     }
-    crate::gc_visit_retained_values(&excluded, &mut |value| {
+    crate::visit_current_thread_retained_values(&excluded, &mut |value| {
         starts[0].extend(crate::gc_handles_in_value(value));
         (starts[0].len() <= MAX_TRACED_EDGES).then_some(())
     })?;

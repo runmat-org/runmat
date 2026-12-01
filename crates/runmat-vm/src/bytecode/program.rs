@@ -287,6 +287,10 @@ pub struct FunctionBytecode {
     #[serde(skip, default = "fresh_definition_owner")]
     pub definition_owner: std::sync::Arc<runmat_value::FunctionDefinitionOwner>,
     pub display_name: String,
+    /// Normalized source text of an anonymous function (`@(x)x+1`), shown by
+    /// func2str and handle display. None for named functions.
+    #[serde(default)]
+    pub source_text: Option<String>,
     pub class_method_owner: Option<runmat_types::ClassMethodOwner>,
     #[serde(default)]
     pub private_owner_scope: String,
@@ -401,6 +405,7 @@ impl Default for FunctionBytecode {
             function: FunctionId(0),
             definition_owner: fresh_definition_owner(),
             display_name: String::new(),
+            source_text: None,
             class_method_owner: None,
             private_owner_scope: String::new(),
             source_id: None,
@@ -1121,6 +1126,19 @@ impl FunctionRegistry {
         Some(runmat_value::BoundFunctionBinding {
             function: function.0,
             authority: overlay.authority.clone(),
+        })
+    }
+
+    /// The root binding of this view's retained static definition graph: the
+    /// selected body that a frame running under this view was entered
+    /// through. Every body reached by its numeric static edges belongs to the
+    /// same selected unit. `None` for a current (unbound) registry.
+    pub fn static_root_binding(&self) -> Option<runmat_value::BoundFunctionBinding> {
+        let authority = &self.static_overlay.as_ref()?.authority;
+        let function = authority.local_definition()?.function();
+        Some(runmat_value::BoundFunctionBinding {
+            function,
+            authority: authority.clone(),
         })
     }
 
@@ -2671,6 +2689,7 @@ mod function_registry_tests {
 
     fn test_function(id: usize, display_name: &str, private_owner_scope: &str) -> FunctionBytecode {
         FunctionBytecode {
+            source_text: None,
             spawn_contract: None,
             ordered_inputs: None,
             function: FunctionId(id),

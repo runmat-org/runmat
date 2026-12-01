@@ -66,12 +66,10 @@ pub(super) fn scalar(value: &CheckedExpression) -> Option<GeometryScalarExpressi
         CheckedExpressionKind::Unary { operator, operand } => {
             let operand = scalar(operand)?;
             Some(match operator {
-                runmat_design_syntax::FeaUnaryOperator::Positive => operand,
-                runmat_design_syntax::FeaUnaryOperator::Negative => {
-                    GeometryScalarExpression::Negate {
-                        value: Box::new(operand),
-                    }
-                }
+                runmat_language::FeaUnaryOperator::Positive => operand,
+                runmat_language::FeaUnaryOperator::Negative => GeometryScalarExpression::Negate {
+                    value: Box::new(operand),
+                },
             })
         }
         CheckedExpressionKind::Binary {
@@ -80,14 +78,10 @@ pub(super) fn scalar(value: &CheckedExpression) -> Option<GeometryScalarExpressi
             right,
         } => Some(GeometryScalarExpression::Binary {
             operator: match operator {
-                runmat_design_syntax::FeaBinaryOperator::Add => GeometryScalarOperator::Add,
-                runmat_design_syntax::FeaBinaryOperator::Subtract => {
-                    GeometryScalarOperator::Subtract
-                }
-                runmat_design_syntax::FeaBinaryOperator::Multiply => {
-                    GeometryScalarOperator::Multiply
-                }
-                runmat_design_syntax::FeaBinaryOperator::Divide => GeometryScalarOperator::Divide,
+                runmat_language::FeaBinaryOperator::Add => GeometryScalarOperator::Add,
+                runmat_language::FeaBinaryOperator::Subtract => GeometryScalarOperator::Subtract,
+                runmat_language::FeaBinaryOperator::Multiply => GeometryScalarOperator::Multiply,
+                runmat_language::FeaBinaryOperator::Divide => GeometryScalarOperator::Divide,
                 _ => return None,
             },
             left: Box::new(scalar(left)?),

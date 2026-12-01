@@ -601,10 +601,14 @@ fn fixed_step_at(start_days: f64, step_days: f64, index: usize) -> f64 {
     start_days + step_days * index as f64
 }
 
+/// Publish the row times and the dimension names. The first dimension name is
+/// `row_dimension` (the name of the row-times input or variable, timetable.html
+/// and table2timetable.html), or `Time` when the row times have no name.
 pub(in crate::builtins::table) fn set_timetable_row_times(
     runtime: Option<&crate::context::RuntimeContext>,
     object: &mut ObjectInstance,
     row_times: Option<Value>,
+    row_dimension: Option<String>,
 ) -> BuiltinResult<()> {
     let height = table_height(object)?;
     let times = row_times.unwrap_or_else(|| {
@@ -628,13 +632,15 @@ pub(in crate::builtins::table) fn set_timetable_row_times(
         )));
     }
     let props = table_public_properties(object)?;
-    let dimension_names = Value::StringArray(
-        StringArray::new(
-            vec!["Time".to_string(), DEFAULT_VARIABLE_DIM_NAME.to_string()],
-            vec![1, 2],
-        )
-        .map_err(invalid_variable)?,
-    );
+    let (dimension_names, _dimension_root) = text_list_from_names(
+        runtime,
+        [1, 2],
+        &[
+            row_dimension.unwrap_or_else(|| "Time".to_string()),
+            DEFAULT_VARIABLE_DIM_NAME.to_string(),
+        ],
+    )?
+    .into_value_and_lease();
     let (props, _roots) = replace_struct_fields(
         runtime,
         &props,

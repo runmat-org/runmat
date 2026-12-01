@@ -14,6 +14,8 @@ mod host_candidate;
 mod host_liveness;
 #[path = "elementwise/host_readback.rs"]
 pub(super) mod host_readback;
+#[path = "elementwise/placement_memo.rs"]
+mod placement_memo;
 
 pub(super) fn host_liveness_preparation_bytes(
     value_ids_upper: usize,
@@ -1148,6 +1150,46 @@ pub async fn execute_elementwise_placed_vm_decline(
     .await
 }
 
+/// Memo key for an installed VM region holding its completion right. Direct,
+/// decline-only and Native requests always plan afresh.
+fn memo_key(
+    request: &FusionExecutionRequest<'_>,
+    authority: Option<&super::VmFusionExecutionRight<'_>>,
+    load_occurrences: bool,
+) -> Option<(u64, placement_memo::Key)> {
+    let Some(super::VmFusionExecutionRight::Completion(right)) = authority else {
+        return None;
+    };
+    let right = right.as_ref()?;
+    let provider = provider()?;
+    let finite_host_preparation = request
+        .runtime
+        .as_ref()
+        .and_then(|runtime| runtime.service_ports().parallel())
+        .is_some_and(|parallel| {
+            parallel
+                .placement_resources()
+                .memory_available_bytes
+                .is_some()
+        });
+    let key = placement_memo::Key::new(
+        placement_memo::KeyFacts {
+            provider,
+            session: right
+                .placement_revision()
+                .map(|revision| (revision.authority, revision.policy)),
+            correlated: request.placement.is_some(),
+            finite_host_preparation,
+            load_occurrences,
+        },
+        request
+            .inputs
+            .iter()
+            .chain(unbound_constant_values(request.plan)),
+    )?;
+    Some((right.registration().installation(), key))
+}
+
 async fn execute_elementwise_placed_inner(
     request: FusionExecutionRequest<'_>,
     authority: Option<super::VmFusionExecutionRight<'_>>,
@@ -1163,6 +1205,26 @@ async fn execute_elementwise_placed_inner(
             output_ids.push(store.value_id);
         }
     }
+    let memo = memo_key(&request, authority.as_ref(), input_uses.is_some());
+    if let Some((installation, key)) = &memo {
+        if let Some(operations) = placement_memo::shared_runtime_hit(*installation, key) {
+            // Same outcome as the fresh decision without its feedback: the VM
+            // runs the original operations on the host route.
+            let observation = FusionCpuObservation::new(None);
+            let observation =
+                match authority.and_then(super::VmFusionExecutionRight::into_completion) {
+                    Some(right) => observation.with_vm_host_operations_readback(
+                        right,
+                        request.runtime.as_ref(),
+                        operations,
+                        None,
+                        None,
+                    ),
+                    None => observation,
+                };
+            return Ok(FusionExecutionOutcome::SharedRuntime(observation));
+        }
+    }
     let mut host_continuation = None;
     let (mut outputs, selection) = match execute_elementwise_outputs(
         &request,
@@ -1176,8 +1238,31 @@ async fn execute_elementwise_placed_inner(
     )
     .await?
     {
-        FusionExecutionOutcome::Executed(outputs) => outputs,
+        FusionExecutionOutcome::Executed(outputs) => {
+            if let Some((installation, _)) = memo {
+                placement_memo::forget(installation);
+            }
+            outputs
+        }
         FusionExecutionOutcome::SharedRuntime(observation) => {
+            if let Some((installation, key)) = memo {
+                // A private readback continuation depends on resident
+                // sources; only an ordinary host continuation is reusable.
+                if host_continuation
+                    .as_ref()
+                    .is_none_or(|continuation| continuation.readback.is_none())
+                {
+                    placement_memo::record_shared_runtime(
+                        installation,
+                        key,
+                        host_continuation
+                            .as_ref()
+                            .and_then(|continuation| continuation.operations.clone()),
+                    );
+                } else {
+                    placement_memo::forget(installation);
+                }
+            }
             let observation = if let Some(right) =
                 authority.and_then(super::VmFusionExecutionRight::into_completion)
             {

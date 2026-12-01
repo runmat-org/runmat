@@ -48,7 +48,9 @@ fn ordered_roots(roots: &GraphInvocationRoots) -> Vec<GraphNodeRef> {
             ordered
         }
         GraphInvocationRoots::Builtin { arguments, .. } => arguments.clone(),
-        GraphInvocationRoots::ParallelRegion { captures, .. } => captures.clone(),
+        GraphInvocationRoots::ParallelRegion {
+            owner, captures, ..
+        } => owner.iter().chain(captures).copied().collect(),
         GraphInvocationRoots::ScriptWorkspace { workspace } => vec![*workspace],
     }
 }

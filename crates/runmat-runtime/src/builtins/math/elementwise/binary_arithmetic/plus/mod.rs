@@ -119,7 +119,7 @@ async fn plus_builtin(
         &runmat_builtins::PLUS_ERROR_TOO_MANY_OUTPUTS,
         BUILTIN_NAME,
     )?;
-    crate::execution::half::HalfAdditive::Add.accepts(&lhs, &rhs, 2 + rest.len())?;
+    crate::execution::half::HalfArithmetic::Add.accepts(&lhs, &rhs, 2 + rest.len())?;
     if crate::builtins::common::validation::is_typed_complex_integer(&lhs)
         || crate::builtins::common::validation::is_typed_complex_integer(&rhs)
         || rest

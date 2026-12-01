@@ -69,6 +69,26 @@ impl WgpuProvider {
         }
     }
 
+    /// Buffers kept per pool key under `policy`. `RUNMAT_WGPU_POOL_MAX_PER_KEY`
+    /// overrides every policy's limit.
+    pub(super) fn buffer_residency_policy_limit(
+        policy: runmat_accelerate_api::GpuCachePolicy,
+    ) -> usize {
+        if let Some(limit) = std::env::var("RUNMAT_WGPU_POOL_MAX_PER_KEY")
+            .ok()
+            .and_then(|raw| raw.parse::<usize>().ok())
+        {
+            return limit;
+        }
+        match policy {
+            runmat_accelerate_api::GpuCachePolicy::Minimum => 0,
+            runmat_accelerate_api::GpuCachePolicy::Balanced => Self::BUFFER_RESIDENCY_MAX_PER_KEY,
+            runmat_accelerate_api::GpuCachePolicy::Maximum => {
+                Self::BUFFER_RESIDENCY_MAX_PER_KEY * 4
+            }
+        }
+    }
+
     pub(super) fn buffer_residency_pool_limit() -> usize {
         const VAR: &str = "RUNMAT_WGPU_POOL_MAX_PER_KEY";
         match std::env::var(VAR) {
@@ -565,7 +585,9 @@ impl WgpuProvider {
         );
         snapshot.sparse = Some(super::sparse::capabilities(&provider));
         // Construction owns the provider until its immutable contract is set.
-        let _ = provider.capability_snapshot.set(snapshot);
+        let retained = runmat_accelerate_api::RetainedProviderCapability::new(snapshot)
+            .map_err(|error| anyhow!("provider capability snapshot must serialize: {error}"))?;
+        let _ = provider.capability_snapshot.set(retained);
         Ok(provider)
     }
 

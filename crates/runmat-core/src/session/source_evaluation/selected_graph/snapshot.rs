@@ -163,6 +163,9 @@ mod capture;
 mod restored;
 #[path = "snapshot/script_result.rs"]
 mod script_result;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "snapshot/worker.rs"]
+mod worker;
 
 impl DeferredGraphSnapshot for SelectedGraphSnapshot {
     fn program_revision(&self) -> Option<&runmat_execution::ProgramRevision> {

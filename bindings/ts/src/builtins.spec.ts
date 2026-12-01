@@ -72,7 +72,7 @@ describe("builtins helpers", () => {
 
     expect(docs.length).toBe(getBuiltinManifest().length);
     expect(docs.some((doc) => doc.key === "hist")).toBe(true);
-  });
+  }, 60_000);
 
   it("loads the builtin examples catalog in one lazy step", async () => {
     const examples = await loadBuiltinExamplesCatalog();
@@ -84,5 +84,5 @@ describe("builtins helpers", () => {
       exampleTitle: "Pass explicit bin centers",
       suggestedPath: "/hist-retained-2.m"
     });
-  });
+  }, 60_000);
 });

@@ -7,7 +7,7 @@ pub(in crate::builtins::table) fn table_member_get(
 ) -> BuiltinResult<Value> {
     let name = scalar_text(payload, "table member")?;
     if name == PROPERTIES_MEMBER {
-        return Ok(Value::Struct(table_public_properties(object)?));
+        return table_public_properties(object).map(Value::Struct);
     }
     if object.is_class(TIMETABLE_CLASS) {
         let props = table_public_properties(object)?;

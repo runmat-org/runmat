@@ -16,6 +16,7 @@ pub(super) async fn dispatch(
         call_arg_spans,
         function_registry,
         current_function_name,
+        invocation_arity,
         ..
     } = ctx;
     match instr {
@@ -24,7 +25,143 @@ pub(super) async fn dispatch(
             fallback_policy,
             workspace_name,
             specs,
+            requested_outputs,
+            capture_slots,
         } => {
+            let out_count = *requested_outputs;
+            if let (0, runmat_types::CallableIdentity::Builtin(id)) = (out_count, identity) {
+                // A builtin statement call runs on the ordinary builtin route
+                // with nargout = 0; an output it produces there becomes ans.
+                // Expanded arguments (`f(c{:})`) become ordinary operands first.
+                let arg_count = if specs.iter().all(|spec| {
+                    matches!(spec, runmat_runtime::call::arguments::ArgumentSpec::Single)
+                }) {
+                    specs.len()
+                } else {
+                    let args = calls::build_builtin_expand_multi_args(
+                        stack,
+                        specs,
+                        sequence_register,
+                        &context.runtime,
+                    )
+                    .await?;
+                    args.with_unbounded_values(|values| {
+                        let count = values.len();
+                        for value in values {
+                            stack.try_push(value)?;
+                        }
+                        Ok::<_, RuntimeError>(count)
+                    })??
+                };
+                let result = calls::handle_builtin_statement_call(calls::BuiltinCallContext {
+                    runtime: &context.runtime,
+                    process_driver: context.process_driver.clone(),
+                    stack,
+                    name: &id.0,
+                    arg_count,
+                    source_id,
+                    call_arg_spans: call_arg_spans.as_ref().cloned(),
+                    imports: imports.as_slice(),
+                    invocation_arity,
+                    function_registry,
+                    current_function_name,
+                    pc,
+                })
+                .await?;
+                sequence_register.stage_automatic_statement(result)?;
+                return Ok(Some(DispatchHandled::Generic(
+                    DispatchDecision::FallThrough,
+                )));
+            }
+            if let (
+                Some(capture_slots),
+                runmat_hir::CallableIdentity::BoundFunction(function),
+                None,
+            ) = (capture_slots, identity, workspace_name)
+            {
+                // A nested function called as a statement takes the same
+                // shared lexical captures as `CallSemanticNestedFunctionMulti`
+                // and writes them back to the caller's slots afterwards.
+                let args = if specs.iter().all(|spec| {
+                    matches!(spec, runmat_runtime::call::arguments::ArgumentSpec::Single)
+                }) {
+                    crate::call::builtins::collect_call_args(stack, specs.len())?
+                } else {
+                    build_user_function_expand_multi_args(
+                        stack,
+                        specs,
+                        sequence_register,
+                        &context.runtime,
+                    )
+                    .await?
+                    .with_unbounded_values(|values| values)?
+                };
+                let mut call_args = Vec::with_capacity(capture_slots.len() + args.len());
+                for slot in capture_slots {
+                    crate::interpreter::dispatch::lexical::refresh(context, vars, *slot)?;
+                    call_args.push(
+                        vars.get(*slot)
+                            .map(|value| value.clone())
+                            .unwrap_or(Value::Num(0.0)),
+                    );
+                }
+                call_args.extend(args);
+                // Rooted for the call, as the ordinary nested call keeps them.
+                let call_args = runmat_runtime::execution::RootedValues::new(call_args)
+                    .map_err(|error| error.into_runtime_error())?;
+                let _output_guard = runmat_runtime::output_context::push_output_count(out_count);
+                let _function_input_callsite_guard =
+                    runmat_runtime::callsite::push_function_input_callsite_spans(
+                        source_id,
+                        call_arg_spans.as_ref().cloned(),
+                    )?;
+                let (result, updated_captures) =
+                    crate::interpreter::runner::invoke_semantic_function_value_with_capture_updates(
+                        function.0,
+                        call_args.values(),
+                        out_count,
+                        function_registry,
+                        context.runtime.clone(),
+                        context.process_driver.clone(),
+                        context.lexical_environment.clone(),
+                    )
+                    .await?;
+                updated_captures.with_unbounded_values(|captures| {
+                    if context.lexical_environment.is_some() {
+                        return Ok::<_, RuntimeError>(());
+                    }
+                    for (slot, value) in capture_slots.iter().zip(captures.into_iter()) {
+                        if *slot < vars.len() {
+                            crate::runtime::workspace::commit_workspace_slot_value(
+                                vars, *slot, None, value,
+                            )?;
+                        }
+                    }
+                    Ok::<_, RuntimeError>(())
+                })??;
+                let result = if result.value().is_empty() {
+                    None
+                } else {
+                    Some(result.try_into_single()?)
+                };
+                sequence_register.stage_automatic_statement(result)?;
+                return Ok(Some(DispatchHandled::Generic(
+                    DispatchDecision::FallThrough,
+                )));
+            }
+            // The statement route binds the callee as the ordinary call does:
+            // a nested function keeps its static lexical binding.
+            let bound = match identity {
+                runmat_hir::CallableIdentity::BoundFunction(function) => {
+                    calls::selected_static_call_binding(&context.runtime, instr, pc, *function)?
+                        .or_else(|| function_registry.static_binding(*function))
+                }
+                runmat_hir::CallableIdentity::AnonymousFunction(function)
+                | runmat_hir::CallableIdentity::ExternalFunction { function, .. } => {
+                    calls::selected_static_call_binding(&context.runtime, instr, pc, *function)?
+                }
+                _ => None,
+            };
             let invoke = |args| async move {
                 if let Some(workspace_name) = workspace_name {
                     return calls::handle_workspace_first_prepared_call_with_output_use(
@@ -35,9 +172,11 @@ pub(super) async fn dispatch(
                             identity: identity.clone(),
                             fallback_policy: *fallback_policy,
                             bare_identifier: false,
-                            out_count: 1,
+                            out_count,
+                            statement_echo: false,
                             source_id,
                             source_ref,
+                            command_span: None,
                             call_arg_spans: call_arg_spans.as_ref().cloned(),
                             current_function_name,
                             imports: imports.as_slice(),
@@ -53,9 +192,9 @@ pub(super) async fn dispatch(
                         runtime: &context.runtime,
                         process_driver: context.process_driver.clone(),
                         identity: identity.clone(),
-                        bound: None,
+                        bound: bound.clone(),
                         fallback_policy: *fallback_policy,
-                        out_count: 1,
+                        out_count,
                         source_id,
                         source_ref,
                         call_arg_spans: call_arg_spans.as_ref().cloned(),
@@ -120,13 +259,31 @@ pub(super) async fn dispatch(
                 build_builtin_expand_multi_args(stack, specs, sequence_register, &context.runtime)
                     .await?;
             let _output_guard = runmat_runtime::output_context::push_output_count(out_count);
-            let result = crate::call::call_builtin_async_with_outputs(
-                &context.runtime,
-                name,
-                args.values(),
-                out_count,
-            )
-            .await?;
+            let result = if crate::call::builtins::is_vm_intrinsic_builtin(name) {
+                // nargin/nargout are VM intrinsics with no runtime builtin
+                // entry. An argument that expands, such as
+                // `nargin(listener.Callback)`, reaches them on this path.
+                for value in args.values() {
+                    stack.try_push(value.clone())?;
+                }
+                crate::call::builtins::vm_intrinsic_builtin(
+                    stack,
+                    name,
+                    args.values().len(),
+                    invocation_arity,
+                    function_registry,
+                )
+                .and_then(runmat_runtime::call::arguments::adapt_legacy_builtin_result)
+                .and_then(calls::root_sequence)?
+            } else {
+                crate::call::call_builtin_async_with_outputs(
+                    &context.runtime,
+                    name,
+                    args.values(),
+                    out_count,
+                )
+                .await?
+            };
             match publication {
                 OutputPublication::Fixed(count) => {
                     calls::publish_rooted_fixed_outputs(stack, result, count)?
@@ -278,8 +435,10 @@ pub(super) async fn dispatch(
                             fallback_policy: *fallback_policy,
                             bare_identifier: *bare_identifier,
                             out_count: *out_count,
+                            statement_echo: false,
                             source_id,
                             source_ref,
+                            command_span: None,
                             call_arg_spans: call_arg_spans.as_ref().cloned(),
                             current_function_name,
                             imports: imports.as_slice(),
@@ -321,8 +480,10 @@ pub(super) async fn dispatch(
                             fallback_policy: *fallback_policy,
                             bare_identifier: *bare_identifier,
                             out_count,
+                            statement_echo: false,
                             source_id,
                             source_ref,
+                            command_span: None,
                             call_arg_spans: call_arg_spans.as_ref().cloned(),
                             current_function_name,
                             imports: imports.as_slice(),

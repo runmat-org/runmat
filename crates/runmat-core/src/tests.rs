@@ -8,8 +8,14 @@ mod distributed_preview;
 #[path = "tests/genetic_solver.rs"]
 mod genetic_solver;
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/anonymous_text.rs"]
+mod anonymous_text;
+#[path = "tests/colon_growth.rs"]
+mod colon_growth;
 #[path = "tests/ignored_inputs.rs"]
 mod ignored_inputs;
+#[path = "tests/member_chain_indexing.rs"]
+mod member_chain_indexing;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/function_workspace_names.rs"]
 mod function_workspace_names;
@@ -23,11 +29,18 @@ mod native_audio;
 #[path = "tests/native_data_session.rs"]
 mod native_data_session;
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/native_mat_v73.rs"]
+mod native_mat_v73;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_deal.rs"]
 mod native_deal;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_debug_frames.rs"]
 mod native_debug_frames;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/dbstop_forms.rs"]
+mod dbstop_forms;
+mod product_settings;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_deep_learning.rs"]
 mod native_deep_learning;
@@ -84,6 +97,9 @@ mod runtime_contract_transfers;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/authored_class_values.rs"]
 mod authored_class_values;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/data_family_programs.rs"]
+mod data_family_programs;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/data_family_forms.rs"]
 mod data_family_forms;
@@ -314,7 +330,7 @@ struct PathStateGuard {
     previous: String,
 }
 
-fn cwd_lock() -> std::sync::MutexGuard<'static, ()> {
+fn cwd_lock() -> runmat_filesystem::ProviderOverrideGuard {
     runmat_filesystem::provider_override_lock()
 }
 
@@ -5238,10 +5254,12 @@ end
         "a",
         &runmat_value::Value::Num(9.0)
     ));
+    // B has the language default constructor, so b carries its class
+    // receipt and a protected method reports its own access level.
     assert!(outcome_has_named_upsert(
         &outcome,
         "id",
-        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("RunMat:MethodPrivate"))
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("RunMat:MethodProtected"))
     ));
 }
 
@@ -9076,6 +9094,9 @@ roots = ["."]
 
 #[test]
 fn execute_outcome_reports_invalid_graph_declared_source() {
+    let _files = runmat_filesystem::pin_thread_provider(std::sync::Arc::new(
+        runmat_filesystem::NativeFsProvider,
+    ));
     let tmp = tempfile::TempDir::new().expect("tempdir");
     std::fs::create_dir_all(tmp.path().join("helpers")).expect("create helper dir");
     std::fs::write(
@@ -9133,6 +9154,9 @@ fn inline_source_display_names_do_not_require_host_path_syntax() {
 
 #[test]
 fn execute_outcome_load_statement_assigns_workspace_bindings_with_semicolon() {
+    let _files = runmat_filesystem::pin_thread_provider(std::sync::Arc::new(
+        runmat_filesystem::NativeFsProvider,
+    ));
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let mat_path = tmp.path().join("data.mat");
     let source_path = tmp.path().join("main.m");
@@ -9156,6 +9180,9 @@ fn execute_outcome_load_statement_assigns_workspace_bindings_with_semicolon() {
 
 #[test]
 fn execute_outcome_load_statement_assigns_workspace_bindings_without_semicolon() {
+    let _files = runmat_filesystem::pin_thread_provider(std::sync::Arc::new(
+        runmat_filesystem::NativeFsProvider,
+    ));
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let mat_path = tmp.path().join("data.mat");
     let source_path = tmp.path().join("main.m");
@@ -9179,6 +9206,9 @@ fn execute_outcome_load_statement_assigns_workspace_bindings_without_semicolon()
 
 #[test]
 fn execute_load_statement_assigns_workspace_bindings_with_semicolon() {
+    let _files = runmat_filesystem::pin_thread_provider(std::sync::Arc::new(
+        runmat_filesystem::NativeFsProvider,
+    ));
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let mat_path = tmp.path().join("data.mat");
     let mat_path_literal = mat_path.to_string_lossy().replace('\\', "\\\\");
@@ -10480,7 +10510,7 @@ fn dynamic_workspace_evalc_captures_console_without_stream_leak() {
     let outcome = execute_text_request(&mut session, source).expect("exec succeeds");
     let captured =
         outcome_named_upsert_value(&outcome, "captured").expect("captured should be assigned");
-    assert_eq!(captured, &runmat_value::Value::String("5\n".into()));
+    assert_eq!(captured, &runmat_value::Value::String("     5\n".into()));
     assert_eq!(stdout_text(&outcome), "");
     assert!(outcome_has_named_upsert(
         &outcome,
@@ -10557,7 +10587,7 @@ fn dynamic_workspace_evalc_captures_implicit_expression_display() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     for (source, expected) in [
         ("2 + 3", "5\n"),
-        ("disp(4); 2 + 3", "4\n5\n"),
+        ("disp(4); 2 + 3", "     4\n5\n"),
         ("2 + 3;", ""),
     ] {
         let outcome = execute_text_request(&mut session, &format!("captured = evalc('{source}');"))
@@ -11615,6 +11645,9 @@ fn dynamic_workspace_evalin_caller_from_nested_function_targets_parent_function_
 
 #[test]
 fn dynamic_workspace_evalin_base_and_assignin_base_work_from_path_source_function() {
+    // The source files are real files; a test that installs another
+    // filesystem provider must not run while they are read.
+    let _filesystem = cwd_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let source_path = tmp.path().join("dynamic_workspace_path.m");
     std::fs::write(
@@ -11648,6 +11681,9 @@ fn dynamic_workspace_evalin_base_and_assignin_base_work_from_path_source_functio
 
 #[test]
 fn dynamic_workspace_eval_preserves_source_context_in_path_source() {
+    // The source files are real files; a test that installs another
+    // filesystem provider must not run while they are read.
+    let _filesystem = cwd_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let source_path = tmp.path().join("dynamic_workspace_mfilename.m");
     std::fs::write(
@@ -11704,6 +11740,9 @@ fn dynamic_workspace_eval_preserves_source_context_in_path_source() {
 
 #[test]
 fn dynamic_workspace_eval_resolves_active_registry_functions() {
+    // The source files are real files; a test that installs another
+    // filesystem provider must not run while they are read.
+    let _filesystem = cwd_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let source_path = tmp.path().join("dynamic_workspace_registry.m");
     let private_dir = tmp.path().join("private");
@@ -11768,6 +11807,9 @@ fn dynamic_workspace_eval_resolves_active_registry_functions() {
 
 #[test]
 fn dynamic_workspace_eval_does_not_discover_files_outside_active_registry() {
+    // The source files are real files; a test that installs another
+    // filesystem provider must not run while they are read.
+    let _filesystem = cwd_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let source_dir = tmp.path().join("src");
     let hidden_dir = tmp.path().join("hidden");
@@ -14462,7 +14504,7 @@ fn expression_statement_zero_output_local_function_requests_zero_outputs() {
     assert!(outcome.flow.is_no_value());
     assert!(outcome.display_events.is_empty());
     assert!(!outcome_has_upsert_name(&outcome, "ans"));
-    assert_eq!(stdout_text(&outcome), "7\n");
+    assert_eq!(stdout_text(&outcome), "     7\n");
 }
 
 #[test]
@@ -14491,7 +14533,7 @@ fn expression_statement_zero_output_nested_function_requests_zero_outputs() {
     assert!(outcome.flow.is_no_value());
     assert!(outcome.display_events.is_empty());
     assert!(!outcome_has_upsert_name(&outcome, "ans"));
-    assert_eq!(stdout_text(&outcome), "9\n");
+    assert_eq!(stdout_text(&outcome), "     9\n");
 }
 
 #[test]
@@ -14516,9 +14558,13 @@ fn expression_statement_zero_output_persisted_function_requests_zero_outputs() {
     assert!(outcome.flow.is_no_value());
     assert!(outcome.display_events.is_empty());
     assert!(!outcome_has_upsert_name(&outcome, "ans"));
-    assert_eq!(stdout_text(&outcome), "11\n");
+    assert_eq!(stdout_text(&outcome), "    11\n");
 }
 
+// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+// suppressed, and ans takes the first output the callee assigned.
+// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+// https://www.mathworks.com/help/matlab/ref/ans.html
 #[test]
 fn expression_statement_persisted_function_arity_survives_local_function_id_collision() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
@@ -14530,12 +14576,15 @@ fn expression_statement_persisted_function_arity_survives_local_function_id_coll
         .compile_input(source)
         .expect("compile mixed persisted and local function statement");
     assert!(
-        prepared
-            .bytecode
-            .instructions
-            .iter()
-            .any(|instr| is_external_function_call_multi(instr, 1, 1)),
-        "persisted one-output function should keep one requested output despite local id reuse"
+        prepared.bytecode.instructions.iter().any(|instr| matches!(
+            instr,
+            runmat_vm::Instr::CallAutomaticStatement {
+                identity: runmat_hir::CallableIdentity::ExternalFunction { display_name, .. },
+                requested_outputs: 0,
+                ..
+            } if display_name == "inc"
+        )),
+        "persisted function statement should call `inc` at nargout 0 despite local id reuse"
     );
 
     let outcome = execute_text_request(&mut session, source).expect("exec succeeds");
@@ -14574,7 +14623,7 @@ fn dynamic_eval_zero_output_persisted_function_requests_zero_outputs() {
     assert!(outcome.flow.is_no_value());
     assert!(outcome.display_events.is_empty());
     assert!(!outcome_has_upsert_name(&outcome, "ans"));
-    assert_eq!(stdout_text(&outcome), "12\n");
+    assert_eq!(stdout_text(&outcome), "    12\n");
 }
 
 #[test]
@@ -14594,7 +14643,7 @@ fn dynamic_eval_persisted_function_call_survives_eval_local_function_id_collisio
         outcome.diagnostics
     );
     assert!(outcome.flow.is_no_value());
-    assert_eq!(stdout_text(&outcome), "12\n");
+    assert_eq!(stdout_text(&outcome), "    12\n");
 }
 
 #[test]
@@ -14639,7 +14688,7 @@ fn identifier_statement_zero_output_local_function_requests_zero_outputs() {
     assert!(outcome.flow.is_no_value());
     assert!(outcome.display_events.is_empty());
     assert!(!outcome_has_upsert_name(&outcome, "ans"));
-    assert_eq!(stdout_text(&outcome), "5\n");
+    assert_eq!(stdout_text(&outcome), "     5\n");
 }
 
 #[test]
@@ -14664,7 +14713,7 @@ fn identifier_statement_zero_output_persisted_function_requests_zero_outputs() {
     assert!(outcome.flow.is_no_value());
     assert!(outcome.display_events.is_empty());
     assert!(!outcome_has_upsert_name(&outcome, "ans"));
-    assert_eq!(stdout_text(&outcome), "6\n");
+    assert_eq!(stdout_text(&outcome), "     6\n");
 }
 
 #[test]
@@ -14685,6 +14734,10 @@ fn expression_statement_shadowed_zero_output_function_name_indexes_variable() {
     assert_eq!(stdout_text(&outcome), "ans = 20\n");
 }
 
+// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+// suppressed, and ans takes the first output the callee assigned.
+// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+// https://www.mathworks.com/help/matlab/ref/ans.html
 #[test]
 fn expression_statement_one_output_function_keeps_ans_display() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
@@ -14695,12 +14748,15 @@ fn expression_statement_one_output_function_keeps_ans_display() {
         .compile_input(source)
         .expect("compile one-output local function statement");
     assert!(
-        prepared
-            .bytecode
-            .instructions
-            .iter()
-            .any(|instr| matches!(instr, runmat_vm::Instr::CallSemanticFunctionMulti(_, 1, 1))),
-        "one-output statement call should still request one semantic output"
+        prepared.bytecode.instructions.iter().any(|instr| matches!(
+            instr,
+            runmat_vm::Instr::CallAutomaticStatement {
+                identity: runmat_hir::CallableIdentity::BoundFunction(_),
+                requested_outputs: 0,
+                ..
+            }
+        )),
+        "one-output statement call should run at nargout 0 and keep its first output for ans"
     );
 
     let outcome = execute_text_request(&mut session, source).expect("exec succeeds");
@@ -14720,6 +14776,10 @@ fn expression_statement_one_output_function_keeps_ans_display() {
     ));
 }
 
+// MATLAB R2026a: a call statement runs with nargout = 0, displayed or
+// suppressed, and ans takes the first output the callee assigned.
+// https://www.mathworks.com/help/matlab/ref/nargout.html (Tips),
+// https://www.mathworks.com/help/matlab/ref/ans.html
 #[test]
 fn expression_statement_varargout_function_keeps_ans_display() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
@@ -14730,12 +14790,15 @@ fn expression_statement_varargout_function_keeps_ans_display() {
         .compile_input(source)
         .expect("compile varargout local function statement");
     assert!(
-        prepared
-            .bytecode
-            .instructions
-            .iter()
-            .any(|instr| matches!(instr, runmat_vm::Instr::CallSemanticFunctionMulti(_, 1, 1))),
-        "varargout statement call should still request one semantic output"
+        prepared.bytecode.instructions.iter().any(|instr| matches!(
+            instr,
+            runmat_vm::Instr::CallAutomaticStatement {
+                identity: runmat_hir::CallableIdentity::BoundFunction(_),
+                requested_outputs: 0,
+                ..
+            }
+        )),
+        "varargout statement call should run at nargout 0 and keep its first output for ans"
     );
 
     let outcome = execute_text_request(&mut session, source).expect("exec succeeds");
@@ -15807,6 +15870,25 @@ fn portable_entrypoint_rejects_matching_function_id_from_another_revision() {
     );
 }
 
+/// File-local functions stay in their source module and publish no global
+/// name. Select one from a decoded registry by its module-scoped display name.
+pub(crate) fn local_function_named(
+    registry: &runmat_vm::FunctionRegistry,
+    name: &str,
+) -> Option<runmat_hir::FunctionId> {
+    let mut matches = registry
+        .functions
+        .values()
+        .filter(|function| !function.publishes_global_name() && function.display_name == name)
+        .map(|function| function.function);
+    let selected = matches.next();
+    assert!(
+        matches.next().is_none(),
+        "local function {name} is ambiguous"
+    );
+    selected
+}
+
 #[test]
 fn portable_product_preserves_and_validates_explicit_interop_contract() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
@@ -15853,7 +15935,8 @@ fn portable_product_preserves_and_validates_explicit_interop_contract() {
         .expect("script function registry");
     let registry: runmat_vm::FunctionRegistry =
         serde_json::from_slice(&registry_payload.bytes).expect("decode script function registry");
-    assert!(registry.resolve_name("localPlusOne").is_some());
+    assert!(registry.resolve_name("localPlusOne").is_none());
+    assert!(local_function_named(&registry, "localPlusOne").is_some());
     assert!(registry.functions.values().all(|function| {
         Some(function.portable_function) != first.manifest.identity.entrypoint_function
     }));
@@ -17137,6 +17220,30 @@ fn parallel_pool_and_future_surface_uses_the_session_execution_service() {
 }
 
 #[test]
+fn pctconfig_settings_reach_the_session_listener_owner() {
+    let mut session = RunMatSession::with_options(false, false).unwrap();
+    let initial = session.listener_settings();
+    assert_eq!(
+        initial.ports,
+        runmat_execution::host::ListenerPorts::EPHEMERAL
+    );
+    execute_text_request(
+        &mut session,
+        "pctconfig('hostname','fdm4.example.com','portrange',[21000 22000]); caught=false; try; pctconfig('hostname','ok','portrange',[5 4]); catch err; caught=strcmp(err.identifier,'RunMat:pctconfig:InvalidPortRange'); end; assert(caught);",
+    )
+    .unwrap();
+    let settings = session.listener_settings();
+    assert_eq!(settings.ports.inclusive_bounds(), Some((21000, 22000)));
+    assert_eq!(
+        settings.hostname.as_ref().map(|name| name.as_str()),
+        Some("fdm4.example.com")
+    );
+    // A new session starts from its own defaults.
+    let other = RunMatSession::with_options(false, false).unwrap();
+    assert_eq!(other.listener_settings(), initial);
+}
+
+#[test]
 fn computational_threads_follow_the_canonical_session_context() {
     let mut session = RunMatSession::with_options(false, false).unwrap();
     let initial = session.runtime_context().computational_thread_maximum();
@@ -18037,11 +18144,10 @@ fn forced_generic_native_executable_lane_matches_values_outputs_and_nested_calls
         ))
         .expect("native reduced-output execution");
         assert_eq!(native, established);
-        if requested_outputs == 0 {
-            assert_output_values(&native, &[]);
-        } else {
-            assert_single_output(&native, runmat_value::Value::Num(35.0));
-        }
+        // At nargout 0 a function still returns the first output it
+        // assigned (MATLAB R2026a,
+        // https://www.mathworks.com/help/matlab/ref/nargout.html Tips).
+        assert_single_output(&native, runmat_value::Value::Num(35.0));
     }
 }
 

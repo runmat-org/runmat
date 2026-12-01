@@ -285,7 +285,17 @@ fn truncation_correction(
         "truncation_correction",
         diagnostics,
     )? {
-        None | Some("none") => Some(ModalTruncationCorrection::None),
+        None | Some("off") => Some(ModalTruncationCorrection::None),
+        Some("none") => {
+            super::super::diagnostic(
+                declaration,
+                assignment(statements, "truncation_correction")
+                    .map_or(declaration.span, |value| value.span),
+                "a spectrum without truncation correction writes `truncation_correction = off` in place of `truncation_correction = none`",
+                diagnostics,
+            );
+            None
+        }
         Some("residual_mode") => Some(ModalTruncationCorrection::ResidualMode),
         Some("missing_mass") => Some(ModalTruncationCorrection::MissingMass {
             zero_period_acceleration: required_quantity(

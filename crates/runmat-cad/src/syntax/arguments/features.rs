@@ -558,7 +558,14 @@ pub(super) const OPERATIONS: &[Operation] = &[
     feature(
         "revolve",
         "A solid of revolution: a profile turned about an axis.",
-        &[PROFILE, req("axis", Axis, "The axis turned about."), req("angle", Angle, "How far it turns."), MODE],
+        &[
+            PROFILE,
+            req("axis", Axis, "The axis turned about."),
+            req("angle", Angle, "How far it turns."),
+            MODE,
+            opt("symmetric", Flag, "Turn `angle` in total, half each side of the profile's plane.").default("false"),
+            opt("second_angle", Angle, "A second direction: how far it also turns the other way."),
+        ],
     ),
     feature(
         "sweep",
@@ -567,6 +574,7 @@ pub(super) const OPERATIONS: &[Operation] = &[
             PROFILE,
             req("path", Profile, "The path: a sketch's open chain."),
             opt("follow_path", Flag, "Keep the profile's angle to the path through bends.").default("false"),
+            opt("guides", Record, "Guide curves (sketches' open chains): the profile's size follows their distance from the path."),
             MODE,
         ],
     ),

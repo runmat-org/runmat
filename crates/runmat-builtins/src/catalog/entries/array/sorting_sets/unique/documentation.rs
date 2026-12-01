@@ -132,7 +132,7 @@ const EXAMPLES: &[BuiltinExample] = &[
         id: "example-9",
         title: "Unique Strings with Row Deduplication",
         program: "S = [\"alpha\" \"beta\"; \"alpha\" \"beta\"; \"gamma\" \"beta\"];\n[C, IA, IC] = unique(S, 'rows', 'stable')",
-        display_output: Some("C =\n  2x2 string array\n    \"alpha\"    \"beta\"\n    \"gamma\"    \"beta\"\nIA =\n     1\n     3\nIC =\n     1\n     1\n     2"),
+        display_output: Some("C =\n  2×2 string array\n    \"alpha\"    \"beta\"\n    \"gamma\"    \"beta\"\nIA =\n     1\n     3\nIC =\n     1\n     1\n     2"),
         compatibility: BuiltinExampleCompatibility::Matlab,
         harness: BuiltinExampleHarness::Portable,
         fixture: BuiltinExampleFixture::None,

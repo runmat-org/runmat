@@ -33,20 +33,6 @@ use crate::AlreadyReportedCliError;
 #[path = "script/lifecycle.rs"]
 mod lifecycle;
 
-#[cfg(any(target_os = "macos", all(test, target_os = "linux")))]
-#[path = "script/vault/mod.rs"]
-mod vault;
-
-#[cfg(target_os = "macos")]
-pub(crate) async fn provision_script_vault_entry(
-    keychain: PathBuf,
-    name: String,
-    cli: &Cli,
-    config: &RunMatRuntimeConfig,
-) -> Result<()> {
-    vault::provision_macos_entry(keychain, name, cli, config).await
-}
-
 pub async fn execute_script(
     script: PathBuf,
     emit_bytecode_path: Option<PathBuf>,
@@ -81,10 +67,6 @@ pub async fn execute_script_with_args(
             function: None,
             emit_bytecode_path,
             json,
-            #[cfg(target_os = "macos")]
-            secret_names: Vec::new(),
-            #[cfg(target_os = "macos")]
-            vault_keychain: None,
             fea_root: crate::cli::FeaRootArgs::default(),
             execution,
         },
@@ -101,10 +83,6 @@ pub(crate) struct ScriptInvocation {
     pub(crate) function: Option<String>,
     pub(crate) emit_bytecode_path: Option<PathBuf>,
     pub(crate) json: bool,
-    #[cfg(target_os = "macos")]
-    pub(crate) secret_names: Vec<String>,
-    #[cfg(target_os = "macos")]
-    pub(crate) vault_keychain: Option<PathBuf>,
     /// `--study`/`--sweep` selection; only `.fea` documents accept it.
     pub(crate) fea_root: crate::cli::FeaRootArgs,
     pub(crate) execution: ExecutionTargetArgs,
@@ -116,20 +94,12 @@ pub(crate) async fn execute_script_with_graphics(
     config: &RunMatRuntimeConfig,
     graphics: &runmat_core::SessionGraphicsHost,
 ) -> Result<()> {
-    #[cfg(target_os = "macos")]
-    if !invocation.secret_names.is_empty() || invocation.vault_keychain.is_some() {
-        return boxed_command(|| vault::execute(invocation, cli, config)).await;
-    }
     let ScriptInvocation {
         script,
         args,
         function,
         emit_bytecode_path,
         json,
-        #[cfg(target_os = "macos")]
-            secret_names: _,
-        #[cfg(target_os = "macos")]
-            vault_keychain: _,
         fea_root,
         execution,
     } = invocation;

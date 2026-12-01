@@ -13,7 +13,6 @@ use crate::assembly::fasteners::FastenerSet;
 use crate::assembly::options::{Condition, OptionsBlock};
 use crate::ids::{ConfigurationName, FilePath, InputName, MaterialRef, PartName, PublishName};
 use crate::model::items::{Link, Property};
-use crate::model::VersionHeader;
 use crate::refs::{InstanceKey, XrefContext};
 use crate::value::{InputDecl, LetDecl, ValueExpr};
 use serde::{Deserialize, Serialize};
@@ -917,7 +916,8 @@ pub struct AssemblyPublish {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AssemblyConfiguration {
     pub name: ConfigurationName,
-    #[serde(default)]
+    /// The inputs' values in this configuration, written `inputs = { … }`.
+    #[serde(default, rename = "inputs")]
     pub overrides: BTreeMap<InputName, ValueExpr>,
     #[serde(default)]
     pub suppress: BTreeSet<String>,
@@ -937,8 +937,6 @@ pub struct AssemblyDisplayState {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AssemblyDocument {
     pub path: FilePath,
-    #[serde(default)]
-    pub header: VersionHeader,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part_number: Option<String>,
@@ -1003,13 +1001,17 @@ pub struct AssemblyDocument {
     pub positions: Vec<crate::assembly::motion::MatePosition>,
     #[serde(default)]
     pub closed: bool,
+    /// The `color` and `section_lining` of each material the file imports from a `.module`
+    /// ([`crate::appearance::MaterialLook`]). Read from the modules at parse time and never
+    /// written: the import lines are the source.
+    #[serde(default, skip_serializing)]
+    pub material_looks: crate::appearance::Looks,
 }
 
 impl AssemblyDocument {
     pub fn new(path: &str, name: &str) -> Self {
         Self {
             path: FilePath::new(path),
-            header: VersionHeader::default(),
             name: name.into(),
             part_number: None,
             inputs: Vec::new(),
@@ -1036,6 +1038,7 @@ impl AssemblyDocument {
             motions: Vec::new(),
             positions: Vec::new(),
             closed: false,
+            material_looks: Default::default(),
         }
     }
 

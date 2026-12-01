@@ -1,6 +1,9 @@
 runmat 0.7
 std 1
 
+import { landing_skid } from "../mechanical/body/landing_skid.part"
+import { gf_nylon_conditioned } from "./materials.module"
+
 // Engineering intent and acceptance basis recovered from DESIGN-NOTES.md (2026-11-07):
 // one skid carries 97 N upward at its sole for a 1 m/s touchdown stopped over 2 mm;
 // peak von Mises stress limit 55 MPa. User supplied conditioned GF nylon elastic data:
@@ -8,7 +11,7 @@ std 1
 // This check therefore uses the reconstructed part's named regions, but cannot claim to
 // reproduce the earlier solved result until the historical part/study geometry is restored.
 geometry skid {
-    file = "../mechanical/body/landing_skid.part"
+    design = landing_skid
     interfaces = shared
     region body : solid { select name "landing_skid"; expect exactly_one }
     region mounts : face { select name "mount"; expect one_or_more }
@@ -18,15 +21,6 @@ geometry skid {
 mesh skid on geometry.skid {
     tetrahedra {
         order = quadratic
-    }
-}
-
-material gf_nylon_conditioned {
-    name = "Conditioned 30% glass-filled nylon"
-    mass_density = 1360 kg/m^3
-    elastic {
-        youngs_modulus = 7.5 GPa
-        poisson_ratio = 0.35
     }
 }
 
@@ -54,4 +48,3 @@ study landing_skid_hard_landing {
         evidence = authored_samples
     }
 }
-

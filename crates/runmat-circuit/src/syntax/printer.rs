@@ -25,17 +25,12 @@ pub(super) fn name(text: &str) -> String {
 }
 
 pub(crate) fn endpoint(endpoint: &Endpoint) -> Print {
-    let text = endpoint_text(endpoint);
-    if endpoint_from_text(&text).as_ref() != Some(endpoint) {
-        return Err(PrintError(format!(
-            "the endpoint `{text}` has no text form"
-        )));
-    }
-    let segments: Vec<&str> = text.split('.').collect();
-    let reference = segments.iter().all(|segment| is_bare_key(segment))
-        && endpoint_from_text(&segments.join(".")).as_ref() == Some(endpoint)
-        && !text.contains('#');
-    Ok(if reference { text } else { quote(&text) })
+    endpoint_reference(endpoint).ok_or_else(|| {
+        PrintError(format!(
+            "the endpoint `{}` has no text form",
+            endpoint_text(endpoint)
+        ))
+    })
 }
 
 pub(super) fn si(quantity: &Quantity) -> Print {
@@ -143,16 +138,13 @@ pub(super) fn record(entries: &[(String, String)]) -> String {
         return inline;
     }
     let mut out = String::from("{\n");
-    for (index, (k, v)) in entries.iter().enumerate() {
+    for (k, v) in entries {
         out.push_str(INDENT);
         out.push_str(&format!(
             "{} = {}",
             key(k),
             v.replace('\n', &format!("\n{INDENT}"))
         ));
-        if index + 1 < entries.len() {
-            out.push(',');
-        }
         out.push('\n');
     }
     out.push('}');
@@ -184,9 +176,18 @@ pub(super) fn params_entries(
         .collect()
 }
 
+/// Parameters as a statement's entries write them (`max_length = 50 mm, impedance = 90 ohm`).
+pub(crate) fn params_text(params: &BTreeMap<String, Param>) -> Print {
+    Ok(params_entries(params, &[])?
+        .into_iter()
+        .map(|(k, v)| format!("{k} = {v}"))
+        .collect::<Vec<_>>()
+        .join(", "))
+}
+
 pub(super) fn part_entries(part: &PartRef) -> Vec<(String, String)> {
     match part {
-        PartRef::Part(part) => vec![("part".into(), name(part))],
+        PartRef::Part(part) => vec![("device".into(), name(part))],
         PartRef::Entity { entity, package } => {
             let mut out = vec![("entity".into(), name(entity))];
             if let Some(package) = package {
@@ -199,6 +200,7 @@ pub(super) fn part_entries(part: &PartRef) -> Vec<(String, String)> {
 
 pub(super) const COMPONENT_FIELDS: &[&str] = &[
     "part",
+    "device",
     "entity",
     "package",
     "classes",
@@ -214,7 +216,10 @@ pub(super) fn fitting_text(fitting: &Fitting) -> Print {
         Fitting::NotFitted => "not_fitted".into(),
         Fitting::Alternate { part, params } => {
             let mut entries = part.as_ref().map(part_entries).unwrap_or_default();
-            entries.extend(params_entries(params, &["part", "entity", "package"])?);
+            entries.extend(params_entries(
+                params,
+                &["part", "device", "entity", "package"],
+            )?);
             if entries.is_empty() {
                 return Err(PrintError(
                     "an empty alternate fitting has no text form".into(),
@@ -233,36 +238,44 @@ pub(super) fn fittings(map: &BTreeMap<String, Fitting>) -> Print {
     Ok(record(&entries?))
 }
 
-/// A design's `footprint`, `symbol` and `part` declarations, in that order.
+/// A design's `footprint`, `symbol` and `part` declarations, in that order; a module's private
+/// entries start with `private`.
 fn declarations(design: &Design) -> Result<Vec<String>, PrintError> {
     let mut out = Vec::new();
+    let mut push = |name: &str, statement: String| {
+        out.push(if design.private.contains(name) {
+            format!("{} {statement}", runmat_language::dialect::PRIVATE_WORD)
+        } else {
+            statement
+        });
+    };
     for (k, f) in &design.footprints {
-        out.push(super::footprint_decl::statement(k, f)?);
+        push(k, super::footprint_decl::statement(k, f)?);
     }
     for (k, s) in &design.symbols {
-        out.push(super::symbol_decl::statement(k, s)?);
+        push(k, super::symbol_decl::statement(k, s)?);
     }
     for (k, part) in &design.parts {
         if &part.mpn != k {
             return Err(PrintError(format!("part `{k}` is keyed by another MPN")));
         }
-        out.push(super::part_decl::statement(part)?);
+        push(k, super::part_decl::statement(part)?);
     }
     Ok(out)
 }
 
-/// A library `.circuit`: its `use` lines, then its declarations at file level.
+/// A `.module` of library entries: its import lines, then its declarations at file level.
 fn print_library(design: &Design) -> Print {
-    let mut out = String::from("runmat 0.7\nstd 1\n");
-    if !design.uses.is_empty() {
-        out.push('\n');
-    }
-    for u in &design.uses {
-        out.push_str(&use_text(u));
+    let mut out = String::new();
+    for line in super::import_lines(&design.uses) {
+        out.push_str(&line);
         out.push('\n');
     }
     for statement in declarations(design)? {
-        out.push('\n');
+        // A blank line between statements, and after the import lines; none at the top.
+        if !out.is_empty() {
+            out.push('\n');
+        }
         out.push_str(&statement);
         out.push('\n');
     }
@@ -275,7 +288,7 @@ pub fn print_circuit(design: &Design) -> Print {
         return print_library(design);
     }
     let mut body: Vec<String> = Vec::new();
-    if design.root != "main" {
+    if design.root != "main" || design.written.defaults.contains("root") {
         body.push(format!("root = {}", name(&design.root)));
     }
     for (k, param) in &design.params {
@@ -287,11 +300,12 @@ pub fn print_circuit(design: &Design) -> Print {
                 "net class `{k}` is keyed by another name"
             )));
         }
-        body.push(format!(
-            "net_class {} = {}",
-            name(k),
-            record(&params_entries(&class.params, &[])?)
-        ));
+        let mut entries = params_entries(&class.params, &[])?;
+        in_written_order(
+            &mut entries,
+            design.written.order(&Written::key("net_class", None, k)),
+        );
+        body.push(format!("net_class {} = {}", name(k), record(&entries)));
     }
     for (k, interface) in &design.interfaces {
         let mut entries = vec![("members".to_string(), names(&interface.members))];
@@ -323,7 +337,7 @@ pub fn print_circuit(design: &Design) -> Print {
         if !body.is_empty() {
             body.push(String::new());
         }
-        body.push(print_sheet(sheet)?);
+        body.push(print_sheet(sheet, &design.written)?);
     }
     for sim in design.simulations.values() {
         if !body.is_empty() {
@@ -331,9 +345,9 @@ pub fn print_circuit(design: &Design) -> Print {
         }
         body.push(simulation_print::print(sim));
     }
-    let mut out = String::from("runmat 0.7\nstd 1\n\n");
-    for u in &design.uses {
-        out.push_str(&use_text(u));
+    let mut out = String::new();
+    for line in super::import_lines(&design.uses) {
+        out.push_str(&line);
         out.push('\n');
     }
     if !design.uses.is_empty() {
@@ -354,8 +368,17 @@ pub fn print_circuit(design: &Design) -> Print {
 }
 
 /// One `component` statement, as the sheet prints it.
-pub(crate) fn component_statement(component: &ComponentDecl) -> Print {
-    let mut entries = part_entries(&component.part);
+pub(crate) fn component_statement(component: &ComponentDecl, order: &[String]) -> Print {
+    let (head, mut entries) = match &component.part {
+        PartRef::Part(part) => (
+            format!("component {} : {}", name(&component.name), name(part)),
+            Vec::new(),
+        ),
+        entity => (
+            format!("component {}", name(&component.name)),
+            part_entries(entity),
+        ),
+    };
     if !component.classes.is_empty() {
         entries.push(("classes".into(), names(&component.classes)));
     }
@@ -377,17 +400,18 @@ pub(crate) fn component_statement(component: &ComponentDecl) -> Print {
         entries.push(("properties".into(), record(&properties)));
     }
     entries.extend(params_entries(&component.params, COMPONENT_FIELDS)?);
-    Ok(format!(
-        "component {} = {}",
-        name(&component.name),
-        record(&entries)
-    ))
+    in_written_order(&mut entries, order);
+    Ok(if entries.is_empty() {
+        head
+    } else {
+        format!("{head} = {}", record(&entries))
+    })
 }
 
-/// One `connect = [...]` statement.
+/// One `connect [...]` relation.
 pub(crate) fn connection_statement(connection: &Connection) -> Print {
     let ends: Result<Vec<String>, _> = connection.ends.iter().map(endpoint).collect();
-    Ok(format!("connect = {}", list(&ends?)))
+    Ok(format!("connect {}", list(&ends?)))
 }
 
 /// One `port` statement.
@@ -406,7 +430,7 @@ pub(crate) fn port_statement(port: &PortDecl) -> Print {
 }
 
 /// One `net` statement.
-pub(crate) fn net_statement(net: &NetDecl) -> Print {
+pub(crate) fn net_statement(net: &NetDecl, order: &[String]) -> Print {
     let mut entries = Vec::new();
     if let Some(class) = &net.class {
         entries.push(("class".to_string(), name(class)));
@@ -421,6 +445,7 @@ pub(crate) fn net_statement(net: &NetDecl) -> Print {
         &net.params,
         &["class", "global", "renamed_from"],
     )?);
+    in_written_order(&mut entries, order);
     Ok(if entries.is_empty() {
         format!("net {}", name(&net.name))
     } else {
@@ -527,7 +552,7 @@ pub(crate) fn blanket_statement(blanket: &BlanketDecl) -> Print {
     ))
 }
 
-pub(super) fn print_sheet(sheet: &SheetDef) -> Print {
+pub(super) fn print_sheet(sheet: &SheetDef, written: &Written) -> Print {
     let mut lines = Vec::new();
     for (k, param) in &sheet.params {
         lines.push(format!("param {} = {}", name(k), param_written(param)?));
@@ -536,10 +561,20 @@ pub(super) fn print_sheet(sheet: &SheetDef) -> Print {
         lines.push(port_statement(port)?);
     }
     for component in &sheet.components {
-        lines.push(component_statement(component)?);
+        lines.push(component_statement(
+            component,
+            written.order(&Written::key(
+                "component",
+                Some(&sheet.name),
+                &component.name,
+            )),
+        )?);
     }
     for net in &sheet.nets {
-        lines.push(net_statement(net)?);
+        lines.push(net_statement(
+            net,
+            written.order(&Written::key("net", Some(&sheet.name), &net.name)),
+        )?);
     }
     for bus in &sheet.buses {
         lines.push(bus_statement(bus)?);

@@ -384,11 +384,11 @@ impl RuntimeContext {
     }
 
     pub fn has_debugger_error_breakpoints(&self) -> bool {
-        self.observes_debugger_breakpoints() && self.state().debugger_errors_enabled.get()
+        self.state().debugger_errors_enabled.get() && self.observes_debugger_breakpoints()
     }
 
     pub fn has_debugger_nonfinite_breakpoint(&self) -> bool {
-        self.observes_debugger_breakpoints() && self.state().debugger_nonfinite_enabled.get()
+        self.state().debugger_nonfinite_enabled.get() && self.observes_debugger_breakpoints()
     }
 
     pub fn set_event_breakpoint(

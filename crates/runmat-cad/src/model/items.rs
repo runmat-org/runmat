@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum Cardinality {
     ExactlyOne,
-    AtLeastOne,
+    OneOrMore,
     /// Zero is allowed (an optional selection).
     Any,
 }

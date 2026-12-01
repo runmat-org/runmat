@@ -177,6 +177,9 @@ pub(crate) fn materialize_graph_capture(
                 environment: call.environment.clone(),
                 console: call.console,
                 current_folder: None,
+                pool: None,
+                num_threads: None,
+                task_hooks: Vec::new(),
             }
         }
         GraphInvocationMaterialization::Script(controls) => controls,

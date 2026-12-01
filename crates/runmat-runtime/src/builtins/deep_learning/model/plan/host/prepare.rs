@@ -24,6 +24,7 @@ pub(in crate::builtins::deep_learning) struct PreparedHostNetwork<'a> {
     plan: HostNetworkPlan<'a>,
     parameters: HashMap<(usize, ParameterRole), PreparedParameter>,
     state: HashMap<(usize, StateRole), Tensor>,
+    batch_statistics: HashMap<usize, (Tensor, Tensor)>,
 }
 
 struct PreparedParameter {
@@ -162,10 +163,25 @@ impl<'a> HostNetworkPlan<'a> {
             )?;
             state.insert((index, StateRole::HiddenState), prepared);
         }
+        let mut batch_statistics = HashMap::with_capacity(self.batch_statistics.len());
+        for &(index, mean, variance) in &self.batch_statistics {
+            let mean = project_owned(
+                host_tensor(mean, self.function).await?,
+                self.precision,
+                self.function,
+            )?;
+            let variance = project_owned(
+                host_tensor(variance, self.function).await?,
+                self.precision,
+                self.function,
+            )?;
+            batch_statistics.insert(index, (mean, variance));
+        }
         Ok(PreparedHostNetwork {
             plan: self,
             parameters,
             state,
+            batch_statistics,
         })
     }
 }
@@ -230,6 +246,7 @@ impl PreparedHostNetwork<'_> {
                         bias_mode,
                     },
                     Controls::Addition(accumulator) => HostStep::Addition(accumulator),
+                    Controls::DepthConcatenation => HostStep::DepthConcatenation,
                     Controls::Convolution(options) => HostStep::Convolution1d {
                         weights: self.parameter(index, ParameterRole::Weights),
                         bias: self.parameter(index, ParameterRole::Bias),
@@ -258,8 +275,33 @@ impl PreparedHostNetwork<'_> {
                         offset: self.parameter(index, ParameterRole::Offset),
                         options,
                     },
+                    Controls::BatchNormalization {
+                        epsilon,
+                        training,
+                        mean_decay,
+                        variance_decay,
+                    } => {
+                        let (mean, variance) = self
+                            .batch_statistics
+                            .get(&index)
+                            .expect("plan admitted every batch normalization statistic");
+                        HostStep::BatchNormalization {
+                            channels: crate::builtins::deep_learning::model::execution::host::batch_norm::Channels {
+                                scale: self.parameter(index, ParameterRole::Scale),
+                                offset: self.parameter(index, ParameterRole::Offset),
+                                mean,
+                                variance,
+                            },
+                            epsilon,
+                            training,
+                            decay: [mean_decay, variance_decay],
+                        }
+                    }
                     Controls::Pooling => HostStep::GlobalAveragePooling1d,
                     Controls::Relu => HostStep::Relu,
+                    Controls::Prelu => HostStep::Prelu {
+                        alpha: self.parameter(index, ParameterRole::Alpha),
+                    },
                     Controls::Elu { alpha } => HostStep::Elu { alpha },
                     Controls::Gelu { approximation } => HostStep::Gelu { approximation },
                     Controls::Softmax => HostStep::Softmax,

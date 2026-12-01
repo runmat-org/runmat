@@ -131,6 +131,11 @@ mod catch;
 pub(crate) mod document_test_support;
 mod environment;
 pub(crate) mod settings;
+pub use settings::factory::{apply_session_start, format_changed, FormatChange};
+/// The language error for a settings host failure.
+pub fn settings_service_error(error: PreferenceServiceError) -> crate::RuntimeError {
+    settings::language::service_error(error)
+}
 pub use settings::{SettingsReceiver, SettingsReceiverKind};
 #[cfg(not(target_arch = "wasm32"))]
 mod foreign_callback_lineage;
@@ -139,7 +144,7 @@ mod host_clipboard;
 mod host_dialog;
 mod host_document;
 pub mod host_effect;
-mod host_script_vault;
+mod host_secret_vault;
 mod host_web;
 pub(crate) mod profiler;
 pub use profiler::{
@@ -209,6 +214,7 @@ pub use portable_host::{
     NonCapturingPortableHost, PortableConsoleHost, PortableConsoleSink,
     PortableForwardingConsoleHost,
 };
+pub(crate) mod listener_settings;
 mod runtime;
 #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
 pub(crate) use runtime::GraphicsLifecycleDiscovery;
@@ -253,8 +259,9 @@ pub mod preparation;
 
 pub use source_analyzer::{
     AnalyzedSource, AnalyzerBody, AnalyzerComplexity, AnalyzerConfiguration, AnalyzerDiagnostic,
-    AnalyzerLocation, AnalyzerPathMode, AnalyzerReplacement, AnalyzerSeverity, AnalyzerSourceEdits,
-    AnalyzerSuppression, AnalyzerSuppressionScope, ParseTreeNode, RuntimeSourceAnalyzer,
+    AnalyzerLineExtent, AnalyzerLocation, AnalyzerPathMode, AnalyzerReplacement, AnalyzerSeverity,
+    AnalyzerSourceEdits, AnalyzerSuppression, AnalyzerSuppressionScope, ParseTreeNode,
+    RuntimeSourceAnalyzer,
 };
 
 #[cfg(feature = "plot-core")]
@@ -330,9 +337,11 @@ pub use host_dialog::{
 };
 pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
-pub use host_script_vault::{
-    RuntimeScriptSecretVault, ScriptSecretName, ScriptSecretValue, ScriptVaultError,
-    ScriptVaultLease, ScriptVaultQuery, ScriptVaultReply,
+#[cfg(not(target_arch = "wasm32"))]
+pub use host_secret_vault::NativeSecretVault;
+pub use host_secret_vault::{
+    MemorySecretVault, RuntimeSecretVault, SecretListing, SecretMetadata, SecretName, SecretValue,
+    SecretVaultError, SecretVaultReply, SecretVaultRequest,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use host_web::ExternalWebFile;

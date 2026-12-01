@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 /// An 80 x 50 mm rectangle on the XY plane; sketch `m` on the YZ plane is a miter flange's
 /// profile: 15 mm up from the top of a 1.5 mm plate at the start of l1.
-const SKETCHES: &str = "runmat 0.7\nstd 1\n\npart sheet {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    sketch m on origin.yz {\n        a = line(start = [0 mm, 1.5 mm], end = [0 mm, 16.5 mm])\n    }\n}\n";
+const SKETCHES: &str = "part sheet {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    sketch m on origin.yz {\n        a = line(start = [0 mm, 1.5 mm], end = [0 mm, 16.5 mm])\n    }\n}\n";
 
 fn call(function: &str, args: &[&str]) -> Value {
     runmat_geometry_wasm_host::cad::install_occt();
@@ -154,7 +154,7 @@ fn face_names(text: &str) -> Vec<String> {
 #[test]
 fn unfold_flattens_a_bent_sheet_and_fold_bends_it_back() {
     // An L section, 30 mm up and 50 mm along, swept 40 mm: one bend.
-    let chain = "runmat 0.7\nstd 1\n\npart sheet {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 30 mm], end = [0 mm, 0 mm])\n        l2 = line(start = [0 mm, 0 mm], end = [50 mm, 0 mm])\n    }\n}\n";
+    let chain = "part sheet {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 30 mm], end = [0 mm, 0 mm])\n        l2 = line(start = [0 mm, 0 mm], end = [50 mm, 0 mm])\n    }\n}\n";
     let bent = edit(
         chain,
         "sheet-metal.base-flange",
@@ -353,7 +353,7 @@ fn a_miter_flange_along_a_chain_of_edges_develops_and_folds() {
 /// form's thickness, as tall as the planes are apart, its arch formed in the form's bends.
 #[test]
 fn a_lofted_bend_joins_two_open_profiles() {
-    let text = "runmat 0.7\nstd 1\n\npart sheet {\n    sketch a on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n    }\n    feature top = plane.offset(base = origin.xy, distance = 30 mm)\n    sketch b on plane.top {\n        a1 = arc(center = [20 mm, 0 mm], start = [40 mm, 0 mm], end = [0 mm, 0 mm])\n    }\n}\n";
+    let text = "part sheet {\n    sketch a on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n    }\n    feature top = plane.offset(base = origin.xy, distance = 30 mm)\n    sketch b on plane.top {\n        a1 = arc(center = [20 mm, 0 mm], start = [40 mm, 0 mm], end = [0 mm, 0 mm])\n    }\n}\n";
     let lofted = edit(
         text,
         "sheet-metal.lofted-bend",
@@ -386,7 +386,7 @@ fn a_lofted_bend_joins_two_open_profiles() {
 /// the wall gets two slots 0.1 mm clear of them all round.
 #[test]
 fn tabs_reach_through_slots_in_the_other_sheet() {
-    let text = "runmat 0.7\nstd 1\n\npart sheet {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature wall_plane = plane.offset(base = origin.yz, distance = 80 mm)\n    sketch w on plane.wall_plane {\n        k1 = line(start = [0 mm, -10 mm], end = [50 mm, -10 mm])\n        k2 = line(start = [50 mm, -10 mm], end = [50 mm, 20 mm])\n        k3 = line(start = [50 mm, 20 mm], end = [0 mm, 20 mm])\n        k4 = line(start = [0 mm, 20 mm], end = [0 mm, -10 mm])\n    }\n}\n";
+    let text = "part sheet {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature wall_plane = plane.offset(base = origin.yz, distance = 80 mm)\n    sketch w on plane.wall_plane {\n        k1 = line(start = [0 mm, -10 mm], end = [50 mm, -10 mm])\n        k2 = line(start = [50 mm, -10 mm], end = [50 mm, 20 mm])\n        k3 = line(start = [50 mm, 20 mm], end = [0 mm, 20 mm])\n        k4 = line(start = [0 mm, 20 mm], end = [0 mm, -10 mm])\n    }\n}\n";
     let plate = edit(
         text,
         "sheet-metal.base-flange",
@@ -435,7 +435,7 @@ fn tabs_reach_through_slots_in_the_other_sheet() {
 }
 
 /// An 80 x 50 x 25 mm box shelled 1.5 mm thick with its top open: four walls on a floor.
-const SHELLED: &str = "runmat 0.7\nstd 1\n\npart sheet {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 25 mm)\n    feature hollow = shell(body = feature.body.body, open_faces = [feature.body.face.end], thickness = 1.5 mm)\n}\n";
+const SHELLED: &str = "part sheet {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 25 mm)\n    feature hollow = shell(body = feature.body.body, open_faces = [feature.body.face.end], thickness = 1.5 mm)\n}\n";
 
 /// Converting the shelled box about its outer floor: each wall becomes a bend of 1 mm inner
 /// radius and a flat, with the outer faces where they were (the box keeps its 80 x 50 x 25 mm

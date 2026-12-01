@@ -102,7 +102,7 @@ pub fn load_char_row(
     stack: &mut crate::interpreter::stack::InterpreterStack,
     value: String,
 ) -> Result<(), RuntimeError> {
-    let ca = CharArray::new_row(&value);
+    let ca = CharArray::literal(&value);
     stack.try_push(Value::CharArray(ca))
 }
 

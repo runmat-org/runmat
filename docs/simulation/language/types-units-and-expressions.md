@@ -33,7 +33,7 @@ model bracket(region body : region<solid>, region pad : region<face>) {
 
 ## Units
 
-A quantity is a number followed by a unit: `8 mm`, `1.5 kN`, `2700 kg/m^3`. These unit symbols are accepted, and combine into unit expressions with `*`, `/` and integer powers `^`:
+A quantity is a number followed by a unit: `8 mm`, `1.5 kN`, `2700 kg/m^3`. These unit symbols are accepted, and combine into unit expressions with `*`, `/`, integer powers `^` and parentheses (`W/(m*K)` is the same unit as `W/m/K`):
 
 | Dimension | Units |
 | --- | --- |

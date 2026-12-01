@@ -4,6 +4,17 @@ use runmat_value::{LogicalArray, Value};
 mod test_helpers;
 use test_helpers::execute_source;
 
+/// Run with the program source registered, so `table(A, B)` names its
+/// variables from the argument text as a script run does. Same result type
+/// as the shared `execute_source` helper.
+#[allow(clippy::result_large_err)]
+fn execute_source_with_text(
+    source: &str,
+) -> Result<runmat_runtime::execution::RootedValues, runmat_runtime::RuntimeError> {
+    let bytecode = test_helpers::compile_source(source)?;
+    test_helpers::interpret_with_program_source(&bytecode, "lime_script.m", source)
+}
+
 fn has_num(vars: &[Value], expected: f64) -> bool {
     vars.iter()
         .any(|value| matches!(value, Value::Num(value) if (*value - expected).abs() < 1.0e-8))
@@ -181,7 +192,7 @@ fn mle_point_estimates_use_the_compiled_fitting_path() {
         assert(mle([0;0], Distribution="Poisson") == 0);
         bad = false;
         try
-            mle([1;2], Distribution="Rayleigh");
+            mle([0.2;0.5], Distribution="NoSuchFamily");
         catch err
             bad = strcmp(err.identifier, 'RunMat:mle:UnsupportedForm');
         end
@@ -196,6 +207,110 @@ fn mle_point_estimates_use_the_compiled_fitting_path() {
         "#,
     )
     .expect("compiled mle fits shared distributions and rejects unsupported forms");
+}
+
+#[test]
+fn mle_closed_form_families_publish_estimates_and_intervals() {
+    execute_source(
+        r#"
+        [p, ci] = mle([1 0 1 1], Distribution="Bernoulli");
+        assert(p == 0.75 && isequal(size(ci), [2 1]) && ci(1) < p && p < ci(2) && ci(2) < 1);
+        [p, ci] = mle([3 5], 'Distribution', 'binomial', 'NTrials', 10);
+        assert(abs(p - 0.4) < 1e-15 && max(abs(ci - [0.1911901; 0.6394574])) < 1e-6);
+        assert(abs(mle([3; 5], Distribution="Binomial", NTrials=[10; 20]) - 8/30) < 1e-15);
+        assert(abs(mle([0 1 2 5], Distribution="Geometric") - 1/3) < 1e-15);
+        [n, ci] = mle([3 7 2], Distribution="Discrete Uniform", Alpha=0.1);
+        assert(n == 7 && isequal(ci, [7; floor(7 / 0.1^(1/3))]));
+        assert(mle([3 7 2], Distribution="unid") == 7);
+        [ab, ci] = mle([2 4 3], Distribution="Uniform");
+        s = 2 / 0.05^(1/3);
+        assert(isequal(ab, [2 4]) && max(abs(ci(:) - [4 - s; 2; 4; 2 + s])) < 1e-12);
+        [b, ci] = mle([1 2 2], Distribution="Rayleigh");
+        assert(abs(b - sqrt(1.5)) < 1e-15 && ci(1) < b && b < ci(2));
+        assert(abs(mle([1 3], Distribution="hn") - sqrt(5)) < 1e-14);
+        assert(abs(mle([2 4], Distribution="Half Normal", mu=1) - sqrt(5)) < 1e-14);
+        [ig, ci] = mle([1 2 4], Distribution="InverseGaussian");
+        assert(isequal(size(ig), [1 2]) && isequal(size(ci), [2 2]) && all(ci(1,:) < ig & ig < ci(2,:)));
+        p = mle([0 1 1], Distribution="Bernoulli", Frequency=[3 1 0]);
+        assert(p == 0.25);
+        bad = {@() mle([0 2], Distribution="Bernoulli"), @() mle([1 2], Distribution="Binomial"), ...
+               @() mle([3 11], Distribution="Binomial", NTrials=10), @() mle([1.5 2], Distribution="Geometric"), ...
+               @() mle([0 2], Distribution="unid"), @() mle([-1 2], Distribution="Rayleigh"), ...
+               @() mle([-1 2], Distribution="hn"), @() mle([1 2], NTrials=3), @() mle([0 2], Distribution="InverseGaussian")};
+        for k = 1:numel(bad)
+            threw = false;
+            try
+                bad{k}();
+            catch err
+                threw = strcmp(err.identifier, 'RunMat:mle:InvalidArgument');
+            end
+            assert(threw, sprintf('case %d', k));
+        end
+        "#,
+    )
+    .expect("compiled mle closed-form families");
+}
+
+#[test]
+fn mle_optimized_families_maximize_the_likelihood_and_publish_wald_intervals() {
+    execute_source(
+        r#"
+        x = [0.5 1.2 2.3 0.8 1.9 3.1 1.1 0.7 2.6 1.4 4.2 0.9 1.6 2.0 1.3];
+        y = [-2.1 0.3 1.2 -0.4 0.8 5.5 -0.2 0.1 1.7 -1.3 0.6 -3.9 0.4 0.9 -0.7];
+        c = [0 1 2 3 1 0 5 2 4 1 2 7 3 0 1 2];
+        b = x / 5;
+        i0 = @(v) arrayfun(@(w) trapz(linspace(0, pi, 801), exp(w * cos(linspace(0, pi, 801)))) / pi, v);
+        lg = @(z, s) -abs(z) - 2 * log(1 + exp(-abs(z))) - log(s);
+        cases = { ...
+            'Beta', b, @(p) -sum((p(1) - 1) * log(b) + (p(2) - 1) * log(1 - b) - (gammaln(p(1)) + gammaln(p(2)) - gammaln(p(1) + p(2)))); ...
+            'BirnbaumSaunders', x, @(p) -sum(log((sqrt(x / p(1)) + sqrt(p(1) ./ x)) ./ (2 * p(2) * x)) + log(normpdf((sqrt(x / p(1)) - sqrt(p(1) ./ x)) / p(2)))); ...
+            'Burr', x, @(p) -sum(log(p(3) * p(2) / p(1)) + (p(2) - 1) * log(x / p(1)) - (p(3) + 1) * log(1 + (x / p(1)).^p(2))); ...
+            'ExtremeValue', y, @(p) -sum((y - p(1)) / p(2) - exp((y - p(1)) / p(2)) - log(p(2))); ...
+            'GeneralizedExtremeValue', x, @(p) -sum(-log(p(2)) - (1 + 1 / p(1)) * log(1 + p(1) * (x - p(3)) / p(2)) - (1 + p(1) * (x - p(3)) / p(2)).^(-1 / p(1))); ...
+            'Logistic', y, @(p) -sum(lg((y - p(1)) / p(2), p(2))); ...
+            'LogLogistic', x, @(p) -sum(lg((log(x) - p(1)) / p(2), p(2)) - log(x)); ...
+            'Nakagami', x, @(p) -sum(log(2) + p(1) * log(p(1) / p(2)) - gammaln(p(1)) + (2 * p(1) - 1) * log(x) - p(1) * x.^2 / p(2)); ...
+            'NegativeBinomial', c, @(p) -sum(gammaln(c + p(1)) - gammaln(p(1)) - gammaln(c + 1) + p(1) * log(p(2)) + c * log(1 - p(2))); ...
+            'Rician', x + 2, @(p) -sum(log((x + 2) / p(2)^2) - ((x + 2).^2 + p(1)^2) / (2 * p(2)^2) + log(i0((x + 2) * p(1) / p(2)^2))); ...
+            'tLocationScale', y, @(p) -sum(gammaln((p(3) + 1) / 2) - gammaln(p(3) / 2) - 0.5 * log(p(3) * pi) - log(p(2)) - (p(3) + 1) / 2 * log(1 + ((y - p(1)) / p(2)).^2 / p(3)))};
+        for k = 1:size(cases, 1)
+            name = cases{k, 1}; data = cases{k, 2}; nll = cases{k, 3};
+            [p, ci] = mle(data, 'Distribution', name);
+            assert(isequal(size(ci), [2 numel(p)]), name);
+            assert(all(ci(1, :) <= p & p < ci(2, :)), name);
+            f = nll(p);
+            assert(isfinite(f), name);
+            for j = 1:numel(p)
+                d = zeros(size(p));
+                d(j) = 1e-3 * max(abs(p(j)), 1);
+                assert(f <= nll(p + d) + 1e-9 && f <= nll(p - d) + 1e-9, sprintf('%s parameter %d', name, j));
+            end
+        end
+        q = mle(x + 1, Distribution="gp", Theta=0.5);
+        r = mle(x + 0.5, Distribution="Generalized Pareto");
+        assert(max(abs(q - r)) < 1e-6 * max(abs(r)) && numel(q) == 2);
+        nll = @(p) -sum(-log(p(2)) - (1 + 1 / p(1)) * log(1 + p(1) * (x + 0.5) / p(2)));
+        f = nll(q);
+        assert(f <= nll(q + [1e-3 0]) && f <= nll(q - [1e-3 0]) && f <= nll(q .* [1 1.001]) && f <= nll(q .* [1 0.999]));
+        p = mle(y, Distribution="Logistic", Frequency=ones(size(y)) * 2);
+        assert(max(abs(p - mle(y, Distribution="logistic"))) < 1e-6);
+        assert(numel(mle(x, Distribution="ev")) == 2 && numel(mle(x, Distribution="gev")) == 3);
+        assert(numel(mle(c, Distribution="nbin")) == 2 && numel(mle(x, Distribution="burr")) == 3);
+        bad = {@() mle([0.5 1.5], Distribution="Beta"), @() mle([-1 2], Distribution="LogLogistic"), ...
+               @() mle([1.5 2], Distribution="nbin"), @() mle([1 2], Distribution="Normal", Theta=1), ...
+               @() mle([0.5 2], Distribution="gp", Theta=1)};
+        for k = 1:numel(bad)
+            threw = false;
+            try
+                bad{k}();
+            catch err
+                threw = strcmp(err.identifier, 'RunMat:mle:InvalidArgument');
+            end
+            assert(threw, sprintf('case %d', k));
+        end
+        "#,
+    )
+    .expect("compiled mle optimized families");
 }
 
 #[test]
@@ -270,13 +385,9 @@ fn mle_gamma_and_weibull_publish_only_converged_shape_estimates() {
             end
             assert(bad);
         end
-        bad = false;
-        try
-            [~,ci] = mle([1;2;4], Distribution="Gamma", Censoring=[0;1;0]);
-        catch err
-            bad = strcmp(err.identifier, 'RunMat:mle:UnsupportedForm');
-        end
-        assert(bad);
+        % Censored Gamma fits run on the likelihood engine.
+        [p,ci] = mle([1;2;4;3;0.5], Distribution="Gamma", Censoring=[0;1;0;0;0]);
+        assert(all(p > 0) && all(ci(1,:) < p & p < ci(2,:)));
         "#,
     )
     .expect("compiled Gamma/Weibull intervals use the converged fit's joint information");
@@ -949,4 +1060,518 @@ fn crossvalind_surface_executes_from_scripts() {
     assert!(has_num(&vars, 1.0));
     assert!(has_num(&vars, 4.0));
     assert!(has_num(&vars, 2.0));
+}
+
+#[test]
+fn mle_censored_truncated_interval_custom_and_single_fits() {
+    execute_source(
+        r#"
+        x = [0.5 1.2 2.3 0.8 1.9 3.1 1.1 0.7 2.6 1.4 4.2 0.9 1.6 2.0 1.3];
+        cens = [0 0 1 0 0 1 0 0 0 0 1 0 0 0 0];
+        % Each estimate is a local minimum of an independently written
+        % negative log-likelihood.
+        localmin = @(f, p) all(arrayfun(@(k) f(p) <= f(p + 1e-4 * max(abs(p(k)), 1) * ((1:numel(p)) == k)) ...
+            && f(p) <= f(p - 1e-4 * max(abs(p(k)), 1) * ((1:numel(p)) == k)), 1:numel(p)));
+
+        % Right censoring: the exponential estimate has a closed form.
+        p = mle(x, 'Distribution', 'exponential', 'Censoring', cens);
+        assert(abs(p - sum(x) / sum(1 - cens)) < 1e-6 * p);
+        % Logical censoring flags are the same call.
+        assert(abs(mle(x, 'Distribution', 'exponential', 'Censoring', logical(cens)) - p) < 1e-9);
+
+        % Normal with right and left censoring, and Wald intervals.
+        lr = cens; lr(1) = -1;
+        nll = @(q) -sum((lr == 0) .* log(normpdf(x, q(1), q(2))) + (lr == 1) .* log(1 - normcdf(x, q(1), q(2))) ...
+            + (lr == -1) .* log(normcdf(x, q(1), q(2))));
+        [p, ci] = mle(x, 'Censoring', lr);
+        assert(localmin(nll, p));
+        assert(isequal(size(ci), [2 2]) && all(ci(1, :) < p) && all(ci(2, :) > p));
+
+        % Gamma, Weibull and Lognormal under right censoring.
+        gd = @(t, q) exp((q(1) - 1) * log(t) - t / q(2) - gammaln(q(1)) - q(1) * log(q(2)));
+        gs = @(t, q) integral(@(u) gd(u, q), t, Inf, 'AbsTol', 1e-14, 'RelTol', 1e-12);
+        g = @(q) -sum((1 - cens) .* log(gd(x, q))) - sum(arrayfun(@(t) log(gs(t, q)), x(cens == 1)));
+        assert(localmin(g, mle(x, 'Distribution', 'gamma', 'Censoring', cens)));
+        w = @(q) -sum((1 - cens) .* (log(q(2) / q(1)) + (q(2) - 1) * log(x / q(1)) - (x / q(1)).^q(2)) - cens .* (x / q(1)).^q(2));
+        assert(localmin(w, mle(x, 'Distribution', 'wbl', 'Censoring', cens)));
+        ln = @(q) -sum((1 - cens) .* log(normpdf(log(x), q(1), q(2)) ./ x) + cens .* log(1 - normcdf(log(x), q(1), q(2))));
+        assert(localmin(ln, mle(x, 'Distribution', 'lognormal', 'Censoring', cens)));
+
+        % Truncation rescales by F(U) - F(L).
+        tn = @(q) -sum(log(normpdf(x, q(1), q(2))) - log(normcdf(5, q(1), q(2)) - normcdf(0, q(1), q(2))));
+        assert(localmin(tn, mle(x, 'TruncationBounds', [0 5])));
+        k = [0 1 2 3 1 0 2 2 4 1 2 3 3 0 1 2];
+        tp = @(q) -sum(k * log(q) - q - gammaln(k + 1) - log(sum(exp(-q) * q.^(0:4) ./ factorial(0:4))));
+        assert(localmin(tp, mle(k, 'Distribution', 'poisson', 'TruncationBounds', [-1 4])));
+
+        % Interval data: [t t] exact, [-Inf t] left, [t Inf] right, [a b] interval.
+        d = [x' x']; d(3, :) = [2 2.6]; d(5, :) = [-Inf 2]; d(6, :) = [3 Inf];
+        F = @(t, q) 1 - exp(-(max(t, 0) / q(1)).^q(2));
+        e = true(1, 15); e([3 5 6]) = false;
+        wi = @(q) -sum(log(q(2) / q(1)) + (q(2) - 1) * log(x(e) / q(1)) - (x(e) / q(1)).^q(2)) ...
+            - log(F(2.6, q) - F(2, q)) - log(F(2, q)) - log(1 - F(3, q));
+        assert(localmin(wi, mle(d, 'Distribution', 'weibull')));
+
+        % Custom pdf, pdf + cdf, logpdf + logsf and nloglf.
+        pdf = @(data, lambda) lambda * exp(-lambda * data);
+        assert(abs(mle(x, 'pdf', pdf, 'Start', 1) - 1 / mean(x)) < 1e-3);
+        cdf = @(data, lambda) 1 - exp(-lambda * data);
+        target = sum(1 - cens) / sum(x);
+        assert(abs(mle(x, 'pdf', pdf, 'cdf', cdf, 'Start', 1, 'Censoring', cens) - target) < 1e-3);
+        p = mle(x, 'logpdf', @(d, l) log(l) - l * d, 'logsf', @(d, l) -l * d, 'Start', 1, 'Censoring', cens);
+        assert(abs(p - target) < 1e-3);
+        nl = @(params, data, c, f) -sum(f .* ((1 - c) .* (log(params(1)) - params(1) * data) - c .* params(1) .* data));
+        assert(abs(mle(x, 'nloglf', nl, 'Start', 1, 'Censoring', cens) - target) < 1e-3);
+        % A truncated nloglf receives the bounds as a fifth argument.
+        nt = @(params, data, c, f, t) nl(params, data, c, f) + numel(data) * log(1 - exp(-params(1) * t(2)));
+        cm = mle(x, 'pdf', pdf, 'cdf', cdf, 'Start', 1, 'TruncationBounds', [0 5]);
+        assert(abs(mle(x, 'nloglf', nt, 'Start', 1, 'TruncationBounds', [0 5]) - cm) < 1e-3);
+        % Extra arguments through {handle, args...}.
+        assert(abs(mle(x, 'pdf', {@(d, l, s) s * l * exp(-l * d) / s, 2}, 'Start', 1) - 1 / mean(x)) < 1e-3);
+        % Two parameters with intervals.
+        [p, ci] = mle(x, 'pdf', @(d, m, s) normpdf(d, m, s), 'Start', [1 1]);
+        assert(abs(p(1) - mean(x)) < 1e-3 && abs(p(2) - std(x, 1)) < 1e-3);
+        assert(all(ci(1, :) < p) && all(ci(2, :) > p));
+
+        % Bounds: fminsearch keeps the search inside; fmincon maps the box.
+        p = mle(x, 'pdf', pdf, 'Start', 0.3, 'LowerBound', 0.1, 'UpperBound', 0.4);
+        assert(p <= 0.4 && p > 0.39);
+        p = mle(x, 'pdf', pdf, 'Start', 0.3, 'LowerBound', 0.1, 'UpperBound', 0.4, 'OptimFun', 'fmincon');
+        assert(abs(p - 0.4) < 1e-3);
+        % Options limit the search.
+        p = mle(x, 'pdf', pdf, 'Start', 1, 'Options', statset('MaxIter', 1, 'MaxFunEvals', 2));
+        assert(abs(p - 1 / mean(x)) > 1e-2);
+
+        % Single data returns single estimates and intervals.
+        [ps, cs] = mle(single(x));
+        assert(isa(ps, 'single') && isa(cs, 'single'));
+        assert(max(abs(double(ps) - mle(x))) < 1e-5);
+        assert(isa(mle(single(x), 'Distribution', 'exponential', 'Censoring', cens), 'single'));
+
+        % Errors.
+        try, mle(x, 'pdf', pdf); error('x:x', 'no error'); catch err, assert(strcmp(err.identifier, 'RunMat:mle:InvalidArgument')); end
+        try, mle(x, 'pdf', pdf, 'Start', 1, 'Censoring', cens); error('x:x', 'no error'); catch err, assert(strcmp(err.identifier, 'RunMat:mle:InvalidArgument')); end
+        try, mle(x, 'Distribution', 'poisson', 'Censoring', cens); error('x:x', 'no error'); catch err, assert(strcmp(err.identifier, 'RunMat:mle:InvalidArgument')); end
+        try, mle(x, 'TruncationBounds', [1 5]); error('x:x', 'no error'); catch err, assert(strcmp(err.identifier, 'RunMat:mle:InvalidArgument')); end
+        try, mle(x, 'Distribution', 'normal', 'pdf', pdf, 'Start', 1); error('x:x', 'no error'); catch err, assert(strcmp(err.identifier, 'RunMat:mle:InvalidArgument')); end
+        "#,
+    )
+    .expect("censored, truncated, interval, custom and single mle fits");
+}
+
+#[test]
+fn mle_family_censoring_truncation_and_stable() {
+    execute_source(
+        r#"
+        x = [0.5 1.2 2.3 0.8 1.9 3.1 1.1 0.7 2.6 1.4 4.2 0.9 1.6 2.0 1.3];
+        c = [0 0 1 0 0 1 0 0 0 0 1 0 0 0 0];
+        b = c; b(1) = -1;
+        localmin = @(f, p) all(arrayfun(@(k) f(p) <= f(p + 1e-4 * max(abs(p(k)), 1) * ((1:numel(p)) == k)) ...
+            && f(p) <= f(p - 1e-4 * max(abs(p(k)), 1) * ((1:numel(p)) == k)), 1:numel(p)));
+        % Censored log-likelihood from a log density and a cdf.
+        cl = @(lf, F, q, cc) -sum((cc == 0) .* lf(x, q)) - sum(log(1 - F(x(cc == 1), q))) - sum(log(F(x(cc == -1), q)));
+
+        lg = @(t, q) -(t - q(1)) / q(2) - log(q(2)) - 2 * log(1 + exp(-(t - q(1)) / q(2)));
+        Fl = @(t, q) 1 ./ (1 + exp(-(t - q(1)) / q(2)));
+        [p, ci] = mle(x, 'Distribution', 'logistic', 'Censoring', b);
+        assert(localmin(@(q) cl(lg, Fl, q, b), p));
+        assert(isequal(size(ci), [2 2]) && all(ci(1, :) < p) && all(ci(2, :) > p));
+
+        ll = @(t, q) lg(log(t), q) - log(t);
+        assert(localmin(@(q) cl(ll, @(t, q) Fl(log(t), q), q, c), mle(x, 'Distribution', 'loglogistic', 'Censoring', c)));
+
+        ev = @(t, q) (t - q(1)) / q(2) - exp((t - q(1)) / q(2)) - log(q(2));
+        Fe = @(t, q) 1 - exp(-exp((t - q(1)) / q(2)));
+        assert(localmin(@(q) cl(ev, Fe, q, c), mle(x, 'Distribution', 'ev', 'Censoring', c)));
+
+        br = @(t, q) log(q(3) * q(2) / q(1)) + (q(2) - 1) * log(t / q(1)) - (q(3) + 1) * log(1 + (t / q(1)).^q(2));
+        Fb = @(t, q) 1 - (1 + (t / q(1)).^q(2)).^(-q(3));
+        assert(localmin(@(q) cl(br, Fb, q, c), mle(x, 'Distribution', 'burr', 'Censoring', c)));
+
+        bs = @(t, q) log((sqrt(t / q(1)) + sqrt(q(1) ./ t)) ./ (2 * q(2) * t)) + log(normpdf((sqrt(t / q(1)) - sqrt(q(1) ./ t)) / q(2)));
+        Fs = @(t, q) normcdf((sqrt(t / q(1)) - sqrt(q(1) ./ t)) / q(2));
+        assert(localmin(@(q) cl(bs, Fs, q, b), mle(x, 'Distribution', 'BirnbaumSaunders', 'Censoring', b)));
+
+        ig = @(t, q) 0.5 * log(q(2) ./ (2 * pi * t.^3)) - q(2) * (t - q(1)).^2 ./ (2 * q(1)^2 * t);
+        Fi = @(t, q) normcdf(sqrt(q(2) ./ t) .* (t / q(1) - 1)) + exp(2 * q(2) / q(1)) * normcdf(-sqrt(q(2) ./ t) .* (t / q(1) + 1));
+        assert(localmin(@(q) cl(ig, Fi, q, c), mle(x, 'Distribution', 'inversegaussian', 'Censoring', c)));
+
+        ts = @(t, q) log(tpdf((t - q(1)) / q(2), q(3))) - log(q(2));
+        Ft = @(t, q) tcdf((t - q(1)) / q(2), q(3));
+        assert(localmin(@(q) cl(ts, Ft, q, c), mle(x, 'Distribution', 'tlocationscale', 'Censoring', c)));
+
+        % Densities integrated numerically for the cdf.
+        nk = @(t, q) log(2) + q(1) * log(q(1) / q(2)) - gammaln(q(1)) + (2 * q(1) - 1) * log(t) - q(1) * t.^2 / q(2);
+        Fn = @(t, q) arrayfun(@(u) integral(@(v) exp(nk(v, q)), 0, u, 'AbsTol', 1e-14, 'RelTol', 1e-12), t);
+        assert(localmin(@(q) cl(nk, Fn, q, c), mle(x, 'Distribution', 'nakagami', 'Censoring', c)));
+        % Rician: the survivor function is the Marcum Q function Q1(s/sigma, x/sigma),
+        % written here as its Poisson mixture of regularized gamma tails.
+        lam = @(q) q(1)^2 / (2 * q(2)^2);
+        kk = 0:400;
+        % Q(k+1, u) for integer shape is exp(-u) * sum_{j<=k} u^j / j!.
+        Qm = @(t, q) arrayfun(@(u) sum(exp(-lam(q) + kk * log(max(lam(q), realmin)) - gammaln(kk + 1)) ...
+            .* cumsum(exp(-u + kk * log(u) - gammaln(kk + 1)))), t.^2 / (2 * q(2)^2));
+        % log(I0(z)) from its power series, scaled by exp(-z).
+        li0 = @(z) log(arrayfun(@(w) sum(exp(2 * kk * log(max(abs(w), realmin) / 2) - 2 * gammaln(kk + 1) - abs(w))), z)) + abs(z);
+        rc = @(t, q) log(t / q(2)^2) - (t.^2 + q(1)^2) / (2 * q(2)^2) + li0(t * q(1) / q(2)^2);
+        rq = @(q) -sum((c == 0) .* rc(x, q)) - sum(log(Qm(x(c == 1), q)));
+        xr = x + 2;
+        rr = @(q) -sum((c == 0) .* rc(xr, q)) - sum(log(Qm(xr(c == 1), q)));
+        assert(abs(Qm(1, [1 1]) - 0.7328798) < 1e-6);
+        pr = mle(xr, 'Distribution', 'rician', 'Censoring', c);
+        assert(localmin(rr, pr));
+        pr = mle(x, 'Distribution', 'rician', 'Censoring', c);
+        assert(numel(pr) == 2 && all(isfinite(pr)) && pr(2) > 0 && localmin(rq, pr));
+
+        % Interval-censored rows through the family cdf.
+        iv = [x' x']; iv(2, :) = [1 1.5]; iv(5, :) = [-Inf 2]; iv(7, :) = [1 Inf];
+        pi2 = mle(iv, 'Distribution', 'logistic');
+        il = @(q) -sum(lg(iv(iv(:, 1) == iv(:, 2), 1), q)) - log(Fl(1.5, q) - Fl(1, q)) - log(Fl(2, q)) - log(1 - Fl(1, q));
+        assert(localmin(il, pi2));
+
+        % Truncation: each family's F(U) - F(L).
+        tl = @(lf, F, q, lo, hi) -sum(lf(x, q)) + numel(x) * log(F(hi, q) - F(lo, q));
+        assert(localmin(@(q) tl(lg, Fl, q, 0, 5), mle(x, 'Distribution', 'logistic', 'TruncationBounds', [0 5])));
+        ry = @(t, q) log(t / q^2) - t.^2 / (2 * q^2);
+        Fy = @(t, q) 1 - exp(-t.^2 / (2 * q^2));
+        assert(localmin(@(q) tl(ry, Fy, q, 0.2, 6), mle(x, 'Distribution', 'rayleigh', 'TruncationBounds', [0.2 6])));
+        hn = @(t, q) 0.5 * log(2 / pi) - log(q) - 0.5 * (t / q).^2;
+        Fh = @(t, q) erf(t / (q * sqrt(2)));
+        assert(localmin(@(q) tl(hn, Fh, q, 0, 4.5), mle(x, 'Distribution', 'hn', 'TruncationBounds', [0 4.5])));
+        gp = @(t, q) -log(q(2)) - (1 + 1 / q(1)) * log(1 + q(1) * t / q(2));
+        Fg = @(t, q) 1 - (1 + q(1) * t / q(2)).^(-1 / q(1));
+        % A sample at Generalized Pareto quantiles (k = 0.2, sigma = 1) has an
+        % interior optimum under truncation to [0 6].
+        yg = ((1 - (1:30) / 31).^(-0.2) - 1) / 0.2;
+        tg = @(q) -sum(gp(yg, q)) + numel(yg) * log(Fg(6, q) - Fg(0, q));
+        assert(localmin(tg, mle(yg, 'Distribution', 'gp', 'TruncationBounds', [0 6])));
+        y = x / 5;
+        bt = @(t, q) (q(1) - 1) * log(t) + (q(2) - 1) * log(1 - t) - (gammaln(q(1)) + gammaln(q(2)) - gammaln(q(1) + q(2)));
+        Fbt = @(t, q) arrayfun(@(u) integral(@(v) exp(bt(v, q)), 0, u, 'AbsTol', 1e-14, 'RelTol', 1e-12), t);
+        pb = mle(y, 'Distribution', 'beta', 'TruncationBounds', [0.05 0.9]);
+        assert(localmin(@(q) -sum(bt(y, q)) + numel(y) * log(Fbt(0.9, q) - Fbt(0.05, q)), pb));
+
+        % Families outside the reference lists, and Start requirements.
+        bad = {{'Distribution', 'uniform', 'Censoring', c}, {'Distribution', 'gev', 'Censoring', c}, ...
+            {'Distribution', 'nbin', 'TruncationBounds', [0 9]}, {'Distribution', 'Stable', 'Censoring', c}, ...
+            {'Distribution', 'burr', 'TruncationBounds', [0 9]}, {'Distribution', 'burr', 'Censoring', b}, ...
+            {'Distribution', 'Stable', 'TruncationBounds', [-9 9]}};
+        for k = 1:numel(bad)
+            threw = false;
+            try
+                mle(round(x), bad{k}{:});
+            catch err
+                threw = strcmp(err.identifier, 'RunMat:mle:InvalidArgument');
+            end
+            assert(threw);
+        end
+        assert(all(mle(x, 'Distribution', 'burr', 'TruncationBounds', [0 9], 'Start', [1.5 2 1]) > 0));
+
+        % Stable: Chambers-Mallows-Stuck samples of S(1.5, 0.5, 2, 1; 0).
+        rng(7);
+        a = 1.5; be = 0.5; g = 2; d = 1; n = 200;
+        V = pi * (rand(n, 1) - 0.5); W = -log(rand(n, 1));
+        B = atan(be * tan(pi * a / 2)) / a; S = (1 + be^2 * tan(pi * a / 2)^2)^(1 / (2 * a));
+        X1 = S * sin(a * (V + B)) ./ cos(V).^(1 / a) .* (cos(V - a * (V + B)) ./ W).^((1 - a) / a);
+        s = g * (X1 - be * tan(pi * a / 2)) + d;
+        [p, ci] = mle(s, 'Distribution', 'Stable');
+        assert(isequal(size(p), [1 4]) && isequal(size(ci), [2 4]));
+        assert(abs(p(1) - a) < 0.3 && abs(p(2) - be) < 0.5 && abs(p(3) - g) < 0.6 && abs(p(4) - d) < 0.8);
+        assert(all(ci(1, :) <= p) && all(ci(2, :) >= p) && ci(1, 1) > 0 && ci(2, 1) <= 2 && ci(1, 2) >= -1 && ci(2, 2) <= 1);
+        % The estimate is a local maximum of the inversion-integral likelihood.
+        f0 = @(z, q) integral(@(t) exp(-t.^q(1)) .* cos(z * t + q(2) * tan(pi * q(1) / 2) * (t - t.^q(1))), 0, Inf, 'AbsTol', 1e-13, 'RelTol', 1e-10) / pi;
+        sn = s(1:40);
+        pn = mle(sn, 'Distribution', 'Stable');
+        nl = @(q) -sum(arrayfun(@(z) log(f0((z - q(4)) / q(3), q) / q(3)), sn));
+        assert(localmin(nl, pn));
+        % Truncated stable with Start.
+        pt = mle(s, 'Distribution', 'Stable', 'TruncationBounds', [-200 200], 'Start', p);
+        assert(max(abs(pt - p)) < 0.05);
+        "#,
+    )
+    .expect("family censoring, truncation and stable mle fits");
+}
+
+#[test]
+fn compiled_lime_explanations() {
+    let _guard = disable_interactive_plots_for_test();
+    execute_source(
+        r#"
+        rng('default');
+        X = randn(300, 3);
+        f = @(X) 3*X(:,1) - 2*X(:,2) + 0.1*X(:,3);
+        % lime(blackbox,X) with a function handle: Type is required.
+        try
+            lime(f, X);
+            assert(false);
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:lime:InvalidArgument'));
+        end
+        r = lime(f, X, 'Type', 'regression', 'NumSyntheticData', 2000);
+        assert(isa(r, 'lime') && strcmp(r.Type, 'regression') && strcmp(r.DataLocality, 'global'));
+        assert(isequal(size(r.SyntheticData), [2000 3]) && isequal(size(r.Fitted), [2000 1]));
+        assert(r.NumSyntheticData == 2000 && isempty(r.SimpleModel) && isempty(r.QueryPoint));
+        assert(max(abs(r.Fitted - f(r.SyntheticData))) < 1e-12);
+        assert(isempty(r.CategoricalPredictors) && isequal(r.X, X));
+        % Properties are read-only.
+        try
+            r.KernelWidth = 2;
+            assert(false);
+        catch
+        end
+        % fit: linear simple model recovers the local slopes.
+        r = fit(r, [0.5 -0.5 0], 2);
+        assert(isequal(r.ImportantPredictors, [1; 2]) && r.NumImportantPredictors == 2);
+        assert(all(abs(r.SimpleModel.Beta - [3; -2]) < 0.05));
+        assert(abs(r.BlackboxFitted - 2.5) < 1e-12 && abs(r.SimpleModelFitted - 2.5) < 0.05);
+        assert(isequal(r.QueryPoint, [0.5 -0.5 0]));
+        % QueryPoint and NumImportantPredictors fit at construction; they go together.
+        r2 = lime(f, X, 'Type', 'regression', 'QueryPoint', [0 0 1], 'NumImportantPredictors', 1, 'NumSyntheticData', 500);
+        assert(isequal(r2.ImportantPredictors, 1));
+        try
+            lime(f, X, 'Type', 'regression', 'QueryPoint', [0 0 1]);
+            assert(false);
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:lime:InvalidArgument'));
+        end
+        % CustomSyntheticData: X is empty and NumSyntheticData follows the data.
+        D = randn(400, 3);
+        r3 = lime(f, 'CustomSyntheticData', D, 'Type', 'regression');
+        assert(isempty(r3.X) && r3.NumSyntheticData == 400 && isequal(r3.SyntheticData, D));
+        r3 = fit(r3, [1 1 1], 3, 'KernelWidth', 2);
+        assert(numel(r3.ImportantPredictors) == 3);
+        % Distance set on the continuous owners, with their parameters.
+        for m = {'euclidean', 'seuclidean', 'mahalanobis', 'cityblock', 'minkowski', 'chebychev', 'cosine', 'correlation', 'spearman'}
+            rr = fit(r, [0.5 -0.5 0.2], 2, 'Distance', m{1}, 'KernelWidth', 3);
+            assert(isequal(rr.ImportantPredictors, [1; 2]));
+        end
+        rr = fit(r, [0.5 -0.5 0.2], 2, 'Distance', 'minkowski', 'P', 3);
+        rr = fit(r, [0.5 -0.5 0.2], 2, 'Distance', 'seuclidean', 'Scale', [1 1 1]);
+        rr = fit(r, [0.5 -0.5 0.2], 2, 'Distance', 'mahalanobis', 'Cov', eye(3), 'KernelWidth', 2);
+        rr = fit(r, [0.5 -0.5 0.2], 2, 'Distance', @(zi, zj) sqrt(sum((zj - zi).^2, 2)));
+        assert(isequal(rr.ImportantPredictors, [1; 2]));
+        try
+            fit(r, [0 0 0], 2, 'P', 3);
+            assert(false);
+        catch err
+            assert(contains(err.message, 'minkowski'));
+        end
+        % Tree simple model for regression.
+        g = @(X) 4*(X(:,1) > 0) + X(:,3);
+        t = lime(g, X, 'Type', 'regression', 'NumSyntheticData', 1000);
+        t = fit(t, [0.2 0 0], 1, 'SimpleModelType', 'tree');
+        assert(isa(t.SimpleModel, 'RegressionTree') && t.ImportantPredictors == 1);
+        assert(t.SimpleModel.NumNodes == 3);
+        % Local data locality with NumNeighbors: new synthetic data per fit.
+        X2 = randn(400, 2);
+        h = @(X) sin(X(:,1)) + X(:,2).^2;
+        l = lime(h, X2, 'Type', 'regression', 'DataLocality', 'local', 'NumNeighbors', 60, 'NumSyntheticData', 500);
+        assert(isempty(l.SyntheticData) && isempty(l.Fitted));
+        l = fit(l, [0 1], 2, 'Distance', 'cityblock', 'KernelWidth', 0.5);
+        assert(isequal(size(l.SyntheticData), [500 2]) && abs(l.SimpleModel.Beta(end) - 2) < 0.5);
+        l2 = fit(l, [0 1], 2, 'NumNeighbors', 40, 'NumSyntheticData', 300);
+        assert(l2.NumSyntheticData == 300 && ~isequal(l2.SyntheticData(1:5, :), l.SyntheticData(1:5, :)));
+        try
+            fit(r, [0 0 0], 2, 'NumNeighbors', 10);
+            assert(false);
+        catch err
+            assert(contains(err.message, 'local'));
+        end
+        % Query width, missing values and the predictor count are checked.
+        try
+            fit(r, [0 1], 2);
+            assert(false);
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:lime:InvalidArgument'));
+        end
+        try
+            fit(r, [0 NaN 1], 2);
+            assert(false);
+        catch err
+            assert(contains(err.message, 'missing'));
+        end
+        % Rows of X with missing values are dropped.
+        Xm = X; Xm(3, 2) = NaN;
+        rm = lime(f, Xm, 'Type', 'regression', 'NumSyntheticData', 100);
+        assert(size(rm.X, 1) == 299);
+        "#,
+    )
+    .expect("lime regression forms, options and errors");
+}
+
+#[test]
+fn compiled_lime_classification_and_tables() {
+    let _guard = disable_interactive_plots_for_test();
+    execute_source_with_text(
+        r#"
+        rng('default');
+        X = [randn(100,2) + 1.5; randn(100,2) - 1.5];
+        Y = [ones(100,1); 2*ones(100,1)];
+        mdl = fitctree(X, Y);
+        % A full model carries X: lime(blackbox).
+        r = lime(mdl, 'NumSyntheticData', 1000);
+        assert(strcmp(r.Type, 'classification') && isequal(r.X, X) && numel(r.Fitted) == 1000);
+        try
+            lime(mdl, 'Type', 'regression');
+            assert(false);
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:lime:InvalidArgument'));
+        end
+        % One-vs-all linear simple model: +1 when it agrees with the black box.
+        r = fit(r, [1 1], 2);
+        assert(r.BlackboxFitted == 1 && isa(r.SimpleModel, 'ClassificationLinear'));
+        assert(r.SimpleModelFitted == 1 && ~isempty(r.ImportantPredictors));
+        % Tree simple model by fitctree.
+        t = lime(mdl, 'QueryPoint', [1 1], 'NumImportantPredictors', 2, 'SimpleModelType', 'tree', 'NumSyntheticData', 1000);
+        assert(isa(t.SimpleModel, 'ClassificationTree') && t.SimpleModelFitted == 1);
+        assert(all(ismember(t.ImportantPredictors, [1; 2])));
+        % A labelling function handle with text classes.
+        cf = @(X) cellstr(char('a' + (X(:,1) + X(:,2) > 0)));
+        c = lime(cf, X, 'Type', 'classification', 'QueryPoint', [2 2], 'NumImportantPredictors', 2, 'NumSyntheticData', 800);
+        assert(isequal(c.BlackboxFitted, {'b'}) && c.SimpleModelFitted == 1);
+
+        % Tables with a categorical predictor: goodall3 by default, ofd on request.
+        Weight = 2 + rand(120,1);
+        Origin = repmat(["US"; "EU"; "JP"], 40, 1);
+        tbl = table(Weight, Origin);
+        g = @(T) 10*T.Weight + 5*(T.Origin == "EU");
+        s = lime(g, tbl, 'Type', 'regression', 'NumSyntheticData', 1000);
+        assert(s.CategoricalPredictors == 2 && istable(s.SyntheticData) && height(s.SyntheticData) == 1000);
+        s = fit(s, tbl(2,:), 2);
+        assert(isa(s.SimpleModel, 'RegressionLinear') && abs(s.BlackboxFitted - g(tbl(2,:))) < 1e-12);
+        names = string(s.SimpleModel.PredictorNames);
+        assert(any(startsWith(names, "Origin (")) && any(names == "Weight"));
+        s2 = fit(s, tbl(1,:), 2, 'Distance', 'ofd', 'SimpleModelType', 'tree');
+        assert(isa(s2.SimpleModel, 'RegressionTree'));
+        try
+            fit(s, tbl(1,:), 2, 'Distance', 'euclidean');
+            assert(false);
+        catch err
+            assert(contains(err.message, 'goodall3'));
+        end
+        % CategoricalPredictors on a matrix, by index, logical, name and 'all'.
+        M = [randn(200,1), randi(3, 200, 1)];
+        mf = @(M) 0.2*M(:,1) + 2*(M(:,2) == 3);
+        a = lime(mf, M, 'Type', 'regression', 'CategoricalPredictors', 2, 'NumSyntheticData', 600);
+        assert(a.CategoricalPredictors == 2 && all(ismember(a.SyntheticData(:,2), [1 2 3])));
+        a = lime(mf, M, 'Type', 'regression', 'CategoricalPredictors', [false true], 'NumSyntheticData', 300);
+        assert(a.CategoricalPredictors == 2);
+        a = lime(mf, M, 'Type', 'regression', 'CategoricalPredictors', 'x2', 'NumSyntheticData', 300);
+        assert(a.CategoricalPredictors == 2);
+        a = lime(mf, M, 'Type', 'regression', 'CategoricalPredictors', 'all', 'NumSyntheticData', 300);
+        assert(isequal(a.CategoricalPredictors, [1 2]));
+        a = lime(mf, M, 'Type', 'regression', 'CategoricalPredictors', 2, 'NumSyntheticData', 600, ...
+            'QueryPoint', [0 3], 'NumImportantPredictors', 1);
+        assert(a.ImportantPredictors == 2);
+        % plot draws bars with the documented labels.
+        fig = plot(t);
+        bars = findobj(gca, 'Type', 'bar');
+        assert(numel(bars) == 1);
+        assert(strcmp(get(get(gca, 'Title'), 'String'), 'LIME with Decision Tree Model'));
+        fig = plot(s);
+        assert(strcmp(get(get(gca, 'XLabel'), 'String'), 'Coefficient'));
+        "#,
+    )
+    .expect("lime classification, tables, categorical predictors and plot");
+}
+
+#[test]
+fn compiled_lime_owner_forms() {
+    execute_source_with_text(
+        r#"
+        % fitctree categorical splits: three classes keyed by a 4-level predictor.
+        rng('default');
+        c = repmat([10; 20; 30; 40], 30, 1);
+        y = 1 + (c == 20) + 2*(c == 40);
+        X = [c, randn(120, 1)];
+        t = fitctree(X, y, 'CategoricalPredictors', 1);
+        assert(isequal(t.CategoricalPredictors, 1));
+        assert(isequal(predict(t, [10 0; 20 0; 30 0; 40 0]), [1; 2; 1; 3]));
+        cats = t.CutCategories;
+        assert(isequal(size(cats), [t.NumNodes 2]) && ~isempty(cats{1,1}) && ~isempty(cats{1,2}));
+        % Every algorithm finds the same pure partition; a level not seen stops at the node.
+        for alg = ["Exact", "PullLeft", "PCA", "OVAbyClass"]
+            ta = fitctree(X, y, 'CategoricalPredictors', [true false], 'AlgorithmForCategorical', alg);
+            assert(isequal(predict(ta, [10 0; 20 0; 30 0; 40 0]), [1; 2; 1; 3]));
+        end
+        tm = fitctree(X, y, 'CategoricalPredictors', 'x1', 'MaxNumCategories', 2);
+        assert(isequal(predict(tm, [20 0; 40 0]), [2; 3]));
+        [~, ~, node] = predict(t, [50 0]);
+        assert(node == 1);
+        % Logical table variables are categorical by default.
+        Flag = logical(mod((1:40)', 2)); Z = randn(40, 1); Label = double(Flag);
+        tt = fitctree(table(Flag, Z, Label), 'Label');
+        assert(isequal(tt.CategoricalPredictors, 1));
+        try
+            fitctree(X, y, 'CategoricalPredictors', 3);
+            assert(false);
+        catch err
+            assert(contains(err.message, 'CategoricalPredictors'));
+        end
+
+        % fitclinear BetaTolerance and GradientTolerance end the iterations.
+        Xl = [randn(50,2) + 1; randn(50,2) - 1]; yl = [ones(50,1); -ones(50,1)];
+        [m1, f1] = fitclinear(Xl, yl, 'Learner', 'logistic', 'BetaTolerance', 1e-2, 'GradientTolerance', 0);
+        [m2, f2] = fitclinear(Xl, yl, 'Learner', 'logistic', 'BetaTolerance', 1e-8, 'GradientTolerance', 0);
+        assert(f1.NumIterations < f2.NumIterations);
+        assert(m1.ModelParameters.BetaTolerance == 1e-2);
+        assert(isequal(predict(m2, [2 2; -2 -2]), [1; -1]));
+        try
+            fitclinear(Xl, yl, 'BetaTolerance', -1);
+            assert(false);
+        catch err
+            assert(contains(err.message, 'BetaTolerance'));
+        end
+
+        % predict on the regression simple models lime returns.
+        Xr = randn(300, 3);
+        f = @(X) 3*X(:,1) - 2*X(:,3);
+        r = lime(f, Xr, 'Type', 'regression', 'QueryPoint', [0.5 0 0.2], 'NumImportantPredictors', 2, 'NumSyntheticData', 2000);
+        lin = r.SimpleModel;
+        assert(isa(lin, 'RegressionLinear'));
+        q = [0.5 0.2];
+        assert(abs(predict(lin, q) - r.SimpleModelFitted) < 1e-10);
+        assert(abs(predict(lin, q', 'ObservationsIn', 'columns') - r.SimpleModelFitted) < 1e-10);
+        rt = fit(r, [0.5 0 0.2], 3, 'SimpleModelType', 'tree');
+        tree = rt.SimpleModel;
+        assert(isa(tree, 'RegressionTree'));
+        [yfit, nodes] = predict(tree, [0.5 0 0.2]);
+        assert(abs(yfit - rt.SimpleModelFitted) < 1e-12 && nodes >= 1);
+        % Categorical cuts in a regression tree simple model on a table.
+        Weight = 2 + rand(120,1);
+        Origin = repmat(["US"; "EU"; "JP"], 40, 1);
+        tbl = table(Weight, Origin);
+        g = @(T) 10*T.Weight + 5*(T.Origin == "EU");
+        s = lime(g, tbl, 'Type', 'regression', 'QueryPoint', tbl(2,:), 'NumImportantPredictors', 2, ...
+            'SimpleModelType', 'tree', 'NumSyntheticData', 1000);
+        assert(abs(predict(s.SimpleModel, tbl(2,:)) - s.SimpleModelFitted) < 1e-12);
+        "#,
+    )
+    .expect("fitctree categorical splits, fitclinear tolerances and regression simple-model predict");
+}
+
+#[test]
+fn compiled_fitctree_text_table_predictors() {
+    execute_source_with_text(
+        r#"
+        color = ["red"; "blue"; "red"; "green"; "blue"; "green"; "red"; "blue"];
+        shape = {'sq'; 'sq'; 'ci'; 'ci'; 'sq'; 'ci'; 'sq'; 'ci'};
+        size_ = categorical({'S'; 'L'; 'S'; 'L'; 'L'; 'S'; 'S'; 'L'});
+        y = [1; 0; 1; 0; 0; 0; 1; 0];
+        T = table(color, shape, size_, y);
+        t = fitctree(T, 'y', 'MinParentSize', 2);
+        assert(isequal(t.CategoricalPredictors, [1 2 3]));
+        p = predict(t, T);
+        assert(isequal(p, y));
+        % An unseen level stops at the node and predicts its majority class.
+        U = table("purple", {'sq'}, categorical({'S'}), 0, 'VariableNames', {'color', 'shape', 'size_', 'y'});
+        q = predict(t, U);
+        assert(isscalar(q));
+        % Model display uses the fitted-model summary.
+        s = evalc('t');
+        assert(contains(s, 'ClassificationTree') && contains(s, 'ResponseName') && contains(s, 'Properties, Methods'));
+        assert(~contains(s, '__RunMat'));
+        "#,
+    )
+    .expect("fitctree with string, cellstr and categorical predictors");
 }

@@ -395,6 +395,9 @@ fn selected_receiver_with_handle_base(
 
 #[test]
 fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility() {
+    // The GC heap is process-wide; hold it so a parallel test's reset
+    // cannot invalidate this test's handles.
+    let _gc = runmat_gc::gc_test_guard();
     let runtime = exact_fixture_runtime();
     let _scope = runtime.enter();
     let (object, getter) = selected_receiver_with_ancestry(&runtime, true, true, true, true, None);
@@ -547,7 +550,7 @@ fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility
     assert_eq!(
         entries[0].text.as_str(),
         concat!(
-            "1x2 example.DetailedObject (handle) array with properties:\n",
+            "1×2 example.DetailedObject (handle) array with properties:\n",
             "    alpha\n    zeta\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
             "  Verified public event declarations: DetailChanged, InheritedChanged\n",
@@ -558,8 +561,8 @@ fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility
         entries[1].text.as_str(),
         concat!(
             "example.DetailedObject (handle) with properties:\n",
-            "    alpha: \"stored\"\n",
-            "    zeta: \"inherited\"\n",
+            "       alpha: \"stored\"\n",
+            "        zeta: \"inherited\"\n",
             "    zDynamic: \"zDynamic\"\n",
             "    aDynamic: \"aDynamic\"\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
@@ -571,6 +574,9 @@ fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility
 
 #[test]
 fn selected_object_report_uses_exact_superclass_visibility_and_constants() {
+    // The GC heap is process-wide; hold it so a parallel test's reset
+    // cannot invalidate this test's handles.
+    let _gc = runmat_gc::gc_test_guard();
     let runtime = exact_fixture_runtime();
     let _scope = runtime.enter();
     runtime
@@ -670,7 +676,7 @@ fn selected_object_report_uses_exact_superclass_visibility_and_constants() {
     assert_eq!(
         entries[0].text.as_str(),
         concat!(
-            "1x2 example.DetailedObject array with properties:\n",
+            "1×2 example.DetailedObject array with properties:\n",
             "    alpha\n    sharedConstant\n    zeta\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
             "  Superclasses: example.DisplayBase\n"
@@ -680,7 +686,7 @@ fn selected_object_report_uses_exact_superclass_visibility_and_constants() {
         entries[1].text.as_str(),
         concat!(
             "example.DetailedObject with properties:\n",
-            "    alpha: \"stored\"\n    sharedConstant: 42.5000\n    zeta: \"inherited\"\n",
+            "             alpha: \"stored\"\n    sharedConstant: 42.5000\n              zeta: \"inherited\"\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
             "  Superclasses: example.DisplayBase\n"
         )
@@ -689,7 +695,7 @@ fn selected_object_report_uses_exact_superclass_visibility_and_constants() {
         entries[2].text.as_str(),
         concat!(
             "example.DetailedObject with properties:\n",
-            "    alpha: \"stored\"\n    sharedConstant: 42.5\n    zeta: \"inherited\"\n",
+            "             alpha: \"stored\"\n    sharedConstant: 42.5\n              zeta: \"inherited\"\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
             "  Superclasses: example.DisplayBase\n"
         )
@@ -698,6 +704,9 @@ fn selected_object_report_uses_exact_superclass_visibility_and_constants() {
 
 #[test]
 fn selected_object_property_section_uses_exact_getter_without_overloads() {
+    // The GC heap is process-wide; hold it so a parallel test's reset
+    // cannot invalidate this test's handles.
+    let _gc = runmat_gc::gc_test_guard();
     for is_handle in [false, true] {
         selected_scalar_property_section(is_handle);
     }
@@ -831,7 +840,7 @@ fn selected_scalar_property_section(is_handle: bool) {
     let foreign = exact_fixture_runtime();
     let _foreign = foreign.enter();
     let lines = futures::executor::block_on(work).expect("read in the issuing scope");
-    assert_eq!(lines, ["    zeta: \"computed\"", "    alpha: \"stored\""]);
+    assert_eq!(lines, ["     zeta: \"computed\"", "    alpha: \"stored\""]);
     assert_eq!(calls.get(), 1);
 
     let foreign_work = section(&foreign).unwrap();
@@ -884,7 +893,7 @@ fn selected_scalar_property_section(is_handle: bool) {
             );
         }
         let names = entries[2].text.as_str();
-        assert!(names.starts_with("1x2 example.DetailedObject (handle) array with properties:\n"));
+        assert!(names.starts_with("1×2 example.DetailedObject (handle) array with properties:\n"));
         assert!(names.contains("    zeta\n    alpha\n"));
         assert_eq!(calls.get(), 3);
     }
@@ -892,6 +901,9 @@ fn selected_scalar_property_section(is_handle: bool) {
 
 #[test]
 fn selected_object_property_section_refuses_unknown_or_managed_layout_before_getters() {
+    // The GC heap is process-wide; hold it so a parallel test's reset
+    // cannot invalidate this test's handles.
+    let _gc = runmat_gc::gc_test_guard();
     let runtime = exact_fixture_runtime();
     let _scope = runtime.enter();
     let (object, _) = selected_receiver(&runtime, false, false);
@@ -932,13 +944,15 @@ fn selected_object_property_section_refuses_unknown_or_managed_layout_before_get
 
 #[test]
 fn selected_scalar_details_is_a_console_command_with_no_result_values() {
-    use super::invocation::DETAILS_STAGED_BINDING;
+    // The GC heap is process-wide; hold it so a parallel test's reset
+    // cannot invalidate this test's handles.
+    let _gc = runmat_gc::gc_test_guard();
+    use super::invocation::details_binding;
     use crate::builtin::RuntimeBuiltinInvocation;
     use crate::dispatcher::call_selected_builtin_async_with_outputs;
 
-    // The test has an exact selected binding; shipping name lookups cannot
-    // select any version of this unfinished command.
-    assert!(runmat_builtins::builtin_catalog_entry_by_name("details").is_none());
+    assert!(runmat_builtins::public_builtin_catalog_entry_by_name("details").is_some());
+    let binding = details_binding();
     let (managed, _) = crate::builtins::io::disp::tests::managed_display_context(262_144);
     for (runtime, finite) in [(exact_fixture_runtime(), false), (managed, true)] {
         let _scope = runtime.enter();
@@ -946,7 +960,7 @@ fn selected_scalar_details_is_a_console_command_with_no_result_values() {
         let arguments = [Value::string("selected scalar details")];
         let call = |arguments: &[Value], requested_outputs| {
             futures::executor::block_on(call_selected_builtin_async_with_outputs(
-                DETAILS_STAGED_BINDING,
+                binding,
                 arguments,
                 requested_outputs,
                 Some(runtime.clone()),
@@ -967,7 +981,7 @@ fn selected_scalar_details_is_a_console_command_with_no_result_values() {
             Some("RunMat:details:ArgumentCount")
         );
         assert!(call(&arguments, 0).unwrap().is_empty());
-        let implicit = (DETAILS_STAGED_BINDING.implementation)(RuntimeBuiltinInvocation::new(
+        let implicit = (binding.implementation)(RuntimeBuiltinInvocation::new(
             &arguments,
             Some(runtime.clone()),
             None,
@@ -985,6 +999,9 @@ fn selected_scalar_details_is_a_console_command_with_no_result_values() {
 
 #[test]
 fn managed_intrinsic_report_matches_ordinary_output_and_retains_only_admitted_text() {
+    // The GC heap is process-wide; hold it so a parallel test's reset
+    // cannot invalidate this test's handles.
+    let _gc = runmat_gc::gc_test_guard();
     let (managed, ledger) = crate::builtins::io::disp::tests::managed_display_context(16_384);
     let ordinary = exact_fixture_runtime();
     let structure =
@@ -1100,7 +1117,7 @@ fn managed_intrinsic_report_matches_ordinary_output_and_retains_only_admitted_te
         ),
         (
             Value::StringArray(runmat_value::StringArray::new(Vec::new(), vec![0, 1, 2]).unwrap()),
-            Some("0x1x2 empty string array\n"),
+            Some("0×1×2 empty string array\n"),
         ),
         (Value::string(""), Some("\n")),
         (Value::string("é🙂\r\nnext\r\n\r\n"), Some("é🙂\nnext\n")),
@@ -1197,6 +1214,9 @@ fn managed_intrinsic_report_matches_ordinary_output_and_retains_only_admitted_te
 
 #[test]
 fn managed_object_report_renders_only_exact_stored_members_and_table_properties() {
+    // The GC heap is process-wide; hold it so a parallel test's reset
+    // cannot invalidate this test's handles.
+    let _gc = runmat_gc::gc_test_guard();
     let (runtime, _) = crate::builtins::io::disp::tests::managed_display_context(16_384);
     let table = crate::builtins::table::table_from_columns(
         vec!["NotAProperty".into()],
@@ -1224,14 +1244,14 @@ fn managed_object_report_renders_only_exact_stored_members_and_table_properties(
     assert_eq!(entries.len(), 3);
     assert_eq!(entries[0].text.as_str(), concat!(
         "example.DetailedObject with properties:\n",
-        "    alpha: \"stored\"\n    sharedConstant: \"kept \"\"é\"\"\"\n    zeta: \"not the getter result\"\n",
+        "    alpha: \"stored\"\n    sharedConstant: \"kept \"é\"\"\n    zeta: \"not the getter result\"\n",
         "  Verified public method declarations: DetailedObject, assemble, display\n",
         "  Superclasses: example.DisplayBase\n",
     ));
     assert_eq!(
         entries[1].text.as_str(),
         concat!(
-            "1x2 example.DetailedObject array with properties:\n",
+            "1×2 example.DetailedObject array with properties:\n",
             "    alpha\n    sharedConstant\n    zeta\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
             "  Superclasses: example.DisplayBase\n",
@@ -1239,13 +1259,16 @@ fn managed_object_report_renders_only_exact_stored_members_and_table_properties(
     );
     assert_eq!(
         entries[2].text.as_str(),
-        "table with properties:\n    Properties: [1x1 struct]\n"
+        "table with properties:\n    Properties: [1×1 struct]\n"
     );
     assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
 }
 
 #[test]
 fn managed_handle_report_rejects_generation_change_and_retirement_before_console_commit() {
+    // The GC heap is process-wide; hold it so a parallel test's reset
+    // cannot invalidate this test's handles.
+    let _gc = runmat_gc::gc_test_guard();
     use crate::builtins::introspection::dynamicprops::{
         operations::addprop_builtin, DYNAMICPROPS_CLASS,
     };
@@ -1279,7 +1302,7 @@ fn managed_handle_report_rejects_generation_change_and_retirement_before_console
                         &mut successor,
                         "dynamicPublic",
                         Value::Num(91.0),
-                        |_, source| super::report::allocation_error(&runtime, source),
+                        |_, source| super::allocation_error(&runtime, source),
                         |message| crate::build_runtime_error(message).build(),
                     )
                     .unwrap();
@@ -1425,7 +1448,7 @@ fn managed_handle_report_rejects_generation_change_and_retirement_before_console
         .to_string()
         .contains("inconsistent validity"));
     let expected = concat!(
-        "1x2 example.DetailedObject (handle) array with properties:\n",
+        "1×2 example.DetailedObject (handle) array with properties:\n",
         "    zeta\n    alpha\n",
         "  Verified public method declarations: display\n",
         "  Superclasses: dynamicprops, handle\n",
@@ -1480,6 +1503,9 @@ fn managed_handle_report_rejects_generation_change_and_retirement_before_console
 
 #[test]
 fn selected_object_arrays_list_names_from_exact_retained_provenance() {
+    // The GC heap is process-wide; hold it so a parallel test's reset
+    // cannot invalidate this test's handles.
+    let _gc = runmat_gc::gc_test_guard();
     let runtime = exact_fixture_runtime();
     let _scope = runtime.enter();
     let (object, _) = selected_receiver(&runtime, true, false);
@@ -1690,7 +1716,7 @@ fn selected_object_arrays_list_names_from_exact_retained_provenance() {
     assert_eq!(
         captured[0].text,
         concat!(
-            "1x2 example.DetailedObject array with properties:\n    zeta\n    alpha\n",
+            "1×2 example.DetailedObject array with properties:\n    zeta\n    alpha\n",
             "  Verified public method declarations: display\n"
         )
     );
@@ -1733,8 +1759,237 @@ fn selected_object_arrays_list_names_from_exact_retained_provenance() {
             }
             let entries = capture.finish_entries();
             assert_eq!(entries.len(), 2);
-            assert_eq!(entries[0].text.as_str(), "1x2 single\n");
-            assert_eq!(entries[1].text.as_str(), "1x2 gpuArray\n");
+            assert_eq!(entries[0].text.as_str(), "1×2 single\n");
+            assert_eq!(entries[1].text.as_str(), "1×2 gpuArray\n");
         }
     });
+}
+
+/// Listener, class reference, bare future and task, distributed array,
+/// Composite and foreign values each report through their property owner
+/// and never through `Value::Display` (raw addresses and service IDs).
+#[test]
+fn details_reports_service_and_reference_values_through_their_owners() {
+    // The GC heap is process-wide; hold it so a parallel test's reset
+    // cannot invalidate this test's handles.
+    let _gc = runmat_gc::gc_test_guard();
+    use runmat_execution::{
+        CompositeHandle, CompositeId, DistributedObjectId, DistributedValueHandle, GangHandle,
+        GangId,
+    };
+    use runmat_types::{
+        DistributedOwner, DistributedValueId, DistributionScheme, LabCount, NumericClass,
+        NumericDomain, NumericFact, ParallelRegionId, ProgramFunctionId, RegionId, ValueFact,
+        ValueKindFact,
+    };
+    let runtime = exact_fixture_runtime();
+    let pool = runtime
+        .execution()
+        .ensure_pool(runmat_execution::PoolRequest::automatic())
+        .unwrap();
+    let future = runtime
+        .execution()
+        .create_future(crate::execution::DeferredCall {
+            spawn_safety: runmat_types::SpawnSafetyFact::RequiresIsolation,
+            invocation: crate::execution::DeferredInvocation::callable(
+                crate::call::descriptor::CallableDescriptor::resolved(
+                    runmat_types::CallableIdentity::Builtin(runmat_types::BuiltinId(
+                        "zeros".into(),
+                    )),
+                    Vec::new(),
+                    1,
+                    runmat_types::CallableFallbackPolicy::None,
+                    crate::call::descriptor::CallableCallKind::Direct,
+                ),
+            ),
+            retry: runmat_execution::RetryPolicy::Never,
+            program_revision: None,
+            environment: Default::default(),
+            console: None,
+            capabilities: Default::default(),
+            program: crate::execution::DeferredProgram::Local,
+        })
+        .unwrap();
+    let task = runtime.execution().spawn(&future).unwrap();
+    let target = runmat_gc::gc_allocate(Value::Num(4.0)).unwrap();
+    let callback = runmat_gc::gc_allocate(Value::FunctionHandle("disp".into())).unwrap();
+    let listener = runmat_value::Listener {
+        id: 3,
+        target,
+        target_class_name: "pkg.Source".into(),
+        event_name: "Changed".into(),
+        callback,
+        enabled: true,
+        valid: true,
+    };
+    let deleted = runmat_value::Listener {
+        valid: false,
+        ..listener.clone()
+    };
+    let numeric = ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+        class: NumericClass::Double,
+        domain: NumericDomain::Real,
+    }));
+    let owner = ParallelRegionId(RegionId {
+        function: ProgramFunctionId(9),
+        ordinal: 1,
+    });
+    let distributed = Value::Distributed(
+        Box::new(DistributedValueHandle {
+            id: DistributedObjectId::derive(&[b"details-distributed"]),
+            contract: DistributedValueId {
+                function: ProgramFunctionId(9),
+                ordinal: 2,
+            },
+            owner: DistributedOwner::Region(owner),
+            scope_id: pool.handle.scope_id,
+            generation: 1,
+            pool: pool.handle.clone(),
+            partition_count: LabCount(2),
+            value: numeric.clone(),
+            global_shape: vec![6, 1],
+            scheme: DistributionScheme::Replicated,
+            materializable: true,
+        })
+        .into(),
+    );
+    let composite = Value::Composite(
+        Box::new(CompositeHandle {
+            id: CompositeId::derive(&[b"details-composite"]),
+            owner_region: owner,
+            scope_id: pool.handle.scope_id,
+            generation: 1,
+            gang: GangHandle {
+                id: GangId::derive(&[b"details-gang"]),
+                scope_id: pool.handle.scope_id,
+                generation: 1,
+                pool: pool.handle.clone(),
+                labs: LabCount(3),
+            },
+            value: numeric,
+        })
+        .into(),
+    );
+    let foreign = Value::Foreign(runmat_value::ForeignRef::detached(
+        runmat_value::ForeignResourceKey {
+            host_identity: "details-host".into(),
+            handle: 5,
+            generation: 1,
+        },
+        runmat_value::ForeignTypeIdentity {
+            family: "python".into(),
+            name: "collections.OrderedDict".into(),
+            version: 1,
+        },
+        runmat_value::ForeignOwnership::Shared,
+        runmat_value::ForeignAffinity::OriginProcess,
+        runmat_value::ForeignLifetime::Session,
+    ));
+    let class_ref = Value::ClassRef("pkg.Point".into());
+    let cases: Vec<(Value, Vec<&str>)> = vec![
+        (
+            Value::Listener(listener),
+            vec![
+                "event.listener with properties:",
+                "Source",
+                "EventName",
+                "Changed",
+                "Callback",
+                "Enabled",
+                "Recursive",
+            ],
+        ),
+        (
+            Value::Listener(deleted),
+            vec!["handle to deleted event.listener"],
+        ),
+        (
+            class_ref,
+            vec!["meta.class with supported properties:", "Name", "pkg.Point"],
+        ),
+        (
+            Value::Future(future.into()),
+            vec![
+                "parallel.Future with supported properties:",
+                "NumOutputArguments",
+                "State",
+                "Read",
+            ],
+        ),
+        (
+            Value::Task(task.into()),
+            vec![
+                "parallel.Task with supported properties:",
+                "State",
+                "queued",
+            ],
+        ),
+        (
+            distributed,
+            vec![
+                "distributed array with supported properties:",
+                "NumPartitions",
+                "2",
+            ],
+        ),
+        (
+            composite,
+            vec!["Composite with supported properties:", "Length", "3"],
+        ),
+        (
+            foreign,
+            vec![
+                "collections.OrderedDict with supported properties:",
+                "Family",
+                "python",
+                "Type",
+            ],
+        ),
+    ];
+    let _scope = runtime.enter();
+    for (value, expected) in cases {
+        let capture = crate::console::begin_capture().unwrap();
+        let report = super::report::prepare_report(&runtime, value).unwrap();
+        futures::executor::block_on(report).unwrap();
+        let text: String = capture
+            .finish_entries()
+            .iter()
+            .map(|entry| entry.text.as_str().to_owned())
+            .collect();
+        for part in expected {
+            assert!(text.contains(part), "{part:?} missing from {text:?}");
+        }
+        assert!(!text.contains("0x") && !text.contains('<'), "{text}");
+    }
+    // An output list reports its only value; any other length is a call
+    // with the wrong number of inputs.
+    let capture = crate::console::begin_capture().unwrap();
+    let single = Value::output_list(vec![Value::Num(17.0)]);
+    let report = super::report::prepare_report(&runtime, single).unwrap();
+    futures::executor::block_on(report).unwrap();
+    let text: String = capture
+        .finish_entries()
+        .iter()
+        .map(|entry| entry.text.as_str().to_owned())
+        .collect();
+    assert!(text.contains("17"), "{text:?}");
+    for (values, identifier, message) in [
+        (
+            Vec::new(),
+            "RunMat:details:NotEnoughInputs",
+            "Not enough input arguments.",
+        ),
+        (
+            vec![Value::Num(1.0), Value::Num(2.0)],
+            "RunMat:details:TooManyInputs",
+            "Too many input arguments.",
+        ),
+    ] {
+        let Err(error) = super::report::prepare_report(&runtime, Value::output_list(values)) else {
+            panic!("{identifier} expected");
+        };
+        assert_eq!(error.identifier(), Some(identifier));
+        assert!(error.to_string().contains(message), "{error}");
+    }
+    runtime.execution().close_pool(&pool.handle).unwrap();
 }

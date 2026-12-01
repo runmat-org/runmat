@@ -41,6 +41,7 @@ use tower_lsp::{async_trait, Client, LanguageServer};
 
 mod design;
 mod fea;
+mod m_imports;
 mod rename;
 // Cargo substitutes this at compile time so we can surface the precise build version in logs.
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -284,7 +285,8 @@ impl RunMatLanguageServer {
                 .unwrap_or_default()
         };
 
-        let diagnostics = diagnostics_for_document(&text, analysis);
+        let mut diagnostics = diagnostics_for_document(&text, analysis);
+        diagnostics.extend(self.m_import_diagnostics(uri, &text).await);
 
         self.client
             .publish_diagnostics(uri.clone(), diagnostics, None)
@@ -659,6 +661,10 @@ impl LanguageServer for RunMatLanguageServer {
             return Ok(analysis.hover(&text, &position));
         }
 
+        if let Some(hover) = self.m_import_hover(&uri, &text, &position).await {
+            return Ok(Some(hover));
+        }
+
         let Some(analysis) = analysis else {
             return Ok(None);
         };
@@ -689,6 +695,11 @@ impl LanguageServer for RunMatLanguageServer {
 
         if let Some(analysis) = fea_analysis {
             return Ok(Some(CompletionResponse::Array(analysis.completion_items())));
+        }
+
+        let imported = self.m_import_completion(&uri, &text, &position).await;
+        if !imported.is_empty() {
+            return Ok(Some(CompletionResponse::Array(imported)));
         }
 
         let Some(analysis) = analysis else {
@@ -728,6 +739,10 @@ impl LanguageServer for RunMatLanguageServer {
             return Ok(analysis
                 .definition(&text, &position)
                 .map(|location| GotoDefinitionResponse::Array(vec![location])));
+        }
+
+        if let Some(location) = self.m_import_definition(&uri, &text, &position).await {
+            return Ok(Some(GotoDefinitionResponse::Array(vec![location])));
         }
 
         let Some(analysis) = analysis else {

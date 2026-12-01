@@ -4,6 +4,7 @@
 //! requirements with worker inventories before allocating an attempt.
 
 mod compatibility;
+mod listener_settings;
 mod target;
 mod native_abi;
 mod native_accelerator_profile;
@@ -12,6 +13,9 @@ mod native_probe;
 mod native_policy;
 mod selected_target;
 
+pub use listener_settings::{
+    ListenerHostname, ListenerPorts, ListenerSettings, ListenerSettingsUpdate,
+};
 pub use native_abi::NativeAbiBinding;
 pub use native_accelerator_profile::{
     NativeAcceleratorProfile, NATIVE_ACCELERATOR_PROFILE_BYTES, NATIVE_ACCELERATOR_PROFILE_SYMBOL,

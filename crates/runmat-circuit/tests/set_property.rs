@@ -6,6 +6,18 @@
 use runmat_circuit::runtime::{CompileOptions, EditError, EditOutput, EditRequest, Files, Session};
 use serde_json::{json, Value};
 
+/// A route record's line without its id: `{ id = 12, layer = … }` reads `{ layer = … }`.
+fn without_id(line: &str) -> String {
+    let t = line.trim_start();
+    match t
+        .strip_prefix("{ id = ")
+        .and_then(|rest| rest.split_once(", "))
+    {
+        Some((_, rest)) => format!("{{ {rest}"),
+        None => t.to_owned(),
+    }
+}
+
 const CIRCUIT: &str = "/p/io.circuit";
 const LAYOUT: &str = "/p/io.circuit.layout";
 
@@ -34,6 +46,7 @@ fn set(
     let out = session.compile(CIRCUIT, &files[CIRCUIT], files, &CompileOptions::default());
     assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
     let request = EditRequest {
+        replace: None,
         command: "circuit.set-property".into(),
         values: [(field.to_owned(), value)].into_iter().collect(),
         selection: vec![item.to_owned()],
@@ -77,7 +90,7 @@ fn a_components_value_and_part_are_written_in_its_statement() {
     let files = files();
     let next = ok(&files, "component:C900", "value", json!("4.7 uF ± 10 %"));
     let statement = line(&next[CIRCUIT], "component C900");
-    assert!(statement.contains("part = \"C0805-10U\""), "{statement}");
+    assert!(statement.contains(": \"C0805-10U\""), "{statement}");
     assert!(statement.contains("value = 4.7 uF"), "{statement}");
     // Only that statement changed.
     assert_eq!(
@@ -85,7 +98,7 @@ fn a_components_value_and_part_are_written_in_its_statement() {
         files[CIRCUIT].lines().count()
     );
     let next = ok(&files, "component:C900", "part", json!("C0402-100N"));
-    assert!(line(&next[CIRCUIT], "component C900").contains("part = \"C0402-100N\""));
+    assert!(line(&next[CIRCUIT], "component C900").contains(": \"C0402-100N\""));
 }
 
 #[test]
@@ -111,13 +124,13 @@ fn placement_fields_move_lock_and_flip_the_footprint() {
     let files = files();
     let next = ok(&files, "component:C900", "x", json!(90));
     assert!(
-        line(&next[LAYOUT], "footprint C900").contains("at = [90, 24]"),
+        line(&next[LAYOUT], "footprint C900").contains("at = [90, 24] mm"),
         "{}",
         line(&next[LAYOUT], "footprint C900")
     );
     let next = ok(&files, "component:C900", "y", json!("30 mm"));
     assert!(
-        line(&next[LAYOUT], "footprint C900").contains("at = [97, 30 mm]"),
+        line(&next[LAYOUT], "footprint C900").contains("at = [97, 30] mm"),
         "{}",
         line(&next[LAYOUT], "footprint C900")
     );
@@ -151,7 +164,7 @@ fn a_tracks_width_and_a_vias_sizes_are_written_on_that_item_only() {
     let track = *board.tracks.keys().next().expect("a track");
     let widths = |text: &str| {
         text.lines()
-            .filter(|l| l.trim_start().starts_with("track ") && l.contains("width = 0.5 mm,"))
+            .filter(|l| without_id(l).starts_with("{ layer = ") && l.contains("width = 0.5 mm,"))
             .count()
     };
     let next = ok(
@@ -224,14 +237,14 @@ fn a_value_typed_in_another_unit_is_written_as_typed() {
     // A footprint's x in inches keeps its y as written.
     let next = ok(&files, "component:C900", "x", typed(3.5, "in"));
     let statement = line(&next[LAYOUT], "footprint C900");
-    assert!(statement.contains("at = [3.5 in, 24]"), "{statement}");
+    assert!(statement.contains("at = [3.5 in, 24 mm]"), "{statement}");
     // Then moving it in y keeps the x as typed: a rewritten statement keeps its written values.
     let next = ok(&next, "component:C900", "y", json!(25));
     let statement = line(&next[LAYOUT], "footprint C900");
-    assert!(statement.contains("at = [3.5 in, 25]"), "{statement}");
+    assert!(statement.contains("at = [3.5 in, 25 mm]"), "{statement}");
     // A bare number is millimetres, written as the printer writes it.
     let next = ok(&next, &track, "width", json!(0.25));
-    assert!(next[LAYOUT].lines().any(|l| l.contains("width = 0.25,")));
+    assert!(next[LAYOUT].lines().any(|l| l.contains("width = 0.25 mm,")));
     // A component value keeps its unit as written.
     let next = ok(&files, "component:C900", "value", json!("220 nF"));
     assert!(line(&next[CIRCUIT], "component C900").contains("value = 220 nF"));
@@ -386,8 +399,8 @@ fn a_footprints_placement_shows_as_written_while_it_still_reads_so() {
 fn a_component_param_is_written_as_typed_and_read_by_its_name() {
     let mut files = files();
     let circuit = files[CIRCUIT].replace(
-        "component C900 = { part = \"C0805-10U\" }",
-        "component C900 = { part = \"C0805-10U\", mass = 0.35 g }",
+        "component C900 : \"C0805-10U\"",
+        "component C900 : \"C0805-10U\" = { mass = 0.35 g }",
     );
     files.insert(CIRCUIT.into(), circuit);
     let row = |files: &Files| {

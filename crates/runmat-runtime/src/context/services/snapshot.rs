@@ -7,8 +7,6 @@ pub(super) struct ServicePortSnapshot {
     pub(super) deny_ambient_local: bool,
     pub(super) call: Option<Rc<dyn RuntimeCallService>>,
     pub(super) builtin: Option<Rc<dyn RuntimeBuiltinService>>,
-    #[cfg(feature = "portfolio-qualification")]
-    pub(super) portfolio_qualification: Option<Rc<crate::builtin::PortfolioQualification>>,
     pub(super) base_workspace: Option<Rc<dyn RuntimeBaseWorkspaceService>>,
     pub(super) object: Option<Rc<dyn RuntimeObjectService>>,
     pub(super) host: Option<Rc<dyn RuntimeHostService>>,
@@ -18,7 +16,11 @@ pub(super) struct ServicePortSnapshot {
     pub(super) graphics_callbacks: Option<crate::context::WeakRuntimeGraphicsCallbackQueue>,
     pub(super) http: Option<Rc<dyn RuntimeHttpService>>,
     pub(super) preferences: Option<Rc<dyn RuntimePreferenceService>>,
+    pub(super) secret_vault: Option<Rc<dyn RuntimeSecretVault>>,
     pub(super) user_path: Option<Rc<dyn RuntimeUserPathService>>,
+    /// Installation-scoped settings document: its custom-settings tree holds
+    /// `InstallationValue` layers, shared by every user of one installation.
+    pub(super) installation_settings: Option<Rc<dyn RuntimePreferenceService>>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) process: Option<Rc<dyn RuntimeProcessService>>,
     pub(super) tcp: Option<Rc<dyn RuntimeTcpService>>,

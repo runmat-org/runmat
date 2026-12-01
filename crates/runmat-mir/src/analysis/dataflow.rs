@@ -394,10 +394,10 @@ pub(crate) fn literal_value(constant: &crate::MirConstant) -> LiteralValue {
             class: integer_literal_numeric_class(value.class()),
         },
         crate::MirConstant::String(value) => {
-            if value.0.starts_with('\'') {
-                LiteralValue::Character(value.0.trim_matches('\'').to_owned())
+            if value.is_character_row() {
+                LiteralValue::Character(value.runtime_text())
             } else {
-                LiteralValue::String(value.0.trim_matches('"').to_owned())
+                LiteralValue::String(value.runtime_text())
             }
         }
         crate::MirConstant::Symbol(value) => LiteralValue::Symbolic(value.0.clone()),
@@ -948,7 +948,7 @@ fn diagnose_stmt(
                     diagnostics,
                 );
             }
-            crate::MirStatementOutputSource::AutomaticCall { ans } => {
+            crate::MirStatementOutputSource::AutomaticCall { ans, .. } => {
                 if state[ans.0] == InitFact::Unassigned {
                     state[ans.0] = InitFact::MaybeAssigned;
                 }

@@ -157,6 +157,17 @@ impl CharArray {
         Ok(())
     }
 
+    /// The value of a character literal: `''` is 0x0, any other text a
+    /// 1xN row (MATLAB `''` and `'abc'`).
+    pub fn literal(s: &str) -> Self {
+        let mut chars = Self::new_row(s);
+        if chars.cols == 0 {
+            chars.shape = SharedShape::new_unmanaged(vec![0, 0]);
+            chars.rows = 0;
+        }
+        chars
+    }
+
     pub fn new_row(s: &str) -> Self {
         let data = encode_utf16_code_units(s);
         let cols = data.len();
@@ -424,12 +435,20 @@ impl CharArray {
         &self.shape
     }
 
+    /// A 1xN row or the 0x0 `''` literal: the character arrays MATLAB
+    /// accepts as one piece of text.
+    pub fn is_text_row(&self) -> bool {
+        // Trailing singleton dimensions do not change the size (1x3x1 is 1x3).
+        self.shape.iter().skip(2).all(|extent| *extent == 1)
+            && (self.rows == 1 || (self.rows == 0 && self.cols == 0))
+    }
+
     /// Return the character contents when this value is a MATLAB character
-    /// row vector. `Display` intentionally renders arrays for the console and
+    /// row vector or `''`. `Display` intentionally renders arrays for the console and
     /// therefore includes layout whitespace; semantic string conversions must
     /// use this method instead.
     pub fn try_row_string(&self) -> Result<Option<String>, Utf16DecodeError> {
-        if self.rows != 1 {
+        if !self.is_text_row() {
             return Ok(None);
         }
         decode_utf16_code_units(self.data()).map(Some)

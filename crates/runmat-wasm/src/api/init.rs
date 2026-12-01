@@ -54,6 +54,9 @@ pub async fn init_runmat(options: JsValue) -> Result<RunMatWasm, JsValue> {
     init_logging_once();
     crate::runtime::settings::apply_resources(&config.runtime)
         .map_err(|error| init_error(InitErrorCode::InvalidOptions, error))?;
+    // Study publications stage within this instance's memory.
+    crate::api::fea_execution::install_publication_memory()
+        .map_err(|error| init_error(InitErrorCode::InvalidOptions, error))?;
     #[cfg(target_arch = "wasm32")]
     ensure_figure_event_bridge();
     let dialog_host = install_fs_provider_from_options(&options).map_err(|err| {
@@ -70,6 +73,8 @@ pub async fn init_runmat(options: JsValue) -> Result<RunMatWasm, JsValue> {
             Some(err),
         )
     })?;
+    #[cfg(target_arch = "wasm32")]
+    install_remote_location_settings(&options);
     #[cfg(target_arch = "wasm32")]
     {
         if !options.is_null() && !options.is_undefined() {
@@ -308,4 +313,20 @@ impl TelemetrySink for WasmTelemetrySink {
         let value = js_sys::JSON::parse(&payload_json).unwrap_or_else(|_| payload_json.into());
         let _ = self.callback.call1(&JsValue::NULL, &value);
     }
+}
+
+/// Applies the `remoteLocations` init option (see
+/// [`super::remote_inputs::apply_remote_locations`]) when present.
+#[cfg(target_arch = "wasm32")]
+fn install_remote_location_settings(options: &JsValue) {
+    if options.is_null() || options.is_undefined() {
+        return;
+    }
+    let Ok(remote) = js_sys::Reflect::get(options, &JsValue::from_str("remoteLocations")) else {
+        return;
+    };
+    if remote.is_null() || remote.is_undefined() {
+        return;
+    }
+    super::remote_inputs::apply_remote_locations(&remote);
 }

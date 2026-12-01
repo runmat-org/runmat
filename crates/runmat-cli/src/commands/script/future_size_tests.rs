@@ -26,10 +26,6 @@ fn script_route_and_request_futures_keep_bounded_inline_state() {
                 function: None,
                 emit_bytecode_path: None,
                 json: false,
-                #[cfg(target_os = "macos")]
-                secret_names: Vec::new(),
-                #[cfg(target_os = "macos")]
-                vault_keychain: None,
                 fea_root: crate::cli::FeaRootArgs::default(),
                 execution: ExecutionTargetArgs::default(),
             },

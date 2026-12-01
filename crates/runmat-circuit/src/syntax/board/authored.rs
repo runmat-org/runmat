@@ -1,9 +1,11 @@
 //! Authored text in rewritten layout statements.
 //!
-//! The printer writes lengths as bare millimetres and angles as bare degrees. When an edit
-//! rewrites a statement, [`keep_written`] puts back every value the engineer wrote that still
-//! reads the same: `width = 12 mil` stays `12 mil` when only the track's layer changed, and
-//! `at = [0.3 in, 20]` keeps its `0.3 in` when only the y moved.
+//! The printer writes lengths in millimetres (`0.25 mm`, `[10, 20] mm`) and angles in degrees.
+//! When an edit rewrites a statement, [`keep_written`] puts back every value the engineer wrote
+//! that still reads the same: `width = 12 mil` stays `12 mil` when only the track's layer
+//! changed, and `at = [0.3 in, 20 mm]` keeps its `0.3 in` when only the y moved. A printed list
+//! with one trailing unit that keeps a value in another unit is written with a unit on each
+//! number (`[10, 20] mm` becomes `[0.3 in, 21 mm]`).
 //!
 //! [`write_literal`] writes one value as the user typed it (`0.3 in`, `12 mil`), and
 //! [`edit_board_written`] runs a board edit that way: Properties keeps a typed literal in
@@ -15,8 +17,8 @@
 use super::read::head;
 use super::*;
 use crate::syntax::board_edit::{edit_parsed, EditFailure, SourceChange};
-use runmat_design_syntax::ast::{Item, Statement};
-use runmat_design_syntax::edit::apply_edits;
+use runmat_language::ast::{Item, Statement};
+use runmat_language::edit::apply_edits;
 
 /// One step from a statement's value to a value inside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,11 +29,15 @@ pub enum Step<'a> {
     Index(usize),
 }
 
-/// `text` read as one layout statement: its value and the offset of `text` in the wrapper the
-/// reader saw.
+/// `text` read as one layout statement, or as a route's track or via (`{ … }`): its value
+/// and the offset of `text` in the wrapper the reader saw.
 fn statement_value(text: &str) -> Option<(Val, usize)> {
-    const OPEN: &str = "layout probe {\n    ";
-    let wrapped = format!("{OPEN}{text}\n}}\n");
+    let open = if text.starts_with('{') {
+        "layout probe {\n    element = "
+    } else {
+        "layout probe {\n    "
+    };
+    let wrapped = format!("{open}{text}\n}}\n");
     let syntax = parse_source(Dialect::CircuitLayout, &wrapped);
     if !syntax.diagnostics.is_empty() {
         return None;
@@ -45,7 +51,7 @@ fn statement_value(text: &str) -> Option<(Val, usize)> {
             _ => None,
         })?;
     let value = head(&statement).ok()??.value?;
-    Some((value, OPEN.len()))
+    Some((value, open.len()))
 }
 
 /// Whether the written value `old` reads as the printed value `new`.
@@ -58,8 +64,57 @@ fn reads_the_same(old: &Val, new: &Val) -> bool {
             }
             matches!((angle(old), angle(new)), (Ok(a), Ok(b)) if (a - b).abs() <= 1e-9 * b.abs().max(1.0))
         }
-        (V::Qty(a, u), V::Qty(b, w)) => a == b && u == w,
+        (V::Qty(a, u), V::Qty(b, w)) => {
+            if a == b && u == w {
+                return true;
+            }
+            if let (Ok(a), Ok(b)) = (len(old), len(new)) {
+                return a == b;
+            }
+            matches!((angle(old), angle(new)), (Ok(a), Ok(b)) if (a - b).abs() <= 1e-9 * b.abs().max(1.0))
+        }
         _ => false,
+    }
+}
+
+/// The text of `v` as written in `text`, its unit included: a number of a list with one
+/// trailing unit (`20` in `[10, 20] mm`) takes that unit.
+fn written_with_unit(v: &Val, text: &str, at: usize) -> Option<String> {
+    let span = trim_span(text, shift(v.span, at));
+    let written = text.get(span.start..span.end)?;
+    Some(match &v.v {
+        V::Qty(_, unit) if written.parse::<f64>().is_ok() => format!("{written} {unit}"),
+        _ => written.to_owned(),
+    })
+}
+
+/// Whether the list `v` is written with one trailing unit (`[10, 20] mm`).
+fn trailing_unit(v: &Val, text: &str, at: usize) -> bool {
+    let span = trim_span(text, shift(v.span, at));
+    text.get(span.start..span.end)
+        .is_some_and(|t| t.starts_with('[') && !t.ends_with(']'))
+}
+
+/// `v` written with a unit on each number, taking the replacements in `kept` by span.
+fn per_number(v: &Val, text: &str, at: usize, kept: &[(Span, String)]) -> Option<String> {
+    match &v.v {
+        V::Qty(t, u) => {
+            let span = trim_span(text, shift(v.span, at));
+            Some(
+                kept.iter()
+                    .find(|(s, _)| *s == span)
+                    .map(|(_, w)| w.clone())
+                    .unwrap_or_else(|| format!("{t} {u}")),
+            )
+        }
+        V::List(items) => {
+            let parts = items
+                .iter()
+                .map(|item| per_number(item, text, at, kept))
+                .collect::<Option<Vec<_>>>()?;
+            Some(format!("[{}]", parts.join(", ")))
+        }
+        _ => None,
     }
 }
 
@@ -75,16 +130,35 @@ fn kept(old: (&Val, &str, usize), new: (&Val, &str, usize), out: &mut Vec<(Span,
             }
         }
         (V::List(olds), V::List(news)) if olds.len() == news.len() => {
+            let mut inner = Vec::new();
             for (ov, nv) in olds.iter().zip(news) {
-                kept((ov, old_text, old_at), (nv, new_text, new_at), out);
+                kept((ov, old_text, old_at), (nv, new_text, new_at), &mut inner);
             }
+            inner.retain(|(span, with)| new_text.get(span.start..span.end) != Some(with.as_str()));
+            // A kept value in its own unit can't sit in a list of one trailing unit.
+            let own_unit = inner.iter().any(|(_, with)| with.parse::<f64>().is_err());
+            if own_unit && trailing_unit(n, new_text, new_at) {
+                if let Some(text) = per_number(n, new_text, new_at, &inner) {
+                    out.push((trim_span(new_text, shift(n.span, new_at)), text));
+                    return;
+                }
+            }
+            out.extend(inner);
         }
         (V::Num(_) | V::Qty(..), V::Num(_) | V::Qty(..)) if reads_the_same(o, n) => {
-            let from = trim_span(old_text, shift(o.span, old_at));
             let to = trim_span(new_text, shift(n.span, new_at));
-            if let Some(written) = old_text.get(from.start..from.end) {
-                out.push((to, written.to_owned()));
+            let Some(mut written) = written_with_unit(o, old_text, old_at) else {
+                return;
+            };
+            // A number of a printed list with one trailing unit stays bare in that unit.
+            if let (Some(printed), V::Qty(_, unit)) = (new_text.get(to.start..to.end), &n.v) {
+                if printed.parse::<f64>().is_ok() {
+                    if let Some(bare) = written.strip_suffix(&format!(" {unit}")) {
+                        written = bare.to_owned();
+                    }
+                }
             }
+            out.push((to, written));
         }
         _ => {}
     }
@@ -149,6 +223,33 @@ pub fn write_literal(text: &str, at: &[Step], literal: &str) -> Option<String> {
         return None;
     }
     let span = trim_span(text, shift(v.span, offset));
+    // A number of a list with one trailing unit: the list takes a unit on each number.
+    if let [parent_path @ .., Step::Index(_)] = at {
+        let mut parent = &value;
+        for step in parent_path {
+            parent = match (step, &parent.v) {
+                (Step::Key(key), V::Rec(entries)) => &entries.iter().find(|(k, _)| k == key)?.1,
+                (Step::Index(i), V::List(items)) => items.get(*i)?,
+                _ => return None,
+            };
+        }
+        // A literal in the list's own unit is written bare: `30 mm` in `[97, 24] mm`.
+        if let (V::Qty(_, unit), Some(number)) = (&v.v, literal.split_once(' ')) {
+            if number.1 == unit
+                && number.0.parse::<f64>().is_ok()
+                && trailing_unit(parent, text, offset)
+            {
+                return replaced(text, vec![(span, number.0.to_owned())]);
+            }
+        }
+        if trailing_unit(parent, text, offset) && literal.parse::<f64>().is_err() {
+            let whole = per_number(parent, text, offset, &[(span, literal.to_owned())])?;
+            return replaced(
+                text,
+                vec![(trim_span(text, shift(parent.span, offset)), whole)],
+            );
+        }
+    }
     replaced(text, vec![(span, literal.to_owned())])
 }
 
@@ -213,40 +314,49 @@ mod tests {
 
     #[test]
     fn a_rewritten_statement_keeps_the_values_that_did_not_change() {
-        let written =
-            "track GND = { layer = F.Cu, width = 12 mil, from = [0.1 in, 20], to = [30, 20] }";
-        let printed =
-            "track GND = { layer = B.Cu, width = 0.3048, from = [2.54, 20], to = [31, 20] }";
+        let written = "{ layer = F.Cu, width = 12 mil, from = [0.1 in, 20 mm], to = [30, 20] mm }";
+        let printed = "{ layer = B.Cu, width = 0.3048 mm, from = [2.54, 20] mm, to = [31, 20] mm }";
         assert_eq!(
             keep_written(written, printed),
-            "track GND = { layer = B.Cu, width = 12 mil, from = [0.1 in, 20], to = [31, 20] }"
+            "{ layer = B.Cu, width = 12 mil, from = [0.1 in, 20 mm], to = [31, 20] mm }"
+        );
+    }
+
+    #[test]
+    fn a_list_in_another_trailing_unit_keeps_each_number_with_its_unit() {
+        let written = "{ at = [0.2, 0.3] in, size = 0.6 mm, drill = 0.3 mm }";
+        let printed = "{ at = [5.08, 8] mm, size = 0.6 mm, drill = 0.3 mm }";
+        assert_eq!(
+            keep_written(written, printed),
+            "{ at = [0.2 in, 8 mm], size = 0.6 mm, drill = 0.3 mm }"
         );
     }
 
     #[test]
     fn a_changed_value_takes_the_printed_text() {
-        let written = "track GND = { layer = F.Cu, width = 12 mil, from = [0, 0], to = [1, 0] }";
-        let printed = "track GND = { layer = F.Cu, width = 0.5, from = [0, 0], to = [1, 0] }";
+        let written = "{ layer = F.Cu, width = 12 mil, from = [0, 0] mm, to = [1, 0] mm }";
+        let printed = "{ layer = F.Cu, width = 0.5 mm, from = [0, 0] mm, to = [1, 0] mm }";
         assert_eq!(keep_written(written, printed), printed);
     }
 
     #[test]
     fn angles_in_another_unit_are_kept() {
-        let written = "footprint R1 = { package = R0402, at = [1, 2], rotation = 90 deg }";
-        let printed = "footprint R1 = { package = R0402, at = [1, 3], rotation = 90 }";
-        assert!(keep_written(written, printed).ends_with("rotation = 90 deg }"));
+        let written =
+            "footprint R1 = { package = R0402, at = [1, 2] mm, rotation = 1.5707963267948966 rad }";
+        let printed = "footprint R1 = { package = R0402, at = [1, 3] mm, rotation = 90 deg }";
+        assert!(keep_written(written, printed).ends_with("rotation = 1.5707963267948966 rad }"));
     }
 
     #[test]
     fn a_literal_is_written_where_the_step_points() {
-        let text = "via GND = { at = [5, 5], size = 0.6, drill = 0.3048 }";
+        let text = "{ at = [5, 5] mm, size = 0.6 mm, drill = 0.3048 mm }";
         assert_eq!(
             write_literal(text, &[Step::Key("drill")], "12 mil").as_deref(),
-            Some("via GND = { at = [5, 5], size = 0.6, drill = 12 mil }")
+            Some("{ at = [5, 5] mm, size = 0.6 mm, drill = 12 mil }")
         );
         assert_eq!(
             write_literal(text, &[Step::Key("at"), Step::Index(1)], "0.2 in").as_deref(),
-            Some("via GND = { at = [5, 0.2 in], size = 0.6, drill = 0.3048 }")
+            Some("{ at = [5 mm, 0.2 in], size = 0.6 mm, drill = 0.3048 mm }")
         );
         assert_eq!(write_literal(text, &[Step::Key("width")], "1 mm"), None);
     }

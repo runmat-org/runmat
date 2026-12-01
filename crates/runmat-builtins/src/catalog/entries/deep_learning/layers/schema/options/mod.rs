@@ -78,6 +78,10 @@ pub enum DeepLearningLayerOption {
     Classes,
     ClassWeights,
     ResponseNames,
+    MeanDecay,
+    VarianceDecay,
+    TrainedMean,
+    TrainedVariance,
 }
 
 /// Constructor acceptance and downstream executable-plan status are separate.
@@ -173,6 +177,10 @@ impl DeepLearningLayerOption {
             "classes" => O::Classes,
             "classweights" => O::ClassWeights,
             "responsenames" => O::ResponseNames,
+            "meandecay" => O::MeanDecay,
+            "variancedecay" => O::VarianceDecay,
+            "trainedmean" => O::TrainedMean,
+            "trainedvariance" => O::TrainedVariance,
             _ => return None,
         })
     }
@@ -235,6 +243,10 @@ impl DeepLearningLayerOption {
             O::Classes => "Classes",
             O::ClassWeights => "ClassWeights",
             O::ResponseNames => "ResponseNames",
+            O::MeanDecay => "MeanDecay",
+            O::VarianceDecay => "VarianceDecay",
+            O::TrainedMean => "TrainedMean",
+            O::TrainedVariance => "TrainedVariance",
         }
     }
 }
@@ -266,17 +278,27 @@ impl DeepLearningLayerKind {
                     || (!matches!(option, O::CellState) && recurrent::supports(option))
             }
             K::LayerNormalization => normalization::supports(option),
+            K::BatchNormalization => {
+                !matches!(option, O::OperationDimension)
+                    && (normalization::supports(option)
+                        || matches!(
+                            option,
+                            O::MeanDecay | O::VarianceDecay | O::TrainedMean | O::TrainedVariance
+                        ))
+            }
             K::ClassificationOutput | K::RegressionOutput => output::supports(self, option),
             K::Input
             | K::Dropout
             | K::GlobalAveragePooling1D
             | K::Relu
+            | K::Prelu
             | K::Elu
             | K::Gelu
             | K::Softmax
             | K::OnnxFlatten
             | K::KerasFlattenCStyle
             | K::Addition
+            | K::Flatten
             | K::DepthConcatenation => false,
         }
     }

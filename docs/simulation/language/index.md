@@ -34,6 +34,8 @@ The declarations are peers. A study refers to a model by name; the model is not 
 This study fixes one end of a steel cantilever, applies a 100 kPa downward traction to the other end, and solves a linear static step on quadratic tetrahedra (Tet10). It publishes the displacement and von Mises stress fields and the peak tip deflection, and it checks that deflection against a 0.5 mm design limit (L/2,000).
 
 ```fea source=cantilever-static.fea
+import { steel } from "./cantilever-static.materials.module"
+
 geometry beam {
     file = "./geometry/cantilever.step"
     units = mm
@@ -47,14 +49,6 @@ mesh beam on geometry.beam {
         order = quadratic
         target_size = 0.15 m
         maximum_deviation = 0.001 m
-    }
-}
-
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
     }
 }
 
@@ -81,6 +75,18 @@ study cantilever_static {
         value = output.tip_deflection
         maximum = 0.5 mm
         evidence = authored_samples
+    }
+}
+```
+
+The study imports its steel from `cantilever-static.materials.module`, beside it:
+
+```module file=cantilever-static.materials.module
+material steel = {
+    mass_density = 7850 kg/m^3
+    elastic = {
+        youngs_modulus = 200 GPa
+        poisson_ratio = 0.3
     }
 }
 ```
@@ -119,7 +125,7 @@ When a file declares more than one study or sweep, choose one with `--study <nam
 - **References are typed paths.** `geometry.beam.region.loaded_end` is a face region, `material.steel` a material, `analysis.static.field.node.displacement` a nodal vector field. A reference to something of the wrong kind is a check error.
 - **Region names come from the CAD file.** `select name "Loaded end"` matches a name authored in the STEP or IGES file, `select tag` matches a presentation layer, and `select persistent_id` matches a canonical entity id (`persistent-entity:sha256:…`). Inside the solver, every region is identified by its canonical id. See [geometry, models and assignments](./geometry-models-and-assignments.md).
 - **Nothing runs until everything checks.** CAD import, meshing and solving start only after the study and every module it imports check clean.
-- **Reuse is explicit.** A file imports exactly the declarations it uses (`import model mounting from "./models/mounting.fea"`), and a model can include another model's declarations. See [files, modules and imports](./files-modules-and-imports.md).
+- **Reuse is explicit.** A file imports exactly the declarations it uses (`import { mounting } from "./models/mounting.fea"`), and a model can include another model's declarations. See [files, modules and imports](./files-modules-and-imports.md).
 
 ## The same objects from `.m` code
 
@@ -138,6 +144,7 @@ Language pages:
 - [Execution, parallel work and distributed work](./execution-parallel-and-distributed.md)
 - [RunMat function integration](./runmat-function-integration.md)
 - [Diagnostics and tooling](./diagnostics-and-tooling.md)
+- [Converting studies to 0.7.4](./converting-to-074.md)
 
 Reference:
 

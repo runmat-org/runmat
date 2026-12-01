@@ -108,7 +108,7 @@ fn glareshield() -> String {
         "polycarbonate",
         "The glareshield over the instrument panel, carrying the flight control unit.",
         &format!(
-            "{}    feature shield = extrude(profile = sketch.s, distance = {}, symmetric)\n",
+            "{}    feature shield = extrude(profile = sketch.s, distance = {}, symmetric = true)\n",
             super::text::outline("s", "origin.zx", &pts, 15.0),
             mm(2.0 * half)
         ),
@@ -149,7 +149,7 @@ fn pedestal() -> String {
         "aluminum_6061",
         "The centre pedestal: throttle quadrant and radio panels between the pilot seats.",
         &format!(
-            "{}    feature body = extrude(profile = sketch.s, distance = 300 mm, symmetric)\n",
+            "{}    feature body = extrude(profile = sketch.s, distance = 300 mm, symmetric = true)\n",
             super::text::outline("s", "origin.zx", &pts, 30.0)
         ),
         "body",
@@ -174,7 +174,7 @@ fn overhead_panel() -> String {
         "aluminum_6061",
         "The overhead panel in the flight deck roof: the systems switches over the pilots' heads.",
         &format!(
-            "{}    feature body = extrude(profile = sketch.s, distance = 760 mm, symmetric)\n",
+            "{}    feature body = extrude(profile = sketch.s, distance = 760 mm, symmetric = true)\n",
             polygon("s", "origin.zx", &pts)
         ),
         "body",
@@ -203,7 +203,7 @@ fn control_column() -> String {
         "aluminum_7075",
         "A control column: a post from the floor, leaning aft, with the yoke across its top.",
         &format!(
-            "{}    feature post = extrude(profile = sketch.p, distance = 60 mm, symmetric)\n    feature yoke_at = plane.offset(base = origin.yz, distance = 80 mm)\n{}    feature yoke = extrude(profile = sketch.y, distance = 40 mm, mode = add)\n",
+            "{}    feature post = extrude(profile = sketch.p, distance = 60 mm, symmetric = true)\n    feature yoke_at = plane.offset(base = origin.yz, distance = 80 mm)\n{}    feature yoke = extrude(profile = sketch.y, distance = 40 mm, mode = add)\n",
             polygon("p", "origin.zx", &post),
             polygon("y", "plane.yoke_at", &yoke)
         ),

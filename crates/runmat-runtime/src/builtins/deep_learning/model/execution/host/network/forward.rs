@@ -35,23 +35,6 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
     mut random: Option<&mut RandomTurn>,
     function: &'static str,
 ) -> Result<HostExecutionResult, HostError> {
-    if dag.is_some() && capture {
-        return Err(HostError::Invalid(
-            "host DAG inference does not support differentiation",
-        ));
-    }
-    if capture
-        && steps.iter().any(|step| {
-            matches!(
-                step,
-                HostStep::Convolution2d { .. } | HostStep::Pooling2d(_) | HostStep::FlattenImage(_)
-            )
-        })
-    {
-        return Err(HostError::Invalid(
-            "2-D convolution, pooling, and image flatten do not yet support network differentiation",
-        ));
-    }
     if !matches_payload_axes(&input, &input_axes) {
         return Err(HostError::Invalid(
             "host input payload does not match its admitted axes",
@@ -85,21 +68,61 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
                 }
                 value = addition(&inputs, &axes, *accumulator)?;
                 live.record(step_index, &value, &axes);
+                if capture {
+                    records.push(StepRecord {
+                        step_index,
+                        step: PinnedStep::Addition,
+                        input: value.clone(),
+                        input_axes: axes.clone(),
+                        output_axes: axes.clone(),
+                        cache: StepCache::None,
+                        sources: sources.clone(),
+                    });
+                }
+                continue;
+            }
+            if let HostStep::DepthConcatenation = step {
+                let mut inputs = Vec::with_capacity(sources.len());
+                inputs.push((value, axes));
+                for &source in remaining {
+                    inputs.push(live.consume(source)?);
+                }
+                let input_axes: Vec<AxisPlan> =
+                    inputs.iter().map(|(_, axes)| axes.clone()).collect();
+                (value, axes) = depth_concatenation(&inputs)?;
+                live.record(step_index, &value, &axes);
+                if capture {
+                    records.push(StepRecord {
+                        step_index,
+                        step: PinnedStep::DepthConcatenation(input_axes),
+                        input: value.clone(),
+                        input_axes: axes.clone(),
+                        output_axes: axes.clone(),
+                        cache: StepCache::None,
+                        sources: sources.clone(),
+                    });
+                }
                 continue;
             }
         }
         if matches!(
             step,
             HostStep::Input | HostStep::ClassificationOutput | HostStep::RegressionOutput
-        ) {
+        ) || matches!(step, HostStep::Dropout { probability } if *probability == 0.0)
+        {
             if let Some(live) = &mut live {
                 live.record(step_index, &value, &axes);
-            }
-            continue;
-        }
-        if matches!(step, HostStep::Dropout { probability } if *probability == 0.0) {
-            if let Some(live) = &mut live {
-                live.record(step_index, &value, &axes);
+                if capture {
+                    records.push(StepRecord {
+                        step_index,
+                        step: PinnedStep::Identity,
+                        input: value.clone(),
+                        input_axes: axes.clone(),
+                        output_axes: axes.clone(),
+                        cache: StepCache::None,
+                        sources: dag_sources(dag, step_index),
+                    });
+                }
             }
             continue;
         }
@@ -138,6 +161,7 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
                 input_axes: axes,
                 output_axes: output_axes.clone(),
                 cache,
+                sources: dag_sources(dag, step_index),
             });
         }
         next_state.extend(state.into_iter().map(|(role, value)| StateUpdate {
@@ -161,6 +185,14 @@ pub(in crate::builtins::deep_learning) fn execute_routed(
         }),
         next_state,
     })
+}
+
+/// The producers of a DAG step (none for the input step or a chain).
+fn dag_sources(dag: Option<&HostDag>, step_index: usize) -> Vec<usize> {
+    match dag {
+        Some(dag) if step_index > 0 => dag.inputs[step_index].clone(),
+        _ => Vec::new(),
+    }
 }
 
 struct LiveStages {
@@ -195,6 +227,90 @@ impl LiveStages {
             slot.clone().ok_or(missing)
         }
     }
+}
+
+/// Join DAG inputs along the channel axis in port order. Column-major data
+/// makes each input contribute one contiguous block per outer index.
+fn depth_concatenation(
+    inputs: &[(HostValue, AxisPlan)],
+) -> Result<(HostValue, AxisPlan), HostError> {
+    use runmat_value::NumericDType;
+    let invalid = HostError::Invalid("DAG depth concatenation requires matching real tensors");
+    let Some((HostValue::Real(first), first_axes)) = inputs.first() else {
+        return Err(invalid);
+    };
+    let channel = first_axes
+        .layout()
+        .index(runmat_builtins::DeepLearningAxisLabel::Channel)
+        .ok_or(HostError::Invalid(
+            "depth concatenation requires a channel axis",
+        ))?;
+    let shape = first_axes.shape();
+    let inner: usize = shape[..channel].iter().product();
+    let outer: usize = shape[channel + 1..].iter().product();
+    let mut channels = 0usize;
+    for (value, axes) in inputs {
+        let same_frame = axes.layout() == first_axes.layout()
+            && axes
+                .shape()
+                .iter()
+                .zip(shape)
+                .enumerate()
+                .all(|(axis, (a, b))| axis == channel || a == b);
+        if !same_frame || !matches_payload_axes(value, axes) {
+            return Err(HostError::Invalid(
+                "DAG depth concatenation input axes changed after admission",
+            ));
+        }
+        channels += axes.shape()[channel];
+    }
+    let output_axes = first_axes
+        .with_channel_extent(channels)
+        .map_err(|_| HostError::Invalid("invalid depth concatenation extent"))?;
+    fn join<T: Copy>(
+        inputs: &[(HostValue, AxisPlan)],
+        data: fn(&Tensor) -> Option<&[T]>,
+        channel: usize,
+        inner: usize,
+        outer: usize,
+    ) -> Result<Vec<T>, HostError> {
+        let blocks = inputs
+            .iter()
+            .map(|(value, axes)| match value {
+                HostValue::Real(tensor) => data(tensor)
+                    .map(|words| (words, axes.shape()[channel] * inner))
+                    .ok_or(HostError::Invalid(
+                        "DAG depth concatenation operands must use matching precision",
+                    )),
+                HostValue::Complex(_) => Err(HostError::Invalid(
+                    "DAG depth concatenation requires real tensors",
+                )),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(blocks.iter().map(|(words, _)| words.len()).sum())
+            .map_err(|error| HostError::Storage(error.to_string()))?;
+        for index in 0..outer {
+            for (words, block) in &blocks {
+                out.extend_from_slice(&words[index * block..(index + 1) * block]);
+            }
+        }
+        Ok(out)
+    }
+    let out_shape = output_axes.shape().to_vec();
+    let tensor = match first.numeric_dtype() {
+        NumericDType::F32 => Tensor::from_f32(
+            join(inputs, Tensor::as_f32_slice, channel, inner, outer)?,
+            out_shape,
+        ),
+        NumericDType::F64 => Tensor::new(
+            join(inputs, Tensor::as_f64_slice, channel, inner, outer)?,
+            out_shape,
+        ),
+        _ => return Err(invalid),
+    }
+    .map_err(HostError::Storage)?;
+    Ok((HostValue::Real(tensor), output_axes))
 }
 
 fn addition(
@@ -309,6 +425,36 @@ type Applied = (
     Vec<(StateRole, runmat_value::Tensor)>,
 );
 
+fn running_statistic(trained: &Tensor, batch: &[f64], decay: f64) -> Result<Tensor, HostError> {
+    let old: Vec<f64> = match trained.numeric_dtype() {
+        runmat_value::NumericDType::F32 => trained
+            .as_f32_slice()
+            .map(|values| values.iter().map(|&v| f64::from(v)).collect())
+            .unwrap_or_default(),
+        _ => trained
+            .as_f64_slice()
+            .map(<[f64]>::to_vec)
+            .unwrap_or_default(),
+    };
+    if old.len() != batch.len() {
+        return Err(HostError::Invalid(
+            "batch normalization statistics do not match the channel count",
+        ));
+    }
+    let next = old
+        .iter()
+        .zip(batch)
+        .map(|(old, new)| decay * new + (1.0 - decay) * old);
+    let shape = trained.shape().to_vec();
+    match trained.numeric_dtype() {
+        runmat_value::NumericDType::F32 => {
+            Tensor::from_f32(next.map(|v| v as f32).collect(), shape)
+        }
+        _ => Tensor::new(next.collect(), shape),
+    }
+    .map_err(|_| HostError::Invalid("batch normalization statistics are not allocatable"))
+}
+
 fn apply(
     step: &HostStep<'_>,
     connected_hidden: Option<&Tensor>,
@@ -375,6 +521,72 @@ fn apply(
             Ok((
                 HostValue::Real(tensor),
                 output_axes,
+                StepCache::None,
+                Vec::new(),
+            ))
+        }
+        (
+            HostStep::BatchNormalization {
+                channels,
+                epsilon,
+                training,
+                decay,
+            },
+            HostValue::Real(input),
+        ) if capture || *training => {
+            // Differentiated (training) passes and `forward` normalize with
+            // the mini-batch statistics, as MATLAB's forward and
+            // trainNetwork do; predict uses the trained statistics.
+            let (tensor, stats) = super::super::spatial_backward::batch_norm_training(
+                input,
+                channels.scale,
+                channels.offset,
+                axes,
+                *epsilon,
+            )?;
+            // The State rows of a training pass: the running statistics
+            // updated with this mini-batch, `decay*batch + (1-decay)*trained`,
+            // in the trained statistics' shape and precision.
+            let state = if *training {
+                vec![
+                    (
+                        StateRole::TrainedMean,
+                        running_statistic(channels.mean, &stats.mean, decay[0])?,
+                    ),
+                    (
+                        StateRole::TrainedVariance,
+                        running_statistic(channels.variance, &stats.variance, decay[1])?,
+                    ),
+                ]
+            } else {
+                Vec::new()
+            };
+            Ok((
+                HostValue::Real(tensor),
+                axes.clone(),
+                StepCache::BatchStatistics(stats),
+                state,
+            ))
+        }
+        (
+            HostStep::BatchNormalization {
+                channels, epsilon, ..
+            },
+            HostValue::Real(input),
+        ) => {
+            let tensor = super::super::batch_norm::forward(input, channels, axes, *epsilon)?;
+            Ok((
+                HostValue::Real(tensor),
+                axes.clone(),
+                StepCache::None,
+                Vec::new(),
+            ))
+        }
+        (HostStep::Prelu { alpha }, HostValue::Real(input)) => {
+            let tensor = super::super::prelu::forward(input, alpha, axes)?;
+            Ok((
+                HostValue::Real(tensor),
+                axes.clone(),
                 StepCache::None,
                 Vec::new(),
             ))
@@ -516,6 +728,7 @@ fn apply(
         (
             HostStep::Input
             | HostStep::Addition(_)
+            | HostStep::DepthConcatenation
             | HostStep::ClassificationOutput
             | HostStep::RegressionOutput,
             _,

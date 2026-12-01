@@ -4,6 +4,9 @@ use crate::source_metrics::{
 };
 use runmat_parser::{ParserOptions, Program, Span, SyntaxError};
 
+pub use crate::loop_growth::LoopGrowth;
+pub use crate::source_metrics::WorkspaceDeclaration;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AnalyzedBody {
     Script,
@@ -37,6 +40,9 @@ pub struct SourceAnnotations {
     pub complexity: Vec<ComplexityEntry>,
     pub control_nesting: Vec<ControlNesting>,
     pub unsuppressed_assignments: Vec<UnsuppressedAssignment>,
+    pub workspace_declarations: Vec<(WorkspaceDeclaration, Span)>,
+    /// Assignments that grow a variable inside a loop (`AGROW`).
+    pub loop_growth: Vec<LoopGrowth>,
     suppressions: Vec<SuppressionDirective>,
 }
 
@@ -97,6 +103,11 @@ pub(crate) fn parse_annotated(
     let measured = parsed.as_ref().map(measure).unwrap_or_default();
     annotations.control_nesting = measured.controls;
     annotations.unsuppressed_assignments = measured.unsuppressed_assignments;
+    annotations.workspace_declarations = measured.workspace_declarations;
+    annotations.loop_growth = parsed
+        .as_ref()
+        .map(crate::loop_growth::growing_assignments)
+        .unwrap_or_default();
     annotations.complexity = measured
         .bodies
         .into_iter()

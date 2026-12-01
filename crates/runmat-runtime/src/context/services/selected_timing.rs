@@ -26,9 +26,6 @@ impl RuntimeServicePorts {
         mode: crate::context::RuntimeObservationClockMode,
     ) -> Result<Option<crate::context::RuntimePhysicalObservationClock>, crate::RuntimeError> {
         let service = self.timing()?;
-        if mode != crate::context::RuntimeObservationClockMode::Performance {
-            return Ok(None);
-        }
         if matches!(&self.shared.timing, RuntimeTimingPort::Selected { invocation, .. } if invocation.inputs().is_some())
         {
             return Ok(None);
@@ -107,9 +104,17 @@ mod tests {
     fn physical_observation_selection_preserves_mode_and_removed_port_authority() {
         use crate::context::RuntimeObservationClockMode::{Cpu, Performance, Processor, Real};
         let ports = RuntimeServicePorts::default();
+        // Each documented timer mode has its own repeatable domain.
+        #[cfg(not(target_arch = "wasm32"))]
         for mode in [Processor, Real, Cpu] {
-            assert!(ports.physical_observation_clock(mode).unwrap().is_none());
+            let first = ports.physical_observation_clock(mode).unwrap().unwrap();
+            let again = ports.physical_observation_clock(mode).unwrap().unwrap();
+            assert_eq!(first.domain(), again.domain());
+            assert_eq!(first.mode(), mode);
+            assert!(first.observe().is_some());
         }
+        #[cfg(target_arch = "wasm32")]
+        assert!(ports.physical_observation_clock(Cpu).unwrap().is_none());
         let clock = ports.physical_observation_clock(Performance).unwrap();
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -147,9 +152,9 @@ mod tests {
             .unwrap();
             assert_eq!(observed, BenchmarkTask::ORDER.repeat(2));
             let runmat_value::Value::Tensor(samples) = completed.value() else {
-                panic!("one exact five-column timing matrix");
+                panic!("one exact six-column timing matrix");
             };
-            assert_eq!(samples.shape(), &[2, 5]);
+            assert_eq!(samples.shape(), &[2, 6]);
             assert!(samples
                 .as_f64_slice()
                 .unwrap()
@@ -162,7 +167,7 @@ mod tests {
                 count,
                 async |task| -> crate::BuiltinResult<()> {
                     observed.push(task);
-                    if task == BenchmarkTask::Graphics {
+                    if task == BenchmarkTask::Graphics3d {
                         return Err(
                             crate::build_runtime_error("fixture: no graphics completion")
                                 .with_identifier("RunMat:bench:FixtureGraphicsUnavailable")
@@ -179,7 +184,7 @@ mod tests {
             );
         }
         #[cfg(target_arch = "wasm32")]
-        assert!(clock.is_none());
+        assert!(clock.is_some());
         let removed = ports.without_timing();
         assert_eq!(
             removed

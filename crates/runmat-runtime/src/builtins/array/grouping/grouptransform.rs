@@ -109,14 +109,12 @@ fn observation_groups(columns: &[GroupColumn], rows: usize) -> BuiltinResult<Gro
             "grouptransform: grouping vectors must have one entry per data row",
         ));
     }
-    let index = build_index(columns, false, KeyOrder::Sorted)
-        .map_err(|cause| cause.attach(invalid("grouptransform: grouping failed")))?;
-    if index.ids.iter().any(|id| id.is_nan()) {
-        return Err(invalid(
-            "grouptransform: missing group keys and out-of-bin rows are not supported",
-        ));
-    }
-    Ok(index)
+    // grouptransform has no IncludeMissingGroups option; like the
+    // groupsummary/groupcounts default, rows with a missing grouping value
+    // (NaN, NaT, <undefined>, <missing>, or a value outside every bin) form
+    // one group of their own and are transformed with each other.
+    build_index(columns, true, KeyOrder::Sorted)
+        .map_err(|cause| cause.attach(invalid("grouptransform: grouping failed")))
 }
 
 async fn transform_array(

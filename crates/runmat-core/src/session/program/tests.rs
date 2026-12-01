@@ -211,7 +211,7 @@ end
                     assert!(!output.exists(), "authoring ran a task");
                     let caller_cwd = runmat_filesystem::current_dir().unwrap();
                     authored
-                        .run(runtime.clone(), Vec::new(), Vec::new(), false)
+                        .run(runtime.clone(), Vec::new(), Default::default())
                         .unwrap()
                         .await
                         .unwrap();
@@ -253,6 +253,33 @@ end
 #[cfg(all(not(target_arch = "wasm32"), feature = "jit"))]
 #[test]
 fn warm_native_foreground_plan_runs_exact_tasks_without_replaying() {
+    run_warm_native_foreground_plan("", true);
+}
+
+/// A unit that has both authored calls and parallel executor intrinsics takes
+/// the higher `ParallelArguments` wire revision. It still needs the foreground
+/// build-tool frame that authored calls require.
+#[cfg(all(not(target_arch = "wasm32"), feature = "jit"))]
+#[test]
+fn warm_native_foreground_plan_keeps_its_frame_with_parallel_intrinsics() {
+    run_warm_native_foreground_plan(
+        "function pool = current_pool()\npool = gcp('nocreate');\nend\n",
+        // A script with local functions is not admitted to native code, so
+        // this checks the revision and the interpreted Plan calls only.
+        false,
+    );
+}
+
+/// The same unit with the parallel call inline (no local function) is
+/// admitted to native code and re-enters it on every later attempt.
+#[cfg(all(not(target_arch = "wasm32"), feature = "jit"))]
+#[test]
+fn warm_native_foreground_plan_runs_with_an_inline_parallel_intrinsic() {
+    run_warm_native_foreground_plan("if false\n    pool = gcp('nocreate');\nend\n", true);
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "jit"))]
+fn run_warm_native_foreground_plan(parallel_suffix: &str, require_native: bool) {
     use runmat_value::Value;
     crate::tests::with_filesystem_and_gc(|| {
         let _provider = runmat_filesystem::replace_provider(std::sync::Arc::new(
@@ -284,9 +311,20 @@ end
 plan = matlab.buildtool.Plan.load('{path}');
 skipped = run(plan, Skip={{'stamp'}});
 ran = plan.run(ContinueOnFailure=true);
-"#
+{parallel_suffix}"#
         );
         let mut session = RunMatSession::with_options(true, false).unwrap();
+        let revision = session
+            .compile_input_for_source_name("main.m", &source)
+            .unwrap()
+            .bytecode
+            .artifact_revision;
+        let expected = if parallel_suffix.is_empty() {
+            runmat_vm::InstructionWireRevision::AuthoredArguments
+        } else {
+            runmat_vm::InstructionWireRevision::ParallelArguments
+        };
+        assert_eq!(revision, expected);
         session.set_native_tiering_config_for_testing(runmat_jit::tiering::TieringConfig {
             generic_hot_threshold: 1,
             specialized_hot_threshold: 100,
@@ -324,7 +362,7 @@ ran = plan.run(ContinueOnFailure=true);
             );
         }
         assert!(
-            ran_native,
+            ran_native || !require_native,
             "the foreground Plan fixture must enter native code"
         );
     });

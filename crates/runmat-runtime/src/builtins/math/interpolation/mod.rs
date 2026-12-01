@@ -1,5 +1,6 @@
 //! Interpolation builtins and shared piecewise-polynomial helpers.
 
+pub mod fixed_interp;
 pub mod interp1;
 pub mod interp1q;
 pub mod interp2;

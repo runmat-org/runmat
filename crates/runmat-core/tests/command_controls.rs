@@ -496,23 +496,18 @@ fn clc_emits_clear_screen_control_stream() {
 }
 
 #[test]
-fn plotting_commands_require_an_explicit_rendering_service() {
+fn plotting_commands_flush_headless_without_a_rendering_service() {
     let _plot_guard = isolate_plot_test();
     let mut engine = gc_test_context(RunMatSession::new).unwrap();
 
+    // MATLAB -batch completes drawnow without a display; a renderer-free
+    // Core session does the same and keeps the figure state.
     let result = runmat_core::execute_text_request_for_testing(
         &mut engine,
-        "figure; plot([1 2], [3 4]); axis off; axis on; axis manual; axis ij; axis xy; drawnow;",
+        "figure; plot([1 2], [3 4]); axis off; axis on; axis manual; axis ij; axis xy; drawnow; drawnow limitrate; drawnow nocallbacks; n = numel(get(gca, 'Children'));",
     )
     .unwrap();
-    let error = result
-        .error
-        .as_ref()
-        .expect("renderer-free Core refuses presentation");
-    assert_eq!(
-        error.identifier(),
-        Some("RunMat:RuntimeContext:CapabilityUnavailable")
-    );
+    assert!(result.error.is_none(), "{:?}", result.error);
 }
 
 #[test]
@@ -624,4 +619,60 @@ fn warning_command_form_executes() {
     )
     .unwrap();
     assert!(result.error.is_none());
+}
+
+#[test]
+fn uncaught_errors_keep_caller_identifiers_and_loops_stop_at_errors_raised_in_catch() {
+    let mut engine = gc_test_context(RunMatSession::new).unwrap();
+    let identifier = |engine: &mut RunMatSession, source: &str| {
+        let result = runmat_core::execute_text_request_for_testing(engine, source)
+            .expect("runtime failure is returned in the execution outcome");
+        result
+            .error
+            .as_ref()
+            .and_then(|error| error.identifier())
+            .map(str::to_owned)
+    };
+    assert_eq!(
+        identifier(&mut engine, "error('c:d', 'x');").as_deref(),
+        Some("c:d")
+    );
+    assert_eq!(
+        identifier(&mut engine, "error('pkg:sub:id', 'x');").as_deref(),
+        Some("pkg:sub:id")
+    );
+    assert_eq!(
+        identifier(&mut engine, "x = [1 2 3]; y = x(7);").as_deref(),
+        Some("RunMat:IndexOutOfBounds")
+    );
+    // An error raised inside a catch block leaves the loop: n counts the
+    // catch entries before it, and the statement after the loop never runs.
+    let forms = [
+        "n = 0; after = 0; for k = 1:400, try, error('a:b', 'x %d', k); catch e, n = n + 1; if k == 300, error('c:d', 'stop'); end, end, end, after = 1;",
+        "n = 0; after = 0; k = 0; while k < 400, k = k + 1; try, error('a:b', 'x'); catch e, n = n + 1; if k == 300, rethrow(e); end, end, end, after = 1;",
+        "n = 0; after = 0; for k = 1:400, try, error('a:b', 'x'); catch e, n = n + 1; if k == 300, fprintf('%s %d\\n'); end, end, end, after = 1;",
+    ];
+    for (form, expected) in forms
+        .iter()
+        .zip(["c:d", "a:b", "RunMat:fprintf:InvalidFormat"])
+    {
+        assert_eq!(
+            identifier(&mut engine, form).as_deref(),
+            Some(expected),
+            "{form}"
+        );
+        let check = runmat_core::execute_text_request_for_testing(
+            &mut engine,
+            "assert(n == 300 && after == 0);",
+        )
+        .expect("read counters");
+        assert!(check.error.is_none(), "{form}: {:?}", check.error);
+    }
+    // try without catch discards the error and continues after `end`.
+    let silent = runmat_core::execute_text_request_for_testing(
+        &mut engine,
+        "n = 0; for k = 1:3, try, error('a:b', 'x'); n = -100; end, n = n + 1; end, assert(n == 3);",
+    )
+    .expect("try without catch");
+    assert!(silent.error.is_none(), "{:?}", silent.error);
 }

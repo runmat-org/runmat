@@ -9,9 +9,6 @@ An assembly can hold its own sketches. Use one to lay out where components go, o
 This assembly has two sketches. `layout` sits on the assembly's XY plane. `slot` sits on the top face of the `upper` plate, through the connector `top`, and it moves with that plate.
 
 ```part file=plate.part
-runmat 0.7
-std 1
-
 part plate {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
@@ -25,13 +22,12 @@ part plate {
 ```
 
 ```assembly file=stack.assembly
-runmat 0.7
-std 1
+import { plate } from "./plate.part"
 
 assembly stack {
-    use part plate as lower
-    use part plate as upper {
-        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 20 mm] } }
+    instance lower : plate
+    instance upper : plate = {
+        placement = offset(translation = [0 mm, 0 mm, 20 mm])
     }
 
     connector top = { occurrence = [{ name = upper }], at = [0 mm, 0 mm, 10 mm] }
@@ -75,21 +71,20 @@ A mate can pick a point, line, circle or arc of an assembly sketch as one of its
 In this assembly the point `p1` of the sketch `marks` places the cover: a ball mate puts the cover's origin on the point.
 
 ```assembly file=marked.assembly
-runmat 0.7
-std 1
+import { plate } from "./plate.part"
 
 assembly marked {
-    use part plate as base
-    use part plate as cover {
+    instance base : plate
+    instance cover : plate = {
         fixed = false
-        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 30 mm] } }
+        placement = offset(translation = [0 mm, 0 mm, 30 mm])
     }
 
     sketch marks on origin.xy {
         p1 = point(at = [100 mm, 0 mm])
     }
 
-    connector mark = { occurrence = [], anchor = { anchor = sketch, sketch = marks, entity = p1 } }
+    connector mark = { occurrence = [], anchor = sketch(sketch = marks, entity = p1) }
     connector corner = { occurrence = [{ name = cover }] }
 
     mate on_mark = { kind = { mate = ball }, a = mark, b = corner }
@@ -112,12 +107,12 @@ sketch outline on origin.xy {
 }
 ```
 
-- `occurrence` names the component, as a dotted path for one inside a sub-assembly. `name` is an edge set its part publishes (`publish rim = region(region = rim)`).
+- `occurrence` names the component, as a dotted path for one inside a sub-assembly. `name` is an edge set its part publishes (`export rim = region(region = rim)`).
 - The geometry written in the file is where the edges were at the last edit. Each rebuild replaces it with the projected edges.
 - The edges are read as a line when they run straight, as a circle when they close on one radius, as an arc on one radius, and otherwise as a spline through them.
 - The published name must be one connected chain of edges. An edge set that projects to a single point (an edge along the sketch's normal) is reported on the sketch.
 
-**Use edges** (`sketch.use-edges`, type Project) writes these entities for you. Open a sketch, click **Use edges > Project edges**, and pick one or more component edges in the view. Each edge is published from its part (`publish mate_edge1 = entities(kind = edge, ...)`, the same entry a mate writes) and comes into the sketch as a converted line, circle, arc or spline. In an assembly sketch, Use edges projects component edges only; Intersection, Silhouette and Offset on surface work in part sketches (see [Converted edges](/docs/mcad/part/sketches#converted-edges-use-edges)), and an assembly sketch reports them by name.
+**Use edges** (`sketch.use-edges`, type Project) writes these entities for you. Open a sketch, click **Use edges > Project edges**, and pick one or more component edges in the view. Each edge is published from its part (`export mate_edge1 = entities(kind = edge, ...)`, the same entry a mate writes) and comes into the sketch as a converted line, circle, arc or spline. In an assembly sketch, Use edges projects component edges only; Intersection, Silhouette and Offset on surface work in part sketches (see [Converted edges](/docs/mcad/part/sketches#converted-edges-use-edges)), and an assembly sketch reports them by name.
 
 **Offset of a component edge:** in **Offset**, a click on a component's edge (outside the sketch's own curves) picks it. Confirm brings the edge in as construction geometry and adds the offset copy, related to it so it follows the edge:
 

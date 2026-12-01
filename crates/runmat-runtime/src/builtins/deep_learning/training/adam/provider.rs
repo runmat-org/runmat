@@ -48,6 +48,14 @@ impl AdamUpdateGpuEval {
         })
     }
 
+    pub(super) fn into_values(self) -> [Value; 3] {
+        [
+            Value::GpuTensor(self.parameters),
+            Value::GpuTensor(self.average_grad),
+            Value::GpuTensor(self.average_sq_grad),
+        ]
+    }
+
     pub(super) fn output(self) -> BuiltinResult<Value> {
         let count = crate::output_count::current_output_count();
         let requested = count.unwrap_or(1);

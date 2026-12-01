@@ -403,16 +403,10 @@ pub(super) fn append_array(
             builder.append(array, key)?;
         }
         DataType::List(_) | DataType::LargeList(_) => {
-            let ParquetColumnBuilder::StringLists(values) = builder else {
-                return Err(invalid_variable(
-                    "parquetread: expected a string LIST column",
-                ));
+            let ParquetColumnBuilder::Lists(lists) = builder else {
+                return Err(invalid_variable("parquetread: expected a LIST column"));
             };
-            if matches!(array.data_type(), DataType::List(_)) {
-                nested::append_lists::<i32>(array, values)?;
-            } else {
-                nested::append_lists::<i64>(array, values)?;
-            }
+            lists.append(array)?;
         }
         DataType::Struct(_) => {
             let ParquetColumnBuilder::NestedTable(table) = builder else {

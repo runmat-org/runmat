@@ -7,7 +7,7 @@ use crate::context::{
     },
     RuntimeContext,
 };
-use runmat_value::{get_display_presentation, DisplayPresentation, DisplaySpacing, StringElement};
+use runmat_value::{get_display_presentation, DisplayPresentation, DisplaySpacing};
 use std::fmt::{self, Write};
 
 pub fn table_display_text(value: &Value) -> BuiltinResult<String> {
@@ -41,7 +41,9 @@ pub fn table_display_text(value: &Value) -> BuiltinResult<String> {
 }
 
 enum ColumnNames<'a> {
-    Declared(&'a [StringElement]),
+    /// The variable storage, after its keys were checked against the
+    /// declared VariableNames in order.
+    Declared(&'a StructValue),
     Owned(Vec<String>),
 }
 
@@ -110,18 +112,15 @@ impl<'a> ManagedTablePreview<'a> {
         let Value::Struct(props) = super::object::stored_table_properties(object)? else {
             return None;
         };
-        let Value::StringArray(names) = props.fields.get(VARIABLE_NAMES)? else {
-            return None;
-        };
-        names.validate_layout().ok()?;
-        let layout = TableLayout::new(object, ColumnNames::Declared(names.data())).ok()?;
-        let variables = layout.variables?;
-        if names.data().len() != variables.fields.len()
-            || !names
-                .data()
-                .iter()
-                .zip(variables.fields.keys())
-                .all(|(declared, key)| declared.as_str() == Some(key))
+        let names = super::object::TextList::read(props.fields.get(VARIABLE_NAMES)?)?;
+        let variables = table_variables_ref(object).ok()??;
+        let layout = TableLayout::new(object, ColumnNames::Declared(variables)).ok()?;
+        if names.len() != variables.fields.len()
+            || !variables
+                .fields
+                .keys()
+                .enumerate()
+                .all(|(index, key)| names.matches(index, key))
             || (layout.rows != 0 && !variables.fields.values().all(can_write_value))
         {
             return None;
@@ -164,14 +163,16 @@ impl<'a> TableLayout<'a> {
 
     fn width(&self) -> usize {
         match &self.names {
-            ColumnNames::Declared(names) => names.len(),
+            ColumnNames::Declared(variables) => variables.fields.len(),
             ColumnNames::Owned(names) => names.len(),
         }
     }
 
     fn name(&self, column: usize) -> Option<&str> {
         match &self.names {
-            ColumnNames::Declared(names) => names.get(column)?.as_str(),
+            ColumnNames::Declared(variables) => {
+                variables.fields.get_index(column).map(|(key, _)| key)
+            }
             ColumnNames::Owned(names) => names.get(column).map(String::as_str),
         }
     }
@@ -195,6 +196,14 @@ impl<'a> TableLayout<'a> {
         Ok(())
     }
 
+    /// MATLAB's `disp(T)` layout (table.html "Display"; the
+    /// formattedDisplayText.html table example): a four-space indent and
+    /// four-space gaps, each variable name over an underline as wide as its
+    /// column, a blank line under the underline in loose spacing, then the
+    /// rows. Each column is the wider of its name and its values. Numbers and
+    /// logicals align right within their block of values, text aligns left,
+    /// and the name and the block are centered in the column (extra space on
+    /// the right). Bold header markup is `<strong>`; `SuppressMarkup` drops it.
     fn write(
         &self,
         out: &mut dyn Write,
@@ -205,30 +214,47 @@ impl<'a> TableLayout<'a> {
         if widths.len() != self.width() {
             return Err(fmt::Error);
         }
-        write!(out, "{}x{} {}", self.rows, widths.len(), self.class)?;
         if widths.is_empty() {
-            return Ok(());
+            return write!(out, "  {}x0 empty {}", self.rows, self.class);
         }
+        let presentation = table_cell_presentation(presentation);
         let preview = self.rows.min(12);
-        out.write_char('\n')?;
         for (column, width) in widths.iter_mut().enumerate() {
             let name = self.name(column).ok_or(fmt::Error)?;
-            *width = name.len();
-            for row in 0..preview {
-                let mut length = CellWidth::default();
-                self.cell(&mut length, temporal, row, column, presentation)?;
-                *width = (*width).max(length.bytes);
-            }
-            write_separator(out, column)?;
-            let padding = width.checked_sub(name.chars().count()).ok_or(fmt::Error)?;
+            *width = name.chars().count().max(self.block_width(
+                temporal,
+                column,
+                preview,
+                presentation,
+            )?);
+        }
+        for (column, width) in widths.iter().copied().enumerate() {
+            let name = self.name(column).ok_or(fmt::Error)?;
+            let (left, right) = centered(width, name.chars().count())?;
+            out.write_str("    ")?;
+            write_padding(out, left)?;
             if presentation.markup {
-                out.write_str("<b>")?;
+                out.write_str("<strong>")?;
                 write_header_text(out, name)?;
-                write_padding(out, padding)?;
-                out.write_str("</b>")?;
+                out.write_str("</strong>")?;
             } else {
                 out.write_str(name)?;
-                write_padding(out, padding)?;
+            }
+            if column + 1 != widths.len() {
+                write_padding(out, right)?;
+            }
+        }
+        out.write_char('\n')?;
+        for width in widths.iter().copied() {
+            out.write_str("    ")?;
+            if presentation.markup {
+                out.write_str("<strong>")?;
+            }
+            for _ in 0..width {
+                out.write_char('_')?;
+            }
+            if presentation.markup {
+                out.write_str("</strong>")?;
             }
         }
         if presentation.spacing == DisplaySpacing::Loose && preview != 0 {
@@ -237,56 +263,97 @@ impl<'a> TableLayout<'a> {
         for row in 0..preview {
             out.write_char('\n')?;
             for (column, width) in widths.iter().copied().enumerate() {
-                write_separator(out, column)?;
-                let mut cell = PaddedCell { out, characters: 0 };
-                self.cell(&mut cell, temporal, row, column, presentation)?;
-                let padding = width.checked_sub(cell.characters).ok_or(fmt::Error)?;
-                write_padding(cell.out, padding)?;
+                let block = self.block_width(temporal, column, preview, presentation)?;
+                let (left, right) = centered(width, block)?;
+                let mut length = CellWidth::default();
+                self.cell(&mut length, temporal, row, column, presentation)?;
+                let cell = length.characters;
+                let inner = block.checked_sub(cell).ok_or(fmt::Error)?;
+                let (before, after) = if self.right_aligned(column) {
+                    (inner, 0)
+                } else {
+                    (0, inner)
+                };
+                out.write_str("    ")?;
+                write_padding(out, left + before)?;
+                self.cell(out, temporal, row, column, presentation)?;
+                write_padding(out, after + right)?;
             }
         }
         if preview < self.rows {
-            write!(out, "\n... {} more rows", self.rows - preview)?;
+            write!(out, "\n\n    ... {} more rows", self.rows - preview)?;
         }
         Ok(())
     }
+
+    /// Width in characters of the widest displayed value in `column`.
+    fn block_width(
+        &self,
+        temporal: &[Option<DatetimeTextView<'_>>],
+        column: usize,
+        preview: usize,
+        presentation: DisplayPresentation,
+    ) -> Result<usize, fmt::Error> {
+        let mut block = 0usize;
+        for row in 0..preview {
+            let mut length = CellWidth::default();
+            self.cell(&mut length, temporal, row, column, presentation)?;
+            block = block.max(length.characters);
+        }
+        Ok(block)
+    }
+
+    fn right_aligned(&self, column: usize) -> bool {
+        matches!(
+            self.value(column),
+            Some(
+                Value::Tensor(_)
+                    | Value::Num(_)
+                    | Value::Int(_)
+                    | Value::Complex(..)
+                    | Value::ComplexTensor(_)
+                    | Value::SparseTensor(_)
+            )
+        )
+    }
+}
+
+/// Table variables use the compact numeric styles: `format short` shows each
+/// value with up to five significant digits (`868.54`, `5670`), `format long`
+/// with up to fifteen; the other styles apply as selected.
+fn table_cell_presentation(mut presentation: DisplayPresentation) -> DisplayPresentation {
+    presentation.numeric = match presentation.numeric {
+        runmat_value::FormatMode::Short => runmat_value::FormatMode::ShortG,
+        runmat_value::FormatMode::Long => runmat_value::FormatMode::LongG,
+        other => other,
+    };
+    presentation
+}
+
+/// Left and right padding that center `content` characters in `width`, with
+/// the odd space on the right.
+fn centered(width: usize, content: usize) -> Result<(usize, usize), fmt::Error> {
+    let spare = width.checked_sub(content).ok_or(fmt::Error)?;
+    Ok((spare / 2, spare - spare / 2))
 }
 
 #[derive(Default)]
 struct CellWidth {
-    bytes: usize,
-}
-
-impl Write for CellWidth {
-    fn write_str(&mut self, text: &str) -> fmt::Result {
-        self.bytes = self.bytes.checked_add(text.len()).ok_or(fmt::Error)?;
-        Ok(())
-    }
-}
-
-struct PaddedCell<'a> {
-    out: &'a mut dyn Write,
     characters: usize,
 }
 
-impl Write for PaddedCell<'_> {
+impl Write for CellWidth {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         self.characters = self
             .characters
             .checked_add(text.chars().count())
             .ok_or(fmt::Error)?;
-        self.out.write_str(text)
+        Ok(())
     }
 }
 
 fn write_padding(out: &mut dyn Write, width: usize) -> fmt::Result {
     write!(out, "{:width$}", "")
-}
-
-fn write_separator(out: &mut dyn Write, column: usize) -> fmt::Result {
-    if column != 0 {
-        out.write_str("  ")?;
-    }
-    Ok(())
 }
 
 fn write_header_text(out: &mut dyn Write, text: &str) -> fmt::Result {
@@ -356,9 +423,16 @@ fn write_table_cell(
         Value::Tensor(tensor) => match tensor.numeric_value_at(row) {
             Some(scalar) => match scalar.into_int_value() {
                 Some(integer) => integer.write_decimal(out),
-                None => {
-                    runmat_value::write_number(out, scalar.materialize_f64(), presentation.numeric)
-                }
+                None => match scalar {
+                    runmat_value::NumericScalar::F32(single) => {
+                        runmat_value::write_single_number(out, single, presentation.numeric)
+                    }
+                    other => runmat_value::write_number(
+                        out,
+                        other.materialize_f64(),
+                        presentation.numeric,
+                    ),
+                },
             },
             None => Ok(()),
         },
@@ -442,4 +516,82 @@ pub(super) fn trim_float(mut text: String) -> String {
         text.truncate(end);
     }
     text
+}
+
+/// Display text of a categorical or nominal array (categorical.html): each
+/// element shows its category name, undefined elements show `<undefined>`,
+/// and columns are padded to a common width. Returns `None` for other values.
+pub fn categorical_display_text(value: &Value) -> BuiltinResult<Option<String>> {
+    let Value::Object(object) = value else {
+        return Ok(None);
+    };
+    if !is_categorical_operand(value) {
+        return Ok(None);
+    }
+    let labels = categorical_observation_labels(object)?;
+    let shape = categorical_display_shape(object, labels.len());
+    if labels.is_empty() {
+        return Ok(Some(format!(
+            "{} empty {} array",
+            shape
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("×"),
+            object.class_name()
+        )));
+    }
+    let grid =
+        crate::builtins::common::format::text_grid::TextGrid::column_major(&shape, labels.len());
+    let mut widths = vec![0; grid.scratch_columns()];
+    let mut text = String::new();
+    grid.write(
+        &mut text,
+        &mut widths,
+        |out, index| {
+            let label = labels.get(index).ok_or_else(|| {
+                invalid_variable("categorical: display index is outside the array")
+            })?;
+            out.write_str(label.as_deref().unwrap_or("<undefined>"))
+                .map_err(|_| invalid_variable("categorical: unable to write display text"))
+        },
+        || invalid_variable("categorical: unable to write display text"),
+    )?;
+    Ok(Some(text))
+}
+
+/// One-line summary of a categorical or nominal array inside a container:
+/// the label of a scalar, otherwise `[m×n categorical]`.
+pub fn categorical_summary(value: &Value) -> BuiltinResult<Option<String>> {
+    let Value::Object(object) = value else {
+        return Ok(None);
+    };
+    if !is_categorical_operand(value) {
+        return Ok(None);
+    }
+    let labels = categorical_observation_labels(object)?;
+    if labels.len() == 1 {
+        return Ok(Some(
+            labels[0]
+                .clone()
+                .unwrap_or_else(|| "<undefined>".to_owned()),
+        ));
+    }
+    let shape = categorical_display_shape(object, labels.len());
+    Ok(Some(format!(
+        "[{} {}]",
+        shape
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("×"),
+        object.class_name()
+    )))
+}
+
+fn categorical_display_shape(object: &ObjectInstance, len: usize) -> Vec<usize> {
+    match object.property("Codes") {
+        Some(Value::Tensor(codes)) if codes.shape().len() >= 2 => codes.shape().to_vec(),
+        _ => vec![len, usize::from(len > 0)],
+    }
 }

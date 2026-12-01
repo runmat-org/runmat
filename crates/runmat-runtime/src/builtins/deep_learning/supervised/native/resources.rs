@@ -31,8 +31,13 @@ fn require_floating_payload(
     ))
 }
 
-pub(super) fn admit(source: &Value, layers: &[Value], function: &'static str) -> BuiltinResult<()> {
-    for row in model::parameters::view_layers(layers, function)? {
+pub(super) fn admit(
+    source: &Value,
+    layers: &[Value],
+    dag: Option<&model::topology::HostDag>,
+    function: &'static str,
+) -> BuiltinResult<()> {
+    for row in model::parameters::view_layers_with_dag(layers, dag, function)? {
         if let Some(value) = row.value {
             require_floating_payload(value, row.key.role.name(), function)?;
         }

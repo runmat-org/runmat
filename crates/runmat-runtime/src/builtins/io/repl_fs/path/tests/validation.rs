@@ -2,7 +2,7 @@ use runmat_value::{CharArray, StringArray, Tensor, Value};
 
 use super::support::{call, PathGuard};
 
-fn locked() -> (std::sync::MutexGuard<'static, ()>, PathGuard) {
+fn locked() -> (runmat_filesystem::ProviderOverrideGuard, PathGuard) {
     let lock = runmat_filesystem::provider_override_lock();
     (lock, PathGuard::new())
 }

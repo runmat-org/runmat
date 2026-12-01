@@ -1,5 +1,8 @@
 // Hagen-Poiseuille flow in a round pipe of radius 0.05 m: developed u = 2 U (1 - r^2/R^2) and
 // dp/dx = -8 mu U / R^2.
+
+import { oil } from "./fluid-pipe-poiseuille.materials.module"
+
 geometry pipe {
     file = "./geometry/pipe.step"
     units = m
@@ -14,14 +17,6 @@ mesh pipe on geometry.pipe {
         order = linear
         target_size = 0.008 m
         maximum_deviation = 0.0005 m
-    }
-}
-
-material oil {
-    mass_density = 1000 kg/m^3
-    fluid {
-        law = incompressible_newtonian
-        dynamic_viscosity = 1 Pa*s
     }
 }
 

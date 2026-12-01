@@ -86,6 +86,24 @@ impl PinnedFsProvider {
         }
     }
 
+    /// Whether an inline inventory lists this path. Collaborative snapshots
+    /// answer only asynchronously and list no remote locations.
+    pub(crate) fn lists_input(&self, path: &Path) -> bool {
+        let Inventory::Inline(entries) = &self.inventory else {
+            return false;
+        };
+        normalize(path).is_ok_and(|path| entries.contains_key(&path))
+    }
+
+    /// The provider that holds a listed input's bytes: the backend of a
+    /// remote location, else the provider the inputs were pinned from.
+    fn source(&self, path: &Path) -> io::Result<Arc<dyn FsProvider>> {
+        match crate::remote_location::pinned_backend(path) {
+            Some(backend) => backend,
+            None => Ok(self.base.clone()),
+        }
+    }
+
     pub(crate) fn input_generation(&self) -> Weak<()> {
         Arc::downgrade(&self.input_generation)
     }
@@ -148,7 +166,7 @@ impl PinnedFsProvider {
             ));
         }
         let data = self
-            .base
+            .source(path)?
             .read_version_range(path, version, size, &self.snapshot, offset, length)
             .await?;
         if data.len() != length {
@@ -160,8 +178,9 @@ impl PinnedFsProvider {
         Ok(data)
     }
 
-    pub(crate) fn supports_selected_version_range_into(&self) -> bool {
-        self.base.supports_version_range_into()
+    pub(crate) fn supports_selected_version_range_into(&self, path: &Path) -> bool {
+        self.source(path)
+            .is_ok_and(|source| source.supports_version_range_into())
     }
 
     /// The selected file receipt has already resolved the version from this
@@ -175,7 +194,8 @@ impl PinnedFsProvider {
         destination: &mut [u8],
     ) -> io::Result<()> {
         use io::ErrorKind;
-        if !self.supports_selected_version_range_into() {
+        let source = self.source(path)?;
+        if !source.supports_version_range_into() {
             return Err(ErrorKind::Unsupported.into());
         }
         if destination.len() > crate::workspace::streaming::MAX_WORKSPACE_HOST_PART_BYTES
@@ -185,8 +205,7 @@ impl PinnedFsProvider {
         {
             return Err(ErrorKind::InvalidInput.into());
         }
-        self.base
-            .read_version_range_into(path, version, size, &self.snapshot, offset, destination)
+        source.read_version_range_into(path, version, size, &self.snapshot, offset, destination)
     }
     /// Read only a file explicitly in the input snapshot. Unlike ordinary
     /// execution reads, this never consults mounts or the output registry.
@@ -203,7 +222,7 @@ impl PinnedFsProvider {
             ));
         }
         let bytes = self
-            .base
+            .source(&path)?
             .read_version(&path, version_id, *size, &self.snapshot)
             .await?;
         if bytes.len() as u64 != *size {
@@ -279,7 +298,7 @@ impl PinnedFsProvider {
         size: u64,
     ) -> io::Result<Vec<u8>> {
         let bytes = self
-            .base
+            .source(path)?
             .read_version(path, version, size, &self.snapshot)
             .await?;
         if bytes.len() as u64 != size {

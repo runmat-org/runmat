@@ -36,6 +36,30 @@ async fn try_operator_method_with_outputs(
             ));
         }
     };
+    // Half has no method table of its own: an operator whose half form is the
+    // double owner plus one rounding calls that builtin, which widens.
+    if crate::execution::half::prototype(receiver).is_some()
+        && crate::execution::half::HalfEmulation::for_builtin(name).is_some()
+    {
+        let operands: Vec<Value> = method_args.iter().cloned().collect();
+        let result = match runtime {
+            Some(runtime) => {
+                crate::call_builtin_sequence_async_with_outputs_in_context(
+                    runtime,
+                    name,
+                    &operands,
+                    requested_outputs,
+                )
+                .await
+            }
+            None => {
+                crate::call_builtin_sequence_async_with_outputs(name, &operands, requested_outputs)
+                    .await
+            }
+        };
+        drop(method_args);
+        return result.map(Some);
+    }
     let method_name = runmat_types::MethodName::from(name);
     if crate::object::protocol::selected_receiver_has_authority(receiver)? {
         let access = crate::object::protocol::ObjectAccessContext::from_legacy_function_name(

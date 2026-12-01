@@ -1,10 +1,10 @@
 use super::*;
 use crate::syntax::{parse_assembly_in, parse_drawing_in, print_assembly};
 
-const SEAT: &str = "runmat 0.7\nstd 1\n\npart seat_frame {\n}\n";
+const SEAT: &str = "part seat_frame {\n}\n";
 
 fn part(name: &str) -> String {
-    format!("runmat 0.7\nstd 1\n\npart {name} {{\n}}\n")
+    format!("part {name} {{\n}}\n")
 }
 
 fn files() -> Vec<(String, String)> {
@@ -28,18 +28,20 @@ fn scope_with(extra: &[(&str, &str)]) -> ModuleScope {
     ModuleScope::from_files(all.iter().map(|(p, t)| (p.as_str(), t.as_str())))
 }
 
-const CABIN: &str = r#"runmat 0.7
-std 1
-
-use "../+hardware" as hw
+const CABIN: &str = r#"import * as hw from "../+hardware"
+import { seat_frame } from "./seat_frame.part"
+import { galley } from "./galley.part"
+import { rivet } from "../+hardware/rivet.part"
+import { nut } from "../+hardware/+fasteners"
+import { skeleton } from ".."
 
 assembly cabin {
-    use part seat_frame as seat
-    use part galley as galley
-    use part rivet from hardware as rivet
-    use part nut from hardware.fasteners as nut
-    use part skeleton from ".." as skeleton
-    use hw.part.rivet as rivet2
+    instance seat : seat_frame
+    instance galley : galley
+    instance rivet : rivet
+    instance nut : nut
+    instance skeleton : skeleton
+    instance rivet2 : hw.rivet
 }
 "#;
 
@@ -76,20 +78,17 @@ fn printing_writes_the_module_form_and_reads_back() {
         .document
         .unwrap();
     let text = print_assembly(&doc, &[]).unwrap();
-    assert!(text.contains("use part seat_frame as seat"), "{text}");
-    assert!(
-        text.contains("use part rivet from hardware as rivet"),
-        "{text}"
-    );
-    assert!(
-        text.contains("use part nut from hardware.fasteners as nut"),
-        "{text}"
-    );
-    assert!(
-        text.contains("use part skeleton from \"..\" as skeleton"),
-        "{text}"
-    );
-    assert!(!text.contains(".part\""), "no file paths: {text}");
+    // Each design prints through an import of its file.
+    for line in [
+        "import { seat_frame } from \"./seat_frame.part\"\n",
+        "import { rivet } from \"../+hardware/rivet.part\"\n",
+        "import { nut } from \"../+hardware/+fasteners/nut.part\"\n",
+        "import { skeleton } from \"../skeleton.part\"\n",
+        "    instance seat : seat_frame\n",
+        "    instance rivet2 : rivet\n",
+    ] {
+        assert!(text.contains(line), "{line}---\n{text}");
+    }
     let again = parse_assembly_in("/p/cabin/cabin.assembly", &text, &scope);
     assert!(
         again.diagnostics.is_empty(),
@@ -101,12 +100,13 @@ fn printing_writes_the_module_form_and_reads_back() {
 
 #[test]
 fn unknown_and_duplicate_designs_are_errors_naming_the_files() {
-    let text = "runmat 0.7\nstd 1\n\nassembly cabin {\n    use part seet_frame as seat\n}\n";
+    let text = "import { seet_frame } from \"./seet_frame.part\"\n\nassembly cabin {\n    instance seat : seet_frame\n}\n";
     let scope = scope_with(&[("/p/cabin/cabin.assembly", text)]);
     let parsed = parse_assembly_in("/p/cabin/cabin.assembly", text, &scope);
     let m = &parsed.diagnostics[0].message;
     assert!(
-        m.contains("no `part seet_frame` in this folder") && m.contains("seat_frame"),
+        m.contains("`./seet_frame.part` is neither a design file nor a folder")
+            && m.contains("did you mean `./seat_frame.part`?"),
         "{m}"
     );
     assert!(
@@ -114,9 +114,9 @@ fn unknown_and_duplicate_designs_are_errors_naming_the_files() {
         "the error sits on the occurrence"
     );
 
-    let text = "runmat 0.7\nstd 1\n\nassembly cabin {\n    use part galley as g\n}\n";
-    let other =
-        "runmat 0.7\nstd 1\n\npart galley_b {\n    output galley = { body = feature.x.body }\n}\n";
+    // Imported from the folder, the name is the folder's, and two files declare it.
+    let text = "import { galley } from \".\"\n\nassembly cabin {\n    instance g : galley\n}\n";
+    let other = "part galley_b {\n    output galley = { body = feature.x.body }\n}\n";
     let scope = scope_with(&[
         ("/p/cabin/cabin.assembly", text),
         ("/p/cabin/galley_b.part", other),
@@ -134,8 +134,8 @@ fn unknown_and_duplicate_designs_are_errors_naming_the_files() {
 
 #[test]
 fn use_cycles_between_folders_are_errors() {
-    let a = "runmat 0.7\nstd 1\n\nassembly a {\n    use part b from \"../b\" as b\n}\n";
-    let b = "runmat 0.7\nstd 1\n\nassembly b {\n    use assembly a from \"../a\" as a\n}\n";
+    let a = "import { b } from \"../b\"\n\nassembly a {\n    instance b : b\n}\n";
+    let b = "import { a } from \"../a\"\n\nassembly b {\n    instance a : a\n}\n";
     let scope = scope_with(&[
         ("/p/a/a.assembly", a),
         ("/p/b/b.assembly", b),
@@ -149,18 +149,39 @@ fn use_cycles_between_folders_are_errors() {
 }
 
 #[test]
+fn importing_a_module_from_a_folder_above_is_no_folder_cycle() {
+    // The top assembly places a part from a subfolder; that part imports its material from the
+    // project's module at the top. The module names no designs, so the folders form no cycle.
+    let top = "import { arm } from \"./arm\"\n\nassembly top {\n    instance arm : arm\n}\n";
+    let arm = "import { steel } from \"../materials.module\"\n\npart arm {\n}\n";
+    let scope = scope_with(&[
+        ("/p/top.assembly", top),
+        ("/p/arm/arm.part", arm),
+        ("/p/materials.module", "material steel = {}\n"),
+    ]);
+    assert_eq!(
+        scope
+            .problems()
+            .iter()
+            .map(problem_text)
+            .collect::<Vec<_>>(),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
 fn interface_frames_and_drawing_models_name_designs() {
-    let text = r#"runmat 0.7
-std 1
+    let text = r#"import { skeleton } from "./skeleton.part"
+import { cabin } from "./cabin"
 
 assembly top {
-    use part skeleton as skeleton
-    use assembly cabin from "./cabin" as cabin {
-        placement = { placement = attach, own = { anchor = origin }, to = { frame = interface, part = skeleton, name = cabin } }
+    instance skeleton : skeleton
+    instance cabin : cabin = {
+        placement = attach(own = { anchor = origin }, to = { frame = interface, part = skeleton, name = cabin })
     }
 }
 "#;
-    let cabin = "runmat 0.7\nstd 1\n\nassembly cabin {\n}\n";
+    let cabin = "assembly cabin {\n}\n";
     let scope = scope_with(&[
         ("/p/top.assembly", text),
         ("/p/cabin/cabin.assembly", cabin),
@@ -172,21 +193,27 @@ assembly top {
     assert!(json.contains("\"file\":\"/p/skeleton.part\""), "{json}");
     let printed = print_assembly(&doc, &[]).unwrap();
     assert!(
-        printed.contains("frame = interface, part = skeleton"),
+        printed.contains("frame = interface, part = skeleton, name = cabin"),
         "{printed}"
     );
     assert!(
-        printed.contains("use assembly cabin from \"./cabin\" as cabin"),
+        printed.contains("import { cabin } from \"./cabin/cabin.assembly\"")
+            && printed.contains("instance cabin : cabin"),
         "{printed}"
     );
 
-    let drawing = r#"runmat 0.7
-std 1
+    let drawing = r#"import { seat_frame } from "./cabin"
 
 drawing seat {
-    format a3 = { size = { size = iso, name = A3 }, title_block = [] }
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view front = standard(orientation = front, sheet = "1", model = { part = seat_frame, from = "./cabin" }, at = [150, 165], display = hidden_lines)
+    format a3 = { size = iso(name = A3), title_block = [] }
+
+    sheet s1 {
+        format = a3
+        scale = 1/1
+        projection = third_angle
+
+        view front = standard(orientation = front, model = seat_frame, at = [150, 165] mm, display = hidden_lines)
+    }
 }
 "#;
     let scope = scope_with(&[("/p/seat.drawing", drawing)]);
@@ -199,17 +226,19 @@ drawing seat {
 }
 
 #[test]
-fn dependencies_list_the_folders_a_file_can_name() {
-    let deps = dependencies("/p/cabin/cabin.assembly", CABIN);
-    for f in [
-        "/p/cabin/",
-        "/p/",
-        "/p/+hardware/",
-        "/p/cabin/+hardware/",
-        "/p/+hardware/+fasteners/",
-    ] {
-        assert!(deps.contains(&f.to_string()), "{f} in {deps:?}");
-    }
+fn dependencies_list_the_files_and_folders_a_file_imports() {
+    // A file import lists its file; a folder import lists the folder.
+    assert_eq!(
+        dependencies("/p/cabin/cabin.assembly", CABIN),
+        [
+            "/p/",
+            "/p/+hardware/",
+            "/p/+hardware/+fasteners/",
+            "/p/+hardware/rivet.part",
+            "/p/cabin/galley.part",
+            "/p/cabin/seat_frame.part",
+        ]
+    );
 }
 
 #[test]
@@ -259,12 +288,14 @@ fn a_nearer_package_shadows_an_outer_one() {
     assert!(scope.problems().is_empty(), "{:?}", scope.problems());
 }
 
-/// An override's replacement names its design the same way an occurrence does: by name in this
-/// folder, or `from` a folder or package. It binds to the file and prints back by name.
+/// An override's replacement names its design the way an instance does: by the local name an
+/// import gives, pinned on the import line. It binds to the file and prints back by that name;
+/// a name no import gives is an error, even when the folder holds the design.
 #[test]
 fn a_replacement_names_its_design_by_symbol() {
-    let text = "runmat 0.7\nstd 1\n\nassembly cabin {\n    use assembly row as row {\n        override seat {\n            replace = part(galley)\n        }\n        override bolt {\n            replace = part(rivet, from = hardware, revision = \"B\")\n        }\n    }\n}\n";
-    let row = "runmat 0.7\nstd 1\n\nassembly row {\n    use part seat_frame as seat\n    use part seat_frame as bolt\n}\n";
+    let text = "import { row } from \"./row.assembly\"\nimport { galley } from \"./galley.part\"\nimport { rivet } from \"../+hardware/rivet.part\" @ \"B\"\n\nassembly cabin {\n    instance row : row = {\n        overrides = {\n            seat = { replace = galley }\n            bolt = { replace = rivet }\n        }\n    }\n}\n";
+    let row =
+        "import { seat_frame } from \"./seat_frame.part\"\n\nassembly row {\n    instance seat : seat_frame\n    instance bolt : seat_frame\n}\n";
     let scope = scope_with(&[
         ("/p/cabin/cabin.assembly", text),
         ("/p/cabin/row.assembly", row),
@@ -287,9 +318,16 @@ fn a_replacement_names_its_design_by_symbol() {
         ["/p/cabin/galley.part", "/p/+hardware/rivet.part"]
     );
     let printed = print_assembly(&doc, &[]).unwrap();
-    assert!(printed.contains("replace = part(galley)\n"), "{printed}");
     assert!(
-        printed.contains("replace = part(rivet, from = hardware, revision = \"B\")\n"),
+        printed.contains("seat = { replace = galley }\n"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("bolt = { replace = rivet }\n"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("import { rivet } from \"../+hardware/rivet.part\" @ \"B\"\n"),
         "{printed}"
     );
     let again = parse_assembly_in("/p/cabin/cabin.assembly", &printed, &scope);
@@ -298,6 +336,70 @@ fn a_replacement_names_its_design_by_symbol() {
         doc.occurrences,
         "{printed}"
     );
+    // `galley.part` sits in the folder, but nothing imports it.
+    let unimported = text.replace("import { galley } from \"./galley.part\"\n", "");
+    let refused = parse_assembly_in("/p/cabin/cabin.assembly", &unimported, &scope);
+    assert!(
+        refused
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("`galley` is not imported")),
+        "{:?}",
+        refused.diagnostics
+    );
+}
+
+/// A written definition record (a mirror's opposite hand) names an imported design; the
+/// folder is not searched, and a written `from` is refused.
+#[test]
+fn a_written_definition_names_an_imported_design() {
+    let row = "import { seat_frame } from \"./seat_frame.part\"\n\nassembly row {\n    instance seat : seat_frame\n}\n";
+    let text = |imports: &str, record: &str| {
+        format!(
+            "{imports}\nassembly cabin {{\n    instance seat : seat_frame\n    mirror seat_port = {{ seeds = [seat], plane = explicit(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0]), hand = opposite(source = {{ definition = {record} }}, configuration = {{ select = named, name = port }}, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0]) }}\n}}\n"
+        )
+    };
+    let imports = "import { seat_frame } from \"./seat_frame.part\"\nimport { galley } from \"./galley.part\"\n";
+    let good = text(imports, "{ kind = part, name = galley }");
+    let scope = scope_with(&[("/p/cabin/row.assembly", row)]);
+    let parsed = parse_assembly_in("/p/cabin/cabin.assembly", &good, &scope);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let printed = print_assembly(&parsed.document.unwrap(), &[]).unwrap();
+    assert!(
+        printed.contains("definition = { kind = part, name = galley }"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("import { galley } from \"./galley.part\"\n"),
+        "{printed}"
+    );
+    for (imports, record, message) in [
+        (
+            "import { seat_frame } from \"./seat_frame.part\"\n",
+            "{ kind = part, name = galley }",
+            "`galley` is not imported",
+        ),
+        (
+            imports,
+            "{ kind = part, name = galley, from = \"./galley.part\" }",
+            "names an imported design",
+        ),
+        (
+            imports,
+            "{ kind = assembly, name = galley }",
+            "not an assembly",
+        ),
+    ] {
+        let refused = parse_assembly_in("/p/cabin/cabin.assembly", &text(imports, record), &scope);
+        assert!(
+            refused
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains(message)),
+            "{record}: {:?}",
+            refused.diagnostics
+        );
+    }
 }
 
 /// The sandbox puts a launched project at the workspace root (`/cabin/cabin.assembly`,
@@ -332,8 +434,11 @@ fn a_project_at_the_workspace_root_resolves_and_lists_absolute_folders() {
             "/+hardware/rivet.part"
         ]
     );
-    let top = "runmat 0.7\nstd 1\n\nassembly top {\n    use assembly cabin from \"./cabin\" as cabin\n    use part skeleton as skeleton\n}\n";
-    assert_eq!(dependencies("/top.assembly", top), ["/", "/cabin/"]);
+    let top = "import { cabin } from \"./cabin\"\nimport { skeleton } from \"./skeleton.part\"\n\nassembly top {\n    instance cabin : cabin\n    instance skeleton : skeleton\n}\n";
+    assert_eq!(
+        dependencies("/top.assembly", top),
+        ["/cabin/", "/skeleton.part"]
+    );
     assert_eq!(
         module_text("/top.assembly", "/+hardware/rivet.part").as_deref(),
         Some("hardware")
@@ -349,7 +454,7 @@ fn a_project_at_the_workspace_root_resolves_and_lists_absolute_folders() {
 #[test]
 fn a_design_named_by_a_file_key_is_an_error_that_says_to_name_the_design() {
     let bracket = part("bracket");
-    let drawing = "runmat 0.7\nstd 1\n\ndrawing d {\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = { file = \"bracket.part\" }, at = [150, 165], display = hidden_lines)\n}\n";
+    let drawing = "drawing d {\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view front = standard(orientation = front, model = { file = \"bracket.part\" }, at = [150, 165] mm, display = hidden_lines)\n    }\n}\n";
     let scope = scope_with(&[("/p/d.drawing", drawing), ("/p/bracket.part", &bracket)]);
     let parsed = parse_drawing_in("/p/d.drawing", drawing, &scope);
     let messages: Vec<&str> = parsed
@@ -359,8 +464,61 @@ fn a_design_named_by_a_file_key_is_an_error_that_says_to_name_the_design() {
         .collect();
     assert!(
         messages.contains(
-            &"name the design: write `model = { part = bracket }`, not the file \"bracket.part\""
+            &"name the design: write `import { bracket } from \"./bracket.part\"`, then `model = bracket`, not the file \"bracket.part\""
         ),
         "{messages:?}"
+    );
+}
+
+#[test]
+fn imports_name_designs_without_their_kind() {
+    let text = r#"import { seat_frame, galley as kitchen } from "./cabin"
+import { skeleton } from "./skeleton.part"
+import * as hw from "./+hardware"
+
+assembly top {
+    instance seat : seat_frame
+}
+"#;
+    let scope = scope_with(&[("/p/top.assembly", text)]);
+    let parsed = parse_assembly_in("/p/top.assembly", text, &scope);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    // (symbol, path, alias) per imported name.
+    type Imported<'a> = (Option<(String, String)>, &'a str, Option<&'a str>);
+    let uses: Vec<Imported> = parsed
+        .uses
+        .iter()
+        .map(|u| (u.symbol.clone(), u.from.as_str(), u.alias.as_deref()))
+        .collect();
+    let named = |kind: &str, name: &str| Some((kind.to_string(), name.to_string()));
+    assert_eq!(
+        uses,
+        [
+            (named("", "seat_frame"), "./cabin", None),
+            (named("", "galley"), "./cabin", Some("kitchen")),
+            (named("part", "skeleton"), "./skeleton.part", None),
+            (None, "./+hardware", Some("hw")),
+        ]
+    );
+    // The kind comes from the declaration, through a folder or a file.
+    assert_eq!(
+        scope.kind_of("/p/top.assembly", "galley", Some("./cabin")),
+        Ok("part".to_string())
+    );
+    assert_eq!(
+        scope.locate("/p/top.assembly", "", "galley", Some("./cabin")),
+        Ok("/p/cabin/galley.part".to_string())
+    );
+    assert_eq!(
+        scope.locate("/p/top.assembly", "", "skeleton", Some("./skeleton.part")),
+        Ok("/p/skeleton.part".to_string())
+    );
+    assert!(scope
+        .kind_of("/p/top.assembly", "missing", Some("./cabin"))
+        .is_err());
+    // The folder scan reads imports too: `hw` is a folder alias of `/p`.
+    assert_eq!(
+        scope.module_folder("/p", "hw"),
+        Ok("/p/+hardware".to_string())
     );
 }

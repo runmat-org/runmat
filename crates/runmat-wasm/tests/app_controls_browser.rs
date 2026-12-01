@@ -13,6 +13,7 @@ use web_sys::HtmlCanvasElement;
 // This target uses only the session and execution helpers.
 #[allow(dead_code)]
 #[path = "support/symptom_regressions_shared.rs"]
+#[allow(dead_code)]
 mod shared;
 
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
@@ -277,6 +278,33 @@ drawnow;
     .await;
     assert!(run.error.is_none(), "{:?}", run.error);
     shot(&canvas, surface, "uigridlayout-example-browser").await;
+}
+
+/// A subscript after a property of an app handle indexes the property value,
+/// as it does for any other class: `ax.Position(3)`, `src.UserData(1)`.
+#[wasm_bindgen_test(async)]
+async fn property_values_of_app_handles_accept_a_following_subscript_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (_canvas, _surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Subscript', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+ax = uiaxes(fig);
+ax.UserData = [7 8 9];
+pos = ax.Position;
+assert(ax.Position(3) == pos(3));
+assert(isequal(ax.Position(1:2), pos(1:2)));
+assert(ax.UserData(1) == 7 && ax.UserData(end) == 9);
+cb = @(src, event) src.UserData(2);
+assert(cb(ax, []) == 8);
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
 }
 
 #[wasm_bindgen_test(async)]
@@ -617,6 +645,10 @@ d = uilabel(lf, 'Text', '\forall\exists\nabla\in\ni \cap\cup\subset\subseteq\sup
 e1 = uieditfield(lf, 'Value', 'bold monospace edit', 'FontName', 'monospace', 'FontWeight', 'bold', 'FontSize', 16, 'Position', [30 140 280 30]);
 e2 = uieditfield(lf, 'Value', 'regular monospace edit', 'FontName', 'monospace', 'FontSize', 16, 'Position', [330 140 280 30]);
 assert(strcmp(a.Interpreter, 'tex') && strcmp(c.Interpreter, 'none'));
+% R2026a uilabel Interpreter accepts 'latex' and 'html' too (06e09915ce).
+c.Interpreter = 'latex';
+assert(strcmp(c.Interpreter, 'latex'));
+c.Interpreter = 'none';
 try
     c.Interpreter = 'bold';
     error('bold accepted');

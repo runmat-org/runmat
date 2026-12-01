@@ -82,8 +82,8 @@ fn circuit_files() -> Files {
     );
     let read = |name: &str| std::fs::read_to_string(format!("{projects}/{name}")).expect(name);
     let circuit = read("io.circuit").replacen(
-        "component RS = { part = \"R0402-10K\" }",
-        &format!("component RS = {{ part = \"R0402-10K\", value = {CALL} }}"),
+        "component RS : \"R0402-10K\"",
+        &format!("component RS : \"R0402-10K\" = {{ value = {CALL} }}"),
         1,
     );
     assert!(circuit.contains(CALL), "the fixture has component RS");
@@ -104,10 +104,10 @@ fn circuit_files() -> Files {
 #[test]
 fn the_circuit_checks_run_a_components_m_value_natively() {
     use runmat_circuit::runtime::values::PENDING_VALUES;
-    use runmat_design_syntax::m_calls::TableResult;
     use runmat_design_tools::ci::check_circuit;
     use runmat_design_tools::circuit_values::circuit_options;
     use runmat_design_tools::inspect::m_values::with_m_values;
+    use runmat_language::m_calls::TableResult;
     let files = circuit_files();
     let pending = |c: &runmat_design_tools::ci::CircuitCheck| {
         c.findings

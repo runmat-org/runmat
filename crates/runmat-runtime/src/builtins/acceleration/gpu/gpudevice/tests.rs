@@ -151,6 +151,7 @@ mod native {
         scopes: Mutex<Vec<DeviceAllocationScope>>,
         gate: Mutex<Option<futures::channel::oneshot::Receiver<()>>>,
         wait_gate: Mutex<Option<futures::channel::oneshot::Receiver<()>>>,
+        policy: Mutex<runmat_accelerate_api::GpuCachePolicy>,
     }
     impl DeviceFixture {
         const fn new(id: u32) -> Self {
@@ -162,12 +163,14 @@ mod native {
                 scopes: Mutex::new(Vec::new()),
                 gate: Mutex::new(None),
                 wait_gate: Mutex::new(None),
+                policy: Mutex::new(runmat_accelerate_api::GpuCachePolicy::Balanced),
             }
         }
         fn clear(&self) {
             self.resets.store(0, Ordering::SeqCst);
             self.waits.store(0, Ordering::SeqCst);
             self.fail.store(false, Ordering::SeqCst);
+            *self.policy.lock().unwrap() = Default::default();
             self.scopes.lock().unwrap().clear();
             self.gate.lock().unwrap().take();
             self.wait_gate.lock().unwrap().take();
@@ -220,9 +223,37 @@ mod native {
             };
             assert!(capabilities.data()[0].is_missing());
             assert_eq!(capabilities.data()[1].as_str(), Some("8.9"));
-            assert!(
-                physical_inventory::column(Some(&runtime), &rows[..1], "AvailableMemory").is_err()
-            );
+            // Unmeasured memory is NaN (the page's unpopulated value), never
+            // an allocation limit.
+            let Value::Tensor(memory) =
+                physical_inventory::column(Some(&runtime), &rows, "AvailableMemory").unwrap()
+            else {
+                panic!("memory column")
+            };
+            assert!(memory
+                .as_f64_slice()
+                .unwrap()
+                .iter()
+                .all(|value| value.is_nan()));
+            let Value::Tensor(block) =
+                physical_inventory::column(Some(&runtime), &rows, "MaxThreadBlockSize").unwrap()
+            else {
+                panic!("block-size column")
+            };
+            assert_eq!(block.shape(), &[2, 3]);
+            let Value::StringArray(modes) =
+                physical_inventory::column(Some(&runtime), &rows, "ComputeMode").unwrap()
+            else {
+                panic!("compute-mode column")
+            };
+            assert_eq!(modes.data()[0].as_str(), Some("Default"));
+            let Value::LogicalArray(supported) =
+                physical_inventory::column(Some(&runtime), &rows, "DeviceSupported").unwrap()
+            else {
+                panic!("supported column")
+            };
+            assert_eq!(supported.data.as_slice(), &[1, 0]);
+            assert!(physical_inventory::column(Some(&runtime), &rows, "NotAProperty").is_err());
             let Value::LogicalArray(selected) =
                 physical_inventory::column(Some(&runtime), &rows, "DeviceSelected").unwrap()
             else {
@@ -276,10 +307,19 @@ mod native {
             ProviderGpuDeviceFacts {
                 name: "typed fixture",
                 available: true,
+                cache_policy: *self.policy.lock().unwrap(),
                 total_memory_bytes: Some(1024),
                 available_memory_bytes: None,
                 supports_double: Some(true),
+                adapter: None,
             }
+        }
+        fn set_cache_policy(
+            &self,
+            policy: runmat_accelerate_api::GpuCachePolicy,
+        ) -> Option<Result<(), String>> {
+            *self.policy.lock().unwrap() = policy;
+            Some(Ok(()))
         }
         fn has_device_scope(&self, scope: DeviceAllocationScope) -> Option<bool> {
             Some(
@@ -431,10 +471,24 @@ mod native {
                 object::read(&runtime, value.value(), GpuDeviceProperty::TotalMemory).unwrap(),
                 Value::Num(1024.0)
             );
-            assert!(
-                object::read(&runtime, value.value(), GpuDeviceProperty::AvailableMemory).is_err(),
-                "total bytes are never free bytes"
-            );
+            // Total bytes are never free bytes: unmeasured AvailableMemory is
+            // the page's unpopulated NaN.
+            assert!(matches!(
+                object::read(&runtime, value.value(), GpuDeviceProperty::AvailableMemory).unwrap(),
+                Value::Num(free) if free.is_nan()
+            ));
+            assert!(matches!(
+                object::read(&runtime, value.value(), GpuDeviceProperty::ComputeMode).unwrap(),
+                Value::CharArray(_)
+            ));
+            assert!(matches!(
+                object::read(&runtime, value.value(), GpuDeviceProperty::MaxGridSize).unwrap(),
+                Value::Tensor(grid) if grid.shape() == [1, 3]
+            ));
+            assert!(matches!(
+                object::read(&runtime, value.value(), GpuDeviceProperty::LastAccessed).unwrap(),
+                Value::Object(_)
+            ));
             assert_eq!(
                 object::read(&runtime, value.value(), GpuDeviceProperty::DeviceSelected).unwrap(),
                 Value::Bool(true)
@@ -448,10 +502,13 @@ mod native {
                     .unwrap();
             for property in GpuDeviceProperty::ALL {
                 let name: runmat_types::MemberName = property.name().into();
-                assert_eq!(
-                    class.properties[&name].set_access,
+                // CachePolicy is the one settable GPUDevice property.
+                let expected = if property == GpuDeviceProperty::CachePolicy {
+                    runmat_types::MemberAccess::Public
+                } else {
                     runmat_types::MemberAccess::Private
-                );
+                };
+                assert_eq!(class.properties[&name].set_access, expected);
             }
         });
     }
@@ -493,8 +550,8 @@ mod native {
                 assert_eq!(actual.value(), &expected, "property {name}");
             }
             assert!(
-                read(&runtime, value.value().clone(), "AvailableMemory").is_err(),
-                "missing backend measurements remain unsupported"
+                matches!(read(&runtime, value.value().clone(), "AvailableMemory").unwrap().value(), Value::Num(free) if free.is_nan()),
+                "missing backend measurements are NaN, never an allocation limit"
             );
             assert!(
                 read(
@@ -517,6 +574,63 @@ mod native {
                 read(&runtime, Value::HandleObject(invalid), "Name").is_err(),
                 "invalid handle remains rejected before getter execution"
             );
+        });
+    }
+
+    /// MATLAB R2026a GPUDevice: `D.CachePolicy` is settable to 'minimum',
+    /// 'balanced' or 'maximum'; the provider applies it and reports it back.
+    #[test]
+    fn cache_policy_is_set_on_the_provider_and_read_back() {
+        fixture(|runtime, supervisor, host| {
+            let value = call(&runtime, &supervisor, &host, vec![]).unwrap();
+            let device = value.value().clone();
+            let _entered = runtime.enter();
+            let policy = |runtime: &RuntimeContext| {
+                object::read(runtime, &device, GpuDeviceProperty::CachePolicy).unwrap()
+            };
+            let text = |name: &str| Value::CharArray(runmat_value::CharArray::new_row(name));
+            assert_eq!(policy(&runtime), text("balanced"));
+            object::set_cache_policy(&runtime, device.clone(), &Value::from("Minimum")).unwrap();
+            assert_eq!(policy(&runtime), text("minimum"));
+            assert_eq!(
+                *DEVICE.policy.lock().unwrap(),
+                runmat_accelerate_api::GpuCachePolicy::Minimum
+            );
+            object::set_cache_policy(&runtime, device.clone(), &Value::from("maximum")).unwrap();
+            assert_eq!(policy(&runtime), text("maximum"));
+            let error = object::set_cache_policy(&runtime, device.clone(), &Value::from("fast"))
+                .unwrap_err();
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:gpuDevice:InvalidCachePolicy")
+            );
+            assert_eq!(
+                policy(&runtime),
+                text("maximum"),
+                "a refused value changes nothing"
+            );
+        });
+    }
+
+    /// `wait(d)` by name is how the VM's future-wait instruction falls back
+    /// for a receiver that is not a future: the device's own method runs.
+    #[test]
+    fn wait_by_name_reaches_the_device_method() {
+        fixture(|runtime, supervisor, host| {
+            let value = call(&runtime, &supervisor, &host, vec![]).unwrap();
+            let outputs = host
+                .block_on(supervisor.drive_until(runtime.scope(
+                    crate::call_builtin_sequence_async_with_outputs_in_context(
+                        &runtime,
+                        "wait",
+                        &[value.value().clone()],
+                        0,
+                    ),
+                )))
+                .unwrap()
+                .unwrap();
+            assert!(outputs.value().is_empty());
+            assert_eq!(DEVICE.waits.load(Ordering::SeqCst), 1);
         });
     }
 

@@ -109,7 +109,8 @@ pub(super) fn add(catalog: &mut Catalog) {
                     ("left", "Left"),
                     ("right", "Right"),
                 ],
-            ),
+            )
+            .help("A place click sets it: above the parent is Up, beside it Left or Right."),
             place(),
         ])
         .when(views())
@@ -295,12 +296,19 @@ pub(super) fn add(catalog: &mut Catalog) {
                     ("none", "None"),
                     ("symmetric", "Symmetric"),
                     ("bilateral", "Bilateral"),
+                    ("limit", "Limit"),
                     ("fit", "Fit"),
                 ],
             ),
-            length("plus", "Upper deviation", 0.1).optional(),
-            length("minus", "Lower deviation", 0.1).optional(),
-            text("fit", "Fit", Some("H7")).optional(),
+            length("plus", "Upper deviation", 0.1)
+                .optional()
+                .shown("tolerance", &["symmetric", "bilateral", "limit"]),
+            length("minus", "Lower deviation", 0.1)
+                .optional()
+                .shown("tolerance", &["bilateral", "limit"]),
+            text("fit", "Fit", Some("H7"))
+                .optional()
+                .shown("tolerance", &["fit"]),
             place(),
         ])
         .when(views())
@@ -672,7 +680,8 @@ pub(super) fn add(catalog: &mut Catalog) {
         // Sheet.
         drw("sheet.add", "Add sheet", "add-sheet", "Add a sheet.")
             .inputs(vec![
-                text("name", "Name", Some("Sheet 2")),
+                // A sheet's name is an identifier (`sheet s2 { … }`); left empty, the next free `s<n>`.
+                text("name", "Name", Some("s2")).optional(),
                 choice(
                     "size",
                     "Size",

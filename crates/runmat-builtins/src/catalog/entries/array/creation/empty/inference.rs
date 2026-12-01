@@ -13,6 +13,35 @@ pub(super) fn infer_global(request: &CallRequest, entry: &BuiltinCatalogEntry) -
     infer(request, entry, None)
 }
 
+pub(super) fn infer_double(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    infer(request, entry, Some(NumericClass::Double))
+}
+pub(super) fn infer_single(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    infer(request, entry, Some(NumericClass::Single))
+}
+pub(super) fn infer_logical(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    infer_kind(request, entry, ValueKindFact::Logical)
+}
+
+/// Static `ClassName.empty` constructors whose class is fixed by the receiver.
+fn infer_kind(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+    kind: ValueKindFact,
+) -> CallInference {
+    let mut output = ValueFact::unknown(DynamicReason::RuntimeValue);
+    output.kind = kind;
+    output.storage = StorageFact::Dense;
+    output.residency = ResidencyFact::Host;
+    let mut diagnostics = Vec::new();
+    output.shape = checked_shape(
+        &request.literals.literal_args,
+        request.arguments.len(),
+        &mut diagnostics,
+    );
+    finish_fixed(entry, request, output, diagnostics)
+}
+
 pub(super) fn infer_half(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let shape = checked_shape(

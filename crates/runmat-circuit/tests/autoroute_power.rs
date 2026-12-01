@@ -24,12 +24,22 @@ fn esc_without_centre_vias(net: &str) -> (Files, usize) {
             std::fs::read_to_string(dir.join(name)).unwrap(),
         );
     }
-    let prefix = format!("via {net} = {{ at = [");
+    let head = format!("route {net} = {{");
     let text = files[LAYOUT].clone();
+    let mut in_route = false;
     let kept: Vec<&str> = text
         .lines()
         .filter(|l| {
-            let Some(rest) = l.trim_start().strip_prefix(&prefix) else {
+            let l = l.trim_start();
+            if l.starts_with("route ") {
+                in_route = l == head;
+            }
+            // A via's record: `{ id = 12, at = [x, y] mm, … }`.
+            let Some(rest) = l
+                .split_once(" at = [")
+                .filter(|(head, _)| in_route && head.starts_with("{ id = "))
+                .map(|(_, rest)| rest)
+            else {
                 return true;
             };
             let x: f64 = rest.split(',').next().unwrap().trim().parse().unwrap();
@@ -78,6 +88,7 @@ fn routed(summary: &str) -> usize {
 
 fn autoroute(files: &mut Files, net: &str) -> String {
     let request = EditRequest {
+        replace: None,
         command: "board.autoroute".into(),
         values: json!({ "nets": [format!("net:{net}")] })
             .as_object()
@@ -167,8 +178,8 @@ fn a_power_net_with_room_routes_clean() {
 fn new_vias_meet_the_board_limits() {
     let (mut files, _) = esc_without_centre_vias("VBAT");
     let raised = files[LAYOUT].replace(
-        "via_diameter = 0.45, drill = 0.2, annular = 0.1",
-        "via_diameter = 0.6, drill = 0.3, annular = 0.15",
+        "via_diameter = 0.45 mm, drill = 0.2 mm, annular = 0.1 mm",
+        "via_diameter = 0.6 mm, drill = 0.3 mm, annular = 0.15 mm",
     );
     assert_ne!(raised, files[LAYOUT], "the ESC's limits line changed");
     files.insert(LAYOUT.to_owned(), raised);

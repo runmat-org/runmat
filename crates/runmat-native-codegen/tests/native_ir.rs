@@ -405,6 +405,7 @@ fn native_ir_retains_authored_free_call_roles_and_rejects_malformed_layout() {
         requested_outputs: runmat_types::RequestedOutputCount::One,
         fallback_policy: runmat_types::CallableFallbackPolicy::None,
         workspace_first_name: None,
+        statement_echo: false,
         bare_identifier: false,
         local_script_secret: None,
         authored_arguments: Some(std::sync::Arc::new(
@@ -1235,6 +1236,7 @@ fn generic_native_retains_unused_super_call_without_closing_external_parent() {
             requested_outputs: runmat_hir::RequestedOutputCount::One,
             fallback_policy: runmat_hir::CallableFallbackPolicy::None,
             workspace_first_name: None,
+            statement_echo: false,
             bare_identifier: false,
             local_script_secret: None,
             authored_arguments: None,
@@ -2602,6 +2604,7 @@ fn executor_builtin_call(name: &str) -> MirRvalue {
         requested_outputs: runmat_types::RequestedOutputCount::One,
         fallback_policy: runmat_types::CallableFallbackPolicy::None,
         workspace_first_name: None,
+        statement_echo: false,
         bare_identifier: false,
         local_script_secret: None,
         authored_arguments: None,

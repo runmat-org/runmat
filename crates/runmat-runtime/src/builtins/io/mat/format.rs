@@ -118,6 +118,8 @@ pub enum MatData {
     Cell {
         elements: Vec<MatArray>,
     },
+    /// Fields are field-major: field f of element e is at `f * count + e`.
+    /// The Level-5 byte codec reorders to the file's element-major order.
     Struct {
         field_names: Vec<String>,
         field_values: Vec<MatArray>,

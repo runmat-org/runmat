@@ -52,6 +52,7 @@ fn build_node(
         right: None,
         predictor: None,
         threshold: f64::NAN,
+        categories: None,
         class_index,
         probabilities,
     });
@@ -74,6 +75,7 @@ fn build_node(
         nodes[node_index].right = Some(right);
         nodes[node_index].predictor = Some(best.predictor);
         nodes[node_index].threshold = best.threshold;
+        nodes[node_index].categories = best.categories;
     }
     Ok(node_index)
 }
@@ -85,6 +87,19 @@ fn best_split(
 ) -> BuiltinResult<Option<SplitCandidate>> {
     let mut best = None;
     for col in 0..classification_tree_matrix_dimensions(&spec.x).1 {
+        if spec.categorical[col] {
+            if let Some(candidate) = categorical::best_categorical_split(spec, rows, col) {
+                if candidate.gain
+                    > best
+                        .as_ref()
+                        .map(|b: &SplitCandidate| b.gain)
+                        .unwrap_or(-1.0)
+                {
+                    best = Some(candidate);
+                }
+            }
+            continue;
+        }
         let mut entries = rows
             .iter()
             .filter(|row| !x_value(&spec.x, **row, col).is_nan())
@@ -155,6 +170,7 @@ fn best_split(
                 best = Some(SplitCandidate {
                     predictor: col,
                     threshold,
+                    categories: None,
                     gain,
                     left_rows,
                     right_rows,
@@ -165,7 +181,7 @@ fn best_split(
     Ok(best)
 }
 
-fn impurity(counts: &[f64], criterion: SplitCriterion) -> f64 {
+pub(super) fn impurity(counts: &[f64], criterion: SplitCriterion) -> f64 {
     let total = counts.iter().sum::<f64>();
     if total <= 0.0 {
         return 0.0;

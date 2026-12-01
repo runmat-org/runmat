@@ -36,15 +36,15 @@ const LAYOUT: &str = r#"
 layout board {
     stackup rigid {
         finish = ENIG
-        layer "F.Mask" = { kind = mask, thickness = 0.02, material = solder_mask }
-        layer "F.Cu" = { kind = copper, thickness = 0.035, weight = 1, material = copper }
-        layer "dielectric 1" = { kind = prepreg, thickness = 0.2, material = { name = "prepreg", dk = 4.1, df = 0.02 } }
-        layer "In1.Cu" = { kind = copper, thickness = 0.035, weight = 1, material = copper }
-        layer "dielectric 2" = { kind = core, thickness = 1.2, material = fr4 }
-        layer "B.Cu" = { kind = copper, thickness = 0.035, weight = 1, material = copper }
+        layer "F.Mask" = { kind = mask, thickness = 0.02 mm, material = solder_mask }
+        layer "F.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
+        layer "dielectric 1" = { kind = prepreg, thickness = 0.2 mm, material = { name = "prepreg", dk = 4.1, df = 0.02 } }
+        layer "In1.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
+        layer "dielectric 2" = { kind = core, thickness = 1.2 mm, material = fr4 }
+        layer "B.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
     }
     stackup flex {
-        layer "F.Cu" = { kind = copper, thickness = 0.018, material = copper }
+        layer "F.Cu" = { kind = copper, thickness = 0.018 mm, material = copper }
     }
 }
 "#;

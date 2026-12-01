@@ -40,7 +40,7 @@ fn num(v: &Value) -> Option<f64> {
 
 fn mm(v: f64) -> ValueExpr {
     // Tenths of a micrometre: what a click on the canvas can mean.
-    ValueExpr::mm((v * 1.0e4).round() / 1.0e4)
+    ValueExpr::mm((v * 1.0e4).round() / 1.0e4 + 0.0)
 }
 
 fn role(word: &str) -> Option<PointRole> {
@@ -184,6 +184,9 @@ fn draw(
                 relations,
             ))
         }
+        "sketch.rectangle" if kind == "three_point" || kind == "parallelogram" => {
+            variants::rectangle_three_point(values, kind == "parallelogram", &mut name)
+        }
         "sketch.rectangle" => {
             let (a, b) = (xy(values, "first"), xy(values, "second"));
             let (Some((x0, y0)), Some((x1, y1))) = (a, b) else {
@@ -253,9 +256,7 @@ fn draw(
         }
         "sketch.circle" => {
             if kind == "three_point" {
-                return Err(model(
-                    "3-point circles aren't in the sketch model yet; draw it by centre and radius",
-                ));
+                return variants::circle_three_point(values, &mut name);
             }
             let center = point(values, "center")?;
             let radius = values
@@ -276,10 +277,11 @@ fn draw(
             ))
         }
         "sketch.arc" => {
-            if kind == "tangent" || kind == "three_point" {
-                return Err(model(format!(
-                    "{kind} arcs aren't in the sketch model yet; draw a centre-point arc"
-                )));
+            if kind == "three_point" {
+                return variants::arc_three_point(values, &mut name);
+            }
+            if kind == "tangent" {
+                return variants::arc_tangent(values, sketch, &mut name);
             }
             let (center, start, end) = (
                 point(values, "center")?,
@@ -303,10 +305,15 @@ fn draw(
         )),
         "sketch.slot" => {
             if kind == "arc" {
-                return Err(model(
-                    "arc slots aren't in the sketch model yet; draw a straight slot",
-                ));
+                return arc_slot(values, &mut name);
             }
+            let centred;
+            let values = if kind == "center" {
+                centred = variants::slot_from_centre(values)?;
+                &centred
+            } else {
+                values
+            };
             let (Some((x0, y0)), Some((x1, y1))) = (xy(values, "start"), xy(values, "end")) else {
                 return Err(model("pick the slot's two centres on the sketch"));
             };
@@ -387,23 +394,38 @@ fn draw(
         }
         "sketch.polygon" => polygon(values, &mut name),
         "sketch.ellipse" => ellipse::draw(values, kind, &mut name),
-        "sketch.text" => text::draw(values, &mut name),
+        "sketch.text" => text::draw(values, sketch, &mut name),
         "sketch.spline" => {
-            if !kind.is_empty() && kind != "through_points" {
-                let what = match kind {
-                    "control_points" => "control-point splines",
-                    "equation" => "equation curves",
-                    _ => "style splines",
-                };
-                return Err(model(format!(
-                    "{what} aren't in the sketch model yet; draw a spline through points"
-                )));
+            if kind == "equation" {
+                return Err(model(
+                    "equation curves aren't in the sketch model yet; draw a spline through points",
+                ));
             }
             let points = spline_points(values)?;
             let closed = values
                 .get("closed")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
+            let fit = match kind {
+                "" | "through_points" => runmat_cad::model::sketch::SplineFit::Through,
+                "control_points" | "style" => {
+                    let written = values.get("degree").and_then(num);
+                    let degree = match (kind, written) {
+                        // A style spline is one Bezier span: its degree is set by its points.
+                        ("style", _) => points.len().saturating_sub(1).max(1) as u32,
+                        (_, Some(d)) if d >= 1.0 && d.fract() == 0.0 && d <= 25.0 => d as u32,
+                        (_, None) => 3,
+                        _ => return Err(model("a spline's degree is a whole number from 1 to 25")),
+                    };
+                    if kind == "style" && closed {
+                        return Err(model(
+                            "a style spline is one open span; draw a closed control-point spline",
+                        ));
+                    }
+                    runmat_cad::model::sketch::SplineFit::Control { degree }
+                }
+                other => return Err(model(format!("a spline has no `{other}` form"))),
+            };
             if points.len() < if closed { 3 } else { 2 } {
                 return Err(model(if closed {
                     "a closed spline runs through at least three points"
@@ -412,7 +434,15 @@ fn draw(
                 }));
             }
             Ok((
-                vec![entity(&name("sp"), G::Spline { points, closed }, false)],
+                vec![entity(
+                    &name("sp"),
+                    G::Spline {
+                        points,
+                        closed,
+                        fit,
+                    },
+                    false,
+                )],
                 Vec::new(),
             ))
         }
@@ -768,6 +798,37 @@ pub fn sketch_edit(
         Ok(values) => values,
         Err(e) => return Some(Err(e)),
     };
+    // A dimension placed without a value keeps the size the sketch has now.
+    let measured;
+    let values = if command == "sketch.dimension" && values.get("value").and_then(num).is_none() {
+        let written = picks_of
+            .document
+            .features
+            .iter()
+            .find_map(|f| match &f.kind {
+                FeatureKind::Sketch(s) if f.id.0 == id => Some(s),
+                _ => None,
+            });
+        let current = measure::current_value(
+            written,
+            || picks_of.sketch_display(&id),
+            &id,
+            &picks(values, "entities"),
+            values.get("type").and_then(Value::as_str) == Some("angle"),
+            values.get("axis").and_then(Value::as_str) == Some("minor"),
+        );
+        match current {
+            Some(v) => {
+                let mut with = values.clone();
+                with.insert("value".into(), Value::from(v));
+                measured = with;
+                &measured
+            }
+            None => values,
+        }
+    } else {
+        values
+    };
     if command == "sketch.offset" {
         if let Some(result) = offset_edges::in_part(path, text, &id, values) {
             return Some(result);
@@ -792,6 +853,7 @@ pub(crate) fn apply(
 ) -> Result<String, EditFailure> {
     let id = id.to_owned();
     let values = &picked_points(values, sketch, &id);
+    let values = &snaps::with_origin(values, sketch, &id)?;
     Ok(match command {
         "sketch.constraint" => {
             let c = relation(values, &id)?;
@@ -814,7 +876,8 @@ pub(crate) fn apply(
         "sketch.chamfer" => corners::chamfer(values, sketch, &id)?,
         "sketch.auto-constrain" => infer::auto_constrain(values, sketch, &id)?,
         _ => {
-            let (entities, relations) = draw(command, values, sketch)?;
+            let (entities, mut relations) = draw(command, values, sketch)?;
+            relations.extend(snaps::relations(command, values, sketch, &entities)?);
             let summary = format!(
                 "Added {} to {id}",
                 entities
@@ -902,7 +965,9 @@ pub(crate) fn with_selection(
 }
 
 /// The point fields a sketch tool takes.
-const POINT_FIELDS: [&str; 7] = ["center", "at", "base", "start", "end", "first", "second"];
+const POINT_FIELDS: [&str; 9] = [
+    "center", "at", "base", "start", "end", "first", "second", "third", "through",
+];
 
 /// The point fields a tool takes ([`POINT_FIELDS`]) given as a pick of a sketch point
 /// (`sketch.<sketch>.l1.end`, from the Outline or the view) rewritten as the point value the
@@ -918,27 +983,43 @@ fn picked_points(values: &Map<String, Value>, sketch: &Sketch, id: &str) -> Map<
             },
             _ => continue,
         };
-        let Ok(SketchTarget::Point { entity, role }) = target(&pick, id) else {
-            continue;
-        };
-        let at = solved(sketch, &entity.0, role).or_else(|| {
-            modify::position(
-                sketch,
-                &PointExpr::Of {
-                    entity: entity.clone(),
-                    role,
-                },
-                0,
-            )
-        });
-        if let Some((x, y)) = at {
-            out.insert(
-                key.to_owned(),
-                serde_json::json!({ "x": x, "y": y, "of": format!("{}.{}", entity.0, role.word()) }),
-            );
+        if let Some(v) = sketch_point_value(&pick, sketch, id) {
+            out.insert(key.to_owned(), v);
+        }
+    }
+    // A 3-point circle's points picked as sketch points.
+    if values.get("type").and_then(Value::as_str) == Some("three_point") {
+        if let Some(Value::Array(items)) = values.get("points") {
+            let items = items
+                .iter()
+                .map(|item| {
+                    item.as_str()
+                        .and_then(|pick| sketch_point_value(pick, sketch, id))
+                        .unwrap_or_else(|| item.clone())
+                })
+                .collect();
+            out.insert("points".into(), Value::Array(items));
         }
     }
     out
+}
+
+/// A pick of a sketch point as the point value the canvas sends, `{ x, y, of }`, or None.
+fn sketch_point_value(pick: &str, sketch: &Sketch, id: &str) -> Option<Value> {
+    let Ok(SketchTarget::Point { entity, role }) = target(pick, id) else {
+        return None;
+    };
+    let (x, y) = solved(sketch, &entity.0, role).or_else(|| {
+        modify::position(
+            sketch,
+            &PointExpr::Of {
+                entity: entity.clone(),
+                role,
+            },
+            0,
+        )
+    })?;
+    Some(serde_json::json!({ "x": x, "y": y, "of": format!("{}.{}", entity.0, role.word()) }))
 }
 
 /// `part.edit-sketch-plane`: the selected (or open) sketch moves to the picked plane or planar
@@ -1042,15 +1123,20 @@ fn new_sketch(
 mod corners;
 mod ellipse;
 mod infer;
+mod measure;
 mod modify;
 pub(crate) mod offset_edges;
 pub(crate) mod placed;
 mod repeat;
+mod snaps;
 mod text;
+mod variants;
 mod use_edges;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod variants_tests;
 
 #[cfg(test)]
 mod ellipse_tests;
@@ -1060,3 +1146,114 @@ mod text_tests;
 
 #[cfg(test)]
 mod use_edges_tests;
+
+/// An arc slot: its centreline is the arc about `center` from `start` round to `end`
+/// (counter-clockwise, at `start`'s radius), `width` across, with round ends.
+fn arc_slot(
+    values: &Map<String, Value>,
+    name: &mut dyn FnMut(&str) -> String,
+) -> Result<(Vec<SketchEntity>, Vec<SketchConstraint>), EditFailure> {
+    let (Some((cx, cy)), Some((sx, sy)), Some((ex, ey))) =
+        (xy(values, "center"), xy(values, "start"), xy(values, "end"))
+    else {
+        return Err(model(
+            "pick the arc's centre and the slot's two ends on the sketch",
+        ));
+    };
+    let w = values
+        .get("width")
+        .and_then(num)
+        .filter(|w| *w > 0.0)
+        .ok_or_else(|| model("give the slot a width"))?;
+    let r = (sx - cx).hypot(sy - cy);
+    let re = (ex - cx).hypot(ey - cy);
+    if r < 1e-6 || re < 1e-6 {
+        return Err(model("an arc slot's ends must be away from its centre"));
+    }
+    let h = w / 2.0;
+    if h >= r {
+        return Err(model(format!(
+            "an arc slot {w} mm wide needs its ends more than {h} mm from the centre"
+        )));
+    }
+    let (us, ue) = (
+        ((sx - cx) / r, (sy - cy) / r),
+        ((ex - cx) / re, (ey - cy) / re),
+    );
+    if (us.0 - ue.0).hypot(us.1 - ue.1) < 1e-9 {
+        return Err(model("an arc slot needs two different ends"));
+    }
+    let p = |x: f64, y: f64| PointExpr::Coords { x: mm(x), y: mm(y) };
+    let at = |u: (f64, f64), radius: f64| p(cx + u.0 * radius, cy + u.1 * radius);
+    let entity = |id: &str, geometry: G, construction: bool| SketchEntity {
+        id: SketchEntityId::new(id),
+        geometry,
+        construction,
+        projected: None,
+    };
+    let (outer, inner, cap_end, cap_start) = (name("a"), name("a"), name("a"), name("a"));
+    // Counter-clockwise: the outer arc from start to end, the end cap round to the inner arc,
+    // the inner arc (drawn start to end, so traversed backwards), the start cap back out.
+    let entities = vec![
+        entity(
+            &outer,
+            G::Arc {
+                center: p(cx, cy),
+                start: at(us, r + h),
+                end: at(ue, r + h),
+            },
+            false,
+        ),
+        entity(
+            &cap_end,
+            G::Arc {
+                center: at(ue, r),
+                start: of(&outer, PointRole::End),
+                end: at(ue, r - h),
+            },
+            false,
+        ),
+        entity(
+            &inner,
+            G::Arc {
+                center: of(&outer, PointRole::Center),
+                start: at(us, r - h),
+                end: of(&cap_end, PointRole::End),
+            },
+            false,
+        ),
+        entity(
+            &cap_start,
+            G::Arc {
+                center: at(us, r),
+                start: of(&inner, PointRole::Start),
+                end: of(&outer, PointRole::Start),
+            },
+            false,
+        ),
+    ];
+    let t = SketchTarget::entity;
+    let relations = vec![
+        constraint(K::Tangent {
+            a: t(&outer),
+            b: t(&cap_end),
+        }),
+        constraint(K::Tangent {
+            a: t(&cap_end),
+            b: t(&inner),
+        }),
+        constraint(K::Tangent {
+            a: t(&inner),
+            b: t(&cap_start),
+        }),
+        constraint(K::Tangent {
+            a: t(&cap_start),
+            b: t(&outer),
+        }),
+        constraint(K::Equal {
+            a: t(&cap_start),
+            b: t(&cap_end),
+        }),
+    ];
+    Ok((entities, relations))
+}

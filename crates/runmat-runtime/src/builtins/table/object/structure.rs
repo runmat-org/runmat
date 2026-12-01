@@ -56,17 +56,16 @@ pub(in crate::builtins::table) fn publish_variable_additions_owned(
             "table: managed append requires canonical Properties storage",
         ));
     };
-    let Some(Value::StringArray(declared)) = props.fields.get(VARIABLE_NAMES) else {
+    let Some(declared) = props.fields.get(VARIABLE_NAMES).and_then(TextList::read) else {
         return Err(invalid_variable("table: missing variable name metadata"));
     };
     check()?;
-    declared.validate_layout().map_err(invalid_variable)?;
-    if declared.data().len() != variables.fields.len()
-        || !declared
-            .data()
-            .iter()
-            .zip(variables.fields.keys())
-            .all(|(name, key)| name.as_str() == Some(key))
+    if declared.len() != variables.fields.len()
+        || !variables
+            .fields
+            .keys()
+            .enumerate()
+            .all(|(index, key)| declared.matches(index, key))
     {
         return Err(invalid_variable(
             "table: source variable metadata or row counts disagree",
@@ -226,6 +225,17 @@ pub fn table_from_columns(names: Vec<String>, columns: Vec<Value>) -> BuiltinRes
     table_from_columns_with_properties(names, columns, None)
 }
 
+/// A table with `height` rows and no variables.
+pub(crate) fn empty_table_with_rows(height: usize) -> BuiltinResult<Value> {
+    table_from_columns_with_class_and_height(
+        TABLE_CLASS,
+        Vec::new(),
+        Vec::new(),
+        None,
+        Some(height),
+    )
+}
+
 pub fn table_replace_variables_like(
     source: &ObjectInstance,
     variables: StructValue,
@@ -342,7 +352,8 @@ pub(crate) fn table_from_columns_like(
             } else {
                 timetable_row_times(source)?
             };
-            set_timetable_row_times(runtime, object, row_times)?;
+            let row_dimension = timetable_row_dimension_name(source)?;
+            set_timetable_row_times(runtime, object, row_times, Some(row_dimension))?;
         }
     }
     Ok(out)
@@ -708,10 +719,7 @@ pub fn table_variable_names_from_object(object: &ObjectInstance) -> BuiltinResul
         .fields
         .get(VARIABLE_NAMES)
         .ok_or_else(|| invalid_variable("table: Properties.VariableNames is missing"))?;
-    let names = match source {
-        Value::StringArray(array) if array.data().is_empty() => Vec::new(),
-        _ => variable_name_list(source)?,
-    };
+    let names = text_list_names(source, VARIABLE_NAMES)?;
     let actual = variables.ok_or_else(|| invalid_variable("table: variable storage is missing"))?;
     if names.len() != actual.fields.len()
         || names.iter().any(|name| !actual.fields.contains_key(name))

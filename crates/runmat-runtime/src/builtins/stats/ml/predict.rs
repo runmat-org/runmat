@@ -10,6 +10,15 @@ use super::classification_linear::predict_classification_linear_object;
 use super::classification_tree::predict_classification_tree_object;
 use super::linear_model::{predict_invalid, predict_linear_model_dispatch};
 
+#[path = "predict/explanation.rs"]
+pub(in crate::builtins::stats::ml) mod explanation;
+#[doc(hidden)]
+pub use super::regression_linear::RegressionLinear;
+#[doc(hidden)]
+pub use explanation::{
+    SelectedLimePredictorSelection, SelectedLimeRegressionFit, SelectedLimeRegressionSamples,
+};
+
 #[runtime_builtin(
     name = "predict",
     binding_variant = "default",
@@ -143,6 +152,10 @@ async fn predict_statistical(
                 .is(runmat_types::standard::CLASSIFICATION_LINEAR) =>
         {
             predict_classification_linear_object(object, xnew, rest.view())
+        }
+        Value::Object(object) if super::regression_predict::is_regression_model(&object) => {
+            let rest: Vec<Value> = rest.view().iter().cloned().collect();
+            super::regression_predict::predict_regression_object(runtime, object, xnew, &rest).await
         }
         other => predict_linear_model_dispatch(other, xnew, rest.view()),
     }

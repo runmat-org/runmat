@@ -99,6 +99,7 @@ impl<'a> StringRows<'a> {
             rows: self.rows,
             columns: self.columns,
             indent: 0,
+            gap: 2,
         }
     }
 
@@ -214,11 +215,25 @@ pub(super) fn format_struct(struct_value: &StructValue) -> Vec<String> {
     if struct_value.fields.is_empty() {
         return vec!["struct with no fields.".to_string()];
     }
+    // Field names are right-aligned so the colons line up, as the struct
+    // display in the MATLAB documentation prints them ("Create Scalar
+    // Structure": `   name: 'John Doe'` above `billing: 127`).
+    let width = struct_name_width(struct_value);
     let mut lines = Vec::new();
     for (name, field_value) in &struct_value.fields {
-        append_member_lines(&mut lines, name, field_value);
+        append_member_lines(&mut lines, &format!("{name:>width$}"), field_value);
     }
     lines
+}
+
+/// Width of the longest field name, in characters.
+fn struct_name_width(struct_value: &StructValue) -> usize {
+    struct_value
+        .fields
+        .keys()
+        .map(|name| name.chars().count())
+        .max()
+        .unwrap_or(0)
 }
 
 /// Shared member-value layout for stored struct fields and admitted object
@@ -229,7 +244,7 @@ pub(super) fn append_member_lines(lines: &mut Vec<String>, name: &str, value: &V
         for row in 0..preview.rows() {
             let mut line = String::new();
             preview
-                .write_member_line(&mut line, name, row, presentation)
+                .write_member_line(&mut line, name, 0, row, presentation)
                 .expect("writing a valid stored member to a String");
             lines.push(line);
         }
@@ -301,12 +316,13 @@ impl<'a> NestedMember<'a> {
         &self,
         out: &mut dyn Write,
         name: &str,
+        width: usize,
         row: usize,
         presentation: runmat_value::DisplayPresentation,
     ) -> fmt::Result {
         if row == 0 {
             write_spaces(out, STRUCT_FIELD_INDENT)?;
-            write!(out, "{name}: ")?;
+            write!(out, "{name:>width$}: ")?;
         } else {
             write_spaces(out, STRUCT_CONTINUATION_INDENT)?;
         }
@@ -347,7 +363,7 @@ impl<'a> NestedMember<'a> {
             },
             Value::SparseTensor(array) => write!(
                 out,
-                "<sparse {}x{} {} nnz={}>",
+                "<sparse {}×{} {} nnz={}>",
                 array.rows,
                 array.cols,
                 array.class_name(),
@@ -368,13 +384,16 @@ impl<'a> NestedMember<'a> {
                 write_char_row(out, array, row, true)?;
                 out.write_char('\'')
             }
-            Value::Struct(_) => out.write_str("[1x1 struct]"),
+            Value::Struct(_) => out.write_str("[1×1 struct]"),
             Value::StructArray(array) => write!(out, "{array}"),
-            Value::Cell(array) => {
-                write_dimensions(out, &array.shape)?;
-                out.write_str(" cell")
+            Value::Cell(array) => write_nested_cell_summary(out, &array.shape),
+            // A nested object array member shows its size and full class
+            // name in brackets: `Tasks: [1×1 matlab.buildtool.Task]`.
+            Value::ObjectArray(array) => {
+                out.write_char('[')?;
+                write_dimensions_separated(out, array.shape(), '×')?;
+                write!(out, " {}]", array.class_name().display_name())
             }
-            Value::ObjectArray(array) => write!(out, "{array}"),
             Value::SymbolicArray(array) => write_shaped_summary(out, &array.shape, "sym"),
             Value::GpuTensor(_) => out.write_str("gpuArray"),
             _ => Err(fmt::Error),
@@ -402,11 +421,12 @@ impl<'a> StructPreview<'a> {
         if self.0.fields.is_empty() {
             return out.write_str("struct with no fields.\n");
         }
+        let width = struct_name_width(self.0);
         with_preview_lines(out, ending, |out| {
             for (name, value) in &self.0.fields {
                 let member = NestedMember::new(value).ok_or(fmt::Error)?;
                 for row in 0..member.rows() {
-                    member.write_member_line(out, name, row, presentation)?;
+                    member.write_member_line(out, name, width, row, presentation)?;
                     out.write_char('\n')?;
                 }
             }
@@ -427,17 +447,223 @@ pub(super) fn format_cell(cell: &CellArray) -> Vec<String> {
             dims_to_string(&canonical_dims(&cell.shape))
         )];
     }
-    cell_grid(cell).lines(&|out, row, column| {
-        write_cell_summary(out, cell_at(cell, row, column)?, get_display_presentation())
-    })
+    // MATLAB R2026 shows every element in braces, four spaces apart, and
+    // pads inside the braces to the column width: numbers right-aligned
+    // within their brackets, everything else left-aligned:
+    //     {[   1]}    {'abc'     }
+    //     {[1 2 3]}    {3×3 double}
+    let presentation = get_display_presentation();
+    let mut contents = Vec::with_capacity(rows.saturating_mul(cols));
+    for row in 0..rows {
+        for column in 0..cols {
+            let mut text = String::new();
+            let written = cell_at(cell, row, column)
+                .and_then(|value| write_cell_element(&mut text, value, presentation));
+            if written.is_err() {
+                return Vec::new();
+            }
+            // Keep only the text inside the outer braces.
+            text.pop();
+            text.remove(0);
+            contents.push(text);
+        }
+    }
+    let width = |text: &String| text.chars().count();
+    let widths: Vec<usize> = (0..cols)
+        .map(|column| {
+            (0..rows)
+                .map(|row| width(&contents[row * cols + column]))
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    (0..rows)
+        .map(|row| {
+            let mut line = " ".repeat(CELL_ROW_INDENT);
+            for (column, column_width) in widths.iter().copied().enumerate() {
+                if column > 0 {
+                    line.push_str("    ");
+                }
+                let text = &contents[row * cols + column];
+                let pad = " ".repeat(column_width - width(text));
+                line.push('{');
+                if is_bracketed_number(text) {
+                    line.push('[');
+                    line.push_str(&pad);
+                    line.push_str(&text[1..]);
+                } else {
+                    line.push_str(text);
+                    line.push_str(&pad);
+                }
+                line.push('}');
+            }
+            line
+        })
+        .collect()
 }
 
-fn cell_grid(cell: &CellArray) -> LeftGrid {
+/// `[1]`, `[-2.5000]`, `[1 2 3]`: numeric content, right-aligned in a column.
+/// String elements (`["s"]`) and empty brackets stay left-aligned.
+fn is_bracketed_number(text: &str) -> bool {
+    text.len() > 2 && text.starts_with('[') && text.ends_with(']') && !text[1..].starts_with('"')
+}
+
+/// Width budgets for a real numeric or logical row shown inside a cell.
+/// MATLAB (R2023b and later, `cell` reference page) shows as much of the row
+/// as the display allows, then the size and class:
+/// `{[1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 … ] (1×100 double)}`
+/// (64 characters inside the braces). A row that fits is shown whole: the
+/// `arrayfun` reference page shows ten 4-decimal values inline (71 characters
+/// inside the braces). If the first element does not fit, the cell shows only
+/// the size and class.
+const INLINE_ROW_CHARACTERS: usize = 72;
+const PARTIAL_ROW_CHARACTERS: usize = 66;
+
+/// A real numeric or logical row vector written inline (whole, or partly with
+/// its size and class), or None when not even the first element fits.
+fn inline_numeric_row(
+    value: &Value,
+    presentation: runmat_value::DisplayPresentation,
+) -> Option<String> {
+    let mode = presentation.numeric;
+    let mut items: Vec<String> = Vec::new();
+    let mut width = 1; // "["
+    let (count, class) = match value {
+        Value::Tensor(tensor) => {
+            let shape = tensor.shape();
+            if shape.len() != 2 || shape[0] != 1 {
+                return None;
+            }
+            (
+                tensor::tensor_element_len(tensor),
+                tensor.numeric_dtype().class_name(),
+            )
+        }
+        Value::LogicalArray(logical) => {
+            if logical.shape.len() != 2 || logical.shape[0] != 1 {
+                return None;
+            }
+            (logical.data.len(), "logical")
+        }
+        _ => return None,
+    };
+    if count < 2 {
+        return None;
+    }
+    for index in 0..count {
+        let mut item = String::new();
+        match value {
+            Value::Tensor(tensor) => {
+                let number = tensor.numeric_value_at(index)?;
+                if let Some(integer) = number.into_int_value() {
+                    write_int(&mut item, &integer, mode).ok()?;
+                } else {
+                    runmat_value::write_number(&mut item, number.materialize_f64(), mode).ok()?;
+                }
+            }
+            Value::LogicalArray(logical) => {
+                item.push_str(presentation.logical(logical.data[index] != 0));
+            }
+            _ => return None,
+        }
+        width += item.chars().count() + usize::from(index > 0);
+        items.push(item);
+        if width + 1 > INLINE_ROW_CHARACTERS {
+            break;
+        }
+    }
+    if items.len() == count && width < INLINE_ROW_CHARACTERS {
+        return Some(format!("[{}]", items.join(" ")));
+    }
+    let suffix = format!(" … ] (1×{count} {class})");
+    let suffix_width = suffix.chars().count();
+    let mut shown = 0;
+    let mut used = 1;
+    for item in &items {
+        let next = used + item.chars().count() + usize::from(shown > 0);
+        if next + suffix_width > PARTIAL_ROW_CHARACTERS {
+            break;
+        }
+        used = next;
+        shown += 1;
+    }
+    (shown > 0).then(|| format!("[{}{suffix}", items[..shown].join(" ")))
+}
+
+fn cell_grid(cell: &CellArray, gap: usize) -> LeftGrid {
     LeftGrid {
         rows: cell.rows,
         columns: cell.cols,
         indent: CELL_ROW_INDENT,
+        gap,
     }
+}
+
+/// `R×C class` inside a braced cell element.
+fn write_class_summary(out: &mut dyn Write, shape: &[usize], label: &str) -> fmt::Result {
+    write_dimensions_separated(out, shape, '×')?;
+    write!(out, " {label}")
+}
+
+/// One element of a displayed cell array, as MATLAB R2026 shows it: scalars,
+/// character rows and short numeric rows in full (`{[1]}`, `{'abc'}`,
+/// `{["s"]}`, `{[1 2 3]}`), everything else as its size and class
+/// (`{0×0 char}`, `{2×3 double}`, `{1×1 struct}`).
+fn write_cell_element(
+    out: &mut dyn Write,
+    value: &Value,
+    presentation: runmat_value::DisplayPresentation,
+) -> fmt::Result {
+    out.write_char('{')?;
+    if let Some(row) = inline_numeric_row(value, presentation) {
+        out.write_str(&row)?;
+        return out.write_char('}');
+    }
+    match value {
+        Value::Tensor(tensor) if tensor::tensor_element_len(tensor) != 1 => {
+            let class_name = tensor
+                .integer_storage()
+                .map(IntegerStorage::class_name)
+                .unwrap_or("double");
+            write_class_summary(out, tensor.shape(), class_name)?
+        }
+        Value::ComplexTensor(tensor) if tensor::complex_tensor_element_len(tensor) != 1 => {
+            let class_name = tensor
+                .integer_storage()
+                .as_ref()
+                .map(|storage| storage.class_name())
+                .unwrap_or("double");
+            write_class_summary(out, tensor.shape(), class_name)?
+        }
+        Value::SparseTensor(sparse) => {
+            write_class_summary(out, &[sparse.rows, sparse.cols], sparse.class_name())?
+        }
+        Value::LogicalArray(logical) if logical.data.len() != 1 => {
+            write_class_summary(out, &logical.shape, "logical")?
+        }
+        Value::CharArray(array) if array.rows != 1 || array.cols == 0 => {
+            write_class_summary(out, &[array.rows, array.cols], "char")?
+        }
+        Value::String(text) => {
+            out.write_char('[')?;
+            write_string_element(out, text)?;
+            out.write_char(']')?
+        }
+        Value::StringArray(array) if array.data().len() == 1 => {
+            out.write_char('[')?;
+            write_string_element(out, &array.data()[0])?;
+            out.write_char(']')?
+        }
+        Value::StringArray(array) => write_class_summary(out, &array.shape, "string")?,
+        Value::SymbolicArray(array) if array.data().len() != 1 => {
+            write_class_summary(out, &array.shape, "sym")?
+        }
+        Value::Struct(_) => write_class_summary(out, &[1, 1], "struct")?,
+        Value::StructArray(array) => write_class_summary(out, array.shape(), "struct")?,
+        Value::Cell(inner) => write_class_summary(out, &inner.shape, "cell")?,
+        other => write_cell_summary(out, other, presentation)?,
+    }
+    out.write_char('}')
 }
 
 fn cell_at(cell: &CellArray, row: usize, column: usize) -> Result<&Value, fmt::Error> {
@@ -490,7 +716,7 @@ impl<'a> CellPreview<'a> {
                 write_dimensions(out, &cell.shape)?;
                 return out.write_str(" cell\n");
             }
-            let grid = cell_grid(cell);
+            let grid = cell_grid(cell, 2);
             let render = |out: &mut dyn Write, row, column| {
                 write_cell_summary(out, cell_at(cell, row, column)?, presentation)
             };
@@ -502,6 +728,15 @@ impl<'a> CellPreview<'a> {
             Ok(())
         })
     }
+}
+
+/// A cell held inside a cell or a struct field shows its size in braces,
+/// as the cell array display in the MATLAB documentation prints it
+/// (`cell`, "Create Cell Array": `{3×1 cell}`; an empty one is `{0×0 cell}`).
+pub(super) fn write_nested_cell_summary(out: &mut dyn Write, shape: &[usize]) -> fmt::Result {
+    out.write_char('{')?;
+    write_dimensions_separated(out, shape, '×')?;
+    out.write_str(" cell}")
 }
 
 fn write_shaped_summary(out: &mut dyn Write, shape: &[usize], label: &str) -> fmt::Result {
@@ -556,7 +791,7 @@ fn write_cell_summary(
         }
         Value::SparseTensor(sparse) => write!(
             out,
-            "[{}x{} sparse {}]",
+            "[{}×{} sparse {}]",
             sparse.rows,
             sparse.cols,
             sparse.class_name()
@@ -621,9 +856,9 @@ fn write_cell_summary(
                 write_shaped_summary(out, &array.shape, "sym")
             }
         }
-        Value::Struct(_) => out.write_str("[1x1 struct]"),
+        Value::Struct(_) => out.write_str("[1×1 struct]"),
         Value::StructArray(array) => write_shaped_summary(out, array.shape(), "struct"),
-        Value::Cell(inner) => write_shaped_summary(out, &inner.shape, "cell"),
+        Value::Cell(inner) => write_nested_cell_summary(out, &inner.shape),
         Value::ScopedFunctionHandle(_)
         | Value::FunctionHandle(_)
         | Value::ExternalFunctionHandle(_)

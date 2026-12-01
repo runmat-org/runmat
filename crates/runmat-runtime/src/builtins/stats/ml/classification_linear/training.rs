@@ -35,6 +35,8 @@ pub(super) fn fit_models(
     let observations_in = Value::string(spec.options.observations_in.as_str().to_string());
     let fit_bias = Value::Bool(spec.options.fit_bias);
     let iteration_limit = Value::Num(spec.options.iteration_limit as f64);
+    let beta_tolerance = Value::Num(spec.options.beta_tolerance);
+    let gradient_tolerance = Value::Num(spec.options.gradient_tolerance);
     let parameter_fields = [
         ("Learner", &learner),
         ("Regularization", &regularization),
@@ -42,6 +44,8 @@ pub(super) fn fit_models(
         ("ObservationsIn", &observations_in),
         ("FitBias", &fit_bias),
         ("IterationLimit", &iteration_limit),
+        ("BetaTolerance", &beta_tolerance),
+        ("GradientTolerance", &gradient_tolerance),
     ];
     let parameters = crate::execution::construct_struct_from_fields_in_optional_context(
         runtime,
@@ -66,12 +70,9 @@ pub(super) fn fit_models(
         ("__RunMatLinearClassKind", class_kind),
         ("ModelParameters", parameters),
     ];
-    let object = crate::execution::object::construct_object_from_borrowed_fields(
-        runtime,
-        runmat_types::standard::CLASSIFICATION_LINEAR.display_name(),
-        fields.iter().map(|(name, value)| (*name, value)),
-    )?;
-    let (object, _object_roots) = object.into_value_and_lease();
+    let borrowed: Vec<(&str, &Value)> = fields.iter().map(|(name, value)| (*name, value)).collect();
+    let object = crate::builtins::stats::ml::model_classes::CLASSIFICATION_LINEAR
+        .construct(runtime, &borrowed)?;
     let Value::Object(object) = object else {
         unreachable!("object constructor publishes Object")
     };
@@ -100,7 +101,9 @@ fn train_for_lambda(spec: &FitSpec, lambda: f64) -> BuiltinResult<TrainedModel> 
         0.15
     };
     let mut last_grad_norm = f64::INFINITY;
+    let mut iterations = 0usize;
     for iter in 0..spec.options.iteration_limit.max(1) {
+        iterations = iter + 1;
         let mut grad_beta = vec![0.0; predictors];
         let mut grad_bias = 0.0;
         for row in 0..observations {
@@ -147,6 +150,14 @@ fn train_for_lambda(spec: &FitSpec, lambda: f64) -> BuiltinResult<TrainedModel> 
             .sum::<f64>()
             .sqrt()
             .hypot(grad_bias.abs());
+        // GradientTolerance compares the gradient's max-norm (fitclinear page).
+        let grad_max = grad_beta
+            .iter()
+            .fold(grad_bias.abs(), |max, value| max.max(value.abs()));
+        if grad_max < spec.options.gradient_tolerance {
+            break;
+        }
+        let previous: Vec<f64> = beta.iter().copied().chain([bias]).collect();
         let step = base_step / (1.0 + lambda + 0.01 * iter as f64).sqrt();
         for (coef, grad) in beta.iter_mut().zip(grad_beta.iter()) {
             *coef -= step * *grad;
@@ -159,7 +170,15 @@ fn train_for_lambda(spec: &FitSpec, lambda: f64) -> BuiltinResult<TrainedModel> 
         } else {
             bias = 0.0;
         }
-        if last_grad_norm < 1.0e-7 {
+        // BetaTolerance: ||B_t - B_{t-1}||_2 / ||B_t||_2 with B = [beta; bias].
+        let (change, norm) = beta
+            .iter()
+            .chain([&bias])
+            .zip(&previous)
+            .fold((0.0f64, 0.0f64), |(change, norm), (now, before)| {
+                (change + (now - before).powi(2), norm + now * now)
+            });
+        if norm > 0.0 && change.sqrt() < spec.options.beta_tolerance * norm.sqrt() {
             break;
         }
     }
@@ -167,7 +186,7 @@ fn train_for_lambda(spec: &FitSpec, lambda: f64) -> BuiltinResult<TrainedModel> 
         objective: objective(spec, &beta, bias, lambda),
         beta,
         bias,
-        iterations: spec.options.iteration_limit.max(1),
+        iterations,
         gradient_norm: last_grad_norm,
     })
 }

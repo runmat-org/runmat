@@ -569,6 +569,7 @@ impl Fixture {
         let crate::MeshingHostProgram { recipe, artifact } =
             crate::prepare_meshing_host_program(crate::serial_tests::revision()).unwrap();
         runmat_execution_artifact::ProgramExecutionRequest {
+            controls: Default::default(),
             schema_version: runmat_execution_artifact::PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
             recipe,
             artifact,

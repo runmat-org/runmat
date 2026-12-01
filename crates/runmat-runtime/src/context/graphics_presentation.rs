@@ -7,6 +7,9 @@
 use crate::RuntimeError;
 use std::future::Future;
 use std::pin::Pin;
+#[path = "graphics_presentation/headless.rs"]
+mod headless;
+pub(crate) use headless::headless_graphics_presentation;
 #[cfg(feature = "plot-core")]
 #[path = "graphics_presentation/completion.rs"]
 mod completion;

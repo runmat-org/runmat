@@ -202,6 +202,52 @@ layer_entry!(
     &contract::CONV_INTEGER_CAPABILITIES
 );
 
+layer_entry!(
+    CONVOLUTION_2D_CATALOG_ENTRY,
+    "convolution2dLayer",
+    CONVOLUTION_2D,
+    CONVOLUTION_2D_DESCRIPTOR,
+    convolution_2d,
+    &[],
+    &contract::CONV_2D_INTEGER_CAPABILITIES
+);
+layer_entry!(
+    MAX_POOLING_2D_CATALOG_ENTRY,
+    "maxPooling2dLayer",
+    MAX_POOLING_2D,
+    MAX_POOLING_2D_DESCRIPTOR,
+    max_pooling_2d,
+    &[],
+    &contract::MAX_POOL_2D_INTEGER_CAPABILITIES
+);
+layer_entry!(
+    BATCH_NORMALIZATION_CATALOG_ENTRY,
+    "batchNormalizationLayer",
+    BATCH_NORMALIZATION,
+    BATCH_NORMALIZATION_DESCRIPTOR,
+    batch_normalization,
+    &[],
+    &[]
+);
+layer_entry!(
+    FLATTEN_CATALOG_ENTRY,
+    "flattenLayer",
+    FLATTEN,
+    FLATTEN_DESCRIPTOR,
+    flatten,
+    &[],
+    &[]
+);
+layer_entry!(
+    ADDITION_CATALOG_ENTRY,
+    "additionLayer",
+    ADDITION,
+    ADDITION_DESCRIPTOR,
+    addition,
+    &[],
+    &contract::ADDITION_INTEGER_CAPABILITIES
+);
+
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &FULLY_CONNECTED_CATALOG_ENTRY,
     &FEATURE_INPUT_CATALOG_ENTRY,
@@ -220,4 +266,9 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &BILSTM_CATALOG_ENTRY,
     &GRU_CATALOG_ENTRY,
     &CONVOLUTION_CATALOG_ENTRY,
+    &CONVOLUTION_2D_CATALOG_ENTRY,
+    &MAX_POOLING_2D_CATALOG_ENTRY,
+    &BATCH_NORMALIZATION_CATALOG_ENTRY,
+    &FLATTEN_CATALOG_ENTRY,
+    &ADDITION_CATALOG_ENTRY,
 ];

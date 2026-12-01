@@ -359,6 +359,180 @@ pub(in crate::builtins::table) async fn nominal_set_labels(
     work.finish_dictionary_edit(&labels, result).await
 }
 
+/// `mergelevels(A, oldlevels, newlevel)` (stats/nominal.mergelevels.html):
+/// the listed levels become one level at the position of the earliest of them,
+/// labelled `newlevel` or, when it is omitted, the first label in `oldlevels`.
+pub(in crate::builtins::table) async fn nominal_merge_levels(
+    runtime: Option<&RuntimeContext>,
+    value: Value,
+    old_levels: Value,
+    new_level: Option<&Value>,
+) -> BuiltinResult<RootedValue> {
+    let mut work = LevelRead::capture(runtime)?;
+    let source = work.root(value)?;
+    let old_levels = work.root(old_levels)?;
+    let (object, labels) = work.mutation_view(&source, "mergelevels").await?;
+    let original = dictionary(object)?;
+    let queries = LevelQueries::from_value(old_levels.value())?;
+    if queries.len() == 0 {
+        return Err(invalid_argument(
+            "mergelevels: oldlevels must name at least one level",
+        ));
+    }
+    let owner = work
+        .captured
+        .as_ref()
+        .and_then(CapturedHostAllocation::control_owner);
+    let mut merged = HostControlVec::with_capacity(original.len(), owner.as_ref())
+        .map_err(|cause| work.allocation(cause))?;
+    for _ in original {
+        merged
+            .try_push(false)
+            .map_err(|_| invalid_variable("nominal remap capacity changed"))?;
+        work.completed().await?;
+    }
+    let mut first = None;
+    for index in 0..queries.len() {
+        let level = work
+            .locate(original, &queries.at(index)?)
+            .await?
+            .ok_or_else(|| invalid_argument("mergelevels: oldlevels must name declared levels"))?;
+        first.get_or_insert(level);
+        merged[level] = true;
+    }
+    let first = first.expect("at least one merged level");
+    let target = merged
+        .iter()
+        .position(|&entry| entry)
+        .expect("at least one merged level");
+    let new_label = match new_level {
+        Some(new_level) => {
+            let names = LevelQueries::from_value(new_level)?;
+            if names.len() != 1 {
+                return Err(invalid_argument(
+                    "mergelevels: newlevel must be a character vector or string scalar",
+                ));
+            }
+            Some(names.at(0)?.to_label(runtime, work.captured.as_ref())?)
+        }
+        None => None,
+    };
+    let label = new_label
+        .as_ref()
+        .unwrap_or_else(|| dictionary_text(&original[first]));
+    for (index, prior) in original.iter().enumerate() {
+        if !merged[index] && dictionary_text(prior).as_str() == label.as_str() {
+            return Err(invalid_argument(
+                "mergelevels: newlevel is already a level outside oldlevels",
+            ));
+        }
+        work.completed().await?;
+    }
+    let mut mapping = HostControlVec::with_capacity(original.len(), owner.as_ref())
+        .map_err(|cause| work.allocation(cause))?;
+    let mut next = 0;
+    for index in 0..original.len() {
+        let destination = if merged[index] && index != target {
+            None
+        } else {
+            next += 1;
+            Some(next - 1)
+        };
+        mapping
+            .try_push(destination)
+            .map_err(|_| invalid_variable("nominal remap capacity changed"))?;
+        work.completed().await?;
+    }
+    let target_code = mapping[target];
+    for index in 0..original.len() {
+        if merged[index] {
+            mapping[index] = target_code;
+        }
+    }
+    let result = selected_categorical_dictionary(
+        runtime,
+        work.captured.as_ref(),
+        next,
+        original
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| !merged[index] || index == target)
+            .map(|(index, prior)| {
+                if index == target {
+                    label
+                } else {
+                    dictionary_text(prior)
+                }
+            }),
+    )
+    .await?;
+    let codes = work.remap_codes(&labels, |level| mapping[level]).await?;
+    drop(mapping);
+    drop(merged);
+    work.publish_nominal(codes, result)
+}
+
+/// `reorderlevels(A, newlevels)` (stats/nominal.reorderlevels.html):
+/// `newlevels` lists every level of A exactly once, in the new order.
+pub(in crate::builtins::table) async fn nominal_reorder_levels(
+    runtime: Option<&RuntimeContext>,
+    value: Value,
+    new_order: Value,
+) -> BuiltinResult<RootedValue> {
+    let mut work = LevelRead::capture(runtime)?;
+    let source = work.root(value)?;
+    let new_order = work.root(new_order)?;
+    let (object, labels) = work.mutation_view(&source, "reorderlevels").await?;
+    let original = dictionary(object)?;
+    let queries = LevelQueries::from_value(new_order.value())?;
+    if queries.len() != original.len() {
+        return Err(invalid_argument(
+            "reorderlevels: newlevels must list every level of A exactly once",
+        ));
+    }
+    let owner = work
+        .captured
+        .as_ref()
+        .and_then(CapturedHostAllocation::control_owner);
+    let mut mapping = HostControlVec::with_capacity(original.len(), owner.as_ref())
+        .map_err(|cause| work.allocation(cause))?;
+    for _ in original {
+        mapping
+            .try_push(None::<usize>)
+            .map_err(|_| invalid_variable("nominal remap capacity changed"))?;
+        work.completed().await?;
+    }
+    let mut order = HostControlVec::with_capacity(original.len(), owner.as_ref())
+        .map_err(|cause| work.allocation(cause))?;
+    for position in 0..queries.len() {
+        let level = work
+            .locate(original, &queries.at(position)?)
+            .await?
+            .ok_or_else(|| {
+                invalid_argument("reorderlevels: newlevels must name declared levels")
+            })?;
+        if mapping[level].replace(position).is_some() {
+            return Err(invalid_argument(
+                "reorderlevels: newlevels must list every level of A exactly once",
+            ));
+        }
+        order
+            .try_push(level)
+            .map_err(|_| invalid_variable("nominal remap capacity changed"))?;
+    }
+    let result = selected_categorical_dictionary(
+        runtime,
+        work.captured.as_ref(),
+        original.len(),
+        order.iter().map(|&level| dictionary_text(&original[level])),
+    )
+    .await?;
+    let codes = work.remap_codes(&labels, |level| mapping[level]).await?;
+    drop(mapping);
+    drop(order);
+    work.publish_nominal(codes, result)
+}
+
 fn dictionary_text(element: &StringElement) -> &Utf8Text {
     element.text_ref().expect("checked categorical dictionary")
 }

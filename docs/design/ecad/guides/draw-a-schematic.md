@@ -14,9 +14,9 @@ Run New Circuit, or create `baro.circuit`. Find each part in Search (the left ra
 
 ```circuit fragment
 sheet main {
-    component J1 = { part = "CONN-SH-4P" }
-    component U1 = { part = "LDO-3V3-SOT23" }
-    component R1 = { part = "R0402-4K7" }
+    component J1 : "CONN-SH-4P"
+    component U1 : "LDO-3V3-SOT23"
+    component R1 : "R0402-4K7"
 }
 ```
 
@@ -61,32 +61,29 @@ end
 ```
 
 ```circuit file=baro.circuit
-runmat 0.7
-std 1
-
 // A barometric pressure sensor on I2C, powered from a 5 V connector through a 3.3 V regulator.
 circuit baro {
     root = main
     net_class power = { track_width = "0.40 mm", clearance = "0.20 mm" }
 
     sheet main {
-        component J1 = { part = "CONN-SH-4P" }
-        component U1 = { part = "LDO-3V3-SOT23" }
-        component C1 = { part = "C0805-1U" }
-        component C2 = { part = "C0402-1U" }
-        component R1 = { part = "R0402-4K7" }
-        component R2 = { part = "R0402-4K7" }
-        component R3 = { part = "R0402-1K", value = ledResistor(vs = 3.3 V, vf = 2 V, i = 2 mA) as ohm }
-        component D1 = { part = "LED0603-G" }
+        component J1 : "CONN-SH-4P"
+        component U1 : "LDO-3V3-SOT23"
+        component C1 : "C0805-1U"
+        component C2 : "C0402-1U"
+        component R1 : "R0402-4K7"
+        component R2 : "R0402-4K7"
+        component R3 : "R0402-1K" = { value = ledResistor(vs = 3.3 V, vf = 2 V, i = 2 mA) as ohm }
+        component D1 : "LED0603-G"
         net GND = { class = power, global = true, power_flag = true }
         net VIN = { class = power, power_flag = true }
         net "+3V3" = { class = power, global = true }
-        connect = [net.VIN, "J1.1", U1.VIN, U1.EN, "C1.1"]
-        connect = [net.SDA, "J1.2", "R1.2", instance.sensor.SDA]
-        connect = [net.SCL, "J1.3", "R2.2", instance.sensor.SCL]
-        connect = [net.GND, "J1.4", U1.GND, "C1.2", "C2.2", D1.K]
-        connect = ["net.+3V3", U1.VOUT, "C2.1", "R1.1", "R2.1", "R3.1"]
-        connect = [net.LED, "R3.2", D1.A]
+        connect [net.VIN, J1."1", U1.VIN, U1.EN, C1."1"]
+        connect [net.SDA, J1."2", R1."2", instance.sensor.SDA]
+        connect [net.SCL, J1."3", R2."2", instance.sensor.SCL]
+        connect [net.GND, J1."4", U1.GND, C1."2", C2."2", D1.K]
+        connect [net."+3V3", U1.VOUT, C2."1", R1."1", R2."1", R3."1"]
+        connect [net.LED, R3."2", D1.A]
         no_erc = [U1.NC]
         instance sensor = { sheet = pressure }
     }
@@ -94,12 +91,12 @@ circuit baro {
     sheet pressure {
         port SDA : inout
         port SCL : in
-        component U2 = { part = "BARO-LGA8" }
-        component C3 = { part = "C0402-1U" }
-        connect = [port.SDA, U2.SDA]
-        connect = [port.SCL, U2.SCL]
-        connect = ["net.+3V3", U2.VDD, U2.VDDIO, U2.CSB, "C3.1"]
-        connect = [net.GND, U2.GND, U2.SDO, "C3.2"]
+        component U2 : "BARO-LGA8"
+        component C3 : "C0402-1U"
+        connect [port.SDA, U2.SDA]
+        connect [port.SCL, U2.SCL]
+        connect [net."+3V3", U2.VDD, U2.VDDIO, U2.CSB, C3."1"]
+        connect [net.GND, U2.GND, U2.SDO, C3."2"]
     }
 }
 ```

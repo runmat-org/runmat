@@ -38,6 +38,7 @@ fn retained_builtin_selects_real_numeric_worker_program_and_keeps_runtime_failur
                     context: runmat_execution::ProgramInvocationContext::Direct,
                     arguments,
                     requested_outputs: 1,
+                    region_owner: None,
                 },
                 retry: runmat_execution::RetryPolicy::Never,
                 program_revision: None,

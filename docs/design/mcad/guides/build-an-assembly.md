@@ -10,10 +10,18 @@ This guide builds a small rotary stage: a base plate, a turntable that turns on 
 
 An assembly places parts by their names. Parts in the same folder need no import, and a `+<package>/` folder above the assembly holds parts many assemblies share. This page's three parts sit beside the assembly:
 
-```part file=base.part
-runmat 0.7
-std 1
+The part's material is declared in the project's `materials.module`, which the part imports:
 
+```module file=materials.module
+/// Aluminum 6061
+material aluminum_6061 = { mass_density = 2700 kg/m^3 }
+
+/// Stainless steel 304
+material steel_304 = { mass_density = 7950 kg/m^3 }
+```
+
+```part file=base.part
+import { aluminum_6061 } from "./materials.module"
 part base {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])
@@ -22,61 +30,58 @@ part base {
         l4 = line(start = [0 mm, 100 mm], end = [0 mm, 0 mm])
     }
     feature body = extrude(profile = sketch.s, distance = 8 mm)
-    output base = { body = feature.body.body, part_number = "RS-BASE", material = "material.aluminum_6061" }
+    output base = { body = feature.body.body, part_number = "RS-BASE", material = material.aluminum_6061 }
 }
 ```
 
 ```part file=turntable.part
-runmat 0.7
-std 1
-
+import { aluminum_6061 } from "./materials.module"
 part turntable {
     input radius : length = 35 mm
     sketch s on origin.xy {
         c = circle(center = [0 mm, 0 mm], radius = input.radius)
     }
     feature body = extrude(profile = sketch.s, distance = 6 mm)
-    output turntable = { body = feature.body.body, part_number = "RS-TT", material = "material.aluminum_6061" }
+    output turntable = { body = feature.body.body, part_number = "RS-TT", material = material.aluminum_6061 }
 }
 ```
 
 ```part file=standoff.part
-runmat 0.7
-std 1
-
+import { steel_304 } from "./materials.module"
 part standoff {
     input height : length = 12 mm
     sketch s on origin.xy {
         c = circle(center = [0 mm, 0 mm], radius = 3 mm)
     }
     feature body = extrude(profile = sketch.s, distance = input.height)
-    output standoff = { body = feature.body.body, part_number = "SO-M3", material = "material.steel_304" }
+    output standoff = { body = feature.body.body, part_number = "SO-M3", material = material.steel_304 }
 }
 ```
 
 ## 2. Place the parts
 
-`use part <design> as <occurrence>` places a design. The occurrence's block sets where it goes and how it is configured. An occurrence is fixed at its placement unless it says `fixed = false`, which makes the placement a starting pose that mates move.
+`instance <occurrence> : <design>` places a design that the file imports. The occurrence's record sets where it goes and how it is configured. An occurrence is fixed at its placement unless it says `fixed = false`, which makes the placement a starting pose that mates move.
 
 ```assembly file=stage.assembly
-runmat 0.7
-std 1
+import { base } from "./base.part"
+import { turntable } from "./turntable.part"
+import { standoff } from "./standoff.part"
 
 assembly stage {
     input angle : angle = 0 deg
 
-    use part base as base
-    use part turntable as table {
+    instance base : base
+    instance table : turntable = {
         fixed = false
-        configuration = { select = inputs, values = { radius = 40 mm } }
-        placement = { placement = offset, offset = { translation = [50 mm, 50 mm, 8 mm] } }
+        inputs = { radius = 40 mm }
+        placement = offset(translation = [50 mm, 50 mm, 8 mm])
     }
-    use part standoff as post {
-        placement = { placement = offset, offset = { translation = [10 mm, 10 mm, 8 mm] } }
+    instance post : standoff = {
+        placement = offset(translation = [10 mm, 10 mm, 8 mm])
     }
 
-    connector axis = { occurrence = [{ name = base }], anchor = { anchor = explicit, offset = { translation = [50 mm, 50 mm, 8 mm] } } }
-    connector hub = { occurrence = [{ name = table }], anchor = { anchor = origin } }
+    connector axis = { occurrence = [{ name = base }], anchor = explicit(offset = { translation = [50 mm, 50 mm, 8 mm] }) }
+    connector hub = { occurrence = [{ name = table }], anchor = origin }
     mate spin = { kind = { mate = revolute, angle = { target = exact, value = input.angle } }, a = axis, b = hub }
 
     pattern posts = grid(seeds = [post], first = [1, 0, 0], first_spacing = 80 mm, first_count = 2, second = [0, 1, 0], second_spacing = 80 mm, second_count = 2)
@@ -85,7 +90,7 @@ assembly stage {
 }
 ```
 
-- `configuration = { select = inputs, values = { radius = 40 mm } }` sets this occurrence's radius. The same `turntable.part` can serve another stage at its default 35 mm.
+- `inputs = { radius = 40 mm }` sets this occurrence's radius. The same `turntable.part` can serve another stage at its default 35 mm.
 - `placement = offset` puts the occurrence at a translation and an optional rotation in the assembly's axes.
 
 ## 3. Join the moving parts
@@ -126,8 +131,12 @@ A component's representation sets what the assembly draws and checks for it. Rig
 - **Defeatured**, **Mid-surface** and **Beam** draw the part's own analysis representation of that kind, which the part declares (see [Analysis representations](/docs/mcad/part/regions-and-publish#analysis-representations)). A part that declares none of that kind is refused with its file named. When the part declares several of one kind, the component draws the first.
 
 ```assembly fragment
-use part base as base {
-    representation = envelope
+import { base } from "./base.part"
+
+assembly stage {
+    instance base : base = {
+        representation = envelope
+    }
 }
 ```
 
@@ -148,16 +157,17 @@ The view draws the box's edges, and the Outline lists it under **Envelopes**. Wi
 A skeleton is a part that holds the assembly's layout: sketches, planes and frames that the other parts are placed against. **Skeleton part** on the Layout tab creates the part beside the assembly and places it at the origin as a reference component. Name a part already beside the assembly to use that one instead.
 
 ```part file=layout.part
-runmat 0.7
-std 1
-
 part layout {
 }
 ```
 
 ```assembly fragment
-use part layout as layout {
-    reference = true
+import { layout } from "./layout.part"
+
+assembly stage {
+    instance layout : layout = {
+        reference = true
+    }
 }
 ```
 
@@ -178,7 +188,7 @@ Each face is published from its part, so the region follows the part's edits. A 
 One assembly file can describe every option a product is sold with. **Options and effectivity** on the Manage tab adds an option and its values, the first one standard. The optional effectivity limits the other values to a serial range: `MSN 1-99` declares the `msn` axis and writes the rule `engine_effectivity`, so engine `b` is legal only on MSN 1 to 99. Run the command again with the same option name to change its values or range.
 
 ```assembly fragment
-options = { axes = [{ name = engine, domain = { domain = enum, values = [a, b] }, default = a }, { name = msn, domain = { domain = unit, min = 1, max = 99 }, default = 1 }], rules = [{ name = engine_effectivity, condition = { when = any, of = [{ when = not, of = { when = is, axis = engine, value = a } }, { when = range, axis = msn, min = 1, max = 99 }] } }] }
+options = { axes = [{ name = engine, domain = enum(values = [a, b]), default = a }, { name = msn, domain = unit(min = 1, max = 99), default = 1 }], rules = [{ name = engine_effectivity, condition = { when = any, of = [{ when = not, of = { when = is, axis = engine, value = a } }, { when = range, axis = msn, min = 1, max = 99 }] } }] }
 ```
 
 A component written with `when` appears only in the configurations its condition allows. **Options** in the document bar picks the values the assembly shows, such as `engine=b` and `MSN 42`, and checks each against its option. The Outline lists each option under Options with its values, the value shown and its effectivity. Delete removes an option once no component or rule reads it.
@@ -194,8 +204,12 @@ A component follows its part file live: every edit to the part shows in the asse
 - **Latest released** pins each one to its file's latest released revision.
 - **Latest** sets each one to follow its file live again.
 
+The pin is written on the import line, so every component placed from that import follows it:
+
 ```assembly fragment
-use part turntable @ "R1" as turntable
+import { turntable } from "./turntable.part" @ "R1"
+
+instance turntable : turntable
 ```
 
 A pinned component regenerates from the released text, so it keeps its shape, mass and connectors while the part file changes. A pin to a revision the project does not hold is reported on the component.

@@ -12,14 +12,15 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("dlarray"),
     slug: Some("dlarray"),
     summary: "Wrap floating-point or logical data in a labeled deep-learning array.",
-    description: "`dlarray(data, format)` constructs a host `dlarray` object whose `Data` property retains the input's class, shape, and residency. `Format` and `Labels` store optional dimension-label text. Native integer Data and non-array objects are rejected.",
+    description: "`dlarray(data, format)` constructs a host `dlarray` object whose `Data` property retains the input's class, shape, and residency. With a format, the data is stored in the documented dimension order S, C, B, T, U: `dlarray(rand(10,15,12),\"CTB\")` has size `[10 12 15]` and format `\"CBT\"`. Native integer Data and non-array objects are rejected.",
     keywords: &["dlarray", "deep learning", "array labels", "gpuArray", "autodiff"],
     related: &["dlfeval", "dlgradient", "dlnetwork", "forward"],
     sections: &[
         BuiltinDocumentationSection {
             heading: "Data and labels",
             paragraphs: &[
-                "Host `double`, `single`, complex, and logical values are accepted. A valid provider-resident gpuArray remains in its original provider-owned handle inside `Data`; construction does not gather it. Native integer classes are not silently widened. The optional second argument must be host text, and this implementation stores its text as both `Format` and `Labels`.",
+                "Host `double`, `single`, complex, and logical values are accepted. A valid provider-resident gpuArray remains in its original provider-owned handle inside `Data`; construction does not gather it. Native integer classes are not silently widened. The optional second argument must be host text with the labels S, C, B, T and U; C, B and T appear at most once.",
+                "The constructor permutes the data so the labels run in S, C, B, T, U order, keeping repeated S and U labels in their given order, and stores the sorted text as `Format` and `Labels`. The format needs at least one label per dimension of the data; extra labels add singleton dimensions, and singleton trailing U dimensions after the second are dropped. A single label on a vector (row or column) gives an N-by-1 column labelled with that label and U, so `dlarray(1:5,\"T\")` has format `\"TU\"`. See https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/dlarray.html.",
                 "Additional constructor options are rejected. Supported arithmetic retains the dlarray wrapper and its dimension-label metadata.",
                 "The object is a value-backed wrapper. When a `dlfeval` autodiff tape is active, supported host values are recorded as tape nodes. That is an ambient runtime-state effect, not pure construction. Provider-resident Data constructs without a download outside the tape, but an active tape rejects it with `RunMat:deepLearning:Unsupported` until resident tape kernels exist.",
             ],

@@ -7,10 +7,7 @@ use runmat_cad::step::p21::parse;
 use runmat_cad::step::pmi::{read, schema};
 use serde_json::Value;
 
-const BRACKET: &str = r#"runmat 0.7
-std 1
-
-part bracket {
+const BRACKET: &str = r#"part bracket {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         l2 = line(start = l1.end, end = [80 mm, 50 mm])
@@ -85,7 +82,7 @@ fn part_pmi_exports_as_ap242_semantic_pmi_and_imports_back() {
         "{statements}"
     );
     let housing = format!(
-        "runmat 0.7\nstd 1\n\npart housing {{\n    feature step = import(source = \"bracket.step\", digest = \"unrecorded\")\n{statements}}}\n"
+        "part housing {{\n    feature step = import(source = \"bracket.step\", digest = \"unrecorded\")\n{statements}}}\n"
     );
     let files = serde_json::json!({ "/p/bracket.step": text, "/p/housing.part": housing });
     let v = call("/p/housing.part", &housing, &files);

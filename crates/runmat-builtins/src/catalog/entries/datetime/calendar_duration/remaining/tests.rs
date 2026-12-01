@@ -26,6 +26,7 @@ fn call(op: CalendarResidualOperation, args: Vec<ValueFact>, count: usize) -> Ca
         CalendarResidualOperation::DateTick => inference::tick(&request, entry),
         CalendarResidualOperation::Plus => inference::plus(&request, entry),
         CalendarResidualOperation::Minus => inference::minus(&request, entry),
+        CalendarResidualOperation::Subsref => inference::subsref(&request, entry),
         _ => inference::comparison(&request, entry),
     }
 }
@@ -38,6 +39,7 @@ fn every_residual_identity_has_required_default_full_documentation_and_honest_fr
         CalendarResidualOperation::Minus,
         CalendarResidualOperation::Eq,
         CalendarResidualOperation::Ne,
+        CalendarResidualOperation::Subsref,
     ] {
         let entry = op.entry();
         assert_eq!(entry.bindings, REQUIRED_DEFAULT_BINDING.as_slice());
@@ -69,13 +71,18 @@ fn every_residual_identity_has_required_default_full_documentation_and_honest_fr
             assert_eq!(result.effects, entry.contract.effect_set());
             if count == 1 {
                 assert_eq!(result.outputs[0].residency, ResidencyFact::Host);
-                assert_eq!(result.outputs[0].shape, ShapeFact::Scalar);
+                let shape = if op == CalendarResidualOperation::Subsref {
+                    ShapeFact::Unknown
+                } else {
+                    ShapeFact::Scalar
+                };
+                assert_eq!(result.outputs[0].shape, shape);
             }
         }
     }
 }
 #[test]
-fn typed_calendar_facts_distinguish_datetime_addition_double_comparison_and_wrong_classes() {
+fn typed_calendar_facts_distinguish_datetime_addition_logical_comparison_and_wrong_classes() {
     use CalendarResidualOperation as Op;
     let row = ShapeFact::Shaped {
         dims: vec![DimensionFact::Known(1), DimensionFact::Known(3)],
@@ -95,9 +102,7 @@ fn typed_calendar_facts_distinguish_datetime_addition_double_comparison_and_wron
     }
     for op in [Op::Eq, Op::Ne] {
         let result = call(op, vec![lhs.clone(), lhs.clone()], 1);
-        assert!(
-            matches!(&result.outputs[0].kind,ValueKindFact::Numeric(n) if n.class==NumericClass::Double)
-        );
+        assert!(matches!(&result.outputs[0].kind, ValueKindFact::Logical));
     }
     let col = ShapeFact::Shaped {
         dims: vec![DimensionFact::Known(3), DimensionFact::Known(1)],

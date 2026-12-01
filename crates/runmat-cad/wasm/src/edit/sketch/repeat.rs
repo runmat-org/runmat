@@ -164,7 +164,14 @@ fn mapped(sketch: &Sketch, e: &SketchEntity, m: &Map2<'_>) -> Result<G, EditFail
             angle,
             font,
             stroke,
+            along,
         } => {
+            if along.is_some() {
+                return Err(model(format!(
+                    "`{}` follows a curve; copy the curve and place new text along the copy",
+                    e.id.0
+                )));
+            }
             let literal = |v: &ValueExpr| {
                 radius_mm(v).ok_or_else(|| {
                     model(format!(
@@ -202,9 +209,14 @@ fn mapped(sketch: &Sketch, e: &SketchEntity, m: &Map2<'_>) -> Result<G, EditFail
                     Some(w) => Some(super::mm(literal(w)? * m.scale)),
                     None => None,
                 },
+                along: None,
             }
         }
-        G::Spline { points, closed } => {
+        G::Spline {
+            points,
+            closed,
+            fit,
+        } => {
             let mut points = points.iter().map(place).collect::<Result<Vec<_>, _>>()?;
             if m.flip && !*closed {
                 points.reverse();
@@ -212,6 +224,7 @@ fn mapped(sketch: &Sketch, e: &SketchEntity, m: &Map2<'_>) -> Result<G, EditFail
             G::Spline {
                 points,
                 closed: *closed,
+                fit: fit.clone(),
             }
         }
     })

@@ -5,13 +5,13 @@ use crate::edit::edit_json;
 use crate::runtime::{compile_assembly, Files};
 use serde_json::{json, Value};
 
-const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output plate = { body = feature.body.body }\n}\n";
+const PLATE: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output plate = { body = feature.body.body }\n}\n";
 
-const BLOCK: &str = "runmat 0.7\nstd 1\n\npart block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 20 mm])\n        l3 = line(start = [20 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 15 mm)\n    output block = { body = feature.body.body }\n}\n";
+const BLOCK: &str = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 20 mm])\n        l3 = line(start = [20 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 15 mm)\n    output block = { body = feature.body.body }\n}\n";
 
-const PIN: &str = "runmat 0.7\nstd 1\n\npart pin {\n    sketch s1 on origin.xy {\n        c1 = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 30 mm)\n    output pin = { body = feature.body.body }\n    region rim : edge = { select = [edges_between(feature.body.face.side(s1.c1), feature.body.face.end)], expect = at_least_one }\n    publish rim = region(region = rim)\n}\n";
+const PIN: &str = "part pin {\n    sketch s1 on origin.xy {\n        c1 = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 30 mm)\n    output pin = { body = feature.body.body }\n    region rim : edge = { select = [edges_between(feature.body.face.side(s1.c1), feature.body.face.end)], expect = one_or_more }\n    export rim = region(region = rim)\n}\n";
 
-pub(super) const RIG: &str = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part plate as plate\n    use part block as block {\n        placement = { placement = offset, offset = { translation = [30 mm, 10 mm, 40 mm] } }\n    }\n    use part pin as pin {\n        placement = { placement = offset, offset = { translation = [60 mm, 30 mm, 25 mm] } }\n    }\n    use part pin as pin2 {\n        placement = { placement = offset, offset = { translation = [10 mm, 70 mm, 0 mm] } }\n    }\n}\n";
+pub(super) const RIG: &str = "import { plate } from \"./plate.part\"\nimport { block } from \"./block.part\"\nimport { pin } from \"./pin.part\"\n\nassembly rig {\n    instance plate : plate\n    instance block : block = {\n        placement = offset(translation = [30 mm, 10 mm, 40 mm])\n    }\n    instance pin : pin = {\n        placement = offset(translation = [60 mm, 30 mm, 25 mm])\n    }\n    instance pin2 : pin = {\n        placement = offset(translation = [10 mm, 70 mm, 0 mm])\n    }\n}\n";
 
 pub(super) fn files() -> Files {
     [
@@ -511,14 +511,26 @@ fn insert_adds_a_floating_component_beside_the_click() {
         RIG,
         json!({ "command": "assembly.insert", "values": { "source": "part", "file": "block.part", "quantity": 2, "x": 100 } }),
     );
-    assert!(text.contains("use part block as block2"), "{text}");
-    assert!(text.contains("as block3"), "{text}");
+    assert!(text.contains("instance block2 : block"), "{text}");
+    assert!(text.contains("instance block3 : block"), "{text}");
     let c = compile(&text);
     let (t2, t3) = (c.transform("block2"), c.transform("block3"));
     // Display transforms are f32.
     assert!((t2[9] - 0.100).abs() < 1e-6, "{t2:?}");
     // Beside it: the block's 20 mm width and a fifth of it between.
     assert!((t3[9] - t2[9] - 0.024).abs() < 1e-6, "{t3:?}");
+}
+
+#[test]
+fn insert_from_a_folder_import_names_the_new_design() {
+    // The folder's designs come in by one `import { … } from "."`; a design not yet imported joins it.
+    let rig = "import { plate, block } from \".\"\n\nassembly rig {\n    instance plate : plate\n    instance block : block = {\n        placement = offset(translation = [30 mm, 10 mm, 40 mm])\n    }\n}\n";
+    let text = run(
+        rig,
+        json!({ "command": "assembly.insert", "values": { "source": "part", "file": "pin.part", "quantity": 1, "x": 0, "y": 0, "z": 0 } }),
+    );
+    assert!(text.contains("instance pin : pin"), "{text}");
+    compile(&text);
 }
 
 #[test]
@@ -631,8 +643,8 @@ fn a_broken_mates_repair_suppresses_it() {
 fn an_override_on_a_missing_component_is_retargeted_or_removed() {
     // `sub` holds a plate and a block; the outer assembly's override names `block2`, which
     // `sub` doesn't have, so the repair offers `block` (a close name) or removing the override.
-    let sub = "runmat 0.7\nstd 1\n\nassembly sub {\n    use part plate as plate\n    use part block as block {\n        placement = { placement = offset, offset = { translation = [30 mm, 10 mm, 40 mm] } }\n    }\n}\n";
-    let top = "runmat 0.7\nstd 1\n\nassembly top {\n    use assembly sub as s {\n        override block2 {\n            suppressed = true\n        }\n    }\n}\n";
+    let sub = "import { plate } from \"./plate.part\"\nimport { block } from \"./block.part\"\n\nassembly sub {\n    instance plate : plate\n    instance block : block = {\n        placement = offset(translation = [30 mm, 10 mm, 40 mm])\n    }\n}\n";
+    let top = "import { sub } from \"./sub.assembly\"\n\nassembly top {\n    instance s : sub = {\n        overrides = {\n            block2 = { suppressed = true }\n        }\n    }\n}\n";
     let mut files = files();
     files.insert("/p/sub.assembly".into(), sub.into());
     let (index, _, _) =
@@ -663,7 +675,10 @@ fn an_override_on_a_missing_component_is_retargeted_or_removed() {
         out["files"][0]["text"].as_str().unwrap().to_owned()
     };
     let retargeted = apply(0);
-    assert!(retargeted.contains("override block {"), "{retargeted}");
+    assert!(
+        retargeted.contains("block = { suppressed = true }"),
+        "{retargeted}"
+    );
     let (index, _, _) = compile_assembly("/p/top.assembly", &retargeted, &files).expect("compiles");
     assert!(
         index["diagnostics"]

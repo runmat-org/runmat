@@ -51,6 +51,14 @@ impl AnalyzerLocation {
     }
 }
 
+/// One inclusive editor-column extent in a diagnostic spanning several lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AnalyzerLineExtent {
+    pub line: usize,
+    pub first_column: usize,
+    pub last_column: usize,
+}
+
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum AnalyzerSuppressionScope {
     Line,
@@ -70,6 +78,9 @@ pub struct AnalyzerDiagnostic {
     pub severity: AnalyzerSeverity,
     pub source: Option<PathBuf>,
     pub location: Option<AnalyzerLocation>,
+    /// Calculated from the issuing source snapshot, never from a later reread.
+    /// Single-line diagnostics use `location` directly.
+    pub multiline: Vec<AnalyzerLineExtent>,
     /// A reviewed edit in the primary file, using byte offsets in its
     /// exact analyzed revision. Advisory suggestions do not authorize edits.
     pub replacement: Option<AnalyzerReplacement>,

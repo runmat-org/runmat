@@ -473,6 +473,7 @@ fn exact_resolver(
     owner: Arc<runmat_value::FunctionDefinitionOwner>,
 ) -> Rc<crate::user_functions::ExecutionSourceResolver> {
     let info = crate::user_functions::SourceFunctionInfo {
+        source_text: None,
         source_id: SourceId(function),
         name: format!("function_{function}"),
         function,

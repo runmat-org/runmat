@@ -51,7 +51,7 @@ The design docs describe the design language as it is meant to work. Where the d
 
 ### design.ecad.library-import
 
-**Footprint, symbol and part library import and export.** A .kicad_mod, a .pretty folder, a .kicad_sym and an XML part library import to library .circuit files with a source note on each declaration, and export writes them back; round-trip tests cover a sample of each.
+**Footprint, symbol and part library import and export.** A .kicad_mod, a .pretty folder, a .kicad_sym and an XML part library import to .module library files with a source note on each declaration, and export writes them back; round-trip tests cover a sample of each.
 
 ### design.ecad.field-solved-impedance
 

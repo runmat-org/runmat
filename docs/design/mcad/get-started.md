@@ -11,9 +11,6 @@ RunMat MCAD designs live in a project folder as text files: a `.part` per part, 
 Create `plate.part` in the project folder. The Desktop's New Part command writes the header and an empty `part` block; the sketch, the extrude and the output can then be drawn on the canvas or typed.
 
 ```part file=plate.part
-runmat 0.7
-std 1
-
 part plate {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
@@ -37,9 +34,6 @@ The canvas regenerates on every change, and problems show in the source view at 
 Inputs make a part a parametric family. Replace the literal sizes with inputs, and every view, configuration, run and sweep can set them:
 
 ```part file=tab.part
-runmat 0.7
-std 1
-
 part tab {
     input width : length = 40 mm
     input height : length = 20 mm
@@ -63,9 +57,6 @@ The Properties panel shows each input with its unit; editing one writes the new 
 Parts in the same folder name each other with no import. A package folder `+hardware/` holds shared parts, found from any folder below it:
 
 ```part file=+hardware/standoff.part
-runmat 0.7
-std 1
-
 part standoff {
     sketch s on origin.xy {
         c = circle(center = [0 mm, 0 mm], radius = 3 mm)
@@ -76,17 +67,18 @@ part standoff {
 ```
 
 ```assembly file=base.assembly
-runmat 0.7
-std 1
+import { plate } from "./plate.part"
+import { standoff } from "./+hardware"
+import { tab } from "./tab.part"
 
 assembly base {
-    use part plate as plate
-    use part standoff from hardware as post {
-        placement = { placement = offset, offset = { translation = [10 mm, 10 mm, 6 mm] } }
+    instance plate : plate
+    instance post : standoff = {
+        placement = offset(translation = [10 mm, 10 mm, 6 mm])
     }
-    use part tab as tab {
-        configuration = { select = inputs, values = { width = 30 mm } }
-        placement = { placement = offset, offset = { translation = [40 mm, 20 mm, 6 mm] } }
+    instance tab : tab = {
+        inputs = { width = 30 mm }
+        placement = offset(translation = [40 mm, 20 mm, 6 mm])
     }
 }
 ```

@@ -12,7 +12,20 @@ use runmat_execution_runner_native::{
 use runmat_meshing_core::ElementOrder;
 use runmat_runtime::analysis::FeaRootSelector;
 
+const MATERIALS: &str = r#"material vacuum = {
+    electrical = {
+        reference_temperature = 293.15 K
+        conductivity = 0 A/V/m
+        resistive_heating_coefficient = 0 K^-1
+        relative_permittivity = 1
+        relative_permeability = 1
+    }
+}
+"#;
+
 const SOURCE: &str = r#"
+import { vacuum } from "./materials.module"
+
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -25,15 +38,6 @@ mesh volume on geometry.part {
     tetrahedra { order = ORDER
         target_size = 0.5 m
         maximum_deviation = 0.02 m }
-}
-material vacuum {
-    electrical {
-        reference_temperature = 293.15 K
-        conductivity = 0 A/V/m
-        resistive_heating_coefficient = 0 K^-1
-        relative_permittivity = 1
-        relative_permeability = 1
-    }
 }
 model coil {
     electromagnetic { equation = magnetostatics }
@@ -75,6 +79,7 @@ pub(super) async fn run() {
     ] {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("magnetic.fea");
+        std::fs::write(directory.path().join("materials.module"), MATERIALS).unwrap();
         std::fs::write(&path, SOURCE.replace("ORDER", name)).unwrap();
         let mut session = runmat_core::RunMatSession::with_options(false, false).unwrap();
         let checked = session.load_and_check_fea_source_path(&path).await.unwrap();

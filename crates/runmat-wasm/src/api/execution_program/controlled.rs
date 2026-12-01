@@ -1,6 +1,7 @@
 //! Per-invocation cancellation, independent of the interactive UI token.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use runmat_execution::{CancellationSource, ProgramExecutionAssignment};
 use runmat_execution_artifact::ProgramTaskCancellation;
@@ -14,6 +15,7 @@ pub struct WorkerProgramInvocation {
     request: RefCell<Option<BrowserWorkerRequest>>,
     assignment: ProgramExecutionAssignment,
     cancellation: CancellationSource,
+    secret_vault: RefCell<Option<Rc<dyn runmat_runtime::context::RuntimeSecretVault>>>,
 }
 
 /// Describe the exact stock worker factory from this loaded module. It does
@@ -37,6 +39,7 @@ pub fn create_worker_program_invocation(
         request: RefCell::new(Some(request)),
         assignment,
         cancellation: CancellationSource::new(),
+        secret_vault: RefCell::new(None),
     })
 }
 
@@ -59,14 +62,40 @@ impl WorkerProgramInvocation {
         Ok(())
     }
 
+    /// Relay the getSecret family to the page that owns secret storage. The
+    /// handler has the `RunMatWasm.setSecretHandler` contract
+    /// (runtime/secret_vault.rs); a worker host forwards each request to the
+    /// page's handler and resolves its reply. Install it before `run`.
+    #[wasm_bindgen(js_name = setSecretHandler)]
+    pub fn set_secret_handler(&self, handler: JsValue) -> Result<(), JsValue> {
+        if self.request.borrow().is_none() {
+            return Err(js_error(
+                "Cannot change the secret handler after the invocation started",
+            ));
+        }
+        let handler = handler
+            .dyn_into::<js_sys::Function>()
+            .map_err(|_| js_error("setSecretHandler expects a Function"))?;
+        *self.secret_vault.borrow_mut() = Some(Rc::new(
+            crate::runtime::secret_vault::JsSecretVault::new(handler),
+        ));
+        Ok(())
+    }
+
     pub async fn run(&self) -> Result<JsValue, JsValue> {
         let request = self
             .request
             .borrow_mut()
             .take()
             .ok_or_else(|| js_error("selected worker invocation was already started"))?;
-        let terminal =
-            controlled::execute(request, self.assignment.clone(), self.cancellation.token()).await;
+        let secret_vault = self.secret_vault.borrow_mut().take();
+        let terminal = controlled::execute(
+            request,
+            self.assignment.clone(),
+            self.cancellation.token(),
+            secret_vault,
+        )
+        .await;
         encode(&terminal)
     }
 }

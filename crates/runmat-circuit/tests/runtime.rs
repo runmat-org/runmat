@@ -11,9 +11,8 @@ use runmat_circuit::index::{CircuitIndex, EcoIndex};
 use runmat_circuit::runtime::{
     self, CompileOptions, EcoSettings, EditRequest, Files, LAYOUT_SUFFIX,
 };
-use runmat_circuit::syntax::board::{parse_board, print_board};
+use runmat_circuit::syntax::board::{canonical, parse_board, print_board};
 use runmat_circuit::syntax::print_circuit;
-use runmat_design_syntax::document::UseItem;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -29,14 +28,12 @@ fn project_files() -> [(&'static str, String); 3] {
     sc.design.name = "io".into();
     sc.board.name = "io".into();
     let circuit = print_circuit(&sc.design).expect("the scenario prints");
-    let uses = vec![UseItem {
-        symbol: Some(("circuit".into(), "io".into())),
-        from: String::new(),
-        alias: None,
-        revision: None,
-        span: Default::default(),
-    }];
-    let layout = print_board(&sc.board, &uses);
+    let uses = vec![runmat_circuit::syntax::board::circuit_import(
+        "io.circuit",
+        "io",
+    )];
+    // Numbered in print order: the ids the file has read with since before items wrote them.
+    let layout = print_board(&canonical(&sc.board), &uses);
     [
         ("io.circuit", circuit),
         ("io.circuit.layout", layout),
@@ -118,6 +115,7 @@ fn applicable(index: &EcoIndex) -> BTreeSet<String> {
 
 fn request(command: &str, values: Value) -> EditRequest {
     EditRequest {
+        replace: None,
         command: command.into(),
         values: values.as_object().cloned().unwrap_or_default(),
         selection: Vec::new(),
@@ -143,9 +141,8 @@ fn either_file_opens_the_same_circuit_and_board() {
     let files = files();
     assert_eq!(
         runtime::dependencies(LAYOUT, &files[LAYOUT]),
-        // The layout names its circuit by symbol: the host lists the folder, and the circuit
-        // it reads there names its lock.
-        vec!["/p/".to_owned()]
+        // The layout imports its circuit's file; the circuit names its lock.
+        vec![CIRCUIT.to_owned()]
     );
     assert_eq!(
         runtime::dependencies(CIRCUIT, &files[CIRCUIT]),
@@ -190,9 +187,11 @@ fn errors_are_diagnostics_in_their_own_file() {
         &missing,
         &CompileOptions::default(),
     );
-    // The layout names its circuit by symbol: with no file of the folder declaring it, the
-    // error is on the layout's `use circuit` line.
-    assert_eq!(out.diagnostics[0].message, "no `circuit io` in this folder");
+    // The layout imports its circuit's file: with the file gone, the error is on the import.
+    assert_eq!(
+        out.diagnostics[0].message,
+        "\"./io.circuit\" can't be read: no file /p/io.circuit"
+    );
     assert_eq!(out.diagnostics[0].path, LAYOUT);
 }
 
@@ -519,7 +518,7 @@ fn drawn_board_commands_take_canvas_points() {
         json!({ "points": [[6.0, 6.0]], "size": "0.3/0.6" }),
         vec![],
     );
-    added(&out, "via");
+    added(&out, "drill = 0.3 mm");
     let square = json!([[2.0, 2.0], [12.0, 2.0], [12.0, 9.0], [2.0, 9.0]]);
     let out = run(
         "board.pour",
@@ -527,9 +526,23 @@ fn drawn_board_commands_take_canvas_points() {
         vec![],
     );
     added(&out, "pour");
+    // A split plane is a pour for its net on the first inner layer (no layer given), drawn above
+    // the pours already on that layer so it takes its outline out of the plane.
+    let out = run(
+        "board.pour",
+        json!({ "action": "split_plane", "points": square, "net": "net:GND" }),
+        vec![],
+    );
+    added(&out, "layers = [In1.Cu]");
+    added(&out, "priority = 1");
+    // Repour and Shelve act on the pours already there; they draw nothing.
+    let mut r = request("board.pour", json!({ "action": "shelve" }));
+    r.selection = vec![];
+    let err = runtime::edit(LAYOUT, &files[LAYOUT], &files, &r).unwrap_err();
+    assert!(err.message.contains("isn't drawn"), "{}", err.message);
     let out = run(
         "board.keepout",
-        json!({ "points": square, "applies": "vias" }),
+        json!({ "points": square, "tracks": false, "vias": true, "pads": false, "pours": false, "components": false }),
         vec![],
     );
     added(&out, "keepout");
@@ -595,7 +608,7 @@ fn a_board_house_capability_set_loads_its_limits_and_written_values_override_it(
     let reprinted = print_board(&board, &[]);
     assert_eq!(
         limits_line(&reprinted),
-        "limits = { capability = hdi, track = 0.2 }"
+        "limits = { capability = hdi, track = 0.2 mm }"
     );
     files.insert(LAYOUT.into(), written);
     let index = compile(LAYOUT, &files, &CompileOptions::default());
@@ -783,4 +796,68 @@ fn the_pair_and_tuning_commands_run_on_the_layout() {
         ),
     );
     assert!(shorter.is_err_and(|e| e.message.contains("longer than")));
+}
+
+/// A via takes the net of the copper it is clicked onto (a pad here) when no net is picked, and
+/// lands on no net in empty space. Keepouts keep out any combination of item kinds, and refuse
+/// none at all. A layer field takes the stack's own names (`In1.Cu` on four layers).
+#[test]
+fn a_via_takes_the_net_under_it_and_a_keepout_any_mix_of_items() {
+    use runmat_circuit::drawn::{copper_net_at, drawn_edit};
+    use runmat_circuit::layout::KeepoutRules;
+    use runmat_circuit::syntax::board_edit::BoardEdit;
+    let files = files();
+    let board = parse_board(LAYOUT, &files[LAYOUT]).board.unwrap();
+    let pad = board
+        .all_pads()
+        .into_iter()
+        .find(|p| p.net.is_some())
+        .expect("a pad on a net");
+    let net = board.net_name(pad.net.unwrap()).to_owned();
+    let (x, y) = (pad.center.x as f64 / 1e6, pad.center.y as f64 / 1e6);
+    assert_eq!(
+        copper_net_at(&board, pad.center).as_deref(),
+        Some(net.as_str())
+    );
+    let via = |values: Value| match drawn_edit(
+        &board,
+        "board.place-via",
+        values.as_object().unwrap(),
+        &[],
+    ) {
+        Ok(BoardEdit::Via { net, .. }) => net,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        via(json!({ "points": [[x, y]] })).as_deref(),
+        Some(net.as_str())
+    );
+    assert_eq!(via(json!({ "points": [[-500.0, -500.0]] })), None);
+    let keepout =
+        |values: Value| drawn_edit(&board, "board.keepout", values.as_object().unwrap(), &[]);
+    let square = json!([[2.0, 2.0], [12.0, 2.0], [12.0, 9.0], [2.0, 9.0]]);
+    match keepout(
+        json!({ "points": square, "tracks": true, "vias": false, "pads": true, "pours": false, "components": false }),
+    ) {
+        Ok(BoardEdit::Keepout { rules, .. }) => assert_eq!(
+            rules,
+            KeepoutRules {
+                tracks: true,
+                vias: false,
+                pads: true,
+                pours: false,
+                footprints: false,
+                max_height: None
+            }
+        ),
+        other => panic!("{other:?}"),
+    }
+    match keepout(json!({ "points": square })) {
+        Ok(BoardEdit::Keepout { rules, .. }) => {
+            assert!(rules.tracks && rules.vias && rules.pads && rules.pours && rules.footprints)
+        }
+        other => panic!("{other:?}"),
+    }
+    let none = keepout(json!({ "points": square, "tracks": false, "vias": false, "pads": false, "pours": false, "components": false })).unwrap_err();
+    assert!(none.contains("at least one"), "{none}");
 }

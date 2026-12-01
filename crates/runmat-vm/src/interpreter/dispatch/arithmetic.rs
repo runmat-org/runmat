@@ -37,6 +37,41 @@ async fn call_right_operator_method_ordered_in_context(
     .await
 }
 
+/// Two real double scalars complete through the shared scalar rule
+/// (`runmat_runtime::scalar_double`) without a builtin call. An instruction
+/// observed by an installed fusion host route takes the ordinary dispatch.
+pub(super) fn try_scalar_double(
+    instr: &crate::bytecode::Instr,
+    stack: &mut crate::interpreter::stack::InterpreterStack,
+    runtime: &runmat_runtime::context::RuntimeContext,
+) -> Option<Result<(), RuntimeError>> {
+    use crate::bytecode::Instr;
+    use runmat_types::OperatorKind;
+    let operator = match instr {
+        Instr::Add => OperatorKind::Add,
+        Instr::Sub => OperatorKind::Subtract,
+        Instr::Mul => OperatorKind::MatrixMultiply,
+        Instr::ElemMul => OperatorKind::ElementwiseMultiply,
+        Instr::Equal => OperatorKind::Equal,
+        Instr::NotEqual => OperatorKind::NotEqual,
+        Instr::Less => OperatorKind::Less,
+        Instr::LessEqual => OperatorKind::LessEqual,
+        Instr::Greater => OperatorKind::Greater,
+        Instr::GreaterEqual => OperatorKind::GreaterEqual,
+        _ => return None,
+    };
+    let [.., left, right] = stack.as_slice() else {
+        return None;
+    };
+    let value = runmat_runtime::scalar_double::binary(operator, left, right)?;
+    if runtime.vm_fusion_host_route().is_some() {
+        return None;
+    }
+    let len = stack.as_slice().len();
+    stack.truncate(len - 2);
+    Some(stack.try_push(value))
+}
+
 pub(super) fn suspend_arithmetic<'a>(
     instr: &crate::bytecode::Instr,
     stack: &'a mut crate::interpreter::stack::InterpreterStack,

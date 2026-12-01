@@ -1,5 +1,5 @@
 //! `sketch.text` through the dispatcher: lettering lands in the single-line font and draws as
-//! closed outlines; fonts the sketch doesn't have and text along a curve say so.
+//! closed outlines, on a straight baseline or along a curve; fonts the sketch doesn't have say so.
 
 use super::tests::{added, applied, run, PLATE};
 use crate::runtime::regenerate_part;
@@ -28,7 +28,39 @@ fn text_lands_in_the_single_line_font_and_draws_its_outline() {
 }
 
 #[test]
-fn other_fonts_text_along_a_curve_and_empty_text_say_why() {
+fn text_along_a_curve_follows_it_from_the_point_nearest_its_anchor() {
+    // The top edge runs from (40, 20) to (0, 20): text along it reads right to left, upside
+    // down, standing below the edge (on the curve's left).
+    let text = applied(
+        PLATE,
+        "sketch.text",
+        json!({ "sketch": "s1", "text": "AB", "at": { "x": 30, "y": 25 }, "height": 6, "angle": 45, "along": ["sketch.s1.l3"] }),
+    );
+    assert_eq!(
+        added(PLATE, &text),
+        vec!["        t1 = text(text = \"AB\", at = [30 mm, 25 mm], height = 6 mm, font = single_line, along = l3)"]
+    );
+    let part = regenerate_part("/p/plate.part", &text).unwrap_or_else(|d| panic!("{d:?}"));
+    let sketch = part.display.sketches.iter().find(|s| s.id == "s1").unwrap();
+    let t = sketch.entities.iter().find(|e| e.id == "t1").unwrap();
+    assert_eq!(t.outlines.len(), 5);
+    let pts = t.outlines.iter().flatten();
+    let (mut xmin, mut xmax, mut ymin, mut ymax) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+    for p in pts {
+        (xmin, xmax, ymin, ymax) = (
+            xmin.min(p[0]),
+            xmax.max(p[0]),
+            ymin.min(p[1]),
+            ymax.max(p[1]),
+        );
+    }
+    // It starts at x = 30 mm and runs toward x = 0, from the edge down by the text height.
+    assert!(xmax < 0.0305 && xmin > 0.015, "{xmin} {xmax}");
+    assert!(ymax < 0.0206 && ymin > 0.0135, "{ymin} {ymax}");
+}
+
+#[test]
+fn other_fonts_a_missing_curve_and_empty_text_say_why() {
     let other = run(
         PLATE,
         "sketch.text",
@@ -44,10 +76,10 @@ fn other_fonts_text_along_a_curve_and_empty_text_say_why() {
     let along = run(
         PLATE,
         "sketch.text",
-        json!({ "sketch": "s1", "text": "A", "at": { "x": 5, "y": 5 }, "height": 6, "along": ["sketch.s1.l1"] }),
+        json!({ "sketch": "s1", "text": "A", "at": { "x": 5, "y": 5 }, "height": 6, "along": ["sketch.s1.c9"] }),
     );
     assert!(
-        along["message"].as_str().unwrap().contains("along a curve"),
+        along["message"].as_str().unwrap().contains("no curve `c9`"),
         "{along}"
     );
     let empty = run(

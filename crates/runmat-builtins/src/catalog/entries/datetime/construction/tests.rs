@@ -13,8 +13,9 @@ use fixtures::{number, request, shape, text};
 fn datetime_is_one_canonical_identity_with_clock_and_host_contract() {
     let mut entries = Vec::new();
     extend_entries(&mut entries);
-    assert_eq!(entries.len(), 1);
+    assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].identity.name, "datetime");
+    assert_eq!(entries[1].identity.name, "NaT");
     assert_eq!(DATETIME_CATALOG_ENTRY.identity.name, "datetime");
     assert_eq!(
         DATETIME_CATALOG_ENTRY.bindings,

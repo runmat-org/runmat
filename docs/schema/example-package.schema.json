@@ -76,6 +76,10 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "file": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "start": {
                   "type": "string",
                   "minLength": 1

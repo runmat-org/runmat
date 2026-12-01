@@ -37,11 +37,13 @@ fn lexical_reads_reuse_unchanged_generations_and_preserve_prior_operands() {
         let (environment, _roots) =
             runmat_runtime::call::lexical::allocate_environment(None).unwrap();
         runmat_runtime::call::lexical::reserve_owned_binding(&environment, BindingId(0)).unwrap();
-        state.function.lexical_bindings.push(NativeLexicalBinding {
-            binding: BindingId(0),
-            local: NativeLocalId(0),
-            kind: NativeLexicalBindingKind::Owned,
-        });
+        std::rc::Rc::make_mut(&mut state.function)
+            .lexical_bindings
+            .push(NativeLexicalBinding {
+                binding: BindingId(0),
+                local: NativeLocalId(0),
+                kind: NativeLexicalBindingKind::Owned,
+            });
         state.lexical_environment = Some(environment.clone());
         runmat_runtime::call::lexical::write_owned_binding(
             &environment,
@@ -163,7 +165,7 @@ fn missing_canonical_global_replaces_an_old_frame_snapshot_with_empty() {
 fn global_deoptimization_refreshes_only_the_alias_not_a_shared_ssa_operand() {
     runmat_gc::gc_test_context(|| {
         let mut state = omitted_input_state();
-        state.function.id = runmat_types::FunctionId(77);
+        std::rc::Rc::make_mut(&mut state.function).id = runmat_types::FunctionId(77);
         let runtime = state.runtime.clone();
         let _scope = runtime.enter();
         state.declare_global(0, "x".into()).unwrap();
@@ -174,7 +176,9 @@ fn global_deoptimization_refreshes_only_the_alias_not_a_shared_ssa_operand() {
         state.set_local(0, old).unwrap();
         state.values.insert(NativeValueId(1), old);
         let terminator = state.function.blocks[0].terminator.clone();
-        state.function.expected_sites.push(terminator.site.clone());
+        std::rc::Rc::make_mut(&mut state.function)
+            .expected_sites
+            .push(terminator.site.clone());
         let resume_request = state
             .resume_request_for_block(state.function.entry)
             .unwrap();
@@ -749,11 +753,14 @@ fn native_ordered_inputs_keep_caller_ordinals_without_extra_locals() {
         for (reference, expected) in direct.into_iter().zip(&supplied) {
             assert_eq!(state.arena.get(reference).unwrap(), expected);
         }
+        // A deoptimizing ordered frame transfers by MIR local and keeps the
+        // original caller count; ignored positions own no local.
         let end = state.function.blocks[0].terminator.clone();
-        assert!(matches!(
-            state.materialize_deoptimization(&end.frame_state, &end.site),
-            Err(NativeExecutorError::Executable(_))
-        ));
+        let frame = state
+            .materialize_deoptimization(&end.frame_state, &end.site)
+            .expect("ordered frames materialize for the interpreter");
+        assert_eq!(frame.supplied_inputs, 5);
+        assert!(frame.missing_input_locals.is_empty());
     });
 }
 

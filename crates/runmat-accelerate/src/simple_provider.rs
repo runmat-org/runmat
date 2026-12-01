@@ -1807,7 +1807,7 @@ pub struct InProcessProvider {
     id_limit: u64,
     telemetry: AccelTelemetry,
     sparse: sparse::SparseState,
-    capability_snapshot: OnceCell<runmat_accelerate_api::ProviderCapabilitySnapshot>,
+    capability_snapshot: OnceCell<runmat_accelerate_api::RetainedProviderCapability>,
 }
 
 impl InProcessProvider {
@@ -1831,7 +1831,9 @@ impl InProcessProvider {
         let mut snapshot = crate::placement::in_process_capability_snapshot(&provider);
         snapshot.sparse = Some(sparse::capabilities());
         // Construction has exclusive access; this cannot race a later revision.
-        let _ = provider.capability_snapshot.set(snapshot);
+        let retained = runmat_accelerate_api::RetainedProviderCapability::new(snapshot)
+            .expect("provider capability snapshot must serialize");
+        let _ = provider.capability_snapshot.set(retained);
         provider
     }
 
@@ -3900,13 +3902,22 @@ impl AccelProvider for InProcessProvider {
         self.capability_snapshot
             .get()
             .expect("provider capability snapshot initialized at construction")
+            .snapshot()
             .clone()
     }
 
     fn capability_snapshot_ref(
         &self,
     ) -> Option<&runmat_accelerate_api::ProviderCapabilitySnapshot> {
-        self.capability_snapshot.get()
+        self.capability_snapshot
+            .get()
+            .map(runmat_accelerate_api::RetainedProviderCapability::snapshot)
+    }
+
+    fn capability_snapshot_digest(&self) -> Option<runmat_execution::Digest> {
+        self.capability_snapshot
+            .get()
+            .map(runmat_accelerate_api::RetainedProviderCapability::digest)
     }
 
     fn query_feasibility(

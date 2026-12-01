@@ -4,7 +4,7 @@
 //! A circuit is two source files, the schematic (`io.circuit`) and its board
 //! (`io.circuit.layout`), plus the lock that pins auto-annotated designators
 //! (`io.circuit.lock`, [`LockSection`] text). Either source opens the same design:
-//! - a layout names its schematic with `use circuit <name> from "<file>"`;
+//! - a layout imports its schematic: `import { io } from "./io.circuit"`;
 //! - a schematic's board is the sibling `<stem>.circuit.layout`.
 //!
 //! The caller reads files; the runtime never touches a file system. [`dependencies`] lists
@@ -33,8 +33,8 @@ use crate::syntax::board_edit::{self, BoardEdit, EditFailure, SourceChange};
 use crate::syntax::circuit_edit::diff_circuit;
 use crate::syntax::{parse_circuit, resolve_uses};
 use crate::zone::fill_zones;
-use runmat_design_syntax::edit::TextEdit;
-use runmat_design_syntax::{parse_source, Dialect, FeaSyntaxDiagnostic};
+use runmat_language::edit::TextEdit;
+use runmat_language::{parse_source, Dialect, FeaSyntaxDiagnostic};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,6 +47,7 @@ mod context_edit;
 mod coupled;
 pub mod delta;
 mod edit;
+mod edit_form;
 mod fabrication;
 mod kicad;
 mod library_edit;
@@ -66,6 +67,7 @@ mod stitch;
 mod teardrops;
 pub use edit::*;
 use edit::{board_edit, failure};
+pub use edit_form::{edit_form, EditForm};
 pub use fabrication::*;
 pub use kicad::*;
 pub use rules::*;
@@ -74,6 +76,8 @@ pub use session::{Session, SessionTimings, Since};
 pub const CIRCUIT_SUFFIX: &str = ".circuit";
 pub const LAYOUT_SUFFIX: &str = ".circuit.layout";
 pub const LOCK_SUFFIX: &str = ".circuit.lock";
+/// A module: shared declarations, such as library footprints, symbols and parts.
+pub const MODULE_SUFFIX: &str = ".module";
 
 /// Workspace path → file text: the files a source needs, as the caller read them.
 pub type Files = BTreeMap<String, String>;
@@ -94,7 +98,14 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
-    fn error(path: &str, text: Option<&str>, start: usize, end: usize, message: String) -> Self {
+    fn error(
+        code: &str,
+        path: &str,
+        text: Option<&str>,
+        start: usize,
+        end: usize,
+        message: String,
+    ) -> Self {
         let (start, end) = match text {
             Some(t) => (utf16_offset(t, start), utf16_offset(t, end)),
             None => (0, 0),
@@ -105,22 +116,19 @@ impl Diagnostic {
             end,
             severity: "error".into(),
             message,
-            code: None,
+            code: Some(code.to_string()),
         }
     }
 
     fn syntax(path: &str, text: &str, d: &FeaSyntaxDiagnostic) -> Self {
-        let mut out = Self::error(
+        Self::error(
+            d.stable_code(),
             path,
             Some(text),
             d.span.start,
             d.span.end,
             d.message.clone(),
-        );
-        if d.kind == runmat_design_syntax::FeaSyntaxDiagnosticKind::UnitMismatch {
-            out.code = Some("circuit.value.unit".into());
-        }
-        out
+        )
     }
 }
 
@@ -185,41 +193,16 @@ fn file_change(path: &str, old: &str, change: SourceChange) -> FileChange {
  * Paths
  * --------------------------------------------------------------------------------------------- */
 
-/// `from` resolved against the folder of `base` (a file path), with `.` and `..` removed.
-pub fn resolve_path(base: &str, from: &str) -> String {
-    let joined = if from.starts_with('/') {
-        from.to_owned()
-    } else {
-        match base.rsplit_once('/') {
-            Some((dir, _)) => format!("{dir}/{from}"),
-            None => from.to_owned(),
-        }
-    };
-    let absolute = joined.starts_with('/');
-    let mut parts: Vec<&str> = Vec::new();
-    for part in joined.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                if parts.last().is_some_and(|p| *p != "..") {
-                    parts.pop();
-                } else if !absolute {
-                    parts.push("..");
-                }
-            }
-            p => parts.push(p),
-        }
-    }
-    let body = parts.join("/");
-    if absolute {
-        format!("/{body}")
-    } else {
-        body
-    }
-}
+/// `from` resolved against the folder of `base` (a file path), shared with every design file type.
+pub use runmat_language::semantic::workspace_path::resolve_path;
 
 pub fn is_layout(path: &str) -> bool {
     path.to_ascii_lowercase().ends_with(LAYOUT_SUFFIX)
+}
+
+/// Whether `path` is a `.module` file.
+pub fn is_module(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(MODULE_SUFFIX)
 }
 
 /// `io.circuit` → `io.circuit.layout`.
@@ -231,10 +214,20 @@ pub fn layout_path_for(circuit: &str) -> String {
 /// the circuit's first `.circuit.layout` with the outline in it.
 pub(super) const STARTS_BOARD: &str = "board.outline";
 
-/// The layout a circuit's first board starts from: the circuit it lays out and an empty board,
-/// in the form the starter files take (`runmat 0.7`, `std 1`).
-pub(super) fn starter_layout(circuit_name: &str) -> String {
-    format!("runmat 0.7\nstd 1\n\nuse circuit {circuit_name}\n\nlayout {circuit_name} {{\n}}\n")
+/// The layout a circuit's first board starts from: the import of the circuit it lays out (the
+/// sibling `.circuit` file of `layout_path`) and an empty board.
+pub(super) fn starter_layout(layout_path: &str, circuit_name: &str) -> String {
+    let file = layout_path.rsplit('/').next().unwrap_or(layout_path);
+    let circuit_file = file.strip_suffix(".layout").unwrap_or(file);
+    let name = if runmat_language::json::is_identifier(circuit_name) {
+        circuit_name.to_owned()
+    } else {
+        runmat_language::json::quote(circuit_name)
+    };
+    format!(
+        "import {{ {name} }} from {}\n\nlayout {name} {{\n    circuit = {name}\n}}\n",
+        runmat_language::json::quote(&format!("./{circuit_file}"))
+    )
 }
 
 /// Runs `run` with the starter layout beside the circuit, then turns the layout's change into
@@ -250,7 +243,10 @@ where
     F: FnOnce(&Files) -> Result<EditOutput, EditError>,
 {
     let mut with_layout = files.clone();
-    with_layout.insert(layout_path.to_owned(), starter_layout(circuit_name));
+    with_layout.insert(
+        layout_path.to_owned(),
+        starter_layout(layout_path, circuit_name),
+    );
     let mut out = run(&with_layout)?;
     for change in out.files.iter_mut().filter(|c| c.path == layout_path) {
         change.edits = vec![Utf16Edit {
@@ -277,9 +273,9 @@ fn stem(circuit: &str) -> &str {
     }
 }
 
-/// The `use` lines at the head of a source, read without parsing the rest (a 10 MB layout's
-/// head is a few lines).
-fn head_uses(dialect: Dialect, text: &str) -> Vec<runmat_design_syntax::document::UseItem> {
+/// The imports at the head of a source, read without parsing the rest (a 10 MB layout's head is
+/// a few lines). Each name's kind is empty: the file it names declares it.
+fn head_uses(dialect: Dialect, text: &str) -> Vec<runmat_language::document::UseItem> {
     let mut end = 0;
     for line in text.split_inclusive('\n') {
         let t = line.trim_start();
@@ -298,51 +294,86 @@ fn head_uses(dialect: Dialect, text: &str) -> Vec<runmat_design_syntax::document
         .items()
         .into_iter()
         .filter_map(|item| match item {
-            runmat_design_syntax::ast::Item::Use(u) => crate::syntax::board::use_item(&u).ok(),
+            runmat_language::ast::Item::Import(i) => crate::syntax::board::import_uses(&i).ok(),
             _ => None,
         })
+        .flatten()
         .collect()
 }
 
-/// A layout's `use circuit <name>` line.
-fn layout_use(
-    uses: &[runmat_design_syntax::document::UseItem],
-) -> Option<&runmat_design_syntax::document::UseItem> {
-    uses.iter()
-        .find(|u| u.symbol.as_ref().is_some_and(|(kind, _)| kind == "circuit"))
+/// A layout's `circuit = <name>` field, by a line scan of `text` (a board file is large, and
+/// this runs before every compile): the first line that is the field.
+fn circuit_field(text: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let rest = line
+            .trim_start()
+            .strip_prefix(crate::syntax::layout::words::CIRCUIT)?
+            .trim_start()
+            .strip_prefix('=')?
+            .trim();
+        let name = match rest.strip_prefix('"') {
+            Some(quoted) => quoted.strip_suffix('"')?,
+            None => rest,
+        };
+        (!name.is_empty()).then(|| name.to_owned())
+    })
 }
 
-/// The circuit file a layout lays out: its `use circuit <name>` line, resolved through the
-/// folder scope among `files`. `None` without the line.
+/// A layout's import of its circuit: the import that gives the name its `circuit = <name>`
+/// field names.
+fn layout_use<'u>(
+    uses: &'u [runmat_language::document::UseItem],
+    text: &str,
+) -> Option<&'u runmat_language::document::UseItem> {
+    let name = circuit_field(text)?;
+    uses.iter().find(|u| {
+        u.alias
+            .as_deref()
+            .or(u.symbol.as_ref().map(|(_, n)| n.as_str()))
+            == Some(name.as_str())
+    })
+}
+
+/// The circuit file a layout lays out: the file its circuit's import names, or the `.circuit`
+/// file in the imported folder that declares the circuit, among `files`. `None` without the
+/// `circuit` field or its import.
 fn layout_circuit(
     path: &str,
-    uses: &[runmat_design_syntax::document::UseItem],
+    text: &str,
+    uses: &[runmat_language::document::UseItem],
     files: &Files,
 ) -> Option<Result<String, String>> {
-    let u = layout_use(uses)?;
+    let u = layout_use(uses, text)?;
     let (_, name) = u.symbol.as_ref()?;
     Some(modules::locate(path, "circuit", name, &u.from, files))
 }
 
 /// The files `path` needs, beyond itself: for a layout, the folder its circuit is named in
-/// (written `<folder>/`, for the host to list); for a circuit, the folders its `use` lines
+/// (written `<folder>/`, for the host to list); for a circuit, the folders and files its imports
 /// name, its lock and its sibling layout. The caller reads each that exists (each file of a
 /// listed folder) and asks again for each file it read, until nothing is new; a circuit read
 /// that way names its own lock.
 pub fn dependencies(path: &str, text: &str) -> Vec<String> {
     let mut out = Vec::new();
     if is_layout(path) {
-        if let Some(u) = layout_use(&head_uses(Dialect::CircuitLayout, text)) {
+        if let Some(u) = layout_use(&head_uses(Dialect::CircuitLayout, text), text) {
             out.extend(modules::folder_dependencies(path, &u.from));
         }
-    } else if path.to_ascii_lowercase().ends_with(CIRCUIT_SUFFIX) {
-        for u in head_uses(Dialect::Circuit, text) {
-            if u.symbol.as_ref().is_some_and(|(kind, _)| kind != "library") {
+    } else if path.to_ascii_lowercase().ends_with(CIRCUIT_SUFFIX) || is_module(path) {
+        let dialect = if is_module(path) {
+            Dialect::Module
+        } else {
+            Dialect::Circuit
+        };
+        for u in head_uses(dialect, text) {
+            if u.symbol.is_some() {
                 out.extend(modules::folder_dependencies(path, &u.from));
             }
         }
-        out.push(lock_path_for(path));
-        out.push(layout_path_for(path));
+        if !is_module(path) {
+            out.push(lock_path_for(path));
+            out.push(layout_path_for(path));
+        }
         // The footprint files its `part` declarations open in place, and the libraries it uses.
         if let Some(design) = parse_circuit(path, text).design {
             out.extend(libraries::library_dependencies(path, &design));
@@ -369,8 +400,8 @@ pub fn dependencies(path: &str, text: &str) -> Vec<String> {
     out
 }
 
-/// [`dependencies`] resolved among `files`, which hold the listed folders' files: each design a
-/// `use` line names becomes the `.circuit` file declaring it (a layout's circuit, a circuit's
+/// [`dependencies`] resolved among `files`, which hold the listed folders' files: each design an
+/// import names becomes the `.circuit` file declaring it (a layout's circuit, a circuit's
 /// sheets and sub-circuits), and the folder listings drop out. A name that doesn't resolve
 /// adds nothing; the compile reports it.
 pub fn dependency_files(path: &str, text: &str, files: &Files) -> Vec<String> {
@@ -380,6 +411,8 @@ pub fn dependency_files(path: &str, text: &str, files: &Files) -> Vec<String> {
         .collect();
     let dialect = if is_layout(path) {
         Dialect::CircuitLayout
+    } else if is_module(path) {
+        Dialect::Module
     } else {
         Dialect::Circuit
     };
@@ -387,9 +420,10 @@ pub fn dependency_files(path: &str, text: &str, files: &Files) -> Vec<String> {
         let Some((kind, name)) = &u.symbol else {
             continue;
         };
-        if kind == "library" || (is_layout(path) && kind != "circuit") {
+        if kind == "library" {
             continue;
         }
+        let kind = if is_layout(path) { "circuit" } else { kind };
         if let Ok(file) = modules::locate(path, kind, name, &u.from, files) {
             out.push(file);
         }
@@ -422,7 +456,7 @@ fn pool(design: &Design, circuit_path: &str, files: &Files) -> Result<Pool, Stri
     )
 }
 
-/// A library `.circuit` compiled on its own: its used libraries resolve and its declarations
+/// A library `.module` compiled on its own: its used libraries resolve and its declarations
 /// pass the library checks. `None` when `path` isn't a library (or doesn't parse; the design
 /// compile reports that).
 fn compile_library(path: &str, text: &str, files: &Files) -> Option<CompileOutput> {
@@ -435,7 +469,14 @@ fn compile_library(path: &str, text: &str, files: &Files) -> Option<CompileOutpu
         Ok((scope, _)) => {
             for message in libraries::library_findings(path, &own, &scope, files) {
                 let at = finding_span(text, &message);
-                diagnostics.push(Diagnostic::error(path, Some(text), at.0, at.1, message));
+                diagnostics.push(Diagnostic::error(
+                    "circuit.library.invalid",
+                    path,
+                    Some(text),
+                    at.0,
+                    at.1,
+                    message,
+                ));
             }
         }
         Err(e) => diagnostics.push(library_error(path, text, files, e)),
@@ -462,10 +503,17 @@ fn finding_span(text: &str, message: &str) -> (usize, usize) {
 }
 
 /// A library error as a diagnostic in `path`: where it happened when that is `path`, else on
-/// `path`'s first library `use` line, naming the file it happened in.
+/// `path`'s first library import, naming the file it happened in.
 fn library_error(path: &str, text: &str, files: &Files, e: libraries::LibraryError) -> Diagnostic {
     if e.file == path {
-        return Diagnostic::error(path, Some(text), e.start, e.end, e.message);
+        return Diagnostic::error(
+            "circuit.library.unresolved",
+            path,
+            Some(text),
+            e.start,
+            e.end,
+            e.message,
+        );
     }
     let _ = files;
     let at = text
@@ -473,6 +521,7 @@ fn library_error(path: &str, text: &str, files: &Files, e: libraries::LibraryErr
         .map(|i| (i, text[i..].find('\n').map_or(text.len(), |n| i + n)))
         .unwrap_or((0, 0));
     Diagnostic::error(
+        "circuit.library.unresolved",
         path,
         Some(text),
         at.0,
@@ -490,7 +539,7 @@ struct Layout {
 struct Project {
     circuit_path: String,
     circuit_text: String,
-    /// The file's own design, before `use` lines bring sheets in.
+    /// The file's own design, before its imports bring sheets in.
     own: Design,
     design: Design,
     pool: Pool,
@@ -603,7 +652,7 @@ fn load(
     load_with(path, text, files, options, true)
 }
 
-/// The resolved design (with its `use` lines brought in) and part pool of a `.circuit` or
+/// The resolved design (with its imports brought in) and part pool of a `.circuit` or
 /// `.circuit.layout`, for consumers such as circuit simulation.
 pub fn design_and_pool(
     path: &str,
@@ -631,19 +680,21 @@ fn load_with(
                 .map(|d| Diagnostic::syntax(path, text, d))
                 .collect());
         }
-        let circuit = match layout_circuit(path, &parsed.uses, files) {
+        let circuit = match layout_circuit(path, text, &parsed.uses, files) {
             Some(Ok(circuit)) => circuit,
             Some(Err(message)) => {
-                let span = layout_use(&parsed.uses).map(|u| u.span).unwrap_or_default();
-                return Err(vec![Diagnostic::error(path, Some(text), span.start, span.end, message)]);
+                let span = layout_use(&parsed.uses, text)
+                    .map(|u| u.span)
+                    .unwrap_or_default();
+                return Err(vec![Diagnostic::error("circuit.layout.circuit_import", path, Some(text), span.start, span.end, message)]);
             }
             None => {
-                return Err(vec![Diagnostic::error(
+                return Err(vec![Diagnostic::error("circuit.layout.circuit_import", 
                     path,
                     Some(text),
                     0,
                     0,
-                    "a layout names its schematic with `use circuit <name>` (from its folder, or `from \"./<folder>\"`)"
+                    "a layout imports its schematic and names it: `import { <circuit> } from \"./<circuit>.circuit\"`, then `circuit = <circuit>` in the layout"
                         .into(),
                 )])
             }
@@ -683,11 +734,12 @@ fn load_with(
     } else {
         files.get(&circuit_path).cloned().ok_or_else(|| {
             vec![Diagnostic::error(
+                "circuit.file.unreadable",
                 path,
                 Some(text),
                 0,
                 0,
-                format!("{circuit_path} can't be read; the layout's `use circuit` line names its circuit"),
+                format!("{circuit_path} can't be read; the layout's import names its circuit"),
             )]
         })?
     };
@@ -708,6 +760,7 @@ fn load_with(
             .iter()
             .map(|(k, m)| {
                 Diagnostic::error(
+                    "design.value.failed",
                     &circuit_path,
                     Some(&circuit_text),
                     at(k).0,
@@ -717,19 +770,26 @@ fn load_with(
             })
             .collect();
         if !filled.pending.is_empty() {
-            let mut d = Diagnostic::error(&circuit_path, None, 0, 0, values::PENDING_VALUES.into());
+            let mut d = Diagnostic::error(
+                "design.pending",
+                &circuit_path,
+                None,
+                0,
+                0,
+                values::PENDING_VALUES.into(),
+            );
             d.severity = "info".into();
             out.push(d);
         }
         return Err(out);
     }
     if own.library {
-        return Err(vec![Diagnostic::error(
+        return Err(vec![Diagnostic::error("circuit.module.no_circuit", 
             &circuit_path,
             Some(&circuit_text),
             0,
             0,
-            format!("{circuit_path} is a library: it holds footprints, symbols and parts, and no circuit"),
+            format!("{circuit_path} is a module: it holds footprints, symbols and parts, and no circuit"),
         )]);
     }
     let mut design = match libraries::resolve(&circuit_path, &circuit_text, &own, files) {
@@ -741,6 +801,7 @@ fn load_with(
         for message in crate::library::checks::footprint_findings(name, f) {
             let at = finding_span(&circuit_text, &message);
             used_errors.push(Diagnostic::error(
+                "circuit.footprint.invalid",
                 &circuit_path,
                 Some(&circuit_text),
                 at.0,
@@ -758,6 +819,7 @@ fn load_with(
     };
     if let Err(message) = resolve_uses(&mut design, &loader) {
         used_errors.push(Diagnostic::error(
+            "circuit.library.unresolved",
             &circuit_path,
             Some(&circuit_text),
             0,
@@ -788,12 +850,21 @@ fn load_with(
     let lock_path = lock_path_for(&circuit_path);
     let lock_text = files.get(&lock_path).cloned();
     let mut lock = match &lock_text {
-        Some(t) => LockSection::from_text(t)
-            .map_err(|m| vec![Diagnostic::error(&lock_path, Some(t), 0, 0, m)])?,
+        Some(t) => LockSection::from_text(t).map_err(|m| {
+            vec![Diagnostic::error(
+                "circuit.lock.invalid",
+                &lock_path,
+                Some(t),
+                0,
+                0,
+                m,
+            )]
+        })?,
         None => LockSection::default(),
     };
     let pool = pool(&design, &circuit_path, files).map_err(|m| {
         vec![Diagnostic::error(
+            "circuit.library.unresolved",
             &circuit_path,
             Some(&circuit_text),
             0,
@@ -867,6 +938,7 @@ pub fn compile(path: &str, text: &str, files: &Files, options: &CompileOptions) 
         &project.pool,
         &erc,
         &findings,
+        &project.lock,
     );
     values::note_files(&mut index, files);
     let mut diagnostics = Vec::new();
@@ -879,6 +951,7 @@ pub fn compile(path: &str, text: &str, files: &Files, options: &CompileOptions) 
         let (mut rules, errors) = BoardRules::for_board(&board);
         for e in errors {
             diagnostics.push(Diagnostic::error(
+                "circuit.board.rules",
                 &layout.path,
                 Some(&layout.text),
                 0,
@@ -931,6 +1004,7 @@ pub fn check(path: &str, text: &str, files: &Files, options: &CompileOptions) ->
         &project.pool,
         &erc,
         &findings,
+        &project.lock,
     );
     values::note_files(&mut index, files);
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
@@ -949,14 +1023,21 @@ pub fn check(path: &str, text: &str, files: &Files, options: &CompileOptions) ->
             end: utf16_offset(text, finding.source.end as usize),
             severity: severity.into(),
             message: format!("{} ({})", finding.message, finding.code),
-            code: None,
+            code: Some(finding.code.clone()),
         });
     }
     if let Some(layout) = project.layout.as_ref().filter(|l| l.path == path) {
         if let Some(board) = &layout.parsed.board {
             let (_, errors) = BoardRules::for_board(board);
             for e in errors {
-                diagnostics.push(Diagnostic::error(path, Some(text), 0, 0, format!("{e:?}")));
+                diagnostics.push(Diagnostic::error(
+                    "circuit.board.rules",
+                    path,
+                    Some(text),
+                    0,
+                    0,
+                    format!("{e:?}"),
+                ));
             }
         }
     }

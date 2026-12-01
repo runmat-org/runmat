@@ -989,7 +989,7 @@ fn an_imported_project_keeps_its_net_classes_and_rules() {
     // They must not be reclassified as deliberately footprint-free field devices.
     let expected: Vec<String> = ["Amp:LM358-LM358", "Connector:Conn_01x02-DATA"]
         .into_iter()
-        .map(|part| format!("part `{part}` needs its `package`: a footprint, or `package = none` for a part wired in the field"))
+        .map(|part| format!("part `{part}` needs its `package`: a footprint, or `wiring = field` for a part wired in the field"))
         .collect();
     let parsed = runmat_circuit::syntax::parse_circuit("io.circuit", circuit);
     let errors: Vec<_> = parsed

@@ -25,6 +25,11 @@ impl InterpreterTiming {
         }
     }
 
+    /// Host span timing was requested for this interpreter.
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
     pub fn note_host_instr(&mut self, pc: usize) {
         if !self.enabled {
             return;
@@ -96,6 +101,10 @@ pub struct InterpreterTiming;
 impl InterpreterTiming {
     pub fn new() -> Self {
         Self
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        false
     }
 
     pub fn note_host_instr(&mut self, _pc: usize) {}

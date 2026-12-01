@@ -48,7 +48,9 @@ mod scoped_cache_tests {
 
     #[test]
     fn cache_hit_cannot_revive_an_expired_scoped_evaluator() {
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let payload = || Value::Cell(CellArray::new(vec![Value::Num(3.0)], 1, 1).unwrap());
         let mut calls = 0;
         let result = futures::executor::block_on(scoped_callable::drive(
@@ -1377,7 +1379,9 @@ mod tests {
             }
         }
         let ledger = ManagedHostEffectLedger::new(1 << 20);
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (receiver, _binding) = memoized();
         let context =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
@@ -1794,7 +1798,9 @@ mod tests {
     #[test]
     fn memoize_returns_shared_handle_for_same_function() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_memoize_registry_for_test();
 
         let (first, _first_bound) = memoized();
@@ -1810,7 +1816,9 @@ mod tests {
     #[test]
     fn repeated_call_hits_cache_for_same_inputs_and_nargout() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _runmat = crate::compatibility::push_runmat_extensions_enabled(true);
         reset_memoize_registry_for_test();
         let counter = Arc::new(Mutex::new(0usize));
@@ -1834,7 +1842,9 @@ mod tests {
     #[test]
     fn nan_inputs_match_existing_cache_entry() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _runmat = crate::compatibility::push_runmat_extensions_enabled(true);
         reset_memoize_registry_for_test();
         let counter = Arc::new(Mutex::new(0usize));
@@ -1856,7 +1866,9 @@ mod tests {
     #[test]
     fn requested_output_count_is_part_of_cache_key() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_memoize_registry_for_test();
         let counter = Arc::new(Mutex::new(0usize));
         let _guard = crate::user_functions::install_semantic_function_invoker(Some(
@@ -1887,7 +1899,9 @@ mod tests {
     #[test]
     fn feval_invalid_count_has_no_effect_and_shortage_is_not_cached_or_replayed() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_memoize_registry_for_test();
         let counter = Arc::new(Mutex::new(0usize));
         let _guard = crate::user_functions::install_semantic_function_invoker(Some(
@@ -1953,7 +1967,9 @@ mod tests {
     #[test]
     fn cancelled_memoized_feval_restores_output_scope_without_publishing() {
         use std::future::Future;
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_memoize_registry_for_test();
         let runtime = crate::user_functions::test_support::exact_fixture_runtime();
         let _entry = runtime.enter();
@@ -2012,7 +2028,9 @@ mod tests {
     #[test]
     fn disabled_memoized_function_bypasses_cache_and_stats() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _runmat = crate::compatibility::push_runmat_extensions_enabled(true);
         reset_memoize_registry_for_test();
         let counter = Arc::new(Mutex::new(0usize));
@@ -2042,7 +2060,9 @@ mod tests {
     #[test]
     fn cache_size_evicts_oldest_entries() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _runmat = crate::compatibility::push_runmat_extensions_enabled(true);
         reset_memoize_registry_for_test();
         let counter = Arc::new(Mutex::new(0usize));
@@ -2076,7 +2096,9 @@ mod tests {
     #[test]
     fn clear_cache_and_clear_all_reset_counters() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _runmat = crate::compatibility::push_runmat_extensions_enabled(true);
         reset_memoize_registry_for_test();
         let counter = Arc::new(Mutex::new(0usize));
@@ -2115,7 +2137,9 @@ mod tests {
     #[test]
     fn rejects_non_function_handle() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_memoize_registry_for_test();
         let err = block_on(memoize_builtin(None, Value::Num(1.0))).expect_err("expected error");
         assert_eq!(err.identifier(), Some("RunMat:memoize:InvalidFunction"));
@@ -2125,7 +2149,9 @@ mod tests {
     #[test]
     fn invalid_cache_size_errors_before_dispatch() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _runmat = crate::compatibility::push_runmat_extensions_enabled(true);
         reset_memoize_registry_for_test();
         let (f, _bound) = memoized();
@@ -2158,7 +2184,9 @@ mod tests {
     #[test]
     fn member_access_returns_properties_and_stats() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_memoize_registry_for_test();
         let (f, _bound) = memoized();
 
@@ -2183,7 +2211,9 @@ mod tests {
     #[test]
     fn internal_cache_property_is_not_exposed_as_public_member() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_memoize_registry_for_test();
         let (f, _bound) = memoized();
 
@@ -2201,7 +2231,9 @@ mod tests {
     #[test]
     fn invalidated_memoized_handle_is_rejected() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_memoize_registry_for_test();
         let (f, _bound) = memoized();
         let Value::HandleObject(handle) = &f else {
@@ -2218,7 +2250,9 @@ mod tests {
     #[test]
     fn handle_valued_outputs_are_reported_from_object_backed_cache() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
-        let _lock = MEMOIZE_TEST_LOCK.lock().unwrap();
+        let _lock = MEMOIZE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _runmat = crate::compatibility::push_runmat_extensions_enabled(true);
         reset_memoize_registry_for_test();
         let _guard =

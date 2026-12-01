@@ -29,7 +29,13 @@ crossbeam-utils = "0.8"
 libc = "0.2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 tempfile = "3.10"
-tokio = { version = "1.36", features = ["rt"] }
+tokio = { version = "1.36", features = ["rt", "rt-multi-thread", "time"] }
+# Object storage for remote locations (s3://, gs://, wasbs://, hdfs://, https://).
+# 0.57 is the newest release that builds on the pinned 1.90 toolchain.
+opendal = { version = "=0.57.0", default-features = false, features = [
+    "services-s3", "services-gcs", "services-azblob", "services-hdfs-native", "services-http",
+    "reqwest-rustls-tls", "executors-tokio", "layers-retry", "layers-timeout",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1.1.4", features = ["fs"] }
@@ -53,9 +59,17 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3"
 
+[features]
+# The object-storage contract (`remote_location::contract`) for transport tests.
+test-contract = []
+
 [dev-dependencies]
 tempfile = "3.10"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tokio = { version = "1.36", features = ["macros", "rt-multi-thread"] }
 axum = "0.7"
+
+[[test]]
+name = "remote_locations"
+required-features = ["test-contract"]

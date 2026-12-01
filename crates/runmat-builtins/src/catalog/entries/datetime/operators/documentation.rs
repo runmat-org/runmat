@@ -5,12 +5,12 @@ const SOURCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
 };
 const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection { heading:"Actual result and operand classes", paragraphs:&[
-        "The left receiver must be a datetime value. Unzoned comparisons accept another unzoned datetime or host real numeric/logical serial dates, and return double 0/1. Zoned comparisons order exact UTC instants regardless of the displayed offsets, and return logical values. Text, duration, calendarDuration and handle-object comparisons are unavailable.",
+        "The left receiver must be a datetime value. Unzoned comparisons accept another unzoned datetime or host real numeric/logical serial dates. Zoned comparisons order exact UTC instants regardless of the displayed offsets. Every comparison returns a logical array (datetime.html, \"Comparison\"). Text, duration, calendarDuration and handle-object comparisons are unavailable.",
         "Addition accepts duration, calendarDuration or host real numeric/logical day counts and returns datetime. It does not accept datetime on the right. Subtracting a datetime returns the elapsed time as a duration in hh:mm:ss format; subtracting duration, calendarDuration or numeric/logical day counts returns datetime. Arithmetic preserves the left Format property and constructs results through the actual selected Runtime context.",
         "Native single and integer numeric operands enter binary64 host serial arithmetic. Native integer RHS values are checked exactly against [-1000000000,1000000000] before conversion. Logical RHS values use the declared datetime logical-input extension; compatibility mode rejects that extension. The existing raw numeric method forms are RunMat behavior and are not gated by the constructor-only implicit-datenum extension.",
     ] },
     BuiltinDocumentationSection { heading:"Geometry and comparisons", paragraphs:&[
-        "A one-element operand expands to the other operand. Otherwise full non-scalar shapes must match exactly, including empty axes and low-rank storage. A zoned comparison of one element returns a logical scalar; an unzoned comparison of one element returns a double scalar, and a datetime difference of one element returns a scalar duration. Empty results retain their full shape.",
+        "A one-element operand expands to the other operand. Otherwise full non-scalar shapes must match exactly, including empty axes and low-rank storage. A comparison of one element returns a logical scalar, and a datetime difference of one element returns a scalar duration. Empty results retain their full shape.",
         "Finite equality retains the existing absolute tolerance of 1e-12 serial days. Inequality is the complement of that equality relation. Missing/NaN serials are unequal to everything including themselves, while equal-sign infinities compare equal. Ordering uses the stored binary64 ordering and is false when either operand is NaN.",
         "Calendar-relative shifts apply integral month offsets with month-end clamping, then day offsets. Calendar month/day range validation and civil calendar limits remain those of the existing host calendar owner. Time-zone/time-standard and full MATLAB NaT construction/display parity are not established by this method migration.",
     ] },
@@ -38,7 +38,7 @@ macro_rules! doc {
                     verification:BuiltinExampleVerification::Assertions {source:$second_oracle} },
             ],
             example_exemption:None,faqs:&[
-                BuiltinDocumentationFaq {question:"What class do comparisons return?",answer:"Comparisons of two zoned datetime values return logical values. Unzoned datetime comparisons return double 0 or 1."},
+                BuiltinDocumentationFaq {question:"What class do comparisons return?",answer:"Logical values, for zoned and unzoned datetimes alike."},
                 BuiltinDocumentationFaq {question:"What does subtracting two dates return?",answer:"A duration holding the elapsed time, displayed in hh:mm:ss format; days(t2 - t1) gives the number of days. Subtracting a duration or calendarDuration instead returns a shifted datetime."},
             ],
             links:&[
@@ -54,7 +54,7 @@ macro_rules! doc {
                     BuiltinEvidenceReference {kind:BuiltinEvidenceKind::UnitTest,label:"Runtime method classes, full shapes, missing-value comparisons and authority",location:"builtins::datetime::operators::binary::tests"},
                 ],notes:&[
                     "First-class documentation for a previously undocumented MethodOnly Runtime registration; no JSON legacy baseline is fabricated or retired.",
-                    "Missing-value inequality and equal-sign infinity equality are repaired against primary MathWorks relational comparison rules, retaining finite tolerance and actual double publication. Native class, shape, placement and finite-allocation limitations remain explicit.",
+                    "Missing-value inequality and equal-sign infinity equality are repaired against primary MathWorks relational comparison rules, retaining finite tolerance. Comparisons publish logical values. Native class, shape, placement and finite-allocation limitations remain explicit.",
                     "Examples contain independent assertions. Source authoring and primary-reference inspection are not fresh compiler, exporter, VM/JIT/AOT or browser execution evidence.",
                 ],
             },introduced:None,status:Some(BuiltinDocumentationStatus::Partial),
@@ -66,54 +66,54 @@ doc!(
     "datetime.eq",
     "Compare datetime values for equality.",
     "a = datetime(2024,1,1); b = datetime(2024,1,2); tf = a == b;",
-    "assert(isa(tf,'double')); assert(tf==0);",
+    "assert(islogical(tf)); assert(tf==0);",
     "a = datetime(2024,1,[1 2]); b = datetime(2024,1,2); tf = a == b;",
-    "assert(isa(tf,'double')); assert(isequal(size(tf),[1 2])); assert(isequal(tf,[0 1]));"
+    "assert(islogical(tf)); assert(isequal(size(tf),[1 2])); assert(isequal(tf,[0 1]));"
 );
 doc!(
     NE_DOC,
     "datetime.ne",
     "Compare datetime values for inequality.",
     "a = datetime(2024,1,1); b = datetime(2024,1,2); tf = a ~= b;",
-    "assert(isa(tf,'double')); assert(tf==1);",
+    "assert(islogical(tf)); assert(tf==1);",
     "a = datetime(2024,1,[1 2]); b = datetime(2024,1,2); tf = a ~= b;",
-    "assert(isa(tf,'double')); assert(isequal(size(tf),[1 2])); assert(isequal(tf,[1 0]));"
+    "assert(islogical(tf)); assert(isequal(size(tf),[1 2])); assert(isequal(tf,[1 0]));"
 );
 doc!(
     LT_DOC,
     "datetime.lt",
     "Compare datetime values with less-than.",
     "a = datetime(2024,1,1); b = datetime(2024,1,2); tf = a < b;",
-    "assert(isa(tf,'double')); assert(tf==1);",
+    "assert(islogical(tf)); assert(tf==1);",
     "a = datetime(2024,1,[1 2]); b = datetime(2024,1,2); tf = a < b;",
-    "assert(isa(tf,'double')); assert(isequal(size(tf),[1 2])); assert(isequal(tf,[1 0]));"
+    "assert(islogical(tf)); assert(isequal(size(tf),[1 2])); assert(isequal(tf,[1 0]));"
 );
 doc!(
     LE_DOC,
     "datetime.le",
     "Compare datetime values with less-than-or-equal.",
     "a = datetime(2024,1,1); b = datetime(2024,1,2); tf = a <= b;",
-    "assert(isa(tf,'double')); assert(tf==1);",
+    "assert(islogical(tf)); assert(tf==1);",
     "a = datetime(2024,1,[1 2]); b = datetime(2024,1,2); tf = a <= b;",
-    "assert(isa(tf,'double')); assert(isequal(size(tf),[1 2])); assert(isequal(tf,[1 1]));"
+    "assert(islogical(tf)); assert(isequal(size(tf),[1 2])); assert(isequal(tf,[1 1]));"
 );
 doc!(
     GT_DOC,
     "datetime.gt",
     "Compare datetime values with greater-than.",
     "a = datetime(2024,1,1); b = datetime(2024,1,2); tf = a > b;",
-    "assert(isa(tf,'double')); assert(tf==0);",
+    "assert(islogical(tf)); assert(tf==0);",
     "a = datetime(2024,1,[1 2]); b = datetime(2024,1,2); tf = a > b;",
-    "assert(isa(tf,'double')); assert(isequal(size(tf),[1 2])); assert(isequal(tf,[0 0]));"
+    "assert(islogical(tf)); assert(isequal(size(tf),[1 2])); assert(isequal(tf,[0 0]));"
 );
 doc!(
     GE_DOC,
     "datetime.ge",
     "Compare datetime values with greater-than-or-equal.",
     "a = datetime(2024,1,1); b = datetime(2024,1,2); tf = a >= b;",
-    "assert(isa(tf,'double')); assert(tf==0);",
+    "assert(islogical(tf)); assert(tf==0);",
     "a = datetime(2024,1,[1 2]); b = datetime(2024,1,2); tf = a >= b;",
-    "assert(isa(tf,'double')); assert(isequal(size(tf),[1 2])); assert(isequal(tf,[0 1]));"
+    "assert(islogical(tf)); assert(isequal(size(tf),[1 2])); assert(isequal(tf,[0 1]));"
 );
 doc!(PLUS_DOC,"datetime.plus","Shift datetime values by fixed or calendar-relative amounts.","a = datetime(2024,1,31); b = a + calmonths(1); c = a + days(1);","assert(isdatetime(b)); assert(year(b)==2024); assert(month(b)==2); assert(day(b)==29); assert(isdatetime(c)); assert(day(c)==1); assert(month(c)==2);","a = datetime(2024,1,1); b = a + int32([1 2]);","assert(isdatetime(b)); assert(isequal(size(b),[1 2])); assert(isequal(day(b),[2 3]));");
 doc!(MINUS_DOC,"datetime.minus","Subtract dates or shift a datetime backwards.","a = datetime(2024,1,3); b = datetime(2024,1,1); elapsed = a - b; shifted = a - days(1);","assert(isduration(elapsed)); assert(days(elapsed)==2); assert(strcmp(elapsed.Format,'hh:mm:ss')); assert(isdatetime(shifted)); assert(day(shifted)==2);","a = datetime(2024,3,31); b = a - calmonths(1); c = a - [1 2];","assert(isdatetime(b)); assert(year(b)==2024); assert(month(b)==2); assert(day(b)==29); assert(isdatetime(c)); assert(isequal(size(c),[1 2])); assert(isequal(day(c),[30 29]));");

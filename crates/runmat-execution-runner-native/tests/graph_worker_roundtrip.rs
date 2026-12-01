@@ -47,6 +47,9 @@ fn run() {
     let authored_test_plugin_only = std::env::args_os()
         .skip(1)
         .any(|argument| argument == OsStr::new("--authored-test-plugin-only"));
+    let minibatchqueue_only = std::env::args_os()
+        .skip(1)
+        .any(|argument| argument == OsStr::new("--minibatchqueue-only"));
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -57,6 +60,7 @@ fn run() {
             test_parallel_suite_only,
             test_parallel_runner_only,
             authored_test_plugin_only,
+            minibatchqueue_only,
         ));
 }
 
@@ -94,6 +98,7 @@ async fn roundtrip(
     test_parallel_suite_only: bool,
     test_parallel_runner_only: bool,
     authored_test_plugin_only: bool,
+    minibatchqueue_only: bool,
 ) {
     let temporary = tempfile::tempdir().expect("isolated worker state");
     let mut config = NativeExecutionConfig::for_current_executable().expect("host inventory");
@@ -111,6 +116,10 @@ async fn roundtrip(
     });
     let mut session = RunMatSession::with_options(false, false).expect("session");
     session.install_execution_services(service.clone());
+    if minibatchqueue_only {
+        minibatchqueue_preprocesses_on_pool_workers(&mut session).await;
+        return;
+    }
     if test_parallel_runner_only {
         selected_runner_produces_typed_parallel_results(&mut session, temporary.path()).await;
         return;
@@ -213,6 +222,7 @@ end"#,
 
     parallel_numerical_callbacks_use_real_selected_workers(&mut session).await;
     parallel_pattern_callbacks_use_real_selected_workers(&mut session).await;
+    minibatchqueue_preprocesses_on_pool_workers(&mut session).await;
 
     retained_constructorless_class_uses_selected_worker_products(&mut session, temporary.path())
         .await;
@@ -387,6 +397,7 @@ end"#
     assert_eq!(groups.len(), 2);
     let pool = service
         .ensure_pool(PoolRequest {
+            num_threads: None,
             backend: Some(PoolBackend::LocalProcesses),
             workers: Some(2),
         })
@@ -1012,6 +1023,54 @@ end
 f=sum((x-1).^2);
 end
 "#,
+    )
+    .await;
+}
+
+/// minibatchqueue PreprocessingEnvironment="parallel" (and its earlier
+/// spelling DispatchInBackground=true) runs MiniBatchFcn on pool workers and
+/// opens the pool when none is open; "background" uses the open pool.
+async fn minibatchqueue_preprocesses_on_pool_workers(session: &mut RunMatSession) {
+    execute(
+        session,
+        "minibatchqueue_parallel.m",
+        r#"X = reshape(1:24, 6, 4);
+ds = arrayDatastore(X);
+mbq = minibatchqueue(ds, MiniBatchSize=4, MiniBatchFcn=@workerBatch, ...
+    PreprocessingEnvironment="parallel", OutputAsDlarray=false);
+assert(strcmp(mbq.PreprocessingEnvironment, 'parallel'));
+total = 0; n = 0;
+while hasdata(mbq)
+    B = next(mbq);
+    assert(isa(B, 'single') && size(B, 2) == 4);
+    total = total + sum(B(:)); n = n + size(B, 1);
+end
+assert(n == 6 && total == 2*sum(X(:)));
+assert(~isempty(gcp('nocreate')));
+legacy = minibatchqueue(ds, MiniBatchSize=3, MiniBatchFcn=@workerBatch, ...
+    DispatchInBackground=true, OutputAsDlarray=false);
+assert(strcmp(legacy.PreprocessingEnvironment, 'parallel'));
+B = next(legacy); assert(isequal(size(B), [3 4]) && isequal(B, single(2*X(1:3,:))));
+background = minibatchqueue(ds, MiniBatchSize=6, MiniBatchFcn=@workerBatch, ...
+    PreprocessingEnvironment="background", OutputAsDlarray=false);
+B = next(background); assert(isequal(B, single(2*X)));
+failing = minibatchqueue(ds, MiniBatchSize=2, MiniBatchFcn=@failingBatch, ...
+    PreprocessingEnvironment="parallel");
+caught = false;
+try
+    next(failing);
+catch err
+    caught = contains(err.message, 'worker batch failure');
+end
+assert(caught);
+function B = workerBatch(rows)
+assert(~isempty(getCurrentTask()));
+B = 2*cat(1, rows{:});
+end
+function B = failingBatch(rows)
+assert(~isempty(getCurrentTask()));
+error('RunMat:Test:MiniBatch', 'worker batch failure');
+end"#,
     )
     .await;
 }

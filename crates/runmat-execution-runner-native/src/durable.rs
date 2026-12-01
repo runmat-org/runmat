@@ -84,8 +84,20 @@ enum Command {
         candidates: Vec<JobId>,
         response: mpsc::Sender<Result<Vec<JobId>, ExecutionServiceError>>,
     },
+    ListJobs {
+        response: mpsc::Sender<Result<Vec<ListedJob>, ExecutionServiceError>>,
+    },
 }
 
+/// One job record in the supervisor store, as `cluster.Jobs` lists it.
+pub(crate) struct ListedJob {
+    pub handle: JobHandle,
+    pub workload_kind: LocalJobWorkloadKind,
+    pub submitted_unix_millis: u64,
+    pub retain_until_unix_millis: u64,
+}
+
+#[derive(Clone)]
 pub(crate) struct DurableJobBridge {
     commands: mpsc::Sender<Command>,
 }
@@ -150,6 +162,44 @@ impl DurableJobBridge {
 
     fn start_with_client(
         client: Option<LocalSupervisorClient>,
+    ) -> Result<Self, ExecutionServiceError> {
+        Self::start_resolving(move || match client {
+            Some(client) => Ok(client),
+            None => LocalSupervisorClient::for_current_executable_admitting_scripts(),
+        })
+    }
+
+    /// A bridge to the job store in `root` (MATLAB cluster
+    /// `JobStorageLocation`): the supervisor profile of `template`, or of
+    /// the current executable, with its store moved to `root`. The store's
+    /// supervisor starts on first use.
+    pub(crate) fn start_at_store(
+        root: std::path::PathBuf,
+        template: Option<crate::supervisor::LocalSupervisorConfig>,
+    ) -> Result<Self, ExecutionServiceError> {
+        Self::start_resolving(move || {
+            let template = match template {
+                Some(template) => template,
+                None => crate::supervisor::LocalSupervisorConfig::for_current_executable()?,
+            };
+            let config = crate::supervisor::LocalSupervisorConfig::new(
+                template.execution,
+                crate::supervisor::SupervisorPaths::new(root)?,
+            )?;
+            if config
+                .execution
+                .worker_capabilities
+                .contains(&runmat_execution::resource::Capability::GraphScriptWorkspaceV15)
+            {
+                LocalSupervisorClient::for_selected_script_profile(config)
+            } else {
+                Ok(LocalSupervisorClient::new(config))
+            }
+        })
+    }
+
+    fn start_resolving(
+        client: impl FnOnce() -> crate::NativeExecutionResult<LocalSupervisorClient> + Send + 'static,
     ) -> Result<Self, ExecutionServiceError> {
         let (commands, receiver) = mpsc::channel();
         thread::Builder::new()
@@ -315,6 +365,11 @@ impl DurableJobBridge {
         })
     }
 
+    /// Every job the supervisor store retains, from every session.
+    pub(crate) fn list_jobs(&self) -> Result<Vec<ListedJob>, ExecutionServiceError> {
+        self.request(|response| Command::ListJobs { response })
+    }
+
     fn request<T>(
         &self,
         command: impl FnOnce(mpsc::Sender<Result<T, ExecutionServiceError>>) -> Command,
@@ -329,7 +384,10 @@ impl DurableJobBridge {
     }
 }
 
-fn bridge_main(commands: mpsc::Receiver<Command>, selected: Option<LocalSupervisorClient>) {
+fn bridge_main(
+    commands: mpsc::Receiver<Command>,
+    client: impl FnOnce() -> crate::NativeExecutionResult<LocalSupervisorClient>,
+) {
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -342,10 +400,7 @@ fn bridge_main(commands: mpsc::Receiver<Command>, selected: Option<LocalSupervis
             );
         }
     };
-    let client = match selected
-        .map(Ok)
-        .unwrap_or_else(LocalSupervisorClient::for_current_executable_admitting_scripts)
-    {
+    let client = match client() {
         Ok(client) => client,
         Err(error) => {
             drop(runtime);
@@ -539,6 +594,24 @@ fn bridge_main(commands: mpsc::Receiver<Command>, selected: Option<LocalSupervis
                         });
                 let _ = response.send(result);
             }
+            Command::ListJobs { response } => {
+                let result =
+                    runtime
+                        .block_on(client.list())
+                        .map_err(service_error)
+                        .map(|records| {
+                            records
+                                .into_iter()
+                                .map(|record| ListedJob {
+                                    handle: record.handle,
+                                    workload_kind: record.workload_kind,
+                                    submitted_unix_millis: record.submitted_unix_millis,
+                                    retain_until_unix_millis: record.retain_until_unix_millis,
+                                })
+                                .collect()
+                        });
+                let _ = response.send(result);
+            }
         }
     }
 }
@@ -658,6 +731,7 @@ async fn submit_original_graph(
         )?);
     let task = runmat_execution_runner::TaskSubmission {
         request: TaskRequest {
+            controls: Default::default(),
             id: runmat_execution::TaskId::derive(&[
                 context.scope_id.bytes(),
                 program.artifact.id.0.bytes(),
@@ -725,6 +799,7 @@ async fn submit_original(
         .map_err(|error| crate::NativeExecutionError::Protocol(error.to_string()))?;
     let task = runmat_execution_runner::TaskSubmission {
         request: TaskRequest {
+            controls: program.controls,
             id: TaskId::derive(&[context.scope_id.bytes(), program.artifact.id.0.bytes()]),
             scope_id: context.scope_id,
             pool_id: context.pool_id,

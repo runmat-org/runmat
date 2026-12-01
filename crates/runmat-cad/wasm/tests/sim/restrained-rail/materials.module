@@ -1,0 +1,1 @@
+material steel_s235 = { mass_density = 7850 kg/m^3, color = "#9ea3ab", section_lining = steel }

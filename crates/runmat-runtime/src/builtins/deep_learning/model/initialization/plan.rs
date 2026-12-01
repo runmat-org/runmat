@@ -38,6 +38,7 @@ fn initializer_property(role: ParameterRole) -> &'static str {
         ParameterRole::Bias => "BiasInitializer",
         ParameterRole::Scale => "ScaleInitializer",
         ParameterRole::Offset => "OffsetInitializer",
+        ParameterRole::Alpha => "AlphaInitializer",
     }
 }
 
@@ -47,7 +48,7 @@ fn default_initializer(kind: DeepLearningLayerKind, role: ParameterRole) -> Buil
         (DeepLearningLayerKind::Lstm | DeepLearningLayerKind::Bilstm, ParameterRole::Bias) => {
             I::UnitForget
         }
-        (_, ParameterRole::Bias | ParameterRole::Offset) => I::Zeros,
+        (_, ParameterRole::Bias | ParameterRole::Offset | ParameterRole::Alpha) => I::Zeros,
         (_, ParameterRole::Scale) => I::Ones,
         (_, ParameterRole::RecurrentWeights) => I::Orthogonal,
         _ => I::Glorot,
@@ -115,7 +116,10 @@ fn parse_initializer(
                     | BuiltinInitializer::Ones
             )
         }
-        ParameterRole::Bias | ParameterRole::Scale | ParameterRole::Offset => {
+        ParameterRole::Bias
+        | ParameterRole::Scale
+        | ParameterRole::Offset
+        | ParameterRole::Alpha => {
             matches!(
                 builtin,
                 BuiltinInitializer::Zeros
@@ -166,6 +170,7 @@ fn exact_shape(
             })
             .collect::<BuiltinResult<Vec<_>>>()?,
         ParameterShape::Elements(count) => vec![*count, 1],
+        ParameterShape::ScalarOr(_) => vec![1, 1],
     };
     let count = dimensions
         .iter()
@@ -254,10 +259,11 @@ fn missing_shapes(
 /// before any initializer effect.
 pub(super) fn planned_shapes(
     layers: &[Value],
+    dag: Option<&super::super::topology::HostDag>,
     function: &'static str,
 ) -> BuiltinResult<Vec<(usize, ParameterRole, Vec<usize>)>> {
     super::super::state::admit_initial(layers, function)?;
-    let rows = parameters::view_layers(layers, function)?;
+    let rows = parameters::view_layers_with_dag(layers, dag, function)?;
     let shapes = missing_shapes(&rows, function)?;
     Ok(rows
         .iter()

@@ -37,7 +37,7 @@ Evidence kind: ExecutionEquivalence. Criterion: An AMG-preconditioned CG steady 
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| thermal_steady | tet4 | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::pipeline::thermal::physical::conduction_tests::conduction_multigrid_matches_the_proving_factorization` (crates/runmat-analysis/fea/src/pipeline/thermal/physical/conduction_tests.rs:90) - On a two-layer joint box with a contact conductance, a budget below the proving factor selects the conduction multigrid (AMG-PCG, no proving factor), and its te... |
+| thermal_steady | tet4 | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::pipeline::thermal::physical::conduction_tests::conduction_multigrid_matches_the_proving_factorization` (crates/runmat-analysis/fea/src/pipeline/thermal/physical/conduction_tests.rs:99) - On a two-layer joint box with a contact conductance, a budget below the proving factor selects the conduction multigrid (AMG-PCG, no proving factor), and its te... |
 
 ## conduction_multigrid_usage
 
@@ -45,7 +45,7 @@ Evidence kind: RejectionInvariant. Criterion: A ledger refusal inside the multig
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| thermal_steady | tet4 | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::pipeline::thermal::physical::conduction_tests::conduction_multigrid_accounting_refusal_is_typed_usage` (crates/runmat-analysis/fea/src/pipeline/thermal/physical/conduction_tests.rs:128) - A usage allowance that runs out inside the conduction multigrid solve refuses the run with the typed usage error. |
+| thermal_steady | tet4 | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::pipeline::thermal::physical::conduction_tests::conduction_multigrid_accounting_refusal_is_typed_usage` (crates/runmat-analysis/fea/src/pipeline/thermal/physical/conduction_tests.rs:140) - A usage allowance that runs out inside the conduction multigrid solve refuses the run with the typed usage error. |
 
 ## conduction_multigrid_anchor
 
@@ -53,7 +53,7 @@ Evidence kind: RejectionInvariant. Criterion: A conduction model with a body tha
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| thermal_steady | tet4 | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::pipeline::thermal::physical::conduction_tests::conduction_multigrid_refuses_an_unanchored_body` (crates/runmat-analysis/fea/src/pipeline/thermal/physical/conduction_tests.rs:159) - A body with no prescribed temperature and no convection is refused on the conduction multigrid path with an error naming the undetermined temperature. |
+| thermal_steady | tet4 | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::pipeline::thermal::physical::conduction_tests::conduction_multigrid_refuses_an_unanchored_body` (crates/runmat-analysis/fea/src/pipeline/thermal/physical/conduction_tests.rs:177) - A body with no prescribed temperature and no convection is refused on the conduction multigrid path with an error naming the undetermined temperature. |
 
 ## conduction_multigrid_plan
 
@@ -69,7 +69,7 @@ Evidence kind: ResourceAdmission. Criterion: The steady thermal reservation stay
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| thermal_steady | tet4 | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::pipeline::thermal::physical::conduction_tests::steady_run_peak_fits_the_preassembly_reservation` (crates/runmat-analysis/fea/src/pipeline/thermal/physical/conduction_tests.rs:224) - The measured requested-heap peak of a whole steady linear run (preassembly, solve, then manifest construction and header encoding), on both solve paths, fits th... |
+| thermal_steady | tet4 | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::pipeline::thermal::physical::conduction_tests::steady_run_peak_fits_the_preassembly_reservation` (crates/runmat-analysis/fea/src/pipeline/thermal/physical/conduction_tests.rs:248) - The measured requested-heap peak of a whole steady linear run (preassembly, solve, then manifest construction and header encoding), on both solve paths, fits th... |
 
 ## support_derivation_memory
 
@@ -77,7 +77,7 @@ Evidence kind: ResourceAdmission. Criterion: Thermal support-pattern derivation 
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| thermal_steady | tet4 | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::planning::resource::thermal_operator::tests::thermal_support_derivation_peak_fits_the_planning_law` (crates/runmat-analysis/fea/src/planning/resource/thermal_operator/tests.rs:432) - The thermal support derivation (projection, clique support, symbolic factor analysis) never requests more heap than the planning law at the exact support size, ... |
+| thermal_steady | tet4 | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::planning::resource::thermal_operator::tests::thermal_support_derivation_peak_fits_the_planning_law` (crates/runmat-analysis/fea/src/planning/resource/thermal_operator/tests.rs:428) - The thermal support derivation (projection, clique support, symbolic factor analysis) never requests more heap than the planning law at the exact support size, ... |
 
 ## support_derivation_memory_interface
 
@@ -85,5 +85,5 @@ Evidence kind: ResourceAdmission. Criterion: Support-pattern derivation with fin
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|
-| thermal_steady | tet4 | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::pipeline::thermal::physical::conduction_tests::split_interface_support_derivation_fits_the_planning_law` (crates/runmat-analysis/fea/src/pipeline/thermal/physical/conduction_tests.rs:190) - With a finite contact conductance the split projection and the interface cliques stay within the planning law. |
+| thermal_steady | tet4 | numerical_kernel | PARTIAL | `runmat-analysis-fea[lib]::pipeline::thermal::physical::conduction_tests::split_interface_support_derivation_fits_the_planning_law` (crates/runmat-analysis/fea/src/pipeline/thermal/physical/conduction_tests.rs:211) - With a finite contact conductance the split projection and the interface cliques stay within the planning law. |
 

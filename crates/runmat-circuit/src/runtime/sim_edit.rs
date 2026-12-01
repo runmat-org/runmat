@@ -21,7 +21,7 @@ use crate::syntax::board_edit::SourceChange;
 use crate::syntax::parse_circuit;
 use crate::syntax::simulation_print::{analysis_line, as_written, probe_line, tolerance_line};
 use crate::syntax::simulation_spans::{simulation_layout, SectionAt};
-use runmat_design_syntax::edit::TextEdit;
+use runmat_language::edit::TextEdit;
 use runmat_types::Span;
 use serde_json::{Map, Value};
 
@@ -75,6 +75,19 @@ pub(super) fn run(project: &Project, request: &EditRequest) -> Result<EditOutput
     let def = section
         .and_then(|s| project.own.simulations.get(&s.name))
         .unwrap_or(&empty);
+    // An Edit reopened on an analysis or probe of this simulation changes that one in place.
+    let replacing = |kind: &str| {
+        request
+            .replace
+            .as_deref()
+            .and_then(|id| id.strip_prefix(kind))
+            .and_then(|rest| rest.strip_prefix(':'))
+            .and_then(|rest| rest.split_once('/'))
+            .filter(|(sim, _)| *sim == def.name)
+            .map(|(_, name)| name.to_owned())
+    };
+    // The statement the edit writes over: the replaced analysis when it is renamed.
+    let mut over: Option<String> = None;
     let (keyword, name, line, summary) = match request.command.as_str() {
         "simulate.probe" | "simulate.probe-net" | "simulate.probe-pin" => {
             let at = string(v, "at")
@@ -108,14 +121,21 @@ pub(super) fn run(project: &Project, request: &EditRequest) -> Result<EditOutput
                     }
                 }
             };
-            if def.probes.contains(&probe) {
+            let old = replacing("probe");
+            let mut probes = def.probes.clone();
+            let at = old
+                .as_deref()
+                .and_then(|o| probes.iter().position(|p| p.name() == o));
+            if let Some(k) = at {
+                probes.remove(k);
+            }
+            if probes.contains(&probe) {
                 return Err(EditError::new(format!(
                     "{} is already probed",
                     probe.label()
                 )));
             }
-            let mut probes = def.probes.clone();
-            probes.push(probe.clone());
+            probes.insert(at.unwrap_or(probes.len()), probe.clone());
             (
                 "probe",
                 String::new(),
@@ -172,6 +192,14 @@ pub(super) fn run(project: &Project, request: &EditRequest) -> Result<EditOutput
             let kind = kind.as_str();
             let a = analysis(kind, v, def)?;
             let name = string(v, "name").unwrap_or_else(|| default_name(kind, def));
+            if let Some(old) = replacing("analysis").filter(|old| *old != name) {
+                if def.analyses.contains_key(&name) {
+                    return Err(EditError::new(format!(
+                        "the simulation already has an analysis `{name}`"
+                    )));
+                }
+                over = Some(old);
+            }
             (
                 "analysis",
                 name.clone(),
@@ -181,7 +209,7 @@ pub(super) fn run(project: &Project, request: &EditRequest) -> Result<EditOutput
         }
     };
     let edit = match section {
-        Some(s) => statement_edit(text, s, keyword, &name, &line),
+        Some(s) => statement_edit(text, s, keyword, over.as_deref().unwrap_or(&name), &line),
         None => {
             let close = layout.circuit_close.ok_or_else(|| {
                 EditError::new(format!("{} has no `circuit` block", project.circuit_path))
@@ -264,12 +292,12 @@ fn indent_of(text: &str, line_start: usize) -> String {
         .collect()
 }
 
+/// Field `id`'s text: a typed value, or the first pick of a pick field (sent as a list).
 fn string(v: &Map<String, Value>, id: &str) -> Option<String> {
-    v.get(id)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
+    super::picks::listed(v, id)
+        .into_iter()
+        .map(|s| s.trim().to_owned())
+        .find(|s| !s.is_empty())
 }
 
 fn number(v: &Map<String, Value>, id: &str) -> Option<f64> {
@@ -530,4 +558,106 @@ fn tolerance_name(pattern: &str) -> String {
             }
         }
     }
+}
+
+/// Deletes analyses (`analysis:bench/step`) and probes (`probe:bench/OUT`) from their simulation
+/// sections: an analysis's line goes, a probe leaves the `probe = [ … ]` list (the line goes with
+/// its last probe). An analysis another one reruns (Monte Carlo, Temperature) stays unless that
+/// one goes too.
+pub(super) fn delete(project: &Project, ids: &[String]) -> Result<EditOutput, EditError> {
+    let text = &project.circuit_text;
+    let layout = simulation_layout(text);
+    let mut edits: Vec<TextEdit> = Vec::new();
+    let mut said = Vec::new();
+    let mut probes_gone: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    let gone: Vec<(String, String)> = ids
+        .iter()
+        .filter_map(|id| id.strip_prefix("analysis:"))
+        .filter_map(|k| k.split_once('/'))
+        .map(|(s, n)| (s.to_owned(), n.to_owned()))
+        .collect();
+    for id in ids {
+        let (kind, key) = id.split_once(':').unwrap_or(("", id.as_str()));
+        let missing = || EditError::new(format!("the circuit has no `{id}`"));
+        let (sim, name) = key.split_once('/').ok_or_else(missing)?;
+        let section = layout
+            .sections
+            .iter()
+            .find(|s| s.name == sim)
+            .ok_or_else(missing)?;
+        let def = project.own.simulations.get(sim).ok_or_else(missing)?;
+        match kind {
+            "analysis" => {
+                let at = section.find("analysis", name).ok_or_else(missing)?;
+                if let Some((user, _)) = def.analyses.iter().find(|(user, a)| {
+                    a.reruns() == Some(name) && !gone.contains(&(sim.to_owned(), (*user).clone()))
+                }) {
+                    return Err(EditError::new(format!(
+                        "analysis `{user}` reruns `{name}`; delete it first or with it"
+                    )));
+                }
+                let start = line_start(text, at.span.start);
+                let end = (line_end(text, at.span.end) + 1).min(text.len());
+                edits.push(TextEdit::replace(Span { start, end }, ""));
+                said.push(format!("analysis {name}"));
+            }
+            "probe" => {
+                if !def.probes.iter().any(|p| p.name() == name) {
+                    return Err(missing());
+                }
+                probes_gone
+                    .entry(sim.to_owned())
+                    .or_default()
+                    .push(name.to_owned());
+            }
+            _ => return Err(EditError::new(format!("`{id}` isn't in a simulation"))),
+        }
+    }
+    for (sim, names) in &probes_gone {
+        let section = layout
+            .sections
+            .iter()
+            .find(|s| &s.name == sim)
+            .expect("found above");
+        let def = &project.own.simulations[sim];
+        let at = section
+            .find("probe", "")
+            .ok_or_else(|| EditError::new(format!("simulation `{sim}` lists no probes")))?;
+        let kept: Vec<SimProbe> = def
+            .probes
+            .iter()
+            .filter(|p| !names.contains(&p.name()))
+            .cloned()
+            .collect();
+        if kept.is_empty() {
+            let start = line_start(text, at.span.start);
+            let end = (line_end(text, at.span.end) + 1).min(text.len());
+            edits.push(TextEdit::replace(Span { start, end }, ""));
+        } else {
+            edits.push(TextEdit::replace(at.span, probe_line(&kept)));
+        }
+        said.push(format!("probe {}", names.join(", ")));
+    }
+    edits.sort_by_key(|e| std::cmp::Reverse(e.span.start));
+    let mut source = text.clone();
+    for e in &edits {
+        source.replace_range(e.span.start..e.span.end, &e.text);
+    }
+    if !parse_circuit(&project.circuit_path, &source)
+        .diagnostics
+        .is_empty()
+    {
+        return Err(EditError::new("the edit would not read back"));
+    }
+    edits.reverse();
+    let change = SourceChange {
+        edits,
+        source,
+        reprinted: false,
+    };
+    Ok(EditOutput {
+        report: None,
+        summary: format!("Deleted {}", said.join(" and ")),
+        files: vec![file_change(&project.circuit_path, text, change)],
+    })
 }

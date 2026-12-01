@@ -1,13 +1,17 @@
-//! ArrayDatastore source adapter and output publication.
+//! Datastore source adapter and output publication. Observations come
+//! from the datastore owner (`table::builtins::datastores`), so the queue
+//! reads every datastore class the same way `read` does.
 
-use runmat_builtins::ARRAY_DATASTORE_CLASS;
 use runmat_value::{IntegerStorage, Tensor, Value};
 
 use crate::{
-    builtins::deep_learning::{positive_usize, scalar_text, DLARRAY_CLASS},
+    builtins::{
+        deep_learning::{scalar_text, DLARRAY_CLASS},
+        table::builtins::datastores,
+    },
     context::RuntimeContext,
     execution::{RootedValue, RootedValueLease},
-    indexing::{plan, selectors::SliceSelector, value as indexing},
+    indexing::value as indexing,
     BuiltinResult,
 };
 
@@ -17,106 +21,56 @@ use super::{
     unsupported,
 };
 
+/// A queue source: an arrayDatastore or a datastore handle.
 pub(super) struct Dataset<'a> {
     data: &'a Value,
-    shape: Vec<usize>,
-    axis: usize,
+    count: usize,
 }
 
 impl<'a> Dataset<'a> {
     pub(super) fn admit(source: &'a Value, function: &'static str) -> BuiltinResult<Self> {
-        let Value::Object(source) = source else {
-            return Err(unsupported(function, "expected an arrayDatastore source"));
-        };
-        if !source.class_name().is(ARRAY_DATASTORE_CLASS) {
+        let array = matches!(source, Value::Object(object)
+            if object.class_name().is(runmat_builtins::ARRAY_DATASTORE_CLASS));
+        if !array && datastores::kind_of(source).is_none() {
             return Err(unsupported(
                 function,
-                "only arrayDatastore sources are implemented",
+                "the source must be an arrayDatastore, imageDatastore, augmentedImageDatastore, or a combined or transformed datastore",
             ));
         }
-        let property = |name| {
-            source
-                .property(name)
-                .ok_or_else(|| fail(function, format!("arrayDatastore is missing {name}")))
-        };
-        let data = property("Data")?;
-        let _ = positive_usize(property("ReadSize")?, function, "ReadSize")?;
-        let axis = positive_usize(
-            property("IterationDimension")?,
-            function,
-            "IterationDimension",
-        )? - 1;
-        let output = scalar_text(property("OutputType")?, function)?;
-        if output != "cell" && (output != "same" || axis != 0) {
-            return Err(fail(
-                function,
-                "invalid datastore OutputType or IterationDimension",
-            ));
-        }
-        if !matches!(
-            data,
-            Value::Num(_)
-                | Value::Int(_)
-                | Value::Tensor(_)
-                | Value::ComplexTensor(_)
-                | Value::SparseTensor(_)
-                | Value::LogicalArray(_)
-                | Value::Bool(_)
-                | Value::String(_)
-                | Value::StringArray(_)
-                | Value::CharArray(_)
-                | Value::Cell(_)
-        ) {
-            return Err(unsupported(
-                function,
-                "arrayDatastore payload must be a host numeric, logical, text, or cell array",
-            ));
-        }
-        let shape = indexing::shape(data)
-            .ok_or_else(|| fail(function, "source data has no array shape"))?;
-        if axis >= shape.len() {
-            return Err(fail(
-                function,
-                "IterationDimension exceeds the source array rank",
-            ));
-        }
-        Ok(Self { data, shape, axis })
+        let count = datastores::count(source, function)?;
+        Ok(Self {
+            data: source,
+            count,
+        })
     }
 
     pub(super) fn count(&self) -> usize {
-        self.shape[self.axis]
+        self.count
     }
 
-    pub(super) fn select(
+    /// The number of variables one observation provides, when it is known
+    /// without reading.
+    pub(super) fn variables(&self) -> Option<usize> {
+        datastores::variable_count(self.data)
+    }
+
+    /// Reads the observations `indices`; each is a list of variables.
+    pub(super) async fn select(
         &self,
         indices: &[u64],
         runtime: Option<&RuntimeContext>,
-    ) -> BuiltinResult<Vec<Value>> {
-        let rank = self.shape.len().max(2);
-        let mut selectors = vec![SliceSelector::Colon; rank];
+    ) -> BuiltinResult<Vec<Vec<Value>>> {
         let mut observations = Vec::new();
-        observations
-            .try_reserve_exact(indices.len())
-            .map_err(|error| fail("next", error))?;
         for &index in indices {
             let index = usize::try_from(index)
                 .ok()
-                .filter(|&index| index < self.count())
+                .filter(|&index| index < self.count)
                 .ok_or_else(|| fail("next", "stored observation index is not in the source"))?;
-            selectors[self.axis] = SliceSelector::Scalar(index + 1);
-            let plan = match runtime {
-                Some(runtime) => {
-                    plan::build_index_plan_in_context(runtime, &selectors, rank, &self.shape)?
-                }
-                None => plan::build_index_plan(&selectors, rank, &self.shape)?,
-            };
-            let observation =
-                indexing::read_with_plan_in_context(runtime, self.data.clone(), &plan)?;
-            let observation = match observation {
-                Value::Cell(cell) if cell.data().len() == 1 => cell.data()[0].clone(),
-                observation => observation,
-            };
-            observations.push(observation);
+            observations.push(
+                datastores::observation(runtime, self.data, index, "next")
+                    .await?
+                    .vars,
+            );
         }
         Ok(observations)
     }
@@ -182,51 +136,116 @@ async fn collate(
 }
 
 async fn preprocess(
-    observations: Vec<Value>,
+    observations: Vec<Vec<Value>>,
     options: &Options,
     runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<RootedValue> {
-    let _observations = RootedValueLease::for_values(observations.iter())
-        .map_err(|error| error.into_runtime_error())?;
-    if let Some(function) = &options.processor {
-        let batch = crate::execution::structure::cell::from_values(
-            runtime,
-            &[observations.len(), 1],
-            &observations,
-        )?;
-        return batch
-            .with_owned_async(|value| async move {
-                let args = [value];
-                let call = match runtime {
-                    Some(runtime) => {
-                        crate::call_feval_async_with_outputs_in_context(
-                            runtime,
-                            function.clone(),
-                            &args,
-                            options.outputs.len(),
-                        )
-                        .await
-                    }
-                    None => {
-                        crate::call_feval_async_with_outputs(
-                            function.clone(),
-                            &args,
-                            options.outputs.len(),
-                        )
-                        .await
-                    }
-                };
-                call.map_err(|error| {
-                    crate::build_runtime_error(format!("next: MiniBatchFcn failed: {error}"))
-                        .with_builtin("next")
-                        .with_identifier("RunMat:minibatchqueue:MiniBatchFcn")
-                        .with_source(error)
-                        .build()
-                })
-            })
-            .await;
+    let width = observations.first().map_or(0, Vec::len);
+    if observations.iter().any(|vars| vars.len() != width) {
+        return Err(fail(
+            "next",
+            "observations have different numbers of variables",
+        ));
     }
-    collate(runtime, observations).await
+    let _observations = RootedValueLease::for_values(observations.iter().flatten())
+        .map_err(|error| error.into_runtime_error())?;
+    let count = observations.len();
+    if let Some(function) = &options.processor {
+        // One N-by-1 cell per datastore variable.
+        let mut args = Vec::with_capacity(width);
+        for variable in 0..width {
+            let column: Vec<Value> = observations
+                .iter()
+                .map(|vars| vars[variable].clone())
+                .collect();
+            args.push(
+                crate::execution::structure::cell::from_values(runtime, &[count, 1], &column)?
+                    .value()
+                    .clone(),
+            );
+        }
+        let call = match runtime {
+            Some(runtime) => match worker_route(runtime, function, &options.environment)? {
+                Some(batch) => {
+                    let budget = crate::execution::CpuCooperationBudget::new(
+                        runtime.execution().clone(),
+                        runtime.cancellation(),
+                    );
+                    batch
+                        .start_call(args, options.outputs.len(), &budget)?
+                        .await
+                        .and_then(crate::call::arguments::project_rooted_legacy_builtin_value_abi)
+                }
+                None => {
+                    crate::call_feval_async_with_outputs_in_context(
+                        runtime,
+                        function.clone(),
+                        &args,
+                        options.outputs.len(),
+                    )
+                    .await
+                }
+            },
+            None if options.environment == "parallel" => {
+                return Err(super::unsupported(
+                    "next",
+                    "PreprocessingEnvironment 'parallel' needs a runtime with a worker pool",
+                ))
+            }
+            None => {
+                crate::call_feval_async_with_outputs(function.clone(), &args, options.outputs.len())
+                    .await
+            }
+        };
+        return call.map_err(|error| {
+            crate::build_runtime_error(format!("next: MiniBatchFcn failed: {error}"))
+                .with_builtin("next")
+                .with_identifier("RunMat:minibatchqueue:MiniBatchFcn")
+                .with_source(error)
+                .build()
+        });
+    }
+    if width != options.outputs.len() {
+        return Err(fail(
+            "next",
+            format!(
+                "the source provides {width} variables but the queue has {} outputs; use MiniBatchFcn",
+                options.outputs.len()
+            ),
+        ));
+    }
+    let mut collated = Vec::with_capacity(width);
+    for variable in 0..width {
+        let column: Vec<Value> = observations
+            .iter()
+            .map(|vars| vars[variable].clone())
+            .collect();
+        collated.push(collate(runtime, column).await?.value().clone());
+    }
+    let value = if collated.len() == 1 {
+        collated.pop().expect("one variable")
+    } else {
+        Value::output_list(collated)
+    };
+    RootedValue::in_optional_context(value, runtime)
+}
+
+/// The worker route for MiniBatchFcn. 'parallel' runs it on the current
+/// process (or browser worker) pool and opens one with the default profile
+/// when none is open; 'background' uses the current pool when one is open
+/// and otherwise runs on the client. Both use the callback batch owner that
+/// the optimization solvers' UseParallel option uses.
+fn worker_route(
+    runtime: &RuntimeContext,
+    function: &Value,
+    environment: &str,
+) -> BuiltinResult<Option<crate::execution::CallbackBatch>> {
+    let mode = match environment {
+        "parallel" => crate::execution::CallbackParallelMode::On,
+        "background" => crate::execution::CallbackParallelMode::Auto,
+        _ => return Ok(None),
+    };
+    crate::execution::CallbackBatch::select(Some(runtime), function, mode)
 }
 
 async fn reshape_to_format(
@@ -293,7 +312,19 @@ async fn postprocess(
         ),
         value => (value, None),
     };
-    let mut output = if options.cast.is_empty() {
+    // Casting applies to numeric and logical data; categorical, text and
+    // cell outputs pass through unchanged.
+    let numeric = matches!(
+        data,
+        Value::Num(_)
+            | Value::Int(_)
+            | Value::Bool(_)
+            | Value::Tensor(_)
+            | Value::ComplexTensor(_)
+            | Value::LogicalArray(_)
+            | Value::GpuTensor(_)
+    );
+    let mut output = if options.cast.is_empty() || !numeric {
         RootedValue::in_optional_context(data.clone(), runtime)?
     } else {
         builtin(runtime, &options.cast, std::slice::from_ref(data)).await?
@@ -326,7 +357,7 @@ async fn postprocess(
 }
 
 pub(super) async fn prepare(
-    observations: Vec<Value>,
+    observations: Vec<Vec<Value>>,
     options: Options,
     requested: usize,
     runtime: Option<&RuntimeContext>,

@@ -1,8 +1,8 @@
 //! Logical deletion keeps logical bytes native and admits each physical owner.
 
 use super::{
-    canonicalize_delete_positions_desc, deleted_vector_dimensions, dense_delete_dimensions,
-    is_empty_delete_rhs, validated_delete_position, IndexPlan,
+    canonicalize_delete_positions_desc, deleted_shape, is_empty_delete_rhs,
+    validated_delete_position, IndexPlan,
 };
 use crate::context::host_allocation::{
     host_allocation_runtime_error, HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
@@ -297,13 +297,6 @@ async fn delete(
             LogicalInput::Scalar(value) => Value::Bool(value != 0),
         });
     }
-    let (rows, cols) = dense_delete_dimensions(value.shape());
-    if !(rows == 1 || cols == 1) {
-        return Err(semantic_error(
-            "UnsupportedDeletion",
-            "Linear deletion is only supported for vectors",
-        ));
-    }
     let mut positions = Positions::allocate(runtime, plan.indices.len())?;
     for (chunk, indices) in plan.indices.chunks(CHUNK).enumerate() {
         let start = chunk * CHUNK;
@@ -325,7 +318,7 @@ async fn delete(
         .len()
         .checked_sub(unique)
         .ok_or_else(|| semantic_error("IndexOutOfBounds", "Index out of bounds"))?;
-    let shape = deleted_vector_dimensions(rows, len);
+    let shape = deleted_shape(plan, value.shape(), len)?;
     let mut output = LogicalOutput::allocate(runtime, &shape)?;
     let mut removed = positions.as_slice()[..unique]
         .iter()

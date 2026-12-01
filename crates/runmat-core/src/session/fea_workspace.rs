@@ -77,10 +77,12 @@ impl RunMatSession {
                 std::path::Path::new(path.as_str())
                     .extension()
                     .and_then(|extension| extension.to_str()),
-                Some("fea" | "m")
+                Some("fea" | "module" | "m")
             )
         }) {
-            return Err("FEA source changes may only mutate admitted .fea/.m sources".into());
+            return Err(
+                "FEA source changes may only mutate admitted .fea/.module/.m sources".into(),
+            );
         }
         let mut captured = BTreeMap::new();
         for (logical, bytes) in candidate.files() {

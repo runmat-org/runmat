@@ -26,6 +26,7 @@ mod ridge;
 mod squareform;
 mod tsne;
 mod nlparci;
+mod lime;
 
 pub use self::bayesopt::*;
 pub use self::classify::*;
@@ -40,6 +41,7 @@ pub use self::kmeans::*;
 pub use self::knnsearch::*;
 pub use self::lasso::*;
 pub use self::lassoglm::*;
+pub use self::lime::*;
 pub use self::linkage::*;
 pub use self::lscov::*;
 pub use self::mnrfit::*;
@@ -77,4 +79,5 @@ pub(super) fn extend_entries(values: &mut Vec<&'static crate::BuiltinCatalogEntr
     values.extend(perfcurve::ENTRIES.iter().copied());
     values.extend(mnrfit::ENTRIES.iter().copied());
     values.extend(nlparci::ENTRIES.iter().copied());
+    values.extend(lime::ENTRIES.iter().copied());
 }

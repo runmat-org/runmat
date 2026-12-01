@@ -1,8 +1,6 @@
 //! Domain evidence supplements, never replaces, the canonical LP validators.
 pub(in crate::builtins::math::optim) use super::super::model::RowRole;
 use super::*;
-#[cfg(any(test, feature = "portfolio-qualification"))]
-use crate::builtins::math::optim::common::point_projection::ProjectPoint;
 use crate::builtins::math::optim::common::point_projection::{KeepPoint, PointProjection};
 use num_rational::BigRational;
 use std::future::Future;
@@ -67,24 +65,7 @@ impl Default for SuppliedRows<KeepPoint> {
         }
     }
 }
-impl SuppliedRows<KeepPoint> {
-    #[cfg(any(test, feature = "portfolio-qualification"))]
-    pub(in crate::builtins::math::optim::linprog) fn exact_feasibility() -> Self {
-        Self {
-            exact_point: true,
-            projection: KeepPoint,
-        }
-    }
-    #[cfg(any(test, feature = "portfolio-qualification"))]
-    pub(in crate::builtins::math::optim::linprog) fn projected<P>(
-        projection: P,
-    ) -> SuppliedRows<ProjectPoint<P>> {
-        SuppliedRows {
-            exact_point: false,
-            projection: ProjectPoint(projection),
-        }
-    }
-}
+impl SuppliedRows<KeepPoint> {}
 impl<P: PointProjection> Validation for SuppliedRows<P> {
     fn requires_exact_point(&self) -> bool {
         self.exact_point

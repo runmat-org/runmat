@@ -349,15 +349,22 @@ fn reconcile_candidate(
 pub(super) fn interior_control_targets(instructions: &[Instr]) -> HashSet<usize> {
     instructions
         .iter()
-        .filter_map(|instruction| match instruction {
+        .flat_map(|instruction| match instruction {
             Instr::Jump(target)
             | Instr::JumpIfFalse(target)
             | Instr::AndAnd(target)
-            | Instr::OrOr(target) => Some(*target),
-            Instr::StochasticEvolution { fallback_pc, .. } => Some(*fallback_pc),
-            Instr::EnterTry { catch_pc, .. } => Some(*catch_pc),
-            _ => None,
+            | Instr::OrOr(target) => [Some(*target), None],
+            Instr::StochasticEvolution { fallback_pc, .. } => [Some(*fallback_pc), None],
+            Instr::PlanRangeLoop { generic_pc, .. } => [Some(*generic_pc), None],
+            Instr::NextRangeLoop {
+                generic_pc,
+                exit_pc,
+                ..
+            } => [Some(*generic_pc), Some(*exit_pc)],
+            Instr::EnterTry { catch_pc, .. } => [Some(*catch_pc), None],
+            _ => [None, None],
         })
+        .flatten()
         .collect()
 }
 

@@ -76,10 +76,10 @@ impl RuntimeContext {
         let current = self
             .admitted_program_source_id(ordinal)?
             .and_then(|source| crate::source_context::source_info_in_context(&self, source));
-        self.source_current = Some(PollProjection::legacy(
+        self.fields_mut().source_current = Some(PollProjection::legacy(
             crate::source_context::SourceCurrentProjection::new(current),
         ));
-        self.source_selection = if self.program_sources.is_some() {
+        self.fields_mut().source_selection = if self.program_sources.is_some() {
             InvocationSourceSelection::Selected(Rc::new(()))
         } else {
             InvocationSourceSelection::Unbound(Rc::new(()))
@@ -136,10 +136,10 @@ impl RuntimeContext {
 
     pub(in crate::context) fn capture_poll_source_catalog(&mut self) {
         let (current, snapshot) = self.poll_source_catalog_snapshots();
-        self.source_current = Some(PollProjection::legacy(
+        self.fields_mut().source_current = Some(PollProjection::legacy(
             crate::source_context::SourceCurrentProjection::new(current),
         ));
-        self.source_catalog_view = Some(PollProjection::legacy(
+        self.fields_mut().source_catalog_view = Some(PollProjection::legacy(
             crate::source_context::SourceCatalogProjection::new(snapshot),
         ));
     }
@@ -160,8 +160,8 @@ impl RuntimeContext {
             permit,
             scratch,
         )?;
-        self.source_current = Some(current);
-        self.source_catalog_view = Some(catalog);
+        self.fields_mut().source_current = Some(current);
+        self.fields_mut().source_catalog_view = Some(catalog);
         Ok(self)
     }
 }

@@ -231,6 +231,15 @@ pub(crate) fn serials_from_datetime_value(value: &Value) -> BuiltinResult<Tensor
     }
 }
 
+/// Wall-clock serials of a datetime value, zoned or not
+/// (see `local_serial_tensor_for_object`).
+pub(crate) fn local_serials_from_datetime_value(value: &Value) -> BuiltinResult<Tensor> {
+    match value {
+        Value::Object(obj) if obj.is_class(DATETIME_CLASS) => local_serial_tensor_for_object(obj),
+        _ => Err(datetime_error("datetime: expected a datetime value")),
+    }
+}
+
 pub(crate) fn datetime_format_from_value(value: &Value) -> BuiltinResult<String> {
     match value {
         Value::Object(obj) if obj.is_class(DATETIME_CLASS) => format_for_object(obj),
@@ -714,4 +723,68 @@ pub fn datetime_display_text(value: &Value) -> BuiltinResult<Option<String>> {
     view.write_display(&mut text, &mut widths)?;
     view.check()?;
     Ok(Some(text))
+}
+
+/// The text of one calendarDuration element in the default 'ymdt' format
+/// (www.mathworks.com/help/matlab/ref/calendarduration.html): nonzero years,
+/// months, days, hours, minutes and seconds as `1y 2mo 3d 4h 5m 6s`; a zero
+/// value is `0d`; a missing value is NaN.
+pub(crate) fn calendar_duration_text(months: f64, days: f64) -> String {
+    if months.is_nan() || days.is_nan() {
+        return "NaN".to_string();
+    }
+    let mut parts: Vec<String> = Vec::new();
+    let years = (months / 12.0).trunc();
+    let rest_months = months - years * 12.0;
+    if years != 0.0 {
+        parts.push(format!("{years}y"));
+    }
+    if rest_months != 0.0 {
+        parts.push(format!("{rest_months}mo"));
+    }
+    let whole_days = days.trunc();
+    if whole_days != 0.0 {
+        parts.push(format!("{whole_days}d"));
+    }
+    // Time of day to the microsecond, so 1/24 day is exactly 1h.
+    let micros = ((days - whole_days) * SECONDS_PER_DAY * 1e6).round() as i64;
+    if micros != 0 {
+        let sign = if micros < 0 { "-" } else { "" };
+        let micros = micros.unsigned_abs();
+        let hours = micros / 3_600_000_000;
+        let minutes = micros / 60_000_000 % 60;
+        let seconds = (micros % 60_000_000) as f64 / 1e6;
+        if hours != 0 {
+            parts.push(format!("{sign}{hours}h"));
+        }
+        if minutes != 0 {
+            parts.push(format!("{sign}{minutes}m"));
+        }
+        if seconds != 0.0 {
+            parts.push(format!("{sign}{seconds}s"));
+        }
+    }
+    if parts.is_empty() {
+        "0d".to_string()
+    } else {
+        parts.join(" ")
+    }
+}
+
+/// `string(L)` for a calendarDuration array: one element per value, same shape.
+pub fn calendar_duration_string_array(value: &Value) -> BuiltinResult<Option<StringArray>> {
+    if !is_calendar_duration_object(value) {
+        return Ok(None);
+    }
+    let (months, days) = calendar_duration_tensors_from_value(value)?;
+    let months_values = tensor::tensor_values_f64(&months);
+    let day_values = tensor::tensor_values_f64(&days);
+    let texts = months_values
+        .iter()
+        .zip(day_values.iter())
+        .map(|(months, days)| calendar_duration_text(*months, *days))
+        .collect();
+    StringArray::new(texts, months.shape().to_vec())
+        .map(Some)
+        .map_err(|err| datetime_error(format!("calendarDuration: {err}")))
 }

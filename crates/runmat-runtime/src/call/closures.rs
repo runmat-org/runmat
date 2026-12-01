@@ -22,16 +22,22 @@ pub fn semantic_closure_value(
     source_role: runmat_types::FunctionSourceRole,
     lexical_environment: Option<runmat_value::LexicalEnvironment>,
 ) -> Value {
-    Value::Closure(Closure::new(
-        display_name,
-        Some(crate::user_functions::bound_function_binding_for(
-            function.0,
-        )),
-        source_role,
-        crate::user_functions::source_file_for(function.0),
-        captures,
-        lexical_environment,
-    ))
+    let source = crate::user_functions::source_function_for(function.0);
+    let source_file = source.as_ref().and_then(|info| info.source_file.clone());
+    let source_text = source.and_then(|info| info.source_text);
+    Value::Closure(
+        Closure::new(
+            display_name,
+            Some(crate::user_functions::bound_function_binding_for(
+                function.0,
+            )),
+            source_role,
+            source_file,
+            captures,
+            lexical_environment,
+        )
+        .with_source_text(source_text),
+    )
 }
 
 pub fn caller_class_for_function(caller_function_name: Option<&str>) -> Option<ClassIdentity> {

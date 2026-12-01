@@ -115,10 +115,7 @@ fn admit(
         }
         return Ok(Store::Stored);
     }
-    if selected.is_some()
-        || obj.is_authored_portfolio()
-        || crate::class_registry::get_class(obj.class_name()).is_some()
-    {
+    if selected.is_some() || crate::class_registry::get_class(obj.class_name()).is_some() {
         Err(format!(
             "Undefined property '{field}' for class {}",
             obj.class_name()
@@ -332,7 +329,6 @@ pub(super) async fn store_handle(
         Store::Stored => {
             let selected =
                 SelectedHandleMutation::capture(context, &handle).map_err(publication_error)?;
-            #[cfg(not(target_arch = "wasm32"))]
             if crate::builtins::table::builtins::tall::needs_prepared_store(
                 selected.original(),
                 &field,
@@ -376,7 +372,6 @@ pub(super) async fn store_handle(
             };
             let mut replacement = selected.original().clone();
             replace_stored_property(context, &mut replacement, &field, rhs)?;
-            #[cfg(not(target_arch = "wasm32"))]
             let rewind = crate::builtins::table::builtins::tall::scalar_store_rewinds(
                 selected.original(),
                 &replacement,
@@ -390,7 +385,6 @@ pub(super) async fn store_handle(
                             "Property changed before assignment",
                         ));
                     }
-                    #[cfg(not(target_arch = "wasm32"))]
                     if rewind {
                         crate::builtins::table::builtins::tall::rewind_read_size_store(
                             context, live,

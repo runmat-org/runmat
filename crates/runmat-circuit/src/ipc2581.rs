@@ -725,7 +725,7 @@ fn graphic_lines(
             size,
             angle,
         } => {
-            if text.starts_with("${") {
+            if !runmat_language::template::fields(text).is_empty() {
                 return;
             }
             let ang = t.apply_angle(*angle) - if t.mirror { 180.0 } else { 0.0 };

@@ -16,6 +16,8 @@ impl RuntimeContext {
         operation: &'static str,
     ) -> Result<Self, crate::RuntimeError> {
         let captured = self.background_callback_services(requires_source_evaluation, operation)?;
+        // Mutated only under the plot-core and app-ui features.
+        #[allow(unused_mut)]
         let mut runtime = self
             .clone()
             .with_effective_value_tracing()
@@ -25,10 +27,9 @@ impl RuntimeContext {
             .with_graphics_callback_mutation(None)
             .with_language_policy(captured.policy)
             .with_service_ports(captured.services);
-        runtime.script_secret_vault = None;
         #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
         {
-            runtime.graphics_lifecycle_discovery = None;
+            runtime.fields_mut().graphics_lifecycle_discovery = None;
         }
         #[cfg(all(
             feature = "app-ui",
@@ -38,7 +39,7 @@ impl RuntimeContext {
             )
         ))]
         {
-            runtime.foreground_graphics_lifecycle = None;
+            runtime.fields_mut().foreground_graphics_lifecycle = None;
         }
         Ok(runtime)
     }
@@ -115,11 +116,12 @@ impl RuntimeContext {
             .borrow()
             .snapshot_for_background_callback(&self.state.call.borrow());
         // Do not clone a caller's constructor/Value payload merely to clear it.
-        let mut selected = RuntimeContext {
+        let mut selected = RuntimeContext::from_fields(RuntimeContextFields {
             profiler_parent: None,
             cleanup_completion: None,
             acceleration_policy: self.acceleration_policy,
             dense_evd_thread_limit: self.dense_evd_thread_limit,
+            selected_script_parent: self.selected_script_parent,
             graphics_callback_mutation: None,
             #[cfg(any(test, feature = "app-ui"))]
             graphics_lifecycle_discovery: None,
@@ -169,7 +171,6 @@ impl RuntimeContext {
             tape_poll_authority: None,
             search_path: self.search_path.clone(),
             services: captured.services.without_graphics_presentation(),
-            script_secret_vault: None,
             state: self.state.clone(),
             parallel_random_scope: self.parallel_random_scope.clone(),
             invocation_language_policy: Some(Rc::new(Cell::new(captured.policy))),
@@ -195,21 +196,22 @@ impl RuntimeContext {
             prepared_host_execution: None,
             vm_fusion_selected_binding: None,
             cancellation: Rc::new(RefCell::new(self.cancellation())),
-        };
+        });
         selected.capture_poll_source_catalog();
         // A later same-session drainer is not this source selection's owner.
-        selected.source_selection = if selected.program_sources.is_some() {
+        selected.fields_mut().source_selection = if selected.program_sources.is_some() {
             InvocationSourceSelection::Selected(Rc::new(()))
         } else {
             InvocationSourceSelection::Unbound(Rc::new(()))
         };
         // Exhaustive decomposition makes a new context field an explicit
         // capture/reconstruction decision, rather than inheriting a drainer.
-        let RuntimeContext {
+        let RuntimeContextFields {
             profiler_parent: _,
             cleanup_completion: _,
             acceleration_policy,
             dense_evd_thread_limit,
+            selected_script_parent,
             graphics_callback_mutation: _,
             #[cfg(any(test, feature = "app-ui"))]
                 graphics_lifecycle_discovery: _,
@@ -252,7 +254,6 @@ impl RuntimeContext {
             tape_poll_authority,
             search_path,
             services,
-            script_secret_vault: _,
             state,
             parallel_random_scope,
             invocation_language_policy,
@@ -278,7 +279,7 @@ impl RuntimeContext {
             prepared_host_execution,
             vm_fusion_selected_binding,
             cancellation,
-        } = selected;
+        } = Rc::unwrap_or_clone(selected.fields);
         let state = Rc::downgrade(&state);
         let execution = Rc::downgrade(&execution);
         Ok(BackgroundCallbackAuthority {
@@ -309,11 +310,12 @@ impl RuntimeContext {
                 if let Some(presentation) = attachment.service_ports().graphics_presentation() {
                     services = services.with_graphics_presentation(presentation.clone());
                 }
-                Ok(RuntimeContext {
+                Ok(RuntimeContext::from_fields(RuntimeContextFields {
                     profiler_parent: None,
                     cleanup_completion: None,
                     acceleration_policy,
                     dense_evd_thread_limit,
+                    selected_script_parent,
                     graphics_callback_mutation: None,
                     #[cfg(any(test, feature = "app-ui"))]
                     graphics_lifecycle_discovery: None,
@@ -359,7 +361,6 @@ impl RuntimeContext {
                     tape_poll_authority: tape_poll_authority.clone(),
                     search_path: search_path.clone(),
                     services,
-                    script_secret_vault: None,
                     state,
                     parallel_random_scope: parallel_random_scope.clone(),
                     invocation_language_policy: invocation_language_policy.clone(),
@@ -385,7 +386,7 @@ impl RuntimeContext {
                     prepared_host_execution: prepared_host_execution.clone(),
                     vm_fusion_selected_binding,
                     cancellation: cancellation.clone(),
-                })
+                }))
             }),
         })
     }

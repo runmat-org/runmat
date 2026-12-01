@@ -26,6 +26,10 @@ pub(super) fn config(solver: Solver) -> TrainingConfig {
         shuffle: ShuffleMode::Never,
         verbose: false,
         reset_input_normalization: true,
+        validation_data: None,
+        validation: None,
+        validation_frequency: 50,
+        training_progress_plot: false,
     }
 }
 
@@ -163,7 +167,7 @@ fn rejected_later_gradient_does_not_advance_earlier_private_slots() {
     let Value::ObjectArray(layers) = network.properties().get("Layers").unwrap() else {
         panic!("canonical Layers")
     };
-    let factors = FactorPlan::admit(layers.data(), "test").unwrap();
+    let factors = FactorPlan::admit(layers.data(), None, "test").unwrap();
     let rows = parameters::view(network, "test").unwrap();
     let prepared = rows
         .iter()

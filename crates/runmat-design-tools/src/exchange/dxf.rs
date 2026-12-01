@@ -447,6 +447,6 @@ pub(super) fn drawing_dxf(
 }
 
 /// The DXF of a part's flat pattern, when it has one.
-pub(super) fn flat_pattern_dxf(path: &str, text: &str) -> Result<String, ToolError> {
-    Ok(write(&flat_pattern(path, text)?))
+pub(super) fn flat_pattern_dxf(path: &str, text: &str, files: &Files) -> Result<String, ToolError> {
+    Ok(write(&flat_pattern(path, text, files)?))
 }

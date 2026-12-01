@@ -58,8 +58,8 @@ use labels::{
 use values::{
     beta_value, char_rows, columns_to_tensor, columns_to_tensor_predict, dot_row,
     ensure_integer_tensor_exact, ensure_integer_tensor_exact_predict, logical_scalar,
-    numeric_scalar, numeric_vector, positive_integer, predict_scalar_text, row_tensor,
-    rows_to_tensor, scalar_text, sigmoid, soft_threshold, text_list, vector_values,
+    nonnegative_scalar, numeric_scalar, numeric_vector, positive_integer, predict_scalar_text,
+    row_tensor, rows_to_tensor, scalar_text, sigmoid, soft_threshold, text_list, vector_values,
     vector_values_predict, x_value,
 };
 
@@ -204,6 +204,11 @@ struct FitOptions {
     prior: Option<Vec<f64>>,
     score_transform: Option<ScoreTransform>,
     iteration_limit: usize,
+    /// Relative coefficient change `||B_t - B_{t-1}|| / ||B_t||` that ends
+    /// the iterations (0 disables the check).
+    beta_tolerance: f64,
+    /// Max-norm of the gradient that ends the iterations (0 disables it).
+    gradient_tolerance: f64,
     beta0: Option<Vec<f64>>,
     bias0: Option<f64>,
 }
@@ -224,6 +229,8 @@ impl Default for FitOptions {
             prior: None,
             score_transform: None,
             iteration_limit: DEFAULT_ITERATIONS,
+            beta_tolerance: 1.0e-4,
+            gradient_tolerance: 1.0e-6,
             beta0: None,
             bias0: None,
         }

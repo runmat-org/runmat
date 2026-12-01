@@ -108,9 +108,9 @@ fn relative(path: &LogicalSourcePath) -> Result<PathBuf, String> {
     let path = Path::new(path.as_str());
     if !matches!(
         path.extension().and_then(|value| value.to_str()),
-        Some("fea" | "m")
+        Some("fea" | "module" | "m")
     ) {
-        return Err("checked source publication accepts FEA and MATLAB sources".into());
+        return Err("checked source publication accepts FEA, module and MATLAB sources".into());
     }
     Ok(path.to_path_buf())
 }

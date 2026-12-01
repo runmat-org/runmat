@@ -43,7 +43,6 @@ pub enum ProfilerControlParseError {
     UnsupportedCombination,
 }
 impl ProfilerControlRequest {
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) const fn current_report() -> Self {
         Self {
             action: Some(ProfilerAction::Info),
@@ -185,7 +184,6 @@ impl RuntimeContext {
     /// Ordinary native root sessions may choose the bounded default on first
     /// use. An explicit embedding budget selected before that still wins.
     /// This capability allocates no collector or history backing.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn enable_native_profiler_control_defaults(&self) {
         if self.startup_mode() == super::super::RuntimeStartupMode::Standard {
             self.state().profiler.borrow_mut().native_control_defaults = true;
@@ -292,9 +290,6 @@ impl RuntimeContext {
         if request.has_options() && before.collector.is_some_and(|status| status.running) {
             return Err(ProfilerCollectorError::TransitionConflict);
         }
-        if options.timer != RuntimeObservationClockMode::Performance {
-            return Err(ProfilerCollectorError::UnavailableClock);
-        }
         if let Some(captured) = captured {
             captured.check(self)?;
         }
@@ -359,6 +354,7 @@ impl RuntimeContext {
                         lines: budget.lines,
                     },
                     options.history,
+                    options.timer,
                     captured,
                 )?;
                 prepared.options = Some(options);

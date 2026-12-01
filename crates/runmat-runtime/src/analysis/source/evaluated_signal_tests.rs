@@ -5,7 +5,18 @@ use tempfile::tempdir;
 
 use super::{prepare_fea_path_in_root, CheckedFeaSource};
 
+const MATERIALS: &str = r#"material steel = {
+    mass_density = 7850 kg/m^3
+    elastic = {
+        youngs_modulus = 210 GPa
+        poisson_ratio = 0.3
+    }
+}
+"#;
+
 const SOURCE: &str = r#"
+import { steel } from "./materials.module"
+
 geometry bracket {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -25,13 +36,6 @@ mesh bracket on geometry.bracket {
         order = linear
         target_size = 0.5 m
         maximum_deviation = 0.01 m
-    }
-}
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 210 GPa
-        poisson_ratio = 0.3
     }
 }
 model loaded_bracket {
@@ -88,6 +92,7 @@ fn checked() -> CheckedFeaSource {
     let _filesystem = runmat_filesystem::provider_override_lock();
     let temporary = tempdir().unwrap();
     let path = temporary.path().join("main.fea");
+    fs::write(temporary.path().join("materials.module"), MATERIALS).unwrap();
     fs::write(&path, SOURCE).unwrap();
     let checked = prepare_fea_path_in_root(temporary.path(), &path)
         .unwrap()

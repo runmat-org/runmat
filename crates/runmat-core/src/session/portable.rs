@@ -54,8 +54,18 @@ impl RunMatSession {
                 control,
             )
             .await
-            .map_err(|error| error.to_string());
-        result
+            .map_err(|error| error.to_string())?;
+        // A host's output count is an exact contract. At nargout = 0 a user
+        // function may still hand back its first output (statement `f();`
+        // semantics, where it becomes ans); a portable invocation that
+        // requested no outputs returns none.
+        if requested_outputs == 0 && !result.value().is_empty() {
+            return runmat_runtime::execution::RootedValueSequence::new(
+                runmat_value::ValueSequence::empty(),
+            )
+            .map_err(|error| error.into_runtime_error().to_string());
+        }
+        Ok(result)
     }
 }
 

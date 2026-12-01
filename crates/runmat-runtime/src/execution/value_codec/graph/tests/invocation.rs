@@ -304,6 +304,7 @@ fn builtin_arguments_keep_a_nested_activation_as_graph_roots() {
             context: runmat_execution::ProgramInvocationContext::Direct,
             arguments: vec![closure],
             requested_outputs: 1,
+            region_owner: None,
         };
         assert!(deferred_invocation_requires_graph(&invocation));
         let (prepared, roots) =
@@ -349,6 +350,7 @@ fn builtin_route_inspects_nested_values_without_encoding_numeric_inputs() {
                 runmat_value::CellArray::new(vec![nested], 1, 1).unwrap(),
             )],
             requested_outputs: 1,
+            region_owner: None,
         };
         assert!(deferred_invocation_requires_graph(&invocation));
         let ordinary = DeferredInvocation::Program {
@@ -366,6 +368,7 @@ fn builtin_route_inspects_nested_values_without_encoding_numeric_inputs() {
                 })),
             ],
             requested_outputs: 1,
+            region_owner: None,
         };
         assert!(!deferred_invocation_requires_graph(&ordinary));
     });

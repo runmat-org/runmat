@@ -234,7 +234,7 @@ fn aggregate_deletion_context_preserves_geometry_aliases_and_retirement() {
         delete_with_plan_in_context(Some(&context), array(vec![2, 2]), &invalid_geometry, &empty)
             .unwrap_err()
             .identifier(),
-        Some("RunMat:UnsupportedStructDeletion")
+        Some("RunMat:IndexOutOfBounds")
     );
     let cancellation = runmat_execution::cancellation::CancellationSource::new();
     let denied = denied.with_cancellation_token(cancellation.token());
@@ -374,7 +374,7 @@ fn subscript_deletion_supports_one_dimension_and_rejects_two_partial_dimensions(
         assign_with_plan(array(vec![2, 2]), &invalid, empty_rhs(), true)
             .unwrap_err()
             .identifier(),
-        Some("RunMat:UnsupportedStructDeletion")
+        Some("RunMat:NullAssignmentNonColonIndex")
     );
 }
 

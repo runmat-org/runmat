@@ -4,6 +4,7 @@
 //! the CAD one into the Desktop's `design-commands.json`.
 
 mod board;
+pub use board::ENCLOSURE_PART;
 mod context;
 mod items;
 mod layers;

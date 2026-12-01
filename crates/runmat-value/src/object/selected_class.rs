@@ -178,7 +178,7 @@ impl SelectedReceiverDeclarations {
                             || !method
                                 .owner
                                 .declaring_class
-                                .is(runmat_types::standard::UNIT_TEST_CASE)))
+                                .is_selected_framework_method_base()))
             })
         {
             return None;

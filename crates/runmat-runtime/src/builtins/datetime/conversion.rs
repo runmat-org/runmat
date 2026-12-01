@@ -44,7 +44,7 @@ pub(super) fn component_tensor_from_datetime(
     label: &str,
     extractor: impl Fn(&NaiveDateTime) -> f64,
 ) -> BuiltinResult<Value> {
-    let serials = serials_from_datetime_value(value)?;
+    let serials = local_serials_from_datetime_value(value)?;
     let values = tensor::tensor_values_f64_cow(&serials);
     let mut out = Vec::with_capacity(values.len());
     for serial in values.iter().copied() {
@@ -69,7 +69,8 @@ fn stored_datetime_component(
     if serial.is_nan() {
         return Ok(f64::NAN);
     }
-    naive_from_datenum(serial).map(|date| extract(&date))
+    // Clock components read through the same whole-second snap as display.
+    clock_from_serial(serial).map(|date| extract(&date))
 }
 
 pub(super) fn component_tensor_from_serials(
@@ -81,7 +82,7 @@ pub(super) fn component_tensor_from_serials(
     let mut out = Vec::with_capacity(values.len());
     for serial in values.iter().copied() {
         out.push(if serial.is_finite() {
-            extractor(&naive_from_datenum(serial)?)
+            extractor(&clock_from_serial(serial)?)
         } else {
             f64::NAN
         });
@@ -198,13 +199,13 @@ pub(super) fn month_name(month: u32, short: bool) -> &'static str {
 }
 
 pub(super) fn month_names_from_datetime(value: &Value, short: bool) -> BuiltinResult<Value> {
-    let serials = serials_from_datetime_value(value)?;
+    let serials = local_serials_from_datetime_value(value)?;
     let values = tensor::tensor_values_f64_cow(&serials);
     let shape = tensor::default_shape_for(serials.shape(), values.len());
     let mut out = Vec::with_capacity(values.len());
     for serial in values.iter().copied() {
         let text = if serial.is_finite() {
-            month_name(naive_from_datenum(serial)?.month(), short)
+            month_name(clock_from_serial(serial)?.month(), short)
         } else {
             ""
         };
@@ -225,13 +226,24 @@ pub(super) fn tensor_or_scalar(data: Vec<f64>, shape: Vec<usize>) -> BuiltinResu
     }
 }
 
+/// Comparison results: a logical scalar or a logical array of `shape`.
+pub(super) fn logical_or_scalar(data: Vec<bool>, shape: Vec<usize>) -> BuiltinResult<Value> {
+    if data.len() == 1 {
+        Ok(Value::Bool(data[0]))
+    } else {
+        runmat_value::LogicalArray::new(data.into_iter().map(u8::from).collect(), shape)
+            .map(Value::LogicalArray)
+            .map_err(|err| datetime_error(format!("datetime: {err}")))
+    }
+}
+
 pub(super) fn numeric_or_datetime_serial_tensor(
     runtime: Option<&crate::context::RuntimeContext>,
     value: Value,
     context: &str,
 ) -> BuiltinResult<Tensor> {
     match &value {
-        Value::Object(obj) if obj.is_class(DATETIME_CLASS) => serial_tensor_for_object(obj),
+        Value::Object(obj) if obj.is_class(DATETIME_CLASS) => local_serial_tensor_for_object(obj),
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
             let (serials, shape, _) = parse_text_input_with_runtime(&value, None, runtime)?;
             Tensor::new(serials, shape).map_err(|err| datetime_error(format!("{context}: {err}")))
@@ -241,7 +253,7 @@ pub(super) fn numeric_or_datetime_serial_tensor(
 }
 
 pub(super) fn datevec_components_from_serial(serial: f64) -> BuiltinResult<[f64; 6]> {
-    let naive = naive_from_datenum(serial)?;
+    let naive = clock_from_serial(serial)?;
     Ok([
         naive.year() as f64,
         naive.month() as f64,
@@ -265,7 +277,7 @@ pub(super) fn datevec_matrix_from_serial_tensor(serials: &Tensor) -> BuiltinResu
     Tensor::new(data, vec![rows, 6]).map_err(|err| datetime_error(format!("datevec: {err}")))
 }
 
-pub(super) fn current_naive_local(
+pub(crate) fn current_naive_local(
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<NaiveDateTime> {
     let runtime = runtime

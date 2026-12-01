@@ -6,9 +6,7 @@ use crate::{
     BoundFeaProgram, FeaDiagnostic, FeaDiagnosticLocation, FeaDiagnosticPhase, FeaSymbolKind,
     FeaSymbolOrigin, LogicalSourcePath,
 };
-use runmat_design_syntax::{
-    FeaBlock, FeaDeclaration, FeaExpression, FeaStatementKind, FeaTokenRange,
-};
+use runmat_language::{FeaBlock, FeaDeclaration, FeaExpression, FeaStatementKind, FeaTokenRange};
 use runmat_types::Span;
 
 pub(super) struct InputSyntax {
@@ -27,13 +25,21 @@ pub(super) fn extend_module_scope(
 ) {
     if let Some(symbols) = bound.symbols.get(path) {
         for symbol in symbols.values() {
-            scope.insert_reference(
-                [
+            // A design is named only in a geometry's `design = <name>`, which the binder
+            // resolves; it adds no expression name, so it never shadows an enum word.
+            if symbol.key.kind == FeaSymbolKind::Design {
+                continue;
+            }
+            // An imported function is named bare (`impactPulse`); declarations by namespace.
+            let path = if symbol.key.kind == FeaSymbolKind::Function {
+                vec![symbol.key.name.clone()]
+            } else {
+                vec![
                     symbol.key.kind.namespace().to_string(),
                     symbol.key.name.clone(),
-                ],
-                FeaType::Declaration(symbol.key.kind),
-            );
+                ]
+            };
+            scope.insert_reference(path, FeaType::Declaration(symbol.key.kind));
             if symbol.key.kind == FeaSymbolKind::Geometry {
                 let FeaSymbolOrigin::Import {
                     target_module,
@@ -51,10 +57,10 @@ pub(super) fn extend_module_scope(
                     continue;
                 };
                 let Some(target_declaration) = target_syntax.items.iter().find_map(|item| {
-                    let runmat_design_syntax::FeaModuleItem::Declaration(declaration) = item else {
+                    let runmat_language::FeaModuleItem::Declaration(declaration) = item else {
                         return None;
                     };
-                    (declaration.kind == runmat_design_syntax::FeaDeclarationKind::Geometry
+                    (declaration.kind == runmat_language::FeaDeclarationKind::Geometry
                         && declaration.name.text == target.name)
                         .then_some(declaration)
                 }) else {
@@ -72,7 +78,7 @@ pub(super) fn extend_module_scope(
     for ((module, name), facts) in &bound.functions {
         if module == path {
             scope.insert_function(
-                ["function".to_string(), name.clone()],
+                [name.clone()],
                 FunctionSignature {
                     inputs: facts.inputs.clone(),
                     outputs: facts.outputs.clone(),
@@ -87,10 +93,10 @@ pub(super) fn extend_module_scope(
         return;
     };
     for item in &syntax.items {
-        let runmat_design_syntax::FeaModuleItem::Declaration(declaration) = item else {
+        let runmat_language::FeaModuleItem::Declaration(declaration) = item else {
             continue;
         };
-        if declaration.kind != runmat_design_syntax::FeaDeclarationKind::Geometry {
+        if declaration.kind != runmat_language::FeaDeclarationKind::Geometry {
             continue;
         }
         extend_geometry_members(scope, syntax.source(), declaration, &declaration.name.text);
@@ -159,7 +165,7 @@ pub(super) fn extend_declaration_signatures(
         return;
     };
     for item in &syntax.items {
-        let runmat_design_syntax::FeaModuleItem::Declaration(declaration) = item else {
+        let runmat_language::FeaModuleItem::Declaration(declaration) = item else {
             continue;
         };
         let mut ignored_diagnostics = Vec::new();
@@ -193,7 +199,7 @@ fn model_header_inputs(
     diagnostics: &mut Vec<FeaDiagnostic>,
     path: &LogicalSourcePath,
 ) -> Vec<InputSyntax> {
-    if declaration.kind != runmat_design_syntax::FeaDeclarationKind::Model {
+    if declaration.kind != runmat_language::FeaDeclarationKind::Model {
         return Vec::new();
     }
     let header = source[declaration.header.span.start..declaration.header.span.end].trim();
@@ -425,23 +431,23 @@ fn split_parameters(source: &str) -> Vec<&str> {
     parameters
 }
 
-fn declaration_kind(kind: runmat_design_syntax::FeaDeclarationKind) -> FeaSymbolKind {
+fn declaration_kind(kind: runmat_language::FeaDeclarationKind) -> FeaSymbolKind {
     match kind {
-        runmat_design_syntax::FeaDeclarationKind::Geometry => FeaSymbolKind::Geometry,
-        runmat_design_syntax::FeaDeclarationKind::Mesh => FeaSymbolKind::Mesh,
-        runmat_design_syntax::FeaDeclarationKind::Material => FeaSymbolKind::Material,
-        runmat_design_syntax::FeaDeclarationKind::Model => FeaSymbolKind::Model,
-        runmat_design_syntax::FeaDeclarationKind::Study => FeaSymbolKind::Study,
-        runmat_design_syntax::FeaDeclarationKind::Sweep => FeaSymbolKind::Sweep,
-        runmat_design_syntax::FeaDeclarationKind::Execution => FeaSymbolKind::Execution,
-        runmat_design_syntax::FeaDeclarationKind::Table => FeaSymbolKind::Table,
+        runmat_language::FeaDeclarationKind::Geometry => FeaSymbolKind::Geometry,
+        runmat_language::FeaDeclarationKind::Mesh => FeaSymbolKind::Mesh,
+        runmat_language::FeaDeclarationKind::Material => FeaSymbolKind::Material,
+        runmat_language::FeaDeclarationKind::Model => FeaSymbolKind::Model,
+        runmat_language::FeaDeclarationKind::Study => FeaSymbolKind::Study,
+        runmat_language::FeaDeclarationKind::Sweep => FeaSymbolKind::Sweep,
+        runmat_language::FeaDeclarationKind::Execution => FeaSymbolKind::Execution,
+        runmat_language::FeaDeclarationKind::Table => FeaSymbolKind::Table,
     }
 }
 
 pub(super) fn local_declaration_key(
     bound: &BoundFeaProgram,
     path: &LogicalSourcePath,
-    kind: runmat_design_syntax::FeaDeclarationKind,
+    kind: runmat_language::FeaDeclarationKind,
     name: &str,
 ) -> Option<crate::FeaSymbolKey> {
     let kind = declaration_kind(kind);

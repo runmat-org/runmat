@@ -60,9 +60,21 @@ This complete model assigns steel to both solids in a STEP assembly, fixes one f
 disconnected occurrence, applies a resultant force to the left part, and requests displacement and
 von Mises stress:
 
-The included STEP file carries the authored body and end-face names the study selects; `select name` resolves only names authored in the CAD file. The study stays in one readable source file; exporting the project preserves its CAD names.
+The included STEP file carries the authored body and end-face names the study selects; `select name` resolves only names authored in the CAD file. The steel is declared in `materials.module`, which the study imports; exporting the project preserves its CAD names.
+
+```module file=materials.module
+material steel = {
+    mass_density = 7850 kg/m^3
+    elastic = {
+        youngs_modulus = 200 GPa
+        poisson_ratio = 0.3
+    }
+}
+```
 
 ```fea
+import { steel } from "./materials.module"
+
 geometry bracket {
     file = "./geometry/two-box-assembly.step"
     units = m
@@ -79,14 +91,6 @@ mesh bracket on geometry.bracket {
         order = linear
         target_size = 1.5 m
         maximum_deviation = 0.05 m
-    }
-}
-
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
     }
 }
 

@@ -25,7 +25,7 @@ pub(in crate::builtins::deep_learning) fn stage_annotated(
         unreachable!("State view admitted canonical State")
     };
     let mut replacements = replacements.into_iter();
-    map_values(network, stored, function, |key, _| {
+    map_values(network, stored, false, function, |key, _| {
         let (supplied_key, value) = replacements
             .next()
             .expect("State view admitted every canonical row");
@@ -44,18 +44,31 @@ pub(in crate::builtins::deep_learning) fn map_result_values(
     function: &'static str,
     mapper: impl FnMut(&StateKey, Value) -> BuiltinResult<Value>,
 ) -> BuiltinResult<Value> {
-    map_values(network, &state, function, mapper)
+    map_values(network, &state, true, function, mapper)
 }
 
 fn map_values(
     network: &ObjectInstance,
     source: &Value,
+    public: bool,
     function: &'static str,
     mut mapper: impl FnMut(&StateKey, Value) -> BuiltinResult<Value>,
 ) -> BuiltinResult<Value> {
     let layers = super::super::layer_collection::stored_layers(network, function)?;
-    table::validate_canonical(layers, source, function)?;
-    let keys = schema::keys(layers, function)?;
+    // A published result carries the statistic rows; the stored table does not.
+    let validate = |table: &Value| {
+        if public {
+            table::validate_public(layers, table, function)
+        } else {
+            table::validate_canonical(layers, table, function)
+        }
+    };
+    validate(source)?;
+    let keys = if public {
+        schema::public_keys(layers, function)?
+    } else {
+        schema::keys(layers, function)?
+    };
     let Value::Object(stored) = source else {
         unreachable!("canonical State validation admitted a table")
     };
@@ -85,7 +98,7 @@ fn map_values(
         .expect("new admitted State map contains Value");
     let replacement = crate::builtins::table::table_replace_variables_like(stored, variables)
         .map_err(|error| deep_learning_error(function, error.to_string()))?;
-    table::validate_canonical(layers, &replacement, function)?;
+    validate(&replacement)?;
     Ok(replacement)
 }
 

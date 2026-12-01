@@ -23,8 +23,11 @@
 pub(crate) mod assembly;
 mod configuration;
 mod history;
-mod library;
+pub(crate) mod item_swap;
+pub(crate) mod part_items;
+pub(crate) mod library;
 mod manage;
+mod material_import;
 mod publish;
 pub(crate) mod release;
 mod simulate;
@@ -44,6 +47,10 @@ pub struct EditRequest {
     pub values: Map<String, Value>,
     #[serde(default)]
     pub selection: Vec<String>,
+    /// The feature an Edit reopened this command on (`feature:extrude1`): Confirm changes it in
+    /// place, keeping its id and its place in the history, instead of adding a feature.
+    #[serde(default)]
+    pub replace: Option<String>,
 }
 
 /// An edit in UTF-16 offsets of the old text.
@@ -141,8 +148,20 @@ fn selected_features(request: &EditRequest) -> Vec<String> {
 fn part_edit(
     path: &str,
     text: &str,
+    files: &Files,
     request: &EditRequest,
 ) -> Result<(SourceChange, String), EditFailure> {
+    // Confirm on a command Edit reopened on an item that isn't a feature (a representation, a
+    // publish, a configuration, a promoted part, an annotation view).
+    if let Some(id) = request
+        .replace
+        .as_deref()
+        .filter(|id| part_items::is_item(id))
+    {
+        return part_items::replace(path, text, request, id, |text, request| {
+            part_edit(path, text, files, request)
+        });
+    }
     // Annotations first: a delete or property change on a selected annotation is theirs.
     if let Some(result) = crate::annotate::edit(path, text, request) {
         return result;
@@ -182,12 +201,14 @@ fn part_edit(
         }
         "part.delete"
             if selected.is_empty()
-                && request
-                    .selection
-                    .iter()
-                    .any(|id| id.starts_with("region:") || id.starts_with("representation:")) =>
+                && request.selection.iter().any(|id| {
+                    id.starts_with("region:")
+                        || id.starts_with("representation:")
+                        || id.starts_with("part:")
+                }) =>
         {
-            // Regions and analysis representations, from their Outline rows.
+            // Regions, analysis representations and promoted parts, from their Outline rows. A
+            // promoted part's body stays: only the part output goes.
             let ids = request.selection.clone();
             let change = edit_part(text, path, |document| {
                 for id in &ids {
@@ -207,6 +228,13 @@ fn part_edit(
                                 model(format!("the part has no representation `{name}`"))
                             })?;
                         document.representations.remove(at);
+                    } else if let Some(name) = id.strip_prefix("part:") {
+                        let at = document
+                            .parts
+                            .iter()
+                            .position(|p| p.name.as_str() == name)
+                            .ok_or_else(|| model(format!("the file has no part `{name}`")))?;
+                        document.parts.remove(at);
                     }
                 }
                 Ok(())
@@ -320,7 +348,7 @@ fn part_edit(
             Ok((change, format!("Moved {id} {place} {anchor}")))
         }
         "part.rollback-here" | "part.rollback-end" => history::rollback(path, text, request),
-        "repair.repair" => crate::repairs::repair_part(path, text, &request.values),
+        "repair.repair" => crate::repairs::repair_part(path, text, files, &request.values),
         "simulate.region" => {
             let parsed = parse_part(path, text);
             let document = parsed
@@ -381,12 +409,18 @@ fn part_edit(
             let document = parsed
                 .document
                 .ok_or(EditFailure::Invalid(parsed.diagnostics))?;
+            if let Some(reason) = unmet_facet(command, &document) {
+                return Err(model(reason));
+            }
             let picks = crate::picks::Picks::new(&document, path, text);
+            if let Some(id) = request.replace.as_deref() {
+                return replace_feature(path, text, command, id, &request.values, &picks);
+            }
             let values = sketch::with_selection(&request.values, &request.selection);
             if let Some(result) = sketch::sketch_edit(path, text, command, &values, &picks) {
                 return result;
             }
-            if let Some(result) = manage::edit(path, text, request, &picks) {
+            if let Some(result) = manage::edit(path, text, files, request, &picks) {
                 return result;
             }
             if command == "direct.instant-3d" {
@@ -397,17 +431,19 @@ fn part_edit(
                 }
             }
             // Extrude, revolve and sweep add one feature per profile picked.
-            if let Some(kinds) =
-                crate::features::profile_features(command, &request.values, &picks)?
-            {
-                let kinds: Vec<(&str, runmat_cad::model::FeatureKind)> = kinds
-                    .into_iter()
-                    .map(|(stem, kind)| {
-                        serde_json::from_value(kind)
-                            .map(|k| (stem, k))
-                            .map_err(|e| model(format!("the {stem}: {e}")))
-                    })
-                    .collect::<Result<_, _>>()?;
+            let Some(kinds) = crate::feature_form::lowered(command, &request.values, &picks)?
+            else {
+                return Err(unhandled(command));
+            };
+            let mut kinds: Vec<(&str, runmat_cad::model::FeatureKind)> = kinds
+                .into_iter()
+                .map(|(stem, kind)| {
+                    serde_json::from_value(kind)
+                        .map(|k| (stem, k))
+                        .map_err(|e| model(format!("the {stem}: {e}")))
+                })
+                .collect::<Result<_, _>>()?;
+            if kinds.len() != 1 {
                 let mut added: Vec<String> = Vec::new();
                 let change = edit_part(text, path, |document| {
                     for (stem, kind) in &kinds {
@@ -419,43 +455,7 @@ fn part_edit(
                 })?;
                 return Ok((change, format!("Added {}", added.join(", "))));
             }
-            let lowered = match crate::direct_edits::direct_kind(command, &request.values, &picks)?
-            {
-                Some(kind) => Some(kind),
-                None => match crate::surface_edits::surface_kind(command, &request.values, &picks)?
-                {
-                    Some(kind) => Some(kind),
-                    None => match crate::weldment_edits::weldment_kind(
-                        command,
-                        &request.values,
-                        &picks,
-                    )? {
-                        Some(kind) => Some(kind),
-                        None => {
-                            match crate::mold_edits::mold_kind(command, &request.values, &picks)? {
-                                Some(kind) => Some(kind),
-                                None => match crate::sheet_metal_edits::sheet_metal_kind(
-                                    command,
-                                    &request.values,
-                                    &picks,
-                                )? {
-                                    Some(kind) => Some(kind),
-                                    None => crate::features::feature_kind(
-                                        command,
-                                        &request.values,
-                                        &picks,
-                                    )?,
-                                },
-                            }
-                        }
-                    },
-                },
-            };
-            let Some((stem, kind)) = lowered else {
-                return Err(unhandled(command));
-            };
-            let kind: runmat_cad::model::FeatureKind =
-                serde_json::from_value(kind).map_err(|e| model(format!("the {stem}: {e}")))?;
+            let (stem, kind) = kinds.remove(0);
             let mut added = String::new();
             // A mate connector takes the form's Name: other files mate to it by that name.
             let named = match text_value(&request.values, "name").trim() {
@@ -491,8 +491,58 @@ fn part_edit(
     }
 }
 
+/// Confirm on a command an Edit reopened: the feature `id` takes what the form now makes, in
+/// place, keeping its id, its place in the history and its suppression.
+fn replace_feature(
+    path: &str,
+    text: &str,
+    command: &str,
+    id: &str,
+    values: &Map<String, Value>,
+    picks: &crate::picks::Picks,
+) -> Result<(SourceChange, String), EditFailure> {
+    let id = feature_of(id).unwrap_or(id).to_owned();
+    let Some(mut kinds) = crate::feature_form::lowered(command, values, picks)? else {
+        return Err(unhandled(command));
+    };
+    if kinds.len() != 1 {
+        return Err(model(format!(
+            "`{id}` is one feature: pick one profile for it, and add the others with a new command"
+        )));
+    }
+    let (stem, mut kind) = kinds.remove(0);
+    if let Some(old) = picks.document.features.iter().find(|f| f.id.0 == id) {
+        if let Ok(old) = serde_json::to_value(&old.kind) {
+            crate::feature_form::keep_names(&old, &mut kind);
+        }
+    }
+    let kind: runmat_cad::model::FeatureKind =
+        serde_json::from_value(kind).map_err(|e| model(format!("the {stem}: {e}")))?;
+    let change = edit_part(text, path, |document| {
+        let feature = document
+            .features
+            .iter_mut()
+            .find(|f| f.id.0 == id)
+            .ok_or_else(|| model(format!("the part has no feature `{id}`")))?;
+        feature.kind = kind;
+        Ok(())
+    })?;
+    Ok((change, format!("Edited {id}")))
+}
+
 fn text_value<'a>(values: &'a Map<String, Value>, id: &str) -> &'a str {
     values.get(id).and_then(Value::as_str).unwrap_or("")
+}
+
+/// Edit on an assembly item (`operation:cut1`, `envelope:service_space`, an explode step): the
+/// command that made it, with the values that make it again ([`assembly::item_form`]).
+pub fn assembly_item_form(
+    path: &str,
+    text: &str,
+    files: &Files,
+    id: &str,
+) -> Result<crate::feature_form::Form, EditFailure> {
+    assembly::item_form::form(path, text, files, id)
 }
 
 /// Runs a catalog command on the part or assembly `path`.
@@ -510,7 +560,19 @@ fn study_handoff(path: &str) -> EditOutput {
     }
 }
 
+/// Runs a catalog command on the part or assembly `path`. A command that writes a material on a
+/// part (the material picker, structural members) also declares the material and imports it
+/// ([`material_import`]).
 pub fn edit(
+    path: &str,
+    text: &str,
+    files: &Files,
+    request: &EditRequest,
+) -> Result<EditOutput, EditFailure> {
+    material_import::edit(path, text, files, request, edit_file)
+}
+
+fn edit_file(
     path: &str,
     text: &str,
     files: &Files,
@@ -582,7 +644,7 @@ pub fn edit(
             .into_iter()
             .map(|(p, t)| {
                 let change = SourceChange {
-                    edits: vec![runmat_design_syntax::edit::TextEdit::replace(
+                    edits: vec![runmat_language::edit::TextEdit::replace(
                         runmat_types::Span { start: 0, end: 0 },
                         t.clone(),
                     )],
@@ -649,7 +711,7 @@ pub fn edit(
             summary,
         });
     } else {
-        let (change, summary) = part_edit(path, text, request)?;
+        let (change, summary) = part_edit(path, text, files, request)?;
         (history::insert_at_bar(path, text, change)?, summary)
     };
     // A command that writes nothing (Representation › Full) returns no file.
@@ -662,6 +724,38 @@ pub fn edit(
 }
 
 /// `edit` as JSON.
+/// The reason `command` can't run on this part, when its catalog enablement needs sheet metal
+/// and the part has none. The Desktop greys such a command out; the agent and the CLI get the
+/// same reason here, before anything is written. (Weldment joint commands also work on plain
+/// bodies, so their facet isn't enforced here.)
+fn unmet_facet(command: &str, document: &PartDocument) -> Option<String> {
+    use runmat_cad::commands::{Facet, Predicate};
+    use runmat_cad::model::FeatureKind;
+    use std::sync::OnceLock;
+    static CATALOG: OnceLock<runmat_cad::commands::Catalog> = OnceLock::new();
+    let catalog = CATALOG.get_or_init(runmat_cad::commands::catalog);
+    let descriptor = catalog.command(command)?;
+    fn needed(p: &Predicate, out: &mut Vec<(Facet, String)>) {
+        match p {
+            Predicate::Has { facet, reason } => out.push((*facet, reason.clone())),
+            Predicate::All { all } => all.iter().for_each(|q| needed(q, out)),
+            _ => {}
+        }
+    }
+    let mut facets = Vec::new();
+    needed(&descriptor.enabled, &mut facets);
+    facets.into_iter().find_map(|(facet, reason)| {
+        let has = match facet {
+            Facet::SheetMetal => document
+                .features
+                .iter()
+                .any(|f| matches!(f.kind, FeatureKind::SheetMetal(_))),
+            _ => true,
+        };
+        (!has).then_some(reason)
+    })
+}
+
 pub fn edit_json(path: &str, text: &str, files: &Files, request: &str) -> String {
     let request: EditRequest = match serde_json::from_str(request) {
         Ok(r) => r,
@@ -688,7 +782,7 @@ mod tests {
     use super::*;
     use crate::runtime::compile_assembly;
 
-    const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n}\n";
+    const PLATE: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n}\n";
 
     fn run(path: &str, text: &str, request: Value) -> Value {
         serde_json::from_str(&edit_json(path, text, &Files::new(), &request.to_string())).unwrap()
@@ -831,7 +925,7 @@ mod tests {
 
     #[test]
     fn assembly_components_delete_and_suppress_by_their_outline_ids() {
-        let assembly = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part plate as a\n    use part plate as b {\n        placement = { placement = offset, offset = { translation = [100 mm, 0 mm, 0 mm] } }\n    }\n}\n";
+        let assembly = "import { plate } from \".\"\n\nassembly rig {\n    instance a : plate\n    instance b : plate = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
         let files: Files = [("/p/plate.part".to_owned(), PLATE.to_owned())].into();
         let (index, _, _) = compile_assembly("/p/rig.assembly", assembly, &files).unwrap();
         let b = index["occurrences"]
@@ -855,7 +949,10 @@ mod tests {
         .unwrap();
         assert_eq!(out["ok"], true, "{out}");
         let text = out["files"][0]["text"].as_str().unwrap();
-        assert!(text.contains(" as a") && !text.contains(" as b"), "{text}");
+        assert!(
+            text.contains("instance a : plate") && !text.contains("instance b"),
+            "{text}"
+        );
         let out: Value = serde_json::from_str(&edit_json(
             "/p/rig.assembly",
             assembly,
