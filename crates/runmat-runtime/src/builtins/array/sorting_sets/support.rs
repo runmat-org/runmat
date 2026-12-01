@@ -1,5 +1,5 @@
 use runmat_accelerate_api::{AccelProvider, GpuTensorHandle, IntegerElementType};
-use runmat_value::{ComplexTensor, IntegerStorage, Tensor, Value};
+use runmat_value::{CellArray, ComplexTensor, IntegerStorage, StringArray, Tensor, Value};
 
 use crate::builtins::common::gpu_helpers;
 
@@ -102,6 +102,22 @@ pub(super) fn upload_logical_output(
                 .build()
         })?;
     gpu_helpers::logical_gpu_value(output)
+}
+
+/// A cell array of character vectors (1-by-N rows or `''`) as a string array of
+/// the same shape, for the text paths of `unique` and `issorted`. `None` when
+/// any element is not a character vector.
+pub(super) fn cellstr_as_strings(cell: &CellArray) -> Option<StringArray> {
+    let texts = cell
+        .iter_column_major()
+        .map(|value| match value {
+            Value::CharArray(chars) if chars.is_text_row() || chars.data().is_empty() => Some(
+                String::from_utf16_lossy(&chars.data().iter().map(|u| u.raw()).collect::<Vec<_>>()),
+            ),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    StringArray::new(texts, cell.shape().to_vec()).ok()
 }
 
 #[cfg(test)]

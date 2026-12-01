@@ -43,7 +43,7 @@ const COMMON_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ]},
         BuiltinDocumentationSection { heading: "Preprocessing environment", paragraphs: &[
             "`PreprocessingEnvironment='serial'` (the default) runs `MiniBatchFcn` in the client session. `'parallel'` runs `MiniBatchFcn` for each mini-batch on a worker of the current process pool (browser workers in the browser) and opens a pool with the default profile when none is open. `'background'` runs `MiniBatchFcn` on the current pool when one is open and in the client session otherwise. Reading the datastore, `OutputCast`, `OutputEnvironment`, `OutputAsDlarray` and `MiniBatchFormat` run in the client session in every environment.",
-            "`DispatchInBackground=true` is the earlier spelling of `PreprocessingEnvironment='parallel'`. When both are given, `PreprocessingEnvironment` decides. A `MiniBatchFcn` that runs on a worker can't change client workspace state, such as global variables.",
+            "`DispatchInBackground=true` is the earlier spelling of `PreprocessingEnvironment='parallel'`. When both are given, `PreprocessingEnvironment` decides. A `MiniBatchFcn` that runs on a worker can't change client workspace state, such as global variables. Worker runs use the same callback batch path as `parfor` and the `UseParallel` solver option. When the session can't provide a native or browser worker pool, `next` with `'parallel'` throws `RunMat:Execution:ParallelCallbackUnavailable` and leaves the observation available; `'background'` runs in the client session instead.",
             "Custom datastore classes are not accepted as sources.",
         ]},
     ],
