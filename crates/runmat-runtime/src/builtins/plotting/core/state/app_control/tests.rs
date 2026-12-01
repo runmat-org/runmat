@@ -825,7 +825,11 @@ fn selected_edit_fields_commit_only_focused_input_on_the_original_scene() {
         assert_eq!(registry().figures.len(), figures);
         assert_eq!(current_figure_handle(), previous);
         for (arguments, expected) in [
-            (vec![], chars("")),
+            // An empty text field reads '' (0x0), as MATLAB does.
+            (
+                vec![],
+                Value::CharArray(runmat_value::CharArray::literal("")),
+            ),
             (vec![Value::string("numeric")], Value::Num(0.0)),
             (
                 vec![Value::string("Value"), Value::string("fresh")],

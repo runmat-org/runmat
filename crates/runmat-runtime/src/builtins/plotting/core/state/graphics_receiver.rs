@@ -1317,6 +1317,10 @@ mod tests {
             assert!(prepare_open(&foreign, app_context.value(), &coordinates).is_err());
             // open(cm, x, y) presents pending changes first, as drawnow
             // nocallbacks does; this fixture's flush presents nothing.
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
             host.enable_callback_flush();
             let invoke_open = |selected: &RuntimeContext, args: &[Value], outputs| {
                 futures::executor::block_on(
@@ -2055,12 +2059,14 @@ mod tests {
                         "matlab.ui.eventdata.ActionData"
                     );
                     assert_eq!(event.property("Source"), Some(&args[0]));
-                    assert_eq!(
-                        event.property("EventName"),
-                        Some(&Value::CharArray(runmat_value::CharArray::new_row(
-                            "MenuSelected"
-                        )))
-                    );
+                    // A ContextMenuOpeningFcn run without an interaction
+                    // target gets EventName 'ContextMenuOpening'.
+                    let event_name = ["MenuSelected", "ContextMenuOpening"].map(|name| {
+                        Value::CharArray(runmat_value::CharArray::new_row(name))
+                    });
+                    assert!(event
+                        .property("EventName")
+                        .is_some_and(|name| event_name.contains(name)));
                     assert!(event.property("InteractionInformation").is_none());
                     assert_eq!(outputs, 0);
                     match function {
@@ -3581,8 +3587,8 @@ mod tests {
             let closing_label = select(closing_label.value()).receiver().clone();
             assert_eq!(&commands.borrow()[before_label..], ["label_create"]);
             let before_close = commands.borrow().len();
-            // This is the raw builtin result. The caller's statement
-            // projection removes the fixed status when it requests no outputs.
+            // A call at nargout 0 returns no outputs (call statements run at
+            // nargout 0); the status appears only when requested.
             let status = futures::executor::block_on(
                 crate::call_builtin_sequence_async_with_outputs_in_context(
                     &runtime,
@@ -3592,7 +3598,7 @@ mod tests {
                 ),
             )
             .unwrap();
-            assert_eq!(status.value().as_slice(), &[Value::Num(1.0)]);
+            assert!(status.value().is_empty());
             assert_eq!(
                 &commands.borrow()[before_close..],
                 ["lifecycle_delete", "label_delete"]
