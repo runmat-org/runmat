@@ -1627,6 +1627,13 @@ impl PlotOverlay {
         }
         app_geometry.request_focused_context =
             canvas_epoch.is_some() && matches!(menu_key, Some(MenuKey::OpenContext));
+        if input_epoch.is_none() {
+            // A repaint samples no pointer input. A real pointer's press and
+            // release can land in separate input frames with a present
+            // between them, so the repaint keeps a held right-button press
+            // (settle still drops it when its target moved).
+            app_geometry.secondary_contacts = SecondaryContacts::selected();
+        }
         if input_epoch.is_some() && !self.cad_overlay.pointer_captured() {
             app_geometry.secondary_contacts = selected_secondary_contacts(ctx);
             app_geometry.primary_press = ctx.input(|input| {

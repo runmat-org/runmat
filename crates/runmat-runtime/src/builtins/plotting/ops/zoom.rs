@@ -102,6 +102,7 @@ pub fn zoom_builtin(
                 if requested_outputs() == 0 {
                     set_zoom_mode_for_figure(figure, ZoomModeCommand::Toggle)
                         .map_err(|err| invalid(err.to_string()))?;
+                    stage_selected_target(runtime.as_ref(), single, BUILTIN_NAME)?;
                     return Ok(status());
                 }
                 let snapshot =
@@ -143,7 +144,7 @@ pub fn zoom_builtin(
                 )
             })? {
                 apply_option_to_target(target, &option)?;
-                stage_selected_target(runtime.as_ref(), target_value)?;
+                stage_selected_target(runtime.as_ref(), target_value, BUILTIN_NAME)?;
                 return Ok(status());
             }
             let factor = numeric_scalar(command)
@@ -188,17 +189,18 @@ fn lease_zoom_target(value: &Value) -> BuiltinResult<Option<ZoomTarget>> {
     }
 }
 
-/// A selected presenter (a bound uifigure) shows the mode change on its
-/// next flush, like any other property change of that Figure.
-fn stage_selected_target(
+/// A selected presenter (a bound uifigure) shows a zoom or pan mode change
+/// on its next flush, like any other property change of that Figure.
+pub(crate) fn stage_selected_target(
     runtime: Option<&crate::context::RuntimeContext>,
     value: &Value,
+    builtin: &'static str,
 ) -> BuiltinResult<()> {
     let Some(runtime) = runtime else {
         return Ok(());
     };
     let Some(selected) =
-        crate::builtins::plotting::properties::select_graphics_property(value, BUILTIN_NAME)?
+        crate::builtins::plotting::properties::select_graphics_property(value, builtin)?
     else {
         return Ok(());
     };

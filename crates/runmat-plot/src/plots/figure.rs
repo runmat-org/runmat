@@ -265,6 +265,9 @@ pub struct AxesMetadata {
     /// Background, ruler colors and width, tick direction, XDir, PositionConstraint.
     pub ruler: AxesRulerStyle,
     pub presentation: AxesPresentation,
+    /// The runtime holds a press consumer for this Axes (a ButtonDownFcn), so
+    /// a host routes primary presses on its plot box to the runtime.
+    pub takes_presses: bool,
     /// Absent on unconfigured ordinary axes; UI axes set their own default.
     pub next_plot: Option<AxesNextPlot>,
     pub axes_kind: AxesKind,
@@ -1295,6 +1298,23 @@ impl Figure {
             .filter(|meta| !meta.retired)
         {
             meta.next_plot = next_plot;
+        }
+    }
+
+    /// Record whether the runtime takes primary presses on this Axes.
+    /// Returns whether the value changed.
+    pub fn set_axes_takes_presses(&mut self, index: usize, takes_presses: bool) -> bool {
+        match self
+            .axes_metadata
+            .get_mut(index)
+            .filter(|meta| !meta.retired && meta.takes_presses != takes_presses)
+        {
+            Some(meta) => {
+                meta.takes_presses = takes_presses;
+                self.dirty = true;
+                true
+            }
+            None => false,
         }
     }
 

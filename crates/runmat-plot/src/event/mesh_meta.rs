@@ -149,6 +149,8 @@ impl From<SerializedAxesMetadata> for AxesMetadata {
     fn from(value: SerializedAxesMetadata) -> Self {
         Self {
             retired: value.retired,
+            // A serialized scene carries no runtime callbacks.
+            takes_presses: false,
             presentation: value.presentation,
             next_plot: value.next_plot.or_else(|| {
                 (value.presentation == crate::plots::figure::AxesPresentation::Ui)

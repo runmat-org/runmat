@@ -1096,7 +1096,9 @@ drawnow;
 assert(strcmp(ef.Value, 'Ada L'), 'Enter commits the text');
 assert(strcmp(ef.Tag, 'Ada L'), 'the Tag set in ValueChangingFcn is visible after commit');
 info = ef.UserData;
-assert(iscell(info) && strcmp(info{1}, 'Ada L') && strcmp(info{2}, ''), 'ValueChangedFcn ran');
+if ~(iscell(info) && numel(info) == 2), error('ValueChangedFcn ran: UserData is a %s', class(info)); end
+if ~strcmp(info{1}, 'Ada L'), error('ValueChangedFcn Value: %s %s', class(info{1}), mat2str(size(info{1}))); end
+if ~strcmp(info{2}, ''), error('ValueChangedFcn PreviousValue: %s %s', class(info{2}), mat2str(size(info{2}))); end
 assert(nef.Value == 42, 'Enter commits the number');
 info = nef.UserData;
 assert(iscell(info) && strcmp(info{1}, 'double') && info{2} == 42, 'ValueChangingFcn received a double');
@@ -1272,8 +1274,10 @@ assert(~isgraphics(plain), 'an untouched ordinary Figure closes');
 /// A right-click on a control with a ContextMenu opens the popup and runs
 /// ContextMenuOpeningFcn. A real pointer's press and release land in separate
 /// frames, so the test presents a frame after each event.
-// Open (round 27): presenting between press and release still opens no popup
-// and runs no ContextMenuOpeningFcn.
+// Open (round 29): the held press now survives the present between press
+// and release and the release settles a click on the button, but no popup
+// opens and ContextMenuOpeningFcn does not run (the trigger or the menu
+// resolution still returns nothing).
 #[wasm_bindgen_test(async)]
 #[ignore]
 async fn context_menu_opening_fcn_runs_on_right_click_in_a_browser_figure() {
@@ -1497,8 +1501,32 @@ drawnow;
 drawnow;
 assert(numel(bdAx.UserData) == 6, 'zoom mode takes the press: no ButtonDownFcn');
 zoom(bdFig, 'off');
+pan(bdFig, 'on');
+drawnow;
 "#,
     )
     .await;
     assert!(zoomed.error.is_none(), "{:?}", zoomed.error);
+    click(runtime.capture_app_graphics_pointer_epoch(surface).unwrap()).await;
+    let panned = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(numel(bdAx.UserData) == 6, 'pan mode takes the press: no ButtonDownFcn');
+pan(bdFig);
+drawnow;
+"#,
+    )
+    .await;
+    assert!(panned.error.is_none(), "{:?}", panned.error);
+    click(runtime.capture_app_graphics_pointer_epoch(surface).unwrap()).await;
+    let released = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(numel(bdAx.UserData) == 12, 'pan(fig) toggled the mode off: the press runs ButtonDownFcn');
+"#,
+    )
+    .await;
+    assert!(released.error.is_none(), "{:?}", released.error);
 }

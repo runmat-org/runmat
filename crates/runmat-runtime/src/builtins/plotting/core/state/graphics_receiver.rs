@@ -1315,6 +1315,9 @@ mod tests {
             assert!(prepare_open(&runtime, app_context.value(), &[column]).is_err());
             assert!(prepare_open(&runtime, context.value(), &coordinates).is_err());
             assert!(prepare_open(&foreign, app_context.value(), &coordinates).is_err());
+            // open(cm, x, y) presents pending changes first, as drawnow
+            // nocallbacks does; this fixture's flush presents nothing.
+            host.enable_callback_flush();
             let invoke_open = |selected: &RuntimeContext, args: &[Value], outputs| {
                 futures::executor::block_on(
                     crate::call_builtin_sequence_async_with_outputs_in_context(
@@ -2041,12 +2044,24 @@ mod tests {
                             Ok(crate::execution::RootedValueSequence::empty())
                         });
                     }
-                    let Value::Tensor(event) = &args[1] else {
-                        panic!(
-                            "ordinary menu selection should not fabricate context interaction data"
-                        );
+                    // An ordinary menu selection gets R2026a ActionData
+                    // (Source, EventName 'MenuSelected'), never context
+                    // interaction data.
+                    let Value::Object(event) = &args[1] else {
+                        panic!("menu selection passes an ActionData event");
                     };
-                    assert_eq!(event.shape(), &[0, 0]);
+                    assert_eq!(
+                        event.class_name().display_name(),
+                        "matlab.ui.eventdata.ActionData"
+                    );
+                    assert_eq!(event.property("Source"), Some(&args[0]));
+                    assert_eq!(
+                        event.property("EventName"),
+                        Some(&Value::CharArray(runmat_value::CharArray::new_row(
+                            "MenuSelected"
+                        )))
+                    );
+                    assert!(event.property("InteractionInformation").is_none());
                     assert_eq!(outputs, 0);
                     match function {
                         29_501 | 29_503 | 29_504 | 29_505 => assert_eq!(args.len(), 2),
