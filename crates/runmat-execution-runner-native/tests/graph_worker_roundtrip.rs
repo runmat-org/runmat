@@ -1025,13 +1025,18 @@ fn fixture_code_sum() -> f64 {
     FIXTURE_SECRET.bytes().map(f64::from).sum()
 }
 
-async fn store_fixture_secret(session: &mut RunMatSession) {
-    execute(
-        session,
-        "store_fixture_secret.m",
-        &format!("setSecret(\"Team/Api\", \"{FIXTURE_SECRET}\");"),
-    )
-    .await;
+/// A test store holding the fixture secret.
+fn fixture_vault() -> runmat_runtime::context::MemorySecretVault {
+    let vault = runmat_runtime::context::MemorySecretVault::new();
+    runmat_runtime::context::RuntimeSecretVault::relay(&vault)
+        .expect("memory store relays")
+        .request(runmat_runtime::context::SecretVaultRequest::Write {
+            name: runmat_runtime::context::SecretName::parse("Team/Api").unwrap(),
+            value: runmat_runtime::context::SecretValue::new(FIXTURE_SECRET.into()).unwrap(),
+            overwrite: true,
+        })
+        .expect("store the fixture secret in the test vault");
+    vault
 }
 
 fn number(session: &RunMatSession, name: &str) -> f64 {
@@ -1050,8 +1055,7 @@ fn number(session: &RunMatSession, name: &str) -> f64 {
 /// store, never the machine's credential store). Every iteration must run on a
 /// worker process, read the stored value, and see the stored name set.
 async fn parfor_get_secret_runs_on_worker_processes(session: &mut RunMatSession) {
-    session.install_secret_vault(Rc::new(runmat_runtime::context::MemorySecretVault::new()));
-    store_fixture_secret(session).await;
+    session.install_secret_vault(Rc::new(fixture_vault()));
     execute(
         session,
         "parfor_secret_workers.m",
@@ -1112,10 +1116,7 @@ impl runmat_runtime::context::RuntimeSecretVault for ThreadBoundVault {
 }
 
 async fn parfor_get_secret_with_unrelayable_store_stays_on_client(session: &mut RunMatSession) {
-    session.install_secret_vault(Rc::new(ThreadBoundVault(
-        runmat_runtime::context::MemorySecretVault::new(),
-    )));
-    store_fixture_secret(session).await;
+    session.install_secret_vault(Rc::new(ThreadBoundVault(fixture_vault())));
     execute(
         session,
         "parfor_secret_unrelayable.m",
