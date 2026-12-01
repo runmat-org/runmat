@@ -134,6 +134,11 @@ pub enum RemoteWorkerCommand {
         sequence: u64,
         reply: crate::fea_proxy::Reply,
     },
+    /// The driver's answer to the attempt's pending secret vault request.
+    CompleteSecret {
+        attempt_id: AttemptId,
+        reply: crate::protocol::SecretWire,
+    },
     Cancel {
         attempt_id: AttemptId,
         reason: runmat_execution::CancellationReason,
@@ -213,6 +218,12 @@ pub enum RemoteWorkerOutcome {
     FeaAdmissionCall {
         attempt_id: AttemptId,
         call: crate::fea_proxy::Call,
+    },
+    /// A worker attempt's secret vault request; the driver answers it from
+    /// the run owner's vault.
+    SecretRequest {
+        attempt_id: AttemptId,
+        request: crate::protocol::SecretWire,
     },
     Attempt {
         #[serde(deserialize_with = "runmat_execution::console::deserialize_source_identity")]

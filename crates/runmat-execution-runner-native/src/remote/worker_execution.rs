@@ -71,6 +71,9 @@ pub(super) struct WorkerExecutionPorts {
     pub objects: RemoteObjectStore,
     pub cancellation: Arc<AttemptCancellation>,
     pub progress_sender: tokio::sync::mpsc::Sender<crate::ProgramProgress>,
+    /// The attempt's store: requests go to the driver, which owns the run's
+    /// credential.
+    pub secret_vault: crate::run_secret_vault::RelayedSecretVault,
 }
 
 pub(super) enum WorkerExecutionOutcome {
@@ -152,6 +155,7 @@ pub(super) async fn execute(
         objects,
         cancellation,
         progress_sender,
+        secret_vault,
     } = ports;
     if matches!(
         &program,
@@ -272,7 +276,7 @@ pub(super) async fn execute(
                 console_owner,
                 console_sink: None,
                 attachments: None,
-                secret_vault: None,
+                secret_vault: Some(crate::run_secret_vault::RunSecretVault::Relayed(secret_vault.clone())),
             },
         )
         .await;
@@ -291,6 +295,7 @@ pub(super) async fn execute(
                 environment,
                 resources,
                 collective,
+                secret_vault: secret_vault.clone(),
             },
             meshing_host,
             objects,
@@ -307,6 +312,7 @@ struct DirectContext {
     environment: Vec<(String, String)>,
     resources: ResourceRequest,
     collective: Option<std::rc::Rc<dyn runmat_runtime::context::RuntimeCollectiveService>>,
+    secret_vault: crate::run_secret_vault::RelayedSecretVault,
 }
 
 async fn execute_direct(
@@ -324,6 +330,7 @@ async fn execute_direct(
         environment,
         resources,
         collective,
+        secret_vault,
     } = context;
     #[cfg(all(test, feature = "occt-native"))]
     if let Some(held) = meshing_host.as_ref().and_then(|host| host.held_attempt) {
@@ -457,7 +464,7 @@ async fn execute_direct(
             console_owner: None,
             console_sink: None,
             attachments: None,
-            secret_vault: None,
+            secret_vault: Some(crate::run_secret_vault::RunSecretVault::Relayed(secret_vault)),
         },
     )
     .await

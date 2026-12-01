@@ -78,12 +78,7 @@ impl TaskCompletion {
         Self {
             fea_provider: crate::fea_proxy::capture(),
             fea_parent: crate::fea_delegation::capture(),
-            secret_relay: runmat_runtime::context::legacy::active().and_then(|runtime| {
-                runtime
-                    .service_ports()
-                    .secret_vault()
-                    .and_then(|vault| vault.relay())
-            }),
+            secret_relay: crate::run_secret_vault::capture_relay(),
             value: Mutex::new(None),
             terminal_wake: Arc::new(tokio::sync::Notify::new()),
             progress: Mutex::new(VecDeque::new()),

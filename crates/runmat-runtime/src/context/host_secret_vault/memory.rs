@@ -3,8 +3,8 @@
 //! [`SecretTable`].
 
 use super::*;
-use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 /// Secret records in name order. Stores keep names and metadata here and
 /// values wherever they keep them.
@@ -53,9 +53,17 @@ impl SecretTable {
 }
 
 #[derive(Default)]
+struct MemoryState {
+    table: SecretTable,
+    values: BTreeMap<SecretName, SecretValue>,
+}
+
+/// The store keeps its records behind a lock so a session that runs parfor
+/// on worker processes can answer their requests from another thread
+/// ([`RuntimeSecretVault::relay`]).
+#[derive(Default, Clone)]
 pub struct MemorySecretVault {
-    table: RefCell<SecretTable>,
-    values: RefCell<BTreeMap<SecretName, SecretValue>>,
+    state: Arc<Mutex<MemoryState>>,
 }
 
 impl MemorySecretVault {
@@ -64,8 +72,11 @@ impl MemorySecretVault {
     }
 
     fn apply(&self, request: SecretVaultRequest) -> Result<SecretVaultReply, SecretVaultError> {
-        let mut table = self.table.borrow_mut();
-        let mut values = self.values.borrow_mut();
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| SecretVaultError::HostFailure("the memory vault is unavailable".into()))?;
+        let MemoryState { table, values } = &mut *state;
         match request {
             SecretVaultRequest::Read(name) => values
                 .get(&name)
@@ -122,5 +133,15 @@ impl RuntimeSecretVault for MemorySecretVault {
     ) -> RuntimeServiceFuture<Result<SecretVaultReply, SecretVaultError>> {
         let reply = self.apply(request);
         Box::pin(async move { reply })
+    }
+
+    fn relay(&self) -> Option<std::sync::Arc<dyn SecretVaultRelay>> {
+        Some(std::sync::Arc::new(self.clone()))
+    }
+}
+
+impl SecretVaultRelay for MemorySecretVault {
+    fn request(&self, request: SecretVaultRequest) -> Result<SecretVaultReply, SecretVaultError> {
+        self.apply(request)
     }
 }

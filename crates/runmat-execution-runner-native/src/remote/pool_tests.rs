@@ -2266,8 +2266,124 @@ end
     );
 }
 
+/// A relay that counts the requests it answers, over a shared test store.
+struct CountingRelay {
+    store: Arc<dyn runmat_runtime::context::SecretVaultRelay>,
+    requests: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl runmat_runtime::context::SecretVaultRelay for CountingRelay {
+    fn request(
+        &self,
+        request: runmat_runtime::context::SecretVaultRequest,
+    ) -> Result<
+        runmat_runtime::context::SecretVaultReply,
+        runmat_runtime::context::SecretVaultError,
+    > {
+        self.requests.fetch_add(1, Ordering::SeqCst);
+        self.store.request(request)
+    }
+}
+
+const SECRET_FIXTURE: &str = "fixture-secret-9Z";
+
+fn secret_fixture_relay() -> (
+    Arc<dyn runmat_runtime::context::SecretVaultRelay>,
+    Arc<std::sync::atomic::AtomicUsize>,
+) {
+    let store = runmat_runtime::context::MemorySecretVault::new();
+    let store: Arc<dyn runmat_runtime::context::SecretVaultRelay> =
+        runmat_runtime::context::RuntimeSecretVault::relay(&store).expect("memory store relays");
+    store
+        .request(runmat_runtime::context::SecretVaultRequest::Write {
+            name: runmat_runtime::context::SecretName::parse("Team/Api").unwrap(),
+            value: runmat_runtime::context::SecretValue::new(SECRET_FIXTURE.into()).unwrap(),
+            overwrite: false,
+        })
+        .unwrap();
+    let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    (
+        Arc::new(CountingRelay {
+            store,
+            requests: Arc::clone(&requests),
+        }),
+        requests,
+    )
+}
+
+const SECRET_SPMD_SOURCE: &str = r#"
+spmd
+  total = spmdPlus(uint32(sum(double(char(getSecret("Team/Api"))))));
+end
+"#;
+
+/// Both ranks run on remote workers over encrypted QUIC routes; each reads the
+/// run owner's vault through its driver, which holds the only credential.
+#[tokio::test]
+async fn remote_workers_read_the_run_owner_vault_through_the_driver() {
+    let (relay, requests) = secret_fixture_relay();
+    let program = compile_spmd_region_bundle(SECRET_SPMD_SOURCE, 1).await;
+    let results = tokio::time::timeout(
+        Duration::from_secs(60),
+        execute_encrypted_spmd_program_with_secrets(program, Some(relay)),
+    )
+    .await
+    .expect("remote secret read completes")
+    .unwrap_or_else(|failure| panic!("remote getSecret failed: {failure:?}"));
+    let expected: u32 = SECRET_FIXTURE.bytes().map(u32::from).sum::<u32>() * 2;
+    assert_eq!(results.len(), 2);
+    for result in results {
+        let mut saw_total = false;
+        for output in result.outputs.into_iter().flatten() {
+            let runmat_execution::SpmdOutputValue::Value(value) = output else {
+                panic!("secret region returns a reduction value");
+            };
+            assert_eq!(
+                runmat_runtime::execution::value_codec::decode_inline_value(&value).unwrap(),
+                runmat_value::Value::Int(runmat_value::IntValue::U32(expected))
+            );
+            saw_total = true;
+        }
+        assert!(saw_total);
+    }
+    assert_eq!(
+        requests.load(Ordering::SeqCst),
+        2,
+        "each worker rank asked its driver once"
+    );
+}
+
+/// A run whose driver has no vault reports the store as unavailable to the
+/// worker; the worker never falls back to a store of its own.
+#[tokio::test]
+async fn remote_workers_see_an_unavailable_vault_when_the_driver_has_none() {
+    let program = compile_spmd_region_bundle(SECRET_SPMD_SOURCE, 1).await;
+    let failure = tokio::time::timeout(
+        Duration::from_secs(60),
+        execute_encrypted_spmd_program_with_secrets(program, None),
+    )
+    .await
+    .expect("remote secret refusal completes")
+    .unwrap_err();
+    let NativeProgramFailure::Runtime(failure) = failure else {
+        panic!("worker refusal lost its structured identity: {failure:?}");
+    };
+    assert_eq!(
+        failure.identifier.as_deref(),
+        Some("RunMat:getSecret:Unavailable")
+    );
+    assert!(!format!("{failure:?}").contains(SECRET_FIXTURE));
+}
+
 async fn execute_encrypted_spmd_program(
     program: CompiledSpmdProgram,
+) -> Result<Vec<runmat_runtime::execution::SpmdRankResult>, NativeProgramFailure> {
+    execute_encrypted_spmd_program_with_secrets(program, None).await
+}
+
+async fn execute_encrypted_spmd_program_with_secrets(
+    program: CompiledSpmdProgram,
+    secret_relay: Option<Arc<dyn runmat_runtime::context::SecretVaultRelay>>,
 ) -> Result<Vec<runmat_runtime::execution::SpmdRankResult>, NativeProgramFailure> {
     let CertifiedKey {
         cert: first_cert,
@@ -2346,6 +2462,7 @@ async fn execute_encrypted_spmd_program(
             program.bundle,
         )
         .unwrap();
+        pool.set_secret_relay(secret_relay);
         let mut owned_channels = Vec::with_capacity(workers.len());
         for (ordinal, (worker, authority, certificate)) in [
             (workers[0].clone(), first_authority, first_certificate),

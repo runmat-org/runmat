@@ -243,6 +243,13 @@ pub(super) async fn execute(
         }
     };
     pool.configure_console_retention(&driver_resources)?;
+    // Workers read the run owner's vault through this driver's credential and
+    // fencing token; a route that cannot be built leaves them without a vault.
+    pool.set_secret_relay(
+        crate::run_secret_vault::RunSecretVault::for_driver(authority)
+            .ok()
+            .and_then(|vault| vault.driver_relay()),
+    );
     for object in input_objects {
         if object.is_externalized_value() {
             pool.register_value_object(object.reference, object.bytes)?;

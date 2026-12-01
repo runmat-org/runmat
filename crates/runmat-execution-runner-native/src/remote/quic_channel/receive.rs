@@ -20,6 +20,7 @@ pub(super) struct Registries<'a> {
     pub progress: &'a Mutex<HashMap<AttemptId, VecDeque<crate::ProgramProgress>>>,
     pub collectives: &'a Mutex<HashMap<AttemptId, VecDeque<CollectiveRequest>>>,
     pub fea_calls: &'a Mutex<HashMap<AttemptId, VecDeque<crate::fea_proxy::Call>>>,
+    pub secret_calls: &'a Mutex<HashMap<AttemptId, VecDeque<crate::protocol::SecretWire>>>,
 }
 
 pub(super) async fn run(
@@ -34,6 +35,7 @@ pub(super) async fn run(
         progress,
         collectives,
         fea_calls,
+        secret_calls,
     } = registries;
     let mut progress_sequences = HashMap::new();
     loop {
@@ -155,6 +157,33 @@ pub(super) async fn run(
             request.activity.send_replace(tokio::time::Instant::now());
             continue;
         }
+        if let RemoteWorkerOutcome::SecretRequest {
+            attempt_id,
+            request: secret,
+        } = &reply.outcome
+        {
+            let pending = pending.lock().expect("remote reply registry poisoned");
+            let Some(request) = pending.get(&reply.correlation_id) else {
+                continue;
+            };
+            if request.attempt_id != Some(*attempt_id) || frame.kind != request.frame_kind {
+                return Err(protocol(
+                    "remote secret request differs from its original attempt",
+                ));
+            }
+            let mut queues = secret_calls
+                .lock()
+                .expect("remote secret request registry poisoned");
+            let queue = queues.entry(*attempt_id).or_default();
+            if !queue.is_empty() {
+                return Err(protocol(
+                    "remote secret request queue exceeds its single outstanding request",
+                ));
+            }
+            queue.push_back(secret.clone());
+            request.activity.send_replace(tokio::time::Instant::now());
+            continue;
+        }
         let mut pending = pending.lock().expect("remote reply registry poisoned");
         if pending
             .get(&reply.correlation_id)
@@ -172,6 +201,10 @@ pub(super) async fn run(
                 fea_calls
                     .lock()
                     .expect("remote FEA request registry poisoned")
+                    .remove(&attempt_id);
+                secret_calls
+                    .lock()
+                    .expect("remote secret request registry poisoned")
                     .remove(&attempt_id);
             }
             let _ = request.sender.send(Ok(reply));

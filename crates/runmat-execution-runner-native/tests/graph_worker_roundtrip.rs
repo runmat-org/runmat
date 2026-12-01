@@ -223,6 +223,8 @@ end"#,
     parallel_numerical_callbacks_use_real_selected_workers(&mut session).await;
     parallel_pattern_callbacks_use_real_selected_workers(&mut session).await;
     minibatchqueue_preprocesses_on_pool_workers(&mut session).await;
+    parfor_get_secret_with_unrelayable_store_stays_on_client(&mut session).await;
+    parfor_get_secret_runs_on_worker_processes(&mut session).await;
 
     retained_constructorless_class_uses_selected_worker_products(&mut session, temporary.path())
         .await;
@@ -1073,4 +1075,123 @@ error('RunMat:Test:MiniBatch', 'worker batch failure');
 end"#,
     )
     .await;
+}
+
+/// The fixture secret. Tests never print it; they compare a character-code sum.
+const FIXTURE_SECRET: &str = "fixture-secret-9Z";
+
+fn fixture_code_sum() -> f64 {
+    FIXTURE_SECRET.bytes().map(f64::from).sum()
+}
+
+/// A test store holding the fixture secret.
+fn fixture_vault() -> runmat_runtime::context::MemorySecretVault {
+    let vault = runmat_runtime::context::MemorySecretVault::new();
+    runmat_runtime::context::RuntimeSecretVault::relay(&vault)
+        .expect("memory store relays")
+        .request(runmat_runtime::context::SecretVaultRequest::Write {
+            name: runmat_runtime::context::SecretName::parse("Team/Api").unwrap(),
+            value: runmat_runtime::context::SecretValue::new(FIXTURE_SECRET.into()).unwrap(),
+            overwrite: true,
+        })
+        .expect("store the fixture secret in the test vault");
+    vault
+}
+
+fn number(session: &RunMatSession, name: &str) -> f64 {
+    match session
+        .get_variables()
+        .expect("session variables")
+        .get(name)
+        .unwrap_or_else(|| panic!("{name} is not in the workspace"))
+    {
+        Value::Num(value) => *value,
+        other => panic!("{name} is not a scalar: {other:?}"),
+    }
+}
+
+/// A session store that a worker's parent can answer from (an in-memory test
+/// store, never the machine's credential store). Every iteration must run on a
+/// worker process, read the stored value, and see the stored name set.
+async fn parfor_get_secret_runs_on_worker_processes(session: &mut RunMatSession) {
+    session.install_secret_vault(Rc::new(fixture_vault()));
+    execute(
+        session,
+        "parfor_secret_workers.m",
+        r#"
+pool = parpool(2);
+codes = zeros(1, 6);
+onWorker = zeros(1, 6);
+known = zeros(1, 6);
+parfor i = 1:6
+    token = getSecret("Team/Api");
+    codes(i) = sum(double(char(token)));
+    onWorker(i) = ~isempty(getCurrentTask());
+    known(i) = isSecret("Team/Api") && ~isSecret("Team/Absent");
+end
+workerCount = sum(onWorker);
+knownCount = sum(known);
+codeSum = sum(codes);
+codeMin = min(codes);
+codeMax = max(codes);
+gotId = "";
+try
+    parfor i = 1:2
+        getSecret("Team/Absent");
+    end
+catch err
+    gotId = string(err.identifier);
+end
+missingRelayed = double(strcmp(gotId, "RunMat:getSecret:NotFound"));
+"#,
+    )
+    .await;
+    assert_eq!(number(session, "workerCount"), 6.0, "every iteration ran on a worker process");
+    assert_eq!(number(session, "knownCount"), 6.0);
+    let expected = fixture_code_sum();
+    assert_eq!(number(session, "codeMin"), expected);
+    assert_eq!(number(session, "codeMax"), expected);
+    assert_eq!(number(session, "codeSum"), expected * 6.0);
+    assert_eq!(number(session, "missingRelayed"), 1.0, "worker refusals keep their identifier");
+}
+
+/// A store that only its own thread can reach is not relayed to a worker: the
+/// loop stays on the client, where the session's store answers.
+struct ThreadBoundVault(runmat_runtime::context::MemorySecretVault);
+
+impl runmat_runtime::context::RuntimeSecretVault for ThreadBoundVault {
+    fn request(
+        &self,
+        request: runmat_runtime::context::SecretVaultRequest,
+        cancellation: runmat_execution::CancellationToken,
+    ) -> runmat_runtime::context::RuntimeServiceFuture<
+        Result<
+            runmat_runtime::context::SecretVaultReply,
+            runmat_runtime::context::SecretVaultError,
+        >,
+    > {
+        runmat_runtime::context::RuntimeSecretVault::request(&self.0, request, cancellation)
+    }
+}
+
+async fn parfor_get_secret_with_unrelayable_store_stays_on_client(session: &mut RunMatSession) {
+    session.install_secret_vault(Rc::new(ThreadBoundVault(fixture_vault())));
+    execute(
+        session,
+        "parfor_secret_unrelayable.m",
+        r#"
+codes = zeros(1, 4);
+onWorker = zeros(1, 4);
+parfor i = 1:4
+    token = getSecret("Team/Api");
+    codes(i) = sum(double(char(token)));
+    onWorker(i) = ~isempty(getCurrentTask());
+end
+workerCount = sum(onWorker);
+codeSum = sum(codes);
+"#,
+    )
+    .await;
+    assert_eq!(number(session, "workerCount"), 0.0, "no iteration ran on a worker process");
+    assert_eq!(number(session, "codeSum"), fixture_code_sum() * 4.0);
 }

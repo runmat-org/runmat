@@ -134,6 +134,21 @@ impl RemoteWorkerChannel for RelayRemoteWorkerChannel {
         self.protocol.drain_fea_calls(attempt_id)
     }
 
+    fn drain_secret_calls(
+        &self,
+        attempt_id: runmat_execution::identity::AttemptId,
+    ) -> Vec<crate::protocol::SecretWire> {
+        self.protocol.drain_secret_calls(attempt_id)
+    }
+
+    async fn complete_secret_call(
+        &self,
+        attempt_id: runmat_execution::identity::AttemptId,
+        reply: crate::protocol::SecretWire,
+    ) -> NativeExecutionResult<()> {
+        self.protocol.complete_secret_call(attempt_id, reply).await
+    }
+
     async fn complete_fea_call(
         &self,
         attempt_id: runmat_execution::identity::AttemptId,
