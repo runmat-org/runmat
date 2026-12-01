@@ -75,7 +75,10 @@ fn perl_binds_literal_script_arguments_and_returns_output_then_status() {
             &runtime, "perl", &args, count,
         ))
     };
-    let one = invoke(1).unwrap();
+    // MATLAB R2026a perl page: `result = perl(...)` "returns the script output"; the exit
+    // status is reported only through the second output. The script above exits with 7, so a
+    // single-output call returns the captured text and raises no error.
+    let one = invoke(1).expect("one output with a nonzero exit status returns the output");
     let two = invoke(2).unwrap();
     let expected = super::super::char_value("output\ndiagnostic\n");
     assert_eq!(one.as_slice(), std::slice::from_ref(&expected));
