@@ -43,7 +43,7 @@ fn is_numeric_scalar(value: &Value) -> bool {
     binding_variant = "default",
     context = true,
     requested_outputs = true,
-    builtin_path = "crate::builtins::plotting::waitfor"
+    builtin_path = "crate::builtins::plotting::waitfor_builtin"
 )]
 pub async fn waitfor_builtin(
     runtime: Option<RuntimeContext>,
