@@ -21,20 +21,27 @@ use super::{
     unsupported,
 };
 
-/// A queue source: an arrayDatastore or a datastore handle.
+/// A queue source: an arrayDatastore, a datastore handle, or a subsettable
+/// custom datastore. (A custom datastore that is not subsettable is read as
+/// a stream; see `minibatch_queue::stream`.)
 pub(super) struct Dataset<'a> {
     data: &'a Value,
     count: usize,
+    custom: bool,
 }
 
 impl<'a> Dataset<'a> {
-    pub(super) fn admit(source: &'a Value, function: &'static str) -> BuiltinResult<Self> {
-        // The observations of a custom datastore, read at construction: one
-        // row per observation, one column per variable.
-        if let Value::Cell(cells) = source {
+    pub(super) async fn admit(
+        source: &'a Value,
+        runtime: Option<&RuntimeContext>,
+        function: &'static str,
+    ) -> BuiltinResult<Self> {
+        if datastores::custom::custom(source).is_some() {
+            let count = datastores::custom::count(runtime, source, function).await?;
             return Ok(Self {
                 data: source,
-                count: cells.rows,
+                count,
+                custom: true,
             });
         }
         let array = matches!(source, Value::Object(object)
@@ -49,6 +56,7 @@ impl<'a> Dataset<'a> {
         Ok(Self {
             data: source,
             count,
+            custom: false,
         })
     }
 
@@ -56,13 +64,20 @@ impl<'a> Dataset<'a> {
         self.count
     }
 
-    /// The number of variables one observation provides, when it is known
-    /// without reading.
-    pub(super) fn variables(&self) -> Option<usize> {
-        if let Value::Cell(cells) = self.data {
-            return Some(cells.cols);
+    /// The number of variables one observation provides. A custom
+    /// datastore's is the width of its first observation (the doc's "results
+    /// of `read`"), read through `subsetByReadIndices`.
+    pub(super) async fn variables(
+        &self,
+        runtime: Option<&RuntimeContext>,
+    ) -> BuiltinResult<Option<usize>> {
+        if self.custom {
+            if self.count == 0 {
+                return Ok(None);
+            }
+            return Ok(self.select(&[0], runtime).await?.first().map(Vec::len));
         }
-        datastores::variable_count(self.data)
+        Ok(datastores::variable_count(self.data))
     }
 
     /// Reads the observations `indices`; each is a list of variables.
@@ -71,19 +86,30 @@ impl<'a> Dataset<'a> {
         indices: &[u64],
         runtime: Option<&RuntimeContext>,
     ) -> BuiltinResult<Vec<Vec<Value>>> {
+        if indices.iter().any(|&index| index as usize >= self.count) {
+            return Err(fail(
+                "next",
+                "stored observation index is not in the source",
+            ));
+        }
+        if self.custom {
+            // Only these observations are read: a subset datastore from the
+            // subclass's subsetByReadIndices, read from its start.
+            let subset =
+                datastores::custom::select(runtime, self.data, indices.to_vec(), "next").await?;
+            let rows = datastores::custom::rows(runtime, subset.value(), "next").await?;
+            if rows.len() != indices.len() {
+                return Err(fail(
+                    "next",
+                    "the subset from subsetByReadIndices does not read one observation per index",
+                ));
+            }
+            return Ok(rows);
+        }
         let mut observations = Vec::new();
         for &index in indices {
-            let index = usize::try_from(index)
-                .ok()
-                .filter(|&index| index < self.count)
-                .ok_or_else(|| fail("next", "stored observation index is not in the source"))?;
-            if let Value::Cell(cells) = self.data {
-                let start = index * cells.cols;
-                observations.push(cells.data()[start..start + cells.cols].to_vec());
-                continue;
-            }
             observations.push(
-                datastores::observation(runtime, self.data, index, "next")
+                datastores::observation(runtime, self.data, index as usize, "next")
                     .await?
                     .vars,
             );

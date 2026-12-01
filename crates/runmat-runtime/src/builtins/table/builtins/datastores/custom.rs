@@ -5,8 +5,9 @@
 //! subsettable, `numobservations` and the protected `subsetByReadIndices`).
 //! The inherited methods here call those: `readall` reads every block,
 //! `subset`, `partition`, `shuffle` and `numpartitions` select observations
-//! through `subsetByReadIndices`. `minibatchqueue` reads the observations
-//! through [`observations`].
+//! through `subsetByReadIndices`; `preview` reads the first eight rows from
+//! a copy. `minibatchqueue` reads the datastore as it needs mini-batches,
+//! through [`read_rows`] and, for a subsettable datastore, [`select`].
 //!
 //! References (R2026a): matlab.io.Datastore, matlab.io.datastore.Subsettable,
 //! minibatchqueue (PreprocessingEnvironment).
@@ -79,7 +80,8 @@ async fn method(
     Ok(result.try_into_single()?.value().clone())
 }
 
-async fn reset(runtime: Option<&RuntimeContext>, ds: &Value) -> BuiltinResult<()> {
+/// Calls the subclass's `reset`.
+pub(crate) async fn reset(runtime: Option<&RuntimeContext>, ds: &Value) -> BuiltinResult<()> {
     match runtime {
         Some(runtime) => {
             crate::object::dispatch::call_method_or_member_index_with_fallback_in_context(
@@ -107,22 +109,23 @@ async fn reset(runtime: Option<&RuntimeContext>, ds: &Value) -> BuiltinResult<()
     Ok(())
 }
 
+/// Calls the subclass's `hasdata`.
+pub(crate) async fn has_data(runtime: Option<&RuntimeContext>, ds: &Value) -> BuiltinResult<bool> {
+    let more = method(runtime, ds, "hasdata", Vec::new(), None).await?;
+    Ok(match more {
+        Value::Bool(flag) => flag,
+        other => matches!(
+            call(runtime, "logical", std::slice::from_ref(&other)).await?,
+            Value::Bool(true)
+        ),
+    })
+}
+
 /// Every block `read` returns, from a reset datastore.
 async fn blocks(runtime: Option<&RuntimeContext>, ds: &Value) -> BuiltinResult<Vec<Value>> {
     reset(runtime, ds).await?;
     let mut blocks = Vec::new();
-    loop {
-        let more = method(runtime, ds, "hasdata", Vec::new(), None).await?;
-        let more = match more {
-            Value::Bool(flag) => flag,
-            other => matches!(
-                call(runtime, "logical", std::slice::from_ref(&other)).await?,
-                Value::Bool(true)
-            ),
-        };
-        if !more {
-            break;
-        }
+    while has_data(runtime, ds).await? {
         blocks.push(method(runtime, ds, "read", Vec::new(), None).await?);
     }
     reset(runtime, ds).await?;
@@ -141,36 +144,37 @@ pub(crate) async fn readall(runtime: Option<&RuntimeContext>, ds: &Value) -> Bui
     call(runtime, "vertcat", &blocks).await
 }
 
-/// The observations of a custom datastore, one row per observation and one
-/// column per variable. A cell array or table block holds one observation
-/// per row; any other block is one observation with one variable.
-pub(crate) async fn observations(
+/// The observations of one block: a cell array or table block holds one
+/// observation per row; any other block is one observation with one
+/// variable.
+async fn block_rows(
     runtime: Option<&RuntimeContext>,
-    ds: &Value,
-    function: &'static str,
-) -> BuiltinResult<Value> {
-    let mut rows: Vec<Vec<Value>> = Vec::new();
-    for block in blocks(runtime, ds).await? {
-        let block = match &block {
-            Value::Object(object) if object.class_name().is(standard::TABLE) => {
-                call(runtime, "table2cell", std::slice::from_ref(&block)).await?
-            }
-            _ => block,
-        };
-        match &block {
-            Value::Cell(cells) => {
-                let data = cells.data();
-                for row in 0..cells.rows {
-                    rows.push(
-                        (0..cells.cols)
-                            .map(|col| data[row * cells.cols + col].clone())
-                            .collect(),
-                    );
-                }
-            }
-            other => rows.push(vec![other.clone()]),
+    block: Value,
+    rows: &mut Vec<Vec<Value>>,
+) -> BuiltinResult<()> {
+    let block = match &block {
+        Value::Object(object) if object.class_name().is(standard::TABLE) => {
+            call(runtime, "table2cell", std::slice::from_ref(&block)).await?
         }
+        _ => block,
+    };
+    match &block {
+        Value::Cell(cells) => {
+            let data = cells.data();
+            for row in 0..cells.rows {
+                rows.push(
+                    (0..cells.cols)
+                        .map(|col| data[row * cells.cols + col].clone())
+                        .collect(),
+                );
+            }
+        }
+        other => rows.push(vec![other.clone()]),
     }
+    Ok(())
+}
+
+fn same_width(rows: &[Vec<Value>], function: &'static str) -> BuiltinResult<()> {
     let width = rows.first().map_or(1, Vec::len);
     if rows.iter().any(|row| row.len() != width) {
         return Err(fail(
@@ -178,8 +182,65 @@ pub(crate) async fn observations(
             "every read of the custom datastore must return the same number of variables",
         ));
     }
-    let count = rows.len();
-    cell(rows.into_iter().flatten().collect(), count, width)
+    Ok(())
+}
+
+/// The observations one `read` returns (the datastore position moves on),
+/// one list of variables per observation.
+pub(crate) async fn read_rows(
+    runtime: Option<&RuntimeContext>,
+    ds: &Value,
+    function: &'static str,
+) -> BuiltinResult<Vec<Vec<Value>>> {
+    let block = method(runtime, ds, "read", Vec::new(), None).await?;
+    let mut rows = Vec::new();
+    block_rows(runtime, block, &mut rows).await?;
+    same_width(&rows, function)?;
+    Ok(rows)
+}
+
+/// Every observation of a custom datastore, from its start, one list of
+/// variables per observation.
+pub(crate) async fn rows(
+    runtime: Option<&RuntimeContext>,
+    ds: &Value,
+    function: &'static str,
+) -> BuiltinResult<Vec<Vec<Value>>> {
+    let mut rows: Vec<Vec<Value>> = Vec::new();
+    for block in blocks(runtime, ds).await? {
+        block_rows(runtime, block, &mut rows).await?;
+    }
+    same_width(&rows, function)?;
+    Ok(rows)
+}
+
+/// `preview`, the inherited default: the first eight rows of the first
+/// `read`, taken from a copy of the datastore so the caller's read position
+/// does not move. The copy is shallow, as `matlab.mixin.Copyable` copies.
+pub(crate) async fn preview(
+    runtime: Option<&RuntimeContext>,
+    ds: &Value,
+    function: &'static str,
+) -> BuiltinResult<Value> {
+    let Value::HandleObject(handle) = ds else {
+        return Err(fail(function, "expected a datastore handle"));
+    };
+    let object = runmat_gc::gc_with_value(&handle.target, Value::clone)
+        .map_err(|error| fail(function, error))?;
+    let root = runmat_gc::gc_allocate_rooted(object).map_err(|error| fail(function, error))?;
+    let copy = Value::HandleObject(runmat_value::HandleRef {
+        class_name: handle.class_name.clone(),
+        target: root.handle(),
+        valid: true,
+    });
+    reset(runtime, &copy).await?;
+    if !has_data(runtime, &copy).await? {
+        return Err(fail(function, "the datastore is empty"));
+    }
+    let block = method(runtime, &copy, "read", Vec::new(), None).await?;
+    let first = call(runtime, "head", &[block, Value::Num(8.0)]).await?;
+    drop(root);
+    Ok(first)
 }
 
 fn subsettable(value: &Value, function: &'static str) -> BuiltinResult<Custom> {

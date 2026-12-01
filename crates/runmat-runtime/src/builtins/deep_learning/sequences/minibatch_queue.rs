@@ -2,6 +2,7 @@
 
 mod options;
 mod source;
+mod stream;
 
 use std::{
     cell::RefCell,
@@ -29,7 +30,9 @@ const SOURCE: &str = "_Source";
 const ORDER: &str = "_Order";
 const CURSOR: &str = "_Cursor";
 const OUTPUT_COUNT: &str = "_OutputCount";
-const INTERNAL: &[&str] = &[SOURCE, ORDER, CURSOR, OUTPUT_COUNT];
+const PENDING: &str = "_Pending";
+const STREAM: &str = "_Stream";
+const INTERNAL: &[&str] = &[SOURCE, ORDER, CURSOR, OUTPUT_COUNT, PENDING, STREAM];
 const PUBLIC: &[&str] = &[
     "MiniBatchSize",
     "PartialMiniBatch",
@@ -186,18 +189,50 @@ fn publish_cursor(
     cursor: usize,
     order: Option<Value>,
 ) -> BuiltinResult<()> {
+    let mut changes = vec![(CURSOR, number(cursor))];
+    changes.extend(order.map(|order| (ORDER, order)));
+    publish(queue, function, changes)
+}
+
+fn publish(
+    queue: &HandleRef,
+    function: &'static str,
+    changes: Vec<(&'static str, Value)>,
+) -> BuiltinResult<()> {
     // Keep writes performed by a user callback to mutable properties. The
-    // private cursor and order change only at this publication boundary.
+    // private cursor, order and pending observations change only at this
+    // publication boundary.
     if !crate::is_handle_valid(queue) {
         return Err(fail(function, "queue was invalidated during preprocessing"));
     }
     let mut replacement = snapshot(queue, function)?;
-    replacement.replace_dl_property(CURSOR, number(cursor))?;
-    if let Some(order) = order {
-        replacement.replace_dl_property(ORDER, order)?;
+    for (name, value) in changes {
+        replacement.replace_dl_property(name, value)?;
     }
     runmat_gc::gc_with_value_mut(&queue.target, |target| *target = Value::Object(replacement))
         .map_err(|error| fail(function, error))
+}
+
+/// Whether the queue reads a custom datastore that is not subsettable as a
+/// stream, and that datastore.
+fn streamed<'a>(
+    object: &'a ObjectInstance,
+    function: &'static str,
+) -> BuiltinResult<Option<&'a Value>> {
+    if !matches!(object.property(STREAM), Some(Value::Bool(true))) {
+        return Ok(None);
+    }
+    object
+        .property(SOURCE)
+        .map(Some)
+        .ok_or_else(|| fail(function, "queue is missing the source"))
+}
+
+fn refuse_stream(function: &'static str) -> RuntimeError {
+    unsupported(
+        function,
+        format!("to {function} a minibatchqueue of a custom datastore, the datastore must derive from matlab.io.datastore.Subsettable"),
+    )
 }
 
 fn gc_queue(object: Value, runtime: Option<&RuntimeContext>) -> BuiltinResult<RootedValue> {
@@ -269,31 +304,33 @@ pub(super) async fn minibatchqueue_builtin(
     mut rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
     outputs(requested, 1, FUNCTION)?;
-    // A custom datastore is read once here, through its own read, hasdata
-    // and reset; the queue then holds its observations.
+    // The queue reads the datastore only as it needs mini-batches. A custom
+    // datastore that is not subsettable is read as a stream (see `stream`):
+    // its first read is kept to learn its variables. Other sources are read
+    // by observation index.
     let custom = crate::builtins::table::builtins::datastores::custom::custom(&datastore);
-    let datastore = match &custom {
-        Some(_) => {
-            crate::builtins::table::builtins::datastores::custom::observations(
-                runtime.as_ref(),
-                &datastore,
-                FUNCTION,
-            )
-            .await?
-        }
-        None => datastore,
+    let streamed = custom.as_ref().is_some_and(|custom| !custom.subsettable);
+    let (observations, variables, pending) = if streamed {
+        crate::builtins::table::builtins::datastores::custom::reset(runtime.as_ref(), &datastore)
+            .await?;
+        let mut rows = Vec::new();
+        stream::fill(runtime.as_ref(), &datastore, &mut rows, 1, FUNCTION).await?;
+        (0, rows.first().map(Vec::len), rows)
+    } else {
+        let dataset = source::Dataset::admit(&datastore, runtime.as_ref(), FUNCTION).await?;
+        let variables = dataset.variables(runtime.as_ref()).await?;
+        (dataset.count(), variables, Vec::new())
     };
-    let dataset = source::Dataset::admit(&datastore, FUNCTION)?;
     // Without numOutputs the queue has one output per datastore variable.
     let count = if rest.len().is_multiple_of(2) {
-        dataset.variables().unwrap_or(1)
+        variables.unwrap_or(1)
     } else {
         let count = rest.pop_front().expect("optional output count");
         positive_usize(&count, FUNCTION, "numOutputs")?
     };
     let options = options::Options::parse(
         count,
-        dataset.variables(),
+        variables,
         rest.view()
             .chunks_exact(2)
             .map(|pair| Ok((scalar_text(&pair[0], FUNCTION)?, pair[1].clone())))
@@ -308,12 +345,14 @@ pub(super) async fn minibatchqueue_builtin(
         ));
     }
     let mut properties = options.property_values()?;
-    let order = source::ordered(dataset.count())?;
+    let order = source::ordered(observations)?;
     properties.extend([
         (SOURCE, datastore),
         (ORDER, order),
         (CURSOR, number(0)),
         (OUTPUT_COUNT, number(count)),
+        (PENDING, stream::rows_value(pending)?),
+        (STREAM, Value::Bool(streamed)),
         (crate::HANDLE_VALID_FLAG_PROPERTY, Value::Bool(true)),
     ]);
     admit_cancellation(runtime.as_ref(), FUNCTION)?;
@@ -356,18 +395,35 @@ fn remaining(
 
 #[runtime_builtin(
     name = "hasdata",
+    context = true,
     requested_outputs = true,
     binding_variant = "default",
     builtin_path = "crate::builtins::deep_learning::sequences"
 )]
 pub(super) async fn minibatchqueue_hasdata_builtin(
+    runtime: Option<RuntimeContext>,
     requested: Option<usize>,
     queue: Value,
 ) -> BuiltinResult<Value> {
     outputs(requested, 1, "hasdata")?;
-    let snapshot = snapshot(handle(&queue, "hasdata")?, "hasdata")?;
+    let queue = handle(&queue, "hasdata")?;
+    let snapshot = snapshot(queue, "hasdata")?;
     let opts =
         options::Options::from_object(&snapshot, stored(&snapshot, OUTPUT_COUNT, "hasdata")?)?;
+    if let Some(ds) = streamed(&snapshot, "hasdata")? {
+        // Read ahead until a mini-batch is available; the observations
+        // stay pending for next.
+        ActiveBatch::ensure_idle(queue, "hasdata")?;
+        let mut rows = stream::value_rows(snapshot.property(PENDING), "hasdata")?;
+        stream::fill(runtime.as_ref(), ds, &mut rows, opts.batch_size, "hasdata").await?;
+        let available = if opts.discard {
+            rows.len() >= opts.batch_size
+        } else {
+            !rows.is_empty()
+        };
+        publish(queue, "hasdata", vec![(PENDING, stream::rows_value(rows)?)])?;
+        return Ok(Value::Bool(available));
+    }
     Ok(Value::Bool(
         !remaining(&snapshot, &opts, "hasdata")?.is_empty(),
     ))
@@ -391,6 +447,31 @@ pub(super) async fn minibatchqueue_next_builtin(
     let count = stored(&snapshot, OUTPUT_COUNT, NEXT)?;
     let requested = outputs(requested, count, NEXT)?;
     let options = options::Options::from_object(&snapshot, count)?;
+    if let Some(ds) = streamed(&snapshot, NEXT)? {
+        let _active = ActiveBatch::begin(queue)?;
+        admit_cancellation(runtime.as_ref(), NEXT)?;
+        let mut rows = stream::value_rows(snapshot.property(PENDING), NEXT)?;
+        stream::fill(runtime.as_ref(), ds, &mut rows, options.batch_size, NEXT).await?;
+        let take = if options.discard && rows.len() < options.batch_size {
+            0
+        } else {
+            rows.len().min(options.batch_size)
+        };
+        // Observations already read stay pending if preprocessing fails.
+        publish(
+            queue,
+            NEXT,
+            vec![(PENDING, stream::rows_value(rows.clone())?)],
+        )?;
+        if take == 0 {
+            return Err(no_data());
+        }
+        let rest = rows.split_off(take);
+        let output = source::prepare(rows, options, requested, runtime.as_ref()).await?;
+        admit_cancellation(runtime.as_ref(), NEXT)?;
+        publish(queue, NEXT, vec![(PENDING, stream::rows_value(rest)?)])?;
+        return Ok(output);
+    }
     let batch = remaining(&snapshot, &options, NEXT)?;
     if batch.is_empty() {
         return Err(no_data());
@@ -400,7 +481,7 @@ pub(super) async fn minibatchqueue_next_builtin(
     let data = snapshot
         .property(SOURCE)
         .ok_or_else(|| fail(NEXT, "queue is missing the source"))?;
-    let data = source::Dataset::admit(data, NEXT)?;
+    let data = source::Dataset::admit(data, runtime.as_ref(), NEXT).await?;
     let selected = data
         .select(&order(&snapshot, NEXT)?[batch.clone()], runtime.as_ref())
         .await?;
@@ -412,17 +493,29 @@ pub(super) async fn minibatchqueue_next_builtin(
 
 #[runtime_builtin(
     name = "reset",
+    context = true,
     requested_outputs = true,
     binding_variant = "default",
     builtin_path = "crate::builtins::deep_learning::sequences"
 )]
 pub(super) async fn minibatchqueue_reset_builtin(
+    runtime: Option<RuntimeContext>,
     requested: Option<usize>,
     queue: Value,
 ) -> BuiltinResult<Value> {
     outputs(requested, 0, "reset")?;
     let queue = handle(&queue, "reset")?;
     ActiveBatch::ensure_idle(queue, "reset")?;
+    let snapshot = snapshot(queue, "reset")?;
+    if let Some(ds) = streamed(&snapshot, "reset")? {
+        crate::builtins::table::builtins::datastores::custom::reset(runtime.as_ref(), ds).await?;
+        publish(
+            queue,
+            "reset",
+            vec![(PENDING, stream::rows_value(Vec::new())?)],
+        )?;
+        return Ok(Value::output_list(Vec::new()));
+    }
     publish_cursor(queue, "reset", 0, None)?;
     Ok(Value::output_list(Vec::new()))
 }
@@ -446,6 +539,9 @@ pub(super) async fn minibatchqueue_shuffle_builtin(
     let mut turn = random::acquire_turn(runtime.as_ref(), SHUFFLE).await?;
     ActiveBatch::ensure_idle(queue, SHUFFLE)?;
     let snapshot = snapshot(queue, SHUFFLE)?;
+    if streamed(&snapshot, SHUFFLE)?.is_some() {
+        return Err(refuse_stream(SHUFFLE));
+    }
     let mut observations = order(&snapshot, SHUFFLE)?.to_vec();
     let count = observations.len();
     let offsets = random::generate_permutation_offsets(&mut turn, count, count)?;
@@ -474,6 +570,9 @@ pub(super) async fn minibatchqueue_partition_builtin(
     outputs(requested, 1, PARTITION)?;
     let queue = handle(&queue, PARTITION)?;
     let mut snapshot = snapshot(queue, PARTITION)?;
+    if streamed(&snapshot, PARTITION)?.is_some() {
+        return Err(refuse_stream(PARTITION));
+    }
     let parts = positive_usize(&parts, PARTITION, "numParts")?;
     let index = positive_usize(&index, PARTITION, "indx")? - 1;
     if index >= parts {

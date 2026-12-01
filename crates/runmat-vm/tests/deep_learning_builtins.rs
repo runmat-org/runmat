@@ -684,7 +684,7 @@ end
 /// (https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.io.datastore.imagedatastore.html).
 /// FileSet is a native-session class, so this example runs natively only.
 #[test]
-#[ignore = "open: FileSet needs a pinned project input view, which execute_source does not provide; the FileSet route runs in the parquet FileSet harness only"]
+#[ignore = "FileSet binds files of a pinned input, which execute_source does not provide; runmat-runtime deep_learning::tests::file_set runs imageDatastore(FileSet) and minibatchqueue in a pinned input scope"]
 fn image_datastore_reads_a_file_set() {
     let directory = tempfile::tempdir().unwrap();
     let folder = directory.path().to_string_lossy().replace('\'', "''");
@@ -1392,6 +1392,15 @@ end
 "#,
     )
     .unwrap();
+}
+
+/// minibatchqueue reads a custom datastore only as it needs mini-batches:
+/// a datastore that is not subsettable as a stream of reads, a subsettable
+/// one through subsetByReadIndices of the selected observations. preview of a
+/// custom datastore returns the first eight rows from a copy.
+#[test]
+fn minibatchqueue_reads_custom_datastores_lazily() {
+    execute_source(doc_examples::MINIBATCHQUEUE_READS_CUSTOM_DATASTORES_LAZILY).unwrap();
 }
 
 /// An indexing error through a variable that shadows a function (here

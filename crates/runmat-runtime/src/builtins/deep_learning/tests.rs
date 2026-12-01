@@ -5842,3 +5842,7 @@ fn unsupported_training_apis_return_clear_errors() {
     .unwrap_err();
     assert!(err.to_string().contains("ONNX"));
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/file_set.rs"]
+mod file_set;

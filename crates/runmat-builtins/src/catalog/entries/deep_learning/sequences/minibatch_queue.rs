@@ -44,7 +44,11 @@ const COMMON_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection { heading: "Preprocessing environment", paragraphs: &[
             "`PreprocessingEnvironment='serial'` (the default) runs `MiniBatchFcn` in the client session. `'parallel'` runs `MiniBatchFcn` for each mini-batch on a worker of the current process pool (browser workers in the browser) and opens a pool with the default profile when none is open. `'background'` runs `MiniBatchFcn` on the current pool when one is open and in the client session otherwise. Reading the datastore, `OutputCast`, `OutputEnvironment`, `OutputAsDlarray` and `MiniBatchFormat` run in the client session in every environment.",
             "`DispatchInBackground=true` is the earlier spelling of `PreprocessingEnvironment='parallel'`. When both are given, `PreprocessingEnvironment` decides. A `MiniBatchFcn` that runs on a worker can't change client workspace state, such as global variables.",
-            "Custom datastore classes are not accepted as sources.",
+        ]},
+        BuiltinDocumentationSection { heading: "Custom datastores", paragraphs: &[
+            "A custom datastore class derived from `matlab.io.Datastore` implements `hasdata`, `read`, `reset` and `progress`. The queue reads it only when `hasdata` or `next` needs more observations. A `read` that returns a cell array or table supplies one observation per row and one variable per column; any other result is one observation with one variable. Observations that a read returns beyond the current mini-batch are kept for the next one. Without `numOutputs`, the queue has one output per variable of the first read.",
+            "`reset(q)` calls the datastore's `reset`. `shuffle(q)`, `partition(q,n,i)`, and the `'background'` and `'parallel'` environments need random access to observations, so the datastore must also derive from `matlab.io.datastore.Subsettable` and implement `numobservations` and `subsetByReadIndices`. For a subsettable datastore, `next` reads only the observations of the mini-batch through `subsetByReadIndices`.",
+            "`preview(ds)` on a custom datastore returns the first eight rows of its first `read`. It reads from a shallow copy of the datastore, so the read position of `ds` does not move.",
         ]},
     ],
     examples: &[BuiltinExample {

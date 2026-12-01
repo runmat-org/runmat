@@ -820,3 +820,127 @@ const MINIBATCHQUEUE_EXAMPLE_3: &str =
              Y = onehotencode(Y,1);\n\
          end\n\
 ";
+
+/// minibatchqueue over custom datastores (lazy reads, streams, preview).
+/// Native: `minibatchqueue_reads_custom_datastores_lazily`; browser:
+/// `behavior_scripts_execute_in_browser`.
+pub const MINIBATCHQUEUE_READS_CUSTOM_DATASTORES_LAZILY: &str = r#"
+ds = PairDatastore(7);
+q = minibatchqueue(ds, MiniBatchSize=3, OutputAsDlarray=false, OutputEnvironment="cpu");
+assert(ds.Reads == 1, 'construction reads once to learn the variables');
+[x, y] = next(q);
+assert(isequal(x(:), [1; 2; 3]) && isequal(y(:), [10; 20; 30]));
+assert(ds.Reads == 2, sprintf('reads after one batch: %d', ds.Reads));
+assert(hasdata(q));
+[x, ~] = next(q);
+assert(isequal(x(:), [4; 5; 6]));
+[x, ~] = next(q);
+assert(isequal(x(:), 7));
+assert(~hasdata(q));
+reset(q);
+assert(hasdata(q));
+[x, ~] = next(q);
+assert(isequal(x(:), [1; 2; 3]));
+q = minibatchqueue(ds, MiniBatchSize=3, PartialMiniBatch="discard", OutputAsDlarray=false);
+next(q); next(q);
+assert(~hasdata(q));
+try
+    shuffle(q);
+    error('test:refused', 'shuffle of a stream was accepted');
+catch err
+    assert(contains(err.message, 'Subsettable'), err.message);
+end
+try
+    partition(q, 2, 1);
+    error('test:refused', 'partition of a stream was accepted');
+catch err
+    assert(contains(err.message, 'Subsettable'), err.message);
+end
+reset(ds);
+read(ds);
+p = preview(ds);
+assert(iscell(p) && isequal(size(p), [2 2]) && isequal(p{1,1}, 1));
+x = read(ds);
+assert(isequal(x{1,1}, 3), 'preview does not move the read position');
+
+s = CountingSquares(10);
+q = minibatchqueue(s, MiniBatchSize=4, OutputAsDlarray=false);
+b = next(q);
+assert(isequal(b(:), [1; 4; 9; 16]));
+assert(s.Subsets == 2, sprintf('subsets read: %d', s.Subsets));
+q2 = partition(q, 2, 2);
+b = next(q2);
+assert(isequal(b(:), [36; 49; 64; 81]));
+shuffle(q);
+b = next(q);
+assert(numel(b) == 4 && all(ismember(b(:), (1:10)'.^2)));
+big = PairDatastore(20, 12);
+p = preview(big);
+assert(isequal(size(p), [8 2]));
+
+classdef PairDatastore < matlab.io.Datastore
+    properties
+        N
+        Block = 2
+        Cursor = 1
+        Reads = 0
+    end
+    methods
+        function ds = PairDatastore(n, block)
+            ds.N = n;
+            if nargin > 1
+                ds.Block = block;
+            end
+        end
+        function tf = hasdata(ds)
+            tf = ds.Cursor <= ds.N;
+        end
+        function data = read(ds)
+            last = min(ds.Cursor + ds.Block - 1, ds.N);
+            k = (ds.Cursor:last)';
+            data = [num2cell(k), num2cell(10 * k)];
+            ds.Cursor = last + 1;
+            ds.Reads = ds.Reads + 1;
+        end
+        function reset(ds)
+            ds.Cursor = 1;
+        end
+        function p = progress(ds)
+            p = (ds.Cursor - 1) / ds.N;
+        end
+    end
+end
+
+classdef CountingSquares < matlab.io.Datastore & matlab.io.datastore.Subsettable
+    properties
+        Values
+        Cursor = 1
+        Subsets = 0
+    end
+    methods
+        function ds = CountingSquares(n)
+            ds.Values = (1:n)'.^2;
+        end
+        function tf = hasdata(ds)
+            tf = ds.Cursor <= numel(ds.Values);
+        end
+        function data = read(ds)
+            data = ds.Values(ds.Cursor);
+            ds.Cursor = ds.Cursor + 1;
+        end
+        function reset(ds)
+            ds.Cursor = 1;
+        end
+        function n = numobservations(ds)
+            n = numel(ds.Values);
+        end
+    end
+    methods (Access = protected)
+        function sub = subsetByReadIndices(ds, indices)
+            ds.Subsets = ds.Subsets + 1;
+            sub = CountingSquares(0);
+            sub.Values = ds.Values(indices);
+        end
+    end
+end
+"#;
