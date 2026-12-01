@@ -175,10 +175,9 @@ impl SelectedReceiverDeclarations {
                     || (method.host_builtin.is_some()
                         && (method.owner.is_static
                             || method.is_abstract
-                            || !method
-                                .owner
-                                .declaring_class
-                                .is(runmat_types::standard::UNIT_TEST_CASE)))
+                            || !runmat_types::standard::hosts_receiver_methods(
+                                &method.owner.declaring_class,
+                            )))
             })
         {
             return None;

@@ -450,6 +450,15 @@ pub mod standard {
     /// The mixin that gives a custom datastore subset, partition and shuffle.
     pub const IO_DATASTORE_SUBSETTABLE: StaticClassIdentity =
         StaticClassIdentity::new("matlab.io.datastore.Subsettable");
+    /// Standard base classes whose concrete methods run as host builtins on
+    /// an authored subclass's receiver (matlab.unittest.TestCase verifiers,
+    /// and readall, preview, subset, partition, numpartitions and shuffle of
+    /// a custom datastore). A receiver needs no source body for them.
+    pub fn hosts_receiver_methods(identity: &ClassIdentity) -> bool {
+        identity.is(UNIT_TEST_CASE)
+            || identity.is(IO_DATASTORE)
+            || identity.is(IO_DATASTORE_SUBSETTABLE)
+    }
     /// The base class of custom deep learning layers.
     pub const NNET_LAYER: StaticClassIdentity = StaticClassIdentity::new("nnet.layer.Layer");
     /// The mixin of custom layers that receive formatted dlarray inputs.

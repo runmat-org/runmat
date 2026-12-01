@@ -944,3 +944,109 @@ classdef CountingSquares < matlab.io.Datastore & matlab.io.datastore.Subsettable
     end
 end
 "#;
+
+/// A subsettable custom datastore and a stream datastore read by readall,
+/// subset, partition, shuffle and minibatchqueue. Native:
+/// `minibatchqueue_reads_a_subsettable_custom_datastore`; browser and core
+/// session: the custom class script tests.
+pub const MINIBATCHQUEUE_READS_A_SUBSETTABLE_CUSTOM_DATASTORE: &str = r#"
+ds = SquareDatastore(5);
+assert(isa(ds, 'matlab.io.Datastore') && isa(ds, 'matlab.io.datastore.Subsettable'));
+assert(isequal(readall(ds), (1:5)'.^2));
+assert(numpartitions(ds) == 5);
+assert(isequal(readall(subset(ds, [2 4])), [4; 16]));
+assert(isequal(readall(partition(ds, 2, 2)), [16; 25]));
+shuffled = readall(shuffle(ds));
+assert(isequal(sort(shuffled), (1:5)'.^2));
+q = minibatchqueue(ds, MiniBatchSize=2, OutputAsDlarray=false, OutputEnvironment="cpu");
+b = next(q);
+assert(numel(b) == 2 && isequal(b(:), [1; 4]));
+q = minibatchqueue(ds, MiniBatchSize=2, OutputAsDlarray=false, PreprocessingEnvironment="background");
+assert(hasdata(q));
+counter = CountDatastore();
+q = minibatchqueue(counter, MiniBatchSize=3, OutputAsDlarray=false);
+b = next(q);
+assert(isequal(b(:), [1; 2; 3]));
+try
+    minibatchqueue(counter, PreprocessingEnvironment="background");
+    error('test:refused', 'a datastore that is not subsettable was accepted');
+catch err
+    assert(contains(err.message, 'Subsettable'), err.message);
+end
+
+classdef SquareDatastore < matlab.io.Datastore & matlab.io.datastore.Subsettable
+    properties
+        Values
+        Cursor = 1
+    end
+    methods
+        function ds = SquareDatastore(n)
+            ds.Values = (1:n)'.^2;
+        end
+        function tf = hasdata(ds)
+            tf = ds.Cursor <= numel(ds.Values);
+        end
+        function data = read(ds)
+            data = ds.Values(ds.Cursor);
+            ds.Cursor = ds.Cursor + 1;
+        end
+        function reset(ds)
+            ds.Cursor = 1;
+        end
+        function n = numobservations(ds)
+            n = numel(ds.Values);
+        end
+    end
+    methods (Access = protected)
+        function sub = subsetByReadIndices(ds, indices)
+            sub = SquareDatastore(0);
+            sub.Values = ds.Values(indices);
+        end
+    end
+end
+
+classdef CountDatastore < matlab.io.Datastore
+    properties
+        Cursor = 1
+    end
+    methods
+        function tf = hasdata(ds)
+            tf = ds.Cursor <= 4;
+        end
+        function data = read(ds)
+            data = ds.Cursor;
+            ds.Cursor = ds.Cursor + 1;
+        end
+        function reset(ds)
+            ds.Cursor = 1;
+        end
+    end
+end
+"#;
+
+/// Builtins that call methods of a user class: feval by method name,
+/// arrayfun and cellfun over objects with a method handle. Shared by the
+/// core session and browser tests of builtin-to-user-method calls.
+pub const BUILTINS_CALL_USER_CLASS_METHODS: &str = r#"
+c = Counter(4);
+assert(feval('twice', c) == 8);
+objs = [Counter(1), Counter(2), Counter(3)];
+assert(isequal(arrayfun(@twice, objs), [2 4 6]));
+assert(isequal(cellfun(@twice, {Counter(5), Counter(6)}), [10 12]));
+h = @twice;
+assert(h(Counter(7)) == 14);
+
+classdef Counter
+    properties
+        Value = 0
+    end
+    methods
+        function obj = Counter(v)
+            obj.Value = v;
+        end
+        function y = twice(obj)
+            y = 2 * obj.Value;
+        end
+    end
+end
+"#;

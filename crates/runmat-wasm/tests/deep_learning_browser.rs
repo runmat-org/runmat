@@ -255,10 +255,11 @@ async fn unzip_publishes_folder_archive_files_in_browser() {
     assert!(payload.error.is_none(), "{:?} ({listing})", payload.error);
 }
 
-/// minibatchqueue over custom datastore classes, the same script the native
-/// VM suite runs.
+/// Builtins calling methods of user classes loaded from class files:
+/// minibatchqueue, readall, subset, partition and shuffle over custom
+/// datastores (the scripts the native VM suite runs), and feval, arrayfun
+/// and cellfun calling a method of an ordinary user class.
 #[wasm_bindgen_test(async)]
-#[ignore = "open: in the browser, a builtin calling a user datastore method fails with RunMat:ClassMethodBindingInvalid (selected ordinary method lacks its exact definition lease); see lanes/deeplearning.md round 19"]
 async fn custom_class_scripts_execute_in_browser() {
     let runtime = runmat_wasm::init_runmat(init_options())
         .await
@@ -267,30 +268,43 @@ async fn custom_class_scripts_execute_in_browser() {
     runtime
         .set_fs_provider(provider.clone())
         .expect("select the browser filesystem");
-    // The browser session loads classes from class files: each classdef of
-    // the script becomes /mbq/<Name>.m and the statements run in /mbq.
-    let script = doc_examples::MINIBATCHQUEUE_READS_CUSTOM_DATASTORES_LAZILY;
-    let mut parts = script.split("\nclassdef ");
-    let statements = parts.next().expect("script statements");
-    for class in parts {
-        let name = class
-            .split(|c: char| !c.is_alphanumeric() && c != '_')
-            .next()
-            .expect("class name");
-        write_browser_file(
-            &provider,
-            &format!("/mbq/{name}.m"),
-            format!("classdef {class}").as_bytes(),
-        )
-        .await;
+    let scripts = [
+        (
+            "mbq",
+            doc_examples::MINIBATCHQUEUE_READS_CUSTOM_DATASTORES_LAZILY,
+        ),
+        (
+            "subsettable",
+            doc_examples::MINIBATCHQUEUE_READS_A_SUBSETTABLE_CUSTOM_DATASTORE,
+        ),
+        ("methods", doc_examples::BUILTINS_CALL_USER_CLASS_METHODS),
+    ];
+    let mut failures = Vec::new();
+    for (folder, script) in scripts {
+        // The browser session loads classes from class files: each classdef
+        // of the script becomes /<folder>/<Name>.m and the statements run
+        // in that folder.
+        let mut parts = script.split("\nclassdef ");
+        let statements = parts.next().expect("script statements");
+        for class in parts {
+            let name = class
+                .split(|c: char| !c.is_alphanumeric() && c != '_')
+                .next()
+                .expect("class name");
+            write_browser_file(
+                &provider,
+                &format!("/{folder}/{name}.m"),
+                format!("classdef {class}").as_bytes(),
+            )
+            .await;
+        }
+        let program = format!("cd('/{folder}');\n{statements}");
+        let payload = execute(&runtime, &format!("{folder}_classes.m"), &program).await;
+        if let Some(error) = payload.error {
+            failures.push(format!("{folder}: {error:?}"));
+        }
     }
-    let program = format!("cd('/mbq');\n{statements}");
-    let payload = execute(&runtime, "minibatchqueue_custom_datastores.m", &program).await;
-    assert!(
-        payload.error.is_none(),
-        "minibatchqueue custom datastores: {:?}",
-        payload.error
-    );
+    assert!(failures.is_empty(), "custom class scripts: {failures:?}");
 }
 
 /// An indexing error raised through a variable that shadows a function

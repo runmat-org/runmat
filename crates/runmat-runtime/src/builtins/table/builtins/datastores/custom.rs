@@ -299,13 +299,21 @@ pub(crate) async fn select(
         vec![len, 1],
     )
     .map_err(|error| fail(function, error))?;
-    let subset = method(
-        runtime,
-        ds,
-        "subsetByReadIndices",
-        vec![Value::Tensor(one_based)],
-        caller.as_deref(),
-    )
-    .await?;
+    let args = vec![Value::Tensor(one_based)];
+    let subset = match runtime {
+        Some(runtime) => crate::object::dispatch::call_receiver_method_from_base_in_context(
+            runtime,
+            ds.clone(),
+            "subsetByReadIndices",
+            args,
+            1,
+            caller.as_deref(),
+        )
+        .await?
+        .try_into_single()?
+        .value()
+        .clone(),
+        None => method(runtime, ds, "subsetByReadIndices", args, caller.as_deref()).await?,
+    };
     RootedValue::in_optional_context(subset, runtime)
 }
