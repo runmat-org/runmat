@@ -39,14 +39,11 @@ fn waitfor_closed_and_invalid_graphics_handles_return_immediately_without_a_host
         let receiver = figure_graphics_receiver(figure).unwrap().unwrap();
         let object = graphics_receiver_object(receiver).unwrap().unwrap();
         // A live Figure in a session without a graphics host can never close.
-        assert!(futures::executor::block_on(call(
-            &runtime,
-            std::slice::from_ref(object.value()),
-            0
-        ))
-        .is_err());
+        assert!(
+            futures::executor::block_on(call(&runtime, std::slice::from_ref(&object), 0)).is_err()
+        );
         close_figure(Some(figure)).unwrap();
-        let closed = object.value().clone();
+        let closed = object.clone();
         let invalid = Value::Num(98765.0);
         let one = [closed.clone()];
         let two = [closed.clone(), Value::from("Visible")];
