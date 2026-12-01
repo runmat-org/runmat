@@ -307,6 +307,7 @@ pub(super) fn spawn(
                         request,
                         retry: call.retry,
                         task: None,
+                        secret_relay: None,
                     },
                     owner,
                     pool,

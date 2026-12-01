@@ -201,6 +201,7 @@ pub(super) async fn execute(
                 resources,
                 cancellation.token(),
                 console_budget,
+                secret_vault,
             )
             .await
             {

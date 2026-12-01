@@ -110,9 +110,11 @@ pub(crate) async fn prepare(
     if backend == PoolBackend::Serial || worker_budget <= 1 {
         return Err(ParallelPlacementRejection::NoWorkerCapacity);
     }
-    // A local worker process asks its parent for secrets, and the parent
-    // answers from this session's store; a store reachable only from this
-    // thread keeps the region here.
+    // A worker asks its host for secrets: a local worker process asks its
+    // parent, which answers from this session's store; a remote worker asks
+    // the run's driver, whose pool relays the driver session's store (the
+    // run owner's vault). A store reachable only from this thread keeps the
+    // region here.
     let secrets_relayed = runtime
         .service_ports()
         .secret_vault()
@@ -206,10 +208,10 @@ pub(crate) async fn prepare(
     })
 }
 
-/// A suspended builtin call is portable through the native process and browser
-/// worker program executors: both await the VM region interpreter. This is not
-/// authority for ambient effects (I/O, workspace mutation, callbacks, etc.),
-/// nor proof that an arbitrary remote backend provides the same async contract.
+/// A suspended builtin call is portable through the native process, browser
+/// worker and remote worker program executors: each awaits the VM region
+/// interpreter. This is not authority for ambient effects (I/O, workspace
+/// mutation, callbacks, etc.).
 fn unsupported_worker_effect(
     backend: PoolBackend,
     effects: &EffectSet,
@@ -219,17 +221,17 @@ fn unsupported_worker_effect(
         EffectKind::MayThrow | EffectKind::Randomness => false,
         EffectKind::MaySuspend => !matches!(
             backend,
-            PoolBackend::LocalProcesses | PoolBackend::BrowserWorkers
+            PoolBackend::LocalProcesses | PoolBackend::BrowserWorkers | PoolBackend::Remote
         ),
         // A browser worker reaches the client's secret store through its
         // host's relay (WorkerProgramInvocation.setSecretHandler); a local
-        // worker process through its parent, which answers from the client's
-        // store. Remote worker sessions have no route to the client's store,
-        // so their regions stay on the client.
+        // worker process through its parent, and a remote worker through the
+        // run's driver, both answering from the client's store when it is
+        // relayable.
         EffectKind::SecretRead => match backend {
             PoolBackend::BrowserWorkers => false,
-            PoolBackend::LocalProcesses => !secrets_relayed,
-            _ => true,
+            PoolBackend::LocalProcesses | PoolBackend::Remote => !secrets_relayed,
+            PoolBackend::Serial => true,
         },
         _ => true,
     })
@@ -277,6 +279,10 @@ mod tests {
         );
         assert_eq!(
             unsupported_worker_effect(PoolBackend::Remote, &effects, true),
+            None
+        );
+        assert_eq!(
+            unsupported_worker_effect(PoolBackend::Serial, &effects, true),
             Some(EffectKind::MaySuspend)
         );
 
@@ -289,17 +295,20 @@ mod tests {
             .into_iter()
             .collect(),
         );
-        for backend in [PoolBackend::BrowserWorkers, PoolBackend::LocalProcesses] {
+        for backend in [
+            PoolBackend::BrowserWorkers,
+            PoolBackend::LocalProcesses,
+            PoolBackend::Remote,
+        ] {
             assert_eq!(unsupported_worker_effect(backend, &secret_read, true), None);
         }
-        assert_eq!(
-            unsupported_worker_effect(PoolBackend::LocalProcesses, &secret_read, false),
-            Some(EffectKind::SecretRead)
-        );
-        assert_eq!(
-            unsupported_worker_effect(PoolBackend::Remote, &secret_read, true),
-            Some(EffectKind::SecretRead)
-        );
+        for backend in [PoolBackend::LocalProcesses, PoolBackend::Remote] {
+            assert_eq!(
+                unsupported_worker_effect(backend, &secret_read, false),
+                Some(EffectKind::SecretRead),
+                "an unrelayable store keeps the region on the client"
+            );
+        }
 
         for unsafe_effect in [
             EffectKind::WorkspaceWrite,
@@ -350,8 +359,37 @@ mod tests {
         );
         assert_eq!(
             unsupported_worker_effect(PoolBackend::Remote, &region.effects, true),
+            None
+        );
+        assert_eq!(
+            unsupported_worker_effect(PoolBackend::Remote, &region.effects, false),
             Some(EffectKind::SecretRead)
         );
+    }
+
+    /// isSecret, listSecrets and getSecretMetadata read only the secret
+    /// store, so a loop that asks whether a name exists places like getSecret.
+    #[test]
+    fn parfor_secret_store_queries_place_like_get_secret() {
+        let ast = runmat_parser::parse(
+            "ok = zeros(1, 2); parfor i = 1:2; t = getSecret(\"k\"); ok(i) = isSecret(\"k\") && ~isSecret(\"x\") && height(listSecrets) >= 0 && ~isempty(getSecretMetadata(\"k\")) && strlength(t) > 0; end",
+        )
+        .expect("parse secret query parfor");
+        let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty())
+            .expect("lower secret query parfor HIR");
+        let mir = runmat_mir::lowering::lower_assembly(&hir.assembly)
+            .expect("lower secret query parfor MIR");
+        let analysis = runmat_mir::analysis::analyze_assembly(&mir);
+        let region = analysis
+            .parallel
+            .parfor_regions
+            .first()
+            .expect("classified secret query parfor");
+        assert!(region.effects.0.contains(&EffectKind::SecretRead));
+        assert!(!region.effects.0.contains(&EffectKind::EnvironmentRead));
+        for backend in [PoolBackend::LocalProcesses, PoolBackend::Remote] {
+            assert_eq!(unsupported_worker_effect(backend, &region.effects, true), None);
+        }
     }
 
     #[test]

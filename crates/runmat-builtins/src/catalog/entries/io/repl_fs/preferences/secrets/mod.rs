@@ -139,16 +139,13 @@ fn infer_none(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInferen
     finish(entry, request, Vec::new())
 }
 
-/// getSecret reads one value through the session's secret store. The narrow
-/// effect lets parfor run it on browser workers, whose host relays the read to
-/// the page's store; other pools keep the region on the client.
-const SECRET_VALUE_READ_EFFECTS: &[EffectKind] = &[
-    EffectKind::SecretRead,
-    EffectKind::MaySuspend,
-    EffectKind::MayThrow,
-];
+/// getSecret, isSecret, listSecrets and getSecretMetadata read the session's
+/// secret store and nothing else. The narrow effect lets parfor run them on
+/// workers whose host relays the read to the same store (browser workers,
+/// local worker processes with a relayable store, remote pools whose driver
+/// relays); other pools keep the region on the client.
 const READ_EFFECTS: &[EffectKind] = &[
-    EffectKind::EnvironmentRead,
+    EffectKind::SecretRead,
     EffectKind::MaySuspend,
     EffectKind::MayThrow,
 ];
