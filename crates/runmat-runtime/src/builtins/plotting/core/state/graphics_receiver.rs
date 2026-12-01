@@ -3921,11 +3921,9 @@ mod tests {
                         ))
                         .unwrap()
                         .unwrap();
-                    if close_parent {
-                        assert_eq!(output.value().as_slice(), &[Value::Num(1.0)]);
-                    } else {
-                        assert!(output.value().is_empty());
-                    }
+                    // Called at nargout 0, close and delete both return no
+                    // outputs; close's status appears only when requested.
+                    assert!(output.value().is_empty());
                     futures::executor::block_on(queue.process()).unwrap();
                     check_lifecycle_yield(
                         before,
