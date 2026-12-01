@@ -601,20 +601,6 @@ pub(super) fn add(catalog: &mut Catalog) {
                 vec![c("drawing.delete")],
             ],
         ),
-        // A sheet: Delete takes the sheet and everything drawn on it.
-        context_menu(
-            K::Sheet,
-            D,
-            &[
-                "design.show-source",
-                "design.copy-reference",
-                "drawing.delete",
-            ],
-            vec![
-                vec![c("design.show-source"), c("design.copy-reference")],
-                vec![c("drawing.delete")],
-            ],
-        ),
         // A part's 3D annotation and annotation view.
         context_menu(
             K::Annotation,
