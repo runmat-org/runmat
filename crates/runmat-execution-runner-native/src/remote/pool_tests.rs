@@ -2310,8 +2310,7 @@ fn secret_fixture_relay() -> (
 
 const SECRET_SPMD_SOURCE: &str = r#"
 spmd
-  token = getSecret("Team/Api");
-  total = spmdPlus(uint32(sum(double(char(token)))));
+  total = spmdPlus(uint32(sum(double(char(getSecret("Team/Api"))))));
 end
 "#;
 

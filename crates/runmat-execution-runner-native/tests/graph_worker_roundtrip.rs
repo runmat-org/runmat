@@ -1025,20 +1025,13 @@ fn fixture_code_sum() -> f64 {
     FIXTURE_SECRET.bytes().map(f64::from).sum()
 }
 
-async fn store_fixture_secret(session: &RunMatSession) {
-    session
-        .runtime_context()
-        .secret_vault_request(
-            "setSecret",
-            None,
-            runmat_runtime::context::SecretVaultRequest::Write {
-                name: runmat_runtime::context::SecretName::parse("Team/Api").unwrap(),
-                value: runmat_runtime::context::SecretValue::new(FIXTURE_SECRET.into()).unwrap(),
-                overwrite: true,
-            },
-        )
-        .await
-        .expect("store the fixture secret in the test vault");
+async fn store_fixture_secret(session: &mut RunMatSession) {
+    execute(
+        session,
+        "store_fixture_secret.m",
+        &format!("setSecret(\"Team/Api\", \"{FIXTURE_SECRET}\");"),
+    )
+    .await;
 }
 
 fn number(session: &RunMatSession, name: &str) -> f64 {
