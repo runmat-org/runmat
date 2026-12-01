@@ -180,6 +180,12 @@ async fn load_scalar_member_with_context(
     }
     match base {
         Value::Object(obj) => {
+            #[cfg(feature = "plot-core")]
+            if let Some(style) =
+                crate::builtins::plotting::properties::ui_style::read_member(context, &obj, &field)
+            {
+                return RootedValue::in_optional_context(style?, context);
+            }
             if let Some(layout) = obj.bootstrapped_value_class() {
                 let value = crate::class_registry::with_bootstrapped_value_property(
                     context,

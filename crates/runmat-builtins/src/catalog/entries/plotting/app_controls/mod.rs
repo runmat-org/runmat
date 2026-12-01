@@ -27,6 +27,8 @@ mod uipanel;
 pub use uipanel::*;
 mod uibuttongroup;
 pub use uibuttongroup::*;
+mod uistyle;
+pub use uistyle::*;
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &UILABEL_CATALOG_ENTRY,
@@ -41,4 +43,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &UICONTEXTMENU_CATALOG_ENTRY,
     &UIPANEL_CATALOG_ENTRY,
     &UIBUTTONGROUP_CATALOG_ENTRY,
+    &UISTYLE_CATALOG_ENTRY,
+    &ADDSTYLE_CATALOG_ENTRY,
+    &REMOVESTYLE_CATALOG_ENTRY,
 ];

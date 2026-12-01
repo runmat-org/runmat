@@ -265,6 +265,33 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 .property("BackgroundColor"),
             Some(&green),
         );
+        // s.Property reads: colors as RGB, unset properties empty.
+        let read = |style: &Value, name: &str| {
+            let Value::Object(object) = style else {
+                panic!("Style object")
+            };
+            ui_style::read_member(Some(&runtime), object, name)
+                .expect("a Style member")
+                .unwrap()
+        };
+        let named = ui_style::materialize(
+            &runtime,
+            None,
+            &[("BackgroundColor", &Value::string("red"))],
+        )
+        .unwrap();
+        assert_eq!(
+            read(named.value(), "backgroundcolor"),
+            Value::Tensor(runmat_value::Tensor::new_2d(vec![1., 0., 0.], 1, 3).unwrap())
+        );
+        assert!(matches!(read(named.value(), "FontColor"), Value::Tensor(t) if t.is_empty()));
+        assert!(matches!(read(named.value(), "FontWeight"), Value::CharArray(c) if c.cols == 0));
+        let Value::Object(object) = named.value() else {
+            unreachable!()
+        };
+        assert!(ui_style::read_member(Some(&runtime), object, "Nope")
+            .unwrap()
+            .is_err());
         drop(whole_style);
         let cells_style = ui_style::materialize(
             &runtime,

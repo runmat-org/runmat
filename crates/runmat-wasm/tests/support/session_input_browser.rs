@@ -123,7 +123,7 @@ async fn question_dialogs_use_the_selected_host_after_filesystem_replacement_and
             assert!(!signal.aborted());
             let response = match observed.get() {
                 0 => serde_wasm_bindgen::to_value(&InputDialogResponse::Submitted {
-                    values: vec!["edited".into(), "43".into()],
+                    values: vec!["edited\nline two".into(), "43".into()],
                 })
                 .unwrap(),
                 1 => serde_wasm_bindgen::to_value(&InputDialogResponse::Default).unwrap(),
@@ -151,7 +151,7 @@ async fn question_dialogs_use_the_selected_host_after_filesystem_replacement_and
     .await;
     assert!(chosen.error.is_none(), "{:?}", chosen.error);
     let submitted = shared::execute_script_with_runtime(&runtime,
-        "answer=inputdlg({'Name','Code'},'Inputs',[2 12;1 8],{'alpha','42'}); assert(iscell(answer) && isequal(size(answer),[2 1])); assert(strcmp(answer{1},'edited') && strcmp(answer{2},'43'));").await;
+        "answer=inputdlg({'Name','Code'},'Inputs',[2 12;1 8],{'alpha','42'}); assert(iscell(answer) && isequal(size(answer),[2 1])); assert(isequal(answer{1},['edited  ';'line two']) && strcmp(answer{2},'43'));").await;
     assert!(submitted.error.is_none(), "{:?}", submitted.error);
 
     runtime.reset_session().unwrap();

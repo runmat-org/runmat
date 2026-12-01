@@ -2061,9 +2061,8 @@ mod tests {
                     assert_eq!(event.property("Source"), Some(&args[0]));
                     // A ContextMenuOpeningFcn run without an interaction
                     // target gets EventName 'ContextMenuOpening'.
-                    let event_name = ["MenuSelected", "ContextMenuOpening"].map(|name| {
-                        Value::CharArray(runmat_value::CharArray::new_row(name))
-                    });
+                    let event_name = ["MenuSelected", "ContextMenuOpening"]
+                        .map(|name| Value::CharArray(runmat_value::CharArray::new_row(name)));
                     assert!(event
                         .property("EventName")
                         .is_some_and(|name| event_name.contains(name)));

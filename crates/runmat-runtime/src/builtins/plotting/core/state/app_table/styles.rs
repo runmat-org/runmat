@@ -140,6 +140,7 @@ fn owned_entry<'a>(
         })
 }
 
+#[cfg(test)]
 pub(crate) fn read(runtime: &RuntimeContext, table: &Value) -> BuiltinResult<Arc<[AppliedStyle]>> {
     let work = CoordinateWork::admit(Some(runtime), READ)?;
     let selected = SelectedTable::capture(runtime, table, READ)?;
@@ -265,7 +266,6 @@ fn read_error(detail: String) -> crate::RuntimeError {
 
 /// Staged language boundary for the documented UI table call forms. Named
 /// columns are still resolved only after the table's actual Data is selected.
-#[cfg(test)]
 pub(crate) async fn add_arguments(
     runtime: &RuntimeContext,
     args: crate::call::FunctionArgumentView<'_>,
@@ -339,7 +339,6 @@ fn numeric_coordinate(value: runmat_value::NumericScalar) -> Option<usize> {
         .then_some(number as usize)
 }
 
-#[cfg(test)]
 fn position_vector(value: &Value) -> BuiltinResult<Vec<usize>> {
     let mut positions = Vec::new();
     visit_positions(value, ADD, MAX_SELECTORS, |position| {
@@ -385,7 +384,6 @@ fn visit_positions(
     }
 }
 
-#[cfg(test)]
 fn cell_coordinates(value: &Value) -> BuiltinResult<Vec<[usize; 2]>> {
     let invalid = || {
         style_error(
@@ -417,6 +415,7 @@ fn cell_coordinates(value: &Value) -> BuiltinResult<Vec<[usize; 2]>> {
         .collect()
 }
 
+#[cfg(test)]
 pub(crate) async fn add(
     runtime: &RuntimeContext,
     table: &Value,

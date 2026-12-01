@@ -1530,3 +1530,157 @@ assert(numel(bdAx.UserData) == 12, 'pan(fig) toggled the mode off: the press run
     .await;
     assert!(released.error.is_none(), "{:?}", released.error);
 }
+
+/// The uistyle, addStyle and removeStyle reference forms on a live table:
+/// row, column (number and name), cell and whole-table targets, an icon
+/// style, StyleConfigurations readback in call order, Style member reads
+/// and removal by order number.
+#[wasm_bindgen_test(async)]
+async fn uistyle_targets_readback_and_removal_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Styles', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+uit = uitable(fig, 'Data', magic(5), 'Position', [20 20 600 300]);
+s = uistyle;
+assert(strcmp(class(s), 'matlab.ui.style.Style'));
+assert(isempty(s.BackgroundColor) && isempty(s.FontWeight));
+red = uistyle('BackgroundColor', 'red');
+assert(isequal(red.BackgroundColor, [1 0 0]));
+bold = uistyle('FontWeight', 'bold', 'FontColor', '#0000FF');
+assert(isequal(bold.FontColor, [0 0 1]) && strcmp(bold.FontWeight, 'bold'));
+addStyle(uit, red, 'row', [2 4]);
+addStyle(uit, bold, 'column', 3);
+[row, col] = find(uit.Data > 20);
+addStyle(uit, uistyle('BackgroundColor', [0.8 1 0.8]), 'cell', [row, col]);
+addStyle(uit, uistyle('Icon', 'success', 'IconAlignment', 'right'), 'cell', [1 1]);
+addStyle(uit, uistyle('HorizontalAlignment', 'center'));
+cfg = uit.StyleConfigurations;
+assert(isequal(size(cfg, 1), 5));
+assert(isequal(cfg.Target, ["row"; "column"; "cell"; "cell"; "table"]));
+assert(isequal(cfg.TargetIndex{1}, [2 4]) && isequal(cfg.TargetIndex{2}, 3));
+assert(isequal(sortrows(cfg.TargetIndex{3}), sortrows([row, col])));
+assert(isequal(cfg.Style(2).FontColor, [0 0 1]));
+threw = false;
+try
+    addStyle(uit, uistyle('Interpreter', 'latex'), 'row', 1);
+catch
+    threw = true;
+end
+assert(threw);
+assert(size(uit.StyleConfigurations, 1) == 5);
+set(fig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uistyle-table-browser").await;
+    let removed = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+removeStyle(uit, [1 5]);
+cfg = uit.StyleConfigurations;
+assert(isequal(cfg.Target, ["column"; "cell"; "cell"]));
+threw = false;
+try
+    removeStyle(uit, 9);
+catch
+    threw = true;
+end
+assert(threw && size(uit.StyleConfigurations, 1) == 3);
+drawnow;
+"#,
+    )
+    .await;
+    assert!(removed.error.is_none(), "{:?}", removed.error);
+    shot(&canvas, surface, "uistyle-after-remove-browser").await;
+    let cleared = shared::execute_script_with_runtime(
+        &runtime,
+        "removeStyle(uit); assert(size(uit.StyleConfigurations, 1) == 0); drawnow;",
+    )
+    .await;
+    assert!(cleared.error.is_none(), "{:?}", cleared.error);
+}
+
+/// Two visible uifigures in one run open two app windows through a host
+/// that mounts several canvases. Each window shows its own Figure and
+/// controls, and closing one leaves the other live.
+#[wasm_bindgen_test(async)]
+async fn two_uifigures_mount_separate_browser_windows() {
+    use std::{cell::Cell, cell::RefCell, rc::Rc};
+    use wasm_bindgen::closure::Closure;
+
+    type Mount = (HtmlCanvasElement, u32, Rc<Cell<Option<u32>>>);
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let mounts: Rc<RefCell<Vec<Mount>>> = Rc::default();
+    let opener = Closure::<dyn FnMut(JsValue) -> JsValue>::new({
+        let mounts = mounts.clone();
+        move |_signal: JsValue| {
+            let mounts = mounts.clone();
+            wasm_bindgen_futures::future_to_promise(async move {
+                let canvas = create_canvas(480, 360);
+                let surface = runmat_wasm::create_plot_surface(canvas.clone().into()).await?;
+                let figure = Rc::new(Cell::new(None));
+                let published = Closure::<dyn FnMut(u32, u32)>::new({
+                    let figure = figure.clone();
+                    move |handle: u32, _epoch: u32| figure.set(Some(handle))
+                });
+                let mount = js_sys::Object::new();
+                js_sys::Reflect::set(&mount, &"surfaceId".into(), &surface.into())?;
+                js_sys::Reflect::set(&mount, &"published".into(), published.as_ref())?;
+                published.forget();
+                mounts.borrow_mut().push((canvas, surface, figure));
+                Ok(mount.into())
+            })
+            .into()
+        }
+    });
+    runtime
+        .set_multi_app_graphics_surface_opener(opener.as_ref().clone())
+        .expect("select a host that mounts several app windows");
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+f1 = uifigure('Name', 'First', 'Position', [100 100 480 360]);
+uibutton(f1, 'Text', 'One', 'Position', [20 300 140 30]);
+f2 = uifigure('Name', 'Second', 'Position', [200 200 480 360]);
+uilabel(f2, 'Text', 'Two', 'Position', [20 300 140 30], 'FontSize', 20);
+f2.Color = [0.9 0.95 1];
+drawnow;
+assert(f1 ~= f2 && strcmp(f1.Name, 'First') && strcmp(f2.Name, 'Second'));
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    let opened: Vec<(HtmlCanvasElement, u32, Option<u32>)> = mounts
+        .borrow()
+        .iter()
+        .map(|(canvas, surface, figure)| (canvas.clone(), *surface, figure.get()))
+        .collect();
+    assert_eq!(opened.len(), 2, "one window per visible uifigure");
+    assert_ne!(opened[0].1, opened[1].1, "each window has its own canvas");
+    let (Some(first), Some(second)) = (opened[0].2, opened[1].2) else {
+        panic!("both windows received their Figure: {opened:?}");
+    };
+    assert_ne!(first, second);
+    shot(&opened[0].0, opened[0].1, "uifigure-window-1-browser").await;
+    shot(&opened[1].0, opened[1].1, "uifigure-window-2-browser").await;
+    let closed = shared::execute_script_with_runtime(
+        &runtime,
+        "close(f1); drawnow; assert(~isvalid(f1) && isvalid(f2)); uibutton(f2, 'Text', 'Still here', 'Position', [20 250 140 30]); drawnow;",
+    )
+    .await;
+    assert!(closed.error.is_none(), "{:?}", closed.error);
+    shot(
+        &opened[1].0,
+        opened[1].1,
+        "uifigure-window-2-after-close-browser",
+    )
+    .await;
+}

@@ -208,11 +208,13 @@ fn coordinates(tensor: &Tensor) -> impl Iterator<Item = f64> + '_ {
     )
 }
 
-fn require_in_bounds(value: f64, bounds: &RangeInclusive<f64>) -> BuiltinResult<()> {
-    if !bounds.contains(&value) {
-        return Err(invalid(
-            "slice: out-of-range or nonfinite slice locations are not yet implemented",
-        ));
+/// A finite location outside the volume is valid: like MATLAB's interp3,
+/// its interpolated color data is NaN, so that part of the slice is not
+/// drawn. Only nonfinite locations are refused, because they have no
+/// surface geometry.
+fn require_in_bounds(value: f64, _bounds: &RangeInclusive<f64>) -> BuiltinResult<()> {
+    if !value.is_finite() {
+        return Err(invalid("slice: slice locations must be finite"));
     }
     Ok(())
 }
