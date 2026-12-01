@@ -213,8 +213,8 @@ end"#,
 
     parallel_numerical_callbacks_use_real_selected_workers(&mut session).await;
     parallel_pattern_callbacks_use_real_selected_workers(&mut session).await;
-    parfor_get_secret_runs_on_worker_processes(&mut session).await;
     parfor_get_secret_with_unrelayable_store_stays_on_client(&mut session).await;
+    parfor_get_secret_runs_on_worker_processes(&mut session).await;
 
     retained_constructorless_class_uses_selected_worker_products(&mut session, temporary.path())
         .await;
