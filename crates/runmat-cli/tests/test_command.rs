@@ -908,7 +908,13 @@ end
     );
     assert!(project.join(".buildtool").join("bundle.trace").is_file());
 
-    let second = run(&["buildtool", "-verbosity", "Detailed"]);
+    // MATLAB's command form; the CLI subcommand has no verbosity option.
+    std::fs::write(
+        project.join("detailed.m"),
+        "buildtool -verbosity Detailed\n",
+    )
+    .unwrap();
+    let second = run(&["run", "detailed.m"]);
     assert!(second.status.success(), "{second:#?}");
     let stdout = String::from_utf8_lossy(&second.stdout);
     assert!(
@@ -956,7 +962,8 @@ f = matlab.buildtool.io.FileCollection.fromPaths(["source/a.txt" "source/deep/b.
 assert(isequal(paths(f.replace(".txt", ".p")), ["source/a.p" "source/deep/b.p"]));
 assert(isequal(replace(f, "source", "src").paths, ["src/a.txt" "src/deep/b.txt"]));
 g = fc.replace("*.txt", "a.txt");
-assert(numel(g.paths) == 2 && endsWith(g.paths(1), "a.txt"));
+q = g.paths;
+assert(numel(q) == 2 && endsWith(q(1), "a.txt"));
 disp('CHECK_DONE');
 "#,
     )
