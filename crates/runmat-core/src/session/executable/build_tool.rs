@@ -279,8 +279,7 @@ impl RunMatSession {
                     &plan,
                     &requested,
                     &[],
-                    false,
-                    verbosity,
+                    CommandReporting::new(false, verbosity),
                     control,
                 )
                 .await?;
@@ -289,7 +288,12 @@ impl RunMatSession {
             BuildToolAction::RunWithSkip { task_names, skip } => {
                 let requested = task_names.iter().map(String::as_str).collect::<Vec<_>>();
                 self.run_selected_build_plan_command(
-                    file, &plan, &requested, &skip, false, verbosity, control,
+                    file,
+                    &plan,
+                    &requested,
+                    &skip,
+                    CommandReporting::new(false, verbosity),
+                    control,
                 )
                 .await?;
                 Ok(BuildToolOutcome::Ran)
@@ -297,7 +301,12 @@ impl RunMatSession {
             BuildToolAction::RunContinuing { task_names, skip } => {
                 let requested = task_names.iter().map(String::as_str).collect::<Vec<_>>();
                 self.run_selected_build_plan_command(
-                    file, &plan, &requested, &skip, true, verbosity, control,
+                    file,
+                    &plan,
+                    &requested,
+                    &skip,
+                    CommandReporting::new(true, verbosity),
+                    control,
                 )
                 .await?;
                 Ok(BuildToolOutcome::Ran)
@@ -690,8 +699,7 @@ impl RunMatSession {
             plan,
             requested,
             &[],
-            false,
-            runmat_types::verbosity::Verbosity::default(),
+            CommandReporting::new(false, runmat_types::verbosity::Verbosity::default()),
             control,
         )
         .await
@@ -703,8 +711,7 @@ impl RunMatSession {
         plan: &SelectedBuildPlan,
         requested: &[&str],
         skip: &[String],
-        continue_on_failure: bool,
-        verbosity: runmat_types::verbosity::Verbosity,
+        reporting: CommandReporting,
         control: &InvocationControl,
     ) -> Result<(), RunError> {
         self.drive_selected_build_plan(
@@ -714,8 +721,8 @@ impl RunMatSession {
             skip,
             None,
             control,
-            SerialBuildReporting::for_command(continue_on_failure),
-            verbosity,
+            SerialBuildReporting::for_command(reporting.continue_on_failure),
+            reporting.verbosity,
         )
         .await
         .map(|_| ())
@@ -1142,5 +1149,22 @@ fn require_loaded_plan_project(
             "RunMat:buildplan:ProjectUnavailable",
             "loading or running this Plan requires verified Project absence or an admitted open Project",
         )),
+    }
+}
+
+/// How a `buildtool` command run reports: whether independent tasks continue
+/// after a failure, and the output detail.
+#[derive(Clone, Copy)]
+struct CommandReporting {
+    continue_on_failure: bool,
+    verbosity: runmat_types::verbosity::Verbosity,
+}
+
+impl CommandReporting {
+    fn new(continue_on_failure: bool, verbosity: runmat_types::verbosity::Verbosity) -> Self {
+        Self {
+            continue_on_failure,
+            verbosity,
+        }
     }
 }

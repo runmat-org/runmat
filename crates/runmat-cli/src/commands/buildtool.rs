@@ -33,6 +33,9 @@ pub(crate) async fn execute(
     });
     tokio::task::yield_now().await;
 
+    // Build progress lines (`** Starting`, the summary) are console output
+    // recorded outside any statement capture; print them as the run goes.
+    let _console = BuildConsole::install();
     let driver = session.local_task_driver();
     let result = driver
         .drive_until(async {
@@ -70,4 +73,32 @@ pub(crate) async fn execute(
     session.shutdown_local_tasks();
     result.context("local callback driver stopped during BuildFile execution")??;
     cleanup.context("failed to finish BuildFile runtime lifecycle")
+}
+
+/// Prints console output that no statement capture took while the command
+/// runs, and removes the forwarder when dropped.
+struct BuildConsole;
+
+impl BuildConsole {
+    fn install() -> Self {
+        use runmat_runtime::console::{install_forwarder, ConsoleStream};
+        install_forwarder(Some(std::sync::Arc::new(|entry| {
+            let bytes = entry.text.as_bytes();
+            let _ = match entry.stream {
+                ConsoleStream::Stdout => {
+                    let mut stdout = std::io::stdout().lock();
+                    stdout.write_all(bytes).and_then(|_| stdout.flush())
+                }
+                ConsoleStream::Stderr => std::io::stderr().lock().write_all(bytes),
+                ConsoleStream::ClearScreen => Ok(()),
+            };
+        })));
+        BuildConsole
+    }
+}
+
+impl Drop for BuildConsole {
+    fn drop(&mut self) {
+        runmat_runtime::console::install_forwarder(None);
+    }
 }

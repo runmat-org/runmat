@@ -362,7 +362,7 @@ impl RuntimeContext {
                 )?,
                 callbacks: action_callbacks(self, task_property(task, "Actions")?)?,
                 incremental: task_incremental(task)?,
-                builtin: builtin_tasks::decode(task)?,
+                builtin: builtin_tasks::decode(self, task)?,
             });
         }
         check_cancellation(self)?;
@@ -784,7 +784,7 @@ fn normalize_task_with_actions(
         ("DisableIncremental", Value::Bool(declared.disabled)),
     ];
     // A built-in task class keeps its class and its added properties.
-    let class = match builtin_tasks::builtin_class(task)? {
+    let class = match builtin_tasks::builtin_class(runtime, task)? {
         Some(class) => {
             for &property in builtin_tasks::added_properties(class) {
                 values.push((property, task_property(task, property)?.clone()));

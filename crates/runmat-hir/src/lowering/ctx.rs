@@ -2960,6 +2960,9 @@ impl LoweringCtx {
                         self.resolve_imported_constructor_target(name, span),
                         Ok(Some(_))
                     )
+                    // A bare imported function name (`import pkg.*` then
+                    // `fn`) calls it, as `fn()` does.
+                    || matches!(self.resolve_imported_call_target(name, span), Ok(Some(_)))
                 {
                     let mut call = self.call_for_name(
                         name,

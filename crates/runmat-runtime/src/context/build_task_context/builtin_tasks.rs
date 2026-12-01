@@ -138,12 +138,15 @@ pub(super) fn added_properties(class: StaticClassIdentity) -> &'static [&'static
 
 /// The built-in class of a task value, if it has one. Only the classes this
 /// runtime registered count; a same-named source class is rejected.
-pub(super) fn builtin_class(task: &ObjectInstance) -> BuiltinResult<Option<StaticClassIdentity>> {
+pub(super) fn builtin_class(
+    runtime: &RuntimeContext,
+    task: &ObjectInstance,
+) -> BuiltinResult<Option<StaticClassIdentity>> {
     let class = task.class_name();
     let Some(identity) = CLASSES.into_iter().find(|identity| class.is(*identity)) else {
         return Ok(None);
     };
-    if !crate::class_registry::is_registered_builtin_class(class) {
+    if crate::class_registry::issue_builtin_class_in_context(runtime, class).is_none() {
         return Err(invalid(format!(
             "{} is not the built-in task class",
             identity.display_name()
@@ -153,8 +156,11 @@ pub(super) fn builtin_class(task: &ObjectInstance) -> BuiltinResult<Option<Stati
 }
 
 /// Read the built-in action and its settings from a task value.
-pub(super) fn decode(task: &ObjectInstance) -> BuiltinResult<Option<BuiltInBuildTask>> {
-    let Some(class) = builtin_class(task)? else {
+pub(super) fn decode(
+    runtime: &RuntimeContext,
+    task: &ObjectInstance,
+) -> BuiltinResult<Option<BuiltInBuildTask>> {
+    let Some(class) = builtin_class(runtime, task)? else {
         return Ok(None);
     };
     let patterns = |name: &str| super::decode_file_patterns(task_property(task, name)?, name);
