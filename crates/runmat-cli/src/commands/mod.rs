@@ -13,6 +13,7 @@ pub mod gc;
 pub mod job;
 pub mod mesh;
 pub mod mex;
+pub mod models;
 pub mod native_interface;
 pub mod package;
 pub(crate) mod piped_input;

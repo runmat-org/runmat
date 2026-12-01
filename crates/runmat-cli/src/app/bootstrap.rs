@@ -145,6 +145,7 @@ async fn run_cli_inner(
             Some(
                 Commands::Compile { .. }
                     | Commands::Aot { .. }
+                    | Commands::Models { .. }
                     | Commands::Mesh { .. }
                     | Commands::NativeInterface { .. }
             )

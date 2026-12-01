@@ -24,6 +24,16 @@ fn deep_learning_r2026a_doc_examples() {
     }
 }
 
+/// bertTokenizer, encode, decode, encodeTokens, subwordTokenize and
+/// wordTokenize; the browser suite runs the same scripts.
+#[test]
+fn bert_tokenizer_doc_examples() {
+    for (api, script) in doc_examples::BERT_TOKENIZER_EXAMPLES {
+        let program = format!("{script}\n{}", doc_examples::DISPLAY_CHECK);
+        execute_source(&program).unwrap_or_else(|error| panic!("{api} example: {error:?}"));
+    }
+}
+
 #[test]
 fn minibatchqueue_aliases_partition_reset_and_shuffle_have_real_cursors() {
     execute_source(

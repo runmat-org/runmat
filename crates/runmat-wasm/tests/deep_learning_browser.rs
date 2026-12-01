@@ -151,6 +151,18 @@ async fn deep_learning_doc_examples_execute_in_browser() {
 }
 
 #[wasm_bindgen_test(async)]
+async fn bert_tokenizer_examples_execute_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    for (api, script) in doc_examples::BERT_TOKENIZER_EXAMPLES {
+        let program = format!("{script}\n{}", doc_examples::DISPLAY_CHECK);
+        let payload = execute(&runtime, &format!("{api}_bert.m"), &program).await;
+        assert!(payload.error.is_none(), "{api} example failed: {:?}", payload.error);
+    }
+}
+
+#[wasm_bindgen_test(async)]
 async fn deep_learning_layer_catalog_examples_execute_in_browser() {
     let runtime = runmat_wasm::init_runmat(init_options())
         .await

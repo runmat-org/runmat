@@ -207,6 +207,9 @@ async fn execute_command(
         Commands::Aot {
             command: crate::cli::AotCommand::Install { from },
         } => crate::commands::aot::install(from, cli.offline || cli.frozen).await,
+        Commands::Models { command } => {
+            crate::commands::models::run(command, cli.offline || cli.frozen).await
+        }
         Commands::Compile {
             file,
             output,

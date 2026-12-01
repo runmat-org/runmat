@@ -361,6 +361,11 @@ pub enum Commands {
         #[command(subcommand)]
         command: AotCommand,
     },
+    /// Install and list pretrained models (BERT weights for `bert`)
+    Models {
+        #[command(subcommand)]
+        command: ModelsCommand,
+    },
     /// Compile a MATLAB program into a standalone native executable
     Compile {
         /// MATLAB script or function entrypoint
@@ -701,6 +706,27 @@ pub enum AotCommand {
         #[arg(long, value_name = "PATH")]
         from: Option<PathBuf>,
     },
+}
+
+#[derive(Subcommand, Clone, Debug, PartialEq, Eq)]
+pub enum ModelsCommand {
+    /// Download a pretrained model from its publisher and verify each file's
+    /// SHA-256 digest and length
+    Install {
+        /// Model family to install (bert)
+        family: String,
+        /// Model to install: base, tiny, mini, small, large, multilingual, or all
+        #[arg(long, default_value = "base")]
+        model: String,
+        /// Install from files already downloaded into this folder
+        #[arg(long, value_name = "DIR")]
+        from: Option<PathBuf>,
+        /// Download again even when a verified copy is installed
+        #[arg(long)]
+        force: bool,
+    },
+    /// List the pretrained models and whether each is installed
+    List,
 }
 
 #[derive(Subcommand, Debug, Clone)]
@@ -1165,6 +1191,21 @@ mod tests {
             panic!("expected run command")
         };
         assert_eq!(args, ["--cluster", "not-placement"]);
+    }
+
+    #[test]
+    fn models_install_parses_family_model_and_source() {
+        let cli = Cli::try_parse_from([
+            "runmat", "models", "install", "bert", "--model", "tiny", "--from", "dl",
+        ])
+        .unwrap();
+        assert!(matches!(cli.command, Some(Commands::Models {
+            command: super::ModelsCommand::Install { ref family, ref model, from: Some(_), force: false }
+        }) if family == "bert" && model == "tiny"));
+        let cli = Cli::try_parse_from(["runmat", "models", "install", "bert"]).unwrap();
+        assert!(matches!(cli.command, Some(Commands::Models {
+            command: super::ModelsCommand::Install { ref model, from: None, .. }
+        }) if model == "base"));
     }
 
     #[test]

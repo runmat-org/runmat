@@ -9,6 +9,19 @@ use runmat_types::{
 };
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    if let Some(ValueKindFact::Object(object)) = request.arguments.first().map(|value| &value.kind) {
+        if object.runtime_class.as_ref()
+            == Some(&runmat_types::StaticClassIdentity::new("bertTokenizer").owned())
+        {
+            let unknown = || ValueFact::unknown(DynamicReason::RuntimeValue);
+            return crate::catalog::inference::finish_fixed_outputs(
+                entry,
+                request,
+                vec![unknown(), unknown()],
+                Vec::new(),
+            );
+        }
+    }
     let mut diagnostics = Vec::new();
     let count = request.arguments.len();
     if count < 2 || !count.is_multiple_of(2) {
