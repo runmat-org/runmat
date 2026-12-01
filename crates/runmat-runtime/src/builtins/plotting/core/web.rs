@@ -1050,7 +1050,7 @@ pub(crate) mod wasm {
                     None => {}
                 }
             }
-            Ok(())
+            Ok::<(), RuntimeError>(())
         })?;
         // Figures with ThemeMode 'auto' show the host palette; queue their
         // ThemeChangedFcn when it changed.
