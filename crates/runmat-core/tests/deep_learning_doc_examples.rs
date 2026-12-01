@@ -23,13 +23,17 @@ fn session_doc_examples_execute() {
 
 /// A package class constructed through feval and through a direct call has
 /// the package-qualified class identity, with an implicit and with an
-/// explicit constructor. (Using both entry points for one implicit-constructor
-/// class in a session is a known open gap.)
+/// explicit constructor, including both entry points for one class in one
+/// session.
 #[test]
 fn package_class_identity_is_qualified() {
     let scripts = [
         ("feval", "a = feval('pkg.Thing');\nassert(strcmp(class(a), 'pkg.Thing') && a.Value == 3);\n"),
         ("direct", "b = pkg.Thing();\nassert(strcmp(class(b), 'pkg.Thing') && b.Value == 3);\n"),
+        (
+            "feval then direct",
+            "a = feval('pkg.Thing');\nb = pkg.Thing();\nc = feval('pkg.Thing');\nassert(strcmp(class(a), 'pkg.Thing') && strcmp(class(b), 'pkg.Thing') && strcmp(class(c), 'pkg.Thing') && b.Value == 3);\n",
+        ),
         (
             "explicit constructor",
             "a = feval('pkg.Made', 5);\nb = pkg.Made(6);\nassert(strcmp(class(a), 'pkg.Made') && strcmp(class(b), 'pkg.Made') && a.Value == 5 && b.Value == 6);\n",

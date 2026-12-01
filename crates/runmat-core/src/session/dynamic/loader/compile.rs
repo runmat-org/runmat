@@ -230,7 +230,11 @@ async fn compile_dynamic_source(
     }
     use runmat_runtime::user_functions::DynamicFunctionLoadPhase as Phase;
     let implicit_constructor = match callable {
-        Some((name, Phase::AfterSemantic | Phase::Handle { .. }, false)) => {
+        Some((
+            name,
+            Phase::AfterSemantic | Phase::Handle { .. } | Phase::RegisteredConstructorSource(_),
+            false,
+        )) => {
             super::super::constructor::lower_selected_root_default_constructor(name, &mut ast.body)?
         }
         _ => None,
@@ -301,6 +305,23 @@ async fn compile_dynamic_source(
     }
     .map_err(source_identity_error)?;
     if !companion.statements.is_empty() {
+        // A companion class file that declares no constructor gets the
+        // language's default constructor here, at the producer, exactly as
+        // the session compiler gives one to its companion classes: its
+        // instances then carry selected class facts, so builtins can call
+        // their methods.
+        let authored = ast
+            .body
+            .iter()
+            .chain(companion.statements.iter().map(|entry| &entry.statement))
+            .filter_map(|statement| match statement {
+                runmat_parser::Stmt::ClassDef { name, .. } => Some(name.clone()),
+                _ => None,
+            })
+            .collect::<HashSet<_>>();
+        for entry in &mut companion.statements {
+            super::super::lower_authored_default_constructor(&mut entry.statement, &authored);
+        }
         ast.body
             .extend(companion.statements.drain(..).map(|entry| entry.statement));
     }
