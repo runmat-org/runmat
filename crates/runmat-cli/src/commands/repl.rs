@@ -54,6 +54,7 @@ pub(crate) async fn execute_repl_with_graphics(
     )?;
     let cwd = std::env::current_dir().context("Failed to resolve current directory")?;
     let _project_lease = install_project_for_source(&mut engine, &cwd, cli).await?;
+    crate::commands::session::clipboard::install_cli_clipboard(&mut engine);
     let repl_run = engine.telemetry_run(TelemetryRunConfig {
         kind: TelemetryRunKind::Repl,
         jit_enabled: config.jit.enabled,

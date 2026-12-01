@@ -2118,6 +2118,7 @@ impl RuntimeServicePorts {
                 object: None,
                 host: None,
                 external_web: None,
+                clipboard: None,
                 web_viewer: None,
                 graphics_presentation: None,
                 graphics_callbacks: None,
@@ -2173,6 +2174,7 @@ impl std::fmt::Debug for RuntimeServicePorts {
             .field("object", &self.shared.object.is_some())
             .field("host", &self.shared.host.is_some())
             .field("external_web", &self.external_web().is_some())
+            .field("clipboard", &self.clipboard().is_some())
             .field(
                 "graphics_presentation",
                 &self.shared.graphics_presentation.is_some(),
@@ -2660,6 +2662,29 @@ impl RuntimeServicePorts {
 
     pub(super) fn without_external_web(mut self) -> Self {
         Rc::make_mut(&mut self.shared).external_web = None;
+        self
+    }
+
+    /// Select a session clipboard without replacing the application host.
+    pub fn with_clipboard(
+        mut self,
+        service: Rc<dyn crate::context::RuntimeClipboardService>,
+    ) -> Self {
+        Rc::make_mut(&mut self.shared).clipboard = Some(service);
+        self
+    }
+
+    pub(super) fn clipboard(&self) -> Option<&Rc<dyn crate::context::RuntimeClipboardService>> {
+        // Like the external web launcher, a local session port does not bypass
+        // a separately selected invocation's UI service (or its absence).
+        if self.shared.deny_ambient_local || self.shared.selected_local.is_some() {
+            return None;
+        }
+        self.shared.clipboard.as_ref()
+    }
+
+    pub(super) fn without_clipboard(mut self) -> Self {
+        Rc::make_mut(&mut self.shared).clipboard = None;
         self
     }
 

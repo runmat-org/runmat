@@ -329,6 +329,7 @@ async fn execute_script_request(
         startup_mode,
     )?;
     let _project_lease = install_project_for_source(&mut engine, &script, cli).await?;
+    crate::commands::session::clipboard::install_cli_clipboard(&mut engine);
     crate::commands::session::external_web::install_interactive_external_web(
         &mut engine,
         matches!(&request_source, SourceInput::Path(_)) && atty::is(atty::Stream::Stdin),

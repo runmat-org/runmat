@@ -1,6 +1,7 @@
 //! Observe the original app-control entry across committed scene successors.
 
 use super::super::receiver_wait::FigureWaitOutcome;
+use super::edit_field::EditFieldValue;
 use super::*;
 use crate::execution::await_cancellable_with_token;
 use futures::future::poll_fn;
@@ -19,6 +20,8 @@ enum Property {
     Enable,
     Tag,
     HandleVisibility,
+    Text,
+    Limits,
 }
 
 impl Property {
@@ -34,6 +37,10 @@ impl Property {
             Ok(Self::Tag)
         } else if name.eq_ignore_ascii_case("HandleVisibility") {
             Ok(Self::HandleVisibility)
+        } else if name.eq_ignore_ascii_case("Text") {
+            Ok(Self::Text)
+        } else if name.eq_ignore_ascii_case("Limits") {
+            Ok(Self::Limits)
         } else {
             Err(failure(NAME, "this control property is not observable"))
         }
@@ -50,16 +57,68 @@ impl Property {
             Self::HandleVisibility => {
                 language::handle_visibility(value, NAME).map(Target::HandleVisibility)
             }
-            Self::Value | Self::Visible | Self::Enable => {
-                language::on_off(value, NAME).map(Target::Boolean)
+            Self::Text => language::text(
+                value,
+                runmat_plot::plots::app_control::MAX_APP_CONTROL_TEXT_BYTES,
+                NAME,
+            )
+            .map(Target::Text),
+            Self::Limits => super::edit_field::limit_pair(value).map(Target::Limits),
+            // A toggle's Value is logical, a text field's Value is text and a
+            // numeric field's Value is a number or []. The control kind is
+            // read under the registry lock, so keep every reading that parses.
+            Self::Value => {
+                let boolean = language::on_off(value, NAME).ok();
+                let text = matches!(value, Value::CharArray(_) | Value::String(_))
+                    .then(|| {
+                        language::text(
+                            value,
+                            runmat_plot::plots::app_control::MAX_APP_CONTROL_TEXT_BYTES,
+                            NAME,
+                        )
+                    })
+                    .transpose()?;
+                let number = match value {
+                    Value::Tensor(tensor) if tensor.data().is_empty() => Some(None),
+                    Value::CharArray(_) | Value::String(_) => None,
+                    _ => language::number(value, NAME).ok().map(Some),
+                };
+                if boolean.is_none() && text.is_none() && number.is_none() {
+                    return Err(failure(
+                        NAME,
+                        "Value must be logical, text, a number, or []",
+                    ));
+                }
+                Ok(Target::Value {
+                    boolean,
+                    text,
+                    number,
+                })
             }
+            Self::Visible | Self::Enable => language::on_off(value, NAME).map(Target::Boolean),
         }
     }
 
     fn read<'a>(self, state: Observed<'a>) -> Option<PropertyValue<'a>> {
         let frame = state.frame;
         match (self, frame.kind) {
+            (Self::Value, AppControlKind::TextEditField | AppControlKind::NumericEditField) => {
+                state
+                    .edit_field
+                    .map(|field| PropertyValue::Edit(field.value()))
+            }
             (Self::Value, kind) => kind.value().map(PropertyValue::Boolean),
+            (
+                Self::Text,
+                AppControlKind::Label
+                | AppControlKind::PushButton
+                | AppControlKind::StateButton { .. }
+                | AppControlKind::CheckBox { .. },
+            ) => Some(PropertyValue::Text(&frame.text)),
+            (Self::Limits, AppControlKind::NumericEditField) => state
+                .edit_field
+                .and_then(|field| field.numeric_limits())
+                .map(PropertyValue::Limits),
             (Self::Visible, kind) if kind != AppControlKind::Tab => {
                 Some(PropertyValue::Boolean(frame.visible))
             }
@@ -81,23 +140,47 @@ enum Target {
     Boolean(bool),
     Tag(String),
     HandleVisibility(GraphicsHandleVisibility),
+    Text(String),
+    Limits([f64; 2]),
+    Value {
+        boolean: Option<bool>,
+        text: Option<String>,
+        number: Option<Option<f64>>,
+    },
 }
 
 impl Target {
-    fn as_value(&self) -> PropertyValue<'_> {
-        match self {
-            Self::Boolean(value) => PropertyValue::Boolean(*value),
-            Self::Tag(tag) => PropertyValue::Tag(tag),
-            Self::HandleVisibility(value) => PropertyValue::HandleVisibility(*value),
+    fn matches(&self, current: &PropertyValue<'_>) -> bool {
+        match (self, current) {
+            (Self::Boolean(expected), PropertyValue::Boolean(value)) => expected == value,
+            (Self::Tag(expected), PropertyValue::Tag(value)) => expected == value,
+            (Self::HandleVisibility(expected), PropertyValue::HandleVisibility(value)) => {
+                expected == value
+            }
+            (Self::Text(expected), PropertyValue::Text(value)) => expected == value,
+            (Self::Limits(expected), PropertyValue::Limits(value)) => expected == value,
+            (Self::Value { boolean, .. }, PropertyValue::Boolean(value)) => {
+                boolean.as_ref() == Some(value)
+            }
+            (Self::Value { text, .. }, PropertyValue::Edit(EditFieldValue::Text(value))) => {
+                text.as_ref() == Some(value)
+            }
+            (Self::Value { number, .. }, PropertyValue::Edit(EditFieldValue::Numeric(value))) => {
+                number.as_ref() == Some(value)
+            }
+            _ => false,
         }
     }
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(PartialEq)]
 enum PropertyValue<'a> {
     Boolean(bool),
     Tag(&'a str),
     HandleVisibility(GraphicsHandleVisibility),
+    Text(&'a str),
+    Limits([f64; 2]),
+    Edit(EditFieldValue),
 }
 
 /// Language properties of the control before a commit replaces them. Only
@@ -105,6 +188,7 @@ enum PropertyValue<'a> {
 pub(super) struct LanguageSnapshot {
     tag: Option<String>,
     handle_visibility: GraphicsHandleVisibility,
+    edit_field: Option<super::edit_field::EditFieldState>,
 }
 
 /// One committed view of the control: its scene frame and language entry.
@@ -113,6 +197,7 @@ struct Observed<'a> {
     frame: &'a AppControlFrame,
     tag: &'a str,
     handle_visibility: GraphicsHandleVisibility,
+    edit_field: Option<&'a super::edit_field::EditFieldState>,
 }
 
 impl<'a> Observed<'a> {
@@ -121,6 +206,7 @@ impl<'a> Observed<'a> {
             frame,
             tag: properties.tag.as_deref().unwrap_or_default(),
             handle_visibility: properties.handle_visibility(),
+            edit_field: properties.edit_field.as_ref(),
         }
     }
 
@@ -129,6 +215,7 @@ impl<'a> Observed<'a> {
             frame,
             tag: snapshot.tag.as_deref().unwrap_or_default(),
             handle_visibility: snapshot.handle_visibility,
+            edit_field: snapshot.edit_field.as_ref(),
         }
     }
 }
@@ -165,7 +252,7 @@ impl Watch {
         old != new
             && expected
                 .as_ref()
-                .is_none_or(|expected| expected.as_value() == new)
+                .is_none_or(|expected| expected.matches(&new))
     }
 }
 
@@ -195,6 +282,7 @@ impl ControlWaiters {
         self.has_waiters().then(|| LanguageSnapshot {
             tag: properties.tag.clone(),
             handle_visibility: properties.handle_visibility(),
+            edit_field: properties.edit_field.clone(),
         })
     }
 
@@ -391,7 +479,7 @@ impl AppControlWaitRequest {
                     })?;
                 if expected
                     .as_ref()
-                    .is_some_and(|expected| expected.as_value() == current)
+                    .is_some_and(|expected| expected.matches(&current))
                 {
                     return Ok(Observation::Settled(FigureWaitOutcome::PropertySatisfied));
                 }

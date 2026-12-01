@@ -2586,6 +2586,7 @@ impl RuntimeContext {
             .without_base_workspace()
             .without_graphics_presentation()
             .without_external_web()
+            .without_clipboard()
             .without_web_viewer()
             .without_callable_artifacts();
         let mut child = if inherit_language_state {

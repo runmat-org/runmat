@@ -5585,3 +5585,165 @@ fn application_data_round_trips_on_app_controls_and_menus() {
         }
     });
 }
+
+/// waitfor.html: `waitfor(obj,propname)` and `waitfor(obj,propname,propvalue)`
+/// for app-control Text, edit-field Value and numeric Limits, plus the
+/// three-argument form returning when the control is deleted.
+#[test]
+fn app_control_text_value_and_limits_waits_latch_matching_commits() {
+    let _registry = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let limit = std::num::NonZeroUsize::new(8).unwrap();
+        let queue = RuntimeGraphicsCallbackQueue::new_for_selected(&runtime, limit, limit);
+        let host = Rc::new(Host {
+            lazy_surface: Some(Rc::new(LazySurface::default())),
+            ..Host::default()
+        });
+        let runtime = runtime.with_service_ports(
+            RuntimeServicePorts::default()
+                .with_graphics_presentation(host.clone())
+                .with_graphics_callback_queue(queue.downgrade()),
+        );
+        let _scope = runtime.enter();
+        let parent =
+            futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            ))
+            .unwrap();
+        let make = |name: &'static str, args: &[Value]| {
+            let mut all = vec![parent.value().clone()];
+            all.extend_from_slice(args);
+            futures::executor::block_on(create_public_control(
+                &runtime,
+                FunctionArgumentView::from_slice(&all),
+                name,
+            ))
+            .unwrap()
+        };
+        let label = make("uilabel", &[Value::from("Text"), Value::from("Ready")]);
+        let text_field = make(
+            "uieditfield",
+            &[Value::from("text"), Value::from("Value"), Value::from("a")],
+        );
+        let numeric = make(
+            "uieditfield",
+            &[
+                Value::from("numeric"),
+                Value::from("Value"),
+                Value::Num(1.0),
+            ],
+        );
+        let wait = |args: &[Value]| {
+            let runtime = &runtime;
+            let args = crate::call::BuiltinArguments::from_borrowed(args, Some(runtime)).unwrap();
+            Box::pin(async move {
+                #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+                {
+                    runtime.wait_for_selected_app_control_arguments(args).await
+                }
+                #[cfg(not(all(feature = "gui", not(target_arch = "wasm32"))))]
+                {
+                    match wait::AppControlWaitRequest::prepare(runtime, args)? {
+                        Some(request) => request.observe(runtime).await,
+                        None => Ok(FigureWaitOutcome::Retired),
+                    }
+                }
+            })
+        };
+        let waker = futures::task::noop_waker();
+        let poll_wait = |wait: Pin<&mut dyn Future<Output = BuiltinResult<FigureWaitOutcome>>>| {
+            wait.poll(&mut Context::from_waker(&waker))
+        };
+        let satisfied = |poll: Poll<BuiltinResult<FigureWaitOutcome>>| {
+            matches!(poll, Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied)))
+        };
+        let set_property = |control: &Value, name: &str, value: Value| {
+            futures::executor::block_on(
+                crate::builtins::plotting::properties::set_receiver_properties_with_runtime(
+                    Some(&runtime),
+                    control,
+                    FunctionArgumentView::from_slice(&[Value::from(name), value]),
+                    "set",
+                ),
+            )
+            .unwrap()
+            .unwrap();
+        };
+
+        // Label Text: change, then a named value.
+        let mut text_changes = wait(&[label.value().clone(), Value::from("Text")]);
+        let mut text_equals = wait(&[
+            label.value().clone(),
+            Value::from(" text "),
+            Value::from("Done"),
+        ]);
+        assert!(poll_wait(text_changes.as_mut()).is_pending());
+        assert!(poll_wait(text_equals.as_mut()).is_pending());
+        set_property(label.value(), "Text", Value::from("Working"));
+        assert!(satisfied(poll_wait(text_changes.as_mut())));
+        assert!(poll_wait(text_equals.as_mut()).is_pending());
+        set_property(label.value(), "Text", Value::from("Done"));
+        assert!(satisfied(poll_wait(text_equals.as_mut())));
+        let mut text_current = wait(&[
+            label.value().clone(),
+            Value::from("Text"),
+            Value::string("Done"),
+        ]);
+        assert!(satisfied(poll_wait(text_current.as_mut())));
+
+        // Text edit field Value.
+        let mut text_value = wait(&[
+            text_field.value().clone(),
+            Value::from("Value"),
+            Value::from("b"),
+        ]);
+        assert!(poll_wait(text_value.as_mut()).is_pending());
+        set_property(text_field.value(), "Value", Value::from("c"));
+        assert!(poll_wait(text_value.as_mut()).is_pending());
+        set_property(text_field.value(), "Value", Value::from("b"));
+        assert!(satisfied(poll_wait(text_value.as_mut())));
+
+        // Numeric edit field Value and Limits.
+        let mut numeric_equals = wait(&[
+            numeric.value().clone(),
+            Value::from("Value"),
+            Value::Num(5.0),
+        ]);
+        let mut numeric_changes = wait(&[numeric.value().clone(), Value::from("Value")]);
+        assert!(poll_wait(numeric_equals.as_mut()).is_pending());
+        assert!(poll_wait(numeric_changes.as_mut()).is_pending());
+        set_property(numeric.value(), "Value", Value::Num(3.0));
+        assert!(satisfied(poll_wait(numeric_changes.as_mut())));
+        assert!(poll_wait(numeric_equals.as_mut()).is_pending());
+        set_property(numeric.value(), "Value", Value::Num(5.0));
+        assert!(satisfied(poll_wait(numeric_equals.as_mut())));
+        let limits =
+            || Value::Tensor(runmat_value::Tensor::new(vec![0.0, 10.0], vec![1, 2]).unwrap());
+        let mut limits_equal = wait(&[numeric.value().clone(), Value::from("Limits"), limits()]);
+        assert!(poll_wait(limits_equal.as_mut()).is_pending());
+        set_property(numeric.value(), "Limits", limits());
+        assert!(satisfied(poll_wait(limits_equal.as_mut())));
+        // A label has no Limits.
+        assert!(matches!(
+            poll_wait(wait(&[label.value().clone(), Value::from("Limits")]).as_mut()),
+            Poll::Ready(Err(_))
+        ));
+
+        // The three-argument form returns when the control is deleted.
+        let mut never = wait(&[
+            label.value().clone(),
+            Value::from("Text"),
+            Value::from("never"),
+        ]);
+        assert!(poll_wait(never.as_mut()).is_pending());
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), label.value())).unwrap());
+        assert!(matches!(
+            poll_wait(never.as_mut()),
+            Poll::Ready(Ok(FigureWaitOutcome::Retired))
+        ));
+    })
+}

@@ -56,7 +56,7 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         BuiltinErrorDescriptor {
             code: "RM.CLIPBOARD.UNAVAILABLE",
             identifier: Some("RunMat:host:ClipboardUnavailable"),
-            when: "The exact session host has no clipboard bridge.",
+            when: "The session has no clipboard, or the operating-system clipboard cannot be opened.",
             message: "selected clipboard host unavailable",
         },
         BuiltinErrorDescriptor {
@@ -64,6 +64,12 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             identifier: Some("RunMat:host:ClipboardPermissionDenied"),
             when: "The browser bridge reports NotAllowedError or SecurityError.",
             message: "selected clipboard host denied permission",
+        },
+        BuiltinErrorDescriptor {
+            code: "RM.CLIPBOARD.FAILED",
+            identifier: Some("RunMat:host:ClipboardFailed"),
+            when: "The host or operating-system clipboard rejects the read or write.",
+            message: "clipboard operation failed",
         },
         BuiltinErrorDescriptor {
             code: "RM.CLIPBOARD.RESPONSE",
@@ -110,7 +116,7 @@ pub(in super::super) const CLIPBOARD_CATALOG_ENTRY: BuiltinCatalogEntry = Builti
     documentation: BuiltinDocumentation {
         authority: BuiltinDocumentationAuthority::Catalog, title: Some("clipboard"), slug: Some("clipboard"),
         summary: "Copy text or numeric data to, or read text from, the selected application clipboard.",
-        description: "Use `clipboard('copy','results')` to copy text and `text = clipboard('paste')` to read it. These operations require an explicitly installed session clipboard host.",
+        description: "Use `clipboard('copy','results')` to copy text and `text = clipboard('paste')` to read it. The RunMat CLI uses the operating-system clipboard; RunMat Desktop and browser applications use the clipboard of their window.",
         keywords: &["clipboard", "copy", "paste", "host"], related: &["inputdlg", "questdlg", "importdata"],
         sections: &[
             BuiltinDocumentationSection { heading: "Text calling forms", paragraphs: &[
@@ -118,6 +124,7 @@ pub(in super::super) const CLIPBOARD_CATALOG_ENTRY: BuiltinCatalogEntry = Builti
                 "The host owns its actual capacity and permission rules. Current host transport/text allocation requires an unrestricted workspace; managed finite calls fail before host access. No artificial clipboard-size compatibility limit is imposed.",
             ] },
             BuiltinDocumentationSection { heading: "Selected host and platform behavior", paragraphs: &[
+                "Scripts and the REPL started from the RunMat CLI read and write the operating-system clipboard as plain text. On Linux this needs a graphical display session; without one, clipboard reports ClipboardUnavailable. Parallel workers have no clipboard.",
                 "An embedding application supplies clipboard authority through its existing session host. Browser SDK users install setClipboardHandler on that same host. Browser Desktop execution commonly runs in a Worker, while clipboard permission and user activation belong to the Window. The application must use its out-of-queue Window bridge. Runtime does not call navigator.clipboard from the Worker or create an ambient operating-system fallback.",
                 "A missing bridge, permission denial, failed transport or rejected operation is an error. It is not converted to empty text. A null text response is reserved for a successful observation of no retrievable text. Browser NotAllowedError and SecurityError produce ClipboardPermissionDenied without echoing clipboard data. Other host errors retain their existing Runtime error ownership.",
                 "Cancellation retires pending host requests and discards late reads. Hosts must stop queued writes when the supplied signal aborts. If the platform already accepted a write, cancellation cannot undo that effect or promise that the clipboard is unchanged. The default native CLI and portable workers have no installed clipboard presenter; they report unavailable. No real user clipboard is accessed by the test fixtures.",
@@ -129,7 +136,8 @@ pub(in super::super) const CLIPBOARD_CATALOG_ENTRY: BuiltinCatalogEntry = Builti
         ],
         example_exemption: Some("Examples require an explicitly selected clipboard host. Verification uses isolated fake hosts and never accesses a user's clipboard."),
         evidence: BuiltinDocumentationEvidence {
-            verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Selected fake clipboard host and cancellation", location: "crates/runmat-runtime/src/builtins/io/repl_fs/clipboard/tests.rs" }],
+            verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Selected fake clipboard host and cancellation", location: "crates/runmat-runtime/src/builtins/io/repl_fs/clipboard/tests.rs" },
+                BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "CLI session clipboard through a stand-in backend", location: "crates/runmat-cli/src/commands/session/clipboard/tests.rs" }],
             ..BuiltinDocumentationEvidence::EMPTY
         },
         links: &[BuiltinDocumentationLink { label: "MathWorks R2026a clipboard reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/matlab/ref/clipboard.html") }],
