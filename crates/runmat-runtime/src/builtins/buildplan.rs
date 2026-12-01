@@ -240,6 +240,9 @@ fn buildtool_task(
     let mut description = None;
     let mut dependencies = None;
     let mut action = None;
+    let mut inputs = None;
+    let mut outputs = None;
+    let mut disabled = None;
     let mut values = arguments.iter();
     while let Some(name) = values.next() {
         let name = value_text_scalar_string(name).ok_or_else(invalid_task_options)?;
@@ -250,6 +253,12 @@ fn buildtool_task(
             dependencies = Some(value);
         } else if name.eq_ignore_ascii_case("Actions") && action.is_none() {
             action = Some(value);
+        } else if name.eq_ignore_ascii_case("Inputs") && inputs.is_none() {
+            inputs = Some(crate::context::decode_file_patterns(value, "Inputs")?);
+        } else if name.eq_ignore_ascii_case("Outputs") && outputs.is_none() {
+            outputs = Some(crate::context::decode_file_patterns(value, "Outputs")?);
+        } else if name.eq_ignore_ascii_case("DisableIncremental") && disabled.is_none() {
+            disabled = Some(crate::context::decode_disable_incremental(value)?);
         } else {
             return Err(invalid_task_options());
         }
@@ -262,7 +271,69 @@ fn buildtool_task(
         &retained,
         description.as_deref().unwrap_or_default(),
         dependencies,
+        &crate::context::BuildTaskIncremental {
+            inputs: inputs.unwrap_or_default(),
+            outputs: outputs.unwrap_or_default(),
+            disabled: disabled.unwrap_or(false),
+        },
     )
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.Plan.files",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn plan_files(
+    runtime: Option<RuntimeContext>,
+    requested_outputs: Option<usize>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let runtime = plan_method_context(runtime)?;
+    validate_plan_method_outputs(requested_outputs)?;
+    let (Some(plan), Some(paths), 2) = (arguments.first(), arguments.get(1), arguments.len())
+    else {
+        return Err(error(
+            "RunMat:buildplan:InvalidFilesInput",
+            "files requires a Plan and the paths of files and folders",
+        ));
+    };
+    crate::context::plan_file_collection(&runtime, plan, paths)
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.io.FileCollection.paths",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn file_collection_paths(
+    runtime: Option<RuntimeContext>,
+    requested_outputs: Option<usize>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let _ = runtime;
+    validate_plan_method_outputs(requested_outputs)?;
+    let (Some(collection), 1) = (arguments.first(), arguments.len()) else {
+        return Err(error(
+            "RunMat:buildplan:InvalidFileCollection",
+            "paths requires one FileCollection",
+        ));
+    };
+    let (patterns, root) = crate::context::file_collection_parts(collection)?;
+    let expanded =
+        crate::context::expand_file_patterns(std::path::Path::new(&root), &patterns).await;
+    let names = expanded
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    let count = names.len();
+    let array = runmat_value::StringArray::new(names, vec![1, count])
+        .map_err(|message| crate::build_runtime_error(message).build())?;
+    RootedValue::new(Value::StringArray(array)).map_err(|error| error.into_runtime_error())
 }
 
 fn retain_task_actions(runtime: &RuntimeContext, value: &Value) -> BuiltinResult<Vec<RootedValue>> {
@@ -287,7 +358,7 @@ fn admit_task_actions(
 fn invalid_task_options() -> crate::RuntimeError {
     error(
         "RunMat:buildplan:InvalidTaskOptions",
-        "Task accepts one each of Description, Dependencies, and Actions as name-value pairs",
+        "Task accepts one each of Description, Dependencies, Actions, Inputs, Outputs and DisableIncremental as name-value pairs",
     )
 }
 

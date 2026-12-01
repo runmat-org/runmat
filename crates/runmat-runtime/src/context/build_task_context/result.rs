@@ -20,6 +20,9 @@ pub enum BuildTaskResultState {
     Completed,
     Failed,
     UserRequested,
+    /// Incremental build: inputs, outputs and the task are unchanged since
+    /// the last successful run.
+    UpToDate,
     DependencyFailed,
     NotRunAfterFailure,
 }
@@ -102,8 +105,10 @@ impl RuntimeContext {
                     ("Failed", Value::Bool(task_failed)),
                     ("Skipped", Value::Bool(skip.is_some())),
                     ("SkipReason", reason.value().clone()),
-                    // This executor has no incremental cache or up-to-date skips.
-                    ("UpToDate", Value::Bool(false)),
+                    (
+                        "UpToDate",
+                        Value::Bool(task.state == BuildTaskResultState::UpToDate),
+                    ),
                     ("Duration", scalar_duration(self, task.duration)?),
                 ],
             )?;
@@ -134,6 +139,7 @@ fn scalar_duration(runtime: &RuntimeContext, value: Duration) -> BuiltinResult<V
 fn skip_member(state: BuildTaskResultState) -> Option<&'static str> {
     match state {
         BuildTaskResultState::UserRequested => Some("UserRequested"),
+        BuildTaskResultState::UpToDate => Some("UpToDate"),
         // The public enum classifies skips caused by failure. The serial
         // receipt retains whether the failed task was a graph prerequisite.
         BuildTaskResultState::DependencyFailed | BuildTaskResultState::NotRunAfterFailure => {

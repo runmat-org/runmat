@@ -75,6 +75,7 @@ struct TaskNode {
     description: String,
     actions: Vec<AdmittedBuildTaskFunction>,
     dependencies: Vec<TaskIndex>,
+    incremental: runmat_runtime::context::BuildTaskIncremental,
 }
 
 impl TaskNode {
@@ -122,6 +123,11 @@ impl<'a> BuildTaskRef<'a> {
             .actions
             .iter()
             .map(AdmittedBuildTaskFunction::callable)
+    }
+
+    /// The declared Inputs, Outputs and DisableIncremental of this task.
+    pub fn incremental(self) -> &'a runmat_runtime::context::BuildTaskIncremental {
+        &self.node.incremental
     }
 
     /// The dependency list in authored order.
@@ -205,6 +211,7 @@ impl SelectedBuildPlanAuthoring {
                 description: task.description.to_owned(),
                 actions: callbacks,
                 dependencies: Vec::new(),
+                incremental: task.incremental.clone(),
             });
             dependencies.push(
                 task.dependencies
@@ -280,6 +287,7 @@ impl AdmittedBuildTaskFunctions {
                 description: task.declaration().description().unwrap_or_default(),
                 dependencies: &[],
                 actions,
+                incremental: None,
             })
             .collect::<Vec<_>>();
         let value = runtime.prepare_build_plan_value(
@@ -316,6 +324,7 @@ impl AdmittedBuildTaskFunctions {
                     .to_owned(),
                 actions: vec![action],
                 dependencies: Vec::new(),
+                incremental: Default::default(),
             })
             .collect();
         SelectedBuildPlan::from_tasks(
@@ -429,6 +438,7 @@ impl SelectedBuildPlan {
                 description: task.description(),
                 dependencies,
                 actions,
+                incremental: Some(task.incremental()),
             })
             .collect::<Vec<_>>();
         let defaults = self.default_tasks().collect::<Vec<_>>();

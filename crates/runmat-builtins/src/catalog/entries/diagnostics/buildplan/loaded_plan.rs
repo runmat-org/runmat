@@ -85,6 +85,62 @@ pub(super) const PLAN_LOAD_ENTRY: BuiltinCatalogEntry = plan_method(
         EffectKind::MayThrow,
     ],
 );
+const PATHS_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "paths",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description:
+        "Paths or wildcard patterns of files and folders, relative to the plan root folder.",
+};
+const COLLECTION: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "fc",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "matlab.buildtool.io.FileCollection.",
+}];
+const COLLECTION_PATHS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "p",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Row string array of the files and folders the collection matches now.",
+}];
+const FILES_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "fc = files(plan, paths)",
+        inputs: &[INDEX_PLAN, PATHS_INPUT],
+        outputs: COLLECTION,
+    }],
+    ..LOAD_DESCRIPTOR
+};
+const PATHS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "p = paths(fc)",
+        inputs: COLLECTION,
+        outputs: COLLECTION_PATHS,
+    }],
+    ..LOAD_DESCRIPTOR
+};
+pub(super) const PLAN_FILES_ENTRY: BuiltinCatalogEntry = plan_method(
+    "matlab.buildtool.Plan.files",
+    "matlab.buildtool.plan.files",
+    "Create a file collection from paths and wildcard patterns relative to the plan root folder.",
+    &FILES_DESCRIPTOR,
+    &[EffectKind::MaySuspend, EffectKind::MayThrow],
+);
+pub(super) const FILE_COLLECTION_PATHS_ENTRY: BuiltinCatalogEntry = plan_method(
+    "matlab.buildtool.io.FileCollection.paths",
+    "matlab.buildtool.io.filecollection.paths",
+    "Return the paths of the files and folders in a file collection, expanding wildcard patterns.",
+    &PATHS_DESCRIPTOR,
+    &[
+        EffectKind::FilesystemRead,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ],
+);
 pub(super) const PLAN_RUN_ENTRY: BuiltinCatalogEntry = plan_run_entry();
 const fn plan_run_entry() -> BuiltinCatalogEntry {
     let entry = plan_method(
@@ -109,7 +165,13 @@ const fn plan_run_entry() -> BuiltinCatalogEntry {
                 paragraphs: &[
                     "Use `Skip` to omit a named task. Explicitly skipped tasks do not block their dependents. Use `ContinueOnFailure=true` to run independent tasks after a failed action; dependent tasks are skipped.",
                     "Pass `Skip` as a string vector or character vector. Cell vectors of character vectors work after a task selection or another option. Use a string vector when `Skip` is the first option and no task is selected.",
-                    "Task arguments, build environment setup and teardown, and incremental results are unavailable in this runner.",
+                    "Build environment setup and teardown are unavailable in this runner.",
+                ],
+            }, BuiltinDocumentationSection {
+                heading: "Incremental builds",
+                paragraphs: &[
+                    "A task that declares `Inputs` or `Outputs` runs only when it is out of date. After a successful run, RunMat records a digest of the task's input and output files, its name and the BuildFile text in the `.buildtool` folder under the plan root. The next run skips the task when the digest is unchanged and every declared output exists, and the task result reports `UpToDate` as true with skip reason `UpToDate`.",
+                    "Set `DisableIncremental` to true to run a task every time. A task with no `Inputs` and no `Outputs` always runs, and so does a task that receives task arguments.",
                 ],
             }],
             ..entry.documentation

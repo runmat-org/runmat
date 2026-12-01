@@ -6,7 +6,7 @@ use runmat_types::{
 };
 
 mod loaded_plan;
-use loaded_plan::{PLAN_LOAD_ENTRY, PLAN_RUN_ENTRY};
+use loaded_plan::{FILE_COLLECTION_PATHS_ENTRY, PLAN_FILES_ENTRY, PLAN_LOAD_ENTRY, PLAN_RUN_ENTRY};
 
 const PLAN: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.Plan");
 
@@ -306,14 +306,14 @@ const TASK_CONSTRUCTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
         BuiltinSignatureDescriptor { label: "task = matlab.buildtool.Task()", inputs: &[], outputs: TASK_OUTPUT },
         BuiltinSignatureDescriptor {
-        label: "task = matlab.buildtool.Task(Actions=action, Description=description, Dependencies=dependencies)",
-        inputs: &[BuiltinParamDescriptor { name: "options", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "Name-value pairs for Actions, Description, and Dependencies." }],
+        label: "task = matlab.buildtool.Task(Name=Value)",
+        inputs: &[BuiltinParamDescriptor { name: "options", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "Name-value pairs for Actions, Description, Dependencies, Inputs, Outputs and DisableIncremental." }],
         outputs: TASK_OUTPUT,
     }],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::HiddenInternal,
     errors: &[
-        BuiltinErrorDescriptor { code: "RM.BUILDPLAN.TASK_OPTIONS", identifier: Some("RunMat:buildplan:InvalidTaskOptions"), when: "A constructor option is unknown, repeated, or has invalid syntax.", message: "Specify Description, Dependencies, or Actions once each." },
+        BuiltinErrorDescriptor { code: "RM.BUILDPLAN.TASK_OPTIONS", identifier: Some("RunMat:buildplan:InvalidTaskOptions"), when: "A constructor option is unknown, repeated, or has invalid syntax.", message: "Specify Description, Dependencies, Actions, Inputs, Outputs or DisableIncremental once each." },
         BuiltinErrorDescriptor { code: "RM.BUILDPLAN.TASK_ACTION", identifier: Some("RunMat:buildplan:InvalidTaskActions"), when: "Actions is not a live local handle, cell vector of live local handles, or a TaskAction vector.", message: "Supply local handles or a TaskAction vector." },
     ],
 };
@@ -459,4 +459,6 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &PROJECT_IS_LOADED_CATALOG_ENTRY,
     &PLAN_LOAD_ENTRY,
     &PLAN_RUN_ENTRY,
+    &PLAN_FILES_ENTRY,
+    &FILE_COLLECTION_PATHS_ENTRY,
 ];
