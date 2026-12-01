@@ -23,7 +23,7 @@ mod hover_docs;
 mod navigation;
 mod presentation;
 mod project;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), any(feature = "native", test)))]
 mod rename;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;

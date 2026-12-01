@@ -26,6 +26,7 @@ impl InterpreterTiming {
     }
 
     /// Host span timing was requested for this interpreter.
+    #[cfg(feature = "native-accel")]
     pub fn is_enabled(&self) -> bool {
         self.enabled
     }

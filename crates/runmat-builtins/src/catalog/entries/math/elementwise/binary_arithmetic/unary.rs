@@ -1,67 +1,9 @@
 use crate::*;
 use runmat_types::*;
 
-const INPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
-    name: "A",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Required,
-    default: None,
-    description: "Numeric, logical, character, symbolic or overloaded object operand.",
-}];
-const OUTPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
-    name: "C", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None,
-    description: "Unary arithmetic result; numeric inputs preserve size and class, logical and character inputs promote to double.",
-}];
-
 fn is_elapsed_class(class: &ClassIdentity) -> bool {
     class.is(standard::DURATION) || class.is(standard::CALENDAR_DURATION)
 }
-pub const UPLUS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "C = uplus(A)",
-        inputs: INPUTS,
-        outputs: OUTPUTS,
-    }],
-    output_mode: BuiltinOutputMode::Fixed,
-    completion_policy: BuiltinCompletionPolicy::Public,
-    errors: &[
-        BuiltinErrorDescriptor {
-            code: "RM.UPLUS.UNSUPPORTED_INPUT",
-            identifier: Some("RunMat:uplus:UnsupportedInput"),
-            when: "Input has no numeric fallback or registered unary method.",
-            message: "uplus: input has no supported unary arithmetic implementation",
-        },
-        BuiltinErrorDescriptor {
-            code: "RM.UPLUS.TOO_MANY_OUTPUTS",
-            identifier: Some("RunMat:uplus:TooManyOutputs"),
-            when: "More than one output is requested.",
-            message: "uplus: expected at most one output",
-        },
-    ],
-};
-pub const UMINUS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "C = uminus(A)",
-        inputs: INPUTS,
-        outputs: OUTPUTS,
-    }],
-    output_mode: BuiltinOutputMode::Fixed,
-    completion_policy: BuiltinCompletionPolicy::Public,
-    errors: &[
-        BuiltinErrorDescriptor {
-            code: "RM.UMINUS.UNSUPPORTED_INPUT",
-            identifier: Some("RunMat:uminus:UnsupportedInput"),
-            when: "Input has no numeric fallback or registered unary method.",
-            message: "uminus: input has no supported unary arithmetic implementation",
-        },
-        BuiltinErrorDescriptor {
-            code: "RM.UMINUS.TOO_MANY_OUTPUTS",
-            identifier: Some("RunMat:uminus:TooManyOutputs"),
-            when: "More than one output is requested.",
-            message: "uminus: expected at most one output",
-        },
-    ],
-};
 
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
@@ -191,169 +133,14 @@ const fn entry(
 pub const UPLUS_CATALOG_ENTRY: BuiltinCatalogEntry = entry("uplus", &UPLUS_DESCRIPTOR, false);
 pub const UMINUS_CATALOG_ENTRY: BuiltinCatalogEntry = entry("uminus", &UMINUS_DESCRIPTOR, true);
 
-fn temporal_infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let mut output = request
-        .arguments
-        .first()
-        .cloned()
-        .unwrap_or_else(|| ValueFact::unknown(DynamicReason::RuntimeValue));
-    if entry.identity.name.starts_with("table.") || entry.identity.name.starts_with("timetable.") {
-        if let ValueKindFact::Object(object) = &mut output.kind {
-            // Variable methods may promote classes or alter inner widths.
-            object.properties.clear();
-            object.properties_complete = false;
-        }
-    } else if matches!(&output.kind, ValueKindFact::Object(object)
-        if object.runtime_class.as_ref().is_some_and(is_elapsed_class))
-    {
-        output.alias = AliasFact::Unknown;
-    }
-    let mut contract = CallContract::fixed(vec![output]);
-    contract.effects = entry.contract.effect_set();
-    let mut result = infer_call(&contract, request);
-    if request.arguments.len() != 1 {
-        result
-            .diagnostics
-            .push(crate::catalog::inference::argument_error(
-                "RM.TEMPORAL_UNARY.ARITY",
-                "expected one temporal receiver",
-                0,
-            ));
-    }
-    if let Some(input) = request.arguments.first() {
-        let expected = entry
-            .identity
-            .name
-            .split('.')
-            .next()
-            .expect("method class name");
-        let invalid = match &input.kind {
-            ValueKindFact::Unknown => false,
-            ValueKindFact::Object(object) => object
-                .runtime_class
-                .as_ref()
-                .is_some_and(|class| class.display_name() != expected),
-            _ => true,
-        };
-        if invalid {
-            result
-                .diagnostics
-                .push(crate::catalog::inference::argument_error(
-                    "RM.TEMPORAL_UNARY.CLASS",
-                    "incorrect temporal receiver class",
-                    0,
-                ));
-        }
-    }
-    result
-}
+mod descriptors;
+mod tabular;
+mod temporal;
 
-macro_rules! temporal_entry {
-    ($entry:ident, $descriptor:ident, $name:literal, $label:literal, $minus:literal) => {
-        pub const $descriptor: BuiltinDescriptor = BuiltinDescriptor {
-            signatures: &[BuiltinSignatureDescriptor { label: $label, inputs: INPUTS, outputs: OUTPUTS }],
-            output_mode: BuiltinOutputMode::Fixed,
-            completion_policy: BuiltinCompletionPolicy::MethodOnly,
-            errors: &[BuiltinErrorDescriptor { code: "RM.TEMPORAL_UNARY.INVALID_INPUT", identifier: Some("RunMat:UnaryTemporal:InvalidInput"), when: "Receiver class or real temporal component storage is invalid.", message: "unary temporal operation: invalid receiver or component storage" }],
-        };
-        pub const $entry: BuiltinCatalogEntry = BuiltinCatalogEntry {
-            identity: BuiltinCatalogIdentity { name: $name },
-            descriptor: &$descriptor,
-            documentation: BuiltinDocumentation {
-                title: Some($name), slug: Some($name), summary: "Apply unary arithmetic to a temporal array.",
-                description: "Unary plus preserves the temporal value. Unary minus negates every stored temporal component while preserving shape, class, Format and other metadata. Exact replacement retains the existing class declaration and managed allocation ownership.",
-                sections: &[],
-                ..documentation($name, $minus)
-            },
-            contract: BuiltinContractDeclaration { maturity: BuiltinContractMaturity::Complete, inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(temporal_infer)), ..UPLUS_CATALOG_ENTRY.contract },
-            integer_capabilities: &[],
-            integer_audit: Some(&BuiltinIntegerAuditDescriptor { kind: BuiltinIntegerAuditKind::NotApplicable, canonical_builtin: None, notes: "The unary receiver is a duration or calendarDuration object with real floating temporal component storage. Native integer inputs are not temporal aliases." }),
-            placement: BuiltinPlacementContract { distributed: BuiltinDistributedPolicy::Unsupported, ..UPLUS_CATALOG_ENTRY.placement },
-            ..UPLUS_CATALOG_ENTRY
-        };
-    };
-}
-temporal_entry!(
-    DURATION_UPLUS_CATALOG_ENTRY,
-    DURATION_UPLUS_DESCRIPTOR,
-    "duration.uplus",
-    "C = uplus(durationArray)",
-    false
-);
-temporal_entry!(
-    DURATION_UMINUS_CATALOG_ENTRY,
-    DURATION_UMINUS_DESCRIPTOR,
-    "duration.uminus",
-    "C = uminus(durationArray)",
-    true
-);
-temporal_entry!(
-    CALENDAR_DURATION_UPLUS_CATALOG_ENTRY,
-    CALENDAR_DURATION_UPLUS_DESCRIPTOR,
-    "calendarDuration.uplus",
-    "C = uplus(calendarDurationArray)",
-    false
-);
-temporal_entry!(
-    CALENDAR_DURATION_UMINUS_CATALOG_ENTRY,
-    CALENDAR_DURATION_UMINUS_DESCRIPTOR,
-    "calendarDuration.uminus",
-    "C = uminus(calendarDurationArray)",
-    true
-);
-
-macro_rules! tabular_entry {
-    ($entry:ident,$descriptor:ident,$name:literal,$minus:literal) => {
-        pub const $descriptor: BuiltinDescriptor = BuiltinDescriptor {
-            signatures: &[BuiltinSignatureDescriptor { label:if $minus { "C = T.uminus()" } else { "C = T.uplus()" },inputs:INPUTS,outputs:OUTPUTS }],
-            output_mode:BuiltinOutputMode::Fixed,completion_policy:BuiltinCompletionPolicy::MethodOnly,
-            errors:&[BuiltinErrorDescriptor { code:"RM.TABULAR_UNARY.INVALID_INPUT",identifier:Some("RunMat:UnaryTable:InvalidInput"),when:"Receiver class, variable storage or result row count is invalid, or excess outputs are requested.",message:"tabular unary operation: invalid receiver or variable result" }],
-        };
-        pub const $entry: BuiltinCatalogEntry = BuiltinCatalogEntry {
-            identity:BuiltinCatalogIdentity { name:$name },descriptor:&$descriptor,
-            documentation:BuiltinDocumentation {
-                title:Some($name),slug:Some($name),summary:"Apply unary arithmetic to each tabular variable.",
-                description:"The bound unary method applies unary arithmetic once to each variable and preserves the table or timetable class, variable ordering, Properties, row names and row times. Every variable must support the operation and preserve its row count. Errors leave the input unchanged. Exact structure and object replacement retain managed ownership across variable calls.",
-                sections:&[],
-                examples:&[BuiltinExample {
-                    id:"bound-tabular-unary",title:"Call a bound tabular unary method",
-                    program:if $minus { "T = table([1;-2]); U = T.uminus();" } else { "T = table([1;-2]); U = T.uplus();" },
-                    display_output:None,compatibility:BuiltinExampleCompatibility::Matlab,harness:BuiltinExampleHarness::Portable,fixture:BuiltinExampleFixture::None,requirements:BuiltinExampleRequirements::NONE,
-                    verification:BuiltinExampleVerification::Assertions { source:if $minus { "assert(isequal(U.Var1, [-1;2])); assert(isequal(T.Var1, [1;-2]));" } else { "assert(isequal(U.Var1, [1;-2]));" } },
-                }],
-                ..documentation($name,$minus)
-            },
-            contract:BuiltinContractDeclaration { maturity:BuiltinContractMaturity::Complete,inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(temporal_infer)),..UPLUS_CATALOG_ENTRY.contract },
-            placement:BuiltinPlacementContract { distributed:BuiltinDistributedPolicy::Unsupported,..UPLUS_CATALOG_ENTRY.placement },
-            integer_capabilities:&[],integer_audit:Some(&BuiltinIntegerAuditDescriptor { kind:BuiltinIntegerAuditKind::NotApplicable,canonical_builtin:None,notes:"The receiver is a tabular value object. Integer variables use the ordinary uplus/uminus integer contract; the receiver is not an integer alias." }),
-            ..UPLUS_CATALOG_ENTRY
-        };
-    };
-}
-tabular_entry!(
-    TABLE_UPLUS_CATALOG_ENTRY,
-    TABLE_UPLUS_DESCRIPTOR,
-    "table.uplus",
-    false
-);
-tabular_entry!(
-    TABLE_UMINUS_CATALOG_ENTRY,
-    TABLE_UMINUS_DESCRIPTOR,
-    "table.uminus",
-    true
-);
-tabular_entry!(
-    TIMETABLE_UPLUS_CATALOG_ENTRY,
-    TIMETABLE_UPLUS_DESCRIPTOR,
-    "timetable.uplus",
-    false
-);
-tabular_entry!(
-    TIMETABLE_UMINUS_CATALOG_ENTRY,
-    TIMETABLE_UMINUS_DESCRIPTOR,
-    "timetable.uminus",
-    true
-);
+use descriptors::{INPUTS, OUTPUTS};
+pub use descriptors::{UMINUS_DESCRIPTOR, UPLUS_DESCRIPTOR};
+pub use tabular::*;
+pub use temporal::*;
 
 #[cfg(test)]
 mod tests;

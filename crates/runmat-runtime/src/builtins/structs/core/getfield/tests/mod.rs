@@ -35,6 +35,7 @@ mod index_forms;
 mod linear_orientation;
 mod object_properties;
 mod residency;
+mod special_handles;
 mod special_objects;
 mod structures;
 mod typed_indexing;
