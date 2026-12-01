@@ -1,9 +1,14 @@
 //! Arrow UTF-8 dictionaries and full declared category order.
 use super::*;
 use arrow_array::{
-    types::{ArrowDictionaryKeyType, Int16Type, Int32Type, Int64Type, Int8Type},
-    Array, ArrayRef, DictionaryArray, Int32Array, LargeStringArray, StringArray as ArrowStrings,
+    types::Int32Type, ArrayRef, DictionaryArray, Int32Array, StringArray as ArrowStrings,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use arrow_array::{
+    types::{ArrowDictionaryKeyType, Int16Type, Int64Type, Int8Type},
+    Array, LargeStringArray,
+};
+#[cfg(not(target_arch = "wasm32"))]
 use arrow_schema::{DataType, Field};
 use std::{collections::HashMap, sync::Arc};
 
@@ -84,6 +89,7 @@ pub(in crate::builtins::table) fn encode(
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn supports(data_type: &DataType) -> bool {
     matches!(data_type, DataType::Dictionary(key, value)
         if matches!(key.as_ref(), DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64)
@@ -102,6 +108,7 @@ fn level_index(levels: &[String]) -> BuiltinResult<HashMap<String, usize>> {
     Ok(index)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) struct CategoryColumn {
     levels: Vec<String>,
     index: HashMap<String, usize>,
@@ -111,6 +118,7 @@ pub(super) struct CategoryColumn {
     declared: bool,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl CategoryColumn {
     pub(super) fn new(field: &Field) -> BuiltinResult<Self> {
         let ordinal = field.dict_is_ordered().unwrap_or(false);
