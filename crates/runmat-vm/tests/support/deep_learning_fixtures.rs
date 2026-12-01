@@ -100,6 +100,7 @@ pub fn doc_example_files() -> Vec<(&'static str, Vec<u8>)> {
         ("digitsnet.prototxt", DIGITSNET_PROTOTXT.as_bytes().to_vec()),
         ("digits_iter_10000.caffemodel", digitsnet_caffemodel()),
         ("simplenet.onnx", simplenet_onnx()),
+        ("lstmNet.onnx", lstm_net_onnx()),
         ("digitsDAGnet.h5", digits_dag_net_h5()),
         (
             "digitsDAGnet.json",
@@ -671,6 +672,94 @@ pub fn simplenet_onnx() -> Vec<u8> {
     }
     bytes(11, &onnx_info("imageinput", &[1, 28, 28]), &mut graph);
     bytes(12, &onnx_info("softmax1002", &[10]), &mut graph);
+    let mut model = Vec::new();
+    number(1, 8, &mut model); // IR version 8.
+    bytes(7, &graph, &mut model);
+    let mut opset = Vec::new();
+    number(2, 13, &mut opset);
+    bytes(8, &opset, &mut model);
+    model
+}
+
+/// A FLOAT ValueInfoProto whose `None` extents are symbolic dimensions.
+fn onnx_info_dims(name: &str, extents: &[Option<u64>]) -> Vec<u8> {
+    let mut shape = Vec::new();
+    for (index, extent) in extents.iter().enumerate() {
+        let mut dim = Vec::new();
+        match extent {
+            Some(extent) => number(1, *extent, &mut dim),
+            None => bytes(2, format!("d{index}").as_bytes(), &mut dim),
+        }
+        bytes(1, &dim, &mut shape);
+    }
+    let mut tensor = Vec::new();
+    number(1, 1, &mut tensor);
+    bytes(2, &shape, &mut tensor);
+    let mut kind = Vec::new();
+    bytes(1, &tensor, &mut kind);
+    let mut out = Vec::new();
+    bytes(1, name.as_bytes(), &mut out);
+    bytes(2, &kind, &mut out);
+    out
+}
+
+/// `lstmNet.onnx` of the importONNXLayers page ("Import ONNX Model as Layer
+/// Graph with Placeholder Layers"): sequence input 'sequenceinput' of 12
+/// channels (`[T N 12]`), LSTM 'lstm1000' with 100 hidden units whose last
+/// hidden state feeds MatMul 'fc_MatMul' and Add 'fc_Add' to 9 channels,
+/// then Flatten and Softmax to the graph output 'softmax1001'. Weights are
+/// our own ramps.
+pub fn lstm_net_onnx() -> Vec<u8> {
+    let hidden = 100;
+    let channels = 12;
+    let mut graph = Vec::new();
+    bytes(2, b"lstmNet", &mut graph);
+    let mut lstm = Vec::new();
+    for input in ["sequenceinput", "lstm_W", "lstm_R", "lstm_B"] {
+        bytes(1, input.as_bytes(), &mut lstm);
+    }
+    bytes(2, b"", &mut lstm);
+    bytes(2, b"lstm_h", &mut lstm);
+    bytes(3, b"lstm1000", &mut lstm);
+    bytes(4, b"LSTM", &mut lstm);
+    bytes(5, &onnx_int("hidden_size", hidden as u64), &mut lstm);
+    let nodes = [
+        lstm,
+        onnx_node("MatMul", "fc_MatMul", &["lstm_h", "fc_W"], "fc_mm", &[]),
+        onnx_node("Add", "fc_Add", &["fc_mm", "fc_B"], "fc_out", &[]),
+        onnx_node("Flatten", "Flatten", &["fc_out"], "flat", &[]),
+        onnx_node("Softmax", "softmax1001", &["flat"], "softmax1001", &[]),
+    ];
+    for node in &nodes {
+        bytes(1, node, &mut graph);
+    }
+    for initializer in [
+        onnx_tensor(
+            "lstm_W",
+            &[1, 4 * hidden, channels],
+            &ramp((4 * hidden * channels) as usize, 0.01),
+        ),
+        onnx_tensor(
+            "lstm_R",
+            &[1, 4 * hidden, hidden],
+            &ramp((4 * hidden * hidden) as usize, 0.001),
+        ),
+        onnx_tensor(
+            "lstm_B",
+            &[1, 8 * hidden],
+            &ramp((8 * hidden) as usize, 0.01),
+        ),
+        onnx_tensor("fc_W", &[hidden, 9], &ramp(hidden as usize * 9, 0.01)),
+        onnx_tensor("fc_B", &[9], &ramp(9, 0.1)),
+    ] {
+        bytes(5, &initializer, &mut graph);
+    }
+    bytes(
+        11,
+        &onnx_info_dims("sequenceinput", &[None, None, Some(channels)]),
+        &mut graph,
+    );
+    bytes(12, &onnx_info("softmax1001", &[9]), &mut graph);
     let mut model = Vec::new();
     number(1, 8, &mut model); // IR version 8.
     bytes(7, &graph, &mut model);

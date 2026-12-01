@@ -356,6 +356,17 @@ pub(super) fn decode(
             Controls::Elu { alpha }
         }
         K::Softmax => Controls::Softmax,
+        // Imported ONNX layers that do not run: a placeholder must be
+        // replaced, and the Elementwise Affine layer has no executor yet.
+        K::OnnxElementwiseAffine | K::OnnxPlaceholder => {
+            return Err(crate::builtins::deep_learning::unsupported_error(
+                function,
+                format!(
+                    "{function}: layer class '{}' cannot run in a network; replace it before prediction or training",
+                    layer.class_name()
+                ),
+            ))
+        }
         K::Gelu => {
             use crate::builtins::common::arg_tokens::scalar_keyword_eq;
             use DeepLearningGeluApproximation::{Exact, Tanh};

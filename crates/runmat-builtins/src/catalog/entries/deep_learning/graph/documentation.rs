@@ -80,6 +80,38 @@ pub(super) const ASSEMBLE_NETWORK: BuiltinDocumentation = BuiltinDocumentation {
     status: Some(BuiltinDocumentationStatus::Partial),
 };
 
+pub(super) const FIND_PLACEHOLDER_LAYERS: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("findPlaceholderLayers"),
+    slug: Some("findPlaceholderLayers"),
+    summary: "Find the placeholder layers of an imported network.",
+    description: "`placeholderLayers = findPlaceholderLayers(importedLayers)` returns the placeholder layers in a Layer array, LayerGraph or dlnetwork that an importer returned. `[placeholderLayers,indices] = findPlaceholderLayers(importedLayers)` also returns their indices in the Layers property. importONNXLayers creates a placeholder layer for an output whose data format it cannot determine, and warns when it does.",
+    keywords: &["findPlaceholderLayers", "deep learning", "ONNX", "placeholder layer", "import"],
+    related: &["importONNXLayers", "replaceLayer", "assembleNetwork"],
+    sections: &[
+        BuiltinDocumentationSection { heading: "Replacing placeholder layers", paragraphs: &[
+            "A placeholder layer (class `nnet.onnx.layer.PlaceholderLayer`, Type `PLACEHOLDER LAYER`) keeps the layer name and the ONNX node it stands for in `ONNXNode`. Replace it with `replaceLayer` before you assemble or train the network; `assembleNetwork` refuses a network that still contains one.",
+            "With no placeholder layers, the result is a 0-by-1 Layer array and the indices are a 0-by-1 vector.",
+        ] },
+    ],
+    examples: &[
+        BuiltinExample { id: "find-placeholders-lstm", title: "Find and replace a placeholder output layer", program: "lgraph = importONNXLayers(\"lstmNet.onnx\");\n[placeholderLayers, indices] = findPlaceholderLayers(lgraph);\noutputLayer = classificationLayer('Name','OutputLayer_softmax1001');\nlgraph = replaceLayer(lgraph,'OutputLayer_softmax1001',outputLayer);\ndisp(indices)", display_output: Some("     6"), compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(indices == 6); assert(isempty(findPlaceholderLayers(lgraph)));" } },
+    ],
+    example_exemption: None,
+    faqs: &[
+        BuiltinDocumentationFaq { question: "Why does importONNXLayers create a placeholder output layer?", answer: "The output format of a sequence model is unknown unless you pass `OutputDataFormats` (for example `\"BC\"`) or `OutputLayerType` (for example `\"classification\"`). With either option the importer creates the output layer and no placeholder." },
+    ],
+    links: &[SOURCE, BuiltinDocumentationLink { label: "importONNXLayers", target: BuiltinDocumentationLinkTarget::Builtin("importONNXLayers") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[SOURCE],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "importONNXLayers placeholder doc example", location: "crates/runmat-vm/tests/support/deep_learning_doc_examples.rs" }],
+        notes: &["R2026a findPlaceholderLayers and importONNXLayers \"Import ONNX Model as Layer Graph with Placeholder Layers\" (https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importonnxlayers.html)."],
+    },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+
 pub(super) const REPLACE_LAYER: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("replaceLayer"),

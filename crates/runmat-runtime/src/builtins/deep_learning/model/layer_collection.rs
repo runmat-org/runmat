@@ -45,6 +45,20 @@ pub(super) fn layer_row(
     layer_array(runtime, values, &[1, values.len()], function)
 }
 
+/// A column Layer array of `values`, all builtin layers; `class` names the
+/// element class when `values` is empty (a 0-by-1 Layer array).
+pub(in crate::builtins::deep_learning) fn layer_vector_of_class(
+    runtime: Option<&RuntimeContext>,
+    values: &[Value],
+    class: runmat_types::StaticClassIdentity,
+    function: &'static str,
+) -> BuiltinResult<RootedValue> {
+    if values.is_empty() {
+        return layer_array_with_class(runtime, values, &[0, 1], class);
+    }
+    layer_vector(runtime, values, function)
+}
+
 fn layer_array(
     runtime: Option<&RuntimeContext>,
     values: &[Value],
@@ -58,6 +72,15 @@ fn layer_array(
                 format!("{function}: Layers must contain builtin layer objects"),
             )
         })?;
+    layer_array_with_class(runtime, values, shape, class)
+}
+
+fn layer_array_with_class(
+    runtime: Option<&RuntimeContext>,
+    values: &[Value],
+    shape: &[usize; 2],
+    class: runmat_types::StaticClassIdentity,
+) -> BuiltinResult<RootedValue> {
     let roots = match runtime {
         Some(runtime) => RootedValueLease::for_values_in_context(values, runtime)?,
         None => RootedValueLease::for_values(values.iter())

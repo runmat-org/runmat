@@ -208,79 +208,21 @@ async fn generate_custom_layers(
     namespace: &str,
     layers: Vec<lower::CustomLayer>,
 ) -> BuiltinResult<BTreeMap<usize, Value>> {
-    if layers.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    let mut folder = std::path::PathBuf::new();
-    for part in namespace.split('.') {
-        folder.push(format!("+{part}"));
-    }
-    let write = async {
-        let folder = runmat_filesystem::current_dir()?.join(&folder);
-        runmat_filesystem::create_dir_all_async(&folder).await?;
-        for layer in &layers {
-            runmat_filesystem::write_async(
-                folder.join(format!("{}.m", layer.class)),
-                layer.source.as_bytes(),
-            )
-            .await?;
-        }
-        Ok::<_, std::io::Error>(())
-    };
-    match runtime {
-        Some(runtime) => runtime.scope(write).await,
-        None => write.await,
-    }
-    .map_err(|source| {
-        crate::build_runtime_error(format!(
-            "{NAME}: writing the generated custom layers to +{namespace}: {source}"
-        ))
-        .with_builtin(NAME)
-        .with_identifier("RunMat:deepLearning:InvalidInput")
-        .with_source(source)
-        .build()
-    })?;
-    if let Some(Err(error)) = crate::user_functions::try_refresh_dynamic_functions(
-        crate::user_functions::DynamicFunctionRefreshRequest::Default,
-    )
-    .await
-    {
-        return Err(error);
-    }
-    let mut objects = BTreeMap::new();
-    for layer in layers {
-        let qualified = format!("{namespace}.{}", layer.class);
-        let args = [Value::CharArray(runmat_value::CharArray::new_row(
-            &layer.name,
-        ))];
-        let result = match runtime {
-            Some(runtime) => {
-                crate::call_feval_async_with_outputs_in_context(
-                    runtime,
-                    Value::string(qualified.clone()),
-                    &args,
-                    1,
-                )
-                .await
-            }
-            None => {
-                crate::call_feval_async_with_outputs(Value::string(qualified.clone()), &args, 1)
-                    .await
-            }
-        }
-        .map_err(|error| {
-            unsupported(format!(
-                "cannot construct the generated custom layer {qualified}: {}",
-                error.message()
-            ))
-        })?;
-        let object = match result.value() {
-            Value::OutputList(values) if values.len() == 1 => values[0].clone(),
-            other => other.clone(),
-        };
-        objects.insert(layer.position, object);
-    }
-    Ok(objects)
+    let positions = layers
+        .iter()
+        .map(|layer| layer.position)
+        .collect::<Vec<_>>();
+    let generated = layers
+        .into_iter()
+        .map(|layer| super::generated_layers::GeneratedLayer {
+            name: layer.name,
+            class: layer.class,
+            source: layer.source,
+        })
+        .collect::<Vec<_>>();
+    let objects =
+        super::generated_layers::write_and_construct(runtime, namespace, &generated, NAME).await?;
+    Ok(positions.into_iter().zip(objects).collect())
 }
 
 fn cancellation(runtime: Option<&RuntimeContext>) -> BuiltinResult<()> {

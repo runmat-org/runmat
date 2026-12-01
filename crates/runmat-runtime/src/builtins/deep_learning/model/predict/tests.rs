@@ -1284,9 +1284,9 @@ fn source_dlarray_metadata_is_preserved_and_disagreement_is_rejected() {
         ],
     )
     .expect("fixture object");
-    let prepared = prepare_input(input.clone(), ObservationsIn::Rows).unwrap();
+    let prepared = prepare_input(input.clone(), ObservationsIn::Rows, false).unwrap();
     assert_eq!(prepared, input);
-    let prepared = prepare_input(input, ObservationsIn::Columns).unwrap();
+    let prepared = prepare_input(input, ObservationsIn::Columns, false).unwrap();
     let Value::Object(prepared) = prepared else {
         panic!("dlarray expected")
     };
@@ -1299,7 +1299,8 @@ fn source_dlarray_metadata_is_preserved_and_disagreement_is_rejected() {
     disagreement
         .replace_dl_property("Labels", Value::String("BC".into()))
         .expect("fixture property");
-    let error = prepare_input(Value::Object(disagreement), ObservationsIn::Rows).unwrap_err();
+    let error =
+        prepare_input(Value::Object(disagreement), ObservationsIn::Rows, false).unwrap_err();
     assert!(error.message().contains("Format and Labels disagree"));
 
     let mut conflicting = prepared;
@@ -1309,6 +1310,7 @@ fn source_dlarray_metadata_is_preserved_and_disagreement_is_rejected() {
     conflicting
         .replace_dl_property("Labels", Value::String("BC".into()))
         .expect("fixture property");
-    let error = prepare_input(Value::Object(conflicting), ObservationsIn::Columns).unwrap_err();
+    let error =
+        prepare_input(Value::Object(conflicting), ObservationsIn::Columns, false).unwrap_err();
     assert!(error.message().contains("conflicts"));
 }

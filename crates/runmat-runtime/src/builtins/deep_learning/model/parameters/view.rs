@@ -576,7 +576,11 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
                     "multi-input data layers require the DAG execution planner",
                 ));
             }
-            None => {
+            None
+            | Some(
+                DeepLearningLayerKind::OnnxElementwiseAffine
+                | DeepLearningLayerKind::OnnxPlaceholder,
+            ) => {
                 return Err(deep_learning_error(
                     function,
                     format!(

@@ -296,6 +296,8 @@ impl DeepLearningLayerKind {
             | K::Gelu
             | K::Softmax
             | K::OnnxFlatten
+            | K::OnnxElementwiseAffine
+            | K::OnnxPlaceholder
             | K::KerasFlattenCStyle
             | K::Addition
             | K::Flatten

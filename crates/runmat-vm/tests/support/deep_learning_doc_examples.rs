@@ -222,6 +222,20 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
          assert(contains(text, want), text);\n\
          assert(numel(net.InputNames) == 1 && numel(net.OutputNames) == 1);\n\
          assert(isa(net, 'SeriesNetwork'));\n\
+         X = reshape(mod(0:20, 7) / 7 - 0.4, 3, 7);\n\
+         W = layers(2).InputWeights; R = layers(2).RecurrentWeights; b = layers(2).Bias;\n\
+         h = zeros(numHiddenUnits, 1); c = zeros(numHiddenUnits, 1); n = numHiddenUnits;\n\
+         for t = 1:size(X, 2)\n\
+             z = W*X(:, t) + R*h + b;\n\
+             ig = 1 ./ (1 + exp(-z(1:n))); fg = 1 ./ (1 + exp(-z(n+1:2*n)));\n\
+             gg = tanh(z(2*n+1:3*n)); og = 1 ./ (1 + exp(-z(3*n+1:4*n)));\n\
+             c = fg .* c + ig .* gg; h = og .* tanh(c);\n\
+         end\n\
+         y = layers(3).Weights*h + layers(3).Bias; y = exp(y - max(y)); y = y / sum(y);\n\
+         Y = predict(net, X);\n\
+         assert(isequal(size(Y), [1 numClasses]) && max(abs(double(Y(:)) - y)) < 1e-4, mat2str(double(Y)));\n\
+         Y2 = predict(net, {X; X(:, 1:4)});\n\
+         assert(isequal(size(Y2), [2 numClasses]) && max(abs(Y2(1, :) - Y)) < 1e-5);\n\
          dense = [featureInputLayer(3); fullyConnectedLayer(2); softmaxLayer; classificationLayer(Classes=[\"a\" \"b\"])];\n\
          dense(2).Weights = [1 0 0; 0 1 0];\n\
          dense(2).Bias = [0; 0];\n\
@@ -251,7 +265,7 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
     (
         // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importonnxlayers.html
         // Example 1 (simplenet.onnx). Examples 2-3 need squeezenet; example 4
-        // needs LSTM import and placeholder layers (open).
+        // (lstmNet.onnx) is in SESSION_DOC_EXAMPLES.
         "importONNXLayers",
         "expectDisplay('modelfile = \"simplenet.onnx\"; lgraph = importONNXLayers(modelfile)', { ...\n\
              '  LayerGraph with properties:', '', ...\n\
@@ -653,6 +667,74 @@ assert(abs(extractdata(oneAlignment) + logp1) < 1e-9, "single-alignment ctc");
 /// the native runmat-core suite and the browser suite run these.
 #[allow(dead_code)]
 pub const SESSION_DOC_EXAMPLES: &[(&str, &str)] = &[
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importonnxlayers.html
+        // Example 4, "Import ONNX Model as Layer Graph with Placeholder
+        // Layers" (lstmNet.onnx from deep_learning_fixtures.rs). It writes
+        // the generated +lstmNet/Flatten_To_SoftmaxLayer1005.m, so it runs in
+        // a session.
+        "importONNXLayers",
+        "modelfile = \"lstmNet.onnx\";\n\
+         text = evalc('lgraph = importONNXLayers(modelfile)');\n\
+         want = {'Warning: Unable to import some ONNX operators, because they are not supported. They have been replaced by placeholder layers. To find these layers, call the function findPlaceholderLayers on the returned object.', ...\n\
+             'Unable to create an output layer for the ONNX network output ''softmax1001'' because its data format is unknown', ...\n\
+             strjoin({'  LayerGraph with properties:', '', ...\n\
+                 '         Layers: [6×1 nnet.cnn.layer.Layer]', ...\n\
+                 '    Connections: [5×2 table]', ...\n\
+                 '     InputNames: {''sequenceinput''}', ...\n\
+                 '    OutputNames: {1×0 cell}'}, newline)};\n\
+         for k = 1:numel(want)\n\
+             assert(contains(text, want{k}), sprintf('missing %s in:\\n%s', want{k}, text));\n\
+         end\n\
+         rows = {{'1','sequenceinput','Sequence Input','Sequence input with 12 dimensions'}, ...\n\
+             {'2','lstm1000','LSTM','LSTM with 100 hidden units'}, ...\n\
+             {'3','fc_MatMul','Fully Connected','9 fully connected layer'}, ...\n\
+             {'4','fc_Add','Elementwise Affine','Applies an elementwise scaling followed by an addition to the input.'}, ...\n\
+             {'5','Flatten_To_SoftmaxLayer1005','lstmNet.Flatten_To_SoftmaxLayer1005','lstmNet.Flatten_To_SoftmaxLayer1005'}, ...\n\
+             {'6','OutputLayer_softmax1001','PLACEHOLDER LAYER','Placeholder for ''added_outputLayer'' ONNX operator'}};\n\
+         text = evalc('lgraph.Layers');\n\
+         assert(contains(text, '6×1 Layer array with layers:'), text);\n\
+         for k = 1:numel(rows)\n\
+             r = rows{k};\n\
+             pattern = ['\\s' r{1} '\\s+''' regexptranslate('escape', r{2}) '''\\s+' regexptranslate('escape', r{3}) '\\s+' regexptranslate('escape', r{4})];\n\
+             assert(~isempty(regexp(text, pattern, 'once')), sprintf('missing row %s in:\\n%s', r{2}, text));\n\
+         end\n\
+         text = evalc('placeholderLayers = findPlaceholderLayers(lgraph)');\n\
+         want = {'  PlaceholderLayer with properties:', ...\n\
+             strjoin({'        Name: ''OutputLayer_softmax1001''', '    ONNXNode: [1×1 struct]', '     Weights: []'}, newline), ...\n\
+             strjoin({'   Learnable Parameters', '    No properties.', '', '   State Parameters', '    No properties.'}, newline)};\n\
+         for k = 1:numel(want)\n\
+             assert(contains(text, want{k}), sprintf('missing %s in:\\n%s', want{k}, text));\n\
+         end\n\
+         [found, indices] = findPlaceholderLayers(lgraph);\n\
+         assert(isequal(indices, 6) && isa(found, 'nnet.onnx.layer.PlaceholderLayer'));\n\
+         assert(strcmp(found.ONNXNode.op_type, 'added_outputLayer'));\n\
+         H = 100; C = 12;\n\
+         ramp = @(n, s) (mod(0:n-1, 13) - 6) * s;\n\
+         W = reshape(ramp(4*H*C, 0.01), C, 4*H)';\n\
+         gates = [1:H, 2*H+1:3*H, 3*H+1:4*H, H+1:2*H];\n\
+         assert(max(abs(double(lgraph.Layers(2).InputWeights) - W(gates, :)), [], 'all') < 1e-6);\n\
+         B = ramp(8*H, 0.01); B = B(1:4*H) + B(4*H+1:end);\n\
+         assert(max(abs(double(lgraph.Layers(2).Bias) - B(gates)')) < 1e-6);\n\
+         assert(strcmp(lgraph.Layers(2).OutputMode, 'last'));\n\
+         try\n\
+             assembleNetwork(lgraph);\n\
+             error('assembleNetwork accepted a placeholder layer');\n\
+         catch err\n\
+             assert(contains(err.message, 'placeholder'), err.message);\n\
+         end\n\
+         outputLayer = classificationLayer('Name','OutputLayer_softmax1001');\n\
+         lgraph = replaceLayer(lgraph,'OutputLayer_softmax1001',outputLayer);\n\
+         text = evalc('lgraph.Layers');\n\
+         assert(~isempty(regexp(text, '\\s6\\s+''OutputLayer_softmax1001''\\s+Classification Output\\s+crossentropyex', 'once')), text);\n\
+         lgraph1 = importONNXLayers(\"lstmNet.onnx\",OutputLayerType=\"classification\");\n\
+         text = evalc('findPlaceholderLayers(lgraph1)');\n\
+         assert(contains(text, '  0×1 Layer array with properties:'), text);\n\
+         lgraph2 = importONNXLayers(\"lstmNet.onnx\",OutputDataFormats=\"BC\");\n\
+         [found, indices] = findPlaceholderLayers(lgraph2);\n\
+         assert(isempty(found) && isequal(size(indices), [0 1]));\n\
+         assert(isa(lgraph2.Layers(end), 'nnet.cnn.layer.ClassificationOutputLayer'));\n",
+    ),
     (
         // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importtensorflownetwork.html
         // Examples 1 and 2. digitsDAGnet.zip is a SavedModel folder of the

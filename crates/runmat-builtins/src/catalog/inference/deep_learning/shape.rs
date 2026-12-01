@@ -175,10 +175,12 @@ pub(super) fn output_shape(
             DeepLearningLayerKind::Input
             | DeepLearningLayerKind::FeatureInput
             | DeepLearningLayerKind::ImageInput
-            | DeepLearningLayerKind::SequenceInput => {
+            | DeepLearningLayerKind::SequenceInput
+            | DeepLearningLayerKind::OnnxPlaceholder => {
                 return ShapeFact::Unknown;
             }
-            DeepLearningLayerKind::LayerNormalization
+            DeepLearningLayerKind::OnnxElementwiseAffine
+            | DeepLearningLayerKind::LayerNormalization
             | DeepLearningLayerKind::BatchNormalization
             | DeepLearningLayerKind::Prelu
             | DeepLearningLayerKind::Relu

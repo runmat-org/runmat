@@ -11,7 +11,7 @@ mod tests;
 
 pub use contract::{
     ADD_LAYERS_DESCRIPTOR, ANALYZE_NETWORK_DESCRIPTOR, ASSEMBLE_NETWORK_DESCRIPTOR,
-    CONNECT_LAYERS_DESCRIPTOR, GRAPH_INVALID_INPUT, INITIALIZE_DESCRIPTOR, LAYER_GRAPH_DESCRIPTOR,
+    CONNECT_LAYERS_DESCRIPTOR, FIND_PLACEHOLDER_LAYERS_DESCRIPTOR, GRAPH_INVALID_INPUT, INITIALIZE_DESCRIPTOR, LAYER_GRAPH_DESCRIPTOR,
     REPLACE_LAYER_DESCRIPTOR,
 };
 
@@ -20,6 +20,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &ANALYZE_NETWORK_CATALOG_ENTRY,
     &REPLACE_LAYER_CATALOG_ENTRY,
     &ASSEMBLE_NETWORK_CATALOG_ENTRY,
+    &FIND_PLACEHOLDER_LAYERS_CATALOG_ENTRY,
     &ADD_LAYERS_CATALOG_ENTRY,
     &CONNECT_LAYERS_CATALOG_ENTRY,
     &INITIALIZE_CATALOG_ENTRY,
@@ -75,6 +76,22 @@ pub const ASSEMBLE_NETWORK_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEn
     contract: BuiltinContractDeclaration {
         inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
             inference::assemble_network as fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
+        )),
+        ..LAYER_GRAPH_CATALOG_ENTRY.contract
+    },
+    ..LAYER_GRAPH_CATALOG_ENTRY
+};
+
+pub const FIND_PLACEHOLDER_LAYERS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity {
+        name: "findPlaceholderLayers",
+    },
+    documentation: documentation::FIND_PLACEHOLDER_LAYERS,
+    descriptor: &FIND_PLACEHOLDER_LAYERS_DESCRIPTOR,
+    contract: BuiltinContractDeclaration {
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
+            inference::find_placeholder_layers
+                as fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
         )),
         ..LAYER_GRAPH_CATALOG_ENTRY.contract
     },

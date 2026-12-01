@@ -204,6 +204,28 @@ pub(super) fn assemble_network(
     )
 }
 
+/// findPlaceholderLayers returns a Layer array and, on request, an index
+/// vector; both depend on the runtime layers.
+pub(super) fn find_placeholder_layers(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if request.arguments.len() != 1 {
+        diagnostics.push(argument_error(
+            "RM-DL-FINDPLACEHOLDERLAYERS-ARITY",
+            "findPlaceholderLayers expects one Layer array, LayerGraph or dlnetwork",
+            request.arguments.len().saturating_sub(1),
+        ));
+    }
+    finish_fixed(
+        entry,
+        request,
+        ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+        diagnostics,
+    )
+}
+
 /// addLayers and connectLayers return a graph of the input's class: a
 /// LayerGraph, or an uninitialized dlnetwork.
 pub(super) fn edit_graph(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {

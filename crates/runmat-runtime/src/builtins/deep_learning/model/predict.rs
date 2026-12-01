@@ -57,7 +57,84 @@ pub(in crate::builtins) async fn predict_deep_learning_object_in_runtime(
         )
         .await;
     }
-    let (ports, hidden_inputs, options) = ports::for_call(&network, rest.view(), "predict")?;
+    let sequence_input = matches!(
+        super::layer_collection::stored_layers(&network, "predict")?.first(),
+        Some(Value::Object(layer))
+            if layer.class_name().is(runmat_types::standard::SEQUENCE_INPUT_LAYER_CLASS)
+    );
+    // A cell array of C-by-S sequences: one prediction per sequence, stacked
+    // as rows (R2026a predict with sequence data).
+    if sequence_input {
+        if let Value::Cell(cell) = &xnew {
+            if requested_outputs.is_some_and(|count| count > 1) {
+                return Err(deep_learning_error(
+                    "predict",
+                    "predict: cell array sequence input supports one output",
+                ));
+            }
+            let mut rows = Vec::with_capacity(cell.data().len());
+            for sequence in cell.data() {
+                if matches!(sequence, Value::Cell(_)) {
+                    return Err(deep_learning_error(
+                        "predict",
+                        "predict: each cell must hold one numeric sequence",
+                    ));
+                }
+                let mut outputs = predict_prepared(
+                    runtime,
+                    Some(1),
+                    &network,
+                    sequence.clone(),
+                    rest.view(),
+                    sequence_input,
+                )
+                .await?;
+                if outputs.is_empty() {
+                    return Err(deep_learning_error("predict", "predict: no output"));
+                }
+                rows.push(outputs.swap_remove(0));
+            }
+            let stacked = match runtime {
+                Some(runtime) => {
+                    crate::call_feval_async_with_outputs_in_context(
+                        runtime,
+                        Value::string("vertcat"),
+                        &rows,
+                        1,
+                    )
+                    .await
+                }
+                None => {
+                    crate::call_feval_async_with_outputs(Value::string("vertcat"), &rows, 1).await
+                }
+            }?;
+            return Ok(vec![match stacked.value() {
+                Value::OutputList(values) if values.len() == 1 => values[0].clone(),
+                other => other.clone(),
+            }]);
+        }
+    }
+    predict_prepared(
+        runtime,
+        requested_outputs,
+        &network,
+        xnew,
+        rest.view(),
+        sequence_input,
+    )
+    .await
+}
+
+async fn predict_prepared(
+    runtime: Option<&crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    network: &ObjectInstance,
+    xnew: Value,
+    rest: crate::call::FunctionArgumentView<'_>,
+    sequence_input: bool,
+) -> BuiltinResult<Vec<Value>> {
+    let network = network.clone();
+    let (ports, hidden_inputs, options) = ports::for_call(&network, rest, "predict")?;
     let (observations, selector) = parse_options(options)?;
     let call = ports::bind(
         &network,
@@ -77,7 +154,7 @@ pub(in crate::builtins) async fn predict_deep_learning_object_in_runtime(
         Some(Value::Object(layer)) if layer.class_name().is(runmat_builtins::INPUT_LAYER_CLASS)
             || layer.class_name().is(runmat_builtins::IMAGE_INPUT_LAYER_CLASS)
     );
-    let input = prepare_input(xnew, observations)?;
+    let input = prepare_input(xnew, observations, sequence_input)?;
     let outcome = execute_network_with_ports(
         NetworkExecutionRequest {
             runtime,
@@ -111,7 +188,11 @@ pub(in crate::builtins) async fn predict_deep_learning_object_in_runtime(
     )
 }
 
-fn prepare_input(input: Value, observations: ObservationsIn) -> BuiltinResult<Value> {
+fn prepare_input(
+    input: Value,
+    observations: ObservationsIn,
+    sequence_input: bool,
+) -> BuiltinResult<Value> {
     let column_layout = DeepLearningAxisLayout::from_axes(&[
         DeepLearningAxisLabel::Channel,
         DeepLearningAxisLabel::Batch,
@@ -178,7 +259,18 @@ fn prepare_input(input: Value, observations: ObservationsIn) -> BuiltinResult<Va
             Ok(Value::Object(value))
         }
         data => {
-            let format = if observations == ObservationsIn::Columns {
+            // One C-by-S sequence for a network with a sequence input layer
+            // (channels down the rows, time steps along the columns).
+            let sequence = sequence_input
+                && observations != ObservationsIn::Columns
+                && match &data {
+                    Value::Tensor(tensor) => tensor.shape().len() <= 2,
+                    Value::Num(_) | Value::Int(_) | Value::Bool(_) => true,
+                    _ => false,
+                };
+            let format = if sequence {
+                "CT".to_owned()
+            } else if observations == ObservationsIn::Columns {
                 column_format
             } else {
                 String::new()

@@ -21,6 +21,10 @@ pub enum DeepLearningLayerKind {
     Convolution2D,
     GroupedConvolution2D,
     OnnxFlatten,
+    /// nnet.onnx.layer.ElementwiseAffineLayer (importONNXLayers).
+    OnnxElementwiseAffine,
+    /// nnet.onnx.layer.PlaceholderLayer (importONNXLayers).
+    OnnxPlaceholder,
     KerasFlattenCStyle,
     MaxPooling2D,
     AveragePooling2D,
@@ -85,7 +89,7 @@ impl DeepLearningLayerKind {
         }
     }
 
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 31] = [
         Self::Input,
         Self::FeatureInput,
         Self::SequenceInput,
@@ -95,6 +99,8 @@ impl DeepLearningLayerKind {
         Self::Convolution2D,
         Self::GroupedConvolution2D,
         Self::OnnxFlatten,
+        Self::OnnxElementwiseAffine,
+        Self::OnnxPlaceholder,
         Self::KerasFlattenCStyle,
         Self::MaxPooling2D,
         Self::AveragePooling2D,
@@ -130,6 +136,10 @@ impl DeepLearningLayerKind {
                 runmat_types::standard::GROUPED_CONVOLUTION_2D_LAYER_CLASS
             }
             Self::OnnxFlatten => runmat_types::standard::ONNX_FLATTEN_LAYER_CLASS,
+            Self::OnnxElementwiseAffine => {
+                runmat_types::standard::ONNX_ELEMENTWISE_AFFINE_LAYER_CLASS
+            }
+            Self::OnnxPlaceholder => runmat_types::standard::ONNX_PLACEHOLDER_LAYER_CLASS,
             Self::KerasFlattenCStyle => runmat_types::standard::KERAS_FLATTEN_C_STYLE_LAYER_CLASS,
             Self::MaxPooling2D => runmat_types::standard::MAX_POOLING_2D_LAYER_CLASS,
             Self::AveragePooling2D => runmat_types::standard::AVERAGE_POOLING_2D_LAYER_CLASS,

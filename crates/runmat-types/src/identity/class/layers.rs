@@ -46,6 +46,14 @@ pub const ONNX_FLATTEN_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.onnx.layer.FlattenLayer");
 pub const KERAS_FLATTEN_C_STYLE_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.keras.layer.FlattenCStyleLayer");
+/// The elementwise scale-and-offset layer that importONNXLayers creates for
+/// an ONNX Add after a recurrent MatMul.
+pub const ONNX_ELEMENTWISE_AFFINE_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.onnx.layer.ElementwiseAffineLayer");
+/// The layer that stands in for an ONNX operator or output that the
+/// importer cannot convert (findPlaceholderLayers lists them).
+pub const ONNX_PLACEHOLDER_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.onnx.layer.PlaceholderLayer");
 /// The PReLU layer that importKerasLayers/importKerasNetwork create.
 pub const KERAS_PRELU_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.keras.layer.PreluLayer");
@@ -93,6 +101,8 @@ pub fn layer_array_leaf(identity: &ClassIdentity) -> Option<StaticClassIdentity>
         GROUPED_CONVOLUTION_2D_LAYER_CLASS,
         ONNX_FLATTEN_LAYER_CLASS,
         KERAS_FLATTEN_C_STYLE_LAYER_CLASS,
+        ONNX_ELEMENTWISE_AFFINE_LAYER_CLASS,
+        ONNX_PLACEHOLDER_LAYER_CLASS,
         KERAS_PRELU_LAYER_CLASS,
         MAX_POOLING_2D_LAYER_CLASS,
         AVERAGE_POOLING_2D_LAYER_CLASS,

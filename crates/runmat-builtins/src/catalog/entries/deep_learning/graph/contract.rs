@@ -84,6 +84,34 @@ const ASSEMBLED: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "SeriesNetwork for a Layer array, DAGNetwork for a LayerGraph.",
 }];
+const FIND_PLACEHOLDER_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "importedLayers",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Layer array, LayerGraph or dlnetwork returned by an importer.",
+}];
+const FIND_PLACEHOLDER_OUTPUTS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "placeholderLayers",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "The placeholder layers; a 0-by-1 Layer array when there are none.",
+    },
+    BuiltinParamDescriptor {
+        name: "indices",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Column vector of the placeholder layers' indices in the Layers property.",
+    },
+];
+const FIND_PLACEHOLDER_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
+    label: "[placeholderLayers,indices] = findPlaceholderLayers(importedLayers)",
+    inputs: &FIND_PLACEHOLDER_INPUTS,
+    outputs: &FIND_PLACEHOLDER_OUTPUTS,
+}];
 const ASSEMBLE_NETWORK_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
     label: "assembledNet = assembleNetwork(layers)",
     inputs: &ASSEMBLE_INPUTS,
@@ -228,6 +256,12 @@ pub const REPLACE_LAYER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 pub const ASSEMBLE_NETWORK_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &ASSEMBLE_NETWORK_SIGNATURES,
     output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &GRAPH_ERRORS,
+};
+pub const FIND_PLACEHOLDER_LAYERS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &FIND_PLACEHOLDER_SIGNATURES,
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &GRAPH_ERRORS,
 };
