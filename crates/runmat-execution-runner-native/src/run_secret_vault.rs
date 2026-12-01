@@ -400,4 +400,13 @@ mod tests {
         assert!(seen.contains("x-runmat-driver-credential: driver-credential"));
         assert!(!seen.contains("authorization:"));
     }
+
+    /// A worker's request names the secret; only the reply carries a value,
+    /// and only when the store has one.
+    #[test]
+    fn worker_requests_carry_names_never_values() {
+        let text = wire(&read_request("Team/Api")).0.to_string();
+        assert!(text.contains("Team/Api"));
+        assert!(!text.contains("value"));
+    }
 }
