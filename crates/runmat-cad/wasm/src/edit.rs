@@ -545,6 +545,17 @@ pub fn assembly_item_form(
     assembly::item_form::form(path, text, files, id)
 }
 
+/// Edit on a drawing's annotation or table (`annotation:note`, `table:bom`): the command that
+/// made it, with the values that make it again ([`crate::drawing_edits::reopen`]).
+pub fn drawing_item_form(
+    path: &str,
+    text: &str,
+    files: &Files,
+    id: &str,
+) -> Result<crate::feature_form::Form, EditFailure> {
+    crate::drawing_edits::reopen::item_form(path, text, files, id)
+}
+
 /// Runs a catalog command on the part or assembly `path`.
 /// `study.new` on a part or assembly: FEA's Simulation setup guide (`simulation_setup`) writes
 /// the study, asking for the goal, supports, loads, material and acceptance limit, so the CAD
@@ -584,6 +595,27 @@ fn edit_file(
     // Results to .fea writes nothing either: it hands a dynamic study's joint loads to the same guide.
     if request.command == "motion.to-fea" && path.ends_with(".assembly") {
         return assembly::to_fea::handoff(path, text, files, &request.values, &request.selection);
+    }
+    // Confirm on a command Edit reopened on an annotation or a table of a drawing.
+    if let (true, Some(id)) = (path.ends_with(".drawing"), request.replace.as_deref()) {
+        if let Some(result) = crate::drawing_edits::reopen::replace(
+            path,
+            text,
+            files,
+            &request.command,
+            &request.values,
+            &request.selection,
+            id,
+        ) {
+            let (changes, summary) = result?;
+            return Ok(EditOutput {
+                files: changes
+                    .into_iter()
+                    .map(|(p, old, change)| file_change(&p, &old, change))
+                    .collect(),
+                summary,
+            });
+        }
     }
     let (change, summary) = if path.ends_with(".drawing") {
         match request.command.as_str() {

@@ -300,7 +300,7 @@ This file is generated from the command catalog.
 
 - `drawing.align`: Line items up on the first one selected.
   - Required: `align` (one of `horizontal`, `vertical`, default `horizontal`)
-  - Runs on the `selection`: `view`, `annotation`
+  - Runs on the `selection`: `view`, `annotation`, `table`
 - `drawing.auto`: Lay out views, dimensions and tables for a model; fasteners are skipped.
   - Required: `model` (text); `sheet` (one of `a3`, `a2`, `a4`, `b`, `d`, default `a3`)
   - Optional: `dimensions` (true or false, default true); `tables` (true or false, default true)
@@ -358,7 +358,7 @@ This file is generated from the command catalog.
   - Optional: `at` (pick: point)
 - `drawing.move`: Move views, annotations or tables to a picked point, or by a distance.
   - Optional: `to` (pick: point); `dx` (number in mm, default 0); `dy` (number in mm, default 0)
-  - Runs on the `selection`: `view`, `annotation`
+  - Runs on the `selection`: `view`, `annotation`, `table`
 - `drawing.note`: Add a note, with an optional leader. Long text wraps to the width, else to the room the note has; put sheet-wide notes in the general notes list instead.
   - Required: `text` (text)
   - Optional: `attach` (pick: edge or view); `width` (number in mm, default 0); `at` (pick: point)

@@ -176,10 +176,13 @@ pub(super) fn add(catalog: &mut Catalog) {
             .desc("Hide the view on the sheet; its dimensions stay with it.")
             .when(selected(&[K::View]))
             .edit(edit(EditOp::Set, Section::Views).item("hidden")),
-        cmd("drawing.edit-annotation", "Edit", "edit", D)
-            .desc("Open the annotation's text and settings in Properties.")
-            .when(selected_one(&[K::Annotation, K::DrawingDimension]))
-            .edit(edit(EditOp::Edit, Section::Annotations)),
+        // The canvas runs it: the command that made the annotation or table reopens, filled from
+        // it, and Confirm changes that item in place (the drawing's side of the part's Edit feature).
+        cmd("drawing.edit", "Edit", "edit", D)
+            .desc("Reopen the command that made the annotation or table, filled with its inputs.")
+            .when(selected_one(&[K::Annotation, K::DrawingDimension, K::Table]))
+            .on(&[K::Annotation, K::DrawingDimension, K::Table])
+            .edit(view_action("edit_feature")),
         cmd("drawing.reattach", "Reattach", "reference", D)
             .desc("Attach the annotation to another edge, face or point.")
             .inputs(vec![pick(
@@ -559,7 +562,7 @@ pub(super) fn add(catalog: &mut Catalog) {
             K::Annotation,
             D,
             &[
-                "drawing.edit-annotation",
+                "drawing.edit",
                 "drawing.reattach",
                 "drawing.show-in-model",
                 "design.show-source",
@@ -567,13 +570,29 @@ pub(super) fn add(catalog: &mut Catalog) {
                 "drawing.delete",
             ],
             vec![
-                vec![c("drawing.edit-annotation"), c("drawing.reattach")],
+                vec![c("drawing.edit"), c("drawing.reattach")],
                 vec![c("drawing.move"), c("drawing.align")],
                 vec![
                     c("drawing.show-in-model"),
                     c("design.show-source"),
                     c("design.copy-reference"),
                 ],
+                vec![c("drawing.delete")],
+            ],
+        ),
+        context_menu(
+            K::Table,
+            D,
+            &[
+                "drawing.edit",
+                "design.show-source",
+                "design.copy-reference",
+                "drawing.delete",
+            ],
+            vec![
+                vec![c("drawing.edit")],
+                vec![c("drawing.move"), c("drawing.align")],
+                vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("drawing.delete")],
             ],
         ),
