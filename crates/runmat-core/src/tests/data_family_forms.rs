@@ -148,6 +148,7 @@ fn timetable_dimension_names() {
 /// back (www.mathworks.com/help/matlab/ref/parquetwrite.html).
 #[test]
 fn parquetwrite_documented_forms() {
+    let _serial = cwd_lock();
     let dir = tempfile::TempDir::new().expect("output folder");
     let folder = dir.path().to_string_lossy().replace('\'', "''");
     let mut session = RunMatSession::with_options(false, false).expect("session");
