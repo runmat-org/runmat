@@ -332,7 +332,7 @@ This file is generated from the command catalog.
 - `drawing.datum-target`: Add a datum target point, line or area.
   - Required: `label` (text); `shape` (one of `point`, `line`, `circle`, `rectangle`, default `point`); `attach` (pick: edge)
   - Optional: `size` (number in mm, default 5); `at` (pick: point)
-- `drawing.delete`: Delete views, annotations or tables.
+- `drawing.delete`: Delete sheets, views, annotations or tables.
   - Runs on the `selection`: `view`, `annotation`, `table`, `drawing_dimension`, `sheet`
 - `drawing.detail`: Enlarge a circled area of a view.
   - Required: `parent` (pick: view); `center` (pick: edge); `radius` (number in mm, default 5); `label` (text); `scale` (text)
