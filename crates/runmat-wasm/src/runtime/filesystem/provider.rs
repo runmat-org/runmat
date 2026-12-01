@@ -4,7 +4,8 @@ use runmat_filesystem::{
 };
 use runmat_runtime::context::{
     ClipboardRequest, ClipboardResponse, ExternalWebLaunch, ExternalWebTarget, HostInteraction,
-    InputDialogRequest, InputDialogResponse, QuestionDialogRequest, QuestionDialogResponse,
+    InputDialogRequest, InputDialogResponse, PropertyInspectorRequest, PropertyInspectorResponse,
+    QuestionDialogRequest, QuestionDialogResponse,
     RuntimeHostService, RuntimeServiceFuture,
 };
 use runmat_runtime::{interaction::InteractionResponse, RuntimeError};
@@ -32,6 +33,7 @@ pub(crate) struct JsDialogHost {
     input: RefCell<Option<js_sys::Function>>,
     clipboard: RefCell<Option<js_sys::Function>>,
     external_web: RefCell<Option<js_sys::Function>>,
+    inspector: RefCell<Option<js_sys::Function>>,
 }
 
 impl JsDialogHost {
@@ -65,6 +67,12 @@ impl JsDialogHost {
     }
     pub(crate) fn set_external_web_handler(&self, handler: Option<js_sys::Function>) {
         self.external_web.replace(handler);
+    }
+    pub(crate) fn set_inspector_handler(&self, handler: Option<js_sys::Function>) {
+        self.inspector.replace(handler);
+    }
+    pub(crate) fn inspector_handler(&self) -> Option<js_sys::Function> {
+        self.inspector.borrow().clone()
     }
     pub(crate) fn external_web_handler(&self) -> Option<js_sys::Function> {
         self.external_web.borrow().clone()
@@ -159,6 +167,16 @@ impl RuntimeHostService for JsDialogHost {
             HostRequestKind::Clipboard,
         )
     }
+    fn request_property_inspector(
+        &self,
+        request: Rc<PropertyInspectorRequest>,
+    ) -> RuntimeServiceFuture<Result<PropertyInspectorResponse, RuntimeError>> {
+        present_on_host(
+            self.inspector_handler(),
+            request,
+            HostRequestKind::Inspector,
+        )
+    }
     fn launch_external_web(
         &self,
         target: ExternalWebTarget,
@@ -177,6 +195,7 @@ enum HostRequestKind {
     Input,
     Clipboard,
     ExternalWeb,
+    Inspector,
 }
 
 impl HostRequestKind {
@@ -186,6 +205,7 @@ impl HostRequestKind {
             Self::Input => "input dialog",
             Self::Clipboard => "clipboard operation",
             Self::ExternalWeb => "external browser launch",
+            Self::Inspector => "Property Inspector",
         }
     }
 
@@ -207,6 +227,10 @@ impl HostRequestKind {
                 "The active host does not provide external browser launches",
                 "RunMat:host:ExternalWebUnavailable",
             ),
+            Self::Inspector => (
+                "The selected host does not provide a Property Inspector",
+                "RunMat:host:PropertyInspectorUnavailable",
+            ),
         };
         runmat_runtime::build_runtime_error(message)
             .with_identifier(identifier)
@@ -218,6 +242,7 @@ impl HostRequestKind {
             Self::Input => "RunMat:host:InputDialogFailed",
             Self::Clipboard => "RunMat:host:ClipboardFailed",
             Self::ExternalWeb => "RunMat:host:ExternalWebFailed",
+            Self::Inspector => "RunMat:host:PropertyInspectorFailed",
         };
         runmat_runtime::build_runtime_error(message)
             .with_identifier(identifier)

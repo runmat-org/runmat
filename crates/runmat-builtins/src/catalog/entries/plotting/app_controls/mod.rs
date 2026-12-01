@@ -29,6 +29,8 @@ mod uibuttongroup;
 pub use uibuttongroup::*;
 mod uistyle;
 pub use uistyle::*;
+mod inspect;
+pub use inspect::*;
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &UILABEL_CATALOG_ENTRY,
@@ -46,4 +48,5 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &UISTYLE_CATALOG_ENTRY,
     &ADDSTYLE_CATALOG_ENTRY,
     &REMOVESTYLE_CATALOG_ENTRY,
+    &INSPECT_CATALOG_ENTRY,
 ];

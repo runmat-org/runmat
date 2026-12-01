@@ -1701,3 +1701,71 @@ assert(f1 ~= f2 && strcmp(f1.Name, 'First') && strcmp(f2.Name, 'Second'));
     )
     .await;
 }
+
+/// inspect, inspect(h), inspect([h1 h2]), a deleted handle and inspect -close
+/// reach the browser host's Property Inspector handler with the shown rows.
+#[wasm_bindgen_test(async)]
+async fn inspect_requests_reach_the_browser_property_inspector() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let handler = js_sys::Function::new_with_args(
+        "request, signal",
+        "globalThis.__runmatInspector = globalThis.__runmatInspector || [];\
+         globalThis.__runmatInspector.push(JSON.stringify(request));\
+         return {kind: request.kind === 'close' ? 'closed' : 'shown'};",
+    );
+    runtime
+        .set_property_inspector_handler(handler.into())
+        .expect("install the Property Inspector handler");
+    let script = r#"
+close all;
+inspect
+f1 = figure('Name', 'One', 'Visible', 'off');
+f2 = figure('Name', 'Two', 'Visible', 'off');
+inspect(f1)
+inspect([f1 f2])
+close(f2);
+try
+    inspect(f2);
+    error('inspect accepted a deleted figure');
+catch err
+    assert(strcmp(err.identifier, 'RunMat:inspect:InvalidObject'), err.identifier);
+end
+inspect -close
+disp('inspect-ok');
+"#;
+    let payload = shared::execute_script_with_runtime(&runtime, script).await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    assert!(shared::stdout_text(&payload).contains("inspect-ok"));
+    let recorded = js_sys::Reflect::get(&js_sys::global(), &"__runmatInspector".into()).unwrap();
+    let requests: Vec<serde_json::Value> = js_sys::Array::from(&recorded)
+        .iter()
+        .map(|text| serde_json::from_str(&text.as_string().unwrap()).unwrap())
+        .collect();
+    assert_eq!(requests.len(), 4, "{requests:?}");
+    assert_eq!(requests[0]["kind"], "open");
+    assert_eq!(requests[0]["types"], serde_json::json!([]));
+    let name = |request: &serde_json::Value| {
+        request["properties"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["name"] == "Name")
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(requests[1]["types"], serde_json::json!(["figure"]));
+    assert_eq!(name(&requests[1])["value"], "One");
+    assert_eq!(name(&requests[1])["editable"], true);
+    assert_eq!(
+        requests[2]["types"],
+        serde_json::json!(["figure", "figure"])
+    );
+    assert!(
+        name(&requests[2])
+            .get("value")
+            .is_none_or(|value| value.is_null()),
+        "different names show as mixed: {:?}",
+        requests[2]
+    );
+    assert_eq!(requests[3]["kind"], "close");
+}

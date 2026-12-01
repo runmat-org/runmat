@@ -199,3 +199,78 @@ disp(1);
         "surf animation rendered insufficient color variation: {sampled_colors}"
     );
 }
+
+/// Every slice example on the MATLAB R2026a reference page, plus the catalog
+/// examples, draws Surface planes into a presented browser canvas. slice
+/// output is a plain Figure, so it uses the ordinary plot surface present path
+/// of a GPU session; the app-figure path of the CPU `app_controls_browser`
+/// suite renders only empty or host-line Figures without device access.
+#[wasm_bindgen_test(async)]
+async fn slice_reference_examples_render_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options(true))
+        .await
+        .expect("initialize wasm runtime");
+    let canvas = create_canvas(640, 480);
+    let surface = runmat_wasm::create_plot_surface(canvas.clone().into())
+        .await
+        .unwrap_or_else(|err| {
+            panic!(
+                "slice examples need a canvas-compatible WebGPU adapter: {}",
+                js_error_text(&err)
+            )
+        });
+    let examples = [
+        (
+            "r2026a-volume-along-slices",
+            "[X,Y,Z] = meshgrid(-2:.2:2);\nV = X.*exp(-X.^2-Y.^2-Z.^2);\nxslice = [-1.2,0.8,2];\nyslice = [];\nzslice = 0;\nslice(X,Y,Z,V,xslice,yslice,zslice)\nassert(numel(get(gca,'Children')) == 4);",
+        ),
+        (
+            "r2026a-volume-along-surface",
+            "[X,Y,Z] = meshgrid(-5:0.2:5);\nV = X.*exp(-X.^2-Y.^2-Z.^2);\n[xsurf,ysurf] = meshgrid(-2:0.2:2);\nzsurf = xsurf.^2-ysurf.^2;\nslice(X,Y,Z,V,xsurf,ysurf,zsurf)\nassert(numel(get(gca,'Children')) == 1);",
+        ),
+        (
+            "r2026a-interpolation-method",
+            "[X,Y,Z] = meshgrid(-2:2);\nV = X.*exp(-X.^2-Y.^2-Z.^2);\nxslice = 0.8;\nyslice = [];\nzslice = [];\nslice(X,Y,Z,V,xslice,yslice,zslice,'nearest')\nassert(numel(get(gca,'Children')) == 1);",
+        ),
+        (
+            "catalog-single-plane",
+            "V = ones(2,2,2); s = slice(V,1.5,[],[]);\nassert(isequal(get(s,'CData'),ones(2)));",
+        ),
+        (
+            "catalog-several-planes",
+            "V = reshape(1:12,[2 3 2]); slice(V,[1.25 2.75],[],[1.25;1.75]);\nassert(numel(get(gca,'Children')) == 4);",
+        ),
+        (
+            "catalog-assigned-planes",
+            "[X,Y,Z] = meshgrid(-2:.2:2); V = X.*exp(-X.^2-Y.^2-Z.^2); s = slice(X,Y,Z,V,[-1.2 .8 2],2,[-2 -.2]);\nassert(isequal(size(s),[6 1])); assert(all(get(s(4),'YData') == 2, 'all'));",
+        ),
+        (
+            "catalog-outside-plane",
+            "V = reshape(1:8,[2 2 2]); s = slice(V,5,[],[]);\nassert(all(isnan(get(s,'CData')), 'all'));",
+        ),
+        (
+            "all-empty-locations",
+            "V = reshape(1:8,[2 2 2]); s = slice(V,[],[],[]);\nassert(isempty(s));",
+        ),
+    ];
+    for (name, program) in examples {
+        let script = format!("close all;\n{program}\ndisp('slice-example-ok');\n");
+        let payload = shared::execute_script_with_runtime(&runtime, &script).await;
+        if let Some(err) = payload.error {
+            panic!("{name}: {}", err.message);
+        }
+        assert!(
+            shared::stdout_text(&payload).contains("slice-example-ok"),
+            "{name}: the example did not finish"
+        );
+        runmat_wasm::present_surface(surface)
+            .unwrap_or_else(|err| panic!("{name}: present: {}", js_error_text(&err)));
+        let url = canvas.to_data_url().expect("encode the presented canvas");
+        web_sys::console::log_1(&format!("RUNMAT_UI_SHOT slice-{name} {url}").into());
+        let (nonzero, colors) = rendered_pixel_stats(&canvas).await;
+        assert!(
+            nonzero > 0 && colors > 2,
+            "{name}: the canvas shows the figure (nonzero={nonzero}, colors={colors})"
+        );
+    }
+}

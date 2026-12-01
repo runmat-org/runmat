@@ -539,7 +539,6 @@ fn unsupported_slice_geometry_refuses_before_creating_or_clearing_a_scene() {
     let _guard = crate::builtins::plotting::tests::lock_plot_registry();
     state::reset_plot_state();
     for args in [
-        vec![volume(), empty(), empty(), empty()],
         vec![
             volume(),
             Value::Num(1.5),
@@ -570,4 +569,19 @@ fn unsupported_slice_geometry_refuses_before_creating_or_clearing_a_scene() {
     assert!(invoke(vec![volume(), Value::Num(f64::NAN), empty(), empty()]).is_err());
     assert_eq!(state::current_figure_revision(handle), before);
     assert_eq!(state::clone_figure(handle).unwrap().len(), 0);
+}
+
+#[test]
+fn all_empty_locations_draw_nothing_and_return_an_empty_array() {
+    runmat_gc::gc_test_context(|| {
+        let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+        state::reset_plot_state();
+        let handle = hidden();
+        let output = invoke(vec![volume(), empty(), empty(), empty()]).unwrap();
+        match output.value() {
+            Value::Tensor(tensor) => assert_eq!(tensor.shape(), &[0, 0]),
+            other => panic!("expected [], got {other:?}"),
+        }
+        assert_eq!(state::clone_figure(handle).unwrap().len(), 0);
+    });
 }

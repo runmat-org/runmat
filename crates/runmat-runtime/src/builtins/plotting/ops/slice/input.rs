@@ -149,11 +149,7 @@ pub(super) fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResul
                 selected.push(Query::Plane { axis, location });
             }
         }
-        if selected.is_empty() {
-            return Err(invalid(
-                "slice: empty-all-plane geometry is not yet implemented",
-            ));
-        }
+        // All-empty locations draw no planes; MATLAB returns an empty array.
         selected
     } else {
         validate_surface_query(&query, &bounds)?;

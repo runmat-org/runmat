@@ -16,7 +16,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "A vector can select several planes on each axis, such as s = slice(V,[1.25 2.75],[],[1.25;1.75]). Every plane is prepared before one scene update. The output is a column of Surface objects: the x planes first, then the y planes, then the z planes, each in the order given. A general-surface call returns one Surface.",
         ] },
         BuiltinDocumentationSection { heading: "Current limits", paragraphs: &[
-            "RunMat rejects all-empty slice locations, singleton volume dimensions and nonfinite query coordinates before changing graphics.",
+            "When xslice, yslice and zslice are all empty, slice draws no plane and returns []. RunMat rejects singleton volume dimensions and nonfinite query coordinates before changing graphics.",
             "GPU and distributed inputs are not implemented here. MATLAB accepts those inputs and executes slice on the client. Complete finite managed scratch and retained graphics ownership are also unavailable; managed calls refuse through the shared chart admission boundary before extraction or scene mutation.",
             "Presentation can fail after a valid scene is committed. Such a failure retains the scene and must not be retried as an interpolation or provider fallback.",
         ] },

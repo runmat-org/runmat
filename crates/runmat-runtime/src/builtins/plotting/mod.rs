@@ -92,6 +92,8 @@ pub(crate) mod drawnow;
 pub(crate) mod movegui;
 #[path = "ops/uistyle.rs"]
 pub(crate) mod uistyle;
+#[path = "ops/inspect.rs"]
+pub(crate) mod inspect;
 #[path = "ops/errorbar.rs"]
 pub(crate) mod errorbar;
 #[path = "ops/fcontour.rs"]

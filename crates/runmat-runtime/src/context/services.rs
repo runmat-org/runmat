@@ -672,6 +672,15 @@ pub trait RuntimeHostService {
         Box::pin(async { Err(super::host_dialog::input_unavailable()) })
     }
 
+    /// Show, replace or close the application's Property Inspector. The
+    /// panel is not modal: answer once it is shown or closed.
+    fn request_property_inspector(
+        &self,
+        _request: Rc<super::PropertyInspectorRequest>,
+    ) -> RuntimeServiceFuture<Result<super::PropertyInspectorResponse, RuntimeError>> {
+        Box::pin(async { Err(super::host_inspector::unavailable()) })
+    }
+
     /// Clipboard authority is explicitly installed by the owning application.
     /// Start on first poll and retire queued work on drop. Once a platform has
     /// accepted a write, cancellation cannot promise to undo that OS effect.

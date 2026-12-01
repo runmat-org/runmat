@@ -142,6 +142,7 @@ mod foreign_callback_lineage;
 pub mod host_allocation;
 mod host_clipboard;
 mod host_dialog;
+mod host_inspector;
 mod host_document;
 pub mod host_effect;
 mod host_secret_vault;
@@ -327,6 +328,12 @@ pub(crate) use host_clipboard::{
     request as request_clipboard, unavailable as clipboard_unavailable,
 };
 pub use host_clipboard::{ClipboardRequest, ClipboardResponse};
+pub(crate) use host_inspector::{
+    request as request_property_inspector, unavailable as property_inspector_unavailable,
+};
+pub use host_inspector::{
+    PropertyInspectorRequest, PropertyInspectorResponse, PropertyInspectorRow,
+};
 pub(crate) use host_dialog::{
     ask_question, input_unavailable, question_unavailable, request_input, select_directory,
     select_file_open, select_file_save,

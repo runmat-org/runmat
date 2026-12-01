@@ -60,6 +60,15 @@ async fn slice_with_runtime(
     // MATLAB's slice returns one Surface per plane as a column, x planes
     // first, then y, then z, each in the caller's order.
     let count = parsed.queries.len();
+    if count == 0 {
+        // MATLAB's slice with xslice, yslice and zslice all empty draws no
+        // plane and returns []. The target is still resolved so an invalid
+        // or deleted axes argument reports the same error as other calls.
+        target.resolve("slice")?;
+        work.check()?;
+        let empty = Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).map_err(invalid)?);
+        return RootedValue::new(empty).map_err(|source| source.into_runtime_error());
+    }
 
     // Sample the original query geometry with the canonical increasing ndgrid.
     // The interpolant axes follow V's row, column and page order: Y, X, Z.
