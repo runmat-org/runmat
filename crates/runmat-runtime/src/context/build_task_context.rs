@@ -1128,6 +1128,7 @@ fn plan_index_methods(
 }
 
 /// The patterns and root folder of a FileCollection value.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn file_collection_parts(value: &Value) -> BuiltinResult<(Vec<String>, String)> {
     match value {
         Value::Object(object) if object.class_name().is(incremental::FILES) => {
@@ -1147,6 +1148,7 @@ pub(crate) fn file_collection_parts(value: &Value) -> BuiltinResult<(Vec<String>
 }
 
 /// Create a FileCollection for `files(plan, paths)`.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn plan_file_collection(
     runtime: &RuntimeContext,
     plan: &Value,
@@ -1165,6 +1167,7 @@ pub(crate) fn plan_file_collection(
 /// Create a FileCollection from patterns and the root folder they resolve
 /// against: `FileCollection.fromPaths` (no root) and `replace` (the source
 /// collection's root).
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn new_file_collection(
     runtime: &RuntimeContext,
     root: &str,

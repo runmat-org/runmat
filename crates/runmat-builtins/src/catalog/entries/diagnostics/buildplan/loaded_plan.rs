@@ -174,14 +174,14 @@ pub(super) const FILE_COLLECTION_REPLACE_ENTRY: BuiltinCatalogEntry = plan_metho
     "matlab.buildtool.io.filecollection.replace",
     "Return a file collection whose paths and wildcard patterns have one substring replaced.",
     &REPLACE_DESCRIPTOR,
-    &[EffectKind::MayThrow],
+    &[EffectKind::MaySuspend, EffectKind::MayThrow],
 );
 pub(super) const FILE_COLLECTION_FROM_PATHS_ENTRY: BuiltinCatalogEntry = plan_method(
     "matlab.buildtool.io.FileCollection.fromPaths",
     "matlab.buildtool.io.filecollection.frompaths",
     "Create a file collection from paths and wildcard patterns of files and folders.",
     &FROM_PATHS_DESCRIPTOR,
-    &[EffectKind::MayThrow],
+    &[EffectKind::MaySuspend, EffectKind::MayThrow],
 );
 pub(super) const PLAN_FILES_ENTRY: BuiltinCatalogEntry = plan_method(
     "matlab.buildtool.Plan.files",
