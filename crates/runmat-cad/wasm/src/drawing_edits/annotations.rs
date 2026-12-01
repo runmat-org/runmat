@@ -148,6 +148,9 @@ fn measured(
         (DimensionStyle::Linear | DimensionStyle::Aligned, [a, b]) => {
             values::linear(a, b).ok_or_else(none)
         }
+        (DimensionStyle::Linear | DimensionStyle::Aligned, [_]) => Err(model(
+            "a tolerance goes on the distance between two edges or on a hole's size; this dimension measures one line's length",
+        )),
         _ => Err(model(
             "a tolerance goes on a linear, radius or diameter dimension",
         )),
@@ -424,7 +427,7 @@ pub fn edit(
                     None => view_of(&d, values, &[])?,
                 };
                 let label = text(values, "label", "A1").trim().to_uppercase();
-                others.push(pmi::add_target(
+                others.extend(pmi::add_target(
                     &d,
                     &view,
                     on,
@@ -449,7 +452,7 @@ pub fn edit(
                     Some(v) => v,
                     None => view_of(&d, values, &[])?,
                 };
-                others.push(pmi::add_finish(
+                others.extend(pmi::add_finish(
                     &d,
                     &view,
                     on.clone(),

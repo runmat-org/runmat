@@ -782,3 +782,212 @@ fn edit_reopens_an_annotation_or_a_table_and_confirm_changes_it_in_place() {
     assert_eq!(after.tables.len(), 1);
     assert_eq!(after.tables[0].name, table);
 }
+
+/// Reopens `id` and confirms it with `change` applied to its values: the drawing and part as
+/// Confirm leaves them, the summary, and the form it reopened.
+fn confirm_edit(
+    b: &mut Bench,
+    id: &str,
+    change: impl FnOnce(&mut Values),
+) -> (crate::feature_form::Form, String) {
+    let form = reopen::item_form(PATH, &b.text, &b.files, id).unwrap();
+    let mut values = form.values.clone();
+    change(&mut values);
+    let (edits, summary) =
+        reopen::replace(PATH, &b.text, &b.files, &form.command, &values, &[], id)
+            .unwrap()
+            .unwrap_or_else(|e| panic!("{id}: {e}"));
+    for (path, old, change) in edits {
+        // Each file's change is an edit of its text as it stood.
+        let mut applied = old.clone();
+        for e in change.edits.iter().rev() {
+            applied.replace_range(e.span.start..e.span.end, &e.text);
+        }
+        assert_eq!(applied, change.source, "{id}: the edits of {path}");
+        if path == PATH {
+            b.text = change.source;
+        } else {
+            assert_eq!(b.files.get(&path), Some(&old), "{id}: {path} as it stood");
+            b.files.insert(path, change.source);
+        }
+    }
+    (form, summary)
+}
+
+fn pmi(b: &Bench) -> runmat_cad::pmi::PmiSet {
+    runmat_cad::syntax::parse_part(PART, &b.files[PART])
+        .document
+        .unwrap()
+        .pmi
+}
+
+#[test]
+fn edit_reopens_pmi_annotations_from_the_part_and_confirm_rewrites_the_part() {
+    use runmat_cad::drawing::AnnotationKind as K;
+    let mut b = Bench::new();
+    b.run(
+        "drawing.standard-3",
+        json!({ "model": "bracket.part", "projection": "third" }),
+        &[],
+    );
+    b.run(
+        "drawing.datum",
+        json!({ "label": "A", "attach": [edge("front", NEAR)] }),
+        &[],
+    );
+    b.run(
+        "drawing.gdt",
+        json!({ "frame": "position|⌀0.1(M)|A", "attach": [edge("top", HOLE)] }),
+        &[],
+    );
+    b.run(
+        "drawing.datum-target",
+        json!({ "label": "A1", "shape": "circle", "size": 4, "attach": [edge("front", NEAR)] }),
+        &[],
+    );
+    b.run(
+        "drawing.surface-finish",
+        json!({ "ra": 0.8, "attach": [edge("front", TOP)] }),
+        &[],
+    );
+    b.run(
+        "drawing.smart-dimension",
+        json!({ "items": [edge("top", HOLE)], "tolerance": "fit", "fit": "H7" }),
+        &[],
+    );
+    b.run(
+        "drawing.chain",
+        json!({ "items": [edge("front", LEFT), edge("front", RIGHT)] }),
+        &[],
+    );
+    b.run(
+        "drawing.baseline",
+        json!({ "base": [edge("front", LEFT)], "items": [edge("front", RIGHT)] }),
+        &[],
+    );
+    let id_of = |b: &Bench, f: &dyn Fn(&K) -> bool| {
+        let a = b.document().annotations.into_iter().find(|a| f(&a.kind));
+        format!("annotation:{}", a.expect("the annotation").id)
+    };
+    let count = |b: &Bench| b.document().annotations.len();
+    let n = count(&b);
+
+    // The frame reads back as the form writes it; a new zone rewrites the part's tolerance.
+    let gdt = id_of(&b, &|k| matches!(k, K::Gdt { .. }));
+    let (form, _) = confirm_edit(&mut b, &gdt, |v| {
+        v.insert("frame".into(), json!("position|⌀0.2(M)|A"));
+    });
+    assert_eq!(form.command, "drawing.gdt");
+    assert_eq!(form.values["frame"], json!("position|⌀0.1(M)|A"));
+    assert_eq!(form.values["attach"], json!([edge("top", HOLE)]));
+    let p = pmi(&b);
+    assert_eq!(p.tolerances.len(), 1, "the tolerance is replaced, not added");
+    let zone = runmat_cad::units::length_mm(&p.tolerances[0].tolerance).unwrap();
+    assert!((zone - 0.2).abs() < 1.0e-9, "{zone}");
+    assert_eq!(count(&b), n);
+
+    // The datum moves to another face; the frame that cites it still finds it.
+    let datum = id_of(&b, &|k| matches!(k, K::DatumSymbol { .. }));
+    let (form, _) = confirm_edit(&mut b, &datum, |v| {
+        v.insert("attach".into(), json!([edge("front", FAR)]));
+    });
+    assert_eq!(form.values["label"], json!("A"));
+    let p = pmi(&b);
+    assert_eq!(p.datums.len(), 1);
+    assert_eq!(p.datums[0].on, reference(FAR).unwrap());
+    // A new label would leave the frame citing a datum the part no longer declares.
+    let form = reopen::item_form(PATH, &b.text, &b.files, &datum).unwrap();
+    let mut values = form.values.clone();
+    values.insert("label".into(), json!("B"));
+    let refused = reopen::replace(PATH, &b.text, &b.files, &form.command, &values, &[], &datum)
+        .unwrap()
+        .unwrap_err();
+    assert!(refused.to_string().contains("cites datum A"), "{refused}");
+
+    // The target's shape and size read back; Confirm unchanged leaves the part as it was.
+    let target = id_of(&b, &|k| matches!(k, K::DatumTarget { .. }));
+    let part = b.files[PART].clone();
+    let (form, _) = confirm_edit(&mut b, &target, |_| {});
+    assert_eq!(form.values["label"], json!("A1"));
+    assert_eq!(form.values["shape"], json!("circle"));
+    assert_eq!(form.values["size"], json!(4.0));
+    assert_eq!(pmi(&b), runmat_cad::syntax::parse_part(PART, &part).document.unwrap().pmi);
+
+    // The finish's Ra reads back in µm; a new Ra replaces the part's finish.
+    let finish = id_of(&b, &|k| matches!(k, K::SurfaceFinish { .. }));
+    let (form, _) = confirm_edit(&mut b, &finish, |v| {
+        v.insert("ra".into(), json!("3.2"));
+    });
+    assert_eq!(form.values["ra"], json!("0.8"));
+    let p = pmi(&b);
+    assert_eq!(p.finishes.len(), 1);
+    let ra = runmat_cad::units::length_mm(&p.finishes[0].ra).unwrap();
+    assert!((ra - 0.0032).abs() < 1.0e-9, "{ra}");
+
+    // A toleranced dimension reopens with its fit; a plus/minus replaces it.
+    let dim = id_of(&b, &|k| matches!(k, K::Dimension { pmi: Some(_), .. }));
+    let (form, _) = confirm_edit(&mut b, &dim, |v| {
+        v.insert("tolerance".into(), json!("symmetric"));
+        v.insert("plus".into(), json!(0.05));
+    });
+    assert_eq!(form.values["tolerance"], json!("fit"));
+    assert_eq!(form.values["fit"], json!("H7"));
+    let p = pmi(&b);
+    assert_eq!(p.sizes.len(), 1);
+    assert_eq!(p.sizes[0].fit, None);
+
+    // Chain and baseline dimensions reopen their own commands.
+    let chain = id_of(&b, &|k| {
+        matches!(k, K::Dimension { style: runmat_cad::drawing::DimensionStyle::Chain, .. })
+    });
+    let (form, _) = confirm_edit(&mut b, &chain, |_| {});
+    assert_eq!(form.command, "drawing.chain");
+    assert_eq!(form.values["items"], json!([edge("front", LEFT), edge("front", RIGHT)]));
+    let baseline = id_of(&b, &|k| {
+        matches!(k, K::Dimension { style: runmat_cad::drawing::DimensionStyle::Baseline, .. })
+    });
+    let (form, _) = confirm_edit(&mut b, &baseline, |_| {});
+    assert_eq!(form.command, "drawing.baseline");
+    assert_eq!(form.values["base"], json!([edge("front", LEFT)]));
+    assert_eq!(count(&b), n, "every edit changed its annotation in place");
+
+    // A target or finish the part has already, on the same face, is shown again as it is.
+    let before = b.files[PART].clone();
+    b.run(
+        "drawing.datum-target",
+        json!({ "label": "A1", "shape": "circle", "size": 4, "attach": [edge("front", NEAR)] }),
+        &[],
+    );
+    b.run(
+        "drawing.surface-finish",
+        json!({ "ra": 3.2, "attach": [edge("front", TOP)] }),
+        &[],
+    );
+    assert_eq!(b.files[PART], before);
+    assert!(b
+        .try_run(
+            "drawing.datum-target",
+            json!({ "label": "A1", "shape": "point", "attach": [edge("front", NEAR)] }),
+            &[],
+        )
+        .is_err());
+}
+
+#[test]
+fn delete_takes_a_sheet_with_its_views_and_keeps_the_last_sheet() {
+    let mut b = Bench::new();
+    b.run(
+        "drawing.standard-3",
+        json!({ "model": "bracket.part", "projection": "third" }),
+        &[],
+    );
+    b.run("sheet.add", json!({ "size": "a4" }), &[]);
+    // The only sheet stays; a second goes with what is on it.
+    assert!(b
+        .try_run("drawing.delete", json!({}), &["sheet:s1", "sheet:s2"])
+        .is_err());
+    b.run("drawing.delete", json!({}), &["sheet:s1"]);
+    let d = b.document();
+    assert_eq!(d.sheets.len(), 1);
+    assert!(d.views.is_empty(), "the views on s1 went with it");
+}

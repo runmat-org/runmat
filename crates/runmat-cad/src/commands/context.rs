@@ -176,10 +176,11 @@ pub(super) fn add(catalog: &mut Catalog) {
             .desc("Hide the view on the sheet; its dimensions stay with it.")
             .when(selected(&[K::View]))
             .edit(edit(EditOp::Set, Section::Views).item("hidden")),
-        // The canvas runs it: the command that made the annotation or table reopens, filled from
-        // it, and Confirm changes that item in place (the drawing's side of the part's Edit feature).
+        // The canvas runs it: the command that made the annotation, table or sheet reopens,
+        // filled from it, and Confirm changes that item in place (the drawing's side of the
+        // part's Edit feature).
         cmd("drawing.edit", "Edit", "edit", D)
-            .desc("Reopen the command that made the annotation or table, filled with its inputs.")
+            .desc("Reopen the command that made the annotation, table or sheet, filled with its inputs.")
             .when(selected_one(&[K::Annotation, K::DrawingDimension, K::Table]))
             .on(&[K::Annotation, K::DrawingDimension, K::Table])
             .edit(view_action("edit_feature")),
@@ -596,6 +597,20 @@ pub(super) fn add(catalog: &mut Catalog) {
             vec![
                 vec![c("drawing.edit")],
                 vec![c("drawing.move"), c("drawing.align")],
+                vec![c("design.show-source"), c("design.copy-reference")],
+                vec![c("drawing.delete")],
+            ],
+        ),
+        // A sheet: Delete takes the sheet and everything drawn on it.
+        context_menu(
+            K::Sheet,
+            D,
+            &[
+                "design.show-source",
+                "design.copy-reference",
+                "drawing.delete",
+            ],
+            vec![
                 vec![c("design.show-source"), c("design.copy-reference")],
                 vec![c("drawing.delete")],
             ],

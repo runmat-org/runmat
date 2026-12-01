@@ -308,7 +308,9 @@ pub fn declare_datum(pmi: &mut PmiSet, label: &str, on: &Reference) -> Result<bo
     Ok(true)
 }
 
-/// Declares datum target `label` (`A1`: datum A, target 1) of `shape` on `on`.
+/// Declares datum target `label` (`A1`: datum A, target 1) of `shape` on `on`. A target the part
+/// declares already, the same shape on the same face, is shown as it is (another drawing of the
+/// part shows the same target): the part doesn't change.
 pub fn add_target(
     d: &Drawing,
     view: &str,
@@ -316,7 +318,7 @@ pub fn add_target(
     label: &str,
     shape: &str,
     size: f64,
-) -> Result<FileEdit, EditFailure> {
+) -> Result<Option<FileEdit>, EditFailure> {
     let split = label.find(|c: char| c.is_ascii_digit()).ok_or_else(|| {
         model(format!(
             "write the target as its datum and number (A1), not `{label}`"
@@ -342,13 +344,22 @@ pub fn add_target(
     };
     let (file, text) = part_of(d, view)?;
     let datum = datum.to_uppercase();
-    Ok(edit_pmi(&file, text, |pmi| {
-        if pmi
-            .targets
+    let declared = |pmi: &PmiSet| {
+        pmi.targets
             .iter()
-            .any(|t| t.datum == datum && t.index == index)
-        {
-            return Err(model(format!("the part has target {datum}{index} already")));
+            .find(|t| t.datum == datum && t.index == index)
+            .cloned()
+    };
+    if let Some(t) = parse_part(&file, text).document.and_then(|p| declared(&p.pmi)) {
+        if t.shape == shape && t.on == on {
+            return Ok(None);
+        }
+    }
+    Ok(Some(edit_pmi(&file, text, |pmi| {
+        if declared(pmi).is_some() {
+            return Err(model(format!(
+                "the part has target {datum}{index} already, on another face or of another shape"
+            )));
         }
         pmi.targets.push(DatumTarget {
             datum: datum.clone(),
@@ -358,29 +369,39 @@ pub fn add_target(
         });
         Ok(format!("{datum}{index}"))
     })?
-    .1)
+    .1))
 }
 
-/// Declares a surface finish (Ra in µm) on `on`.
+/// Declares a surface finish (Ra in µm) on `on`. A finish the part declares already on that face
+/// with that Ra is shown as it is: the part doesn't change.
 pub fn add_finish(
     d: &Drawing,
     view: &str,
     on: Reference,
     ra_um: f64,
-) -> Result<FileEdit, EditFailure> {
+) -> Result<Option<FileEdit>, EditFailure> {
     let (file, text) = part_of(d, view)?;
-    Ok(edit_pmi(&file, text, |pmi| {
+    let ra_mm = ra_um / 1000.0;
+    if parse_part(&file, text).document.is_some_and(|p| {
+        p.pmi.finishes.iter().any(|f| {
+            f.on == [on.clone()]
+                && runmat_cad::units::length_mm(&f.ra).is_some_and(|ra| (ra - ra_mm).abs() < 1.0e-9)
+        })
+    }) {
+        return Ok(None);
+    }
+    Ok(Some(edit_pmi(&file, text, |pmi| {
         declare_finish(
             pmi,
             vec![on.clone()],
-            ra_um / 1000.0,
+            ra_mm,
             Removal::Any,
             None,
             None,
             None,
         )
     })?
-    .1)
+    .1))
 }
 
 /// Declares a surface finish of `ra_mm` on `on` in `pmi`, answering its name.
