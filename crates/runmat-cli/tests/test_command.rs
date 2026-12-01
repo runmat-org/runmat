@@ -952,6 +952,11 @@ assert(t.DisableIncremental);
 fc = files(plan, ["source/*.txt" "source/deep"]);
 p = paths(fc);
 assert(numel(p) == 2 && endsWith(p(2), "deep"));
+f = matlab.buildtool.io.FileCollection.fromPaths(["source/a.txt" "source/deep/b.txt"]);
+assert(isequal(paths(f.replace(".txt", ".p")), ["source/a.p" "source/deep/b.p"]));
+assert(isequal(replace(f, "source", "src").paths, ["src/a.txt" "src/deep/b.txt"]));
+g = fc.replace("*.txt", "a.txt");
+assert(numel(g.paths) == 2 && endsWith(g.paths(1), "a.txt"));
 disp('CHECK_DONE');
 "#,
     )

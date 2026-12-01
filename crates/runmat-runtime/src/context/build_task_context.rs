@@ -1121,19 +1121,7 @@ fn plan_index_methods(
             .collect();
     }
     if class == incremental::FILES {
-        let name = runmat_types::MethodName("paths".to_owned());
-        let declaration = crate::class_registry::RuntimeMethod {
-            name: name.clone(),
-            display: None,
-            is_static: false,
-            is_abstract: false,
-            is_sealed: true,
-            access: MemberAccess::Public,
-            function_name: format!("{}.paths", class.display_name()),
-            implicit_class_argument: None,
-            role: runmat_types::ClassMethodRole::Ordinary,
-        };
-        return [(name, declaration)].into_iter().collect();
+        return crate::class_registry::standard_runtime_methods(class);
     }
     let _ = class;
     Default::default()
@@ -1172,6 +1160,19 @@ pub(crate) fn plan_file_collection(
     let _guard = runtime.enter();
     ensure_classes(runtime)?;
     incremental::file_collection(runtime, &root, &patterns)
+}
+
+/// Create a FileCollection from patterns and the root folder they resolve
+/// against: `FileCollection.fromPaths` (no root) and `replace` (the source
+/// collection's root).
+pub(crate) fn new_file_collection(
+    runtime: &RuntimeContext,
+    root: &str,
+    patterns: &[String],
+) -> BuiltinResult<RootedValue> {
+    let _guard = runtime.enter();
+    ensure_classes(runtime)?;
+    incremental::file_collection(runtime, root, patterns)
 }
 
 fn invalid(message: impl Into<String>) -> RuntimeError {

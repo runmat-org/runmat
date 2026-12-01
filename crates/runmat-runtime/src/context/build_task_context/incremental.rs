@@ -13,8 +13,7 @@ use runmat_types::StaticClassIdentity;
 use runmat_value::Value;
 use std::path::{Path, PathBuf};
 
-pub(super) const FILES: StaticClassIdentity =
-    StaticClassIdentity::new("matlab.buildtool.io.FileCollection");
+pub(super) const FILES: StaticClassIdentity = runmat_types::standard::BUILD_FILE_COLLECTION;
 pub(super) const PATTERNS: &str = "Patterns";
 pub(super) const ROOT: &str = "RootFolder";
 

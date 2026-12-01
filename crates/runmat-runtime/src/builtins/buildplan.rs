@@ -323,6 +323,11 @@ async fn file_collection_paths(
             "paths requires one FileCollection",
         ));
     };
+    collection_paths(collection).await
+}
+
+/// Expand a collection's patterns through the selected filesystem now.
+async fn collection_paths(collection: &Value) -> BuiltinResult<RootedValue> {
     let (patterns, root) = crate::context::file_collection_parts(collection)?;
     let expanded =
         crate::context::expand_file_patterns(std::path::Path::new(&root), &patterns).await;
@@ -334,6 +339,104 @@ async fn file_collection_paths(
     let array = runmat_value::StringArray::new(names, vec![1, count])
         .map_err(|message| crate::build_runtime_error(message).build())?;
     RootedValue::new(Value::StringArray(array)).map_err(|error| error.into_runtime_error())
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.io.FileCollection.subsref",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn file_collection_subsref(
+    runtime: Option<RuntimeContext>,
+    collection: Value,
+    subscripts: Value,
+) -> BuiltinResult<RootedValue> {
+    let runtime = runtime.as_ref().ok_or_else(required)?;
+    let path = parse_standard_substruct_with_context(Some(runtime), &subscripts)?;
+    protocol::execute_owned_subsref_in_context(
+        runtime,
+        collection,
+        path,
+        |collection, step| async move {
+            match step.selector() {
+                ObjectIndexSelector::Member(name) if name.as_str() == "paths" => {
+                    collection_paths(&collection).await
+                }
+                _ => Err(error(
+                    "RunMat:buildplan:InvalidFileCollection",
+                    "a FileCollection supports fc.paths, paths(fc) and replace(fc, old, new)",
+                )),
+            }
+        },
+        None,
+    )
+    .await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.io.FileCollection.replace",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn file_collection_replace(
+    runtime: Option<RuntimeContext>,
+    requested_outputs: Option<usize>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    let runtime = plan_method_context(runtime)?;
+    validate_plan_method_outputs(requested_outputs)?;
+    let (Some(collection), Some(old), Some(new), 3) = (
+        arguments.first(),
+        arguments.get(1),
+        arguments.get(2),
+        arguments.len(),
+    ) else {
+        return Err(error(
+            "RunMat:buildplan:InvalidFileCollection",
+            "replace requires a FileCollection, the text to replace and its replacement",
+        ));
+    };
+    let (Some(old), Some(new)) = (value_text_scalar_string(old), value_text_scalar_string(new))
+    else {
+        return Err(error(
+            "RunMat:buildplan:InvalidFileCollection",
+            "replace requires text scalars for the old and new text",
+        ));
+    };
+    let (patterns, root) = crate::context::file_collection_parts(collection)?;
+    let replaced = patterns
+        .iter()
+        .map(|pattern| pattern.replace(&old, &new))
+        .collect::<Vec<_>>();
+    crate::context::new_file_collection(&runtime, &root, &replaced)
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.io.FileCollection.fromPaths",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn file_collection_from_paths(
+    runtime: Option<RuntimeContext>,
+    requested_outputs: Option<usize>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let runtime = plan_method_context(runtime)?;
+    validate_plan_method_outputs(requested_outputs)?;
+    let (Some(paths), 1) = (arguments.first(), arguments.len()) else {
+        return Err(error(
+            "RunMat:buildplan:InvalidFileCollection",
+            "fromPaths requires the paths of files and folders",
+        ));
+    };
+    let patterns = crate::context::decode_file_patterns(paths, "paths")?;
+    crate::context::new_file_collection(&runtime, "", &patterns)
 }
 
 fn retain_task_actions(runtime: &RuntimeContext, value: &Value) -> BuiltinResult<Vec<RootedValue>> {

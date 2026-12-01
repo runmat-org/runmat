@@ -22,7 +22,8 @@ pub(crate) use build_task_context::{
 };
 pub(crate) use build_task_context::{
     decode_disable_incremental, decode_file_patterns, file_collection_parts,
-    is_installed_build_task_snapshot_class, missing_build_plan_project, plan_file_collection,
+    is_installed_build_task_snapshot_class, missing_build_plan_project, new_file_collection,
+    plan_file_collection,
 };
 pub use build_task_context::{expand_file_patterns, BuildTaskIncremental};
 mod cancellation_context;

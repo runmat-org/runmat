@@ -283,6 +283,7 @@ mod tests {
             standard::DATETIME,
             standard::CALENDAR_DURATION,
             standard::DL_ARRAY,
+            standard::BUILD_FILE_COLLECTION,
         ] {
             let declaration = runmat_builtins::standard_class_declaration(&class.owned()).unwrap();
             let methods = standard_runtime_methods(class);

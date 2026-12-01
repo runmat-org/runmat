@@ -6,7 +6,10 @@ use runmat_types::{
 };
 
 mod loaded_plan;
-use loaded_plan::{FILE_COLLECTION_PATHS_ENTRY, PLAN_FILES_ENTRY, PLAN_LOAD_ENTRY, PLAN_RUN_ENTRY};
+use loaded_plan::{
+    FILE_COLLECTION_FROM_PATHS_ENTRY, FILE_COLLECTION_PATHS_ENTRY, FILE_COLLECTION_REPLACE_ENTRY,
+    PLAN_FILES_ENTRY, PLAN_LOAD_ENTRY, PLAN_RUN_ENTRY,
+};
 
 const PLAN: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.Plan");
 
@@ -289,6 +292,12 @@ pub const PLAN_SUBSREF_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
     "Read a task by name or a readable Plan property.",
     &SUBSREF,
 );
+pub const FILE_COLLECTION_SUBSREF_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
+    "matlab.buildtool.io.FileCollection.subsref",
+    "matlab.buildtool.io.filecollection.subsref",
+    "Read the paths of a file collection with `fc.paths`.",
+    &SUBSREF,
+);
 pub const PLAN_SUBSASGN_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
     "matlab.buildtool.Plan.subsasgn",
     "matlab.buildtool.plan.subsasgn",
@@ -453,6 +462,7 @@ const PROJECT_IS_LOADED_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &BUILDPLAN_CATALOG_ENTRY,
     &PLAN_SUBSREF_CATALOG_ENTRY,
+    &FILE_COLLECTION_SUBSREF_CATALOG_ENTRY,
     &PLAN_SUBSASGN_CATALOG_ENTRY,
     &TASK_SUBSASGN_CATALOG_ENTRY,
     &TASK_CATALOG_ENTRY,
@@ -461,4 +471,6 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &PLAN_RUN_ENTRY,
     &PLAN_FILES_ENTRY,
     &FILE_COLLECTION_PATHS_ENTRY,
+    &FILE_COLLECTION_REPLACE_ENTRY,
+    &FILE_COLLECTION_FROM_PATHS_ENTRY,
 ];

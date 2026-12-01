@@ -123,6 +123,66 @@ const PATHS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     }],
     ..LOAD_DESCRIPTOR
 };
+const REPLACE_TEXT: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "fc",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "matlab.buildtool.io.FileCollection.",
+    },
+    BuiltinParamDescriptor {
+        name: "old",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Text to replace in each path, as a string scalar or character vector.",
+    },
+    BuiltinParamDescriptor {
+        name: "new",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Replacement text, as a string scalar or character vector.",
+    },
+];
+const REPLACE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "fc2 = replace(fc, old, new)",
+        inputs: REPLACE_TEXT,
+        outputs: COLLECTION,
+    }],
+    ..LOAD_DESCRIPTOR
+};
+const FROM_PATHS_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "paths",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Paths or wildcard patterns of files and folders, relative to the current folder when the collection is used.",
+};
+const FROM_PATHS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "fc = matlab.buildtool.io.FileCollection.fromPaths(paths)",
+        inputs: &[FROM_PATHS_INPUT],
+        outputs: COLLECTION,
+    }],
+    ..LOAD_DESCRIPTOR
+};
+pub(super) const FILE_COLLECTION_REPLACE_ENTRY: BuiltinCatalogEntry = plan_method(
+    "matlab.buildtool.io.FileCollection.replace",
+    "matlab.buildtool.io.filecollection.replace",
+    "Return a file collection whose paths and wildcard patterns have one substring replaced.",
+    &REPLACE_DESCRIPTOR,
+    &[EffectKind::MayThrow],
+);
+pub(super) const FILE_COLLECTION_FROM_PATHS_ENTRY: BuiltinCatalogEntry = plan_method(
+    "matlab.buildtool.io.FileCollection.fromPaths",
+    "matlab.buildtool.io.filecollection.frompaths",
+    "Create a file collection from paths and wildcard patterns of files and folders.",
+    &FROM_PATHS_DESCRIPTOR,
+    &[EffectKind::MayThrow],
+);
 pub(super) const PLAN_FILES_ENTRY: BuiltinCatalogEntry = plan_method(
     "matlab.buildtool.Plan.files",
     "matlab.buildtool.plan.files",
@@ -172,6 +232,7 @@ const fn plan_run_entry() -> BuiltinCatalogEntry {
                 paragraphs: &[
                     "A task that declares `Inputs` or `Outputs` runs only when it is out of date. After a successful run, RunMat records a digest of the task's input and output files, its name and the BuildFile text in the `.buildtool` folder under the plan root. The next run skips the task when the digest is unchanged and every declared output exists, and the task result reports `UpToDate` as true with skip reason `UpToDate`.",
                     "Set `DisableIncremental` to true to run a task every time. A task with no `Inputs` and no `Outputs` always runs, and so does a task that receives task arguments.",
+                    "Assign text to `Inputs` or `Outputs`, or a file collection from `files(plan, paths)` or `matlab.buildtool.io.FileCollection.fromPaths(paths)`. `paths` lists the files and folders a collection matches when it is called. `replace` returns a collection with one substring replaced in each path and pattern, so `plan(\"pcode\").Outputs = plan(\"pcode\").Inputs.replace(\".m\", \".p\")` declares one output for each input. A RunMat collection is one value that holds all of its paths; MATLAB returns one collection element per path.",
                 ],
             }],
             ..entry.documentation
