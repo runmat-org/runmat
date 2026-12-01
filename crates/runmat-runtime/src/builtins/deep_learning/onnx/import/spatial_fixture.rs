@@ -584,3 +584,135 @@ fn imports_bcss_convolution_and_pooling_through_both_onnx_apis() {
         false,
     );
 }
+
+/// A fire-module shaped graph (as in squeezenet): one tensor feeds two 1x1
+/// convolutions whose outputs are concatenated along channels, then
+/// Dropout, global average pooling, Flatten and an Add of two branches.
+fn branch_model() -> Vec<u8> {
+    let mut graph = Vec::new();
+    bytes(&mut graph, 2, b"FireWitness");
+    for op in [
+        node("Relu", &["x"], "squeeze", &[]),
+        node("Conv", &["squeeze", "w1"], "expand1", &[]),
+        node("Conv", &["squeeze", "w2"], "expand2", &[]),
+        node(
+            "Concat",
+            &["expand1", "expand2"],
+            "fire",
+            &[attribute("axis", 2, |attr| number(attr, 3, 1))],
+        ),
+        node("Dropout", &["fire"], "dropped", &[]),
+        node("GlobalAveragePool", &["dropped"], "pooled", &[]),
+        node("Flatten", &["pooled"], "features", &[]),
+        node("Relu", &["features"], "rectified", &[]),
+        node("Add", &["features", "rectified"], "y", &[]),
+    ] {
+        bytes(&mut graph, 1, &op);
+    }
+    for (name, dims, data) in [
+        ("w1", vec![2, 2, 1, 1], vec![1., 0., 0., 1.]),
+        ("w2", vec![1, 2, 1, 1], vec![1., 1.]),
+    ] {
+        bytes(
+            &mut graph,
+            5,
+            &encode_initializer(
+                &Initializer {
+                    name: name.into(),
+                    dims,
+                    data: NumericStorage::F64(data),
+                },
+                NumericDType::F64,
+            ),
+        );
+    }
+    bytes(&mut graph, 11, &info("x", &[Some(2), Some(2), Some(2)]));
+    bytes(&mut graph, 12, &info("y", &[Some(3)]));
+    encode_model(graph)
+}
+
+#[test]
+fn imports_branching_onnx_graphs_with_concat_add_and_dropout() {
+    let _provider = runmat_filesystem::provider_override_lock();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("fire.onnx");
+    std::fs::write(&path, branch_model()).unwrap();
+    let file = Value::string(path.to_string_lossy().into_owned());
+    let options = [
+        Value::string("TargetNetwork"),
+        Value::string("dlnetwork"),
+        Value::string("InputDataFormats"),
+        Value::string("BCSS"),
+        Value::string("OutputDataFormats"),
+        Value::string("BC"),
+    ];
+    let args = std::iter::once(file.clone())
+        .chain(options.iter().cloned())
+        .collect::<Vec<_>>();
+    let graph = block_on(call_builtin_async("importONNXLayers", &args)).unwrap();
+    let Value::Object(graph) = graph.value() else {
+        panic!("typed layer graph")
+    };
+    let Some(Value::ObjectArray(layers)) = graph.property("Layers") else {
+        panic!("imported Layers")
+    };
+    let kinds = layers
+        .data()
+        .iter()
+        .map(|layer| match layer {
+            Value::Object(layer) => K::from_identity(layer.class_name()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    for kind in [K::DepthConcatenation, K::Addition, K::Dropout] {
+        assert!(kinds.contains(&Some(kind)), "{kinds:?}");
+    }
+    let network = block_on(call_builtin_async("importONNXNetwork", &args)).unwrap();
+    let Value::Object(network) = network.value() else {
+        panic!("typed dlnetwork")
+    };
+    // Channel 1 holds 1..4 and channel 2 holds 10: the pooled features are
+    // [2.5, 10, 12.5] and the Add of the two branches doubles them.
+    let mut data = vec![1., 2., 3., 4.];
+    data.extend([10.; 4]);
+    let image = Value::Tensor(Tensor::new(data, vec![2, 2, 2, 1]).unwrap());
+    let prediction = block_on(
+        crate::builtins::deep_learning::model::predict_deep_learning_object(
+            network.clone(),
+            image,
+            vec![],
+        ),
+    )
+    .unwrap();
+    let [Value::Tensor(scores)] = prediction.as_slice() else {
+        panic!("branch output")
+    };
+    assert_eq!(scores.shape(), [3, 1]);
+    let values = scores
+        .as_f64_slice()
+        .map(<[f64]>::to_vec)
+        .or_else(|| {
+            scores
+                .as_f32_slice()
+                .map(|values| values.iter().map(|&v| f64::from(v)).collect())
+        })
+        .unwrap();
+    for (actual, expected) in values.iter().zip([5., 20., 25.]) {
+        assert!((actual - expected).abs() < 1e-5, "{values:?}");
+    }
+
+    // A branch that feeds neither a layer nor the output is refused.
+    let mut graph = Vec::new();
+    bytes(&mut graph, 2, b"DanglingWitness");
+    bytes(&mut graph, 1, &node("Relu", &["x"], "unused", &[]));
+    bytes(&mut graph, 1, &node("Elu", &["x"], "y", &[]));
+    bytes(&mut graph, 11, &info("x", &[Some(3)]));
+    bytes(&mut graph, 12, &info("y", &[Some(3)]));
+    std::fs::write(&path, encode_model(graph)).unwrap();
+    let error = block_on(call_builtin_async("importONNXLayers", &[file])).unwrap_err();
+    assert!(
+        error.message().contains("feeds neither another layer"),
+        "{}",
+        error.message()
+    );
+}

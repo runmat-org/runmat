@@ -269,6 +269,7 @@ impl Topology {
                             | K::GroupedConvolution2D
                             | K::MaxPooling2D
                             | K::AveragePooling2D
+                            | K::Dropout
                     )
                 ) && index > 0)
             {

@@ -402,6 +402,11 @@ enum Layer {
     Relu,
     Elu(f64),
     Softmax,
+    Dropout(f64),
+    /// Element-wise sum of N data tensors (ONNX Add, Sum).
+    Addition(usize),
+    /// Channel concatenation of N data tensors (ONNX Concat).
+    Concatenation(usize),
     Classification(Value),
     Regression,
 }
@@ -409,6 +414,8 @@ enum Layer {
 struct NamedLayer {
     name: String,
     layer: Layer,
+    /// The layers that feed this layer, in input order.
+    inputs: Vec<String>,
 }
 
 fn normalize_name(base: &str, fallback: &str, used: &mut BTreeSet<String>) -> String {
@@ -482,18 +489,24 @@ fn admit_graph(
             "incompatible ONNX batch dimensions or element classes",
         ));
     }
-    let mut geometry =
-        Geometry::from_input(input_shape, options.image_input_size.as_ref(), function)?;
+    let geometry = Geometry::from_input(input_shape, options.image_input_size.as_ref(), function)?;
     geometry.check_format(options.input_format, "InputDataFormats", function)?;
     let mut used = BTreeSet::new();
+    let input_layer = normalize_name(input.name, "input", &mut used);
     let mut layers = vec![NamedLayer {
-        name: normalize_name(input.name, "input", &mut used),
+        name: input_layer.clone(),
         layer: Layer::Input(geometry),
+        inputs: Vec::new(),
     }];
-    let mut data = input.name;
-    let mut produced = BTreeSet::from([data]);
+    // The layer that produces each data tensor, and the tensor's geometry.
+    // A tensor may feed several layers (a branch); Add, Concat and Sum join
+    // branches.
+    let mut sources: BTreeMap<&str, (String, Geometry)> =
+        BTreeMap::from([(input.name, (input_layer, geometry))]);
+    let mut produced = BTreeSet::from([input.name]);
     let mut remaining_bytes = read::MODEL_BYTES;
-    let mut follows_matmul = false;
+    // The output tensor of the last MatMul, while it is the newest layer.
+    let mut matmul_output: Option<&str> = None;
     let mut tensors = Tensors {
         inline: &graph.initializers,
         constants: BTreeMap::new(),
@@ -530,23 +543,46 @@ fn admit_graph(
             tensors.constants.insert(*result, tensor);
             continue;
         }
+        let data_inputs = node
+            .inputs
+            .iter()
+            .filter_map(|name| sources.get(name).map(|source| (*name, source.clone())))
+            .collect::<Vec<_>>();
+        if matches!(node.op, "Add" | "Sum" | "Concat")
+            && data_inputs.len() >= 2
+            && data_inputs.len() == node.inputs.len()
+        {
+            let name = normalize_name(node.name, result, &mut used);
+            let (layer, joined) = join(node, graph.opset, &data_inputs, function)?;
+            sources.insert(*result, (name.clone(), joined));
+            layers.push(NamedLayer {
+                name,
+                layer,
+                inputs: data_inputs
+                    .into_iter()
+                    .map(|(_, (layer, _))| layer)
+                    .collect(),
+            });
+            matmul_output = None;
+            continue;
+        }
         if node.op == "Add" {
-            if !follows_matmul || graph.opset < 7 || !node.attributes.is_empty() {
+            if graph.opset < 7 || !node.attributes.is_empty() {
                 return Err(unsupported(
                     function,
                     "only a constant channel bias directly after MatMul is supported for Add",
                 ));
             }
-            let constant_name = match node.inputs.as_slice() {
-                [left, right] if *left == data => *right,
-                [left, right] if *right == data => *left,
-                _ => {
-                    return Err(unsupported(
-                        function,
-                        "Add must combine the MatMul output and an inline bias",
-                    ))
-                }
+            let (data, constant_name) = match node.inputs.as_slice() {
+                [left, right] if Some(*left) == matmul_output => (*left, *right),
+                [left, right] if Some(*right) == matmul_output => (*right, *left),
+                _ => return Err(unsupported(
+                    function,
+                    "Add must combine two data tensors, or the MatMul output and an inline bias",
+                )),
             };
+            let source = sources[data].clone();
+            let geometry = source.1;
             let constant = initializer(&tensors, node.op, constant_name, input.dtype, function)?;
             let width = geometry.feature(node.op, function)?;
             charge(&mut remaining_bytes, Some(width), input.dtype, function)?;
@@ -555,18 +591,31 @@ fn admit_graph(
                 unreachable!("MatMul becomes a dense layer");
             };
             *bias = feature_vector(constant, width, function)?;
-            follows_matmul = false;
-            data = result;
+            matmul_output = None;
+            sources.insert(*result, source);
             continue;
         }
-        if node.inputs.first() != Some(&data) {
+        let Some((source, mut geometry)) = node
+            .inputs
+            .first()
+            .and_then(|name| sources.get(name))
+            .cloned()
+        else {
             return Err(unsupported(
                 function,
-                format!("{} does not consume the previous data tensor", node.op),
+                format!("{} does not consume a data tensor of the graph", node.op),
+            ));
+        };
+        if node.inputs[1..]
+            .iter()
+            .any(|name| sources.contains_key(name))
+        {
+            return Err(unsupported(
+                function,
+                format!("{} takes one data tensor", node.op),
             ));
         }
-        data = result;
-        follows_matmul = node.op == "MatMul";
+        matmul_output = (node.op == "MatMul").then_some(*result);
         let layer = match node.op {
             "Gemm" | "MatMul" => {
                 let (weights, bias) = dense(
@@ -669,12 +718,14 @@ fn admit_graph(
                     }
                     _ => {
                         no_attributes(attrs, node, function)?;
+                        sources.insert(*result, (source, geometry));
                         continue;
                     }
                 };
                 no_attributes(attrs, node, function)?;
                 layer
             }
+            "Dropout" => dropout(node, graph.opset, &tensors, function)?,
             _ => {
                 return Err(unsupported(
                     function,
@@ -686,13 +737,42 @@ fn admit_graph(
             }
         };
         let name = normalize_name(node.name, result, &mut used);
-        layers.push(NamedLayer { name, layer });
+        sources.insert(*result, (name.clone(), geometry));
+        layers.push(NamedLayer {
+            name,
+            layer,
+            inputs: vec![source],
+        });
     }
-    geometry.check_format(options.output_format, "OutputDataFormats", function)?;
-    if data != output.name || !geometry.matches_output(output_shape) {
+    let Some((terminal, geometry)) = sources.get(output.name).cloned() else {
         return Err(fail(
             function,
             "ONNX graph output does not match the terminal tensor and dimensions",
+        ));
+    };
+    geometry.check_format(options.output_format, "OutputDataFormats", function)?;
+    if !geometry.matches_output(output_shape) {
+        return Err(fail(
+            function,
+            "ONNX graph output does not match the terminal tensor and dimensions",
+        ));
+    }
+    // Every layer feeds another layer or the graph output: an unused branch
+    // has no network output to publish.
+    let consumed = layers
+        .iter()
+        .flat_map(|layer| layer.inputs.iter())
+        .collect::<BTreeSet<_>>();
+    if let Some(unused) = layers
+        .iter()
+        .find(|layer| layer.name != terminal && !consumed.contains(&layer.name))
+    {
+        return Err(unsupported(
+            function,
+            format!(
+                "layer '{}' feeds neither another layer nor the graph output",
+                unused.name
+            ),
         ));
     }
     if options.target == Target::Dag {
@@ -746,9 +826,135 @@ fn admit_graph(
         layers.push(NamedLayer {
             name: normalize_name(&format!("{prefix}{}", output.name), "output", &mut used),
             layer,
+            inputs: vec![terminal],
         });
     }
     Ok(layers)
+}
+
+/// A layer that joins the data tensors `inputs`: Add and Sum become an
+/// addition layer of tensors with equal sizes; Concat along the channel
+/// axis becomes a depth concatenation layer.
+fn join(
+    node: &read::Node<'_>,
+    opset: i64,
+    inputs: &[(&str, (String, Geometry))],
+    function: &'static str,
+) -> BuiltinResult<(Layer, Geometry)> {
+    let geometries = inputs.iter().map(|(_, (_, geometry))| *geometry);
+    let first = inputs[0].1 .1;
+    let mut attrs = node.attributes.clone();
+    if node.op != "Concat" {
+        no_attributes(attrs, node, function)?;
+        if geometries
+            .clone()
+            .any(|geometry| !same_geometry(geometry, first))
+        {
+            return Err(unsupported(
+                function,
+                format!("{} inputs must have equal sizes", node.op),
+            ));
+        }
+        return Ok((Layer::Addition(inputs.len()), first));
+    }
+    let axis = integer(&mut attrs, "axis", i64::MIN, function)?;
+    no_attributes(attrs, node, function)?;
+    let negative_channel = match first {
+        Geometry::Feature(_) => -1,
+        Geometry::Image(_) => -3,
+    };
+    if axis != 1 && !(opset >= 11 && axis == negative_channel) {
+        return Err(unsupported(
+            function,
+            "only Concat along the channel axis is supported",
+        ));
+    }
+    let joined = match first {
+        Geometry::Feature(_) => {
+            let mut width = 0usize;
+            for geometry in geometries {
+                let Geometry::Feature(next) = geometry else {
+                    return Err(unsupported(function, "Concat inputs must have equal ranks"));
+                };
+                width = width
+                    .checked_add(next)
+                    .ok_or_else(|| fail(function, "Concat width overflows"))?;
+            }
+            Geometry::Feature(width)
+        }
+        Geometry::Image([height, width, _]) => {
+            let mut channels = 0usize;
+            for geometry in geometries {
+                match geometry {
+                    Geometry::Image([h, w, c]) if h == height && w == width => {
+                        channels = channels
+                            .checked_add(c)
+                            .ok_or_else(|| fail(function, "Concat channels overflow"))?;
+                    }
+                    _ => {
+                        return Err(unsupported(
+                            function,
+                            "Concat inputs must have equal spatial sizes",
+                        ))
+                    }
+                }
+            }
+            Geometry::Image([height, width, channels])
+        }
+    };
+    Ok((Layer::Concatenation(inputs.len()), joined))
+}
+
+fn same_geometry(left: Geometry, right: Geometry) -> bool {
+    match (left, right) {
+        (Geometry::Feature(a), Geometry::Feature(b)) => a == b,
+        (Geometry::Image(a), Geometry::Image(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// ONNX Dropout becomes a dropout layer, which is the identity at
+/// inference. Opset 12 and later give the ratio as an optional constant
+/// input; earlier opsets as the `ratio` attribute. The default is 0.5.
+fn dropout(
+    node: &read::Node<'_>,
+    opset: i64,
+    tensors: &Tensors<'_, '_>,
+    function: &'static str,
+) -> BuiltinResult<Layer> {
+    let mut attrs = node.attributes.clone();
+    let mut ratio = if opset < 12 {
+        attrs.remove("is_test");
+        f64::from(float(&mut attrs, "ratio", 0.5, function)?)
+    } else {
+        attrs.remove("seed");
+        0.5
+    };
+    no_attributes(attrs, node, function)?;
+    if let Some(name) = node.inputs.get(1).filter(|name| !name.is_empty()) {
+        let value = tensors
+            .inline
+            .get(name)
+            .or_else(|| tensors.constants.get(name))
+            .ok_or_else(|| unsupported(function, "Dropout ratio must be a constant initializer"))?;
+        ratio = match &value.data {
+            NumericStorage::F32(values) if values.len() == 1 => f64::from(values[0]),
+            NumericStorage::F64(values) if values.len() == 1 => values[0],
+            _ => {
+                return Err(fail(
+                    function,
+                    "Dropout ratio must be a FLOAT or DOUBLE scalar",
+                ))
+            }
+        };
+    }
+    if node.inputs.len() > 3 {
+        return Err(fail(function, "Dropout takes at most three inputs"));
+    }
+    if !(0.0..1.0).contains(&ratio) {
+        return Err(fail(function, "Dropout ratio must be in [0, 1)"));
+    }
+    Ok(Layer::Dropout(ratio))
 }
 
 fn matches_storage(dtype: u64, data: &NumericStorage) -> bool {
@@ -1070,9 +1276,22 @@ fn publish(
     runtime: Option<&RuntimeContext>,
     function: &'static str,
 ) -> BuiltinResult<RootedValue> {
+    let mut sources = Vec::new();
+    let mut destinations = Vec::new();
+    for named in &plan {
+        let numbered = matches!(named.layer, Layer::Addition(_) | Layer::Concatenation(_));
+        for (index, source) in named.inputs.iter().enumerate() {
+            sources.push(source.clone());
+            destinations.push(if numbered {
+                format!("{}/in{}", named.name, index + 1)
+            } else {
+                named.name.clone()
+            });
+        }
+    }
     let layers = plan
         .into_iter()
-        .map(|NamedLayer { name, layer }| {
+        .map(|NamedLayer { name, layer, .. }| {
             let (kind, label, properties) = match layer {
                 Layer::Input(Geometry::Feature(width)) => (
                     K::FeatureInput,
@@ -1163,6 +1382,31 @@ fn publish(
                 Layer::Relu => (K::Relu, "ReLU", vec![]),
                 Layer::Elu(alpha) => (K::Elu, "ELU", vec![("Alpha", Value::Num(alpha))]),
                 Layer::Softmax => (K::Softmax, "Softmax", vec![]),
+                Layer::Dropout(probability) => (
+                    K::Dropout,
+                    "Dropout",
+                    vec![("Probability", Value::Num(probability))],
+                ),
+                Layer::Addition(count) => {
+                    return graph::addition_layer(
+                        count,
+                        &name,
+                        model::execution::host::network::AdditionAccumulator::FirstInput,
+                        function,
+                    );
+                }
+                Layer::Concatenation(count) => {
+                    let properties = graph::addition_ports(count, function)?
+                        .into_iter()
+                        .collect::<Vec<_>>();
+                    return layer_object(
+                        K::DepthConcatenation.class(),
+                        "Depth concatenation",
+                        properties,
+                        BTreeMap::from([(O::Name, Value::string(name))]),
+                        function,
+                    );
+                }
                 Layer::Classification(classes) => (
                     K::ClassificationOutput,
                     "Classification Output",
@@ -1179,7 +1423,7 @@ fn publish(
             )
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
-    let connections = model::topology::sequential_connections(&layers, function)?;
+    let connections = model::topology::connection_rows(sources, destinations, function)?;
     if matches!(kind, ResultKind::Layers) {
         let value = graph::layer_graph_from_layers(runtime, &layers, Some(&connections), function)?;
         return RootedValue::new(value).map_err(|error| error.into_runtime_error());
