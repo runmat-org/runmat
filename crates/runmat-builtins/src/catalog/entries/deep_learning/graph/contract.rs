@@ -69,6 +69,26 @@ const REPLACE_INPUTS: [BuiltinParamDescriptor; 3] = [
         description: "Replacement layer or Layer array, connected in order.",
     },
 ];
+const ASSEMBLE_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "layers",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description:
+        "Layer array (connected in order) or LayerGraph whose learnable parameters are set.",
+}];
+const ASSEMBLED: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "assembledNet",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "SeriesNetwork for a Layer array, DAGNetwork for a LayerGraph.",
+}];
+const ASSEMBLE_NETWORK_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
+    label: "assembledNet = assembleNetwork(layers)",
+    inputs: &ASSEMBLE_INPUTS,
+    outputs: &ASSEMBLED,
+}];
 const REPLACE_LAYER_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
     label: "newgraph = replaceLayer(lgraph,layerName,larray)",
     inputs: &REPLACE_INPUTS,
@@ -201,6 +221,12 @@ pub const LAYER_GRAPH_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 pub const REPLACE_LAYER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &REPLACE_LAYER_SIGNATURES,
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &GRAPH_ERRORS,
+};
+pub const ASSEMBLE_NETWORK_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &ASSEMBLE_NETWORK_SIGNATURES,
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &GRAPH_ERRORS,

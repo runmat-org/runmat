@@ -182,6 +182,28 @@ pub(super) fn replace_layer(request: &CallRequest, entry: &BuiltinCatalogEntry) 
     )
 }
 
+/// assembleNetwork returns a SeriesNetwork for a Layer array and a
+/// DAGNetwork for a LayerGraph; the class follows the runtime input.
+pub(super) fn assemble_network(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if request.arguments.len() != 1 {
+        diagnostics.push(argument_error(
+            "RM-DL-ASSEMBLENETWORK-ARITY",
+            "assembleNetwork expects one Layer array or LayerGraph",
+            request.arguments.len().saturating_sub(1),
+        ));
+    }
+    finish_fixed(
+        entry,
+        request,
+        ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+        diagnostics,
+    )
+}
+
 /// addLayers and connectLayers return a graph of the input's class: a
 /// LayerGraph, or an uninitialized dlnetwork.
 pub(super) fn edit_graph(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {

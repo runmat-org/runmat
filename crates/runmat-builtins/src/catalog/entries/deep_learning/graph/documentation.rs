@@ -47,6 +47,39 @@ pub(super) const LAYER_GRAPH: BuiltinDocumentation = BuiltinDocumentation {
     status: Some(BuiltinDocumentationStatus::Partial),
 };
 
+pub(super) const ASSEMBLE_NETWORK: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("assembleNetwork"),
+    slug: Some("assembleNetwork"),
+    summary: "Assemble a prediction-ready network from layers whose learnable parameters are set.",
+    description: "`assembledNet = assembleNetwork(layers)` returns a network ready for prediction without training. A Layer array, connected in order, gives a SeriesNetwork; a LayerGraph gives a DAGNetwork. Every learnable parameter (for example `Weights`, `Bias`, `InputWeights`, `RecurrentWeights`) must already be set, and a classification output layer must have its `Classes` set.",
+    keywords: &["assembleNetwork", "deep learning", "SeriesNetwork", "DAGNetwork", "pretrained layers"],
+    related: &["layerGraph", "replaceLayer", "importONNXLayers", "importKerasLayers", "classify", "predict"],
+    sections: &[
+        BuiltinDocumentationSection { heading: "Requirements", paragraphs: &[
+            "assembleNetwork does not initialize or train parameters. It fails and names the layer and property when a learnable parameter is empty, and when a classification output layer still has `Classes` set to `\"auto\"`.",
+            "A network can have at most one sequence input layer. Pass a LayerGraph, not a network object; use `layerGraph(net)` to edit an existing network first.",
+            "Layers without a name are named `layer_1`, `layer_2`, and so on. MATLAB names them by layer type (for example `sequenceinput` and `classoutput`); name layers explicitly when the network's InputNames and OutputNames matter.",
+        ] },
+    ],
+    examples: &[
+        BuiltinExample { id: "assemble-lstm", title: "Assemble network from layers", program: "numChannels = 3;\nnumHiddenUnits = 100;\nnumClasses = 10;\nlayers = [\n    sequenceInputLayer(numChannels)\n    lstmLayer(numHiddenUnits,OutputMode=\"last\")\n    fullyConnectedLayer(numClasses)\n    softmaxLayer\n    classificationLayer];\nlayers(2).InputWeights = rand(4*numHiddenUnits,numChannels);\nlayers(2).RecurrentWeights = rand(4*numHiddenUnits,numHiddenUnits);\nlayers(2).Bias = rand(4*numHiddenUnits,1);\nlayers(3).Weights = rand(numClasses,numHiddenUnits);\nlayers(3).Bias = rand(numClasses,1);\nclassNames = string(1:10);\nlayers(5).Classes = classNames;\nnet = assembleNetwork(layers);\ndisp(class(net))", display_output: Some("SeriesNetwork"), compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isa(net, 'SeriesNetwork')); assert(numel(net.Layers) == 5);" } },
+    ],
+    example_exemption: None,
+    faqs: &[
+        BuiltinDocumentationFaq { question: "What happens if a weight is missing?", answer: "assembleNetwork fails with the layer name and the empty property, for example `layer 'fc' has an empty Weights property`." },
+    ],
+    links: &[SOURCE, BuiltinDocumentationLink { label: "layerGraph", target: BuiltinDocumentationLinkTarget::Builtin("layerGraph") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[SOURCE],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "assembleNetwork doc example", location: "crates/runmat-vm/tests/support/deep_learning_doc_examples.rs" }],
+        notes: &["R2026a assembleNetwork: Layer array to SeriesNetwork, LayerGraph to DAGNetwork (https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/assemblenetwork.html)."],
+    },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+
 pub(super) const REPLACE_LAYER: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("replaceLayer"),

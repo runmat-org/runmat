@@ -39,13 +39,22 @@ pub(in crate::builtins::deep_learning) fn validate_initialized_parameter(
 }
 
 pub(super) fn all_filled(network: &ObjectInstance, function: &'static str) -> BuiltinResult<bool> {
+    Ok(first_empty(network, function)?.is_none())
+}
+
+/// The first learnable parameter of `network` that is absent or empty.
+pub(in crate::builtins::deep_learning) fn first_empty(
+    network: &ObjectInstance,
+    function: &'static str,
+) -> BuiltinResult<Option<ParameterKey>> {
     for parameter in view(network, function)? {
-        let Some(value) = parameter.value else {
-            return Ok(false);
+        let empty = match parameter.value {
+            None => true,
+            Some(value) => empty_parameter(parameter_data(value, function)?),
         };
-        if empty_parameter(parameter_data(value, function)?) {
-            return Ok(false);
+        if empty {
+            return Ok(Some(parameter.key));
         }
     }
-    Ok(true)
+    Ok(None)
 }

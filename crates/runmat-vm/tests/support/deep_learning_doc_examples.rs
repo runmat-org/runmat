@@ -194,9 +194,64 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
          assert(max(abs(sum(extractdata(prob),1) - 1)) < 1e-5);\n",
     ),
     (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/assemblenetwork.html
+        // "Assemble Network from Layers", then the LayerGraph form and the
+        // empty-parameter and unset-Classes failures. The page names the
+        // unnamed layers by type ('sequenceinput', 'classoutput'); RunMat
+        // still names them layer_1..layer_N (open, all network builders).
+        "assembleNetwork",
+        "numChannels = 3;\n\
+         numHiddenUnits = 100;\n\
+         numClasses = 10;\n\
+         layers = [\n\
+             sequenceInputLayer(numChannels)\n\
+             lstmLayer(numHiddenUnits,OutputMode=\"last\")\n\
+             fullyConnectedLayer(numClasses)\n\
+             softmaxLayer\n\
+             classificationLayer];\n\
+         layers(2).InputWeights = rand(4*numHiddenUnits,numChannels);\n\
+         layers(2).RecurrentWeights = rand(4*numHiddenUnits,numHiddenUnits);\n\
+         layers(2).Bias = rand(4*numHiddenUnits,1);\n\
+         layers(3).Weights = rand(numClasses,numHiddenUnits);\n\
+         layers(3).Bias = rand(numClasses,1);\n\
+         classNames = string(1:10);\n\
+         layers(5).Classes = classNames;\n\
+         text = evalc('net = assembleNetwork(layers)');\n\
+         want = strjoin({'  SeriesNetwork with properties:', '', ...\n\
+             '         Layers: [5×1 nnet.cnn.layer.Layer]'}, newline);\n\
+         assert(contains(text, want), text);\n\
+         assert(numel(net.InputNames) == 1 && numel(net.OutputNames) == 1);\n\
+         assert(isa(net, 'SeriesNetwork'));\n\
+         dense = [featureInputLayer(3); fullyConnectedLayer(2); softmaxLayer; classificationLayer(Classes=[\"a\" \"b\"])];\n\
+         dense(2).Weights = [1 0 0; 0 1 0];\n\
+         dense(2).Bias = [0; 0];\n\
+         dnet = assembleNetwork(dense);\n\
+         scores = predict(dnet, [2 0 5; 0 3 1]);\n\
+         assert(isequal(size(scores), [2 2]) && max(abs(sum(scores, 2) - 1)) < 1e-5 && scores(1,1) > scores(1,2) && scores(2,2) > scores(2,1));\n\
+         assert(isequal(string(classify(dnet, [2 0 5; 0 3 1])), [\"a\"; \"b\"]));\n\
+         dag = assembleNetwork(layerGraph(layers));\n\
+         assert(isa(dag, 'DAGNetwork') && numel(dag.OutputNames) == 1);\n\
+         bare = layers;\n\
+         bare(3) = fullyConnectedLayer(numClasses, Name='fc');\n\
+         try\n\
+             assembleNetwork(bare);\n\
+             error('test:accepted', 'empty weights were accepted');\n\
+         catch err\n\
+             assert(contains(err.message, 'fc') && contains(err.message, 'Weights'), err.message);\n\
+         end\n\
+         auto = layers;\n\
+         auto(5) = classificationLayer;\n\
+         try\n\
+             assembleNetwork(auto);\n\
+             error('test:accepted', 'auto Classes were accepted');\n\
+         catch err\n\
+             assert(contains(err.message, 'Classes'), err.message);\n\
+         end\n",
+    ),
+    (
         // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importonnxlayers.html
-        // Example 1 (simplenet.onnx). Examples 2-4 need squeezenet,
-        // replaceLayer/assembleNetwork and placeholder layers (open).
+        // Example 1 (simplenet.onnx). Examples 2-3 need squeezenet; example 4
+        // needs LSTM import and placeholder layers (open).
         "importONNXLayers",
         "expectDisplay('modelfile = \"simplenet.onnx\"; lgraph = importONNXLayers(modelfile)', { ...\n\
              '  LayerGraph with properties:', '', ...\n\
