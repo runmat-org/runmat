@@ -11,12 +11,9 @@ use crate::BuiltinResult;
 use runmat_types::StaticClassIdentity;
 use runmat_value::{ObjectInstance, StringArray, Value};
 
-pub(super) const CLEAN: StaticClassIdentity =
-    StaticClassIdentity::new("matlab.buildtool.tasks.CleanTask");
-pub(super) const CODE_ISSUES: StaticClassIdentity =
-    StaticClassIdentity::new("matlab.buildtool.tasks.CodeIssuesTask");
-pub(super) const TEST: StaticClassIdentity =
-    StaticClassIdentity::new("matlab.buildtool.tasks.TestTask");
+pub(super) const CLEAN: StaticClassIdentity = runmat_types::standard::BUILD_CLEAN_TASK;
+pub(super) const CODE_ISSUES: StaticClassIdentity = runmat_types::standard::BUILD_CODE_ISSUES_TASK;
+pub(super) const TEST: StaticClassIdentity = runmat_types::standard::BUILD_TEST_TASK;
 
 /// Every built-in task class, in registration order.
 pub(super) const CLASSES: [StaticClassIdentity; 3] = [CLEAN, CODE_ISSUES, TEST];
@@ -215,13 +212,14 @@ pub(crate) fn parse_constructor<'a>(
     };
     let (positional, options) = match arguments.first() {
         Some(first)
-            if class != "CleanTask" && !(arguments.len() % 2 == 0 && is_option_name(first)) =>
+            if class != "CleanTask"
+                && !(arguments.len().is_multiple_of(2) && is_option_name(first)) =>
         {
             (Some(first), &arguments[1..])
         }
         _ => (None, arguments),
     };
-    if options.len() % 2 != 0 {
+    if !options.len().is_multiple_of(2) {
         return Err(invalid(format!("{class} options must be name-value pairs")));
     }
     let mut description = None;

@@ -29,7 +29,7 @@ use runmat_value::{HandleRef, StringArray, Value};
 
 const CONTEXT: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.TaskContext");
 const PLAN: StaticClassIdentity = runmat_types::standard::BUILD_PLAN;
-const TASK: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.Task");
+const TASK: StaticClassIdentity = runmat_types::standard::BUILD_TASK;
 const ACTION: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.TaskAction");
 const CALLBACK: &str = "__runmat_callback";
 static REGISTRATION: ClassRegistration = ClassRegistration::new(CONTEXT);
@@ -216,20 +216,13 @@ impl RuntimeContext {
         }
         let _guard = self.enter();
         ensure_classes(self)?;
-        let mut tasks = object_array::ObjectArrayConstruction::new(
-            Some(self),
-            object_array::Class::Name(TASK.display_name()),
-            plan.tasks.len(),
-            &[1, plan.tasks.len()],
-            std::iter::empty(),
-            true,
-        )?;
+        let mut values = Vec::with_capacity(plan.tasks.len());
         for record in plan.tasks {
             check_cancellation(self)?;
-            let value = self.materialize_build_task(record, plan.root_folder)?;
-            tasks.push(value.value().clone())?;
+            values.push(self.materialize_build_task(record, plan.root_folder)?);
         }
-        let tasks = tasks.finish()?;
+        let values = values.iter().map(RootedValue::value).collect::<Vec<_>>();
+        let tasks = new_task_array(self, &values)?;
         check_cancellation(self)?;
         let project = match plan.project {
             BuildPlanProjectProjection::Unavailable => None,
@@ -466,9 +459,37 @@ fn plan_object(value: &Value) -> BuiltinResult<&runmat_value::ObjectInstance> {
     }
 }
 
+/// A Plan's `Tasks` row. Its class is the most specific class common to its
+/// tasks: Task, or one built-in task class when every task has that class.
+fn new_task_array(runtime: &RuntimeContext, values: &[&Value]) -> BuiltinResult<RootedValue> {
+    let family = runmat_value::BuiltinObjectArrayFamily::BuildTask;
+    let class = family
+        .common_class(values.iter().map(|value| Some(*value)))
+        .ok_or_else(|| invalid("a Plan task must be a matlab.buildtool.Task value"))?;
+    let mut tasks = object_array::ObjectArrayConstruction::new(
+        Some(runtime),
+        object_array::Class::BuiltinFamily(family, class),
+        values.len(),
+        &[1, values.len()],
+        std::iter::empty(),
+        true,
+    )?;
+    for value in values {
+        check_cancellation(runtime)?;
+        tasks.push((*value).clone())?;
+    }
+    tasks.finish()
+}
+
 fn task_array(value: &Value) -> BuiltinResult<&runmat_value::ObjectArray> {
     match plan_object(value)?.property("Tasks") {
-        Some(Value::ObjectArray(tasks)) if tasks.class_name().is(TASK) => Ok(tasks),
+        Some(Value::ObjectArray(tasks))
+            if runmat_value::BuiltinObjectArrayFamily::BuildTask
+                .leaf_class(tasks.class_name())
+                .is_some() =>
+        {
+            Ok(tasks)
+        }
         _ => Err(invalid("the selected plan has no typed task array")),
     }
 }
@@ -796,23 +817,16 @@ pub(crate) fn propose_named_task(
         .checked_add(usize::from(replacement.is_none()))
         .ok_or_else(|| invalid("Plan task count overflows"))?;
     let replacement = replacement.unwrap_or(old.len());
-    let mut tasks = object_array::ObjectArrayConstruction::new(
-        Some(runtime),
-        object_array::Class::Name(TASK.display_name()),
-        count,
-        &[1, count],
-        std::iter::empty(),
-        true,
-    )?;
-    for index in 0..count {
-        check_cancellation(runtime)?;
-        tasks.push(if index == replacement {
-            authored.value().clone()
-        } else {
-            old[index].clone()
-        })?;
-    }
-    let tasks = tasks.finish()?;
+    let values = (0..count)
+        .map(|index| {
+            if index == replacement {
+                authored.value()
+            } else {
+                &old[index]
+            }
+        })
+        .collect::<Vec<_>>();
+    let tasks = new_task_array(runtime, &values)?;
     let source = plan_object(plan)?;
     rebuild_plan(
         runtime,
