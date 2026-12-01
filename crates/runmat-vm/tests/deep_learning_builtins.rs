@@ -1407,3 +1407,53 @@ fn shadowed_function_index_error_has_a_source_location() {
     );
     assert!(error.span.is_some(), "{error:?}");
 }
+
+/// Custom layers (classes derived from nnet.layer.Layer) in a network:
+/// predict and forward call their predict method between the built-in
+/// layers, and a layer without nnet.layer.Formattable receives unformatted
+/// data. (layerGraph wiring of custom-layer ports and the dlfeval refusal
+/// are open; see lanes/deeplearning.md round 17.)
+#[test]
+fn custom_layers_run_their_predict_method_in_networks() {
+    execute_source(
+        r#"
+probe = scaleLayer('probe', 3);
+assert(isa(probe, 'nnet.layer.Layer') && probe.NumInputs == 1 && probe.NumOutputs == 1);
+assert(isequal(probe.InputNames, {'in'}) && isequal(probe.OutputNames, {'out'}));
+assert(isempty(probe.Description) && strcmp(probe.Type, 'Scale'));
+layers = [featureInputLayer(3, Normalization="none", Name="in")
+    scaleLayer('scale', 2)
+    fullyConnectedLayer(2, Name="fc", Weights=[1 0 0; 0 1 1], Bias=[0; 0])];
+assert(strcmp(class(layers(2)), 'scaleLayer'));
+net = dlnetwork(layers);
+assert(strcmp(class(net.Layers(2)), 'scaleLayer') && net.Layers(2).Factor == 2);
+X = dlarray(single([1 2; 3 4; 5 6]), "CB");
+Y = predict(net, X);
+assert(strcmp(dims(Y), 'CB'));
+assert(isequal(extractdata(Y), single([2 4; 16 20])), mat2str(extractdata(Y)));
+text = evalc('net.Layers');
+assert(~isempty(regexp(text, '2   ''scale''\s+Scale\s+scaleLayer', 'once')), text);
+Y = forward(net, X);
+assert(isequal(extractdata(Y), single([2 4; 16 20])));
+
+
+classdef scaleLayer < nnet.layer.Layer
+    properties
+        Factor
+    end
+    methods
+        function obj = scaleLayer(name, factor)
+            obj.Name = name;
+            obj.Type = 'Scale';
+            obj.Factor = factor;
+        end
+        function Z = predict(obj, X)
+            Z = obj.Factor * X;
+        end
+    end
+end
+
+"#,
+    )
+    .unwrap();
+}

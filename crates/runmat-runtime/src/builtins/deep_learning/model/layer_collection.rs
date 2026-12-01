@@ -9,7 +9,10 @@ pub(in crate::builtins::deep_learning) fn stored_layers<'a>(
     network: &'a ObjectInstance,
     function: &'static str,
 ) -> BuiltinResult<&'a [Value]> {
-    match network.property("Layers") {
+    let property = network
+        .property(super::custom_layers::EXECUTION_LAYERS)
+        .or_else(|| network.property("Layers"));
+    match property {
         Some(Value::ObjectArray(array))
             if array.shape() == [array.len(), 1]
                 && runmat_types::standard::is_layer_array_class(array.class_name()) =>
@@ -116,6 +119,7 @@ impl EditedLayers {
         runtime: Option<&RuntimeContext>,
         function: &'static str,
     ) -> BuiltinResult<Self> {
+        super::custom_layers::refuse_edit(network, function)?;
         let layers = stored_layers(network, function)?;
         let (slots, roots) = match network.property("Layers") {
             Some(Value::ObjectArray(array)) => {

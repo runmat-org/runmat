@@ -57,6 +57,7 @@ struct Request<'a> {
     output: Output<'a>,
     image_size: Option<ImageInputSize>,
     verbose: bool,
+    namespace: Option<String>,
 }
 
 fn request(args: FunctionArgumentView<'_>) -> BuiltinResult<Request<'_>> {
@@ -100,12 +101,18 @@ fn request(args: FunctionArgumentView<'_>) -> BuiltinResult<Request<'_>> {
         .map(|value| logical(value))
         .transpose()?
         .unwrap_or(true);
-    if let Some(value) = parsed.get("namespace") {
-        let namespace = scalar_text(value, NAME)?;
-        if namespace.is_empty() || namespace.chars().any(char::is_control) {
-            return Err(invalid("Namespace must be nonempty text"));
-        }
-    }
+    let namespace = parsed
+        .get("namespace")
+        .map(|value| {
+            let namespace = scalar_text(value, NAME)?;
+            if !is_namespace(&namespace) {
+                return Err(invalid(
+                    "Namespace must be a valid namespace name, such as myLayers or my.layers",
+                ));
+            }
+            Ok(namespace)
+        })
+        .transpose()?;
     let image_size = parsed
         .get("imageinputsize")
         .map(|value| {
@@ -164,7 +171,116 @@ fn request(args: FunctionArgumentView<'_>) -> BuiltinResult<Request<'_>> {
         output,
         image_size,
         verbose,
+        namespace,
     })
+}
+
+/// Whether `name` is a namespace name: identifiers joined by dots.
+fn is_namespace(name: &str) -> bool {
+    !name.is_empty()
+        && name.split('.').all(|part| {
+            part.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+                && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+}
+
+/// The default namespace: the model folder's name, made a valid name.
+fn default_namespace(folder: &str) -> String {
+    let leaf = folder
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default();
+    let mut name: String = leaf
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    if !name.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
+        name.insert(0, 'x');
+    }
+    name
+}
+
+/// Writes each generated custom layer to `+Namespace/<class>.m` in the
+/// current folder and constructs it, keyed by layer position.
+async fn generate_custom_layers(
+    runtime: Option<&RuntimeContext>,
+    namespace: &str,
+    layers: Vec<lower::CustomLayer>,
+) -> BuiltinResult<BTreeMap<usize, Value>> {
+    if layers.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let mut folder = std::path::PathBuf::new();
+    for part in namespace.split('.') {
+        folder.push(format!("+{part}"));
+    }
+    let write = async {
+        let folder = runmat_filesystem::current_dir()?.join(&folder);
+        runmat_filesystem::create_dir_all_async(&folder).await?;
+        for layer in &layers {
+            runmat_filesystem::write_async(
+                folder.join(format!("{}.m", layer.class)),
+                layer.source.as_bytes(),
+            )
+            .await?;
+        }
+        Ok::<_, std::io::Error>(())
+    };
+    match runtime {
+        Some(runtime) => runtime.scope(write).await,
+        None => write.await,
+    }
+    .map_err(|source| {
+        crate::build_runtime_error(format!(
+            "{NAME}: writing the generated custom layers to +{namespace}: {source}"
+        ))
+        .with_builtin(NAME)
+        .with_identifier("RunMat:deepLearning:InvalidInput")
+        .with_source(source)
+        .build()
+    })?;
+    if let Some(Err(error)) = crate::user_functions::try_refresh_dynamic_functions(
+        crate::user_functions::DynamicFunctionRefreshRequest::Default,
+    )
+    .await
+    {
+        return Err(error);
+    }
+    let mut objects = BTreeMap::new();
+    for layer in layers {
+        let qualified = format!("{namespace}.{}", layer.class);
+        let args = [Value::CharArray(runmat_value::CharArray::new_row(
+            &layer.name,
+        ))];
+        let result = match runtime {
+            Some(runtime) => {
+                crate::call_feval_async_with_outputs_in_context(
+                    runtime,
+                    Value::string(qualified.clone()),
+                    &args,
+                    1,
+                )
+                .await
+            }
+            None => {
+                crate::call_feval_async_with_outputs(Value::string(qualified.clone()), &args, 1)
+                    .await
+            }
+        }
+        .map_err(|error| {
+            unsupported(format!(
+                "cannot construct the generated custom layer {qualified}: {}",
+                error.message()
+            ))
+        })?;
+        let object = match result.value() {
+            Value::OutputList(values) if values.len() == 1 => values[0].clone(),
+            other => other.clone(),
+        };
+        objects.insert(layer.position, object);
+    }
+    Ok(objects)
 }
 
 fn cancellation(runtime: Option<&RuntimeContext>) -> BuiltinResult<()> {
@@ -236,6 +352,26 @@ pub(super) async fn from_folder(
     let model = proto::Model::decode(&bytes).map_err(model_error)?;
     progress("Translating the model, this may take a few minutes...")?;
     let mut plan = lower::admit(&model, request.image_size.as_ref()).map_err(model_error)?;
+    let keras = async {
+        match source
+            .read(lower::METADATA_FILE, lower::METADATA_MAX_FILE)
+            .await
+        {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    };
+    let keras = match runtime {
+        Some(runtime) => runtime.scope(keras).await,
+        None => keras.await,
+    }
+    .map_err(source_error)?;
+    if let Some(bytes) = keras {
+        let layers = lower::keras_layers(&bytes).map_err(model_error)?;
+        plan.insert_training_only_layers(&layers)
+            .map_err(model_error)?;
+    }
     plan.check_target(&request.output).map_err(model_error)?;
     if plan.needs_checkpoint() {
         let bind = async {
@@ -260,8 +396,13 @@ pub(super) async fn from_folder(
     }
     cancellation(runtime)?;
     progress("Finished translation. Assembling network...")?;
+    let namespace = request
+        .namespace
+        .clone()
+        .unwrap_or_else(|| default_namespace(&request.folder));
+    let custom = generate_custom_layers(runtime, &namespace, plan.custom_layers()).await?;
     let _entry = runtime.map(RuntimeContext::enter);
-    let network = plan.publish(request.output, runtime, NAME)?;
+    let network = plan.publish(request.output, custom, runtime, NAME)?;
     source.check().map_err(source_error)?;
     cancellation(runtime)?;
     progress("Import finished.")?;

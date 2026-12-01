@@ -150,6 +150,14 @@ pub(in crate::builtins::deep_learning) fn network_object_from_layer_graph(
         UNINITIALIZED_GRAPH_METADATA,
     };
 
+    // Custom layers: admit the network with their stand-ins, then publish
+    // the caller's layers.
+    if let Some(stand_ins) = super::custom_layers::stand_ins(&layers, function)? {
+        let network =
+            network_object_from_layer_graph(class_name, stand_ins, connections, options, function)?;
+        return super::custom_layers::publish(network, layers.data(), function);
+    }
+
     let context = crate::context::legacy::active();
     // This is an internal producer property, not a public constructor option.
     let declared_inputs = options.remove("InputNames");

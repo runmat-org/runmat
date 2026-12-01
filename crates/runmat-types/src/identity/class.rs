@@ -450,6 +450,11 @@ pub mod standard {
     /// The mixin that gives a custom datastore subset, partition and shuffle.
     pub const IO_DATASTORE_SUBSETTABLE: StaticClassIdentity =
         StaticClassIdentity::new("matlab.io.datastore.Subsettable");
+    /// The base class of custom deep learning layers.
+    pub const NNET_LAYER: StaticClassIdentity = StaticClassIdentity::new("nnet.layer.Layer");
+    /// The mixin of custom layers that receive formatted dlarray inputs.
+    pub const NNET_FORMATTABLE: StaticClassIdentity =
+        StaticClassIdentity::new("nnet.layer.Formattable");
     pub const UNIT_TEST_XML_PLUGIN: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.XMLPlugin");
     pub const UNIT_TEST_RECORDING_PLUGIN: StaticClassIdentity =

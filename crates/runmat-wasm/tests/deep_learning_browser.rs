@@ -98,8 +98,13 @@ async fn deep_learning_doc_examples_execute_in_browser() {
     for (name, contents) in doc_fixtures::doc_example_files() {
         write_browser_file(&provider, &format!("/{name}"), &contents).await;
     }
-    // The importTensorFlowNetwork examples unzip digitsDAGnet.zip themselves.
-    for (api, script) in doc_examples::DOC_EXAMPLES {
+    // The importTensorFlowNetwork examples unzip their SavedModel folders
+    // themselves and write their generated custom layers to the browser
+    // filesystem (+Namespace in the current folder).
+    for (api, script) in doc_examples::DOC_EXAMPLES
+        .iter()
+        .chain(doc_examples::SESSION_DOC_EXAMPLES)
+    {
         let program = format!("cd('/');\n{script}\n{}", doc_examples::DISPLAY_CHECK);
         let payload = execute(&runtime, &format!("{api}_doc.m"), &program).await;
         assert!(
