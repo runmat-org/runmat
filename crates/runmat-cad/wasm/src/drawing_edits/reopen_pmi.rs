@@ -4,12 +4,12 @@
 //! again (`strip`), so the part and the drawing change together in one step.
 
 use super::reopen::edge_pick;
-use runmat_cad::units::length_mm as mm;
 use super::*;
 use runmat_cad::drawing::{Annotation, AnnotationKind, DimensionStyle};
 use runmat_cad::pmi::{Characteristic, MaterialCondition, PmiSet, Removal, TargetShape};
 use runmat_cad::syntax::edit::edit_part;
 use runmat_cad::syntax::parse_part;
+use runmat_cad::units::length_mm as mm;
 use runmat_cad::value::ValueExpr;
 use serde_json::json;
 
@@ -33,7 +33,9 @@ fn item(annotation: &Annotation) -> Option<Item> {
             Item::Target(datum.to_owned(), index.parse().ok()?)
         }
         AnnotationKind::SurfaceFinish { on } => Item::Finish(on.clone()),
-        AnnotationKind::Dimension { pmi: Some(name), .. } => Item::Dimension(name.clone()),
+        AnnotationKind::Dimension {
+            pmi: Some(name), ..
+        } => Item::Dimension(name.clone()),
         _ => return None,
     })
 }
@@ -41,9 +43,11 @@ fn item(annotation: &Annotation) -> Option<Item> {
 /// The part the annotation's view draws and its PMI.
 fn pmi_of(d: &Drawing, view: &str) -> Result<(String, PmiSet), EditFailure> {
     let (file, text) = pmi::part_of(d, view)?;
-    let part = parse_part(&file, text)
-        .document
-        .ok_or_else(|| model(format!("{file} has errors; fix them before editing its PMI")))?;
+    let part = parse_part(&file, text).document.ok_or_else(|| {
+        model(format!(
+            "{file} has errors; fix them before editing its PMI"
+        ))
+    })?;
     Ok((file, part.pmi))
 }
 

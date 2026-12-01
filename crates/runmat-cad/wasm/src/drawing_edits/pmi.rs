@@ -350,26 +350,31 @@ pub fn add_target(
             .find(|t| t.datum == datum && t.index == index)
             .cloned()
     };
-    if let Some(t) = parse_part(&file, text).document.and_then(|p| declared(&p.pmi)) {
+    if let Some(t) = parse_part(&file, text)
+        .document
+        .and_then(|p| declared(&p.pmi))
+    {
         if t.shape == shape && t.on == on {
             return Ok(None);
         }
     }
-    Ok(Some(edit_pmi(&file, text, |pmi| {
-        if declared(pmi).is_some() {
-            return Err(model(format!(
+    Ok(Some(
+        edit_pmi(&file, text, |pmi| {
+            if declared(pmi).is_some() {
+                return Err(model(format!(
                 "the part has target {datum}{index} already, on another face or of another shape"
             )));
-        }
-        pmi.targets.push(DatumTarget {
-            datum: datum.clone(),
-            index,
-            shape: shape.clone(),
-            on: on.clone(),
-        });
-        Ok(format!("{datum}{index}"))
-    })?
-    .1))
+            }
+            pmi.targets.push(DatumTarget {
+                datum: datum.clone(),
+                index,
+                shape: shape.clone(),
+                on: on.clone(),
+            });
+            Ok(format!("{datum}{index}"))
+        })?
+        .1,
+    ))
 }
 
 /// Declares a surface finish (Ra in µm) on `on`. A finish the part declares already on that face
@@ -390,18 +395,12 @@ pub fn add_finish(
     }) {
         return Ok(None);
     }
-    Ok(Some(edit_pmi(&file, text, |pmi| {
-        declare_finish(
-            pmi,
-            vec![on.clone()],
-            ra_mm,
-            Removal::Any,
-            None,
-            None,
-            None,
-        )
-    })?
-    .1))
+    Ok(Some(
+        edit_pmi(&file, text, |pmi| {
+            declare_finish(pmi, vec![on.clone()], ra_mm, Removal::Any, None, None, None)
+        })?
+        .1,
+    ))
 }
 
 /// Declares a surface finish of `ra_mm` on `on` in `pmi`, answering its name.

@@ -288,7 +288,11 @@ fn names(d: &Drawing) -> Vec<String> {
         .tables
         .iter()
         .map(|t| format!("table:{}", t.name));
-    let sheets = d.document.sheets.iter().map(|s| format!("sheet:{}", s.name));
+    let sheets = d
+        .document
+        .sheets
+        .iter()
+        .map(|s| format!("sheet:{}", s.name));
     annotations.chain(tables).chain(sheets).collect()
 }
 
@@ -377,8 +381,9 @@ pub fn replace(
         }
         let held = names(&without);
         let source = without.change()?.source;
-        let (edits, summary) = drawing_edit(path, &source, files_in, command, values, selection)
-            .ok_or_else(|| model(format!("`{command}` isn't a drawing command")))??;
+        let (edits, summary) =
+            drawing_edit(path, &source, files_in, command, values, selection)
+                .ok_or_else(|| model(format!("`{command}` isn't a drawing command")))??;
         let written = edits
             .iter()
             .find(|(p, _, _)| p == path)

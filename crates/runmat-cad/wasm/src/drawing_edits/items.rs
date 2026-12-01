@@ -149,8 +149,7 @@ fn delete(d: &mut Drawing, selected: &[Item], sheets: &[&str]) -> Result<String,
         }
     }
     if !sheets.is_empty()
-        && d
-            .document
+        && d.document
             .sheets
             .iter()
             .all(|x| sheets.contains(&x.name.as_str()))

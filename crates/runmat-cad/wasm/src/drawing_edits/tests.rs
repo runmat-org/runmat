@@ -881,7 +881,11 @@ fn edit_reopens_pmi_annotations_from_the_part_and_confirm_rewrites_the_part() {
     assert_eq!(form.values["frame"], json!("position|⌀0.1(M)|A"));
     assert_eq!(form.values["attach"], json!([edge("top", HOLE)]));
     let p = pmi(&b);
-    assert_eq!(p.tolerances.len(), 1, "the tolerance is replaced, not added");
+    assert_eq!(
+        p.tolerances.len(),
+        1,
+        "the tolerance is replaced, not added"
+    );
     let zone = runmat_cad::units::length_mm(&p.tolerances[0].tolerance).unwrap();
     assert!((zone - 0.2).abs() < 1.0e-9, "{zone}");
     assert_eq!(count(&b), n);
@@ -911,7 +915,13 @@ fn edit_reopens_pmi_annotations_from_the_part_and_confirm_rewrites_the_part() {
     assert_eq!(form.values["label"], json!("A1"));
     assert_eq!(form.values["shape"], json!("circle"));
     assert_eq!(form.values["size"], json!(4.0));
-    assert_eq!(pmi(&b), runmat_cad::syntax::parse_part(PART, &part).document.unwrap().pmi);
+    assert_eq!(
+        pmi(&b),
+        runmat_cad::syntax::parse_part(PART, &part)
+            .document
+            .unwrap()
+            .pmi
+    );
 
     // The finish's Ra reads back in µm; a new Ra replaces the part's finish.
     let finish = id_of(&b, &|k| matches!(k, K::SurfaceFinish { .. }));
@@ -938,13 +948,28 @@ fn edit_reopens_pmi_annotations_from_the_part_and_confirm_rewrites_the_part() {
 
     // Chain and baseline dimensions reopen their own commands.
     let chain = id_of(&b, &|k| {
-        matches!(k, K::Dimension { style: runmat_cad::drawing::DimensionStyle::Chain, .. })
+        matches!(
+            k,
+            K::Dimension {
+                style: runmat_cad::drawing::DimensionStyle::Chain,
+                ..
+            }
+        )
     });
     let (form, _) = confirm_edit(&mut b, &chain, |_| {});
     assert_eq!(form.command, "drawing.chain");
-    assert_eq!(form.values["items"], json!([edge("front", LEFT), edge("front", RIGHT)]));
+    assert_eq!(
+        form.values["items"],
+        json!([edge("front", LEFT), edge("front", RIGHT)])
+    );
     let baseline = id_of(&b, &|k| {
-        matches!(k, K::Dimension { style: runmat_cad::drawing::DimensionStyle::Baseline, .. })
+        matches!(
+            k,
+            K::Dimension {
+                style: runmat_cad::drawing::DimensionStyle::Baseline,
+                ..
+            }
+        )
     });
     let (form, _) = confirm_edit(&mut b, &baseline, |_| {});
     assert_eq!(form.command, "drawing.baseline");
