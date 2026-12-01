@@ -211,6 +211,9 @@ fn dynamic_observation_places_only_scoped_private_semantic_before_native() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn registered_constructor_precedes_native_and_source_but_builtin_collision_wins() {
+    // Source candidates are discovered through the process filesystem
+    // provider; hold it (and the shared global test state) for the lookup.
+    let _filesystem = crate::builtins::common::test_support::filesystem_state_test_guard();
     let temporary = tempfile::tempdir().expect("class collision root");
     std::fs::write(
         temporary.path().join("sin.m"),
