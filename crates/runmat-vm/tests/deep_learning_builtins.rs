@@ -1306,3 +1306,194 @@ fn adamupdate_updates_dlnetwork_learnables_and_containers() {
     )
     .unwrap();
 }
+
+/// A custom datastore derives from matlab.io.Datastore and
+/// matlab.io.datastore.Subsettable (multiple inheritance), implements read,
+/// hasdata, reset, numobservations and subsetByReadIndices, and inherits
+/// readall, subset, partition, shuffle and numpartitions. minibatchqueue
+/// reads it, and a datastore that is not subsettable is refused for the
+/// "background" PreprocessingEnvironment.
+#[test]
+fn minibatchqueue_reads_a_subsettable_custom_datastore() {
+    execute_source(
+        r#"
+ds = SquareDatastore(5);
+assert(isa(ds, 'matlab.io.Datastore') && isa(ds, 'matlab.io.datastore.Subsettable'));
+assert(isequal(readall(ds), (1:5)'.^2));
+assert(numpartitions(ds) == 5);
+assert(isequal(readall(subset(ds, [2 4])), [4; 16]));
+assert(isequal(readall(partition(ds, 2, 2)), [16; 25]));
+shuffled = readall(shuffle(ds));
+assert(isequal(sort(shuffled), (1:5)'.^2));
+q = minibatchqueue(ds, MiniBatchSize=2, OutputAsDlarray=false, OutputEnvironment="cpu");
+b = next(q);
+assert(numel(b) == 2 && isequal(b(:), [1; 4]));
+q = minibatchqueue(ds, MiniBatchSize=2, OutputAsDlarray=false, PreprocessingEnvironment="background");
+assert(hasdata(q));
+counter = CountDatastore();
+q = minibatchqueue(counter, MiniBatchSize=3, OutputAsDlarray=false);
+b = next(q);
+assert(isequal(b(:), [1; 2; 3]));
+try
+    minibatchqueue(counter, PreprocessingEnvironment="background");
+    error('test:refused', 'a datastore that is not subsettable was accepted');
+catch err
+    assert(contains(err.message, 'Subsettable'), err.message);
+end
+
+classdef SquareDatastore < matlab.io.Datastore & matlab.io.datastore.Subsettable
+    properties
+        Values
+        Cursor = 1
+    end
+    methods
+        function ds = SquareDatastore(n)
+            ds.Values = (1:n)'.^2;
+        end
+        function tf = hasdata(ds)
+            tf = ds.Cursor <= numel(ds.Values);
+        end
+        function data = read(ds)
+            data = ds.Values(ds.Cursor);
+            ds.Cursor = ds.Cursor + 1;
+        end
+        function reset(ds)
+            ds.Cursor = 1;
+        end
+        function n = numobservations(ds)
+            n = numel(ds.Values);
+        end
+    end
+    methods (Access = protected)
+        function sub = subsetByReadIndices(ds, indices)
+            sub = SquareDatastore(0);
+            sub.Values = ds.Values(indices);
+        end
+    end
+end
+
+classdef CountDatastore < matlab.io.Datastore
+    properties
+        Cursor = 1
+    end
+    methods
+        function tf = hasdata(ds)
+            tf = ds.Cursor <= 4;
+        end
+        function data = read(ds)
+            data = ds.Cursor;
+            ds.Cursor = ds.Cursor + 1;
+        end
+        function reset(ds)
+            ds.Cursor = 1;
+        end
+    end
+end
+"#,
+    )
+    .unwrap();
+}
+
+/// An indexing error through a variable that shadows a function (here
+/// `single`, a dlarray) carries the statement's source location.
+#[test]
+fn shadowed_function_index_error_has_a_source_location() {
+    let error =
+        execute_source("single = dlarray(5);\nI = uint8(magic(4));\ny = single(I);\n").unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:IndexOutOfBounds"),
+        "{error:?}"
+    );
+    assert!(error.span.is_some(), "{error:?}");
+}
+
+/// Custom layers (classes derived from nnet.layer.Layer) in a network:
+/// predict and forward call their predict method between the built-in
+/// layers, and a layer without nnet.layer.Formattable receives unformatted
+/// data. (layerGraph wiring of custom-layer ports and the dlfeval refusal
+/// are open; see lanes/deeplearning.md round 17.)
+#[test]
+fn custom_layers_run_their_predict_method_in_networks() {
+    execute_source(
+        r#"
+probe = scaleLayer('probe', 3);
+assert(isa(probe, 'nnet.layer.Layer') && probe.NumInputs == 1 && probe.NumOutputs == 1);
+assert(isequal(probe.InputNames, {'in'}) && isequal(probe.OutputNames, {'out'}));
+assert(isempty(probe.Description) && strcmp(probe.Type, 'Scale'));
+layers = [featureInputLayer(3, Normalization="none", Name="in")
+    scaleLayer('scale', 2)
+    fullyConnectedLayer(2, Name="fc", Weights=[1 0 0; 0 1 1], Bias=[0; 0])];
+assert(strcmp(class(layers(2)), 'scaleLayer'));
+net = dlnetwork(layers);
+assert(strcmp(class(net.Layers(2)), 'scaleLayer') && net.Layers(2).Factor == 2);
+X = dlarray(single([1 2; 3 4; 5 6]), "CB");
+Y = predict(net, X);
+assert(strcmp(dims(Y), 'CB'));
+assert(isequal(extractdata(Y), single([2 4; 16 20])), mat2str(extractdata(Y)));
+text = evalc('net.Layers');
+assert(~isempty(regexp(text, '2   ''scale''\s+Scale\s+scaleLayer', 'once')), text);
+Y = forward(net, X);
+assert(isequal(extractdata(Y), single([2 4; 16 20])));
+
+
+classdef scaleLayer < nnet.layer.Layer
+    properties
+        Factor
+    end
+    methods
+        function obj = scaleLayer(name, factor)
+            obj.Name = name;
+            obj.Type = 'Scale';
+            obj.Factor = factor;
+        end
+        function Z = predict(obj, X)
+            Z = obj.Factor * X;
+        end
+    end
+end
+
+"#,
+    )
+    .unwrap();
+}
+
+/// Tracing a network with custom layers under dlfeval is refused: the custom
+/// layers run their predict method without a gradient tape.
+#[test]
+fn dlfeval_refuses_networks_with_custom_layers() {
+    execute_source(
+        r#"
+layers = [featureInputLayer(3, Normalization="none", Name="in")
+    scaleLayer('scale', 2)
+    fullyConnectedLayer(2, Name="fc", Weights=[1 0 0; 0 1 1], Bias=[0; 0])];
+net = dlnetwork(layers);
+X = dlarray(single([1 2; 3 4; 5 6]), "CB");
+refused = false;
+try
+    dlfeval(@(n, x) sum(forward(n, x), 'all'), net, X);
+catch err
+    refused = contains(err.message, 'networks with custom layers support inference only');
+end
+assert(refused);
+
+
+classdef scaleLayer < nnet.layer.Layer
+    properties
+        Factor
+    end
+    methods
+        function obj = scaleLayer(name, factor)
+            obj.Name = name;
+            obj.Factor = factor;
+        end
+        function Z = predict(obj, X)
+            Z = obj.Factor * X;
+        end
+    end
+end
+
+"#,
+    )
+    .unwrap();
+}

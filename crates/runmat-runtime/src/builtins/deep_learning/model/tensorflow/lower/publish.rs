@@ -16,6 +16,7 @@ impl Plan<'_> {
     pub(in super::super) fn publish(
         self,
         output: Output<'_>,
+        mut custom: BTreeMap<usize, Value>,
         runtime: Option<&RuntimeContext>,
         name: &'static str,
     ) -> BuiltinResult<RootedValue> {
@@ -109,13 +110,11 @@ impl Plan<'_> {
                     options(layer_name),
                     name,
                 )?,
-                Step::DepthConcat(count) => layer_object(
-                    K::DepthConcatenation.class(),
-                    "Depth concatenation",
-                    crate::builtins::deep_learning::graph::addition_ports(count, name)?.into(),
-                    options(layer_name),
-                    name,
-                )?,
+                Step::Concatenate { .. } | Step::Passthrough { .. } => {
+                    custom.remove(&(position + 1)).ok_or_else(|| {
+                        super::super::invalid("a generated custom layer was not constructed")
+                    })?
+                }
             };
             layers.push(layer);
         }
@@ -197,7 +196,7 @@ impl Plan<'_> {
     /// the node it lowers (`model_1/conv2d_1/Conv2D` gives `conv2d_1`). A
     /// node without a scope, or a second step in one scope (a fused Dense
     /// activation), falls back to the operator label.
-    fn layer_names(&self) -> Vec<String> {
+    pub(super) fn layer_names(&self) -> Vec<String> {
         let mut names = vec![self.input.key.to_string()];
         let mut seen = BTreeSet::from([self.input.key.to_string()]);
         for (position, (step, node)) in self.steps.iter().zip(&self.nodes).enumerate() {

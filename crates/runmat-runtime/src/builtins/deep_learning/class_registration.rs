@@ -249,6 +249,19 @@ pub(in crate::builtins) fn ensure_network_class_registered(
                 default_value: None,
             },
         );
+        properties.insert(
+            super::model::custom_layers::EXECUTION_LAYERS.into(),
+            crate::class_registry::RuntimeProperty {
+                display: None,
+                name: super::model::custom_layers::EXECUTION_LAYERS.into(),
+                is_static: false,
+                is_constant: false,
+                is_dependent: false,
+                get_access: MemberAccess::Private,
+                set_access: MemberAccess::Private,
+                default_value: None,
+            },
+        );
         for name in ["Learnables", "State"] {
             properties.insert(
                 name.into(),

@@ -54,6 +54,21 @@ impl BuiltinObjectArrayFamily {
         }
     }
 
+    /// Whether `value` is a custom layer: an object of a source-defined
+    /// class derived from `nnet.layer.Layer`.
+    pub fn is_custom_layer(value: &Value) -> bool {
+        matches!(value, Value::Object(object)
+            if object.selected_class().is_some_and(|selected| selected_custom_layer(selected))
+                || registered_custom_layer(object.class_name()))
+    }
+
+    /// Installs the class-registry test for classes derived from
+    /// `nnet.layer.Layer` (classes without selected class facts). The
+    /// runtime installs it once.
+    pub fn set_custom_layer_class_test(test: fn(&ClassIdentity) -> bool) {
+        let _ = CUSTOM_LAYER_CLASS_TEST.set(test);
+    }
+
     pub fn leaf(self, value: &Value) -> Option<StaticClassIdentity> {
         if self == Self::GraphicsHandle {
             // Array membership checks storage class only. Resolving any live
@@ -66,8 +81,13 @@ impl BuiltinObjectArrayFamily {
         let Value::Object(value) = value else {
             return None;
         };
-        if value.selected_class().is_some() {
-            return None;
+        if self == Self::Layer && registered_custom_layer(value.class_name()) {
+            return Some(self.root());
+        }
+        if let Some(selected) = value.selected_class() {
+            // A custom layer (a class derived from nnet.layer.Layer) joins a
+            // Layer array, whose class is then the family root.
+            return (self == Self::Layer && selected_custom_layer(selected)).then(|| self.root());
         }
         self.leaf_class(value.class_name())
     }
@@ -88,4 +108,29 @@ impl BuiltinObjectArrayFamily {
         }
         Some(class.unwrap_or_else(|| self.root()))
     }
+}
+
+static CUSTOM_LAYER_CLASS_TEST: std::sync::OnceLock<fn(&ClassIdentity) -> bool> =
+    std::sync::OnceLock::new();
+
+fn registered_custom_layer(class: &ClassIdentity) -> bool {
+    standard::layer_array_leaf(class).is_none()
+        && !class.is(standard::LAYER_CLASS)
+        && CUSTOM_LAYER_CLASS_TEST
+            .get()
+            .is_some_and(|test| test(class))
+}
+
+fn selected_custom_layer(selected: &crate::SelectedObjectClassFacts) -> bool {
+    let declarations = selected.declarations();
+    selected
+        .ancestry()
+        .iter()
+        .any(|class| class.is(standard::NNET_LAYER))
+        || declarations.class_declarations().values().any(|class| {
+            class
+                .direct_superclasses
+                .iter()
+                .any(|parent| parent.is(standard::NNET_LAYER))
+        })
 }

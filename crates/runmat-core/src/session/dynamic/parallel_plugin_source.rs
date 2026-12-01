@@ -66,13 +66,8 @@ impl SelectedParallelPluginSource {
     }
 }
 
-pub(super) fn parser_profile(compat: runmat_parser::CompatMode, selected: bool) -> ParserOptions {
-    let options = ParserOptions::new(compat);
-    if selected {
-        options.with_staged_class_inheritance()
-    } else {
-        options
-    }
+pub(super) fn parser_profile(compat: runmat_parser::CompatMode) -> ParserOptions {
+    ParserOptions::new(compat)
 }
 
 pub(super) fn check_authored_class(body: &[Stmt], requested: &str) -> Result<(), RuntimeError> {

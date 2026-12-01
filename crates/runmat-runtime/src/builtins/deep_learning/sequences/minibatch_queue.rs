@@ -269,6 +269,20 @@ pub(super) async fn minibatchqueue_builtin(
     mut rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
     outputs(requested, 1, FUNCTION)?;
+    // A custom datastore is read once here, through its own read, hasdata
+    // and reset; the queue then holds its observations.
+    let custom = crate::builtins::table::builtins::datastores::custom::custom(&datastore);
+    let datastore = match &custom {
+        Some(_) => {
+            crate::builtins::table::builtins::datastores::custom::observations(
+                runtime.as_ref(),
+                &datastore,
+                FUNCTION,
+            )
+            .await?
+        }
+        None => datastore,
+    };
     let dataset = source::Dataset::admit(&datastore, FUNCTION)?;
     // Without numOutputs the queue has one output per datastore variable.
     let count = if rest.len().is_multiple_of(2) {
@@ -285,6 +299,14 @@ pub(super) async fn minibatchqueue_builtin(
             .map(|pair| Ok((scalar_text(&pair[0], FUNCTION)?, pair[1].clone())))
             .collect::<BuiltinResult<Vec<_>>>()?,
     )?;
+    if custom.as_ref().is_some_and(|custom| !custom.subsettable)
+        && matches!(options.environment.as_str(), "background" | "parallel")
+    {
+        return Err(unsupported(
+            FUNCTION,
+            "to use the \"background\" or \"parallel\" PreprocessingEnvironment, a custom datastore must derive from matlab.io.datastore.Subsettable",
+        ));
+    }
     let mut properties = options.property_values()?;
     let order = source::ordered(dataset.count())?;
     properties.extend([

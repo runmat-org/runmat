@@ -507,6 +507,18 @@ pub(crate) fn default_description(object: &ObjectInstance) -> Option<String> {
 }
 
 fn row_fields(object: &ObjectInstance) -> Option<(String, String, String)> {
+    if super::model::custom_layers::is_custom_layer_object(object) {
+        // A custom layer shows its Type, and its Description or, when that
+        // is empty, its class name.
+        let name = object.property("Name").and_then(text).unwrap_or_default();
+        let kind_text = object.property("Type").and_then(text).unwrap_or_default();
+        let description = object
+            .property("Description")
+            .and_then(text)
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(|| object.class_name().to_string());
+        return Some((format!("'{name}'"), kind_text, description));
+    }
     let kind = layer_kind(object)?;
     let name = object.property("Name").and_then(text).unwrap_or_default();
     let kind_text = object.property("Type").and_then(text).unwrap_or_default();
