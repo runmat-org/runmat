@@ -630,3 +630,21 @@ fn func2str_returns_normalized_anonymous_text() {
     )
     .expect("anonymous text");
 }
+
+#[test]
+fn function_handle_member_assignment_creates_a_struct_from_an_undefined_root() {
+    let vars = execute_source(
+        "s.f = @(a,b) a+b; r = s.f(2,3); k = isstruct(s); t.g = @sin; t.h = @(x) x; n = numel(fieldnames(t));",
+    )
+    .expect("a member assignment to an undefined root creates a struct");
+    for expected in [5.0, 1.0, 2.0] {
+        assert!(
+            vars.iter().any(|value| match value {
+                runmat_value::Value::Num(n) => (*n - expected).abs() < 1e-9,
+                runmat_value::Value::Bool(flag) => (expected - f64::from(*flag)).abs() < 1e-9,
+                _ => false,
+            }),
+            "missing {expected}: {vars:?}"
+        );
+    }
+}

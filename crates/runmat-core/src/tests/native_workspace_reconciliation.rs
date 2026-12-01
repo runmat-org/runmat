@@ -338,7 +338,8 @@ fn native_failed_declarations_preserve_existing_workspace_values() {
 
 #[test]
 fn dynamic_clear_and_load_reconcile_before_following_numeric_region() {
-    runmat_gc::gc_test_context(|| {
+    // The MAT file is a real file read through the process filesystem provider.
+    crate::tests::with_filesystem_and_gc(|| {
         let temp = tempfile::TempDir::new().expect("create MAT workspace fixture directory");
         let path = temp
             .path()

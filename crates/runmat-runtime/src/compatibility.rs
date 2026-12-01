@@ -2766,6 +2766,7 @@ mod tests {
                 "__runmat_gpudevice_max_thread_block_size",
                 "__runmat_gpudevice_max_threads_per_block",
                 "__runmat_gpudevice_multiprocessor_count",
+                "__runmat_gpudevice_set_cache_policy",
                 "__runmat_gpudevice_simd_width",
                 "__runmat_gpudevice_single_double_ratio",
                 "__runmat_gpudevice_supported",
