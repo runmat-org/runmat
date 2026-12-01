@@ -151,7 +151,11 @@ function y = double2(x)
 end
 "#;
     let payload = runtime
-        .execute_request_js(source_request("browser-minibatchqueue-workers.m", source, 1))
+        .execute_request_js(source_request(
+            "browser-minibatchqueue-workers.m",
+            source,
+            1,
+        ))
         .await
         .expect("browser minibatchqueue request completes");
     assert_no_error(&payload, "browser minibatchqueue worker environments");

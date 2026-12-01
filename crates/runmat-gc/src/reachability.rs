@@ -62,8 +62,8 @@ pub fn gc_with_registered_root_reachability<R>(
     // census until the test collection deadline, as its collections do.
     // Without the test lock the first census is final.
     #[cfg(not(target_arch = "wasm32"))]
-    let deadline = crate::gc_test_lock_held()
-        .then(|| std::time::Instant::now() + crate::TEST_COLLECTION_WAIT);
+    let deadline =
+        crate::gc_test_lock_held().then(|| std::time::Instant::now() + crate::TEST_COLLECTION_WAIT);
     let mut decide = Some(decide);
     loop {
         crate::safepoint::poll(Vec::new);
@@ -81,8 +81,7 @@ pub fn gc_with_registered_root_reachability<R>(
             snapshot(targets, source_registrations, excluded_temporary, foreign)
         });
         #[cfg(not(target_arch = "wasm32"))]
-        if census.is_none()
-            && deadline.is_some_and(|deadline| std::time::Instant::now() < deadline)
+        if census.is_none() && deadline.is_some_and(|deadline| std::time::Instant::now() < deadline)
         {
             drop(admission);
             drop(world);

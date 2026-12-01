@@ -1146,13 +1146,21 @@ missingRelayed = double(strcmp(gotId, "RunMat:getSecret:NotFound"));
 "#,
     )
     .await;
-    assert_eq!(number(session, "workerCount"), 6.0, "every iteration ran on a worker process");
+    assert_eq!(
+        number(session, "workerCount"),
+        6.0,
+        "every iteration ran on a worker process"
+    );
     assert_eq!(number(session, "knownCount"), 6.0);
     let expected = fixture_code_sum();
     assert_eq!(number(session, "codeMin"), expected);
     assert_eq!(number(session, "codeMax"), expected);
     assert_eq!(number(session, "codeSum"), expected * 6.0);
-    assert_eq!(number(session, "missingRelayed"), 1.0, "worker refusals keep their identifier");
+    assert_eq!(
+        number(session, "missingRelayed"),
+        1.0,
+        "worker refusals keep their identifier"
+    );
 }
 
 /// A store that only its own thread can reach is not relayed to a worker: the
@@ -1192,6 +1200,10 @@ codeSum = sum(codes);
 "#,
     )
     .await;
-    assert_eq!(number(session, "workerCount"), 0.0, "no iteration ran on a worker process");
+    assert_eq!(
+        number(session, "workerCount"),
+        0.0,
+        "no iteration ran on a worker process"
+    );
     assert_eq!(number(session, "codeSum"), fixture_code_sum() * 4.0);
 }

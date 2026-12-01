@@ -2276,10 +2276,8 @@ impl runmat_runtime::context::SecretVaultRelay for CountingRelay {
     fn request(
         &self,
         request: runmat_runtime::context::SecretVaultRequest,
-    ) -> Result<
-        runmat_runtime::context::SecretVaultReply,
-        runmat_runtime::context::SecretVaultError,
-    > {
+    ) -> Result<runmat_runtime::context::SecretVaultReply, runmat_runtime::context::SecretVaultError>
+    {
         self.requests.fetch_add(1, Ordering::SeqCst);
         self.store.request(request)
     }
