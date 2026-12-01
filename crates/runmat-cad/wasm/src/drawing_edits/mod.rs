@@ -15,6 +15,7 @@
 mod annotations;
 mod items;
 pub(crate) mod pmi;
+pub mod reopen;
 mod sheets;
 mod tables;
 mod views;

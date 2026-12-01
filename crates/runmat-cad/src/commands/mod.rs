@@ -89,7 +89,6 @@ pub const UNBUILT: &[&str] = &[
     "sheet.format",
     "drawing.document-settings",
     "drawing.hide-view",
-    "drawing.edit-annotation",
     "drawing.reattach",
     "drawing.print",
 ];

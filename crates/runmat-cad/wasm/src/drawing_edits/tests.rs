@@ -699,3 +699,86 @@ fn a_placed_projected_view_looks_the_way_it_lies_from_its_parent() {
         &[],
     );
 }
+
+#[test]
+fn edit_reopens_an_annotation_or_a_table_and_confirm_changes_it_in_place() {
+    let mut b = Bench::new();
+    b.run(
+        "drawing.standard-3",
+        json!({ "model": "bracket.part", "projection": "third" }),
+        &[],
+    );
+    b.run(
+        "drawing.note",
+        json!({ "text": "ribbon", "attach": [edge("front", TOP)] }),
+        &[],
+    );
+    b.run(
+        "drawing.center-mark",
+        json!({ "edges": [edge("front", HOLE)] }),
+        &[],
+    );
+    let id = b
+        .document()
+        .annotations
+        .iter()
+        .find(|a| matches!(a.kind, runmat_cad::drawing::AnnotationKind::Note { .. }))
+        .unwrap()
+        .id
+        .clone();
+    let form = reopen::item_form(PATH, &b.text, &b.files, &format!("annotation:{id}")).unwrap();
+    assert_eq!(form.command, "drawing.note");
+    assert_eq!(form.values["text"], json!("ribbon"));
+    // Confirm with a new text: the note changes where it is, and no annotation is added.
+    let before = b.document().annotations.len();
+    let mut values = form.values.clone();
+    values.insert("text".into(), json!("changed"));
+    let (edits, _) = reopen::replace(
+        PATH,
+        &b.text,
+        &b.files,
+        &form.command,
+        &values,
+        &[],
+        &format!("annotation:{id}"),
+    )
+    .unwrap()
+    .unwrap();
+    let text = edits.into_iter().next().unwrap().2.source;
+    let after = Drawing::open(PATH, &text, &b.files).unwrap().document;
+    assert_eq!(after.annotations.len(), before, "{text}");
+    let note = after
+        .annotations
+        .iter()
+        .find(|a| a.id == id)
+        .expect("the id stays");
+    assert!(
+        matches!(&note.kind, runmat_cad::drawing::AnnotationKind::Note { text, .. } if text == "changed")
+    );
+    // A table reopens the same way.
+    let mut b = Bench::new();
+    b.run(
+        "drawing.standard-3",
+        json!({ "model": "bracket.part", "projection": "third" }),
+        &[],
+    );
+    b.run("table.cut-list", json!({ "view": ["view:front"] }), &[]);
+    let table = b.document().tables[0].name.clone();
+    let form = reopen::item_form(PATH, &b.text, &b.files, &format!("table:{table}")).unwrap();
+    assert_eq!(form.command, "table.cut-list");
+    let (edits, _) = reopen::replace(
+        PATH,
+        &b.text,
+        &b.files,
+        &form.command,
+        &form.values,
+        &[],
+        &format!("table:{table}"),
+    )
+    .unwrap()
+    .unwrap();
+    let text = edits.into_iter().next().unwrap().2.source;
+    let after = Drawing::open(PATH, &text, &b.files).unwrap().document;
+    assert_eq!(after.tables.len(), 1);
+    assert_eq!(after.tables[0].name, table);
+}

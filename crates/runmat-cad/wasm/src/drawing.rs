@@ -716,7 +716,15 @@ pub fn compile_json_in(
                                     return None;
                                 };
                                 let layout = models.flat_layout(&v.model, feature)?;
-                                runmat_cad::drawing::flat_pattern::view_sheet(&v.kind, &layout)
+                                // A bend table listing the view draws beside it, as the view's own flag does.
+                                let listed = document.tables.iter().any(|t| {
+                                    matches!(&t.kind, runmat_cad::drawing::TableKind::Bend { view } if *view == v.name)
+                                });
+                                let mut kind = v.kind.clone();
+                                if let runmat_cad::drawing::ViewKind::FlatPattern { bend_table, .. } = &mut kind {
+                                    *bend_table |= listed;
+                                }
+                                runmat_cad::drawing::flat_pattern::view_sheet(&kind, &layout)
                             });
                         drawn_in = None;
                         json!({ "visible": [], "hidden": [], "flat": sheet })
