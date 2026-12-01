@@ -24,6 +24,7 @@ use crate::class_registry::model_class::{ModelClass, ModelDisplay};
 use crate::context::RuntimeContext;
 use crate::{build_runtime_error, gather_if_needed_async, BuiltinResult, RuntimeError};
 
+use pretrained::{BertModel, InstalledBert};
 use tokenizer::{Encoded, SpecialTokens, Tokenizer};
 
 pub const BERT_TOKENIZER_CLASS: runmat_types::StaticClassIdentity =
@@ -619,4 +620,119 @@ async fn decode_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Va
         }
         other => Ok(Value::string(decode_one(other)?)),
     }
+}
+
+// ------------------------------------------------------------------ network
+
+/// The BERT dlnetwork for an admitted install, with its weights in the
+/// layers.
+fn network_from_installed(model: &BertModel, installed: &InstalledBert) -> BuiltinResult<Value> {
+    use crate::builtins::deep_learning::model::bert::{network, BertShape};
+    let shape = BertShape {
+        layers: model.layers,
+        hidden: model.hidden,
+        heads: model.heads,
+        intermediate: model.intermediate,
+        vocabulary: model.vocabulary,
+        max_positions: installed.max_positions,
+        segment_types: installed.segment_types,
+    };
+    network(&shape, &mut |key| {
+        installed
+            .arrays
+            .get(key)
+            .map(|array| array.values(&installed.weights))
+            .unwrap_or_default()
+    })
+}
+
+/// Read and admit an installed model from its folder.
+fn read_installed(model: &BertModel) -> BuiltinResult<InstalledBert> {
+    const F: &str = "bert";
+    let dir = pretrained::bert_model_dir(&pretrained::model_root(), model);
+    let read = |name: &str| {
+        runmat_filesystem::read(dir.join(name)).map_err(|_| {
+            error(
+                F,
+                "ModelNotInstalled",
+                format!(
+                    "the BERT model \"{}\" is not installed in {}. Install it with `runmat models install bert --model {}`.",
+                    model.name,
+                    dir.display(),
+                    model.name
+                ),
+            )
+        })
+    };
+    let config = read(pretrained::CONFIG_FILE)?;
+    let vocabulary = read(pretrained::VOCABULARY_FILE)?;
+    let weights = read(pretrained::WEIGHTS_FILE)?;
+    pretrained::admit_bert_files(model, &config, &vocabulary, weights).map_err(|detail| {
+        error(
+            F,
+            "InvalidModel",
+            format!(
+                "the installed BERT model \"{}\" is not usable: {detail}. Reinstall it with `runmat models install bert --model {} --force`.",
+                model.name, model.name
+            ),
+        )
+    })
+}
+
+/// `[net, tokenizer] = bert` and `bert(Model=name)`.
+#[runtime_builtin(
+    name = "bert",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::strings::text_analytics::bert"
+)]
+async fn bert_builtin(
+    runtime: Option<RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    const F: &str = "bert";
+    let values = gathered(&args).await?;
+    if !values.len().is_multiple_of(2) {
+        return Err(error(
+            F,
+            "InvalidInput",
+            "name-value arguments must come in pairs",
+        ));
+    }
+    let mut name = "base".to_string();
+    for pair in values.chunks_exact(2) {
+        let option = scalar_text(&pair[0], F)
+            .map_err(|_| error(F, "InvalidInput", "expected Name=Value options"))?;
+        if !option.eq_ignore_ascii_case("Model") {
+            return Err(error(
+                F,
+                "InvalidInput",
+                format!("unknown name-value argument \"{option}\""),
+            ));
+        }
+        name = scalar_text(&pair[1], F)
+            .map_err(|_| error(F, "InvalidInput", "Model must be a string scalar"))?
+            .to_ascii_lowercase();
+    }
+    let lookup = if name == "multilingual-cased" {
+        "multilingual"
+    } else {
+        name.as_str()
+    };
+    let model = pretrained::bert_model(lookup).ok_or_else(|| {
+        error(
+            F,
+            "InvalidModel",
+            format!(
+                "Model must be \"base\", \"tiny\", \"mini\", \"small\", \"large\" or \"multilingual-cased\"; found \"{name}\""
+            ),
+        )
+    })?;
+    let installed = read_installed(model)?;
+    let net = network_from_installed(model, &installed)?;
+    if requested_outputs(runtime.as_ref()) <= 1 {
+        return Ok(net);
+    }
+    let tokenizer = tokenizer_object(runtime.as_ref(), &installed.tokenizer)?;
+    Ok(Value::output_list(vec![net, tokenizer]))
 }

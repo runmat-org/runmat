@@ -27,6 +27,23 @@ pub enum DeepLearningLayerStructuralProperty {
     /// The imported Keras PReLU parameter before averaging.
     RawAlpha,
     Approximation,
+    Dimension,
+    NumWords,
+    OovMode,
+    MaxPosition,
+    PositionDimension,
+    PositionOffset,
+    HasPaddingMaskInput,
+    HasScoresOutput,
+    AttentionMask,
+    AttentionDropoutProbability,
+    NumHeads,
+    NumQueryGroups,
+    NumQueryChannels,
+    NumKeyChannels,
+    NumValueChannels,
+    KeyState,
+    ValueState,
     Probability,
     NumInputs,
     InputNames,
@@ -58,6 +75,23 @@ impl DeepLearningLayerStructuralProperty {
         Self::Alpha,
         Self::RawAlpha,
         Self::Approximation,
+        Self::Dimension,
+        Self::NumWords,
+        Self::OovMode,
+        Self::MaxPosition,
+        Self::PositionDimension,
+        Self::PositionOffset,
+        Self::HasPaddingMaskInput,
+        Self::HasScoresOutput,
+        Self::AttentionMask,
+        Self::AttentionDropoutProbability,
+        Self::NumHeads,
+        Self::NumQueryGroups,
+        Self::NumQueryChannels,
+        Self::NumKeyChannels,
+        Self::NumValueChannels,
+        Self::KeyState,
+        Self::ValueState,
         Self::Probability,
         Self::NumInputs,
         Self::InputNames,
@@ -89,6 +123,23 @@ impl DeepLearningLayerStructuralProperty {
             Self::Alpha => "Alpha",
             Self::RawAlpha => "RawAlpha",
             Self::Approximation => "Approximation",
+            Self::Dimension => "Dimension",
+            Self::NumWords => "NumWords",
+            Self::OovMode => "OOVMode",
+            Self::MaxPosition => "MaxPosition",
+            Self::PositionDimension => "PositionDimension",
+            Self::PositionOffset => "PositionOffset",
+            Self::HasPaddingMaskInput => "HasPaddingMaskInput",
+            Self::HasScoresOutput => "HasScoresOutput",
+            Self::AttentionMask => "AttentionMask",
+            Self::AttentionDropoutProbability => "DropoutProbability",
+            Self::NumHeads => "NumHeads",
+            Self::NumQueryGroups => "NumQueryGroups",
+            Self::NumQueryChannels => "NumQueryChannels",
+            Self::NumKeyChannels => "NumKeyChannels",
+            Self::NumValueChannels => "NumValueChannels",
+            Self::KeyState => "KeyState",
+            Self::ValueState => "ValueState",
             Self::Probability => "Probability",
             Self::NumInputs => "NumInputs",
             Self::InputNames => "InputNames",
@@ -108,9 +159,12 @@ impl DeepLearningLayerStructuralProperty {
         use DeepLearningLayerKind as K;
         match self {
             Self::Type => true,
-            Self::InputSize => kind.is_input(),
+            Self::InputSize => kind.is_input() || matches!(kind, K::SelfAttention),
             Self::InputFormat => matches!(kind, K::Input),
-            Self::OutputSize => matches!(kind, K::FullyConnected),
+            Self::OutputSize => matches!(
+                kind,
+                K::FullyConnected | K::PositionEmbedding | K::SelfAttention
+            ),
             Self::FilterSize => matches!(kind, K::Convolution1D) || kind.is_spatial_convolution(),
             Self::NumFilters => {
                 matches!(kind, K::Convolution1D | K::Convolution2D)
@@ -131,6 +185,21 @@ impl DeepLearningLayerStructuralProperty {
             Self::Alpha => matches!(kind, K::Elu | K::Prelu),
             Self::RawAlpha => matches!(kind, K::Prelu),
             Self::Approximation => matches!(kind, K::Gelu),
+            Self::Dimension | Self::NumWords | Self::OovMode => matches!(kind, K::WordEmbedding),
+            Self::MaxPosition | Self::PositionDimension | Self::PositionOffset => {
+                matches!(kind, K::PositionEmbedding)
+            }
+            Self::HasPaddingMaskInput
+            | Self::HasScoresOutput
+            | Self::AttentionMask
+            | Self::AttentionDropoutProbability
+            | Self::NumHeads
+            | Self::NumQueryGroups
+            | Self::NumQueryChannels
+            | Self::NumKeyChannels
+            | Self::NumValueChannels
+            | Self::KeyState
+            | Self::ValueState => matches!(kind, K::SelfAttention),
             Self::Probability => matches!(kind, K::Dropout),
             Self::NumInputs | Self::InputNames | Self::NumOutputs | Self::OutputNames => {
                 matches!(
@@ -142,6 +211,9 @@ impl DeepLearningLayerStructuralProperty {
                         | K::Gelu
                         | K::Softmax
                         | K::BatchNormalization
+                        | K::WordEmbedding
+                        | K::PositionEmbedding
+                        | K::SelfAttention
                 ) || kind.is_spatial_convolution()
                     || kind.is_spatial_pool()
                     || kind.is_image_flatten()

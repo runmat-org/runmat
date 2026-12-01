@@ -262,8 +262,8 @@ pub(crate) fn write_arrays(arrays: &[(&str, &[usize], &[f32])]) -> Vec<u8> {
         out.push(0xce);
         out.extend((value as u32).to_be_bytes());
     }
-    fn node(out: &mut Vec<u8>, node: &Node<'_>) {
-        if let Some((shape, values)) = node.leaf {
+    fn node(out: &mut Vec<u8>, tree: &Node<'_>) {
+        if let Some((shape, values)) = tree.leaf {
             let mut inner = vec![0x93, 0x90 | shape.len() as u8];
             for extent in shape {
                 uint(&mut inner, *extent);
@@ -279,10 +279,10 @@ pub(crate) fn write_arrays(arrays: &[(&str, &[usize], &[f32])]) -> Vec<u8> {
             return;
         }
         out.push(0xde);
-        out.extend((node.children.len() as u16).to_be_bytes());
-        for (key, child) in &node.children {
+        out.extend((tree.children.len() as u16).to_be_bytes());
+        for (key, child) in &tree.children {
             text(out, key);
-            self::node(out, child);
+            node(out, child);
         }
     }
     let mut out = Vec::new();

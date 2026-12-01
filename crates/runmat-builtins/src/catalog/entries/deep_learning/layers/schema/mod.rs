@@ -80,6 +80,9 @@ mod tests {
                 && !kind.has_numbered_data_inputs()
                 && !kind.is_image_flatten()
                 && *kind != DeepLearningLayerKind::Gelu
+                && *kind != DeepLearningLayerKind::WordEmbedding
+                && *kind != DeepLearningLayerKind::PositionEmbedding
+                && *kind != DeepLearningLayerKind::SelfAttention
         });
         for (name, kind) in names.into_iter().zip(constructors) {
             assert_eq!(DeepLearningLayerKind::from_constructor(name), Some(kind));
@@ -94,6 +97,9 @@ mod tests {
             DeepLearningLayerKind::OnnxFlatten,
             DeepLearningLayerKind::KerasFlattenCStyle,
             DeepLearningLayerKind::Gelu,
+            DeepLearningLayerKind::WordEmbedding,
+            DeepLearningLayerKind::PositionEmbedding,
+            DeepLearningLayerKind::SelfAttention,
         ] {
             assert_eq!(
                 DeepLearningLayerKind::from_identity(&kind.class().owned()),

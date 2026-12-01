@@ -47,6 +47,7 @@ macro_rules! evidence {
 }
 
 const RELATED: &[&str] = &[
+    "bert",
     "bertTokenizer",
     "encode",
     "decode",
@@ -93,6 +94,45 @@ pub(super) const BERT_TOKENIZER: BuiltinDocumentation = BuiltinDocumentation {
     links: &[BuiltinDocumentationLink {
         label: "MATLAB bertTokenizer reference",
         target: BuiltinDocumentationLinkTarget::External(REFERENCE),
+    }],
+    media: &[],
+    evidence: evidence!(),
+    introduced: None,
+    status: None,
+};
+
+pub(super) const BERT: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("bert"),
+    slug: Some("bert"),
+    summary: "Pretrained BERT encoder network and its tokenizer.",
+    description: "`[net, tokenizer] = bert` returns the pretrained BERT-Base (uncased) encoder as an initialized `dlnetwork` and the `bertTokenizer` for its vocabulary. `bert(Model=name)` selects `\"base\"` (12 layers, hidden size 768), `\"tiny\"` (2 layers, 128), `\"mini\"` (4 layers, 256), `\"small\"` (4 layers, 512), `\"large\"` (24 layers, 1024) or `\"multilingual-cased\"` (12 layers, 768, cased). The weights are read from the model folder that `runmat models install bert --model <name>` fills; `bert` reports the install command when the model is not installed.",
+    keywords: &["bert", "BERT", "transformer", "pretrained", "dlnetwork", "encoder"],
+    related: RELATED,
+    sections: &[
+        BuiltinDocumentationSection {
+            heading: "Network structure",
+            paragraphs: &[
+                "The network has three sequence inputs: `input_ids` (token codes), `attention_mask` (1 for tokens, 0 for padding) and `seg_ids` (segment codes, 1 or 2). Word, position and segment embeddings are added and layer-normalized. Each encoder block applies multi-head self-attention that ignores padded positions, adds the block input, layer-normalizes, then applies a fully connected layer, GELU and a second fully connected layer, adds and layer-normalizes again. The output layer of the base model is `enc12_layernorm2`; a model with N layers ends in `encN_layernorm2`.",
+                "`Y = predict(net, X, mask, segments)` takes the three inputs as 1-by-T-by-B arrays or as `dlarray` objects with format `\"CTB\"`. For formatted inputs, `Y` is a `dlarray` with format `\"CBT\"` and one channel per hidden unit; otherwise `Y` is hidden-size-by-T-by-B.",
+                "The learnables are stored in the layers, so `net.Learnables` lists every embedding, attention projection, layer normalization and fully connected parameter.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Installing models",
+            paragraphs: &[
+                "`runmat models install bert` downloads the base model; add `--model tiny` (or another name, or `all`) for the others, or `--from <folder>` to install from files you already have. Each file is checked against its published length and SHA-256 digest before it is used. `runmat models list` shows what is installed. Set `RUNMAT_MODEL_DIR` to keep models in another folder.",
+            ],
+        },
+    ],
+    examples: &[],
+    example_exemption: Some("The examples need an installed pretrained model; the unit tests build the network from small fixture weights and check its structure and predictions."),
+    faqs: &[],
+    links: &[BuiltinDocumentationLink {
+        label: "MATLAB bert reference",
+        target: BuiltinDocumentationLinkTarget::External(
+            "https://www.mathworks.com/help/textanalytics/ref/bert.html",
+        ),
     }],
     media: &[],
     evidence: evidence!(),

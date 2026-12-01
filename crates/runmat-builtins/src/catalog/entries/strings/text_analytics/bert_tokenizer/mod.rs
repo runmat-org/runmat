@@ -60,6 +60,18 @@ descriptor!(
     ]
 );
 descriptor!(
+    BERT_DESCRIPTOR,
+    BERT_ERROR_INVALID_INPUT,
+    "RM.BERT.INVALID_INPUT",
+    "RunMat:bert:InvalidInput",
+    "bert: invalid input",
+    BuiltinOutputMode::ByRequestedOutputCount,
+    [
+        "[net, tokenizer] = bert" => [output!("net", "Pretrained BERT dlnetwork."), output!("tokenizer", "bertTokenizer for the model.")],
+        "[net, tokenizer] = bert(Model=name)" => [output!("net", "Pretrained BERT dlnetwork."), output!("tokenizer", "bertTokenizer for the model.")]
+    ]
+);
+descriptor!(
     DECODE_DESCRIPTOR,
     DECODE_ERROR_INVALID_INPUT,
     "RM.DECODE.INVALID_INPUT",
@@ -184,6 +196,13 @@ entry!(
     infer_one
 );
 entry!(
+    BERT_CATALOG_ENTRY,
+    "bert",
+    documentation::BERT,
+    &BERT_DESCRIPTOR,
+    infer_one
+);
+entry!(
     DECODE_CATALOG_ENTRY,
     "decode",
     documentation::DECODE,
@@ -213,6 +232,7 @@ entry!(
 );
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &BERT_CATALOG_ENTRY,
     &BERT_TOKENIZER_CATALOG_ENTRY,
     &DECODE_CATALOG_ENTRY,
     &ENCODE_TOKENS_CATALOG_ENTRY,

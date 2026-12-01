@@ -42,6 +42,9 @@ pub enum DeepLearningLayerKind {
     Flatten,
     /// Imported Keras PReLU (learnable Alpha, retained RawAlpha).
     Prelu,
+    WordEmbedding,
+    PositionEmbedding,
+    SelfAttention,
 }
 
 impl DeepLearningLayerKind {
@@ -85,7 +88,7 @@ impl DeepLearningLayerKind {
         }
     }
 
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 32] = [
         Self::Input,
         Self::FeatureInput,
         Self::SequenceInput,
@@ -115,6 +118,9 @@ impl DeepLearningLayerKind {
         Self::BatchNormalization,
         Self::Flatten,
         Self::Prelu,
+        Self::WordEmbedding,
+        Self::PositionEmbedding,
+        Self::SelfAttention,
     ];
 
     pub const fn class(self) -> StaticClassIdentity {
@@ -150,6 +156,9 @@ impl DeepLearningLayerKind {
             Self::BatchNormalization => runmat_types::standard::BATCH_NORMALIZATION_LAYER_CLASS,
             Self::Flatten => runmat_types::standard::FLATTEN_LAYER_CLASS,
             Self::Prelu => runmat_types::standard::KERAS_PRELU_LAYER_CLASS,
+            Self::WordEmbedding => runmat_types::standard::WORD_EMBEDDING_LAYER_CLASS,
+            Self::PositionEmbedding => runmat_types::standard::POSITION_EMBEDDING_LAYER_CLASS,
+            Self::SelfAttention => runmat_types::standard::SELF_ATTENTION_LAYER_CLASS,
         }
     }
 

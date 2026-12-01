@@ -181,3 +181,223 @@ fn bert_installed_files_report_missing_or_mismatched_parts() {
     truncated.truncate(truncated.len() - 3);
     assert!(read_arrays(&truncated).is_err());
 }
+
+// ------------------------------------------------------------------ network
+
+/// Small, varied weights so attention and layer normalization see distinct
+/// values; the final layer normalization is the identity affine map.
+fn varied_weights() -> Vec<u8> {
+    let params = expected_parameters(&FIXTURE, 8, 2);
+    let values: Vec<Vec<f32>> = params
+        .iter()
+        .enumerate()
+        .map(|(k, (key, shape))| {
+            let n = shape.iter().product::<usize>();
+            if key.ends_with("output/LayerNorm/scale") {
+                return vec![1.0; n];
+            }
+            if key.ends_with("output/LayerNorm/bias") {
+                return vec![0.0; n];
+            }
+            (0..n)
+                .map(|i| (i as f32 * 0.37 + k as f32 * 1.3).sin() * 0.4)
+                .collect()
+        })
+        .collect();
+    let arrays: Vec<(&str, &[usize], &[f32])> = params
+        .iter()
+        .zip(&values)
+        .map(|((key, shape), values)| (key.as_str(), shape.as_slice(), values.as_slice()))
+        .collect();
+    write_arrays(&arrays)
+}
+
+fn fixture_network() -> runmat_value::ObjectInstance {
+    let vocabulary = DOC_VOCABULARY.join("\n") + "\n";
+    let installed = admit_bert_files(
+        &FIXTURE,
+        &fixture_config(),
+        vocabulary.as_bytes(),
+        varied_weights(),
+    )
+    .unwrap();
+    match super::network_from_installed(&FIXTURE, &installed).unwrap() {
+        runmat_value::Value::Object(object) => object,
+        other => panic!("expected a dlnetwork, got {other:?}"),
+    }
+}
+
+fn codes(values: &[f64], batch: usize) -> runmat_value::Value {
+    let time = values.len() / batch;
+    runmat_value::Value::Tensor(
+        runmat_value::Tensor::new(values.to_vec(), vec![1, time, batch]).unwrap(),
+    )
+}
+
+fn predict(
+    net: &runmat_value::ObjectInstance,
+    ids: &[f64],
+    mask: &[f64],
+    seg: &[f64],
+    batch: usize,
+) -> (Vec<f64>, Vec<usize>) {
+    use crate::builtins::deep_learning::model::bert::predict;
+    let (a, b, c) = (codes(ids, batch), codes(mask, batch), codes(seg, batch));
+    let out = predict(net, [&a, &b, &c]).unwrap();
+    match &out[0] {
+        runmat_value::Value::Tensor(t) => (
+            crate::builtins::common::tensor::tensor_values_f64(t),
+            t.shape().to_vec(),
+        ),
+        other => panic!("expected numeric output, got {other:?}"),
+    }
+}
+
+#[test]
+fn bert_network_has_the_documented_layer_graph() {
+    let net = fixture_network();
+    let layers = match net.property("LayerNames") {
+        Some(runmat_value::Value::StringArray(names)) => names.data().len(),
+        other => panic!("LayerNames: {other:?}"),
+    };
+    // 3 inputs, 6 embedding layers, 10 per encoder block.
+    assert_eq!(layers, 3 + 6 + 10);
+    assert_bert_ports(&net);
+}
+
+fn assert_bert_ports(net: &runmat_value::ObjectInstance) {
+    use runmat_value::Value;
+    let names = |property: &str| match net.property(property) {
+        Some(Value::Cell(cell)) => cell
+            .data()
+            .iter()
+            .map(|value| {
+                crate::builtins::strings::core::compat::scalar_text(value, "test").unwrap()
+            })
+            .collect::<Vec<_>>(),
+        other => panic!("{property}: {other:?}"),
+    };
+    assert_eq!(
+        names("InputNames"),
+        ["input_ids", "attention_mask", "seg_ids"]
+    );
+    assert_eq!(names("OutputNames"), ["enc1_layernorm2"]);
+    let Some(Value::Object(connections)) = net.property("Connections") else {
+        panic!("Connections is a table");
+    };
+    assert_eq!(
+        crate::builtins::table::table_height(connections).unwrap(),
+        8 + 13
+    );
+    assert_eq!(
+        crate::builtins::deep_learning::model::bert::learnable_count(net).unwrap(),
+        5 + 16
+    );
+    assert!(matches!(
+        net.property("Initialized"),
+        Some(Value::Bool(true))
+    ));
+}
+
+#[test]
+fn bert_predict_returns_normalized_hidden_states_per_token() {
+    let net = fixture_network();
+    let (out, shape) = predict(
+        &net,
+        &[3.0, 12.0, 13.0, 4.0],
+        &[1.0; 4],
+        &[1.0, 1.0, 1.0, 2.0],
+        1,
+    );
+    assert_eq!(shape, vec![4, 4, 1]);
+    for token in out.chunks(4) {
+        let mean = token.iter().sum::<f64>() / 4.0;
+        let var = token.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / 4.0;
+        assert!(mean.abs() < 1e-9, "mean {mean}");
+        assert!((var - 1.0).abs() < 1e-6, "variance {var}");
+    }
+    // Different tokens give different hidden states.
+    assert!(out[0..4] != out[4..8]);
+}
+
+#[test]
+fn bert_predict_ignores_masked_padding_and_runs_batches_independently() {
+    let net = fixture_network();
+    let (short, _) = predict(&net, &[3.0, 12.0, 4.0], &[1.0; 3], &[1.0; 3], 1);
+    let (padded, shape) = predict(
+        &net,
+        &[3.0, 12.0, 4.0, 1.0, 1.0],
+        &[1.0, 1.0, 1.0, 0.0, 0.0],
+        &[1.0; 5],
+        1,
+    );
+    assert_eq!(shape, vec![4, 5, 1]);
+    for (a, b) in short.iter().zip(&padded[..12]) {
+        assert!((a - b).abs() < 1e-12);
+    }
+    // Unmasked padding changes the result.
+    let (unmasked, _) = predict(&net, &[3.0, 12.0, 4.0, 1.0, 1.0], &[1.0; 5], &[1.0; 5], 1);
+    assert!(unmasked[..12]
+        .iter()
+        .zip(&padded[..12])
+        .any(|(a, b)| (a - b).abs() > 1e-9));
+    // Two sequences in one batch match separate calls.
+    let (other, _) = predict(&net, &[3.0, 13.0, 4.0], &[1.0; 3], &[1.0; 3], 1);
+    let (both, shape) = predict(
+        &net,
+        &[3.0, 12.0, 4.0, 3.0, 13.0, 4.0],
+        &[1.0; 6],
+        &[1.0; 6],
+        2,
+    );
+    assert_eq!(shape, vec![4, 3, 2]);
+    assert_eq!(&both[..12], &short[..]);
+    assert_eq!(&both[12..], &other[..]);
+}
+
+#[test]
+fn bert_predict_rejects_codes_outside_the_vocabulary_and_mismatched_inputs() {
+    use crate::builtins::deep_learning::model::bert::predict;
+    let net = fixture_network();
+    let (a, m, s) = (
+        codes(&[3.0, 16.0], 1),
+        codes(&[1.0, 1.0], 1),
+        codes(&[1.0, 1.0], 1),
+    );
+    let error = predict(&net, [&a, &m, &s]).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("input_ids must be integers from 1 to 15"),
+        "{error}"
+    );
+    let short = codes(&[1.0], 1);
+    let ids = codes(&[3.0, 4.0], 1);
+    let error = predict(&net, [&ids, &short, &s]).unwrap_err();
+    assert!(
+        error.to_string().contains("same batch and time sizes"),
+        "{error}"
+    );
+    let long = codes(&[3.0; 9], 1);
+    let ones = codes(&[1.0; 9], 1);
+    let error = predict(&net, [&long, &ones, &ones]).unwrap_err();
+    assert!(error.to_string().contains("at most 8"), "{error}");
+}
+
+#[test]
+fn bert_reports_the_install_command_when_the_model_is_missing() {
+    let dir = std::env::temp_dir().join(format!("runmat-bert-missing-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::env::set_var(super::pretrained::MODEL_DIR_VARIABLE, &dir);
+    let model = super::pretrained::bert_model("tiny").unwrap();
+    let error = match super::read_installed(model) {
+        Ok(_) => panic!("nothing is installed"),
+        Err(error) => error.to_string(),
+    };
+    std::env::remove_var(super::pretrained::MODEL_DIR_VARIABLE);
+    assert!(
+        error.contains("runmat models install bert --model tiny"),
+        "{error}"
+    );
+    assert!(error.contains("is not installed"), "{error}");
+}

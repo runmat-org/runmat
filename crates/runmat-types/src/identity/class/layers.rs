@@ -20,6 +20,12 @@ pub const ELU_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.ELULayer");
 pub const GELU_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.GELULayer");
+pub const WORD_EMBEDDING_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.cnn.layer.WordEmbeddingLayer");
+pub const POSITION_EMBEDDING_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.cnn.layer.PositionEmbeddingLayer");
+pub const SELF_ATTENTION_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.cnn.layer.SelfAttentionLayer");
 pub const SOFTMAX_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.SoftmaxLayer");
 pub const CLASSIFICATION_OUTPUT_LAYER_CLASS: StaticClassIdentity =
@@ -80,6 +86,9 @@ pub fn layer_array_leaf(identity: &ClassIdentity) -> Option<StaticClassIdentity>
         RELU_LAYER_CLASS,
         ELU_LAYER_CLASS,
         GELU_LAYER_CLASS,
+        WORD_EMBEDDING_LAYER_CLASS,
+        POSITION_EMBEDDING_LAYER_CLASS,
+        SELF_ATTENTION_LAYER_CLASS,
         SOFTMAX_LAYER_CLASS,
         CLASSIFICATION_OUTPUT_LAYER_CLASS,
         REGRESSION_OUTPUT_LAYER_CLASS,

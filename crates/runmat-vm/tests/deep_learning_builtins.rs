@@ -35,6 +35,28 @@ fn bert_tokenizer_doc_examples() {
 }
 
 #[test]
+fn bert_names_the_install_command_when_the_model_is_missing() {
+    execute_source(
+        r#"
+try
+    net = bert(Model="large");
+    error("bert returned a network without an installed model");
+catch err
+    assert(contains(err.message, "runmat models install bert --model large"), err.message);
+    assert(strcmp(err.identifier, "RunMat:bert:ModelNotInstalled"), err.identifier);
+end
+try
+    net = bert(Model="huge");
+    error("bert accepted an unknown model");
+catch err
+    assert(strcmp(err.identifier, "RunMat:bert:InvalidModel"), err.identifier);
+end
+        "#,
+    )
+    .unwrap_or_else(|error| panic!("bert without a model: {error:?}"));
+}
+
+#[test]
 fn minibatchqueue_aliases_partition_reset_and_shuffle_have_real_cursors() {
     execute_source(
         r#"
