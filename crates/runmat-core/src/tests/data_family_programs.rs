@@ -560,7 +560,7 @@ files{end+1} = fullfile(d, 'forms_options.parquet');
 parquetwrite(files{end}, T, 'VariableCompression', 'brotli', 'VariableEncoding', 'plain', 'RowGroupHeights', 2, 'Version', '1.0');
 files{end+1} = fullfile(d, 'forms_names.parquet');
 parquetwrite(files{end}, T, VariableNames=["N" "S" "T" "H" "C" "I" "L" "W" "In" "Wh"], RowGroupHeights=[1 2], ...
-    VariableCompression=["gzip" "uncompressed" "snappy" "gzip" "snappy" "snappy" "snappy" "snappy" "snappy" "snappy"]);
+    VariableCompression=["gzip" "uncompressed" "snappy" "gzip" "zstd" "brotli" "snappy" "snappy" "snappy" "snappy"]);
 TT = timetable(datetime(2024, 3, 10, 'TimeZone', 'America/New_York') + hours(0:2)', [1; 2; 3]);
 files{end+1} = fullfile(d, 'forms_timetable.parquet');
 parquetwrite(files{end}, TT, 'VariableEncoding', 'dictionary');

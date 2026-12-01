@@ -2,9 +2,7 @@
 use super::*;
 use crate::context::RuntimeContext;
 
-#[cfg(not(target_arch = "wasm32"))]
 mod controls;
-#[cfg(not(target_arch = "wasm32"))]
 mod encoding;
 
 const NAME: &str = "parquetwrite";
@@ -40,14 +38,6 @@ pub(crate) async fn parquetwrite_builtin(
     if !is_tabular_class(table) {
         return Err(invalid("expected a table or timetable"));
     }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = filename;
-        Err(invalid(
-            "Parquet encoding is available in native host runtimes",
-        ))
-    }
-    #[cfg(not(target_arch = "wasm32"))]
     {
         use crate::builtins::io::tabular::table_write::{self, WriterIdentity};
         use runmat_builtins::PARQUETWRITE_IO_ERROR;

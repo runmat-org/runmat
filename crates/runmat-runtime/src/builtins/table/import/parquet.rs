@@ -28,11 +28,11 @@ pub(in crate::builtins::table) use selected::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 mod timetable;
+mod write_axis;
 #[cfg(not(target_arch = "wasm32"))]
 use super::parquet_category::{self, CategoryColumn};
 pub(in crate::builtins::table) use controls::ParquetReadOptions;
-#[cfg(not(target_arch = "wasm32"))]
-pub(in crate::builtins::table) use timetable::{
+pub(in crate::builtins::table) use write_axis::{
     parquet_write_axis, parquet_write_row_names, ParquetWriteAxis, PARQUET_AXIS_METADATA,
 };
 
