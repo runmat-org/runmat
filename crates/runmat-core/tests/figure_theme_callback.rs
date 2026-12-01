@@ -1,6 +1,7 @@
 // Figure ThemeChangedFcn through a whole session: theme(), Theme property
-// writes through the object and the numeric handle, event data, readback and
-// clearing. Native only; the browser suite covers the wasm session.
+// writes through the object and the numeric handle, event data, readback,
+// clearing, and host palette changes for ThemeMode 'auto' Figures. Native
+// only; the browser suite covers the wasm session.
 #![cfg(all(not(target_arch = "wasm32"), feature = "gui"))]
 
 use runmat_core::RunMatSession;
@@ -79,4 +80,76 @@ assert(strcmp(gt.BaseColorStyle, 'light'));
 assert(strcmp(f.ThemeChangedFcn, 'themeHits = themeHits + 1;'));
 "#,
     );
+}
+
+/// Publish the native host palette with the given theme variant name.
+fn publish_host_variant(variant: &str) {
+    let mut config =
+        serde_json::to_value(runmat_runtime::builtins::plotting::web::current_plot_theme_config())
+            .unwrap();
+    config["variant"] = variant.into();
+    runmat_runtime::builtins::plotting::set_plot_theme_config(
+        serde_json::from_value(config).unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn theme_changed_fcn_runs_when_the_host_palette_changes_for_an_auto_figure() {
+    let _plot_guard = isolate_plot_test();
+    let mut engine = gc_test_context(RunMatSession::new).unwrap();
+    let capacity = std::num::NonZeroUsize::new(8).unwrap();
+    let queue = engine.install_graphics_callback_queue(capacity, capacity);
+    let drain = |queue: &runmat_runtime::context::RuntimeGraphicsCallbackQueue| {
+        futures::executor::block_on(queue.process()).unwrap();
+    };
+    publish_host_variant("modern_dark");
+    run(
+        &mut engine,
+        r#"
+f = figure('Visible', 'off');
+assert(strcmp(f.ThemeMode, 'auto'));
+assert(strcmp(theme(f).BaseColorStyle, 'dark'));
+f.UserData = {};
+f.ThemeChangedFcn = @(src, event) set(src, 'UserData', [src.UserData, ...
+    {[class(event) '|' event.PreviousTheme.BaseColorStyle '>' event.Theme.BaseColorStyle]}]);
+m = figure('Visible', 'off', 'Theme', 'dark');
+m.UserData = 0;
+m.ThemeChangedFcn = @(src, event) set(src, 'UserData', src.UserData + 1);
+"#,
+    );
+    // The host switches to a light palette: the auto Figure's callback
+    // runs once from the queue; the manual Figure keeps its dark palette.
+    publish_host_variant("classic_light");
+    drain(&queue);
+    run(
+        &mut engine,
+        r#"
+assert(isequal(f.UserData, {'matlab.ui.eventdata.ThemeChangedData|dark>light'}), 'auto Figure runs on a host change');
+assert(strcmp(theme(f).BaseColorStyle, 'light'));
+assert(m.UserData == 0, 'a manual Figure ignores the host palette');
+"#,
+    );
+    // Publishing the palette already shown runs nothing; a change the host
+    // reverts before the session drains runs nothing either.
+    publish_host_variant("classic_light");
+    drain(&queue);
+    publish_host_variant("modern_dark");
+    publish_host_variant("classic_light");
+    drain(&queue);
+    run(&mut engine, "assert(numel(f.UserData) == 1);");
+    publish_host_variant("modern_dark");
+    drain(&queue);
+    run(
+        &mut engine,
+        r#"
+assert(numel(f.UserData) == 2 && strcmp(f.UserData{2}(end-9:end), 'light>dark'));
+f.ThemeChangedFcn = '';
+"#,
+    );
+    // A cleared callback no longer runs.
+    publish_host_variant("classic_light");
+    drain(&queue);
+    run(&mut engine, "assert(numel(f.UserData) == 2);");
+    publish_host_variant("modern_dark");
 }

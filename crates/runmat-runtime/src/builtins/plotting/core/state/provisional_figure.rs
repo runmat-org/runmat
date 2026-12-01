@@ -212,6 +212,11 @@ pub(crate) async fn create_selected_app_figure(
             }
         },
     )?;
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    super::figure_theme_callback::host::sync_theme_host_request(runtime, handle, NAME)?;
     Ok(rooted)
 }
 

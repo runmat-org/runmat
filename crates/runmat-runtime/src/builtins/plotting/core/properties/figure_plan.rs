@@ -352,6 +352,17 @@ impl FigurePropertyEdit {
             Self::Theme(edit) => state::set_figure_theme_for_property(authority, handle, edit),
             Self::ThemeChangedFcn(callback) => {
                 state::set_figure_theme_changed_for_property(authority, handle, callback)
+                    .map_err(|source| map_figure_error(builtin, source))?;
+                // A host palette change reaches the callback through the
+                // session's graphics callback queue.
+                #[cfg(any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                ))]
+                if let Some(runtime) = crate::context::legacy::active() {
+                    state::sync_theme_host_request(&runtime, handle, builtin)?;
+                }
+                Ok(())
             }
             Self::CurrentAxes { index, receiver } => match receiver {
                 Some(receiver) => state::select_axes_receiver_for_property(authority, &receiver),

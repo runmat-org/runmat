@@ -90,7 +90,7 @@ pub(super) const THEME_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry 
                 paragraphs: &[
                     "Set the figure's `ThemeChangedFcn` to a function handle, a cell array whose first element is a function handle, or a command character vector. RunMat runs it after `theme(fig, ...)`, `fig.Theme = ...` or `set(fig, 'Theme', ...)` changes the palette the figure shows. Setting the palette the figure already shows does not run the callback.",
                     "A function handle receives the figure and a `matlab.ui.eventdata.ThemeChangedData` object with `Theme` and `PreviousTheme` (GraphicsTheme objects), `Source` (the figure) and `EventName` (`'ThemeChanged'`). Extra cell array elements follow those two inputs. A command runs in the base workspace and receives no inputs. Set `ThemeChangedFcn` to `''` to remove the callback.",
-                    "A figure in `ThemeMode` `'auto'` also follows the host palette. RunMat does not run `ThemeChangedFcn` when only the host palette changes.",
+                    "A figure in `ThemeMode` `'auto'` also follows the host palette. When the host switches between a light and a dark palette, RunMat queues `ThemeChangedFcn` for each such figure and runs it the next time the session processes graphics callbacks, as it does for a button press callback, for example during `drawnow`. If the host switches back before the callback runs, the callback does not run.",
                 ],
             },
         ],

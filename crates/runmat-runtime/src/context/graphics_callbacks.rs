@@ -2097,6 +2097,7 @@ impl RuntimeGraphicsCallbackQueue {
                             | GraphicsCallbackKind::AppPanelSizeChanged
                             | GraphicsCallbackKind::AppPanelResize
                             | GraphicsCallbackKind::AxesButtonDown
+                            | GraphicsCallbackKind::FigureThemeChanged
                             | GraphicsCallbackKind::MenuSelected
                             | GraphicsCallbackKind::ContextMenuOpening
                             | GraphicsCallbackKind::NativeFigureClose,

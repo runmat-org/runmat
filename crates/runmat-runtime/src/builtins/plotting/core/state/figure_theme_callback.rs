@@ -138,3 +138,210 @@ pub(crate) async fn run_theme_changed(
         })
         .await
 }
+
+/// Host palette changes. A Figure with ThemeMode 'auto' shows the host
+/// palette, so a host change of that palette is a theme change the Figure
+/// did not make itself. The host raises one request per such Figure through
+/// the session's graphics callback queue, and ThemeChangedFcn runs when the
+/// session processes the queue, as a button press callback does.
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) mod host {
+    use super::*;
+    use crate::context::GraphicsCallbackDisposition;
+    use crate::context::{
+        GraphicsCallbackHostEvent, GraphicsCallbackHostTicket, GraphicsCallbackIngress,
+        GraphicsCallbackKind, GraphicsCallbackResult, GraphicsCallbackRolePayload,
+        GraphicsSelectedBoundCallbackResponder,
+    };
+    use futures::FutureExt as _;
+    use runmat_value::GraphicsReceiverKind;
+    use std::rc::Rc;
+
+    const KIND: GraphicsCallbackKind = GraphicsCallbackKind::FigureThemeChanged;
+
+    /// The Figure's queue claim. Dropping it revokes the claim and retires
+    /// any request that has not started.
+    pub(crate) struct ThemeHostClaim {
+        ingress: GraphicsCallbackIngress,
+        /// The palette the Figure showed before the first host change that
+        /// has not run its callback yet.
+        previous: Option<FigureThemeMode>,
+        /// Requests the queue holds; a started or settled request is pruned.
+        tickets: Vec<GraphicsCallbackHostTicket>,
+    }
+
+    impl Drop for ThemeHostClaim {
+        fn drop(&mut self) {
+            self.ingress.revoke();
+        }
+    }
+
+    impl ThemeHostClaim {
+        /// True while one request is queued and has not started.
+        fn has_queued_request(&mut self) -> bool {
+            self.tickets.retain_mut(|ticket| {
+                ticket.disposition() == GraphicsCallbackDisposition::NotPublished
+                    && ticket.now_or_never().is_none()
+            });
+            !self.tickets.is_empty()
+        }
+    }
+
+    /// Register (or clear) the Figure's queue claim after its
+    /// ThemeChangedFcn changed or the Figure was published with one. A
+    /// session without a callback queue never presents a host palette.
+    pub(crate) fn sync_theme_host_request(
+        runtime: &RuntimeContext,
+        handle: FigureHandle,
+        builtin: &'static str,
+    ) -> BuiltinResult<()> {
+        let (callable, receiver) = {
+            let guard = registry();
+            let Some(state) = guard.figures.get(&handle) else {
+                return Ok(());
+            };
+            (
+                state
+                    .theme_changed
+                    .as_ref()
+                    .is_some_and(LifecycleAction::is_callable),
+                state.figure_receiver.clone(),
+            )
+        };
+        let Some(receiver) = receiver else {
+            return Ok(());
+        };
+        let Some(queue) = runtime
+            .service_ports()
+            .graphics_callback_queue()
+            .and_then(|queue| queue.upgrade())
+        else {
+            return Ok(());
+        };
+        let take_claim = |claim: Option<ThemeHostClaim>| -> BuiltinResult<Option<ThemeHostClaim>> {
+            let mut guard = registry();
+            let state = guard
+                .figures
+                .get_mut(&handle)
+                .filter(|state| {
+                    state
+                        .figure_receiver
+                        .as_ref()
+                        .is_some_and(|owner| owner.shares_lease(&receiver))
+                })
+                .ok_or_else(|| {
+                    crate::builtins::plotting::plotting_error(builtin, "Figure retired")
+                })?;
+            Ok(std::mem::replace(&mut state.theme_host, claim))
+        };
+        if !callable {
+            let old = take_claim(None)?;
+            queue.clear_graphics_property_response(&receiver, KIND);
+            drop(old);
+            return Ok(());
+        }
+        let responder: Rc<GraphicsSelectedBoundCallbackResponder> =
+            Rc::new(|runtime, _event, payload| {
+                Box::pin(async move { respond(&runtime, payload).await })
+            });
+        let old = queue.replace_selected_property_transaction(
+            runtime.clone(),
+            receiver.clone(),
+            KIND,
+            responder,
+            |ingress| {
+                take_claim(Some(ThemeHostClaim {
+                    ingress,
+                    previous: None,
+                    tickets: Vec::new(),
+                }))
+            },
+        )?;
+        drop(old);
+        Ok(())
+    }
+
+    /// Run ThemeChangedFcn for one queued host palette change. The Figure's
+    /// palette is compared again here: a change the host reverted before the
+    /// session ran the request runs nothing.
+    async fn respond(
+        runtime: &RuntimeContext,
+        payload: GraphicsCallbackRolePayload,
+    ) -> BuiltinResult<GraphicsCallbackResult> {
+        let GraphicsCallbackRolePayload::FigureTheme { figure, .. } = payload else {
+            return Err(crate::builtins::plotting::plotting_error(
+                NAME,
+                "expected the Figure of a host palette change",
+            ));
+        };
+        let GraphicsReceiverKind::Figure { figure: number } = figure.kind() else {
+            return Err(crate::builtins::plotting::plotting_error(
+                NAME,
+                "expected the Figure of a host palette change",
+            ));
+        };
+        let handle = FigureHandle::from(number);
+        let previous = {
+            let mut guard = registry();
+            guard
+                .figures
+                .get_mut(&handle)
+                .and_then(|state| state.theme_host.as_mut())
+                .and_then(|claim| claim.previous.take())
+        };
+        if let Some(previous) = previous {
+            run_theme_changed(runtime, handle, previous, NAME).await?;
+        }
+        Ok(GraphicsCallbackResult::Completed)
+    }
+
+    /// The host palette changed from `previous` to `current` (each light or
+    /// dark). Queue one ThemeChangedFcn request for every Figure with
+    /// ThemeMode 'auto' and a callback. Several changes before the session
+    /// runs the request share it, with the palette shown before the first.
+    pub(crate) fn request_host_palette_changed(
+        previous: FigureThemeMode,
+        current: FigureThemeMode,
+    ) {
+        if previous == current {
+            return;
+        }
+        let mut guard = registry();
+        for (handle, state) in guard.figures.iter_mut() {
+            if !state.figure.theme_mode.is_auto() {
+                continue;
+            }
+            let Some(receiver) = state.figure_receiver.clone() else {
+                continue;
+            };
+            let scene = state.scene_lease.clone();
+            let Some(claim) = state.theme_host.as_mut() else {
+                continue;
+            };
+            claim.previous.get_or_insert(previous);
+            if claim.has_queued_request() {
+                continue;
+            }
+            let event = GraphicsCallbackHostEvent {
+                figure: handle.as_u32(),
+                kind: KIND,
+                position: None,
+            };
+            let payload = GraphicsCallbackRolePayload::FigureTheme {
+                figure: receiver,
+                scene,
+            };
+            match claim.ingress.request_bound(event, payload) {
+                Ok(ticket) => claim.tickets.push(ticket),
+                Err(error) => log::warn!(
+                    "ThemeChangedFcn for figure {} was not queued after a host palette change: {:?}",
+                    handle.as_u32(),
+                    error.failure
+                ),
+            }
+        }
+    }
+}

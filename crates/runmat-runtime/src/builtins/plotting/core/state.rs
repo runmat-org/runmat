@@ -594,6 +594,13 @@ struct FigureState {
     user_data: Option<callbacks::GraphicsValueToken>,
     /// Figure ThemeChangedFcn, prepared in the Runtime that set it.
     theme_changed: Option<axes_language::LifecycleAction>,
+    /// The callback-queue claim that lets a host palette change run
+    /// ThemeChangedFcn on a Figure with ThemeMode 'auto'.
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    theme_host: Option<figure_theme_callback::host::ThemeHostClaim>,
     /// Figure Units; Position is stored in pixels.
     units: FigureUnits,
     line_style_cycles: HashMap<usize, LineStyleCycle>,
@@ -731,6 +738,11 @@ impl FigureState {
             tag: String::new(),
             user_data: None,
             theme_changed: None,
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            theme_host: None,
             units: FigureUnits::Pixels,
             line_style_cycles: HashMap::new(),
             line_color_cycles: HashMap::new(),
@@ -1292,6 +1304,13 @@ pub(crate) mod axes_language;
 #[path = "state/figure_theme_callback.rs"]
 mod figure_theme_callback;
 pub(crate) use app_axes::{create_app_axes, create_grid_app_axes};
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) use figure_theme_callback::host::{
+    request_host_palette_changed, sync_theme_host_request,
+};
 pub(crate) use figure_theme_callback::{
     figure_palette, run_theme_changed, set_figure_theme_changed_for_property, ThemeChangedCallback,
 };
@@ -4660,6 +4679,13 @@ fn publish_app_figure(
         receiver: Some(&receiver),
         scene: Some(&scene),
     });
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    if let Some(runtime) = runtime {
+        figure_theme_callback::host::sync_theme_host_request(runtime, handle, builtin)?;
+    }
     Ok(rooted)
 }
 

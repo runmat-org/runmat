@@ -189,7 +189,6 @@ mod tests {
         let request = |args: Vec<Value>| parse(&builtin_arguments(args));
         let yes_no_cancel = ["Yes", "No", "Cancel"];
         let form = request(vec![Value::from("Proceed?"), Value::from("Run")]).unwrap();
-        assert_eq!(
         assert_eq!(form.title, "Run");
         assert_eq!(form.buttons, yes_no_cancel);
         assert_eq!(form.default_button, Some(0));

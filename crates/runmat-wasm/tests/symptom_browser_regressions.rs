@@ -701,6 +701,62 @@ assert(numel(f.UserData) == 3);
 }
 
 #[wasm_bindgen_test(async)]
+async fn figure_theme_changed_fcn_runs_when_the_browser_host_palette_changes() {
+    use runmat_plot::styling::{PlotThemeConfig, ThemeVariant};
+    let original = runmat_runtime::builtins::plotting::web::current_plot_theme_config();
+    let publish = |variant: ThemeVariant| {
+        let config = PlotThemeConfig {
+            variant,
+            ..original.clone()
+        };
+        runmat_wasm::set_plot_theme_config(serde_wasm_bindgen::to_value(&config).unwrap())
+            .expect("the host palette is published");
+    };
+    publish(ThemeVariant::ModernDark);
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+f = figure('Visible', 'off');
+assert(strcmp(f.ThemeMode, 'auto'));
+assert(strcmp(theme(f).BaseColorStyle, 'dark'));
+f.UserData = {};
+f.ThemeChangedFcn = @(src, event) set(src, 'UserData', [src.UserData, ...
+    {[class(event) '|' event.PreviousTheme.BaseColorStyle '>' event.Theme.BaseColorStyle]}]);
+m = figure('Visible', 'off', 'Theme', 'dark');
+m.UserData = 0;
+m.ThemeChangedFcn = @(src, event) set(src, 'UserData', src.UserData + 1);
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    // The host switches to a light palette while the session is idle; the
+    // queued request runs the auto Figure's callback once.
+    publish(ThemeVariant::ClassicLight);
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(isequal(f.UserData, {'matlab.ui.eventdata.ThemeChangedData|dark>light'}), 'auto Figure runs on a host change');
+assert(strcmp(theme(f).BaseColorStyle, 'light'));
+assert(m.UserData == 0, 'a manual Figure ignores the host palette');
+f.ThemeChangedFcn = '';
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    publish(ThemeVariant::ModernDark);
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        "drawnow; assert(numel(f.UserData) == 1, 'a cleared callback does not run');",
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runmat_wasm::set_plot_theme_config(serde_wasm_bindgen::to_value(&original).unwrap()).unwrap();
+    runtime.dispose();
+}
+
+#[wasm_bindgen_test(async)]
 async fn app_axes_keep_their_class_parent_and_plot_policy_in_a_browser_session() {
     use runmat_plot::plots::figure::{AxesNextPlot, AxesPresentation, FigureKind};
     #[derive(Deserialize)]
