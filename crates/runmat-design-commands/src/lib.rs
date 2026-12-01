@@ -375,6 +375,10 @@ pub enum FieldKind {
     Selection {
         accepts: Vec<SelectKind>,
         multiple: bool,
+        /// The fewest picks the command runs with (a composite curve joins two or more edges):
+        /// the form asks for more until it has them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max: Option<u32>,
         /// Offer every item of the accepted kinds in the file as a checklist, all checked at

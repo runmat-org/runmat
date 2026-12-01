@@ -524,9 +524,9 @@ This file is generated from the command catalog.
 ## `part.` commands (`.part`)
 
 - `part.axis`: Add a reference axis.
-  - Required: `type` (one of `edge`, `two_planes`, `two_points`, `cylinder`, `point_face`, default `edge`); `edge` (pick: edge) when `type` is edge; `planes` (picks: plane or face) when `type` is two_planes; `points` (picks: vertex or point) when `type` is two_points; `face` (pick: face) when `type` is cylinder; `point` (pick: vertex or point) when `type` is point_face; `plane` (pick: plane or face) when `type` is point_face
+  - Required: `type` (one of `edge`, `two_planes`, `two_points`, `cylinder`, `point_face`, default `edge`); `edge` (pick: edge) when `type` is edge; `planes` (2 or more picks: plane or face) when `type` is two_planes; `points` (2 or more picks: vertex or point) when `type` is two_points; `face` (pick: face) when `type` is cylinder; `point` (pick: vertex or point) when `type` is point_face; `plane` (pick: plane or face) when `type` is point_face
 - `part.body-combine`: Merge touching bodies into one.
-  - Required: `bodies` (picks: body)
+  - Required: `bodies` (2 or more picks: body)
 - `part.body-delete`: Delete bodies, or keep only the chosen ones.
   - Required: `bodies` (picks: body); `keep` (one of `delete`, `keep`, default `delete`)
   - Runs on the `selection`: `body`
@@ -554,7 +554,7 @@ This file is generated from the command catalog.
   - Required: `type` (one of `axes`, `face`, default `axes`); `origin` (pick: vertex or point) when `type` is axes; `z` (pick: edge or axis) when `type` is axes; `face` (pick: face) when `type` is face
   - Optional: `x` (pick: edge or axis) when `type` is axes
 - `part.curve-composite`: Join edges end to end into one curve.
-  - Required: `curves` (picks: edge)
+  - Required: `curves` (2 or more picks: edge)
 - `part.curve-equation`: Draw a curve from x(t), y(t), z(t).
   - Required: `x` (text); `y` (text); `z` (text); `t0` (number, default 0); `t1` (number, default 6.283185307179586)
 - `part.curve-helix`: Add a helix or spiral by pitch, turns and height.
@@ -563,7 +563,7 @@ This file is generated from the command catalog.
 - `part.curve-intersection`: Make the curve where a planar face meets a plane.
   - Required: `face` (pick: face); `plane` (pick: plane or face)
 - `part.curve-through-points`: Fit a curve through points.
-  - Required: `points` (picks: vertex or point or sketch point)
+  - Required: `points` (2 or more picks: vertex or point or sketch point)
   - Optional: `closed` (true or false, default false)
 - `part.delete`: Delete the item, after showing what depends on it.
   - Runs on the `selection`: `feature`, `sketch`, `sketch_entity`, `sketch_point`, `region`, `representation`, `input`, `plane`, `mate_connector`, `annotation`, `view`, `part`
@@ -608,7 +608,7 @@ This file is generated from the command catalog.
   - Required: `layout` (one of `linear`, `circular`, `curve`, `sketch`, `table`, `fill`, `variable`, default `linear`); `seeds` (picks: feature or face or body); `direction` (pick: edge or axis or plane or face) when `layout` is linear or fill; `spacing` (number in mm, default 10) when `layout` is linear or fill; `instances` (whole number, default 3) when `layout` is linear or circular or curve; `direction2` (pick: edge or axis or plane or face) when `second_direction` is true; `spacing2` (number in mm, default 10) when `second_direction` is true; `instances2` (whole number, default 2) when `second_direction` is true; `axis` (pick: axis or edge or face) when `layout` is circular; `angle` (number in deg, default 360) when `layout` is circular; `curve` (pick: curve or edge or sketch) when `layout` is curve; `sketch` (pick: sketch) when `layout` is sketch; `table` (text) when `layout` is table or variable; `boundary` (pick: face or sketch) when `layout` is fill
   - Optional: `second_direction` (true or false, default false) when `layout` is linear; `equal_spacing` (true or false, default true) when `layout` is circular; `skip` (list of whole number, default 1)
 - `part.plane`: Add a reference plane: offset, angle, 3-point, mid, normal to curve or tangent to surface.
-  - Required: `type` (one of `offset`, `angle`, `three_point`, `mid`, `normal_to_curve`, `tangent_to_face`, default `offset`); `base` (pick: plane or face) when `type` is offset or angle or mid; `distance` (number in mm, default 10) when `type` is offset; `count` (whole number, default 1) when `type` is offset; `axis` (pick: axis or edge) when `type` is angle; `angle` (number in deg, default 45) when `type` is angle; `points` (picks: vertex or point or sketch point) when `type` is three_point; `other` (pick: plane or face) when `type` is mid; `curve` (pick: curve or edge) when `type` is normal_to_curve; `at` (pick: vertex or point) when `type` is normal_to_curve; `face` (pick: face) when `type` is tangent_to_face
+  - Required: `type` (one of `offset`, `angle`, `three_point`, `mid`, `normal_to_curve`, `tangent_to_face`, default `offset`); `base` (pick: plane or face) when `type` is offset or angle or mid; `distance` (number in mm, default 10) when `type` is offset; `count` (whole number, default 1) when `type` is offset; `axis` (pick: axis or edge) when `type` is angle; `angle` (number in deg, default 45) when `type` is angle; `points` (3 or more picks: vertex or point or sketch point) when `type` is three_point; `other` (pick: plane or face) when `type` is mid; `curve` (pick: curve or edge) when `type` is normal_to_curve; `at` (pick: vertex or point) when `type` is normal_to_curve; `face` (pick: face) when `type` is tangent_to_face
   - Optional: `flip` (true or false, default false)
 - `part.point`: Add a reference point.
   - Required: `type` (one of `coordinates`, `center`, `face_center`, `intersection`, `along_curve`, default `coordinates`); `edge` (pick: edge) when `type` is center; `face` (pick: face) when `type` is face_center; `axis` (pick: axis or edge) when `type` is intersection; `plane` (pick: plane or face) when `type` is intersection; `curve` (pick: edge or curve) when `type` is along_curve; `x` (number in mm, default 0) when `type` is coordinates; `y` (number in mm, default 0) when `type` is coordinates; `z` (number in mm, default 0) when `type` is coordinates; `parameter` (number, default 0.5) when `type` is along_curve
@@ -823,7 +823,7 @@ This file is generated from the command catalog.
   - Required: `for` (one of `extrude`, `revolve`, `sweep_path`, `loft_profile`, default `extrude`)
   - Runs on the `selection`: `sketch`
 - `sketch.circle`: Draw a circle by center or through three points.
-  - Required: `type` (one of `center`, `three_point`, default `center`); `center` (pick: sketch point or vertex or point) when `type` is center; `radius` (number in mm, default 10) when `type` is center; `points` (picks: sketch point or vertex or point) when `type` is three_point
+  - Required: `type` (one of `center`, `three_point`, default `center`); `center` (pick: sketch point or vertex or point) when `type` is center; `radius` (number in mm, default 10) when `type` is center; `points` (3 or more picks: sketch point or vertex or point) when `type` is three_point
 - `sketch.constraint`: Add a geometric relation between sketch entities.
   - Required: `relation` (one of `coincident`, `horizontal`, `vertical`, `parallel`, `perpendicular`, `tangent`, `equal`, `concentric`, `midpoint`, `symmetric`, `collinear`, `coradial`, `fix`, default `coincident`); `entities` (picks: sketch entity or sketch point or edge)
   - Runs on the `selection`: `sketch_entity`, `sketch_point`
@@ -861,7 +861,7 @@ This file is generated from the command catalog.
   - Required: `type` (one of `straight`, `center`, `arc`, default `straight`); `center` (pick: sketch point or vertex or point) when `type` is arc; `start` (pick: sketch point or vertex or point); `end` (pick: sketch point or vertex or point); `width` (number in mm, default 6)
   - Optional: `dimension` (true or false, default true)
 - `sketch.spline`: Draw a spline through points, by control points, from an equation or as a style spline.
-  - Required: `type` (one of `through_points`, `control_points`, `equation`, `style`, default `through_points`); `points` (picks: sketch point or vertex or point) when `type` is through_points or control_points or style; `degree` (whole number, default 3) when `type` is control_points; `x` (text) when `type` is equation; `y` (text) when `type` is equation
+  - Required: `type` (one of `through_points`, `control_points`, `equation`, `style`, default `through_points`); `points` (2 or more picks: sketch point or vertex or point) when `type` is through_points or control_points or style; `degree` (whole number, default 3) when `type` is control_points; `x` (text) when `type` is equation; `y` (text) when `type` is equation
   - Optional: `closed` (true or false, default false)
 - `sketch.split`: Split an entity at a point.
   - Required: `entity` (pick: sketch entity); `at` (pick: sketch point or vertex or point)
@@ -904,7 +904,7 @@ This file is generated from the command catalog.
   - Required: `profiles` (picks: sketch or curve or edge)
   - Optional: `guides` (picks: curve or edge)
 - `surface.mid-surface`: Make mid-surfaces between pairs of opposite faces for shell studies.
-  - Required: `pairs` (picks: face)
+  - Required: `pairs` (2 or more picks: face)
 - `surface.offset`: Offset faces into a new surface.
   - Required: `faces` (picks: face); `distance` (number in mm, default 1)
 - `surface.planar`: Fill a closed sketch with a flat surface.

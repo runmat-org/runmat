@@ -386,7 +386,7 @@ pub(super) fn surfaces() -> Vec<CommandDescriptor> {
             "mid-surface",
             "mid_surface",
             "Make mid-surfaces between pairs of opposite faces for shell studies.",
-            vec![picks("pairs", "Face pairs", &[K::Face])],
+            vec![picks("pairs", "Face pairs", &[K::Face]).min(2.0)],
         ),
     ]
 }
