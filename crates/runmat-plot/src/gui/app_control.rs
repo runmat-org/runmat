@@ -242,6 +242,7 @@ pub(crate) fn paint_tree_with_editors(
         tables,
         axes,
         figure_palette,
+        None,
         icon_texture,
         scroll,
         interactive,
@@ -264,6 +265,7 @@ pub(crate) fn paint_tree_onto(
     tables: &[UiTablePresentation],
     axes: &[(usize, AppGridPlacement)],
     figure_palette: &PlotThemeConfig,
+    figure_color: Option<[f64; 3]>,
     icon_texture: IconTexture<'_>,
     scroll: Option<&AppGeometryAttempt>,
     interactive: bool,
@@ -291,6 +293,9 @@ pub(crate) fn paint_tree_onto(
         tables: &'a [UiTablePresentation],
         axes: &'a [(usize, AppGridPlacement)],
         figure_palette: &'a PlotThemeConfig,
+        /// The Figure `Color` when the author set one; `None` paints the
+        /// theme's Figure fill.
+        figure_color: Option<[f64; 3]>,
         icon_texture: IconTexture<'a>,
         grid_theme_background: std::cell::OnceCell<[u8; 3]>,
         control_colors: std::cell::OnceCell<ControlColors>,
@@ -331,6 +336,37 @@ pub(crate) fn paint_tree_onto(
                 owner = parent;
             }
             false
+        }
+
+        /// The fill behind a label's text: its own BackgroundColor, the
+        /// nearest ancestor with an authored color, or the Figure Color.
+        /// `None` when the text sits on a theme fill, where the theme's
+        /// text color already reads.
+        fn label_backdrop(&self, frame: &AppControlFrame) -> Option<[f64; 3]> {
+            if frame.background_color.is_some() {
+                return frame.background_color;
+            }
+            let mut parent = frame.parent_slot;
+            for _ in 0..MAX_APP_CONTROLS_PER_FIGURE {
+                let Some(owner) =
+                    parent.and_then(|slot| self.frames.iter().find(|frame| frame.slot == slot))
+                else {
+                    return self.figure_color;
+                };
+                if owner.background_color.is_some() {
+                    return owner.background_color;
+                }
+                // A tab without a color shows its group's color.
+                if owner.kind != AppControlKind::Tab
+                    && (owner.kind.has_panel_body()
+                        || matches!(owner.kind, AppControlKind::TabGroup { .. })
+                        || owner.grid_background_from_theme)
+                {
+                    return None;
+                }
+                parent = owner.parent_slot;
+            }
+            None
         }
 
         fn record_secondary(
@@ -679,9 +715,22 @@ pub(crate) fn paint_tree_onto(
                     frame.parent_slot,
                 )
                 .is_none();
-            let colors = *self
+            let mut colors = *self
                 .control_colors
                 .get_or_init(|| ControlColors::from_palette(self.figure_palette));
+            if frame.kind == AppControlKind::Label && frame.font_color.is_none() {
+                // Default label text follows the fill it sits on (an
+                // authored Figure, container or label color), not only the
+                // app theme.
+                if let Some(fill) = self.label_backdrop(frame) {
+                    colors.text_srgb = crate::overlay::readable_text_on(
+                        fill.map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8),
+                        colors.text_srgb,
+                    );
+                    let [r, g, b] = colors.text_srgb;
+                    colors.text = Color32::from_rgb(r, g, b);
+                }
+            }
             let input = if frame.choice.is_some() {
                 let painted =
                     app_choice::paint(ui, bounds, clip, self.layer, frame, interactive, &colors);
@@ -1060,6 +1109,7 @@ pub(crate) fn paint_tree_onto(
         tables,
         axes,
         figure_palette,
+        figure_color,
         icon_texture,
         grid_theme_background: Default::default(),
         control_colors: Default::default(),
@@ -3672,4 +3722,91 @@ fn scrollable_panels_show_overflowing_children_from_the_top_left() {
         Some([10.0, 150.0, 50.0, 20.0]),
     );
     assert_eq!(revealed.offset, [0.0, 0.0]);
+}
+
+#[cfg(test)]
+#[test]
+fn default_label_text_follows_an_authored_figure_or_container_color() {
+    let dark = PlotThemeConfig::default().for_figure(FigureThemeMode::Dark);
+    let paint_label = |frames: &[AppControlFrame], figure_color: Option<[f64; 3]>| {
+        let context = egui::Context::default();
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0));
+        let output = context.run(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    paint_tree_onto(
+                        AppFrameGeometry::default(),
+                        ui,
+                        screen,
+                        Id::new("label-backdrop"),
+                        frames,
+                        &[],
+                        &[],
+                        &dark,
+                        figure_color,
+                        &|_| None,
+                        None,
+                        false,
+                        |_| {},
+                        |_, _, _, _, _, _| false,
+                        |_, _, _, _, _, _, _| {},
+                    );
+                });
+            },
+        );
+        output
+            .shapes
+            .into_iter()
+            .find_map(|clipped| match clipped.shape {
+                egui::Shape::Text(text) if text.galley.job.text == "Two" => {
+                    Some(text.galley.job.sections[0].format.color)
+                }
+                _ => None,
+            })
+            .expect("the label text paints")
+    };
+    let bytes = |color: Color32| [color.r(), color.g(), color.b()];
+    let mut label = AppControlFrame::defaults(1, AppControlKind::Label);
+    label.text = "Two".into();
+    label.position = [20.0, 20.0, 140.0, 30.0];
+    let theme_text = dark.text_srgb();
+    // The theme Figure fill keeps the theme's text color.
+    assert_eq!(
+        bytes(paint_label(std::slice::from_ref(&label), None)),
+        theme_text
+    );
+    // A light authored Figure Color under the dark theme turns text dark.
+    let light_figure = [0.9, 0.95, 1.0];
+    let on_figure = bytes(paint_label(
+        std::slice::from_ref(&label),
+        Some(light_figure),
+    ));
+    assert!(crate::overlay::contrast_ratio([230, 242, 255], on_figure) >= 4.5);
+    assert_ne!(on_figure, theme_text);
+    // A theme-filled panel between the label and the Figure keeps theme text.
+    let mut panel = AppControlFrame::defaults(2, AppControlKind::Panel);
+    panel.text.clear();
+    panel.position = [0.0, 0.0, 300.0, 200.0];
+    let mut in_panel = label.clone();
+    in_panel.parent_slot = Some(2);
+    let frames = [panel.clone(), in_panel.clone()];
+    assert_eq!(bytes(paint_label(&frames, Some(light_figure))), theme_text);
+    // A light authored panel color turns its label's text dark too.
+    panel.background_color = Some([1.0, 1.0, 0.8]);
+    let frames = [panel, in_panel];
+    let on_panel = bytes(paint_label(&frames, None));
+    assert!(crate::overlay::contrast_ratio([255, 255, 204], on_panel) >= 4.5);
+    // An explicit FontColor always wins.
+    label.font_color = Some([1.0, 1.0, 1.0]);
+    assert_eq!(
+        bytes(paint_label(
+            std::slice::from_ref(&label),
+            Some(light_figure)
+        )),
+        [255, 255, 255]
+    );
 }

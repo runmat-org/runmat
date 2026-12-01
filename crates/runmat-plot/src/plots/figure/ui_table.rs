@@ -216,6 +216,11 @@ pub struct UiTableCellStyle {
     pub icon: Option<UiTableIcon>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon_alignment: Option<UiTableIconAlignment>,
+    /// The Style `Interpreter` ('none' is an explicit override of a lower
+    /// layer's markup). Cells lay out tex, latex and html text with the
+    /// shared markup layout that `uilabel` uses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interpreter: Option<crate::plots::text_markup::TextInterpreter>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -409,6 +414,7 @@ impl UiTablePresentation {
                     result.icon = Some(icon.clone());
                 }
                 result.icon_alignment = layer.style.icon_alignment.or(result.icon_alignment);
+                result.interpreter = layer.style.interpreter.or(result.interpreter);
             }
         }
         result

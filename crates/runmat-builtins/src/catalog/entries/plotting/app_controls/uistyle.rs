@@ -130,7 +130,8 @@ const STYLE_SECTION: BuiltinDocumentationSection = BuiltinDocumentationSection {
     paragraphs: &[
         "`BackgroundColor` and `FontColor` take an RGB triplet, a hexadecimal color code or a color name. `FontWeight` is `'normal'` or `'bold'`, `FontAngle` is `'normal'` or `'italic'`, and `FontName` names a font. `HorizontalAlignment` is `'left'`, `'center'` or `'right'`, and `HorizontalClipping` is `'left'` or `'right'`, the side where text too long for the cell is cut off.",
         "`Icon` takes a predefined icon (`'info'`, `'success'`, `'warning'`, `'error'`, `'question'` or `'none'`), an image file name or an m-by-n-by-3 image array. `IconAlignment` places it at the `'left'`, `'right'`, `'center'`, `'leftmargin'` or `'rightmargin'` of the cell.",
-        "`Interpreter` accepts `'none'`, `'tex'`, `'latex'` and `'html'`. Table cells currently draw text literally, so `addStyle` refuses a Style whose `Interpreter` is anything other than `'none'`.",
+        "`Interpreter` accepts `'none'`, `'tex'`, `'latex'` and `'html'`. Cells in the style's target draw their text with that markup, as a `uilabel` with the same `Interpreter` does: TeX subscripts, superscripts and Greek letters, LaTeX math between `$` signs, and HTML bold, italic, underline and font color tags. `'none'` draws the text as written and overrides markup from an earlier style.",
+        "A style that sets `BackgroundColor` without `FontColor` keeps the theme's text color when it reads against that background. On a background where it would not, such as a light fill in the dark theme, the cell text switches to the other theme's text color.",
         "Read a property with dot notation, for example `s.FontColor`. A property the Style does not set reads as `[]` for the two colors and `''` for the others, and colors read back as RGB triplets.",
     ],
 };
@@ -182,7 +183,7 @@ pub const ADDSTYLE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             BuiltinDocumentationSection {
                 heading: "Read and change applied styles",
                 paragraphs: &[
-                    "`uit.StyleConfigurations` returns a table with one row per applied style and the variables `Target`, `TargetIndex` and `Style`, in the order the styles were added. Pass a row number of that table to `removeStyle` to remove that style.",
+                    "`uit.StyleConfigurations` returns a table with one row per applied style and the variables `Target`, `TargetIndex` and `Style`, in the order the styles were added. `Target` is categorical (`table`, `row`, `column` or `cell`), `TargetIndex` is a cell array holding each style's index argument, and the rows are named `'1'`, `'2'`, and so on, by application order. Pass a row number of that table to `removeStyle` to remove that style.",
                     "Changing a Style object after `addStyle` does not change the table. Call `addStyle` again with the changed Style.",
                 ],
             },

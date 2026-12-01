@@ -53,6 +53,7 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
             font_name: None,
             icon: None,
             icon_alignment: None,
+            interpreter: None,
         },
     };
     let mut cell_style = UiTableStyleLayer {
@@ -67,6 +68,7 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
             font_name: None,
             icon: None,
             icon_alignment: None,
+            interpreter: Some(crate::plots::text_markup::TextInterpreter::Latex),
         },
     };
     figure

@@ -1562,18 +1562,12 @@ addStyle(uit, uistyle('Icon', 'success', 'IconAlignment', 'right'), 'cell', [1 1
 addStyle(uit, uistyle('HorizontalAlignment', 'center'));
 cfg = uit.StyleConfigurations;
 assert(isequal(size(cfg, 1), 5));
-assert(isequal(cfg.Target, ["row"; "column"; "cell"; "cell"; "table"]));
+assert(iscategorical(cfg.Target));
+assert(isequal(string(cfg.Target), ["row"; "column"; "cell"; "cell"; "table"]));
+assert(isequal(cfg.Properties.RowNames, {'1'; '2'; '3'; '4'; '5'}));
 assert(isequal(cfg.TargetIndex{1}, [2 4]) && isequal(cfg.TargetIndex{2}, 3));
 assert(isequal(sortrows(cfg.TargetIndex{3}), sortrows([row, col])));
 assert(isequal(cfg.Style(2).FontColor, [0 0 1]));
-threw = false;
-try
-    addStyle(uit, uistyle('Interpreter', 'latex'), 'row', 1);
-catch
-    threw = true;
-end
-assert(threw);
-assert(size(uit.StyleConfigurations, 1) == 5);
 set(fig, 'Visible', 'on');
 drawnow;
 "#,
@@ -1586,7 +1580,8 @@ drawnow;
         r#"
 removeStyle(uit, [1 5]);
 cfg = uit.StyleConfigurations;
-assert(isequal(cfg.Target, ["column"; "cell"; "cell"]));
+assert(isequal(string(cfg.Target), ["column"; "cell"; "cell"]));
+assert(isequal(cfg.Properties.RowNames, {'1'; '2'; '3'}));
 threw = false;
 try
     removeStyle(uit, 9);
@@ -1606,6 +1601,28 @@ drawnow;
     )
     .await;
     assert!(cleared.error.is_none(), "{:?}", cleared.error);
+    // Interpreter on cells: tex, latex and html markup as uilabel draws it;
+    // 'none' on one cell overrides its column's tex.
+    let markup = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+markup = uitable(fig, 'Position', [20 330 600 130], 'Data', ...
+    {'x^2 + \alpha_1', '$\frac{a}{b} + \sqrt{x}$', '<b>bold</b> <i>italic</i>', 'H_2O'; ...
+     'T_{max} = 40^{\circ}C', '$x_i^2$', '<font color="red">red</font>', 'x_i'});
+addStyle(markup, uistyle('Interpreter', 'tex'), 'column', 1);
+addStyle(markup, uistyle('Interpreter', 'latex'), 'column', 2);
+addStyle(markup, uistyle('Interpreter', 'html'), 'column', 3);
+addStyle(markup, uistyle('Interpreter', 'tex', 'BackgroundColor', [0.8 1 0.8]), 'column', 4);
+addStyle(markup, uistyle('Interpreter', 'none'), 'cell', [2 4]);
+cfg = markup.StyleConfigurations;
+assert(isequal(string(cfg.Target), ["column"; "column"; "column"; "column"; "cell"]));
+assert(strcmp(cfg.Style(2).Interpreter, 'latex'));
+drawnow;
+"#,
+    )
+    .await;
+    assert!(markup.error.is_none(), "{:?}", markup.error);
+    shot(&canvas, surface, "uistyle-interpreter-cells-browser").await;
 }
 
 /// Two visible uifigures in one run open two app windows through a host

@@ -1517,6 +1517,7 @@ impl PlotOverlay {
                         figure.ui_tables(),
                         &grid_axes,
                         &self.theme,
+                        figure.authored_color(),
                         &|image| self.table_icon_textures.texture(&icon_context, image),
                         app_input.map(|(attempt, _)| attempt),
                         canvas_epoch.is_some(),

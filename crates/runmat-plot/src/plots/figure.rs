@@ -2159,6 +2159,17 @@ impl Figure {
         self
     }
 
+    /// The Figure `Color` when it differs from the default white, which
+    /// the selected theme paints instead (the renderers' background policy).
+    pub fn authored_color(&self) -> Option<[f64; 3]> {
+        const EPS: f32 = 1e-3;
+        let color = self.background_color;
+        let default = [color.x, color.y, color.z, color.w]
+            .iter()
+            .all(|channel| (channel - 1.0).abs() <= EPS);
+        (!default).then(|| [color.x, color.y, color.z].map(f64::from))
+    }
+
     pub fn set_background_color(&mut self, color: Vec4) {
         self.background_color = color;
         self.dirty = true;

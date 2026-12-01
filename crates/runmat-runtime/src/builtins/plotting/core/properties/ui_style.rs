@@ -11,6 +11,7 @@ use runmat_value::{ObjectInstance, UnboundedObjectBuilder, Value};
 use super::super::style::rgb_from_name_or_token;
 use crate::builtins::plotting::{coordinate_admission::CoordinateWork, plotting_error};
 use crate::{context::RuntimeContext, execution::RootedValue, BuiltinResult, RuntimeError};
+use runmat_plot::plots::text_markup::TextInterpreter;
 use runmat_types::standard::UI_STYLE;
 
 #[path = "ui_style/icon_array.rs"]
@@ -365,16 +366,14 @@ pub(crate) async fn prepare_table_style(
     let object = style_object(runtime, style, "addStyle")?;
     let pairs = object.properties().iter().collect::<Vec<_>>();
     let fields = UiStyleFields::parse(&pairs, work)?;
-    if fields
-        .interpreter
-        .is_some_and(|interpreter| interpreter != Interpreter::Literal)
-    {
-        return Err(plotting_error(
-            "addStyle",
-            "addStyle: the selected table renderer does not support the requested text interpreter",
-        ));
-    }
     Ok(UiTableCellStyle {
+        // Cells render markup with the shared text markup layout (uilabel's).
+        interpreter: fields.interpreter.map(|interpreter| match interpreter {
+            Interpreter::Literal => TextInterpreter::None,
+            Interpreter::Tex => TextInterpreter::Tex,
+            Interpreter::Latex => TextInterpreter::Latex,
+            Interpreter::Html => TextInterpreter::Html,
+        }),
         background: fields.background_color,
         foreground: fields.font_color,
         font_weight: fields.font_weight,
