@@ -834,3 +834,135 @@ fn hard_timeout_recovers_capacity_for_the_next_fixture_group_test() {
     assert!(stdout.contains("Passed"), "{output:#?}");
     assert!(stdout.contains("2 tests"), "{output:#?}");
 }
+
+#[test]
+fn buildtool_skips_tasks_whose_inputs_and_outputs_are_unchanged() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(project.join("source").join("deep")).unwrap();
+    std::fs::write(project.join("source").join("a.txt"), "alpha\n").unwrap();
+    std::fs::write(project.join("source").join("deep").join("b.txt"), "beta\n").unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+plan = buildplan(localfunctions);
+plan("bundle").Inputs = "source/**/*.txt";
+plan("bundle").Outputs = "out/bundle.txt";
+plan("always").Inputs = "source/a.txt";
+plan("always").DisableIncremental = true;
+plan("listing").Inputs = files(plan, "source/*.txt");
+plan.DefaultTasks = ["bundle" "always" "listing"];
+end
+function bundleTask(context)
+inputs = context.Task.Inputs.paths;
+assert(isstring(inputs) && numel(inputs) == 2, 'bundle sees both inputs');
+assert(endsWith(inputs(1), "a.txt") && endsWith(inputs(2), "b.txt"));
+out = context.Task.Outputs.paths;
+[folder, ~] = fileparts(out(1));
+if ~isfolder(folder)
+    mkdir(folder);
+end
+fid = fopen(out(1), 'w');
+for k = 1:numel(inputs)
+    fprintf(fid, '%s', fileread(inputs(k)));
+end
+fclose(fid);
+note(context, 'bundle');
+end
+function alwaysTask(context)
+assert(context.Task.DisableIncremental);
+note(context, 'always');
+end
+function listingTask(context)
+assert(numel(context.Task.Inputs.paths) == 1, 'listing has one top-level input');
+note(context, 'listing');
+end
+function note(context, name)
+fid = fopen(fullfile(context.Plan.RootFolder, 'runs.log'), 'a');
+fprintf(fid, '%s ', name);
+fclose(fid);
+end
+"#,
+    )
+    .unwrap();
+    let run = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_runmat"))
+            .current_dir(&project)
+            .env(
+                "RUNMAT_PACKAGE_CACHE_DIR",
+                workspace.path().join("package-cache"),
+            )
+            .args(["--color", "never", "--no-jit"])
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    let runs = || std::fs::read_to_string(project.join("runs.log")).unwrap_or_default();
+    let first = run(&["buildtool"]);
+    assert!(first.status.success(), "{first:#?}");
+    assert_eq!(runs(), "bundle always listing ");
+    assert_eq!(
+        std::fs::read_to_string(project.join("out").join("bundle.txt")).unwrap(),
+        "alpha\nbeta\n"
+    );
+    assert!(project.join(".buildtool").join("bundle.trace").is_file());
+
+    let second = run(&["buildtool", "-verbosity", "Detailed"]);
+    assert!(second.status.success(), "{second:#?}");
+    let stdout = String::from_utf8_lossy(&second.stdout);
+    assert!(
+        stdout.contains("** Skipped bundle (up-to-date)"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("** Skipped listing (up-to-date)"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("** Finished always"), "{stdout}");
+    assert!(stdout.contains("3 Tasks: 0 Failed, 2 Skipped"), "{stdout}");
+    assert_eq!(runs(), "bundle always listing always ");
+
+    // A changed input reruns the tasks that read it.
+    std::fs::write(project.join("source").join("deep").join("b.txt"), "gamma\n").unwrap();
+    let third = run(&["buildtool"]);
+    assert!(third.status.success(), "{third:#?}");
+    assert_eq!(runs(), "bundle always listing always bundle always ");
+    assert_eq!(
+        std::fs::read_to_string(project.join("out").join("bundle.txt")).unwrap(),
+        "alpha\ngamma\n"
+    );
+
+    // A missing output reruns its task.
+    std::fs::remove_file(project.join("out").join("bundle.txt")).unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        r#"
+plan = matlab.buildtool.Plan.load;
+result = run(plan);
+tasks = result.TaskResults;
+assert(~tasks(1).UpToDate && ~tasks(1).Skipped, 'bundle reran for its missing output');
+assert(tasks(3).UpToDate && tasks(3).Skipped, 'listing is up to date');
+again = run(plan, "bundle");
+assert(again.TaskResults(1).UpToDate);
+t = matlab.buildtool.Task(Inputs="source/a.txt", Outputs=["x.txt" "y.txt"], DisableIncremental=true);
+assert(isequal(t.Inputs.paths, "source/a.txt"));
+assert(isequal(t.Outputs.paths, ["x.txt" "y.txt"]));
+assert(t.DisableIncremental);
+fc = files(plan, ["source/*.txt" "source/deep"]);
+p = paths(fc);
+assert(numel(p) == 2 && endsWith(p(2), "deep"));
+disp('CHECK_DONE');
+"#,
+    )
+    .unwrap();
+    let check = run(&["run", "check.m"]);
+    assert!(
+        check.status.success() && String::from_utf8_lossy(&check.stdout).contains("CHECK_DONE"),
+        "{check:#?}"
+    );
+    assert_eq!(
+        runs(),
+        "bundle always listing always bundle always bundle always "
+    );
+}

@@ -22,6 +22,7 @@ use runmat_value::{BoundFunctionAuthority, LocalExport, Value};
 
 use crate::ExecutableUnit;
 
+mod incremental;
 mod observation;
 mod plan;
 mod project;

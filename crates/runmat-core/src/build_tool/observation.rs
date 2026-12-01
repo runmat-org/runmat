@@ -67,6 +67,7 @@ impl BuildOutput {
     fn not_run(&mut self, task: &str, outcome: &BuildTaskRunOutcome) -> Result<(), RunError> {
         let reason = match outcome {
             BuildTaskRunOutcome::UserSkipped => "user requested",
+            BuildTaskRunOutcome::UpToDate => "up-to-date",
             BuildTaskRunOutcome::DependencyFailed => "dependency failed",
             BuildTaskRunOutcome::NotRunAfterFailure => "build failed",
             BuildTaskRunOutcome::Completed | BuildTaskRunOutcome::Failed(_) => return Ok(()),
@@ -227,8 +228,40 @@ impl super::SelectedBuildPlan {
                         .transpose()?,
                     _ => None,
                 };
+                // Incremental builds: a task with declared Inputs or Outputs
+                // and no task arguments is skipped when it is up to date.
+                let incremental = match (self.root_folder(), self.task(task)) {
+                    (Some(root), Some(node))
+                        if node.incremental().participates()
+                            && group.as_ref().is_none_or(|group| group.is_empty()) =>
+                    {
+                        Some((root.to_path_buf(), node.incremental().clone()))
+                    }
+                    _ => None,
+                };
+                if let Some((root, declared)) = &incremental {
+                    if super::incremental::is_up_to_date(root, task, declared).await {
+                        let outcome = BuildTaskRunOutcome::UpToDate;
+                        output.not_run(task, &outcome)?;
+                        if let Some((_, tasks)) = &mut receipt {
+                            tasks.push(BuildTaskRunReceipt {
+                                name: task.to_owned(),
+                                duration: Duration::ZERO,
+                                outcome,
+                            });
+                        }
+                        continue;
+                    }
+                }
                 output.starting(task)?;
                 let (result, duration) = invoke(task, group).await?;
+                if let Some((root, declared)) = &incremental {
+                    if result.is_ok() {
+                        super::incremental::record(root, task, declared).await;
+                    } else {
+                        super::incremental::forget(root, task, declared).await;
+                    }
+                }
                 output.finished(task, result.as_ref().err())?;
                 if matches!(reporting, SerialBuildReporting::ReturnFirstFailure) {
                     if let Err(error) = result {
@@ -334,6 +367,7 @@ impl BuildPlanRunReceipt {
                     BuildTaskRunOutcome::Completed => BuildTaskResultState::Completed,
                     BuildTaskRunOutcome::Failed(_) => BuildTaskResultState::Failed,
                     BuildTaskRunOutcome::UserSkipped => BuildTaskResultState::UserRequested,
+                    BuildTaskRunOutcome::UpToDate => BuildTaskResultState::UpToDate,
                     BuildTaskRunOutcome::DependencyFailed => BuildTaskResultState::DependencyFailed,
                     BuildTaskRunOutcome::NotRunAfterFailure => {
                         BuildTaskResultState::NotRunAfterFailure
@@ -359,6 +393,9 @@ pub enum BuildTaskRunOutcome {
     Completed,
     Failed(RunError),
     UserSkipped,
+    /// The task declares Inputs or Outputs and nothing changed since its
+    /// last successful run.
+    UpToDate,
     /// The observed failed task is a prerequisite of this task in the
     /// selected graph, following only dependencies that were to be run.
     DependencyFailed,

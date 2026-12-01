@@ -21,8 +21,10 @@ pub(crate) use build_task_context::{
     validate_plan_index_receiver, validate_task_index_receiver,
 };
 pub(crate) use build_task_context::{
-    is_installed_build_task_snapshot_class, missing_build_plan_project,
+    decode_disable_incremental, decode_file_patterns, file_collection_parts,
+    is_installed_build_task_snapshot_class, missing_build_plan_project, plan_file_collection,
 };
+pub use build_task_context::{expand_file_patterns, BuildTaskIncremental};
 mod cancellation_context;
 mod capability;
 pub(crate) mod gpu_device;
