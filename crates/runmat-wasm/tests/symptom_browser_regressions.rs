@@ -171,7 +171,7 @@ runner = testrunner(OutputDetail="None");
 results = runner.run(suite);
 records = results.Details.DiagnosticRecord;
 assert(results.Failed && ~results.Incomplete, 'Verification failure stays complete');
-assert(isnan(results.Duration), 'No physical elapsed clock in the test host');
+assert(isfinite(results.Duration) && results.Duration >= 0, 'The browser host reports the elapsed time');
 assert(numel(records) == 2, 'Default recorder keeps the log and failed verification');
 assert(strcmp(records(1).Event, 'DiagnosticLogged'), 'Log precedes verification');
 assert(strcmp(records(1).LoggedDiagnosticResult.DiagnosticText, 'browser diagnostic'));
