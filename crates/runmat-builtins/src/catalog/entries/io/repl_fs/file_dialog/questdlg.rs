@@ -106,10 +106,14 @@ pub(in super::super) const QUESTDLG_CATALOG_ENTRY: BuiltinCatalogEntry = Builtin
         title: Some("questdlg"),
         slug: Some("questdlg"),
         summary: "Ask a question and wait for the user to select a reply.",
-        description: "Call `questdlg('Save results?')` to show Yes, No, and Cancel. The function waits for a choice and returns the chosen label as a character vector. Closing the dialog or pressing Escape returns an empty character vector.",
+        description: "Call `questdlg('Save results?')` to show Yes, No, and Cancel. The function waits for a choice and returns the chosen label as a character vector. Closing the dialog or pressing Escape returns the empty character vector `''` (0-by-0). The dialog is modal: the session waits, and the rest of the app does not take input until the user answers.",
         keywords: &["question", "dialog", "modal", "confirm"],
         related: &["uigetfile", "uigetdir"],
         sections: &[
+            BuiltinDocumentationSection { heading: "Examples", paragraphs: &[
+                "Encode the choice as a number: `answer = questdlg('Would you like a dessert?', 'Dessert Menu', 'Ice cream', 'Cake', 'No thank you', 'No thank you');` shows three buttons with No thank you selected by Enter. Then `switch answer, case 'Ice cream', dessert = 1; case 'Cake', dessert = 2; case 'No thank you', dessert = 0; end` maps the label to a number. Closing the dialog leaves `answer` empty, so no case matches.",
+                "Format the question with TeX: `opts.Interpreter = 'tex'; opts.Default = 'Don''t know'; answer = questdlg('Is \u{005c}Sigma(\u{005c}alpha - \u{005c}beta) < 0?', 'Boundary Condition', 'Yes', 'No', 'Don''t know', opts);` renders the Greek letters in the question. Button labels and the title stay plain text.",
+            ] },
             BuiltinDocumentationSection { heading: "Choose the buttons and the Enter action", paragraphs: &[
                 "The default buttons are Yes, No, and Cancel. Enter selects Yes unless you supply another default. For two or three custom labels, list the labels after the title and put the default label last.",
                 "For example, `answer = questdlg('Replace the result?', 'Results', 'Replace', 'Keep', 'Keep')` shows Replace and Keep, with Keep selected by Enter. If the default label matches no button, Enter leaves the dialog open.",

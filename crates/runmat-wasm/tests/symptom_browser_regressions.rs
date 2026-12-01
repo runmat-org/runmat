@@ -12,6 +12,8 @@ mod shared;
 mod selected_dialog_browser;
 #[path = "support/session_input_browser.rs"]
 mod session_input_browser;
+#[path = "support/question_dialog_examples_browser.rs"]
+mod question_dialog_examples_browser;
 #[path = "support/debugger_browser.rs"]
 mod debugger_browser;
 #[path = "support/pinned_input_browser.rs"]
@@ -664,6 +666,33 @@ assert(strcmp(theme(second).BaseColorStyle, 'dark'));
 set(first, 'ThemeMode', 'auto');
 assert(strcmp(get(first, 'ThemeMode'), 'auto'));
 assert(strcmp(theme(second).BaseColorStyle, 'dark'));
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runtime.dispose();
+}
+
+#[wasm_bindgen_test(async)]
+async fn figure_theme_changed_fcn_runs_in_the_browser_session() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+f = figure('Visible', 'off', 'Theme', 'light');
+f.UserData = {};
+f.ThemeChangedFcn = @(src, event) set(src, 'UserData', [src.UserData, ...
+    {[class(event) '|' event.EventName '|' event.PreviousTheme.BaseColorStyle '>' event.Theme.BaseColorStyle]}]);
+theme(f, 'dark');
+assert(isequal(f.UserData, {'matlab.ui.eventdata.ThemeChangedData|ThemeChanged|light>dark'}));
+theme(f, 'dark');
+f.Theme = 'light';
+set(f, 'Theme', 'dark');
+assert(numel(f.UserData) == 3);
+assert(strcmp(f.UserData{3}(end-9:end), 'light>dark'));
+f.ThemeChangedFcn = '';
+theme(f, 'light');
+assert(numel(f.UserData) == 3);
 "#,
     )
     .await;

@@ -493,8 +493,17 @@ pub(super) async fn set_selected_figure_properties(
         figure_plan::PreparedFigureProperties::new(selection.figure_handle(), args, builtin)?;
     let proposal = plan.proposal(&selection, builtin)?;
     admit_before_write(&proposal)?;
-    let outcome = plan.apply(&authority, selection.figure_handle(), builtin)?;
-    complete_selected_property(runtime, service, outcome, builtin).await
+    let handle = selection.figure_handle();
+    let previous = plan
+        .edits_theme()
+        .then(|| super::super::state::figure_palette(handle))
+        .flatten();
+    let outcome = plan.apply(&authority, handle, builtin)?;
+    complete_selected_property(runtime, service, outcome, builtin).await?;
+    if let Some(previous) = previous {
+        super::super::state::run_theme_changed(runtime, handle, previous, builtin).await?;
+    }
+    Ok(())
 }
 
 pub(super) async fn set_selected_visibility_group(

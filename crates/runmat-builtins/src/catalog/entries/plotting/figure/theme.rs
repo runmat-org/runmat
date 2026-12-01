@@ -82,11 +82,32 @@ pub(super) const THEME_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry 
             BuiltinDocumentationSection {
                 heading: "Host support",
                 paragraphs: &[
-                    "RunMat uses its own figure palettes and keeps the host's typography and layout. Theme reads and `theme` require an unrestricted graphics workspace. `ThemeChangedFcn` is not available yet.",
+                    "RunMat uses its own figure palettes and keeps the host's typography and layout. Theme reads and `theme` require an unrestricted graphics workspace.",
+                ],
+            },
+            BuiltinDocumentationSection {
+                heading: "Run code when the theme changes",
+                paragraphs: &[
+                    "Set the figure's `ThemeChangedFcn` to a function handle, a cell array whose first element is a function handle, or a command character vector. RunMat runs it after `theme(fig, ...)`, `fig.Theme = ...` or `set(fig, 'Theme', ...)` changes the palette the figure shows. Setting the palette the figure already shows does not run the callback.",
+                    "A function handle receives the figure and a `matlab.ui.eventdata.ThemeChangedData` object with `Theme` and `PreviousTheme` (GraphicsTheme objects), `Source` (the figure) and `EventName` (`'ThemeChanged'`). Extra cell array elements follow those two inputs. A command runs in the base workspace and receives no inputs. Set `ThemeChangedFcn` to `''` to remove the callback.",
+                    "A figure in `ThemeMode` `'auto'` also follows the host palette. RunMat does not run `ThemeChangedFcn` when only the host palette changes.",
                 ],
             },
         ],
         examples: &[BuiltinExample {
+            id: "theme-changed-callback",
+            title: "Record theme changes with ThemeChangedFcn",
+            program: "fig = figure('Visible', 'off');\ntheme(fig, 'light');\nfig.ThemeChangedFcn = @(src, event) set(src, 'Name', ...\n    [event.PreviousTheme.BaseColorStyle ' to ' event.Theme.BaseColorStyle]);\ntheme(fig, 'dark');\nchange = fig.Name",
+            display_output: None,
+            compatibility: BuiltinExampleCompatibility::RunMat,
+            harness: BuiltinExampleHarness::BrowserGraphics,
+            fixture: BuiltinExampleFixture::None,
+            requirements: BuiltinExampleRequirements::NONE,
+            verification: BuiltinExampleVerification::Figure {
+                minimum_figures: 1,
+                assertions: "assert(strcmp(change, 'light to dark'));",
+            },
+        }, BuiltinExample {
             id: "copy-figure-palette",
             title: "Use the same palette in two figures",
             program: "first = figure('Visible', 'off');\nsecond = figure('Visible', 'off');\ngt = theme(first, 'dark');\ntheme(second, gt);\nsecondTheme = theme(second);",

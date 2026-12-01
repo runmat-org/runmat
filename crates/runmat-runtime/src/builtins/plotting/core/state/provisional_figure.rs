@@ -187,6 +187,9 @@ pub(crate) async fn create_selected_app_figure(
         .user_data
         .map(|value| super::callbacks::retain_value_in_context(Some(runtime), value, NAME))
         .transpose()?;
+    if let Some(callback) = language.theme_changed {
+        callback.install(&mut state);
+    }
     #[cfg(any(test, feature = "app-ui"))]
     {
         retirement.arm();
