@@ -1,6 +1,8 @@
 //! Parquet logical TIME/TIMESTAMP conversions at the I/O boundary.
 
-use runmat_value::zoned_datetime::{PosixInstant, NANOS_PER_SECOND};
+#[cfg(not(target_arch = "wasm32"))]
+use runmat_value::zoned_datetime::NANOS_PER_SECOND;
+use runmat_value::zoned_datetime::PosixInstant;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) const MILLIS_PER_DAY: i64 = 86_400_000;
