@@ -280,6 +280,33 @@ drawnow;
     shot(&canvas, surface, "uigridlayout-example-browser").await;
 }
 
+/// A subscript after a property of an app handle indexes the property value,
+/// as it does for any other class: `ax.Position(3)`, `src.UserData(1)`.
+#[wasm_bindgen_test(async)]
+async fn property_values_of_app_handles_accept_a_following_subscript_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (_canvas, _surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Subscript', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+ax = uiaxes(fig);
+ax.UserData = [7 8 9];
+pos = ax.Position;
+assert(ax.Position(3) == pos(3));
+assert(isequal(ax.Position(1:2), pos(1:2)));
+assert(ax.UserData(1) == 7 && ax.UserData(end) == 9);
+cb = @(src, event) src.UserData(2);
+assert(cb(ax, []) == 8);
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+}
+
 #[wasm_bindgen_test(async)]
 async fn app_form_with_grid_and_menu_renders_in_a_browser_figure() {
     let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();

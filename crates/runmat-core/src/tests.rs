@@ -14,6 +14,8 @@ mod anonymous_text;
 mod colon_growth;
 #[path = "tests/ignored_inputs.rs"]
 mod ignored_inputs;
+#[path = "tests/member_chain_indexing.rs"]
+mod member_chain_indexing;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/function_workspace_names.rs"]
 mod function_workspace_names;
@@ -11765,6 +11767,9 @@ fn dynamic_workspace_evalin_caller_from_nested_function_targets_parent_function_
 
 #[test]
 fn dynamic_workspace_evalin_base_and_assignin_base_work_from_path_source_function() {
+    // The source files are real files; a test that installs another
+    // filesystem provider must not run while they are read.
+    let _filesystem = cwd_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let source_path = tmp.path().join("dynamic_workspace_path.m");
     std::fs::write(
@@ -11798,6 +11803,9 @@ fn dynamic_workspace_evalin_base_and_assignin_base_work_from_path_source_functio
 
 #[test]
 fn dynamic_workspace_eval_preserves_source_context_in_path_source() {
+    // The source files are real files; a test that installs another
+    // filesystem provider must not run while they are read.
+    let _filesystem = cwd_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let source_path = tmp.path().join("dynamic_workspace_mfilename.m");
     std::fs::write(
@@ -11854,6 +11862,9 @@ fn dynamic_workspace_eval_preserves_source_context_in_path_source() {
 
 #[test]
 fn dynamic_workspace_eval_resolves_active_registry_functions() {
+    // The source files are real files; a test that installs another
+    // filesystem provider must not run while they are read.
+    let _filesystem = cwd_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let source_path = tmp.path().join("dynamic_workspace_registry.m");
     let private_dir = tmp.path().join("private");
@@ -11918,6 +11929,9 @@ fn dynamic_workspace_eval_resolves_active_registry_functions() {
 
 #[test]
 fn dynamic_workspace_eval_does_not_discover_files_outside_active_registry() {
+    // The source files are real files; a test that installs another
+    // filesystem provider must not run while they are read.
+    let _filesystem = cwd_lock();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let source_dir = tmp.path().join("src");
     let hidden_dir = tmp.path().join("hidden");

@@ -188,8 +188,10 @@ pub(crate) mod tests {
     use super::*;
     use crate::builtins::plotting::tests::{ensure_plot_test_env, lock_plot_registry};
 
-    fn setup_plot_tests() {
+    fn setup_plot_tests() -> crate::builtins::plotting::state::PlotTestLockGuard {
+        let guard = lock_plot_registry();
         ensure_plot_test_env();
+        guard
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -222,7 +224,7 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn default_returns_scalar_handle() {
-        setup_plot_tests();
+        let _guard = setup_plot_tests();
         let handle = gca_builtin(Vec::new()).unwrap();
         match handle {
             Value::Num(v) => assert!(v > 0.0),
@@ -233,7 +235,7 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn struct_mode_returns_struct() {
-        setup_plot_tests();
+        let _guard = setup_plot_tests();
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
         let value = gca_builtin(vec![Value::String("struct".to_string().into())]).unwrap();
         assert!(matches!(value, Value::Struct(_)));
@@ -242,7 +244,7 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn figure_handle_returns_that_figures_current_axes() {
-        setup_plot_tests();
+        let _guard = setup_plot_tests();
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
         let value = gca_builtin(vec![Value::Num(42.0)]).unwrap();
         assert!(matches!(value, Value::Num(v) if v > 0.0));
@@ -251,7 +253,7 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn invalid_arguments_return_plotting_error() {
-        setup_plot_tests();
+        let _guard = setup_plot_tests();
         let err = gca_builtin(vec![Value::String("unsupported".to_string().into())]).unwrap_err();
         let text = err.to_string();
         assert!(
@@ -267,8 +269,7 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn axes_handle_argument_is_rejected() {
-        let _guard = lock_plot_registry();
-        setup_plot_tests();
+        let _guard = setup_plot_tests();
         crate::builtins::plotting::reset_plot_state();
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
 
@@ -315,7 +316,7 @@ pub(crate) mod tests {
 
     #[test]
     fn gca_rejects_wide_integer_figure_alias_without_lossy_lookup() {
-        setup_plot_tests();
+        let _guard = setup_plot_tests();
         let _compat = crate::compatibility::push_runmat_extensions_enabled(true);
         let error = gca_builtin(vec![Value::Int(runmat_value::IntValue::U64(
             (1_u64 << 53) + 1,

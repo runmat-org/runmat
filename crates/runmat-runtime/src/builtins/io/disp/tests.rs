@@ -924,7 +924,7 @@ fn nested_cells_show_size_in_braces() {
     let outer = make_cell(vec![Value::Num(1.0), empty, column], 1, 3).expect("outer cell");
     assert_eq!(
         format_for_disp(&outer),
-        vec!["    [1]  {0×0 cell}  {3×1 cell}".to_string()]
+        vec!["    {[1]}    {0×0 cell}    {3×1 cell}".to_string()]
     );
     assert_eq!(
         render_value(&make_cell(Vec::new(), 0, 0).unwrap(), RenderMode::Nested),

@@ -1641,6 +1641,12 @@ impl PlotTestLockGuard {
 
 #[doc(hidden)]
 pub fn lock_plot_test_registry() -> PlotTestLockGuard {
+    // The registry lock is not reentrant: a second request from the thread
+    // that holds it would wait for itself and hang the whole suite.
+    assert!(
+        !TEST_PLOT_OUTER_LOCK_HELD.with(|flag| flag.get()),
+        "this thread already holds the plot test lock; take it once per test and pass the guard to helpers"
+    );
     // Plot fixtures may also use RNG or acceleration fixtures. Acquire their
     // shared outer guard first so both nesting orders have one lock order.
     #[cfg(test)]
@@ -4390,8 +4396,13 @@ fn registry() -> PlotRegistryGuard<'static> {
     });
     let guard = REGISTRY
         .get_or_init(|| Mutex::new(PlotRegistry::default()))
-        .lock()
-        .expect("plot registry poisoned");
+        .lock();
+    // A test that fails while it holds the registry must not make every
+    // later test fail on the poisoned lock, so tests recover the data.
+    #[cfg(test)]
+    let guard = guard.unwrap_or_else(|poisoned| poisoned.into_inner());
+    #[cfg(not(test))]
+    let guard = guard.expect("plot registry poisoned");
     #[cfg(test)]
     {
         PlotRegistryGuard::new(guard, test_lock)
