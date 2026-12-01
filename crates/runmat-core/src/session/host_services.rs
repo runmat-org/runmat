@@ -452,6 +452,20 @@ impl RunMatSession {
             .read_web_figure_inspector(surface, attachment_epoch)
     }
 
+    /// Apply one Property Inspector edit from the session owner's panel
+    /// while the session is idle. `set` runs on every object the last
+    /// `inspect` showed; the result is the refreshed rows for the panel.
+    pub async fn apply_property_inspector_edit(
+        &self,
+        property: &str,
+        value: runmat_value::Value,
+    ) -> Result<Vec<runmat_runtime::context::PropertyInspectorRow>, runmat_runtime::RuntimeError>
+    {
+        self.runtime_context
+            .apply_property_inspector_edit(property, value)
+            .await
+    }
+
     #[cfg(target_arch = "wasm32")]
     pub async fn handle_web_app_input(
         &mut self,
