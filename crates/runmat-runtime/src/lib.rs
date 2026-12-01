@@ -2508,6 +2508,17 @@ mod tests {
     }
 
     #[test]
+    fn str2func_rejects_empty_char_vector_as_an_empty_name() {
+        let chars = runmat_value::CharArray::from_unicode_scalars(Vec::new(), 0, 0)
+            .expect("empty char array construction should succeed");
+        let err = crate::builtins::introspection::function_handle_text::dispatch_str2func(
+            Value::CharArray(chars),
+        )
+        .expect_err("'' function name should fail");
+        assert_eq!(err.identifier(), Some("RunMat:Str2FuncNameInvalid"));
+    }
+
+    #[test]
     fn str2func_rejects_non_row_char_name_with_identifier() {
         let chars = runmat_value::CharArray::from_unicode_scalars(vec!['a', 'b'], 2, 1)
             .expect("char array construction should succeed");
