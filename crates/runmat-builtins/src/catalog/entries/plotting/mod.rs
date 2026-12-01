@@ -150,7 +150,6 @@ pub use self::linkaxes::*;
 pub use self::mesh::*;
 pub use self::meshc::*;
 pub use self::movegui::*;
-pub use self::waitfor::*;
 pub use self::opengl::*;
 pub use self::palette_generators::*;
 pub use self::pan::*;
@@ -182,6 +181,7 @@ pub use self::textscatter3::*;
 pub use self::triplot::*;
 pub use self::view::*;
 pub use self::waitbar::*;
+pub use self::waitfor::*;
 pub use self::wordcloud::*;
 pub use self::zoom::*;
 

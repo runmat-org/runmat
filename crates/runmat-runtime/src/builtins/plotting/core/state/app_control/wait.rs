@@ -79,7 +79,7 @@ impl Property {
                     })
                     .transpose()?;
                 let number = match value {
-                    Value::Tensor(tensor) if tensor.data().is_empty() => Some(None),
+                    Value::Tensor(tensor) if tensor.is_empty() => Some(None),
                     Value::CharArray(_) | Value::String(_) => None,
                     _ => language::number(value, NAME).ok().map(Some),
                 };

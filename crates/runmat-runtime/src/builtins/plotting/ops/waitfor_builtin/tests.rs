@@ -46,18 +46,16 @@ fn waitfor_closed_and_invalid_graphics_handles_return_immediately_without_a_host
         ))
         .is_err());
         close_figure(Some(figure)).unwrap();
-        for args in [
-            vec![object.value().clone()],
-            vec![object.value().clone(), Value::from("Visible")],
-            vec![
-                object.value().clone(),
-                Value::from("Visible"),
-                Value::from("on"),
-            ],
-            vec![Value::Num(98765.0)],
-            vec![Value::Num(98765.0), Value::from("Name"), Value::from("x")],
-        ] {
-            futures::executor::block_on(call(&runtime, &args, 0)).unwrap();
+        let closed = object.value().clone();
+        let invalid = Value::Num(98765.0);
+        let one = [closed.clone()];
+        let two = [closed.clone(), Value::from("Visible")];
+        let three = [closed, Value::from("Visible"), Value::from("on")];
+        let numeric = [invalid.clone()];
+        let numeric_three = [invalid, Value::from("Name"), Value::from("x")];
+        let cases: [&[Value]; 5] = [&one, &two, &three, &numeric, &numeric_three];
+        for args in cases {
+            futures::executor::block_on(call(&runtime, args, 0)).unwrap();
         }
     });
 }

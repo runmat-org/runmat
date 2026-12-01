@@ -5589,6 +5589,7 @@ fn application_data_round_trips_on_app_controls_and_menus() {
 /// waitfor.html: `waitfor(obj,propname)` and `waitfor(obj,propname,propvalue)`
 /// for app-control Text, edit-field Value and numeric Limits, plus the
 /// three-argument form returning when the control is deleted.
+#[cfg(feature = "app-ui")]
 #[test]
 fn app_control_text_value_and_limits_waits_latch_matching_commits() {
     let _registry = lock_plot_test_registry();
