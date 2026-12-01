@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use runmat_execution::identity::AttemptId;
 use runmat_execution::SpmdTaskContext;
@@ -191,6 +191,7 @@ pub(super) async fn execute(
     collectives: Option<RemoteCollectiveAssignment>,
     console_budget: Option<runmat_execution::console::ConsoleBudget>,
     fea_provider: &crate::fea_proxy::Provider,
+    secret_relay: Option<Arc<dyn runmat_runtime::context::SecretVaultRelay>>,
 ) -> NativeExecutionResult<runmat_execution_runner::port::BackendReport> {
     let attempt_id = attempt.scheduling.id;
     let scheduling = attempt.scheduling.clone();
@@ -205,6 +206,7 @@ pub(super) async fn execute(
                 }
                 forward_collectives(channel, attempt_id, collectives.as_ref()).await?;
                 forward_fea(channel, &scheduling, fea_provider, &mut fea_parent).await?;
+                forward_secrets(channel, attempt_id, secret_relay.as_ref()).await?;
                 if matches!(&result, Ok(report) if matches!(&report.report, runmat_execution_runner::AttemptReport::Succeeded { .. })) {
                     if let Some(parent) = &fea_parent {
                         parent.terminal_check().map_err(|error| {
@@ -220,9 +222,31 @@ pub(super) async fn execute(
                 }
                 forward_collectives(channel, attempt_id, collectives.as_ref()).await?;
                 forward_fea(channel, &scheduling, fea_provider, &mut fea_parent).await?;
+                forward_secrets(channel, attempt_id, secret_relay.as_ref()).await?;
             }
         }
     }
+}
+
+/// Answer the attempt's worker secret requests from the run owner's vault.
+/// The relay reaches the vault with the driver's own credential and fencing
+/// token; the worker receives only the reply. Request and reply stay out of
+/// logs and errors.
+async fn forward_secrets(
+    channel: &dyn RemoteWorkerChannel,
+    attempt_id: AttemptId,
+    relay: Option<&Arc<dyn runmat_runtime::context::SecretVaultRelay>>,
+) -> NativeExecutionResult<()> {
+    for request in channel.drain_secret_calls(attempt_id) {
+        let relay = relay.cloned();
+        let reply = tokio::task::spawn_blocking(move || {
+            crate::run_secret_vault::answer(relay.as_ref(), &request)
+        })
+        .await
+        .map_err(|_| NativeExecutionError::Protocol("remote secret relay stopped".into()))?;
+        channel.complete_secret_call(attempt_id, reply).await?;
+    }
+    Ok(())
 }
 
 async fn forward_fea(

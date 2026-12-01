@@ -137,6 +137,7 @@ struct ActiveAttempt {
     cancellation: Arc<super::worker_execution::AttemptCancellation>,
     collective: Option<Arc<super::collective::RemoteCollectiveChannel>>,
     fea_control: Arc<super::fea_control::WorkerControl>,
+    secret_vault: crate::run_secret_vault::RelayedSecretVault,
     cooperative: bool,
     finished: tokio::sync::watch::Receiver<bool>,
     request_digest: runmat_execution::Digest,
@@ -913,6 +914,10 @@ pub(super) async fn run_worker_loop(
                     cancellation.token(),
                 );
                 let fea_control_for_replies = Arc::clone(&fea_control);
+                let (secret_vault, mut secret_calls) =
+                    crate::run_secret_vault::RelayedSecretVault::new();
+                let secret_vault_for_task = secret_vault.clone();
+                let secret_vault_for_replies = secret_vault.clone();
                 if let Some(journal) = &attempt_journal {
                     let begun = {
                         let mut journal = journal.lock().expect("worker attempt journal poisoned");
@@ -1103,6 +1108,7 @@ pub(super) async fn run_worker_loop(
                                         objects,
                                         cancellation: cancellation_for_task,
                                         progress_sender,
+                                        secret_vault: secret_vault_for_task,
                                     },
                                 ))
                                 .await
@@ -1152,6 +1158,24 @@ pub(super) async fn run_worker_loop(
                                             },
                                         );
                                     }
+                                }
+                            }
+                            Some(request) = secret_calls.recv() => {
+                                let sent = reply(
+                                    connection.as_ref(),
+                                    &sender,
+                                    limits,
+                                    RemoteWorkerReply {
+                                        schema_version: REMOTE_WORKER_PROTOCOL_VERSION,
+                                        correlation_id: correlation_id.clone(),
+                                        outcome: RemoteWorkerOutcome::SecretRequest {
+                                            attempt_id,
+                                            request,
+                                        },
+                                    },
+                                ).await;
+                                if sent.is_err() {
+                                    secret_vault_for_replies.fail("the driver route is unavailable");
                                 }
                             }
                             Some(progress) = progress_receiver.recv() => {
@@ -1268,6 +1292,7 @@ pub(super) async fn run_worker_loop(
                         cancellation,
                         collective,
                         fea_control,
+                        secret_vault,
                         cooperative,
                         finished,
                         request_digest,
@@ -1314,6 +1339,25 @@ pub(super) async fn run_worker_loop(
                 let completion = control
                     .ok_or("FEA completion targets an unknown attempt")
                     .and_then(|control| control.complete(sequence, parent_reply));
+                let response = match completion {
+                    Ok(()) => acknowledged(request.correlation_id),
+                    Err(message) => rejected(request.correlation_id, message),
+                };
+                reply(connection.as_ref(), &sender, limits, response).await?;
+            }
+            RemoteWorkerCommand::CompleteSecret {
+                attempt_id,
+                reply: secret_reply,
+            } => {
+                let vault = state
+                    .lock()
+                    .await
+                    .attempts
+                    .get(&attempt_id)
+                    .map(|active| active.secret_vault.clone());
+                let completion = vault
+                    .ok_or("secret reply targets an unknown attempt")
+                    .and_then(|vault| vault.complete(secret_reply));
                 let response = match completion {
                     Ok(()) => acknowledged(request.correlation_id),
                     Err(message) => rejected(request.correlation_id, message),

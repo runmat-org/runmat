@@ -111,6 +111,10 @@ impl RemotePoolDriver {
                                 collective_context,
                                 console_budget,
                                 &this.fea_provider,
+                                this.secret_relay
+                                    .lock()
+                                    .expect("remote secret relay poisoned")
+                                    .clone(),
                             )
                             .await;
                             let execution = execution.and_then(|mut observed| {

@@ -249,6 +249,24 @@ pub trait RemoteWorkerChannel: Send + Sync {
         ))
     }
 
+    /// Secret vault requests the attempt's worker has sent its driver.
+    fn drain_secret_calls(
+        &self,
+        _attempt_id: runmat_execution::identity::AttemptId,
+    ) -> Vec<crate::protocol::SecretWire> {
+        Vec::new()
+    }
+
+    async fn complete_secret_call(
+        &self,
+        _attempt_id: runmat_execution::identity::AttemptId,
+        _reply: crate::protocol::SecretWire,
+    ) -> NativeExecutionResult<()> {
+        Err(crate::NativeExecutionError::Protocol(
+            "remote worker channel does not support secret vault requests".into(),
+        ))
+    }
+
     async fn complete_collective(
         &self,
         _attempt_id: runmat_execution::identity::AttemptId,

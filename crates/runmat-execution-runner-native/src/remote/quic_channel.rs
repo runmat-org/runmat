@@ -56,6 +56,11 @@ pub struct QuicRemoteWorkerChannel {
     fea_calls: Arc<
         Mutex<HashMap<runmat_execution::identity::AttemptId, VecDeque<crate::fea_proxy::Call>>>,
     >,
+    secret_calls: Arc<
+        Mutex<
+            HashMap<runmat_execution::identity::AttemptId, VecDeque<crate::protocol::SecretWire>>,
+        >,
+    >,
     verified_ready: Arc<Mutex<Option<std::collections::BTreeSet<Capability>>>>,
 }
 
@@ -125,6 +130,7 @@ impl QuicRemoteWorkerChannel {
         let progress = Arc::new(Mutex::new(HashMap::<_, VecDeque<_>>::new()));
         let collectives = Arc::new(Mutex::new(HashMap::<_, VecDeque<_>>::new()));
         let fea_calls = Arc::new(Mutex::new(HashMap::<_, VecDeque<_>>::new()));
+        let secret_calls = Arc::new(Mutex::new(HashMap::<_, VecDeque<_>>::new()));
         let verified_ready = Arc::new(Mutex::new(None));
         let ready_state = Arc::clone(&verified_ready);
         let channel = Arc::new(Self {
@@ -149,6 +155,7 @@ impl QuicRemoteWorkerChannel {
             progress: Arc::clone(&progress),
             collectives: Arc::clone(&collectives),
             fea_calls: Arc::clone(&fea_calls),
+            secret_calls: Arc::clone(&secret_calls),
             verified_ready,
         });
         let mut receiver =
@@ -168,6 +175,7 @@ impl QuicRemoteWorkerChannel {
                 progress: &progress,
                 collectives: &collectives,
                 fea_calls: &fea_calls,
+                secret_calls: &secret_calls,
             };
             if let Err(error) =
                 receive::run(route.as_ref(), &mut receiver, limits, &ready, registries).await
@@ -184,6 +192,10 @@ impl QuicRemoteWorkerChannel {
             fea_calls
                 .lock()
                 .expect("remote FEA request registry poisoned")
+                .clear();
+            secret_calls
+                .lock()
+                .expect("remote secret request registry poisoned")
                 .clear();
         });
         // Register V10 immediately. The existing pool reconciliation loop
@@ -653,6 +665,28 @@ impl RemoteWorkerChannel for QuicRemoteWorkerChannel {
             .map(VecDeque::into_iter)
             .map(Iterator::collect)
             .unwrap_or_default()
+    }
+
+    fn drain_secret_calls(
+        &self,
+        attempt_id: runmat_execution::identity::AttemptId,
+    ) -> Vec<crate::protocol::SecretWire> {
+        self.secret_calls
+            .lock()
+            .expect("remote secret request registry poisoned")
+            .remove(&attempt_id)
+            .map(VecDeque::into_iter)
+            .map(Iterator::collect)
+            .unwrap_or_default()
+    }
+
+    async fn complete_secret_call(
+        &self,
+        attempt_id: runmat_execution::identity::AttemptId,
+        reply: crate::protocol::SecretWire,
+    ) -> NativeExecutionResult<()> {
+        self.ack(RemoteWorkerCommand::CompleteSecret { attempt_id, reply })
+            .await
     }
 
     async fn complete_fea_call(

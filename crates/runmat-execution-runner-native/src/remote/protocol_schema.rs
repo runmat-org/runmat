@@ -13,7 +13,8 @@ pub const REMOTE_WORKER_PROTOCOL_V7: u16 = 7;
 #[cfg(test)]
 pub const REMOTE_WORKER_PROTOCOL_V8: u16 = 8;
 /// V12 relays bounded FEA admission calls over the authenticated attempt route.
-pub const REMOTE_WORKER_PROTOCOL_VERSION: u16 = 12;
+/// V13 relays a worker attempt's secret vault requests to its driver.
+pub const REMOTE_WORKER_PROTOCOL_VERSION: u16 = 13;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

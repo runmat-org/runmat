@@ -123,6 +123,10 @@ pub struct RemotePoolDriver {
     pub(super) progress: Mutex<HashMap<TaskId, Arc<super::pool_progress::RemoteProgressBuffer>>>,
     pub(super) collectives: Arc<crate::driver::collective::ProcessCollectiveBroker>,
     pub(super) fea_provider: crate::fea_proxy::Provider,
+    /// The run owner's vault, reached through the driver's credential, that
+    /// answers worker getSecret requests. A pool has none until its driver
+    /// installs one; workers then see an unavailable vault.
+    pub(super) secret_relay: Mutex<Option<Arc<dyn runmat_runtime::context::SecretVaultRelay>>>,
     admission: Mutex<()>,
     restored_completions: Mutex<HashMap<TaskId, RemoteTaskCompletion>>,
     task_wall_intervals: Mutex<HashMap<TaskId, timing::TaskWallInterval>>,
@@ -179,6 +183,11 @@ impl CacheImport for RemotePoolDriver {
 }
 
 impl RemotePoolDriver {
+    /// Answer worker secret requests from `relay`.
+    pub fn set_secret_relay(&self, relay: Option<Arc<dyn runmat_runtime::context::SecretVaultRelay>>) {
+        *self.secret_relay.lock().expect("remote secret relay poisoned") = relay;
+    }
+
     pub fn new(
         scope_id: ExecutionScopeId,
         pool: PoolSpec,
@@ -272,6 +281,7 @@ impl RemotePoolDriver {
             progress: Mutex::new(HashMap::new()),
             collectives: Arc::new(crate::driver::collective::ProcessCollectiveBroker::default()),
             fea_provider: crate::fea_proxy::capture(),
+            secret_relay: Mutex::new(None),
             admission: Mutex::new(()),
             restored_completions: Mutex::new(HashMap::new()),
             task_wall_intervals: Mutex::new(HashMap::new()),
