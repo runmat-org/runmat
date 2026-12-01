@@ -389,7 +389,10 @@ impl AppControlWaitRequest {
                     .ok_or_else(|| {
                         failure(NAME, "this control does not have the selected property")
                     })?;
-                if expected.as_ref().is_some_and(|expected| expected.as_value() == current) {
+                if expected
+                    .as_ref()
+                    .is_some_and(|expected| expected.as_value() == current)
+                {
                     return Ok(Observation::Settled(FigureWaitOutcome::PropertySatisfied));
                 }
             }

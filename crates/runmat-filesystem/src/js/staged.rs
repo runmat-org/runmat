@@ -8,9 +8,7 @@
 //! call cannot prove whether the host replaced the destination, so it reports
 //! an indeterminate disposition.
 use super::provider::JsFsProvider;
-use crate::{
-    FsPathNamespace, FsPublicationDisposition, FsPublicationFailure, FsStagedOutput,
-};
+use crate::{FsPathNamespace, FsPublicationDisposition, FsPublicationFailure, FsStagedOutput};
 use async_trait::async_trait;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -119,7 +117,10 @@ mod tests {
         stage.write_chunk(b"PAR1").await.expect("chunk");
         stage.flush_and_sync().await.expect("flush");
         stage.publish().await.expect("publish");
-        assert_eq!(stored(&bindings, "/out.bin").as_deref(), Some(&b"PAR1PAR1"[..]));
+        assert_eq!(
+            stored(&bindings, "/out.bin").as_deref(),
+            Some(&b"PAR1PAR1"[..])
+        );
     }
 
     #[wasm_bindgen_test(async)]

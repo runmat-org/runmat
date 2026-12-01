@@ -1488,13 +1488,11 @@ fn commit_control_update<T>(
             .app_control_frames()
             .iter()
             .find(|frame| frame.slot == slot);
-        before
-            .zip(after)
-            .map(|(before, after)| {
-                entry
-                    .waiters
-                    .latch_commit(before, &language_before, after, &entry.properties)
-            })
+        before.zip(after).map(|(before, after)| {
+            entry
+                .waiters
+                .latch_commit(before, &language_before, after, &entry.properties)
+        })
     });
     drop(guard);
     #[cfg(any(
