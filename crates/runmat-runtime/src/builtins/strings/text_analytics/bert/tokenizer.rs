@@ -104,7 +104,8 @@ impl Tokenizer {
     }
 
     fn special_code(&self, token: &str) -> usize {
-        self.code(token).expect("special tokens are admitted at construction")
+        self.code(token)
+            .expect("special tokens are admitted at construction")
     }
 
     pub fn padding_code(&self) -> usize {

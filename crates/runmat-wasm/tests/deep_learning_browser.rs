@@ -158,7 +158,11 @@ async fn bert_tokenizer_examples_execute_in_browser() {
     for (api, script) in doc_examples::BERT_TOKENIZER_EXAMPLES {
         let program = format!("{script}\n{}", doc_examples::DISPLAY_CHECK);
         let payload = execute(&runtime, &format!("{api}_bert.m"), &program).await;
-        assert!(payload.error.is_none(), "{api} example failed: {:?}", payload.error);
+        assert!(
+            payload.error.is_none(),
+            "{api} example failed: {:?}",
+            payload.error
+        );
     }
 }
 

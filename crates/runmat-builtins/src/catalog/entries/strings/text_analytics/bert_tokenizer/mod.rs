@@ -104,7 +104,10 @@ descriptor!(
     ["words = wordTokenize(tokenizer, str)" => [output!("words", "Cell array of word string rows.")]]
 );
 
-fn infer_one(request: &runmat_types::CallRequest, entry: &BuiltinCatalogEntry) -> runmat_types::CallInference {
+fn infer_one(
+    request: &runmat_types::CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> runmat_types::CallInference {
     crate::catalog::inference::finish_fixed(
         entry,
         request,

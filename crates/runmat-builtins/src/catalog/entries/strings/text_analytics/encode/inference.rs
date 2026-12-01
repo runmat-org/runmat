@@ -9,7 +9,8 @@ use runmat_types::{
 };
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    if let Some(ValueKindFact::Object(object)) = request.arguments.first().map(|value| &value.kind) {
+    if let Some(ValueKindFact::Object(object)) = request.arguments.first().map(|value| &value.kind)
+    {
         if object.runtime_class.as_ref()
             == Some(&runmat_types::StaticClassIdentity::new("bertTokenizer").owned())
         {

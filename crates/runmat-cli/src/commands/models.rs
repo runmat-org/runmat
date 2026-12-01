@@ -73,7 +73,11 @@ fn list(root: &Path) -> Result<()> {
             "  bert {:<13} {:>9.1} MB  {}  {}",
             model.name,
             size as f64 / 1e6,
-            if installed { "installed" } else { "not installed" },
+            if installed {
+                "installed"
+            } else {
+                "not installed"
+            },
             model.description
         );
     }
@@ -113,7 +117,9 @@ fn install(root: &Path, model: &BertModel, from: Option<&Path>, force: bool) -> 
         &read(VOCABULARY_FILE)?,
         read(WEIGHTS_FILE)?,
     )
-    .map_err(|error| anyhow::anyhow!("the installed {} model is not usable: {error}", model.name))?;
+    .map_err(|error| {
+        anyhow::anyhow!("the installed {} model is not usable: {error}", model.name)
+    })?;
     eprintln!(
         "Installed BERT model \"{}\" ({}; {} parameter arrays, vocabulary of {}) in {}",
         model.name,
@@ -144,8 +150,8 @@ fn digest_of(path: &Path) -> Result<String> {
 /// then check the length and digest.
 fn write_verified(reader: impl Read, partial: &Path, file: &PublishedFile) -> Result<()> {
     let mut reader = reader.take(file.bytes + 1);
-    let mut out = std::fs::File::create(partial)
-        .with_context(|| format!("create {}", partial.display()))?;
+    let mut out =
+        std::fs::File::create(partial).with_context(|| format!("create {}", partial.display()))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 1 << 20];
     let mut total = 0u64;

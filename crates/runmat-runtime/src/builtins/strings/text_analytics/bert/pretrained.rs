@@ -46,19 +46,37 @@ macro_rules! published {
         [
             PublishedFile {
                 name: CONFIG_FILE,
-                url: concat!("https://huggingface.co/", $repo, "/resolve/", $rev, "/config.json"),
+                url: concat!(
+                    "https://huggingface.co/",
+                    $repo,
+                    "/resolve/",
+                    $rev,
+                    "/config.json"
+                ),
                 sha256: $config,
                 bytes: $config_len,
             },
             PublishedFile {
                 name: VOCABULARY_FILE,
-                url: concat!("https://huggingface.co/", $repo, "/resolve/", $rev, "/vocab.txt"),
+                url: concat!(
+                    "https://huggingface.co/",
+                    $repo,
+                    "/resolve/",
+                    $rev,
+                    "/vocab.txt"
+                ),
                 sha256: $vocab,
                 bytes: $vocab_len,
             },
             PublishedFile {
                 name: WEIGHTS_FILE,
-                url: concat!("https://huggingface.co/", $repo, "/resolve/", $rev, "/flax_model.msgpack"),
+                url: concat!(
+                    "https://huggingface.co/",
+                    $repo,
+                    "/resolve/",
+                    $rev,
+                    "/flax_model.msgpack"
+                ),
                 sha256: $weights,
                 bytes: $weights_len,
             },
@@ -171,7 +189,8 @@ pub const BERT_MODELS: [BertModel; 6] = [
     },
     BertModel {
         name: "multilingual",
-        description: "BERT-Base Multilingual, cased: 12 layers, hidden size 768, 12 attention heads",
+        description:
+            "BERT-Base Multilingual, cased: 12 layers, hidden size 768, 12 attention heads",
         layers: 12,
         hidden: 768,
         heads: 12,
@@ -320,7 +339,10 @@ fn strip_prefix(
     }
     arrays
         .into_iter()
-        .filter_map(|(key, array)| key.strip_prefix("bert/").map(|key| (key.to_string(), array)))
+        .filter_map(|(key, array)| {
+            key.strip_prefix("bert/")
+                .map(|key| (key.to_string(), array))
+        })
         .collect()
 }
 

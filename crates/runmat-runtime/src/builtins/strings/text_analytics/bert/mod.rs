@@ -117,9 +117,8 @@ fn split_options<'a>(
     let names: Vec<&'static str> = ALL_OPTIONS.to_vec();
     let is_name = |value: &Value| {
         matches!(value, Value::String(_) | Value::CharArray(_))
-            && scalar_text(value, function).is_ok_and(|text| {
-                allowed.iter().any(|name| name.eq_ignore_ascii_case(&text))
-            })
+            && scalar_text(value, function)
+                .is_ok_and(|text| allowed.iter().any(|name| name.eq_ignore_ascii_case(&text)))
     };
     let split = (0..values.len())
         .find(|&index| index > 0 && is_name(&values[index]))
@@ -164,12 +163,18 @@ const ALL_OPTIONS: [&str; 8] = [
 
 // ---------------------------------------------------------------- objects
 
-fn tokenizer_object(runtime: Option<&RuntimeContext>, tokenizer: &Tokenizer) -> BuiltinResult<Value> {
+fn tokenizer_object(
+    runtime: Option<&RuntimeContext>,
+    tokenizer: &Tokenizer,
+) -> BuiltinResult<Value> {
     let text = |value: &str| Value::string(value.to_string());
     let code = |value: usize| Value::Num(value as f64);
     let vocabulary = Value::StringArray(
-        StringArray::new(tokenizer.vocabulary.clone(), vec![tokenizer.vocabulary.len(), 1])
-            .map_err(|err| error("bertTokenizer", "InvalidInput", err))?,
+        StringArray::new(
+            tokenizer.vocabulary.clone(),
+            vec![tokenizer.vocabulary.len(), 1],
+        )
+        .map_err(|err| error("bertTokenizer", "InvalidInput", err))?,
     );
     let fields = [
         ("IgnoreCase", Value::Bool(tokenizer.ignore_case)),
@@ -195,7 +200,13 @@ pub(crate) fn is_bert_tokenizer(value: &Value) -> bool {
 }
 
 fn tokenizer_from_object(object: &ObjectInstance, function: &str) -> BuiltinResult<Tokenizer> {
-    let bad = || error(function, "InvalidInput", "the bertTokenizer object is damaged");
+    let bad = || {
+        error(
+            function,
+            "InvalidInput",
+            "the bertTokenizer object is damaged",
+        )
+    };
     let property = |name: &str| object.properties().get(name).ok_or_else(bad);
     let vocabulary = match property(VOCABULARY_FIELD)? {
         Value::StringArray(array) => array
@@ -363,7 +374,11 @@ async fn bert_tokenizer_builtin(
     let values = gathered(&args).await?;
     let (positional, options) = split_options(&values, &ALL_OPTIONS[..7], F)?;
     let [vocabulary] = positional else {
-        return Err(error(F, "InvalidInput", "expected a vocabulary and name-value arguments"));
+        return Err(error(
+            F,
+            "InvalidInput",
+            "expected a vocabulary and name-value arguments",
+        ));
     };
     let (vocabulary, _) = texts(vocabulary, F)?;
     let mut ignore_case = true;
@@ -375,8 +390,9 @@ async fn bert_tokenizer_builtin(
             "IgnoreCase" => ignore_case = flag(value, F, name)?,
             "StripAccents" => strip_accents = flag(value, F, name)?,
             "ContextSize" => {
-                let tensor = value_to_tensor(value)
-                    .map_err(|_| error(F, "InvalidInput", "ContextSize must be a positive integer"))?;
+                let tensor = value_to_tensor(value).map_err(|_| {
+                    error(F, "InvalidInput", "ContextSize must be a positive integer")
+                })?;
                 context = match tensor_values_f64(&tensor).as_slice() {
                     [v] if *v >= 1.0 && v.fract() == 0.0 && v.is_finite() => *v as usize,
                     _ => {
@@ -390,7 +406,11 @@ async fn bert_tokenizer_builtin(
             }
             token => {
                 let text = scalar_text(value, F).map_err(|_| {
-                    error(F, "InvalidInput", format!("{token} must be a string scalar"))
+                    error(
+                        F,
+                        "InvalidInput",
+                        format!("{token} must be a string scalar"),
+                    )
                 })?;
                 match token {
                     "PaddingToken" => special.padding = text,
@@ -547,11 +567,19 @@ async fn decode_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Va
     let values = gathered(&args).await?;
     let tokenizer = tokenizer_argument(&values, F)?;
     let [_, codes] = values.as_slice() else {
-        return Err(error(F, "InvalidInput", "expected a tokenizer and token codes"));
+        return Err(error(
+            F,
+            "InvalidInput",
+            "expected a tokenizer and token codes",
+        ));
     };
     let decode_one = |value: &Value| -> BuiltinResult<String> {
         let tensor = value_to_tensor(value).map_err(|_| {
-            error(F, "InvalidInput", "token codes must be a vector of positive integers")
+            error(
+                F,
+                "InvalidInput",
+                "token codes must be a vector of positive integers",
+            )
         })?;
         if tensor.shape().iter().filter(|extent| **extent != 1).count() > 1 {
             return Err(error(F, "InvalidInput", "token codes must be a vector"));
