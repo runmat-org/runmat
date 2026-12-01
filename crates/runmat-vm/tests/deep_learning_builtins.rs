@@ -1457,3 +1457,43 @@ end
     )
     .unwrap();
 }
+
+/// Tracing a network with custom layers under dlfeval is refused: the custom
+/// layers run their predict method without a gradient tape.
+#[test]
+fn dlfeval_refuses_networks_with_custom_layers() {
+    execute_source(
+        r#"
+layers = [featureInputLayer(3, Normalization="none", Name="in")
+    scaleLayer('scale', 2)
+    fullyConnectedLayer(2, Name="fc", Weights=[1 0 0; 0 1 1], Bias=[0; 0])];
+net = dlnetwork(layers);
+X = dlarray(single([1 2; 3 4; 5 6]), "CB");
+refused = false;
+try
+    dlfeval(@(n, x) sum(forward(n, x), 'all'), net, X);
+catch err
+    refused = contains(err.message, 'networks with custom layers support inference only');
+end
+assert(refused);
+
+
+classdef scaleLayer < nnet.layer.Layer
+    properties
+        Factor
+    end
+    methods
+        function obj = scaleLayer(name, factor)
+            obj.Name = name;
+            obj.Factor = factor;
+        end
+        function Z = predict(obj, X)
+            Z = obj.Factor * X;
+        end
+    end
+end
+
+"#,
+    )
+    .unwrap();
+}

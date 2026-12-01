@@ -104,6 +104,7 @@ async fn deep_learning_doc_examples_execute_in_browser() {
     for (api, script) in doc_examples::DOC_EXAMPLES
         .iter()
         .chain(doc_examples::SESSION_DOC_EXAMPLES)
+        .chain(doc_examples::SESSION_DOC_EXAMPLES_NOISE)
     {
         let program = format!("cd('/');\n{script}\n{}", doc_examples::DISPLAY_CHECK);
         let payload = execute(&runtime, &format!("{api}_doc.m"), &program).await;
