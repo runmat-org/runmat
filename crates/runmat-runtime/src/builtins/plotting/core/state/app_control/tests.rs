@@ -2063,6 +2063,82 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         );
         assert!(request_activation(current.figure_receiver(), &scene, slot).is_err());
 
+        // Tag and HandleVisibility change only the language entry. Their
+        // waits latch at that commit; another property write does not wake them.
+        let set_property = |name: &str, value: Value| {
+            futures::executor::block_on(
+                crate::builtins::plotting::properties::set_receiver_properties_with_runtime(
+                    Some(&runtime),
+                    control.value(),
+                    FunctionArgumentView::from_slice(&[Value::from(name), value]),
+                    "set",
+                ),
+            )
+            .unwrap()
+            .unwrap();
+        };
+        let mut tag_equals = wait(&[
+            control.value().clone(),
+            Value::from("Tag"),
+            Value::from("done"),
+        ]);
+        let mut tag_changes = wait(&[control.value().clone(), Value::from("tag")]);
+        let mut visibility_changes =
+            wait(&[control.value().clone(), Value::from("HandleVisibility")]);
+        assert!(poll_wait(tag_equals.as_mut()).is_pending());
+        assert!(poll_wait(tag_changes.as_mut()).is_pending());
+        assert!(poll_wait(visibility_changes.as_mut()).is_pending());
+        set_property("Tag", Value::from("working"));
+        assert!(poll_wait(tag_equals.as_mut()).is_pending());
+        assert!(matches!(
+            poll_wait(tag_changes.as_mut()),
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
+        ));
+        assert!(poll_wait(visibility_changes.as_mut()).is_pending());
+        set_property("Tag", Value::from("done"));
+        assert!(matches!(
+            poll_wait(tag_equals.as_mut()),
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
+        ));
+        let mut tag_current = wait(&[
+            control.value().clone(),
+            Value::from("Tag"),
+            Value::string("done"),
+        ]);
+        assert!(matches!(
+            poll_wait(tag_current.as_mut()),
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
+        ));
+        set_property("HandleVisibility", Value::from("callback"));
+        assert!(matches!(
+            poll_wait(visibility_changes.as_mut()),
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
+        ));
+        let mut visibility_equals = wait(&[
+            control.value().clone(),
+            Value::from("HandleVisibility"),
+            Value::from("on"),
+        ]);
+        assert!(poll_wait(visibility_equals.as_mut()).is_pending());
+        set_property("HandleVisibility", Value::from("on"));
+        assert!(matches!(
+            poll_wait(visibility_equals.as_mut()),
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
+        ));
+        assert!(wait::AppControlWaitRequest::prepare(
+            &runtime,
+            crate::call::BuiltinArguments::from_borrowed(
+                &[
+                    control.value().clone(),
+                    Value::from("HandleVisibility"),
+                    Value::from("sometimes"),
+                ],
+                Some(&runtime),
+            )
+            .unwrap(),
+        )
+        .is_err());
+
         let fresh_count = host.fresh_admissions.get();
         let presented = host.presented.get();
         assert!(futures::executor::block_on(create_check_box(

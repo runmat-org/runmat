@@ -1329,6 +1329,12 @@ fn update_frame_with_properties<T>(
         if properties.has_replacement() {
             // Commit nonvisual values under the same selection and callback
             // authority as a scene edit, without publishing a new frame.
+            #[cfg(any(
+                test,
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            let wakeups;
             let displaced = {
                 let mut guard = registry();
                 let state = selection
@@ -1345,8 +1351,37 @@ fn update_frame_with_properties<T>(
                     .app_controls
                     .get_mut(&slot)
                     .expect("selected control exists under the registry guard");
-                properties.replace_present(&mut entry.properties)
+                #[cfg(any(
+                    test,
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                ))]
+                let before = entry.waiters.capture_language(&entry.properties);
+                let displaced = properties.replace_present(&mut entry.properties);
+                // Tag and HandleVisibility commit without a scene successor;
+                // their waiters latch here, under the same registry guard.
+                #[cfg(any(
+                    test,
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                ))]
+                {
+                    wakeups = before.map(|before| {
+                        entry
+                            .waiters
+                            .latch_commit(original, &before, original, &entry.properties)
+                    });
+                }
+                displaced
             };
+            #[cfg(any(
+                test,
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            if let Some(wakeups) = wakeups {
+                wakeups.wake();
+            }
             drop(displaced);
         } else {
             selection
@@ -1425,22 +1460,25 @@ fn commit_control_update<T>(
     // at publication without consulting the allocation provider again.
     work.check_invocation()?;
     let state = get_state_mut(&mut guard, figure);
-    let old = replace_entry(
-        state
-            .app_controls
-            .get_mut(&slot)
-            .expect("selected control exists under the registry guard"),
-    );
+    let entry = state
+        .app_controls
+        .get_mut(&slot)
+        .expect("selected control exists under the registry guard");
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    let language_before = entry.waiters.capture_language(&entry.properties);
+    let old = replace_entry(entry);
     let scene = publish_with_successor(state, candidate, figure, parent, mutation, &predecessor);
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
-    let wakeups = state.app_controls.get_mut(&slot).and_then(|entry| {
-        if !entry.waiters.has_waiters() {
-            return None;
-        }
+    let wakeups = language_before.and_then(|language_before| {
+        let entry = state.app_controls.get_mut(&slot)?;
         let before = source
             .app_control_frames()
             .iter()
@@ -1452,7 +1490,11 @@ fn commit_control_update<T>(
             .find(|frame| frame.slot == slot);
         before
             .zip(after)
-            .map(|(before, after)| entry.waiters.latch_commit(before, after))
+            .map(|(before, after)| {
+                entry
+                    .waiters
+                    .latch_commit(before, &language_before, after, &entry.properties)
+            })
     });
     drop(guard);
     #[cfg(any(
