@@ -328,12 +328,6 @@ pub(crate) use host_clipboard::{
     request as request_clipboard, unavailable as clipboard_unavailable,
 };
 pub use host_clipboard::{ClipboardRequest, ClipboardResponse};
-pub(crate) use host_inspector::{
-    request as request_property_inspector, unavailable as property_inspector_unavailable,
-};
-pub use host_inspector::{
-    PropertyInspectorRequest, PropertyInspectorResponse, PropertyInspectorRow,
-};
 pub(crate) use host_dialog::{
     ask_question, input_unavailable, question_unavailable, request_input, select_directory,
     select_file_open, select_file_save,
@@ -344,6 +338,12 @@ pub use host_dialog::{
 };
 pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
+pub(crate) use host_inspector::{
+    request as request_property_inspector, unavailable as property_inspector_unavailable,
+};
+pub use host_inspector::{
+    PropertyInspectorRequest, PropertyInspectorResponse, PropertyInspectorRow,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use host_secret_vault::NativeSecretVault;
 pub use host_secret_vault::{

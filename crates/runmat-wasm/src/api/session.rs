@@ -2852,13 +2852,14 @@ impl RunMatWasm {
                 "Cannot change the Property Inspector handler during execution",
             ));
         }
-        let handler = if handler.is_null() || handler.is_undefined() {
-            None
-        } else {
-            Some(handler.dyn_into::<js_sys::Function>().map_err(|_| {
-                js_error("setPropertyInspectorHandler expects a Function or null")
-            })?)
-        };
+        let handler =
+            if handler.is_null() || handler.is_undefined() {
+                None
+            } else {
+                Some(handler.dyn_into::<js_sys::Function>().map_err(|_| {
+                    js_error("setPropertyInspectorHandler expects a Function or null")
+                })?)
+            };
         let mut selected = self.dialog_host.borrow_mut();
         if let Some(host) = selected.as_ref() {
             host.set_inspector_handler(handler);

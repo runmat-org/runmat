@@ -5,8 +5,7 @@ use runmat_filesystem::{
 use runmat_runtime::context::{
     ClipboardRequest, ClipboardResponse, ExternalWebLaunch, ExternalWebTarget, HostInteraction,
     InputDialogRequest, InputDialogResponse, PropertyInspectorRequest, PropertyInspectorResponse,
-    QuestionDialogRequest, QuestionDialogResponse,
-    RuntimeHostService, RuntimeServiceFuture,
+    QuestionDialogRequest, QuestionDialogResponse, RuntimeHostService, RuntimeServiceFuture,
 };
 use runmat_runtime::{interaction::InteractionResponse, RuntimeError};
 use std::cell::RefCell;
