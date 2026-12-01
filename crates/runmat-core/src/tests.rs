@@ -324,6 +324,10 @@ static TIMER_CORE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub(crate) struct CwdGuard {
     original: PathBuf,
+    // Changing the process working directory is global, so the change holds the
+    // filesystem provider lock until the directory is restored (dropped after
+    // `Drop::drop` has restored it).
+    _filesystem: runmat_filesystem::ProviderOverrideGuard,
 }
 
 struct PathStateGuard {
@@ -354,9 +358,13 @@ impl Drop for PathStateGuard {
 }
 
 pub(crate) fn push_cwd(path: &Path) -> CwdGuard {
+    let filesystem = cwd_lock();
     let original = std::env::current_dir().expect("read cwd");
     std::env::set_current_dir(path).expect("set cwd");
-    CwdGuard { original }
+    CwdGuard {
+        original,
+        _filesystem: filesystem,
+    }
 }
 
 fn push_path_state(path: &str) -> PathStateGuard {
