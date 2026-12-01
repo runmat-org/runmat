@@ -274,7 +274,7 @@ fn local_vault_call_carries_source_intent_without_a_value_echo() {
         assert!(bytecode
             .artifact_revision
             .validate_bytecode(&bytecode)
-            .is_err());
+            .is_ok());
     }
 
     let mut hir = lower_source("x = figure('fixture-name')\ndisp(x);");
@@ -320,7 +320,12 @@ fn local_vault_call_carries_source_intent_without_a_value_echo() {
     };
     mark_direct_call(&mut outer.args[0]);
     let mir = runmat_mir::lowering::lower_assembly(&hir).expect("lower MIR");
-    assert!(super::compile(&hir, &mir, entrypoint.id).is_err());
+    // A vault call that is not the whole statement is an ordinary builtin call.
+    let bytecode = super::compile(&hir, &mir, entrypoint.id).expect("compile nested call");
+    assert!(!bytecode
+        .instructions
+        .iter()
+        .any(|instruction| matches!(instruction, Instr::CallLocalScriptSecret(..))));
 }
 
 #[test]

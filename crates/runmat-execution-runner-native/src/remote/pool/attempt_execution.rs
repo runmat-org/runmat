@@ -101,6 +101,11 @@ impl RemotePoolDriver {
                             Some(FailedRoute::Observed(route_identity)),
                         ),
                         Ok(program) => {
+                            let secret_relay = this
+                                .secret_relay
+                                .lock()
+                                .expect("remote secret relay poisoned")
+                                .clone();
                             let execution = pool_progress::execute(
                                 channel.as_ref(),
                                 RemoteAttempt {
@@ -111,10 +116,7 @@ impl RemotePoolDriver {
                                 collective_context,
                                 console_budget,
                                 &this.fea_provider,
-                                this.secret_relay
-                                    .lock()
-                                    .expect("remote secret relay poisoned")
-                                    .clone(),
+                                secret_relay,
                             )
                             .await;
                             let execution = execution.and_then(|mut observed| {

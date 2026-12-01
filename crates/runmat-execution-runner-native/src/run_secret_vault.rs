@@ -319,12 +319,12 @@ mod tests {
     fn secret_wire_never_shows_a_value_in_debug_output() {
         let reply = SecretWire(serde_json::json!({"value": "debug-leak-canary"}));
         assert!(!format!("{reply:?}").contains("debug-leak-canary"));
-        let command = crate::remote::protocol::RemoteWorkerCommand::CompleteSecret {
+        let command = crate::remote::RemoteWorkerCommand::CompleteSecret {
             attempt_id: runmat_execution::identity::AttemptId::derive(&[b"debug-attempt"]),
             reply: reply.clone(),
         };
         assert!(!format!("{command:?}").contains("debug-leak-canary"));
-        let outcome = crate::remote::protocol::RemoteWorkerOutcome::SecretRequest {
+        let outcome = crate::remote::RemoteWorkerOutcome::SecretRequest {
             attempt_id: runmat_execution::identity::AttemptId::derive(&[b"debug-attempt"]),
             request: reply,
         };
