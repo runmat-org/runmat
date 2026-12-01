@@ -116,6 +116,15 @@ impl FsProvider for JsFsProvider {
         Some(PathBuf::from("/"))
     }
 
+    /// Tables, matrices and other staged writers publish through one host
+    /// `writeFile` call after their bytes are complete.
+    fn begin_staged_replace(
+        &self,
+        destination: &Path,
+    ) -> io::Result<Option<Box<dyn crate::FsStagedOutput>>> {
+        super::staged::begin(self, destination)
+    }
+
     fn open(&self, path: &Path, flags: &OpenFlags) -> io::Result<Box<dyn FileHandle>> {
         let read_result = if should_load_initial(flags) {
             Some(self.funcs.read_file(path))

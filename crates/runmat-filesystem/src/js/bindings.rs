@@ -70,6 +70,10 @@ impl JsFsFuncs {
         self.read_file.is_some()
     }
 
+    pub(super) fn supports_write(&self) -> bool {
+        self.write_file.is_some()
+    }
+
     pub(super) fn supports_pinned_inputs(&self) -> bool {
         self.read_version.is_some()
             && self.lookup_pinned_input.is_some()
