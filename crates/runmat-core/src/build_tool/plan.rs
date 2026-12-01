@@ -76,6 +76,9 @@ struct TaskNode {
     actions: Vec<AdmittedBuildTaskFunction>,
     dependencies: Vec<TaskIndex>,
     incremental: runmat_runtime::context::BuildTaskIncremental,
+    /// The runtime-registered built-in task class, if any. Read from the
+    /// class of the authored task value; a callable cannot select it.
+    builtin: Option<runmat_runtime::context::BuiltInBuildTask>,
 }
 
 impl TaskNode {
@@ -123,6 +126,11 @@ impl<'a> BuildTaskRef<'a> {
             .actions
             .iter()
             .map(AdmittedBuildTaskFunction::callable)
+    }
+
+    /// The built-in task class whose action this task runs, if any.
+    pub fn builtin(self) -> Option<&'a runmat_runtime::context::BuiltInBuildTask> {
+        self.node.builtin.as_ref()
     }
 
     /// The declared Inputs, Outputs and DisableIncremental of this task.
@@ -212,6 +220,7 @@ impl SelectedBuildPlanAuthoring {
                 actions: callbacks,
                 dependencies: Vec::new(),
                 incremental: task.incremental.clone(),
+                builtin: task.builtin.clone(),
             });
             dependencies.push(
                 task.dependencies
@@ -288,6 +297,7 @@ impl AdmittedBuildTaskFunctions {
                 dependencies: &[],
                 actions,
                 incremental: None,
+                builtin: None,
             })
             .collect::<Vec<_>>();
         let value = runtime.prepare_build_plan_value(
@@ -325,6 +335,7 @@ impl AdmittedBuildTaskFunctions {
                 actions: vec![action],
                 dependencies: Vec::new(),
                 incremental: Default::default(),
+                builtin: None,
             })
             .collect();
         SelectedBuildPlan::from_tasks(
@@ -439,6 +450,7 @@ impl SelectedBuildPlan {
                 dependencies,
                 actions,
                 incremental: Some(task.incremental()),
+                builtin: task.builtin(),
             })
             .collect::<Vec<_>>();
         let defaults = self.default_tasks().collect::<Vec<_>>();

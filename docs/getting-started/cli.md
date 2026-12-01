@@ -410,6 +410,7 @@ Run an existing BuildFile from a native terminal:
 runmat buildtool
 runmat buildtool compile package
 runmat buildtool --tasks
+runmat buildtool --verbosity detailed test
 runmat buildtool package --skip check
 runmat buildtool --build-file tools package
 runmat buildtool --help
@@ -423,7 +424,7 @@ With no task names, the command runs the Plan's `DefaultTasks`. Dependencies run
 
 Pass `--skip TASK` to omit that task's actions from this run. Repeat the option to skip more than one task. The Plan and its dependency order stay the same: prerequisites and dependents still run unless explicitly skipped. RunMat rejects unknown task names before it starts any task action. Use `--skip` with a run, not with `--tasks`.
 
-The `runmat buildtool` terminal command runs local tasks serially at the default output detail. Task arguments, `-verbosity`, `-init`, `-parallel` and `-ui` are available in the language `buildtool` command below.
+The `runmat buildtool` terminal command runs local tasks serially. `--verbosity LEVEL` sets the output detail as `-verbosity` does below: `none`, `terse`, `concise` (the default), `detailed` or `verbose`, in any letter case, or `0` to `4`. Task arguments, `-init`, `-parallel` and `-ui` are available in the language `buildtool` command below.
 
 A native foreground script can run the same tasks with the MATLAB `buildtool` command:
 
@@ -456,13 +457,26 @@ Build Successful:
 
 `buildtool -init` writes a `buildfile.m` that creates `clean`, `check` and `test` tasks from the `matlab.buildtool.tasks` classes, and fails if the folder already has one.
 
+A plan can mix `matlab.buildtool.Task` values with these built-in task classes. Each keeps its class in the plan, and `isa(task, "matlab.buildtool.Task")` is true:
+
+- `matlab.buildtool.tasks.CleanTask` deletes every file and folder that the other tasks list in `Outputs`, and their stored up-to-date traces, so the next build runs those tasks again.
+- `matlab.buildtool.tasks.CodeIssuesTask(sourceFiles)` analyzes the source files (the plan root folder by default) and fails when the count of errors, warnings or information messages exceeds `ErrorThreshold` (default 0), `WarningThreshold` (default `Inf`) or `InfoThreshold` (default `Inf`). Suppressed issues are not counted. The task always runs.
+- `matlab.buildtool.tasks.TestTask(tests)` runs the tests (the plan root folder by default) and fails when any test fails or is incomplete. With `SourceFiles` set, the task declares the tests and source files as `Inputs` and is skipped while none of them changed.
+
+```matlab
+plan("clean") = matlab.buildtool.tasks.CleanTask;
+plan("check") = matlab.buildtool.tasks.CodeIssuesTask("source", WarningThreshold=0);
+plan("test") = matlab.buildtool.tasks.TestTask("tests", SourceFiles="source");
+plan("test").Dependencies = "check";
+```
+
 These statements request no output and leave `ans` unchanged. A variable, local function or path function named `buildtool` takes precedence, as in MATLAB. The language route requires verified absence of a MATLAB Project or an already admitted open Project for the exact capture. It does not grant permission to run startup files. In a script, `plan = matlab.buildtool.Plan.load` loads the nearest BuildFile's Plan and `result = run(plan, ...)` runs it and returns a `matlab.buildtool.BuildResult`.
 
 Engineering gaps in the language route, tracked for 0.7.3:
 
 - `-parallel` runs the build serially and warns (`RunMat:BuildTool:ParallelUnavailable`); running tasks on process pool workers is not built yet.
 - `-ui` warns (`RunMat:BuildTool:TestBrowserUnavailable`) and shows results in the Command Window, because RunMat has no Test Browser.
-- The built-in task classes in `matlab.buildtool.tasks` (`CleanTask`, `CodeIssuesTask`, `TestTask`, `PcodeTask`, `MexTask`), task `Inputs`, `Outputs` and `DisableIncremental`, incremental skipping, `plot(plan)` and `Plan.files` are not available yet, so the file that `-init` writes does not run until they land.
+- `PcodeTask` and `MexTask`, the `CodeIssuesTask` options `Configuration` and `Results`, the `TestTask` options other than `SourceFiles` and `IncludeSubfolders`, task arguments for `CleanTask`, and `plot(plan)` are not available yet.
 - An unsuppressed `plan` or `task` statement prints the compact `matlab.buildtool.Plan(props=4)` form instead of the MATLAB property list.
 
 ## Color and Terminal Output

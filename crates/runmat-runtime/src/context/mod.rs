@@ -6,6 +6,8 @@
 
 mod build_task_context;
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) use build_task_context::parse_builtin_task_constructor;
+#[cfg(not(target_arch = "wasm32"))]
 pub use build_task_context::StandaloneBuildPlanLocation;
 pub use build_task_context::{
     build_task_callback_key, prepare_build_task_invocation_arguments, AuthoredBuildPlan,
@@ -20,15 +22,18 @@ pub(crate) use build_task_context::{
     replace_task_actions, task_action_count, task_action_inputs, validate_detached_build_plan_edit,
     validate_plan_index_receiver, validate_task_index_receiver,
 };
-pub(crate) use build_task_context::{
-    is_installed_build_task_snapshot_class, missing_build_plan_project,
-};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use build_task_context::{
     decode_disable_incremental, decode_file_patterns, file_collection_parts, new_file_collection,
     plan_file_collection,
 };
-pub use build_task_context::{expand_file_patterns, BuildTaskIncremental};
+pub use build_task_context::{
+    expand_file_patterns, failed_test_results, run_code_issues_task, BuildTaskIncremental,
+    BuiltInBuildTask, CodeIssuesTaskSettings, TestTaskSettings,
+};
+pub(crate) use build_task_context::{
+    is_installed_build_task_snapshot_class, missing_build_plan_project,
+};
 mod cancellation_context;
 mod capability;
 pub(crate) mod gpu_device;

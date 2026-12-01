@@ -1,0 +1,416 @@
+//! Built-in task classes in `matlab.buildtool.tasks`.
+//!
+//! The runtime registers these classes itself. A value of one of them holds
+//! no callable: the runner recognizes the class of a task in an authored plan
+//! and runs the matching built-in action. Registration fails when a source
+//! class with the same name exists, so a user value cannot select a built-in
+//! action, and an authored plan still cannot grant authority to any callable.
+
+use super::{invalid, task_property, RuntimeContext};
+use crate::BuiltinResult;
+use runmat_types::StaticClassIdentity;
+use runmat_value::{ObjectInstance, StringArray, Value};
+
+pub(super) const CLEAN: StaticClassIdentity =
+    StaticClassIdentity::new("matlab.buildtool.tasks.CleanTask");
+pub(super) const CODE_ISSUES: StaticClassIdentity =
+    StaticClassIdentity::new("matlab.buildtool.tasks.CodeIssuesTask");
+pub(super) const TEST: StaticClassIdentity =
+    StaticClassIdentity::new("matlab.buildtool.tasks.TestTask");
+
+/// Every built-in task class, in registration order.
+pub(super) const CLASSES: [StaticClassIdentity; 3] = [CLEAN, CODE_ISSUES, TEST];
+
+/// The action a built-in task class runs, with the settings read from the
+/// task value when the plan was authored.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BuiltInBuildTask {
+    /// Delete the outputs and traces of the other tasks in the plan.
+    Clean,
+    /// Analyze source files and fail above the issue thresholds.
+    CodeIssues(CodeIssuesTaskSettings),
+    /// Run tests and fail when any test fails or is incomplete.
+    Test(TestTaskSettings),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CodeIssuesTaskSettings {
+    pub source_files: Vec<String>,
+    pub include_subfolders: bool,
+    pub error_threshold: f64,
+    pub warning_threshold: f64,
+    pub info_threshold: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TestTaskSettings {
+    pub tests: Vec<String>,
+    pub source_files: Vec<String>,
+    pub include_subfolders: bool,
+}
+
+impl BuiltInBuildTask {
+    pub(super) fn class(&self) -> StaticClassIdentity {
+        match self {
+            Self::Clean => CLEAN,
+            Self::CodeIssues(_) => CODE_ISSUES,
+            Self::Test(_) => TEST,
+        }
+    }
+
+    /// The class name a task value of this kind displays.
+    pub fn class_name(&self) -> &'static str {
+        self.class().display_name()
+    }
+
+    /// The Description a constructed task has when none is given.
+    pub fn default_description(&self) -> &'static str {
+        match self {
+            Self::Clean => "Delete task outputs and traces",
+            Self::CodeIssues(_) => "Identify code issues",
+            Self::Test(_) => "Run tests",
+        }
+    }
+
+    /// Inputs and DisableIncremental that a constructed task declares. A code
+    /// issues task always runs. A test task runs incrementally only when it
+    /// names source files, because the tests alone do not show what they test.
+    pub fn declared_incremental(&self) -> super::BuildTaskIncremental {
+        match self {
+            Self::Clean => Default::default(),
+            Self::CodeIssues(settings) => super::BuildTaskIncremental {
+                inputs: settings.source_files.clone(),
+                outputs: Vec::new(),
+                disabled: true,
+            },
+            Self::Test(settings) => super::BuildTaskIncremental {
+                inputs: settings
+                    .tests
+                    .iter()
+                    .chain(&settings.source_files)
+                    .cloned()
+                    .collect(),
+                outputs: Vec::new(),
+                disabled: settings.source_files.is_empty(),
+            },
+        }
+    }
+
+    /// Values of the properties this class adds to `matlab.buildtool.Task`.
+    pub(super) fn property_values(&self) -> BuiltinResult<Vec<(&'static str, Value)>> {
+        Ok(match self {
+            Self::Clean => Vec::new(),
+            Self::CodeIssues(settings) => vec![
+                ("SourceFiles", string_column(&settings.source_files)?),
+                (
+                    "IncludeSubfolders",
+                    Value::Bool(settings.include_subfolders),
+                ),
+                ("ErrorThreshold", Value::Num(settings.error_threshold)),
+                ("WarningThreshold", Value::Num(settings.warning_threshold)),
+                ("InfoThreshold", Value::Num(settings.info_threshold)),
+            ],
+            Self::Test(settings) => vec![
+                ("Tests", string_column(&settings.tests)?),
+                ("SourceFiles", string_column(&settings.source_files)?),
+                (
+                    "IncludeSubfolders",
+                    Value::Bool(settings.include_subfolders),
+                ),
+            ],
+        })
+    }
+}
+
+/// Names of the properties a built-in class adds to `matlab.buildtool.Task`.
+pub(super) fn added_properties(class: StaticClassIdentity) -> &'static [&'static str] {
+    if class == CODE_ISSUES {
+        &[
+            "SourceFiles",
+            "IncludeSubfolders",
+            "ErrorThreshold",
+            "WarningThreshold",
+            "InfoThreshold",
+        ]
+    } else if class == TEST {
+        &["Tests", "SourceFiles", "IncludeSubfolders"]
+    } else {
+        &[]
+    }
+}
+
+/// The built-in class of a task value, if it has one. Only the classes this
+/// runtime registered count; a same-named source class is rejected.
+pub(super) fn builtin_class(task: &ObjectInstance) -> BuiltinResult<Option<StaticClassIdentity>> {
+    let class = task.class_name();
+    let Some(identity) = CLASSES.into_iter().find(|identity| class.is(*identity)) else {
+        return Ok(None);
+    };
+    if !crate::class_registry::is_registered_builtin_class(class) {
+        return Err(invalid(format!(
+            "{} is not the built-in task class",
+            identity.display_name()
+        )));
+    }
+    Ok(Some(identity))
+}
+
+/// Read the built-in action and its settings from a task value.
+pub(super) fn decode(task: &ObjectInstance) -> BuiltinResult<Option<BuiltInBuildTask>> {
+    let Some(class) = builtin_class(task)? else {
+        return Ok(None);
+    };
+    let patterns = |name: &str| super::decode_file_patterns(task_property(task, name)?, name);
+    let include = || {
+        logical(
+            task_property(task, "IncludeSubfolders")?,
+            "IncludeSubfolders",
+        )
+    };
+    Ok(Some(if class == CLEAN {
+        BuiltInBuildTask::Clean
+    } else if class == CODE_ISSUES {
+        BuiltInBuildTask::CodeIssues(CodeIssuesTaskSettings {
+            source_files: patterns("SourceFiles")?,
+            include_subfolders: include()?,
+            error_threshold: threshold(task_property(task, "ErrorThreshold")?, "ErrorThreshold")?,
+            warning_threshold: threshold(
+                task_property(task, "WarningThreshold")?,
+                "WarningThreshold",
+            )?,
+            info_threshold: threshold(task_property(task, "InfoThreshold")?, "InfoThreshold")?,
+        })
+    } else {
+        BuiltInBuildTask::Test(TestTaskSettings {
+            tests: patterns("Tests")?,
+            source_files: patterns("SourceFiles")?,
+            include_subfolders: include()?,
+        })
+    }))
+}
+
+/// Read constructor arguments for a built-in task class: the leading
+/// positional text argument (source files or tests), then name-value pairs.
+/// Returns the task, its Description and its Dependencies value.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn parse_constructor<'a>(
+    class: &str,
+    arguments: &'a [Value],
+) -> BuiltinResult<(BuiltInBuildTask, Option<String>, Option<&'a Value>)> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    let is_option_name = |value: &Value| {
+        value_text_scalar_string(value).is_some_and(|name| {
+            [
+                "Description",
+                "Dependencies",
+                "SourceFiles",
+                "IncludeSubfolders",
+                "ErrorThreshold",
+                "WarningThreshold",
+                "InfoThreshold",
+            ]
+            .iter()
+            .any(|option| option.eq_ignore_ascii_case(&name))
+        })
+    };
+    let (positional, options) = match arguments.first() {
+        Some(first)
+            if class != "CleanTask" && !(arguments.len() % 2 == 0 && is_option_name(first)) =>
+        {
+            (Some(first), &arguments[1..])
+        }
+        _ => (None, arguments),
+    };
+    if options.len() % 2 != 0 {
+        return Err(invalid(format!("{class} options must be name-value pairs")));
+    }
+    let mut description = None;
+    let mut dependencies = None;
+    let mut source_files = None;
+    let mut include_subfolders = None;
+    let mut thresholds = [None, None, None];
+    for pair in options.chunks(2) {
+        let name = value_text_scalar_string(&pair[0])
+            .ok_or_else(|| invalid(format!("{class} option names must be text")))?;
+        let value = &pair[1];
+        let lower = name.to_ascii_lowercase();
+        match (class, lower.as_str()) {
+            (_, "description") if description.is_none() => {
+                description = Some(
+                    value_text_scalar_string(value)
+                        .ok_or_else(|| invalid("Description must be a string scalar"))?,
+                );
+            }
+            (_, "dependencies") if dependencies.is_none() => dependencies = Some(value),
+            ("CodeIssuesTask" | "TestTask", "sourcefiles") if source_files.is_none() => {
+                source_files = Some(super::decode_file_patterns(value, "SourceFiles")?);
+            }
+            ("CodeIssuesTask" | "TestTask", "includesubfolders")
+                if include_subfolders.is_none() =>
+            {
+                include_subfolders = Some(logical(value, "IncludeSubfolders")?);
+            }
+            ("CodeIssuesTask", "errorthreshold") if thresholds[0].is_none() => {
+                thresholds[0] = Some(threshold(value, "ErrorThreshold")?);
+            }
+            ("CodeIssuesTask", "warningthreshold") if thresholds[1].is_none() => {
+                thresholds[1] = Some(threshold(value, "WarningThreshold")?);
+            }
+            ("CodeIssuesTask", "infothreshold") if thresholds[2].is_none() => {
+                thresholds[2] = Some(threshold(value, "InfoThreshold")?);
+            }
+            _ => {
+                return Err(invalid(format!(
+                    "{class} does not accept the option '{name}' (or it was given twice)"
+                )))
+            }
+        }
+    }
+    let positional = positional
+        .map(|value| super::decode_file_patterns(value, "the first argument"))
+        .transpose()?;
+    let task = match class {
+        "CleanTask" => BuiltInBuildTask::Clean,
+        "CodeIssuesTask" => BuiltInBuildTask::CodeIssues(CodeIssuesTaskSettings {
+            source_files: positional
+                .or(source_files)
+                .unwrap_or_else(|| vec![".".to_owned()]),
+            include_subfolders: include_subfolders.unwrap_or(true),
+            error_threshold: thresholds[0].unwrap_or(0.0),
+            warning_threshold: thresholds[1].unwrap_or(f64::INFINITY),
+            info_threshold: thresholds[2].unwrap_or(f64::INFINITY),
+        }),
+        _ => BuiltInBuildTask::Test(TestTaskSettings {
+            tests: positional.unwrap_or_else(|| vec![".".to_owned()]),
+            source_files: source_files.unwrap_or_default(),
+            include_subfolders: include_subfolders.unwrap_or(true),
+        }),
+    };
+    Ok((task, description, dependencies))
+}
+
+/// Run the action of a code issues task: analyze the source files and fail
+/// when the count of unsuppressed errors, warnings or information messages
+/// exceeds its threshold.
+pub async fn run_code_issues_task(
+    runtime: &RuntimeContext,
+    settings: &CodeIssuesTaskSettings,
+) -> BuiltinResult<()> {
+    use super::super::{AnalyzerConfiguration, AnalyzerSeverity};
+    let reports = runtime
+        .analyze_m_targets_with_configuration(
+            "codeIssues",
+            &settings.source_files,
+            settings.include_subfolders,
+            AnalyzerConfiguration::Active,
+        )
+        .await?;
+    let mut counts = [0usize; 3];
+    let mut listed = Vec::new();
+    for report in &reports {
+        for diagnostic in &report.diagnostics {
+            if diagnostic.suppression.is_some() {
+                continue;
+            }
+            let (slot, label) = match diagnostic.severity {
+                AnalyzerSeverity::Error => (0, "error"),
+                AnalyzerSeverity::Warning => (1, "warning"),
+                AnalyzerSeverity::Information | AnalyzerSeverity::Help => (2, "info"),
+            };
+            counts[slot] += 1;
+            let line = diagnostic
+                .location
+                .as_ref()
+                .map(|location| format!(":{}", location.start_line))
+                .unwrap_or_default();
+            listed.push(format!(
+                "{}{line}: {label}: {}",
+                report.path.display(),
+                diagnostic.message
+            ));
+        }
+    }
+    let limits = [
+        ("errors", settings.error_threshold),
+        ("warnings", settings.warning_threshold),
+        ("information messages", settings.info_threshold),
+    ];
+    let exceeded = counts
+        .iter()
+        .zip(limits)
+        .filter(|(count, (_, limit))| **count as f64 > *limit)
+        .map(|(count, (label, limit))| format!("{count} {label} (threshold {limit})"))
+        .collect::<Vec<_>>();
+    if exceeded.is_empty() {
+        return Ok(());
+    }
+    Err(crate::build_runtime_error(format!(
+        "Code issues exceed the task thresholds: {}.\n{}",
+        exceeded.join(", "),
+        listed.join("\n")
+    ))
+    .with_identifier("RunMat:buildtool:CodeIssuesTaskFailed")
+    .build())
+}
+
+/// Count the failed and incomplete results in a TestResult value returned by
+/// `runtests`.
+pub fn failed_test_results(results: &Value) -> BuiltinResult<(usize, usize)> {
+    let flagged = |object: &ObjectInstance, name: &str| {
+        matches!(object.property(name), Some(Value::Bool(true)))
+    };
+    let mut total = 0;
+    let mut failed = 0;
+    let mut count = |value: &Value| -> BuiltinResult<()> {
+        let Value::Object(object) = value else {
+            return Err(invalid(
+                "runtests returned a value that is not a TestResult",
+            ));
+        };
+        total += 1;
+        if flagged(object, "Failed") || flagged(object, "Incomplete") {
+            failed += 1;
+        }
+        Ok(())
+    };
+    match results {
+        Value::ObjectArray(array) => array.data().iter().try_for_each(&mut count)?,
+        value => count(value)?,
+    }
+    Ok((total, failed))
+}
+
+fn string_column(values: &[String]) -> BuiltinResult<Value> {
+    StringArray::new(values.to_vec(), vec![values.len(), 1])
+        .map(Value::StringArray)
+        .map_err(invalid)
+}
+
+fn scalar(value: &Value) -> Option<f64> {
+    match value {
+        Value::Num(number) => Some(*number),
+        Value::Bool(flag) => Some(f64::from(u8::from(*flag))),
+        Value::Int(number) => number.try_to_u64().map(|number| number as f64),
+        Value::Tensor(tensor) if tensor.len() == 1 => tensor
+            .numeric_value_at(0)
+            .map(|number| number.materialize_f64()),
+        Value::LogicalArray(array) if array.data.len() == 1 => {
+            Some(f64::from(u8::from(array.data[0] != 0)))
+        }
+        _ => None,
+    }
+}
+
+fn logical(value: &Value, name: &str) -> BuiltinResult<bool> {
+    match scalar(value) {
+        Some(0.0) => Ok(false),
+        Some(1.0) => Ok(true),
+        _ => Err(invalid(format!("{name} must be logical or numeric 0 or 1"))),
+    }
+}
+
+fn threshold(value: &Value, name: &str) -> BuiltinResult<f64> {
+    scalar(value)
+        .filter(|number| *number >= 0.0 && (number.fract() == 0.0 || number.is_infinite()))
+        .ok_or_else(|| invalid(format!("{name} must be a nonnegative integer or Inf")))
+}

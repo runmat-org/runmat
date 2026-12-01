@@ -978,3 +978,163 @@ disp('CHECK_DONE');
         "bundle always listing always bundle always bundle always "
     );
 }
+
+#[test]
+fn buildtool_runs_builtin_clean_code_issues_and_test_task_classes() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(project.join("source")).unwrap();
+    std::fs::create_dir_all(project.join("tests")).unwrap();
+    std::fs::write(
+        project.join("source").join("addOne.m"),
+        "function y = addOne(x)\ny = x + 1;\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("tests").join("sumTest.m"),
+        "%% sums\nassert(1 + 1 == 2);\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+plan = buildplan(localfunctions);
+plan("clean") = matlab.buildtool.tasks.CleanTask;
+plan("check") = matlab.buildtool.tasks.CodeIssuesTask("source");
+plan("test") = matlab.buildtool.tasks.TestTask("tests", "SourceFiles", "source");
+plan("bundle").Outputs = "out/bundle.txt";
+plan("test").Dependencies = "check";
+plan.DefaultTasks = ["bundle" "test"];
+assert(strcmp(class(plan("clean")), 'matlab.buildtool.tasks.CleanTask'), 'clean class');
+assert(strcmp(class(plan("check")), 'matlab.buildtool.tasks.CodeIssuesTask'), 'check class');
+assert(strcmp(class(plan("test")), 'matlab.buildtool.tasks.TestTask'), 'test class');
+assert(strcmp(class(plan("bundle")), 'matlab.buildtool.Task'), 'bundle class');
+assert(isa(plan("test"), 'matlab.buildtool.Task'), 'TestTask is a Task');
+assert(plan("check").ErrorThreshold == 0 && isinf(plan("check").WarningThreshold), 'thresholds');
+assert(plan("test").Dependencies == "check", 'dependencies on a built-in task');
+assert(numel(plan.Tasks) == 4, 'one Tasks array holds every class');
+end
+function bundleTask(~)
+if ~isfolder('out')
+    mkdir('out');
+end
+fid = fopen(fullfile('out', 'bundle.txt'), 'w');
+fprintf(fid, 'bundle');
+fclose(fid);
+end
+"#,
+    )
+    .unwrap();
+    let run = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_runmat"))
+            .current_dir(&project)
+            .env(
+                "RUNMAT_PACKAGE_CACHE_DIR",
+                workspace.path().join("package-cache"),
+            )
+            .args(["--color", "never", "--no-jit"])
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    let text = |output: &std::process::Output| {
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+    };
+    let listed = run(&["buildtool", "--tasks"]);
+    assert!(listed.status.success(), "{listed:#?}");
+    let listed = text(&listed);
+    assert!(
+        listed.contains("clean - Delete task outputs and traces"),
+        "{listed}"
+    );
+    assert!(listed.contains("check - Identify code issues"), "{listed}");
+    assert!(listed.contains("test - Run tests"), "{listed}");
+
+    let first = run(&["buildtool"]);
+    assert!(first.status.success(), "{first:#?}");
+    let first = text(&first);
+    for task in ["bundle", "check", "test"] {
+        assert!(first.contains(&format!("** Finished {task}")), "{first}");
+    }
+    assert!(project.join("out").join("bundle.txt").is_file());
+    assert!(project.join(".buildtool").join("bundle.trace").is_file());
+    assert!(project.join(".buildtool").join("test.trace").is_file());
+
+    // --verbosity: terse drops the per-task lines; detailed names the reason
+    // a task was skipped.
+    let terse = run(&["buildtool", "--verbosity", "terse", "bundle"]);
+    assert!(terse.status.success(), "{terse:#?}");
+    assert!(!text(&terse).contains("** Starting"), "{}", text(&terse));
+    let detailed = run(&["buildtool", "--verbosity", "Detailed", "test"]);
+    assert!(detailed.status.success(), "{detailed:#?}");
+    let detailed = text(&detailed);
+    assert!(detailed.contains("** Finished check"), "{detailed}");
+    assert!(
+        detailed.contains("** Skipped test (up-to-date)"),
+        "{detailed}"
+    );
+    let wrong = run(&["buildtool", "--verbosity", "loud"]);
+    assert!(!wrong.status.success(), "{wrong:#?}");
+
+    let clean = run(&["buildtool", "clean"]);
+    assert!(clean.status.success(), "{clean:#?}");
+    assert!(!project.join("out").join("bundle.txt").exists());
+    assert!(!project.join(".buildtool").join("bundle.trace").exists());
+    assert!(!project.join(".buildtool").join("test.trace").exists());
+
+    std::fs::write(
+        project.join("tests").join("brokenTest.m"),
+        "%% fails\nassert(1 + 1 == 3);\n",
+    )
+    .unwrap();
+    let failing = run(&["buildtool", "test"]);
+    assert!(!failing.status.success(), "{failing:#?}");
+    let failing = text(&failing);
+    assert!(failing.contains("1 of 2 tests failed"), "{failing}");
+    assert!(failing.contains("** Failed test"), "{failing}");
+    std::fs::remove_file(project.join("tests").join("brokenTest.m")).unwrap();
+
+    std::fs::write(
+        project.join("source").join("broken.m"),
+        "function y = broken(\n",
+    )
+    .unwrap();
+    let issues = run(&["buildtool", "check"]);
+    assert!(!issues.status.success(), "{issues:#?}");
+    let issues = text(&issues);
+    assert!(
+        issues.contains("Code issues exceed the task thresholds"),
+        "{issues}"
+    );
+    assert!(issues.contains("broken.m"), "{issues}");
+
+    // The starter file that `buildtool -init` writes imports the classes.
+    let starter = workspace.path().join("starter");
+    std::fs::create_dir_all(&starter).unwrap();
+    std::fs::write(
+        starter.join("buildfile.m"),
+        runmat_core::build_tool::STARTER_BUILD_FILE,
+    )
+    .unwrap();
+    let starter_tasks = run(&[
+        "buildtool",
+        "--tasks",
+        "--build-file",
+        starter.to_str().unwrap(),
+    ]);
+    assert!(starter_tasks.status.success(), "{starter_tasks:#?}");
+    let starter_tasks = text(&starter_tasks);
+    assert!(
+        starter_tasks.contains("clean - Delete task outputs and traces"),
+        "{starter_tasks}"
+    );
+    assert!(
+        starter_tasks.contains("test - Run tests"),
+        "{starter_tasks}"
+    );
+}

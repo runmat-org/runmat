@@ -136,3 +136,23 @@ pub(crate) async fn forget(root: &Path, task: &str, declared: &BuildTaskIncremen
         let _ = runmat_filesystem::remove_file_async(trace_path(root, task)).await;
     }
 }
+
+/// The action of a `CleanTask`: delete every file and folder that the given
+/// tasks declare as `Outputs`, and their stored traces, so the next build
+/// runs them again. Paths that are already gone are not an error.
+pub(crate) async fn clean(root: &Path, tasks: &[(&str, &BuildTaskIncremental)]) {
+    for (task, declared) in tasks {
+        for path in expand_file_patterns(root, &declared.outputs).await {
+            match runmat_filesystem::metadata_async(&path).await {
+                Ok(metadata) if metadata.is_dir() => {
+                    let _ = runmat_filesystem::remove_dir_all_async(&path).await;
+                }
+                Ok(_) => {
+                    let _ = runmat_filesystem::remove_file_async(&path).await;
+                }
+                Err(_) => {}
+            }
+        }
+        let _ = runmat_filesystem::remove_file_async(trace_path(root, task)).await;
+    }
+}

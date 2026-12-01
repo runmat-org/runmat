@@ -276,7 +276,67 @@ fn buildtool_task(
             outputs: outputs.unwrap_or_default(),
             disabled: disabled.unwrap_or(false),
         },
+        None,
     )
+}
+
+/// Construct a task of a built-in class. Its action is selected by the class,
+/// so it holds no callable.
+fn builtin_task(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+    class: &str,
+) -> BuiltinResult<RootedValue> {
+    let runtime = runtime.as_ref().ok_or_else(required)?;
+    let values = arguments.iter().cloned().collect::<Vec<_>>();
+    let (task, description, dependencies) =
+        crate::context::parse_builtin_task_constructor(class, &values)?;
+    runtime.construct_selected_task(
+        &[],
+        description.as_deref().unwrap_or(task.default_description()),
+        dependencies,
+        &task.declared_incremental(),
+        Some(&task),
+    )
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.tasks.CleanTask",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+fn buildtool_clean_task(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    builtin_task(runtime, arguments, "CleanTask")
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.tasks.CodeIssuesTask",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+fn buildtool_code_issues_task(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    builtin_task(runtime, arguments, "CodeIssuesTask")
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.tasks.TestTask",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+fn buildtool_test_task(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    builtin_task(runtime, arguments, "TestTask")
 }
 
 #[runmat_macros::runtime_builtin(

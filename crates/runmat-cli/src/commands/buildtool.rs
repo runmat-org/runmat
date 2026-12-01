@@ -14,6 +14,7 @@ pub(crate) async fn execute(
     path: Option<&Path>,
     matlab_project_file: Option<&Path>,
     action: BuildToolAction,
+    verbosity: runmat_types::verbosity::Verbosity,
     cli: &Cli,
     config: &RunMatRuntimeConfig,
 ) -> Result<()> {
@@ -46,8 +47,8 @@ pub(crate) async fn execute(
             };
             let _project = install_project_for_source(&mut session, selected.path(), cli).await?;
             if let BuildToolOutcome::Listed(tasks) = session
-                .execute_captured_build_tool_with_project_inspection(
-                    selected, action, inspection, &control,
+                .execute_captured_build_tool_with_verbosity(
+                    selected, action, inspection, verbosity, &control,
                 )
                 .await?
             {

@@ -623,6 +623,9 @@ pub enum Commands {
         /// Continue independent tasks after a failure and still fail the build
         #[arg(long, conflicts_with = "list")]
         continue_on_failure: bool,
+        /// Task progress detail: none, terse, concise (default), detailed or verbose, or 0-4
+        #[arg(long, value_name = "LEVEL", conflicts_with = "list", value_parser = parse_build_verbosity)]
+        verbosity: Option<runmat_types::verbosity::Verbosity>,
         /// Task names in request order; omit them to run Plan.DefaultTasks
         #[arg(value_name = "TASK")]
         task_names: Vec<String>,
@@ -1332,4 +1335,12 @@ mod tests {
 pub enum ConfigFormat {
     Toml,
     Json,
+}
+
+fn parse_build_verbosity(text: &str) -> Result<runmat_types::verbosity::Verbosity, String> {
+    runmat_types::verbosity::Verbosity::parse(text).ok_or_else(|| {
+        format!(
+            "'{text}' is not a verbosity level; use none, terse, concise, detailed, verbose or 0-4"
+        )
+    })
 }

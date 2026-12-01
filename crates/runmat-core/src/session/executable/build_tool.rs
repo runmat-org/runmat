@@ -49,8 +49,14 @@ impl RunMatSession {
         let selected = self
             .select_build_file_source(command.build_file.as_deref().map(Path::new), control)
             .await?;
-        self.execute_captured_build_tool(selected, command.action, control)
-            .await
+        self.execute_captured_build_tool_with_verbosity(
+            selected,
+            command.action,
+            None,
+            command.options.verbosity.unwrap_or_default(),
+            control,
+        )
+        .await
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -151,6 +157,28 @@ impl RunMatSession {
         inspection: Option<MatlabProjectInspectionLease>,
         control: &InvocationControl,
     ) -> Result<BuildToolOutcome, RunError> {
+        self.execute_captured_build_tool_with_verbosity(
+            selected,
+            action,
+            inspection,
+            runmat_types::verbosity::Verbosity::default(),
+            control,
+        )
+        .await
+    }
+
+    /// Run or list a captured BuildFile as the `buildtool` command does, and
+    /// report task progress at `verbosity` (`-verbosity` in the command form).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub async fn execute_captured_build_tool_with_verbosity(
+        &mut self,
+        selected: SelectedBuildFileSource,
+        action: BuildToolAction,
+        inspection: Option<MatlabProjectInspectionLease>,
+        verbosity: runmat_types::verbosity::Verbosity,
+        control: &InvocationControl,
+    ) -> Result<BuildToolOutcome, RunError> {
         self.require_build_tool_foreground(control)?;
         let external = control.cancellation();
         let admission = self.admit_execution(external.as_ref());
@@ -198,8 +226,15 @@ impl RunMatSession {
         let file = self
             .compile_selected_build_file_source(selected, control)
             .await?;
-        self.execute_selected_build_tool(&file, action, inspection.as_ref(), control, &runtime)
-            .await
+        self.execute_selected_build_tool(
+            &file,
+            action,
+            inspection.as_ref(),
+            verbosity,
+            control,
+            &runtime,
+        )
+        .await
     }
 
     /// Author and run one already-admitted BuildFile from the original scope.
@@ -210,6 +245,7 @@ impl RunMatSession {
         file: &SelectedBuildFile,
         action: BuildToolAction,
         inspection: Option<&MatlabProjectInspectionLease>,
+        verbosity: runmat_types::verbosity::Verbosity,
         control: &InvocationControl,
         runtime: &RuntimeContext,
     ) -> Result<BuildToolOutcome, RunError> {
@@ -238,22 +274,32 @@ impl RunMatSession {
             }
             BuildToolAction::Run(task_names) => {
                 let requested = task_names.iter().map(String::as_str).collect::<Vec<_>>();
-                self.run_selected_build_plan(file, &plan, &requested, control)
-                    .await?;
+                self.run_selected_build_plan_command(
+                    file,
+                    &plan,
+                    &requested,
+                    &[],
+                    false,
+                    verbosity,
+                    control,
+                )
+                .await?;
                 Ok(BuildToolOutcome::Ran)
             }
             BuildToolAction::RunWithSkip { task_names, skip } => {
                 let requested = task_names.iter().map(String::as_str).collect::<Vec<_>>();
                 self.run_selected_build_plan_command(
-                    file, &plan, &requested, &skip, false, control,
+                    file, &plan, &requested, &skip, false, verbosity, control,
                 )
                 .await?;
                 Ok(BuildToolOutcome::Ran)
             }
             BuildToolAction::RunContinuing { task_names, skip } => {
                 let requested = task_names.iter().map(String::as_str).collect::<Vec<_>>();
-                self.run_selected_build_plan_command(file, &plan, &requested, &skip, true, control)
-                    .await?;
+                self.run_selected_build_plan_command(
+                    file, &plan, &requested, &skip, true, verbosity, control,
+                )
+                .await?;
                 Ok(BuildToolOutcome::Ran)
             }
             BuildToolAction::Init => Err(build_file_error(
@@ -639,8 +685,16 @@ impl RunMatSession {
         requested: &[&str],
         control: &InvocationControl,
     ) -> Result<(), RunError> {
-        self.run_selected_build_plan_command(file, plan, requested, &[], false, control)
-            .await
+        self.run_selected_build_plan_command(
+            file,
+            plan,
+            requested,
+            &[],
+            false,
+            runmat_types::verbosity::Verbosity::default(),
+            control,
+        )
+        .await
     }
 
     async fn run_selected_build_plan_command(
@@ -650,6 +704,7 @@ impl RunMatSession {
         requested: &[&str],
         skip: &[String],
         continue_on_failure: bool,
+        verbosity: runmat_types::verbosity::Verbosity,
         control: &InvocationControl,
     ) -> Result<(), RunError> {
         self.drive_selected_build_plan(
@@ -660,6 +715,7 @@ impl RunMatSession {
             None,
             control,
             SerialBuildReporting::for_command(continue_on_failure),
+            verbosity,
         )
         .await
         .map(|_| ())
@@ -687,6 +743,7 @@ impl RunMatSession {
             SerialBuildReporting::Observe {
                 continue_on_failure: false,
             },
+            runmat_types::verbosity::Verbosity::default(),
         )
         .await
         .map(|receipt| receipt.expect("the admitted observer recorded this build"))
@@ -712,6 +769,7 @@ impl RunMatSession {
             SerialBuildReporting::Observe {
                 continue_on_failure: false,
             },
+            runmat_types::verbosity::Verbosity::default(),
         )
         .await
         .map(|receipt| receipt.expect("the admitted observer recorded this build"))
@@ -727,6 +785,7 @@ impl RunMatSession {
         task_arguments: Option<&runmat_runtime::context::RuntimeBuildTaskArguments>,
         control: &InvocationControl,
         reporting: SerialBuildReporting,
+        verbosity: runmat_types::verbosity::Verbosity,
     ) -> Result<Option<crate::build_tool::BuildPlanRunReceipt>, RunError> {
         ensure_invocation_allowed(control, &self.runtime_context)?;
         let external = control.cancellation();
@@ -755,7 +814,7 @@ impl RunMatSession {
                 skip,
                 task_arguments,
                 reporting,
-                runmat_types::verbosity::Verbosity::default(),
+                verbosity,
                 || {
                     ensure_invocation_allowed(control, &runtime)?;
                     check_task_admission(&runtime)?;
@@ -811,6 +870,14 @@ impl RunMatSession {
         check_task_admission(runtime)?;
         require_task_admission_workspace(runtime)?;
         ensure_invocation_allowed(control, runtime)?;
+        if let Some(builtin) = plan.task(task).and_then(|node| node.builtin()).cloned() {
+            let result = self
+                .run_builtin_build_task(plan, task, &builtin, runtime)
+                .await;
+            ensure_invocation_allowed(control, runtime)?;
+            check_task_admission(runtime)?;
+            return Ok(result);
+        }
         if plan
             .task(task)
             .is_some_and(|task| task.actions().len() == 0)
@@ -841,6 +908,25 @@ impl RunMatSession {
         ensure_invocation_allowed(control, runtime)?;
         check_task_admission(runtime)?;
         Ok(Ok(()))
+    }
+
+    /// Run the action of a built-in task class with this session's test
+    /// services installed for `TestTask`.
+    async fn run_builtin_build_task(
+        &mut self,
+        plan: &SelectedBuildPlan,
+        task: &str,
+        builtin: &runmat_runtime::context::BuiltInBuildTask,
+        runtime: &RuntimeContext,
+    ) -> Result<(), RunError> {
+        let _services = runmat_runtime::testing::install_test_services_in(
+            runtime,
+            self.builtin_test_services(),
+        );
+        runmat_runtime::testing::ensure_testing_classes();
+        crate::build_tool::run_builtin_task(runtime, plan, task, builtin)
+            .await
+            .map_err(RunError::Runtime)
     }
 
     /// Select real callable descriptors for the file's declared task
