@@ -498,7 +498,11 @@ pub(super) fn add(catalog: &mut Catalog) {
                 "assembly.mate",
             ],
             vec![
-                vec![c("assembly.open"), c("assembly.edit-in-context")],
+                vec![
+                    c("assembly.open"),
+                    c("assembly.edit"),
+                    c("assembly.edit-in-context"),
+                ],
                 vec![
                     c("assembly.hide"),
                     c("assembly.isolate"),

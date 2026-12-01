@@ -27,6 +27,7 @@ use serde_json::{json, Map, Value};
 
 /// Outline id prefixes Edit reopens, with the command that makes each.
 const COMMANDS: &[(&str, &str)] = &[
+    ("occurrence:", "assembly.insert"),
     ("operation:", "assembly.feature"),
     ("connector:", "assembly.mate-connector"),
     ("publish:", "assembly.publish"),
@@ -49,6 +50,11 @@ pub(crate) fn form(path: &str, text: &str, files: &Files, id: &str) -> Result<Fo
         )));
     };
     let name = &id[prefix.len()..];
+    if *prefix == "occurrence:" && name.contains('/') {
+        return Err(model(format!(
+            "`{id}` isn't made by a command's form; change it in Properties"
+        )));
+    }
     let (index, _, _) =
         compile_assembly(path, text, files).map_err(|_| model("the assembly doesn't compile"))?;
     let uuid_of = |occurrence: &str| -> Value {
@@ -75,6 +81,23 @@ pub(crate) fn form(path: &str, text: &str, files: &Files, id: &str) -> Result<Fo
     };
     let mut values = Map::new();
     match *prefix {
+        "occurrence:" => {
+            // The row names the component by path; the document holds its definition and offset.
+            let path_of = index["occurrences"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|o| o["uuid"].as_str() == Some(name))
+                .and_then(|o| o["path"].as_str())
+                .ok_or_else(|| model("the selected component isn't in this assembly any more"))?
+                .to_owned();
+            let scope = crate::runtime::module_scope(path, text, files);
+            let parsed = runmat_cad::syntax::parse_assembly_in(path, text, &scope);
+            let document = parsed
+                .document
+                .ok_or(EditFailure::Invalid(parsed.diagnostics))?;
+            values = super::place::insert_form(&document, &path_of)?;
+        }
         "operation:" => {
             let r = row("operations", "name")?;
             values = r["values"].as_object().cloned().unwrap_or_default();

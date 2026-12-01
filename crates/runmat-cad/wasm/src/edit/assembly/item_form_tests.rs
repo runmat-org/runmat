@@ -108,3 +108,25 @@ fn an_item_no_command_makes_is_refused_with_its_reason() {
     let err = assembly_item_form(PATH, STACK, &files(), "mate_position:open").unwrap_err();
     assert!(err.to_string().contains("Properties"), "{err}");
 }
+
+#[test]
+fn a_component_reopens_in_insert_and_confirm_replaces_it_in_place() {
+    let form = assembly_item_form(PATH, STACK, &files(), &lid(STACK)).unwrap();
+    assert_eq!(form.command, "assembly.insert");
+    assert_eq!(form.values["file"], "block.part");
+    assert_eq!(form.values["z"], 15.0);
+    assert_eq!(form.values["fix"], true, "{:?}", form.values);
+    let mut values = form.values.clone();
+    values.insert("z".into(), json!(40));
+    values.insert("fix".into(), json!(false));
+    let edited = run(
+        STACK,
+        json!({ "command": "assembly.insert", "values": values, "replace": lid(STACK) }),
+    );
+    assert!(
+        edited.contains("40 mm") && !edited.contains("15 mm"),
+        "{edited}"
+    );
+    assert_eq!(edited.matches("instance").count(), 2, "{edited}");
+    assert!(edited.contains("instance lid"), "the name stays:\n{edited}");
+}

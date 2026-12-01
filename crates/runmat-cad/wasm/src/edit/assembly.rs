@@ -120,7 +120,7 @@ use runmat_cad::syntax::edit::{diff_source_in, EditFailure, SourceChange};
 use runmat_cad::syntax::{parse_assembly_in, print_assembly, ASSEMBLY};
 use runmat_language::edit::TextEdit;
 use runmat_types::Span;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// The compiled assembly an edit reads picks against: occurrence rows (uuid, path) and the
 /// display (prototypes with their faces and edges, occurrence transforms).
@@ -600,6 +600,25 @@ pub(super) fn edit(
     let summary = match request.replace.as_deref() {
         // Confirm on a command Edit reopened on an item: it runs with the item selected, and
         // what it added takes the item's place ([`item_form::swap`]).
+        // A component reopens in Insert: the component it places takes the old one's place and name.
+        Some(id) if id.starts_with("occurrence:") && request.command == "assembly.insert" => {
+            let name = compiled.occurrence_name(&id["occurrence:".len()..])?;
+            let before = document.occurrences.len();
+            let mut request = request.clone();
+            request.values.insert("quantity".into(), json!(1));
+            run(
+                path,
+                text,
+                files,
+                &compiled,
+                &mut publisher,
+                &mut others,
+                &mut document,
+                &request,
+            )?;
+            place::replace_inserted(&mut document, &name, before)?;
+            format!("Changed {name}")
+        }
         Some(id) if !id.starts_with("feature:") => {
             let before = document.clone();
             let request = item_form::with_item(request, id);

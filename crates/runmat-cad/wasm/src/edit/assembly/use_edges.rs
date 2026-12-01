@@ -94,6 +94,25 @@ fn edge_points(compiled: &Compiled, uuid: &str, body: usize, edge: usize) -> Opt
     )
 }
 
+/// The indices of the edges that bound face `face` of body `body` of the component `uuid`.
+fn face_edges(compiled: &Compiled, uuid: &str, body: usize, face: usize) -> Vec<usize> {
+    let Some((prototype, _)) = compiled.placed(uuid) else {
+        return Vec::new();
+    };
+    compiled
+        .body(prototype, body)
+        .and_then(|b| b["edges"].as_array())
+        .into_iter()
+        .flatten()
+        .filter(|e| {
+            e["faces"]
+                .as_array()
+                .is_some_and(|f| f.iter().any(|x| x.as_u64() == Some(face as u64)))
+        })
+        .filter_map(|e| e["index"].as_u64().map(|i| i as usize))
+        .collect()
+}
+
 /// One picked component edge, published from its part: where it comes from and its current
 /// projection onto `frame`.
 fn convert(
@@ -105,7 +124,7 @@ fn convert(
 ) -> Result<(SketchProjection, SketchGeometry), EditFailure> {
     let Some(Entity::Edge { body, edge }) = parse_pick(pick).and_then(|p| p.entity) else {
         return Err(model(format!(
-            "`{pick}` isn't a component edge; Project takes edges (pick each edge of a face's loop)"
+            "`{pick}` isn't a component edge; Project takes edges, or a face for its boundary edges"
         )));
     };
     let uuid = parse_pick(pick).map(|p| p.uuid).unwrap_or_default();
@@ -153,7 +172,34 @@ fn converted(
     let frame = sketch_frame(compiled, &id)?;
     let mut converted = Vec::new();
     for pick in picks {
-        converted.push(convert(document, compiled, publisher, &frame, pick)?);
+        let Some(Entity::Face { body, face }) = parse_pick(pick).and_then(|p| p.entity) else {
+            converted.push(convert(document, compiled, publisher, &frame, pick)?);
+            continue;
+        };
+        // A face brings its boundary edges; one standing edge-on to the sketch (or without a
+        // name in its part) has nothing to draw there and is left out.
+        let uuid = parse_pick(pick).map(|p| p.uuid).unwrap_or_default();
+        let edges = face_edges(compiled, &uuid, body, face);
+        if edges.is_empty() {
+            return Err(model(format!("`{pick}` has no boundary edges to project")));
+        }
+        let mut first = None;
+        let before = converted.len();
+        for edge in edges {
+            match convert(
+                document,
+                compiled,
+                publisher,
+                &frame,
+                &format!("occurrence:{uuid}/edge:{body}:{edge}"),
+            ) {
+                Ok(c) => converted.push(c),
+                Err(e) => first = first.or(Some(e)),
+            }
+        }
+        if converted.len() == before {
+            return Err(first.unwrap_or_else(|| model(format!("`{pick}` has no edges to project"))));
+        }
     }
     Ok((id, converted))
 }

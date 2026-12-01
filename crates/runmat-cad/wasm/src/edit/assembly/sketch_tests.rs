@@ -410,6 +410,24 @@ fn use_edges_projects_a_component_edge_that_follows_the_component() {
 }
 
 #[test]
+fn use_edges_takes_a_face_s_boundary_edges() {
+    let text = sketch(RIG, "origin:top");
+    let c = compile(&text);
+    // The block's top face (20 x 20 mm square, normal +z): four boundary edges.
+    let top = c.face("block", |f| f.z[2] > 0.99 && f.origin[2] > 0.01);
+    let text = tool(
+        &text,
+        "sketch.use-edges",
+        json!({ "sketch": "sketch1", "type": "project", "items": [top] }),
+    );
+    assert_eq!(
+        text.matches("from = published(occurrence = block").count(),
+        4,
+        "{text}"
+    );
+}
+
+#[test]
 fn offset_of_a_component_edge_keeps_its_distance_when_the_component_moves() {
     let text = sketch(RIG, "origin:top");
     let c = compile(&text);

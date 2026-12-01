@@ -157,6 +157,91 @@ pub(super) fn insert(
     Ok(format!("Inserted {}", names.join(", ")))
 }
 
+/// Edit on a component: the Insert form that places it again (its file, configuration, offset and
+/// whether it is fixed). Instances is 1: the edit changes this component only.
+pub(super) fn insert_form(document: &AssemblyDocument, name: &str) -> Result<Values, EditFailure> {
+    let o = document
+        .occurrences
+        .iter()
+        .find(|o| o.name == name)
+        .ok_or_else(|| model(format!("the assembly has no component `{name}`")))?;
+    let mut values = Values::new();
+    let file = &o.source.definition.file.0;
+    let folder = document.path.0.rsplit_once('/').map_or("", |(d, _)| d);
+    let relative = file
+        .strip_prefix(&format!("{folder}/"))
+        .filter(|_| !folder.is_empty())
+        .unwrap_or(file);
+    let source = match o.source.definition.kind {
+        runmat_cad::assembly::model::DefinitionKind::Part => "part",
+        runmat_cad::assembly::model::DefinitionKind::Assembly => "assembly",
+        _ => "circuit",
+    };
+    values.insert("source".into(), json!(source));
+    values.insert("file".into(), json!(relative));
+    let configuration = serde_json::to_value(&o.configuration).unwrap_or(Value::Null);
+    values.insert(
+        "configuration".into(),
+        json!(configuration["name"].as_str().unwrap_or("")),
+    );
+    values.insert("quantity".into(), json!(1));
+    let at = match &o.placement {
+        Placement::Offset { offset } => offset
+            .translation
+            .iter()
+            .map(|v| literal_mm(v).unwrap_or(0.0))
+            .collect::<Vec<_>>(),
+        _ => vec![0.0; 3],
+    };
+    for (key, v) in ["x", "y", "z"].into_iter().zip(at) {
+        values.insert(key.into(), json!(round3(v)));
+    }
+    values.insert("fix".into(), json!(o.fixed));
+    Ok(values)
+}
+
+/// Confirm on that form: Insert just added a component after the first `before` ones; it takes
+/// the edited component's place and name, and the component keeps what the form doesn't hold
+/// (suppression, overrides, properties, a written rotation).
+pub(super) fn replace_inserted(
+    document: &mut AssemblyDocument,
+    name: &str,
+    before: usize,
+) -> Result<(), EditFailure> {
+    let at = document
+        .occurrences
+        .iter()
+        .position(|o| o.name == name)
+        .ok_or_else(|| model(format!("the assembly has no component `{name}`")))?;
+    if document.occurrences.len() <= before {
+        return Err(model("the edit placed no component"));
+    }
+    let placed = document.occurrences.remove(before);
+    document.occurrences.truncate(before);
+    let old = &mut document.occurrences[at];
+    old.source = placed.source;
+    old.configuration = placed.configuration;
+    old.fixed = placed.fixed;
+    old.placement = match (&old.placement, placed.placement) {
+        (Placement::Offset { offset: was }, Placement::Offset { offset: now }) => {
+            Placement::Offset {
+                offset: OffsetExpr {
+                    translation: now.translation,
+                    rotation: was.rotation.clone(),
+                },
+            }
+        }
+        (Placement::Offset { offset: was }, Placement::Origin) => Placement::Offset {
+            offset: OffsetExpr {
+                translation: std::array::from_fn(|_| ValueExpr::mm(0.0)),
+                rotation: was.rotation.clone(),
+            },
+        },
+        (_, now) => now,
+    };
+    Ok(())
+}
+
 fn round3(v: f64) -> f64 {
     let r = (v * 1e3).round() / 1e3;
     if r == 0.0 {
