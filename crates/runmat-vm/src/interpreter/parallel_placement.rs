@@ -388,7 +388,10 @@ mod tests {
         assert!(region.effects.0.contains(&EffectKind::SecretRead));
         assert!(!region.effects.0.contains(&EffectKind::EnvironmentRead));
         for backend in [PoolBackend::LocalProcesses, PoolBackend::Remote] {
-            assert_eq!(unsupported_worker_effect(backend, &region.effects, true), None);
+            assert_eq!(
+                unsupported_worker_effect(backend, &region.effects, true),
+                None
+            );
         }
     }
 

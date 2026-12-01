@@ -277,7 +277,9 @@ pub(super) async fn execute(
                 console_owner,
                 console_sink: None,
                 attachments: None,
-                secret_vault: Some(crate::run_secret_vault::RunSecretVault::Relayed(secret_vault.clone())),
+                secret_vault: Some(crate::run_secret_vault::RunSecretVault::Relayed(
+                    secret_vault.clone(),
+                )),
             },
         )
         .await;
@@ -465,7 +467,9 @@ async fn execute_direct(
             console_owner: None,
             console_sink: None,
             attachments: None,
-            secret_vault: Some(crate::run_secret_vault::RunSecretVault::Relayed(secret_vault)),
+            secret_vault: Some(crate::run_secret_vault::RunSecretVault::Relayed(
+                secret_vault,
+            )),
         },
     )
     .await

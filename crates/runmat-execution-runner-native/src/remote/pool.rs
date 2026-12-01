@@ -184,8 +184,14 @@ impl CacheImport for RemotePoolDriver {
 
 impl RemotePoolDriver {
     /// Answer worker secret requests from `relay`.
-    pub fn set_secret_relay(&self, relay: Option<Arc<dyn runmat_runtime::context::SecretVaultRelay>>) {
-        *self.secret_relay.lock().expect("remote secret relay poisoned") = relay;
+    pub fn set_secret_relay(
+        &self,
+        relay: Option<Arc<dyn runmat_runtime::context::SecretVaultRelay>>,
+    ) {
+        *self
+            .secret_relay
+            .lock()
+            .expect("remote secret relay poisoned") = relay;
     }
 
     pub fn new(

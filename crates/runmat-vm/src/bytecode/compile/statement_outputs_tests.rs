@@ -391,8 +391,14 @@ fn compiled_secret_programs_carry_the_name_and_never_the_value() {
     ] {
         let bytecode = compile_source(source);
         let wire = serde_json::to_string(&bytecode).expect("bytecode wire form");
-        assert!(wire.contains("Team/Api"), "the name is the only secret input");
-        assert!(!wire.contains(VALUE), "the value must not enter the bytecode");
+        assert!(
+            wire.contains("Team/Api"),
+            "the name is the only secret input"
+        );
+        assert!(
+            !wire.contains(VALUE),
+            "the value must not enter the bytecode"
+        );
         assert!(bytecode
             .artifact_revision
             .validate_bytecode(&bytecode)

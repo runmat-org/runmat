@@ -85,9 +85,9 @@ impl RunSecretVault {
         let vault = runmat_runtime::context::ServerAccountSecretVault::new(
             tokio::runtime::Handle::try_current().ok()?,
             request_url,
-            runmat_runtime::context::ServerSecretVaultAuthority::Driver(
-                zeroize::Zeroizing::new(credential.clone()),
-            ),
+            runmat_runtime::context::ServerSecretVaultAuthority::Driver(zeroize::Zeroizing::new(
+                credential.clone(),
+            )),
         )
         .ok()?;
         Some(Arc::new(vault))
@@ -108,7 +108,10 @@ pub(crate) fn capture_relay() -> Option<Arc<dyn SecretVaultRelay>> {
 /// Answer one wire request from `relay` on the calling (blocking) thread. A
 /// run without a store answers `Unavailable`; the request and reply never
 /// enter a log.
-pub(crate) fn answer(relay: Option<&Arc<dyn SecretVaultRelay>>, request: &SecretWire) -> SecretWire {
+pub(crate) fn answer(
+    relay: Option<&Arc<dyn SecretVaultRelay>>,
+    request: &SecretWire,
+) -> SecretWire {
     let reply = match relay {
         Some(relay) => parse_request(&request.0).and_then(|request| relay.request(request)),
         None => Err(SecretVaultError::Unavailable),
@@ -299,7 +302,10 @@ mod tests {
             parse_reply(&request, &none.0),
             Err(SecretVaultError::Unavailable)
         ));
-        let malformed = answer(Some(&relay), &SecretWire(serde_json::json!({"op": "bogus"})));
+        let malformed = answer(
+            Some(&relay),
+            &SecretWire(serde_json::json!({"op": "bogus"})),
+        );
         assert!(parse_reply(&request, &malformed.0).is_err());
     }
 
@@ -336,8 +342,7 @@ mod tests {
         // The attempt ending fails a request nobody answers.
         let (vault, outgoing) = RelayedSecretVault::new();
         drop(outgoing);
-        let stopped =
-            RuntimeSecretVault::request(&vault, read_request("Team/Api"), token).await;
+        let stopped = RuntimeSecretVault::request(&vault, read_request("Team/Api"), token).await;
         assert!(matches!(stopped, Err(SecretVaultError::HostFailure(_))));
     }
 
