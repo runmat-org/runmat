@@ -18,10 +18,6 @@ pub(crate) struct StoredArray {
 }
 
 impl StoredArray {
-    pub fn len(&self) -> usize {
-        self.shape.iter().product()
-    }
-
     /// The values as f32, in stored (row-major) order.
     pub fn values(&self, file: &[u8]) -> Vec<f32> {
         file[self.bytes.clone()]

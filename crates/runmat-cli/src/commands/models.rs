@@ -124,8 +124,8 @@ fn install(root: &Path, model: &BertModel, from: Option<&Path>, force: bool) -> 
         "Installed BERT model \"{}\" ({}; {} parameter arrays, vocabulary of {}) in {}",
         model.name,
         model.description,
-        installed.arrays.len(),
-        installed.tokenizer.vocabulary.len(),
+        installed.parameter_count(),
+        installed.vocabulary_size(),
         dir.display()
     );
     Ok(())

@@ -242,11 +242,23 @@ pub fn bert_model_dir(root: &Path, model: &BertModel) -> PathBuf {
 
 /// What a complete install contains, as read back from its folder.
 pub struct InstalledBert {
-    pub tokenizer: Tokenizer,
-    pub arrays: std::collections::BTreeMap<String, StoredArray>,
+    pub(crate) tokenizer: Tokenizer,
+    pub(crate) arrays: std::collections::BTreeMap<String, StoredArray>,
     pub weights: Vec<u8>,
     pub max_positions: usize,
     pub segment_types: usize,
+}
+
+impl InstalledBert {
+    /// Number of parameter arrays read from the weights file.
+    pub fn parameter_count(&self) -> usize {
+        self.arrays.len()
+    }
+
+    /// Number of entries in the vocabulary.
+    pub fn vocabulary_size(&self) -> usize {
+        self.tokenizer.vocabulary.len()
+    }
 }
 
 /// Read and check an installed model from file contents: the configuration
