@@ -7,6 +7,9 @@
 use runmat_core::RunMatSession;
 use runmat_gc::gc_test_context;
 
+// Headless native sessions have no graphics presentation service, and
+// set() on a Figure object needs one; the callbacks set UserData through the
+// numeric Figure handle instead.
 fn isolate_plot_test() -> runmat_runtime::builtins::plotting::PlotTestLockGuard {
     let guard = runmat_runtime::builtins::plotting::lock_plot_test_context();
     runmat_runtime::builtins::plotting::reset_plot_state();
@@ -30,7 +33,7 @@ f = figure('Visible', 'off');
 assert(isequal(f.ThemeChangedFcn, ''));
 theme(f, 'light');
 f.UserData = {};
-f.ThemeChangedFcn = @(src, event) set(src, 'UserData', [src.UserData, ...
+f.ThemeChangedFcn = @(src, event) set(src.Number, 'UserData', [src.UserData, ...
     {sprintf('%s|%s|%s>%s', class(event), event.EventName, ...
     event.PreviousTheme.BaseColorStyle, event.Theme.BaseColorStyle)}]);
 assert(isa(f.ThemeChangedFcn, 'function_handle'));
@@ -48,7 +51,7 @@ theme(f, gt);
 assert(numel(f.UserData) == 5 && strcmp(f.UserData{5}(end-10:end), 'light>dark'));
 set(f.Number, 'Theme', 'light');
 assert(numel(f.UserData) == 6 && strcmp(f.UserData{6}(end-10:end), 'dark>light'));
-f.ThemeChangedFcn = {@(src, event, label) set(src, 'UserData', label), 'cell form'};
+f.ThemeChangedFcn = {@(src, event, label) set(src.Number, 'UserData', label), 'cell form'};
 theme(f, 'dark');
 assert(isequal(f.UserData, 'cell form'));
 assert(iscell(f.ThemeChangedFcn));
@@ -111,11 +114,11 @@ f = figure('Visible', 'off');
 assert(strcmp(f.ThemeMode, 'auto'));
 assert(strcmp(theme(f).BaseColorStyle, 'dark'));
 f.UserData = {};
-f.ThemeChangedFcn = @(src, event) set(src, 'UserData', [src.UserData, ...
+f.ThemeChangedFcn = @(src, event) set(src.Number, 'UserData', [src.UserData, ...
     {[class(event) '|' event.PreviousTheme.BaseColorStyle '>' event.Theme.BaseColorStyle]}]);
 m = figure('Visible', 'off', 'Theme', 'dark');
 m.UserData = 0;
-m.ThemeChangedFcn = @(src, event) set(src, 'UserData', src.UserData + 1);
+m.ThemeChangedFcn = @(src, event) set(src.Number, 'UserData', src.UserData + 1);
 "#,
     );
     // The host switches to a light palette: the auto Figure's callback
