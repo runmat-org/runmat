@@ -682,7 +682,8 @@ async fn figure_theme_changed_fcn_runs_in_the_browser_session() {
 f = figure('Visible', 'off', 'Theme', 'light');
 f.UserData = {};
 f.ThemeChangedFcn = @(src, event) set(src.Number, 'UserData', [src.UserData, ...
-    {[class(event) '|' event.EventName '|' event.PreviousTheme.BaseColorStyle '>' event.Theme.BaseColorStyle]}]);
+    {sprintf('%s|%s|%s>%s', class(event), event.EventName, ...
+    event.PreviousTheme.BaseColorStyle, event.Theme.BaseColorStyle)}]);
 theme(f, 'dark');
 assert(isequal(f.UserData, {'matlab.ui.eventdata.ThemeChangedData|ThemeChanged|light>dark'}));
 theme(f, 'dark');
@@ -722,7 +723,8 @@ assert(strcmp(f.ThemeMode, 'auto'));
 assert(strcmp(theme(f).BaseColorStyle, 'dark'));
 f.UserData = {};
 f.ThemeChangedFcn = @(src, event) set(src.Number, 'UserData', [src.UserData, ...
-    {[class(event) '|' event.PreviousTheme.BaseColorStyle '>' event.Theme.BaseColorStyle]}]);
+    {sprintf('%s|%s>%s', class(event), ...
+    event.PreviousTheme.BaseColorStyle, event.Theme.BaseColorStyle)}]);
 m = figure('Visible', 'off', 'Theme', 'dark');
 m.UserData = 0;
 m.ThemeChangedFcn = @(src, event) set(src.Number, 'UserData', src.UserData + 1);

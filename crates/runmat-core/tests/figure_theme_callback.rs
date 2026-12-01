@@ -7,9 +7,6 @@
 use runmat_core::RunMatSession;
 use runmat_gc::gc_test_context;
 
-// Headless native sessions have no graphics presentation service, and
-// set() on a Figure object needs one; the callbacks set UserData through the
-// numeric Figure handle instead.
 fn isolate_plot_test() -> runmat_runtime::builtins::plotting::PlotTestLockGuard {
     let guard = runmat_runtime::builtins::plotting::lock_plot_test_context();
     runmat_runtime::builtins::plotting::reset_plot_state();
@@ -42,15 +39,15 @@ assert(isequal(f.UserData, {'matlab.ui.eventdata.ThemeChangedData|ThemeChanged|l
 theme(f, 'dark');
 assert(numel(f.UserData) == 1, 'setting the shown theme must not run the callback');
 f.Theme = 'light';
-assert(numel(f.UserData) == 2 && strcmp(f.UserData{2}(end-10:end), 'dark>light'));
+assert(numel(f.UserData) == 2 && strcmp(f.UserData{2}(end-9:end), 'dark>light'));
 set(f, 'Theme', 'dark');
-assert(numel(f.UserData) == 3 && strcmp(f.UserData{3}(end-10:end), 'light>dark'));
+assert(numel(f.UserData) == 3 && strcmp(f.UserData{3}(end-9:end), 'light>dark'));
 gt = theme(f);
 theme(f, 'light');
 theme(f, gt);
-assert(numel(f.UserData) == 5 && strcmp(f.UserData{5}(end-10:end), 'light>dark'));
+assert(numel(f.UserData) == 5 && strcmp(f.UserData{5}(end-9:end), 'light>dark'));
 set(f.Number, 'Theme', 'light');
-assert(numel(f.UserData) == 6 && strcmp(f.UserData{6}(end-10:end), 'dark>light'));
+assert(numel(f.UserData) == 6 && strcmp(f.UserData{6}(end-9:end), 'dark>light'));
 f.ThemeChangedFcn = {@(src, event, label) set(src.Number, 'UserData', label), 'cell form'};
 theme(f, 'dark');
 assert(isequal(f.UserData, 'cell form'));
@@ -85,6 +82,25 @@ assert(strcmp(f.ThemeChangedFcn, 'themeHits = themeHits + 1;'));
     );
 }
 
+#[test]
+fn set_on_a_figure_object_works_in_a_headless_session() {
+    // A headless native session has no presentation host. set() on the
+    // Figure object a callback receives works as it does on the numeric
+    // handle, as in MATLAB -batch.
+    let _plot_guard = isolate_plot_test();
+    let mut engine = gc_test_context(RunMatSession::new).unwrap();
+    run(
+        &mut engine,
+        r#"
+f = figure('Visible', 'off', 'Theme', 'light');
+f.ThemeChangedFcn = @(src, event) set(src, 'UserData', class(src), 'Name', 'restyled');
+theme(f, 'dark');
+assert(strcmp(f.UserData, 'matlab.ui.Figure'));
+assert(strcmp(f.Name, 'restyled'));
+"#,
+    );
+}
+
 /// Publish the native host palette with the given theme variant name.
 fn publish_host_variant(variant: &str) {
     let mut config =
@@ -115,7 +131,8 @@ assert(strcmp(f.ThemeMode, 'auto'));
 assert(strcmp(theme(f).BaseColorStyle, 'dark'));
 f.UserData = {};
 f.ThemeChangedFcn = @(src, event) set(src.Number, 'UserData', [src.UserData, ...
-    {[class(event) '|' event.PreviousTheme.BaseColorStyle '>' event.Theme.BaseColorStyle]}]);
+    {sprintf('%s|%s>%s', class(event), ...
+    event.PreviousTheme.BaseColorStyle, event.Theme.BaseColorStyle)}]);
 m = figure('Visible', 'off', 'Theme', 'dark');
 m.UserData = 0;
 m.ThemeChangedFcn = @(src, event) set(src.Number, 'UserData', src.UserData + 1);
