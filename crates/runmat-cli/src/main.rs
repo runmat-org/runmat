@@ -245,6 +245,7 @@ fn startup_matches(
     // Prefer the normal parse, including a literal argument belonging to a
     // different option. Only retry an option-shaped failure before `--`.
     match parser.clone().try_get_matches_from(args.iter().cloned()) {
+        Err(_) if buildtool_documented_spellings(&mut args) => parser.try_get_matches_from(args),
         Err(original) if original.kind() == clap::error::ErrorKind::UnknownArgument => {
             let alias = args
                 .iter_mut()
@@ -278,4 +279,36 @@ fn exit_after_native_cad_if_needed(exit_code: u8) {
 
     #[cfg(not(unix))]
     std::process::exit(i32::from(exit_code));
+}
+
+/// `runmat buildtool` accepts the MATLAB spellings of its options
+/// (`-tasks`, `-parallel`, `-skip`, `-verbosity`, `-continueOnFailure`,
+/// `-buildFile`). Rewrite them after the `buildtool` subcommand to the long
+/// options; returns whether anything changed.
+fn buildtool_documented_spellings(args: &mut [std::ffi::OsString]) -> bool {
+    const SPELLINGS: [(&str, &str); 6] = [
+        ("-tasks", "--tasks"),
+        ("-parallel", "--parallel"),
+        ("-skip", "--skip"),
+        ("-verbosity", "--verbosity"),
+        ("-continueOnFailure", "--continue-on-failure"),
+        ("-buildFile", "--build-file"),
+    ];
+    let Some(command) = args.iter().position(|arg| arg.as_os_str() == "buildtool") else {
+        return false;
+    };
+    let mut changed = false;
+    for arg in args[command + 1..]
+        .iter_mut()
+        .take_while(|arg| arg.as_os_str() != "--")
+    {
+        if let Some((_, long)) = SPELLINGS
+            .iter()
+            .find(|(matlab, _)| arg.as_os_str() == *matlab)
+        {
+            *arg = (*long).into();
+            changed = true;
+        }
+    }
+    changed
 }

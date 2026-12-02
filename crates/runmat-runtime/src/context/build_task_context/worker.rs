@@ -56,6 +56,7 @@ fn builtin_descriptor(builtin: Option<&BuiltInBuildTask>) -> BuiltinResult<Value
             ("WarningThreshold", Value::Num(settings.warning_threshold)),
             ("InfoThreshold", Value::Num(settings.info_threshold)),
             ("Configuration", text(&settings.configuration)),
+            ("Results", strings(&settings.results)?),
         ]),
         Some(BuiltInBuildTask::Test(settings)) => fields.extend([
             ("Tests", strings(&settings.tests)?),
@@ -72,6 +73,13 @@ fn builtin_descriptor(builtin: Option<&BuiltInBuildTask>) -> BuiltinResult<Value
             (
                 "LoggingLevel",
                 Value::Num(settings.logging_level.map_or(-1.0, f64::from)),
+            ),
+            ("Strict", Value::Bool(settings.strict)),
+            ("SupportingFiles", strings(&settings.supporting_files)?),
+            ("TestResults", strings(&settings.test_results)?),
+            (
+                "CodeCoverageResults",
+                strings(&settings.code_coverage_results)?,
             ),
         ]),
         Some(BuiltInBuildTask::Mex(settings)) => fields.extend([
@@ -202,6 +210,7 @@ fn decode_builtin(record: &Value) -> BuiltinResult<Option<BuiltInBuildTask>> {
                 warning_threshold: field_number(record, "WarningThreshold")?,
                 info_threshold: field_number(record, "InfoThreshold")?,
                 configuration: field_text(record, "Configuration")?,
+                results: field_strings(record, "Results")?,
             })
         }
         name if name == super::builtin_tasks::TEST.display_name() => {
@@ -212,6 +221,10 @@ fn decode_builtin(record: &Value) -> BuiltinResult<Option<BuiltInBuildTask>> {
                 tags: field_strings(record, "Tag")?,
                 output_detail: level("OutputDetail")?,
                 logging_level: level("LoggingLevel")?,
+                strict: logical(field(record, "Strict")?, "Strict")?,
+                supporting_files: field_strings(record, "SupportingFiles")?,
+                test_results: field_strings(record, "TestResults")?,
+                code_coverage_results: field_strings(record, "CodeCoverageResults")?,
             })
         }
         name if name == super::builtin_tasks::MEX.display_name() => {

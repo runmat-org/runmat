@@ -560,6 +560,34 @@ pub fn record_test_command(command: TestCommand) -> Result<(), &'static str> {
     }
 }
 
+/// `runtests(Strict=true)`: record a verification failure for the warning a
+/// running test issued. Outside a test lifecycle context this does nothing.
+pub(crate) fn record_strict_warning_failure(warning: &crate::warning_store::RuntimeWarning) {
+    let Some(state) = current_test_context_state() else {
+        return;
+    };
+    let phase = state.borrow().active.phase;
+    let identifier = if warning.identifier.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", warning.identifier)
+    };
+    let _ = record_test_command(TestCommand::Qualify {
+        qualification: runmat_test::lifecycle::QualificationKind::VerificationFailed,
+        diagnostic: runmat_test::result::Diagnostic {
+            identifier: "RunMat:Test:StrictWarning".into(),
+            message: format!(
+                "The test issued a warning while running with Strict=true{identifier}: {}",
+                warning.message
+            ),
+            severity: runmat_test::result::DiagnosticSeverity::Error,
+            phase,
+            source: None,
+            details: Vec::new(),
+        },
+    });
+}
+
 pub(crate) fn register_failure_text(
     runtime: Option<&crate::context::RuntimeContext>,
     receiver: &runmat_value::Value,

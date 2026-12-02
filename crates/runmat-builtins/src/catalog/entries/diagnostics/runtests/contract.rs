@@ -106,7 +106,7 @@ pub const RUNTESTS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 
 const RUNTESTS_INTEGER_FLAG_INPUTS: [BuiltinIntegerInputCapability; 1] =
     [BuiltinIntegerInputCapability {
-        name: "IncludeSubfolders, Coverage, or UseParallel",
+        name: "IncludeSubfolders, Coverage, Strict, or UseParallel",
         classes: &crate::ALL_INTEGER_CLASSES,
         availability: BuiltinIntegerInputAvailability::Documented,
         scalar_double: BuiltinIntegerScalarDoubleRule::Allowed,

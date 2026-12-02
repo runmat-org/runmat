@@ -243538,7 +243538,7 @@
           "form": "results = runtests(..., flag_name, integer_0_or_1, ...)",
           "inputs": [
             {
-              "name": "IncludeSubfolders, Coverage, or UseParallel",
+              "name": "IncludeSubfolders, Coverage, Strict, or UseParallel",
               "classes": [
                 "Int8",
                 "Int16",
@@ -272026,7 +272026,7 @@
           "form": "suite = testsuite(..., flag_name, integer_0_or_1, ...)",
           "inputs": [
             {
-              "name": "IncludeSubfolders, Coverage, or UseParallel",
+              "name": "IncludeSubfolders, Coverage, Strict, or UseParallel",
               "classes": [
                 "Int8",
                 "Int16",

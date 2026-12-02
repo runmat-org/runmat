@@ -42,6 +42,8 @@ impl ResolvedTestTarget {
 pub struct ResolvedTestTargets {
     pub targets: Vec<ResolvedTestTarget>,
     pub coverage: bool,
+    /// `Strict`: a warning a test issues is a verification failure.
+    pub strict: bool,
     pub filters: MatlabTestFilters,
     pub runner_text: RunnerTextOutput,
 }
@@ -115,6 +117,7 @@ struct RunTestsOptions {
     base_folders: Vec<String>,
     filters: MatlabTestFilters,
     coverage: bool,
+    strict: bool,
     runner_text: RunnerTextOutput,
 }
 
@@ -213,6 +216,7 @@ pub async fn resolve_runtests_targets(
     Ok(ResolvedTestTargets {
         targets: cases,
         coverage: options.coverage,
+        strict: options.strict,
         filters: options.filters,
         runner_text: options.runner_text,
     })
@@ -282,6 +286,9 @@ fn parse_options_retained(
             Some(RuntestsOption::Tag) => options.filters.tags.extend(value_to_strings(value)?),
             Some(RuntestsOption::Coverage) => {
                 options.coverage = value_to_bool(value)?;
+            }
+            Some(RuntestsOption::Strict) => {
+                options.strict = value_to_bool(value)?;
             }
             None => {
                 return Err(runtests_error_detail(
@@ -625,6 +632,9 @@ mod tests {
     fn parse_accepts_coverage_collection() {
         let options =
             parse_options(vec![Value::String("Coverage".into()), Value::Bool(true)]).unwrap();
+        assert!(!options.strict);
+        let strict = parse_options(vec![Value::String("Strict".into()), Value::Num(1.0)]).unwrap();
+        assert!(strict.strict);
         assert!(options.coverage);
     }
 

@@ -11,6 +11,15 @@ pub(crate) use build_task_context::parse_builtin_task_constructor;
 pub(crate) use build_task_context::run_worker_task_action;
 #[cfg(not(target_arch = "wasm32"))]
 pub use build_task_context::StandaloneBuildPlanLocation;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use build_task_context::{
+    add_test_task_code_coverage, builtin_build_plan_definition, construct_task_group,
+    construct_task_group_members, decode_show_all_tasks, decode_task_names,
+    normalize_plan_default_tasks, normalize_task_edit, plan_dependency_graph, plan_named_task,
+    propose_named_task, replace_task_action_at, replace_task_actions, task_action_count,
+    task_action_inputs, validate_detached_build_plan_edit, validate_plan_index_receiver,
+    validate_task_index_receiver, PlanGraphTask,
+};
 pub use build_task_context::{
     build_task_callback_key, prepare_build_task_invocation_arguments, AuthoredBuildPlan,
     AuthoredBuildTask, AuthoredTaskGroup, BuildPlanProjectProjection, BuildPlanSnapshot,
@@ -19,20 +28,13 @@ pub use build_task_context::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use build_task_context::{
-    builtin_build_plan_definition, construct_task_group, construct_task_group_members,
-    decode_show_all_tasks, decode_task_names, normalize_plan_default_tasks, normalize_task_edit,
-    plan_dependency_graph, plan_named_task, propose_named_task, replace_task_action_at,
-    replace_task_actions, task_action_count, task_action_inputs, validate_detached_build_plan_edit,
-    validate_plan_index_receiver, validate_task_index_receiver, PlanGraphTask,
-};
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) use build_task_context::{
     complete_mex_settings, decode_disable_incremental, decode_file_patterns, file_collection_parts,
     new_file_collection, plan_file_collection, planned_pcode_files,
 };
 pub use build_task_context::{
-    expand_file_patterns, failed_test_results, run_code_issues_task, BuildTaskIncremental,
-    BuiltInBuildTask, CodeIssuesTaskSettings, MexTaskSettings, PcodeTaskSettings, TestTaskSettings,
+    expand_file_patterns, failed_test_results, run_code_issues_task, write_test_task_reports,
+    BuildTaskIncremental, BuiltInBuildTask, CodeIssuesTaskSettings, MexTaskSettings,
+    PcodeTaskSettings, TestTaskSettings,
 };
 pub(crate) use build_task_context::{
     is_installed_build_task_snapshot_class, missing_build_plan_project,

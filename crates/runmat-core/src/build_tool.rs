@@ -819,10 +819,22 @@ pub(crate) async fn run_builtin_task(
                     arguments.push(Value::Num(f64::from(level)));
                 }
             }
+            if settings.strict {
+                arguments.push(Value::string("Strict"));
+                arguments.push(Value::Bool(true));
+            }
+            if !settings.code_coverage_results.is_empty() {
+                arguments.push(Value::string("Coverage"));
+                arguments.push(Value::Bool(true));
+            }
             let results = runmat_runtime::dispatcher::call_builtin_async_with_outputs_in_context(
                 runtime, "runtests", &arguments, 1,
             )
             .await?;
+            // Reports are written before the outcome is checked, so a failing
+            // run still leaves its test and coverage reports.
+            runmat_runtime::context::write_test_task_reports(runtime, settings, results.value())
+                .await?;
             let (total, failed) = runmat_runtime::context::failed_test_results(results.value())?;
             if failed > 0 {
                 return Err(failure(

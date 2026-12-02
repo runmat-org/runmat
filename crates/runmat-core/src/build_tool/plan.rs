@@ -496,34 +496,46 @@ impl SelectedBuildPlan {
     /// The `buildtool -tasks` listing in plan order: each task, and each group
     /// as one entry; with `all`, each group's members follow the group.
     pub fn listed_tasks(&self, all: bool) -> Vec<ListedBuildTask<'_>> {
-        let mut listed = Vec::with_capacity(self.tasks.len());
+        // A task lists after each group that contains it, outermost first; a
+        // group lists once, before its first member. Nested groups
+        // (`g1:g2`) and group members list only for `-tasks all`, under
+        // their full colon-separated names.
+        let mut listed = Vec::with_capacity(self.tasks.len() + self.groups.len());
+        let mut shown = vec![false; self.groups.len()];
         for (index, task) in self.tasks.iter().enumerate() {
-            let group = self
+            let mut containing = self
                 .groups
                 .iter()
-                .find(|group| group.members.iter().any(|member| member.0 == index));
-            match group {
-                None => listed.push(ListedBuildTask {
+                .enumerate()
+                .filter(|(_, group)| group.members.iter().any(|member| member.0 == index))
+                .collect::<Vec<_>>();
+            containing.sort_by_key(|(_, group)| group.name.matches(':').count());
+            for (slot, group) in &containing {
+                if shown[*slot] {
+                    continue;
+                }
+                shown[*slot] = true;
+                let nested = group.name.contains(':');
+                if all || !nested {
+                    listed.push(ListedBuildTask {
+                        name: &group.name,
+                        description: &group.description,
+                        group_member: nested,
+                    });
+                }
+            }
+            if containing.is_empty() {
+                listed.push(ListedBuildTask {
                     name: task.name(),
                     description: &task.description,
                     group_member: false,
-                }),
-                Some(group) => {
-                    if group.members.first().is_some_and(|first| first.0 == index) {
-                        listed.push(ListedBuildTask {
-                            name: &group.name,
-                            description: &group.description,
-                            group_member: false,
-                        });
-                    }
-                    if all {
-                        listed.push(ListedBuildTask {
-                            name: task.name(),
-                            description: &task.description,
-                            group_member: true,
-                        });
-                    }
-                }
+                });
+            } else if all {
+                listed.push(ListedBuildTask {
+                    name: task.name(),
+                    description: &task.description,
+                    group_member: true,
+                });
             }
         }
         listed

@@ -100,7 +100,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             match option {
                 RuntestsOption::UseParallel
                 | RuntestsOption::IncludeSubfolders
-                | RuntestsOption::Coverage => {
+                | RuntestsOption::Coverage
+                | RuntestsOption::Strict => {
                     if matches!(
                         value.residency,
                         ResidencyFact::Device { .. } | ResidencyFact::Remote { .. }

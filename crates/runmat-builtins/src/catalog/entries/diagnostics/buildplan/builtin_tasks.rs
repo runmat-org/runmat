@@ -231,14 +231,14 @@ pub(super) const CODE_ISSUES_TASK_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.buildtool.tasks.CodeIssuesTask",
     "matlab.buildtool.tasks.codeissuestask",
     &CODE_ISSUES_DESCRIPTOR,
-    "Create a task that analyzes source files for code issues and fails when the count of errors, warnings or information messages exceeds its threshold. `sourceFiles` defaults to the plan root folder. Options: SourceFiles, IncludeSubfolders (default true), ErrorThreshold (default 0), WarningThreshold (default Inf), InfoThreshold (default Inf), Configuration (\"active\" (default), \"factory\" or a Code Analyzer configuration file path), Description and Dependencies. The task always runs; it never skips as up to date. Suppressed issues are not counted.",
+    "Create a task that analyzes source files for code issues and fails when the count of errors, warnings or information messages exceeds its threshold. `sourceFiles` defaults to the plan root folder. Options: SourceFiles, IncludeSubfolders (default true), ErrorThreshold (default 0), WarningThreshold (default Inf), InfoThreshold (default Inf), Configuration (\"active\" (default), \"factory\" or a Code Analyzer configuration file path), Results (result files: `.sarif` writes a SARIF report, `.mat` saves the report as the struct `issues`, with the Issues and SuppressedIssues tables as struct arrays; the property is a FileCollection, so `plan(\"check\").Results.paths` lists them), Description and Dependencies. The task always runs; it never skips as up to date. Suppressed issues are not counted.",
 );
 
 pub(super) const TEST_TASK_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.buildtool.tasks.TestTask",
     "matlab.buildtool.tasks.testtask",
     &TEST_DESCRIPTOR,
-    "Create a task that runs tests and fails when any test fails or is incomplete. `tests` defaults to the plan root folder. Options: SourceFiles, IncludeSubfolders (default true), Tag (run only the tests with one of these tags), OutputDetail and LoggingLevel (an integer from 0 to 4, a Verbosity name, or a `matlab.automation.Verbosity` member; the properties hold the Verbosity member, or `[]` for the runner default), Description and Dependencies. With nonempty SourceFiles the task declares the tests and source files as Inputs and skips as up to date when none of them changed; without SourceFiles it always runs.",
+    "Create a task that runs tests and fails when any test fails or is incomplete. `tests` defaults to the plan root folder. Options: SourceFiles, IncludeSubfolders (default true), Tag (run only the tests with one of these tags), OutputDetail and LoggingLevel (an integer from 0 to 4, a Verbosity name, or a `matlab.automation.Verbosity` member; the properties hold the Verbosity member, or `[]` for the runner default), Strict (default false; a warning a test issues is a verification failure), SupportingFiles (test data and helper files, also task Inputs), TestResults (`.xml` JUnit, `.html`, `.pdf`, or `.mat` with the TestResult array as `results`), CodeCoverageResults (`.xml` Cobertura, `.html`, or `.mat` with the coverage summary as `coverage`; requires SourceFiles; `addCodeCoverage(task, results)` adds more), Description and Dependencies. Result files are task Outputs. With nonempty SourceFiles the task declares the tests, source files and supporting files as Inputs and skips as up to date when none of them changed; without SourceFiles it always runs.",
 );
 
 pub(super) const PCODE_TASK_ENTRY: BuiltinCatalogEntry = entry(
@@ -253,4 +253,43 @@ pub(super) const MEX_TASK_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.buildtool.tasks.mextask",
     &MEX_DESCRIPTOR,
     "Create a task that builds one MEX file from its source files with `mex`. The MEX file is `<outputFolder>/<Filename>.<mexext>`. Options: Filename (default: the name of the first source file), Options (a string vector of `mex` options such as \"-R2018a\", passed after the source files), Description and Dependencies. `MexFile` is a FileCollection of the MEX file. The task declares SourceFiles as Inputs and MexFile as Outputs, so it skips as up to date until a source file, the MEX file or the BuildFile changes.",
+);
+
+const COVERAGE_TASK: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "task",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "TestTask with SourceFiles.",
+};
+
+const COVERAGE_RESULTS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "results",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Coverage result files (.html, .xml or .mat): text or a FileCollection.",
+};
+
+const ADD_CODE_COVERAGE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "task = addCodeCoverage(task,results)",
+            inputs: &[COVERAGE_TASK, COVERAGE_RESULTS],
+            outputs: TASK_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "task = addCodeCoverage(task,results,Metrics=metrics)",
+            inputs: &[COVERAGE_TASK, COVERAGE_RESULTS, OPTIONS],
+            outputs: TASK_OUTPUT,
+        },
+    ],
+    ..TEST_DESCRIPTOR
+};
+
+pub(super) const ADD_CODE_COVERAGE_ENTRY: BuiltinCatalogEntry = entry(
+    "matlab.buildtool.tasks.TestTask.addCodeCoverage",
+    "matlab.buildtool.tasks.testtask.addcodecoverage",
+    &ADD_CODE_COVERAGE_DESCRIPTOR,
+    "Return the TestTask with more code coverage result files: `plan(\"test\") = TestTask(SourceFiles=\"src\").addCodeCoverage(\"code-coverage/results.xml\")`. `.xml` writes a Cobertura report, `.html` an HTML report, `.mat` saves the coverage summary as `coverage`. The task needs SourceFiles. `Metrics` (or the older `MetricLevel`) accepts \"statement\", which measures statement and function coverage; the other metrics need MATLAB Test and are rejected.",
 );

@@ -10,6 +10,8 @@ pub enum RuntestsOption {
     LoggingLevel,
     Tag,
     Coverage,
+    /// `Strict`: a warning issued by a test is a qualification failure.
+    Strict,
 }
 
 impl RuntestsOption {
@@ -29,6 +31,7 @@ impl RuntestsOption {
             "logginglevel" => Self::LoggingLevel,
             "tag" => Self::Tag,
             "coverage" => Self::Coverage,
+            "strict" => Self::Strict,
             _ => return None,
         })
     }

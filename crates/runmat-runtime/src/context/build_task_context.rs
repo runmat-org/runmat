@@ -7,6 +7,7 @@ mod mex_task;
 mod pcode_task;
 mod incremental;
 mod project;
+mod reports;
 mod result;
 mod task_group;
 mod worker;
@@ -31,6 +32,7 @@ pub use mex_task::{run_mex_task, MexTaskSettings};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use pcode_task::planned_pcode_files;
 pub use pcode_task::{run_pcode_task, PcodeTaskSettings};
+pub use reports::write_test_task_reports;
 pub use result::{BuildTaskResultState, BuildTaskResultView};
 pub use task_group::AuthoredTaskGroup;
 #[cfg(not(target_arch = "wasm32"))]
@@ -1265,7 +1267,7 @@ fn plan_index_methods(
 ) -> std::collections::HashMap<runmat_types::MethodName, crate::class_registry::RuntimeMethod> {
     #[cfg(not(target_arch = "wasm32"))]
     if class == TASK || builtin_tasks::CLASSES.contains(&class) {
-        return [crate::OBJECT_SUBSASGN_METHOD]
+        let mut methods: std::collections::HashMap<_, _> = [crate::OBJECT_SUBSASGN_METHOD]
             .into_iter()
             .map(|method| {
                 let name = method.owned();
@@ -1284,6 +1286,27 @@ fn plan_index_methods(
                 (name, declaration)
             })
             .collect();
+        if class == builtin_tasks::TEST {
+            let name = runmat_types::MethodName("addCodeCoverage".to_owned());
+            methods.insert(
+                name.clone(),
+                crate::class_registry::RuntimeMethod {
+                    name,
+                    display: None,
+                    is_static: false,
+                    is_abstract: false,
+                    is_sealed: true,
+                    access: MemberAccess::Public,
+                    function_name: format!(
+                        "{}.addCodeCoverage",
+                        builtin_tasks::TEST.display_name()
+                    ),
+                    implicit_class_argument: None,
+                    role: runmat_types::ClassMethodRole::Ordinary,
+                },
+            );
+        }
+        return methods;
     }
     if class == incremental::FILES {
         return crate::class_registry::standard_runtime_methods(class);
@@ -1348,4 +1371,89 @@ fn invalid(message: impl Into<String>) -> RuntimeError {
         .with_identifier("RunMat:BuildTool:TaskContext")
         .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
         .build()
+}
+
+/// `task = addCodeCoverage(task, results, Metrics=metrics)`: the TestTask
+/// with `results` added to its CodeCoverageResults.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn add_test_task_code_coverage(
+    runtime: &RuntimeContext,
+    arguments: &[Value],
+) -> BuiltinResult<RootedValue> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    let usage = || {
+        invalid(
+            "addCodeCoverage(task, results) takes a TestTask, result files and the option Metrics",
+        )
+    };
+    let [task, results, options @ ..] = arguments else {
+        return Err(usage());
+    };
+    if options.len() % 2 != 0 {
+        return Err(usage());
+    }
+    for pair in options.chunks(2) {
+        let name = value_text_scalar_string(&pair[0]).ok_or_else(usage)?;
+        if !name.eq_ignore_ascii_case("Metrics") && !name.eq_ignore_ascii_case("MetricLevel") {
+            return Err(usage());
+        }
+        for metric in decode_task_names(&pair[1], &name)? {
+            if !metric.eq_ignore_ascii_case("statement") {
+                return Err(invalid(format!(
+                    "the coverage metric \"{metric}\" requires MATLAB Test; RunMat measures \"statement\" (statement and function) coverage"
+                )));
+            }
+        }
+    }
+    let object = task_object(task)?;
+    if builtin_tasks::builtin_class(runtime, object)? != Some(builtin_tasks::TEST) {
+        return Err(invalid(
+            "addCodeCoverage requires a matlab.buildtool.tasks.TestTask",
+        ));
+    }
+    let Some(BuiltInBuildTask::Test(settings)) = builtin_tasks::decode(runtime, object)? else {
+        return Err(invalid(
+            "addCodeCoverage requires a matlab.buildtool.tasks.TestTask",
+        ));
+    };
+    if settings.source_files.is_empty() {
+        return Err(invalid(
+            "addCodeCoverage requires the TestTask SourceFiles of the code to measure",
+        ));
+    }
+    let added = decode_file_patterns(results, "results")?;
+    builtin_tasks::validate_result_files(
+        &added,
+        builtin_tasks::COVERAGE_RESULT_FORMATS,
+        "CodeCoverageResults",
+    )?;
+    let (mut files, root) = match task_property(object, "CodeCoverageResults")? {
+        value @ Value::Object(_) => file_collection_parts(value)?,
+        _ => (Vec::new(), String::new()),
+    };
+    files.extend(added);
+    let collection = incremental::file_collection(runtime, &root, &files)?;
+    let mut builder = object
+        .clone()
+        .into_unbounded_builder()
+        .map_err(|_| invalid("Task values require an ordinary value generation"))?;
+    *builder
+        .property_mut("CodeCoverageResults")
+        .ok_or_else(|| invalid("TestTask has no CodeCoverageResults property"))? =
+        collection.value().clone();
+    let outputs = builder
+        .property_mut("Outputs")
+        .ok_or_else(|| invalid("TestTask has no Outputs property"))?;
+    let (mut declared, outputs_root) = match &*outputs {
+        value @ Value::Object(_) => file_collection_parts(value)?,
+        _ => (Vec::new(), String::new()),
+    };
+    for file in &files {
+        if !declared.contains(file) {
+            declared.push(file.clone());
+        }
+    }
+    let output_collection = incremental::file_collection(runtime, &outputs_root, &declared)?;
+    *outputs = output_collection.value().clone();
+    RootedValue::in_context(Value::Object(builder.finish()), runtime)
 }

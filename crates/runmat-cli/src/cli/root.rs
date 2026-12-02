@@ -633,6 +633,9 @@ pub enum Commands {
         /// Task progress detail: none, terse, concise (default), detailed or verbose, or 0-4
         #[arg(long, value_name = "LEVEL", conflicts_with = "list", value_parser = parse_build_verbosity)]
         verbosity: Option<runmat_types::verbosity::Verbosity>,
+        /// Run task actions in parallel on the current parallel pool (`-parallel` also works)
+        #[arg(long, conflicts_with_all = ["list", "matlab_project_file"])]
+        parallel: bool,
         /// Task names in request order; omit them to run Plan.DefaultTasks
         #[arg(value_name = "TASK")]
         task_names: Vec<String>,

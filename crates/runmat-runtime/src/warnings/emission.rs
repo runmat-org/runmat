@@ -31,6 +31,9 @@ pub(crate) fn emit(request: WarningRequest<'_>) -> Result<(), RuntimeError> {
             warning_store::push(&warning.identifier, &warning.message);
             if let Some(context) = crate::context::legacy::active() {
                 context.observe_debugger_warning(&warning.identifier);
+                if context.strict_tests() {
+                    crate::testing::record_strict_warning_failure(&warning);
+                }
             }
             notify_host(warning);
             Ok(())

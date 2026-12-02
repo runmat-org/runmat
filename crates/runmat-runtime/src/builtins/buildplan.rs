@@ -452,6 +452,23 @@ async fn buildtool_mex_task(
     )
 }
 
+/// `task = addCodeCoverage(task, results, Metrics=metrics)` (TestTask
+/// method): the task with more CodeCoverageResults files.
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.tasks.TestTask.addCodeCoverage",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn buildtool_test_task_add_code_coverage(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let runtime = runtime.as_ref().ok_or_else(required)?;
+    let values = arguments.iter().cloned().collect::<Vec<_>>();
+    crate::context::add_test_task_code_coverage(runtime, &values)
+}
+
 /// `MexTask.forEachFile(sourceFiles, outputFolder, CommonSourceFiles=,
 /// Options=, Dependencies=, Description=)` (R2026a): a TaskGroup with one
 /// MexTask per source file, named and built after that file.

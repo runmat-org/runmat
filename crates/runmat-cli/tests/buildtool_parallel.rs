@@ -290,3 +290,56 @@ end
     assert!(position(&stdout, "** Done mex") < position(&stdout, "== Scheduled archive ("));
     position(&stdout, "    2 Tasks: 0 Failed, 0 Skipped");
 }
+
+/// `runmat buildtool -parallel` (the documented spelling) and
+/// `--parallel` run the same graph on the automatic parallel pool: t2, t4
+/// and t5 overlap, and t1 starts after its dependencies end.
+#[test]
+fn buildtool_parallel_command_line_flag_runs_the_graph_in_parallel() {
+    let workspace = TempDir::new().unwrap();
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .unwrap();
+    for (name, flag) in [("documented", "-parallel"), ("long", "--parallel")] {
+        let folder = project(root, name, GRAPH_BUILDFILE);
+        let output = Command::new(env!("CARGO_BIN_EXE_runmat"))
+            .current_dir(&folder)
+            .args([
+                "--color",
+                "never",
+                "--no-jit",
+                "--offline",
+                "buildtool",
+                flag,
+            ])
+            .env("RUNMAT_CONFIG", &config)
+            .env("RUNMAT_EXECUTION_STATE_DIR", root.join("execution-state"))
+            .env("RUNMAT_PACKAGE_CACHE_DIR", root.join("package-cache"))
+            .env("NO_GUI", "1")
+            .output()
+            .expect("runmat starts");
+        let (stdout, stderr) = text(&output);
+        assert!(
+            output.status.success(),
+            "{flag}\nstdout:\n{stdout}\nstderr:\n{stderr}"
+        );
+        position(&stdout, "** Done t1");
+        let (t1_start, _) = times(&folder, "t1");
+        let ends = ["t2", "t3", "t5"].map(|task| times(&folder, task).1);
+        assert!(
+            ends.iter().all(|end| *end <= t1_start + 1e-3),
+            "{flag}: t1 started before its dependencies ended\n{stdout}"
+        );
+        let starts = ["t2", "t4", "t5"].map(|task| times(&folder, task).0);
+        let spread = starts.iter().cloned().fold(f64::MIN, f64::max)
+            - starts.iter().cloned().fold(f64::MAX, f64::min);
+        assert!(
+            spread < 0.9,
+            "{flag}: independent tasks did not overlap (start spread {spread})\n{stdout}"
+        );
+    }
+}

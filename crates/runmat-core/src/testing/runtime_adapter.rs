@@ -215,7 +215,7 @@ async fn run_arguments(
     } else {
         None
     };
-    let (snapshot, filters, requested_coverage, runner_text) = snapshot_from_arguments(
+    let (snapshot, filters, (requested_coverage, strict), runner_text) = snapshot_from_arguments(
         compat,
         project.as_ref(),
         args,
@@ -259,6 +259,9 @@ async fn run_arguments(
             .install_project_handoff(project)
             .map_err(|error| runtime_error("RunMat:Testing:ProjectHandoff", error.to_string()))?;
     }
+    // `Strict`: a warning a test issues while this child session runs it
+    // records a verification failure for that test.
+    session.runtime_context().set_strict_tests(strict);
     let runtime = session
         .runtime_context()
         .clone()
@@ -463,7 +466,7 @@ async fn snapshot_from_arguments(
 ) -> runmat_runtime::BuiltinResult<(
     FrozenTestRunSnapshot,
     MatlabTestFilters,
-    bool,
+    (bool, bool),
     RunnerTextOutput,
 )> {
     use runmat_runtime::builtins::diagnostics::runtests::{
@@ -475,6 +478,7 @@ async fn snapshot_from_arguments(
         ResolvedTestTargets {
             targets: Vec::new(),
             coverage: false,
+            strict: false,
             filters: MatlabTestFilters::default(),
             runner_text: RunnerTextOutput::default(),
         }
@@ -487,6 +491,7 @@ async fn snapshot_from_arguments(
     let mut sources = BTreeMap::new();
     let filters = resolved.filters;
     let coverage = resolved.coverage;
+    let strict = resolved.strict;
     for case in resolved.targets {
         // Runtime read each selected source once. Freeze those exact bytes;
         // semantic discovery and execution must not reopen a mutable path.
@@ -540,7 +545,7 @@ async fn snapshot_from_arguments(
         Vec::new(),
     )
     .map_err(domain_error)?;
-    Ok((snapshot, filters, coverage, resolved.runner_text))
+    Ok((snapshot, filters, (coverage, strict), resolved.runner_text))
 }
 
 /// Project local factory entries into the frozen discovery path space. A

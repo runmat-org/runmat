@@ -33,6 +33,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "`Name` matches a complete discovered test name, `ProcedureName` matches the method, function, or section name alone, and `Tag` matches a declared tag. Each accepts `*` for zero or more characters and `?` for one character. Combine filters to keep only tests that meet every condition.",
                 "`runtests` uses the default `testrunner` reporting and recording settings. Set `OutputDetail=0` to suppress the console report. Set `LoggingLevel=0` to omit logged messages from both the report and `Details.DiagnosticRecord`; failed qualifications and uncaught exceptions still produce records. Both options accept a level from 0 through 4, its name, or a `matlab.automation.Verbosity` member.",
                 "`Coverage=true` enables the shared interpreter/JIT/WASM coverage collector. `CodeCoveragePlugin.forFolder` selects recursive or non-recursive coverage roots through the same policy.",
+                "`Strict=true` makes a warning a test issues while it runs a verification failure of that test. The default is `false`.",
                 "`UseParallel=false` is accepted. Product and CLI runners provide parallel process or Web Worker execution; in-function `UseParallel=true` remains unsupported."
             ]
         },

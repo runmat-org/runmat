@@ -390,7 +390,15 @@ pub(in crate::builtins::io::mat) fn convert_preflighted_value<'a, 'b>(
                 })
             }
             Value::ObjectArray(array) => {
-                if array.builtin_family().is_some() {
+                // A family array (such as an empty DiagnosticRecord array in a
+                // TestResult) stores like any object array when every element
+                // has the array's class; mixed classes have no MAT encoding.
+                let array_class = array.class_name().display_name().to_owned();
+                let homogeneous = array.data().iter().all(|element| match element {
+                    Value::Object(object) => object.class_name().display_name() == array_class,
+                    _ => false,
+                });
+                if array.builtin_family().is_some() && !homogeneous {
                     return Err(owner.error(
                         MatEncodingFailure::Unsupported,
                         "heterogeneous object arrays cannot be stored in the current MAT object-array format",
