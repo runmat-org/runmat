@@ -324,7 +324,8 @@ end
 /// waitfor.html: the three documented forms return in the browser when the
 /// app-control property already matches (Text, edit-field Value, Limits and
 /// check-box Value), and immediately for a deleted control, a closed Figure
-/// or an invalid handle.
+/// or an invalid handle. These outcomes need no foreground app input; a wait
+/// that would have to suspend in a run without that input reports it.
 #[wasm_bindgen_test(async)]
 async fn waitfor_documented_forms_return_in_a_browser_figure() {
     let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
@@ -355,6 +356,13 @@ waitfor(f);
 waitfor(f, 'Visible');
 waitfor(f, 'Visible', 'on');
 waitfor(98765);
+caught = false;
+try
+    waitfor(tf, 'Value', 'other');
+catch err
+    caught = strcmp(err.identifier, 'RunMat:waitfor:BrowserForegroundUnavailable');
+end
+assert(caught);
 caught = false;
 try
     waitfor('not a handle');

@@ -5609,6 +5609,9 @@ fn app_control_text_value_and_limits_waits_latch_matching_commits() {
                 .with_graphics_callback_queue(queue.downgrade()),
         );
         let _scope = runtime.enter();
+        // The test host admits public app constructors only for the runtime
+        // that owns its selected surface.
+        host.menu_owner.set(Some(runtime.local_identity()));
         let parent =
             futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
                 Some(runtime.clone()),

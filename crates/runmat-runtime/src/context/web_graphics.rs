@@ -41,6 +41,25 @@ fn foreground_wait_unavailable() -> RuntimeError {
     )
 }
 
+/// waitfor.html: when the property already has the requested value, or the
+/// object is already gone, waitfor returns at once. That outcome needs no
+/// Browser input driver, so a run without foreground app input (or a
+/// callback) still completes it. A wait that would have to suspend reports
+/// the missing driver.
+fn settled_without_input<'a, F>(
+    prepare: impl FnOnce() -> Result<(F, Box<dyn Fn() -> bool>), RuntimeError>,
+) -> Result<WebGraphicsWait<'a>, RuntimeError>
+where
+    F: Future<Output = Result<FigureWaitOutcome, RuntimeError>> + 'a,
+{
+    let (observer, complete) = prepare()?;
+    if complete() {
+        Ok(Box::pin(observer))
+    } else {
+        Err(foreground_wait_unavailable())
+    }
+}
+
 /// A newly mounted canvas issued by the selected embedding host. Its release
 /// closes only that mount, including if the first Figure never publishes.
 pub struct WebMountedAppSurface {
@@ -509,21 +528,20 @@ impl WebGraphicsAttachment {
                 .into_runtime_error_in_context(Some(runtime)));
         }
         self.0.check(runtime)?;
-        if !self.is_selected(runtime)
+        let driver = if !self.is_selected(runtime)
             || runtime.execution_assignment().is_some()
             || runtime.graphics_callback_mutation().is_some()
         {
-            return Err(foreground_wait_unavailable());
-        }
-        let (queue, flight) = self
-            .0
-            .callbacks
-            .upgrade()
-            .and_then(|queue| {
+            None
+        } else {
+            self.0.callbacks.upgrade().and_then(|queue| {
                 let flight = queue.selected_foreground_host_input(runtime)?;
                 Some((queue, flight))
             })
-            .ok_or_else(foreground_wait_unavailable)?;
+        };
+        let Some((queue, flight)) = driver else {
+            return settled_without_input(prepare);
+        };
         if !state::figure_scene_is_current(figure, scene) {
             return Err(wait_error(
                 "RunMat:waitfor:SelectedFigureRequired",
@@ -532,7 +550,7 @@ impl WebGraphicsAttachment {
         }
         let selected = self.0.live_figure(runtime, figure)?;
         if !self.0.accepts_foreground(&selected, &flight) {
-            return Err(foreground_wait_unavailable());
+            return settled_without_input(prepare);
         }
         let (observer, complete) = prepare()?;
         // The port checks the same immutable renderer binding/input epoch
