@@ -32,6 +32,7 @@ struct DocumentOrigins {
 struct DocumentReservation(Rc<RefCell<DocumentOrigins>>);
 
 impl DocumentReservation {
+    #[allow(clippy::result_large_err)]
     fn new(origins: Rc<RefCell<DocumentOrigins>>) -> Result<Self, RuntimeError> {
         let mut state = origins.borrow_mut();
         state.live.retain(LocalDocumentOrigin::is_running);
