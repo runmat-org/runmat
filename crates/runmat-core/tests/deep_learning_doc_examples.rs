@@ -23,13 +23,17 @@ fn session_doc_examples_execute() {
 
 /// A package class constructed through feval and through a direct call has
 /// the package-qualified class identity, with an implicit and with an
-/// explicit constructor. (Using both entry points for one implicit-constructor
-/// class in a session is a known open gap.)
+/// explicit constructor, including both entry points for one class in one
+/// session.
 #[test]
 fn package_class_identity_is_qualified() {
     let scripts = [
         ("feval", "a = feval('pkg.Thing');\nassert(strcmp(class(a), 'pkg.Thing') && a.Value == 3);\n"),
         ("direct", "b = pkg.Thing();\nassert(strcmp(class(b), 'pkg.Thing') && b.Value == 3);\n"),
+        (
+            "feval then direct",
+            "a = feval('pkg.Thing');\nb = pkg.Thing();\nc = feval('pkg.Thing');\nassert(strcmp(class(a), 'pkg.Thing') && strcmp(class(b), 'pkg.Thing') && strcmp(class(c), 'pkg.Thing') && b.Value == 3);\n",
+        ),
         (
             "explicit constructor",
             "a = feval('pkg.Made', 5);\nb = pkg.Made(6);\nassert(strcmp(class(a), 'pkg.Made') && strcmp(class(b), 'pkg.Made') && a.Value == 5 && b.Value == 6);\n",
@@ -42,6 +46,86 @@ fn package_class_identity_is_qualified() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Builtins calling methods of user classes through a session, with the
+/// classes inline in the script and as class files on the current folder
+/// (the browser loads classes the second way): minibatchqueue and readall
+/// over custom datastores, feval/arrayfun/cellfun over a user method.
+#[test]
+fn builtins_call_user_class_methods_in_a_session() {
+    let scripts = [
+        (
+            "subsettable datastore",
+            doc_examples::MINIBATCHQUEUE_READS_A_SUBSETTABLE_CUSTOM_DATASTORE,
+        ),
+        (
+            "lazy minibatchqueue",
+            doc_examples::MINIBATCHQUEUE_READS_CUSTOM_DATASTORES_LAZILY,
+        ),
+        (
+            "feval/arrayfun/cellfun",
+            doc_examples::BUILTINS_CALL_USER_CLASS_METHODS,
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (label, script) in scripts {
+        for class_files in [false, true] {
+            if let Err(message) = run_class_script(script, class_files) {
+                failures.push(format!("{label} (class files: {class_files}): {message}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+fn run_class_script(script: &'static str, class_files: bool) -> Result<(), String> {
+    std::thread::Builder::new()
+        .stack_size(256 * 1024 * 1024)
+        .spawn(move || {
+            let _folder = CURRENT_FOLDER.lock().unwrap_or_else(|e| e.into_inner());
+            std::env::set_current_dir(std::env::temp_dir()).expect("leave the removed folder");
+            gc_test_context(|| {
+                let directory = tempfile::TempDir::new().expect("folder");
+                let mut parts = script.split("\nclassdef ");
+                let statements = parts.next().expect("statements");
+                let body = if class_files {
+                    for class in parts {
+                        let name = class
+                            .split(|c: char| !c.is_alphanumeric() && c != '_')
+                            .next()
+                            .expect("class name");
+                        std::fs::write(
+                            directory.path().join(format!("{name}.m")),
+                            format!("classdef {class}"),
+                        )
+                        .expect("class file");
+                    }
+                    statements.to_string()
+                } else {
+                    script.to_string()
+                };
+                let folder = directory.path().to_string_lossy().replace('\'', "''");
+                let mut session =
+                    RunMatSession::with_options(false, false).expect("create session");
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("session test runtime");
+                let _entered = runtime.enter();
+                let program = format!("cd('{folder}');\n{body}");
+                match runmat_core::execute_text_request_for_testing(&mut session, &program) {
+                    Err(error) => Err(format!("{error:?}")),
+                    Ok(result) => match &result.error {
+                        Some(error) => Err(format!("{error:?}")),
+                        None => Ok(()),
+                    },
+                }
+            })
+        })
+        .expect("spawn")
+        .join()
+        .unwrap_or_else(|_| Err("thread panicked".into()))
 }
 
 static CURRENT_FOLDER: std::sync::Mutex<()> = std::sync::Mutex::new(());

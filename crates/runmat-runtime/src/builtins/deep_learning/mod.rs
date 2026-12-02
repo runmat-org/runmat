@@ -2,6 +2,7 @@
 // Projection schema: runmat-builtin-module-composition-projection/v6
 
 mod arguments;
+pub(crate) mod assemble;
 pub(crate) mod autodiff;
 mod class_registration;
 mod contracts;

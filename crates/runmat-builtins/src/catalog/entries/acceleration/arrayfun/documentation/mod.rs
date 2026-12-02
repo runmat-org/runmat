@@ -21,7 +21,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
             "`UniformOutput` defaults to true. Every invocation must then return one scalar, and the results must have one compatible class. Double, single, logical, complex, and all eight fixed-width integer classes retain their supported representation.",
             "Set `UniformOutput` to false to keep each callback result in a cell. `ErrorHandler` receives an error structure followed by the scalar arguments for the failed position. RunMat currently supports one callback output per invocation.",
             "An empty input produces an empty result with the planned output shape. When the callback's result class is statically known, analysis retains that class even though no callback invocation runs.",
-            "Numeric, logical, character, string, and complex arrays are supported. Multiple callback outputs and cell, structure, and user-object inputs are not yet supported by `arrayfun`.",
+            "Numeric, logical, character, string, complex and object arrays are supported. An object array passes one object per element, so `arrayfun(@area, shapes)` calls the `area` method of each element of `shapes`. Multiple callback outputs and cell and structure inputs are not yet supported by `arrayfun`.",
         ],
     },
     BuiltinDocumentationSection {

@@ -303,6 +303,55 @@ fn selected_method_kind(
     else {
         return Ok(None);
     };
+    resolved_selected_method(facts, method, method_name)
+}
+
+/// An instance method of a selected receiver, called by a framework
+/// base-class method running on that receiver (for example the subset
+/// method a custom datastore inherits from matlab.io.datastore.Subsettable,
+/// which calls the subclass's protected subsetByReadIndices). The base class
+/// declares the method, so the call has protected access to the receiver's
+/// own implementation; private methods stay private to their class.
+pub(crate) fn resolve_receiver_scope_method(
+    base: &Value,
+    method_name: &MethodName,
+) -> Result<Option<ResolvedObjectMethod>, RuntimeError> {
+    let Some(facts) = selected_receiver_facts(base)? else {
+        return Ok(None);
+    };
+    let projection = crate::class_registry::checked_receiver_facts(&facts)?;
+    let name = method_name.display_name();
+    let Some(method) = facts.method_named(name) else {
+        return Ok(None);
+    };
+    DeclaredMethodKind::Instance.validate(method.owner.is_static, name)?;
+    if method.is_abstract {
+        return Err(semantic_error(
+            "MethodAbstract",
+            format!("Method '{name}' is abstract"),
+        ));
+    }
+    let permitted = match method.access {
+        runmat_types::MemberAccess::Public => true,
+        runmat_types::MemberAccess::Protected => {
+            projection.class_is_or_subclass(facts.class(), &method.owner.declaring_class)
+        }
+        runmat_types::MemberAccess::Private => false,
+    };
+    if !permitted {
+        return Err(semantic_error(
+            "MethodPrivate",
+            format!("Method '{name}' is private"),
+        ));
+    }
+    resolved_selected_method(&facts, method, method_name)
+}
+
+fn resolved_selected_method(
+    facts: &Rc<SelectedObjectClassFacts>,
+    method: &SelectedObjectMethod,
+    method_name: &MethodName,
+) -> Result<Option<ResolvedObjectMethod>, RuntimeError> {
     let target = if let Some(builtin) = method.host_builtin.as_ref() {
         ResolvedObjectMethodTarget::SelectedHost(Rc::clone(facts), builtin.clone())
     } else {

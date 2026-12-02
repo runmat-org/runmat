@@ -829,6 +829,9 @@ pub(crate) async fn preview_builtin(
 ) -> BuiltinResult<Value> {
     const PREVIEW: &str = "preview";
     outputs(requested, 1, PREVIEW)?;
+    if custom::custom(&ds).is_some() {
+        return custom::preview(runtime.as_ref(), &ds, PREVIEW).await;
+    }
     let (handle, kind) = handle(&ds, PREVIEW)?;
     let object = snapshot(handle, PREVIEW)?;
     let total = count(&ds, PREVIEW)?;

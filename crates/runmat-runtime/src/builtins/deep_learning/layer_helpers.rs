@@ -57,7 +57,10 @@ pub(in crate::builtins) fn layer_object(
         owned_properties
             .extend(port_properties(kind, function)?.map(|(name, value)| (name.into(), value)));
         character_row(&name)
-    } else if kind == DeepLearningLayerKind::Gru || kind.has_numbered_data_inputs() {
+    } else if kind == DeepLearningLayerKind::Gru
+        || kind == DeepLearningLayerKind::OnnxPlaceholder
+        || kind.has_numbered_data_inputs()
+    {
         character_row(&name)
     } else {
         Value::string(name)

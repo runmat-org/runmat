@@ -684,7 +684,7 @@ end
 /// (https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.io.datastore.imagedatastore.html).
 /// FileSet is a native-session class, so this example runs natively only.
 #[test]
-#[ignore = "open: FileSet needs a pinned project input view, which execute_source does not provide; the FileSet route runs in the parquet FileSet harness only"]
+#[ignore = "FileSet binds files of a pinned input, which execute_source does not provide; runmat-runtime deep_learning::tests::file_set runs imageDatastore(FileSet) and minibatchqueue in a pinned input scope"]
 fn image_datastore_reads_a_file_set() {
     let directory = tempfile::tempdir().unwrap();
     let folder = directory.path().to_string_lossy().replace('\'', "''");
@@ -1315,83 +1315,22 @@ fn adamupdate_updates_dlnetwork_learnables_and_containers() {
 /// "background" PreprocessingEnvironment.
 #[test]
 fn minibatchqueue_reads_a_subsettable_custom_datastore() {
-    execute_source(
-        r#"
-ds = SquareDatastore(5);
-assert(isa(ds, 'matlab.io.Datastore') && isa(ds, 'matlab.io.datastore.Subsettable'));
-assert(isequal(readall(ds), (1:5)'.^2));
-assert(numpartitions(ds) == 5);
-assert(isequal(readall(subset(ds, [2 4])), [4; 16]));
-assert(isequal(readall(partition(ds, 2, 2)), [16; 25]));
-shuffled = readall(shuffle(ds));
-assert(isequal(sort(shuffled), (1:5)'.^2));
-q = minibatchqueue(ds, MiniBatchSize=2, OutputAsDlarray=false, OutputEnvironment="cpu");
-b = next(q);
-assert(numel(b) == 2 && isequal(b(:), [1; 4]));
-q = minibatchqueue(ds, MiniBatchSize=2, OutputAsDlarray=false, PreprocessingEnvironment="background");
-assert(hasdata(q));
-counter = CountDatastore();
-q = minibatchqueue(counter, MiniBatchSize=3, OutputAsDlarray=false);
-b = next(q);
-assert(isequal(b(:), [1; 2; 3]));
-try
-    minibatchqueue(counter, PreprocessingEnvironment="background");
-    error('test:refused', 'a datastore that is not subsettable was accepted');
-catch err
-    assert(contains(err.message, 'Subsettable'), err.message);
-end
+    execute_source(doc_examples::MINIBATCHQUEUE_READS_A_SUBSETTABLE_CUSTOM_DATASTORE).unwrap();
+}
 
-classdef SquareDatastore < matlab.io.Datastore & matlab.io.datastore.Subsettable
-    properties
-        Values
-        Cursor = 1
-    end
-    methods
-        function ds = SquareDatastore(n)
-            ds.Values = (1:n)'.^2;
-        end
-        function tf = hasdata(ds)
-            tf = ds.Cursor <= numel(ds.Values);
-        end
-        function data = read(ds)
-            data = ds.Values(ds.Cursor);
-            ds.Cursor = ds.Cursor + 1;
-        end
-        function reset(ds)
-            ds.Cursor = 1;
-        end
-        function n = numobservations(ds)
-            n = numel(ds.Values);
-        end
-    end
-    methods (Access = protected)
-        function sub = subsetByReadIndices(ds, indices)
-            sub = SquareDatastore(0);
-            sub.Values = ds.Values(indices);
-        end
-    end
-end
+/// minibatchqueue reads a custom datastore only as it needs mini-batches:
+/// a datastore that is not subsettable as a stream of reads, a subsettable
+/// one through subsetByReadIndices of the selected observations. preview of a
+/// custom datastore returns the first eight rows from a copy.
+#[test]
+fn minibatchqueue_reads_custom_datastores_lazily() {
+    execute_source(doc_examples::MINIBATCHQUEUE_READS_CUSTOM_DATASTORES_LAZILY).unwrap();
+}
 
-classdef CountDatastore < matlab.io.Datastore
-    properties
-        Cursor = 1
-    end
-    methods
-        function tf = hasdata(ds)
-            tf = ds.Cursor <= 4;
-        end
-        function data = read(ds)
-            data = ds.Cursor;
-            ds.Cursor = ds.Cursor + 1;
-        end
-        function reset(ds)
-            ds.Cursor = 1;
-        end
-    end
-end
-"#,
-    )
-    .unwrap();
+/// feval, arrayfun and cellfun call a method of a user class.
+#[test]
+fn builtins_call_user_class_methods() {
+    execute_source(doc_examples::BUILTINS_CALL_USER_CLASS_METHODS).unwrap();
 }
 
 /// An indexing error through a variable that shadows a function (here

@@ -25,6 +25,7 @@ use crate::{
     execution::RootedValue,
 };
 
+mod sequence;
 mod spatial;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "import/spatial_fixture.rs"]
@@ -63,6 +64,8 @@ enum OutputLayer {
 enum Format {
     Bc,
     Bcss,
+    /// Time, batch, channel: an ONNX `[T N C]` sequence.
+    Tbc,
 }
 
 #[derive(Default)]
@@ -73,6 +76,7 @@ struct Options<'a> {
     output_format: Option<Format>,
     image_input_size: Option<ImageInputSize>,
     classes: Option<&'a Value>,
+    namespace: Option<String>,
 }
 
 fn fail(function: &'static str, message: impl std::fmt::Display) -> crate::RuntimeError {
@@ -177,10 +181,11 @@ fn parse_options<'a>(
                     "" => None,
                     "BC" => Some(Format::Bc),
                     "BCSS" => Some(Format::Bcss),
+                    "TBC" => Some(Format::Tbc),
                     _ => {
                         return Err(unsupported(
                             function,
-                            format!("{key} supports a single BC or BCSS format"),
+                            format!("{key} supports a single BC, BCSS or TBC format"),
                         ))
                     }
                 };
@@ -195,11 +200,20 @@ fn parse_options<'a>(
             }
             "namespace" => {
                 let name = scalar_text(value, function)?;
-                if name.is_empty() {
-                    return Err(fail(function, "Namespace must be nonempty"));
+                if name.is_empty()
+                    || !name.split('.').all(|part| {
+                        part.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+                            && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    })
+                {
+                    return Err(fail(
+                        function,
+                        "Namespace must be a valid namespace name, such as myLayers or my.layers",
+                    ));
                 }
-                // All admitted operators map to existing layers; there are no
-                // custom-operator files to publish in this namespace.
+                // Generated custom layers (Flatten feeding Softmax in a
+                // sequence model) are written to +Namespace.
+                options.namespace = Some(name);
             }
             "foldconstants" => {
                 if !matches!(
@@ -258,9 +272,113 @@ pub(super) async fn from_file(
     let graph = read::model(&bytes).map_err(|error| decode_error(function, error))?;
     let plan = admit_graph(&graph, &options, kind, function)?;
     cancellation(runtime, function)?;
-    let result = publish(plan, kind, options.target, runtime, function)?;
+    let model_file = Path::new(&file)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| file.clone());
+    let namespace = options
+        .namespace
+        .clone()
+        .unwrap_or_else(|| default_namespace(&model_file));
+    let prebuilt = prebuilt_layers(runtime, &plan, &namespace, &model_file, function).await?;
+    cancellation(runtime, function)?;
+    for layer in &plan {
+        if let Layer::Placeholder(output) = &layer.layer {
+            crate::warnings::emit(crate::warnings::WarningRequest {
+                builtin: function,
+                identifier: "RunMat:importONNXLayers:PlaceholderLayers",
+                message: &sequence::unknown_output_warning(output),
+                show_identifier: false,
+            })?;
+        }
+    }
+    let result = publish(plan, prebuilt, kind, options.target, runtime, function)?;
     cancellation(runtime, function)?;
     Ok(result)
+}
+
+/// The default Namespace: the model file name without its extension, made
+/// a valid name ('lstmNet.onnx' gives lstmNet).
+fn default_namespace(model_file: &str) -> String {
+    let stem = Path::new(model_file)
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut name: String = stem
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    if !name.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
+        name.insert(0, 'x');
+    }
+    name
+}
+
+/// Builds the layers that come from a constructor call rather than a plain
+/// layer object: lstmLayer (through its builtin, so the object has every
+/// constructor default) and the generated custom layer classes, which are
+/// written to `+namespace` first. Keyed by layer name.
+async fn prebuilt_layers(
+    runtime: Option<&RuntimeContext>,
+    plan: &[NamedLayer],
+    namespace: &str,
+    model_file: &str,
+    function: &'static str,
+) -> BuiltinResult<BTreeMap<String, Value>> {
+    let mut built = BTreeMap::new();
+    let mut generated = Vec::new();
+    for named in plan {
+        match &named.layer {
+            Layer::Lstm(lstm) => {
+                let text = |text: &str| Value::string(text);
+                let args = [
+                    Value::Num(lstm.hidden as f64),
+                    text("Name"),
+                    text(&named.name),
+                    text("OutputMode"),
+                    text("last"),
+                    text("InputWeights"),
+                    Value::Tensor(lstm.input_weights.clone()),
+                    text("RecurrentWeights"),
+                    Value::Tensor(lstm.recurrent_weights.clone()),
+                    text("Bias"),
+                    Value::Tensor(lstm.bias.clone()),
+                ];
+                let result = match runtime {
+                    Some(runtime) => {
+                        crate::call_feval_async_with_outputs_in_context(
+                            runtime,
+                            text("lstmLayer"),
+                            &args,
+                            1,
+                        )
+                        .await
+                    }
+                    None => crate::call_feval_async_with_outputs(text("lstmLayer"), &args, 1).await,
+                }?;
+                built.insert(
+                    named.name.clone(),
+                    match result.value() {
+                        Value::OutputList(values) if values.len() == 1 => values[0].clone(),
+                        other => other.clone(),
+                    },
+                );
+            }
+            Layer::Generated(class) => generated.push(model::generated_layers::GeneratedLayer {
+                name: named.name.clone(),
+                class: class.clone(),
+                source: sequence::flatten_to_softmax_source(class, namespace, model_file),
+            }),
+            _ => {}
+        }
+    }
+    let objects =
+        model::generated_layers::write_and_construct(runtime, namespace, &generated, function)
+            .await?;
+    for (layer, object) in generated.into_iter().zip(objects) {
+        built.insert(layer.name, object);
+    }
+    Ok(built)
 }
 
 fn cancellation(runtime: Option<&RuntimeContext>, function: &'static str) -> BuiltinResult<()> {
@@ -279,6 +397,8 @@ fn cancellation(runtime: Option<&RuntimeContext>, function: &'static str) -> Bui
 enum Geometry {
     Feature(usize),
     Image([usize; 3]), // Height, width, channels.
+    /// Channels of an ONNX `[T N C]` sequence.
+    Sequence(usize),
 }
 
 impl Geometry {
@@ -332,7 +452,7 @@ impl Geometry {
     fn feature(self, operator: &str, function: &'static str) -> BuiltinResult<usize> {
         match self {
             Self::Feature(width) => Ok(width),
-            Self::Image(_) => Err(unsupported(
+            Self::Image(_) | Self::Sequence(_) => Err(unsupported(
                 function,
                 format!("{operator} requires a rank-2 BC tensor"),
             )),
@@ -343,6 +463,7 @@ impl Geometry {
         match self {
             Self::Feature(_) => Format::Bc,
             Self::Image(_) => Format::Bcss,
+            Self::Sequence(_) => Format::Tbc,
         }
     }
 
@@ -365,6 +486,7 @@ impl Geometry {
         let expected = match self {
             Self::Feature(width) => [width, 0, 0],
             Self::Image([height, width, channels]) => [channels, height, width],
+            Self::Sequence(_) => return false,
         };
         let expected = &expected[..if self.format() == Format::Bc { 1 } else { 3 }];
         declared.len() == expected.len()
@@ -402,13 +524,32 @@ enum Layer {
     Relu,
     Elu(f64),
     Softmax,
+    Dropout(f64),
+    /// Element-wise sum of N data tensors (ONNX Add, Sum).
+    Addition(usize),
+    /// Channel concatenation of N data tensors (ONNX Concat).
+    Concatenation(usize),
     Classification(Value),
     Regression,
+    /// A recurrent MatMul: a fully connected layer without bias.
+    RecurrentDense(Tensor),
+    /// The Add after a recurrent MatMul: offset per channel.
+    ElementwiseAffine(Tensor),
+    Lstm(sequence::Lstm),
+    /// A generated custom layer class (without namespace), built before
+    /// publication.
+    Generated(String),
+    /// An output layer the importer cannot create: findPlaceholderLayers
+    /// lists it and assembleNetwork refuses it. Holds the ONNX graph
+    /// output name.
+    Placeholder(String),
 }
 
 struct NamedLayer {
     name: String,
     layer: Layer,
+    /// The layers that feed this layer, in input order.
+    inputs: Vec<String>,
 }
 
 fn normalize_name(base: &str, fallback: &str, used: &mut BTreeSet<String>) -> String {
@@ -463,8 +604,16 @@ fn admit_graph(
             "the ONNX model must have one data input and one output",
         ));
     };
+    // ONNX sequence models take `[T N C]`; the batch is the second axis.
+    let sequence_input = matches!(input.dims.as_slice(), [_, _, Some(_)])
+        && !matches!(options.input_format, Some(Format::Bcss));
+    let input_dims = if sequence_input {
+        &input.dims[1..]
+    } else {
+        input.dims.as_slice()
+    };
     let ([input_batch, input_shape @ ..], [output_batch, output_shape @ ..]) =
-        (input.dims.as_slice(), output.dims.as_slice())
+        (input_dims, output.dims.as_slice())
     else {
         return Err(unsupported(
             function,
@@ -482,23 +631,78 @@ fn admit_graph(
             "incompatible ONNX batch dimensions or element classes",
         ));
     }
-    let mut geometry =
-        Geometry::from_input(input_shape, options.image_input_size.as_ref(), function)?;
+    let geometry = match input_shape {
+        [Some(channels)] if sequence_input && (1..=1_000_000).contains(channels) => {
+            Geometry::Sequence(*channels)
+        }
+        _ if sequence_input => {
+            return Err(fail(
+                function,
+                "ONNX sequence input channels exceed the reader limit",
+            ))
+        }
+        _ => Geometry::from_input(input_shape, options.image_input_size.as_ref(), function)?,
+    };
     geometry.check_format(options.input_format, "InputDataFormats", function)?;
     let mut used = BTreeSet::new();
+    let input_layer = normalize_name(input.name, "input", &mut used);
     let mut layers = vec![NamedLayer {
-        name: normalize_name(input.name, "input", &mut used),
+        name: input_layer.clone(),
         layer: Layer::Input(geometry),
+        inputs: Vec::new(),
     }];
-    let mut data = input.name;
-    let mut produced = BTreeSet::from([data]);
+    // The layer that produces each data tensor, and the tensor's geometry.
+    // A tensor may feed several layers (a branch); Add, Concat and Sum join
+    // branches.
+    let mut sources: BTreeMap<&str, (String, Geometry)> =
+        BTreeMap::from([(input.name, (input_layer, geometry))]);
+    let mut produced = BTreeSet::from([input.name]);
     let mut remaining_bytes = read::MODEL_BYTES;
-    let mut follows_matmul = false;
+    // The output tensor of the last MatMul, while it is the newest layer.
+    let mut matmul_output: Option<&str> = None;
     let mut tensors = Tensors {
         inline: &graph.initializers,
         constants: BTreeMap::new(),
     };
-    for node in &graph.nodes {
+    // Outputs of Softmax nodes fused into a generated Flatten→Softmax layer.
+    let mut fused = BTreeSet::new();
+    for (index, node) in graph.nodes.iter().enumerate() {
+        if node.op == "LSTM" {
+            let Some((source, Geometry::Sequence(channels))) = node
+                .inputs
+                .first()
+                .and_then(|name| sources.get(name))
+                .cloned()
+            else {
+                return Err(unsupported(
+                    function,
+                    "LSTM requires the ONNX sequence input of the graph",
+                ));
+            };
+            let (lstm, hidden_state) = sequence::lstm(
+                node,
+                &tensors,
+                channels,
+                input.dtype,
+                &mut remaining_bytes,
+                function,
+            )?;
+            if !produced.insert(hidden_state) || graph.initializers.contains_key(hidden_state) {
+                return Err(fail(
+                    function,
+                    "ONNX graph must assign each tensor name exactly once",
+                ));
+            }
+            let name = normalize_name(node.name, hidden_state, &mut used);
+            sources.insert(hidden_state, (name.clone(), Geometry::Feature(lstm.hidden)));
+            layers.push(NamedLayer {
+                name,
+                layer: Layer::Lstm(lstm),
+                inputs: vec![source],
+            });
+            matmul_output = None;
+            continue;
+        }
         let [result] = node.outputs.as_slice() else {
             return Err(unsupported(
                 function,
@@ -530,43 +734,157 @@ fn admit_graph(
             tensors.constants.insert(*result, tensor);
             continue;
         }
+        if fused.contains(result) {
+            continue;
+        }
+        if node.op == "Flatten" && sequence_input {
+            // In a sequence model, Flatten feeding Softmax becomes one
+            // generated custom layer (R2026a: Flatten_To_SoftmaxLayer1005).
+            let Some((source, Geometry::Feature(width))) = node
+                .inputs
+                .first()
+                .and_then(|name| sources.get(name))
+                .cloned()
+            else {
+                return Err(unsupported(
+                    function,
+                    "Flatten in a sequence model requires feature data",
+                ));
+            };
+            let mut attrs = node.attributes.clone();
+            if node.inputs.len() != 1 || integer(&mut attrs, "axis", 1, function)? != 1 {
+                return Err(unsupported(
+                    function,
+                    "only Flatten along the batch boundary (axis=1) is supported",
+                ));
+            }
+            no_attributes(attrs, node, function)?;
+            let consumers = graph.nodes[index + 1..]
+                .iter()
+                .filter(|other| other.inputs.contains(result))
+                .collect::<Vec<_>>();
+            let [softmax] = consumers.as_slice() else {
+                return Err(unsupported(
+                    function,
+                    "Flatten in a sequence model must feed exactly one Softmax",
+                ));
+            };
+            let [softmax_output] = softmax.outputs.as_slice() else {
+                return Err(fail(function, "Softmax must have one output"));
+            };
+            let mut softmax_attrs = softmax.attributes.clone();
+            let axis = integer(
+                &mut softmax_attrs,
+                "axis",
+                if graph.opset >= 13 { -1 } else { 1 },
+                function,
+            )?;
+            if softmax.op != "Softmax" || softmax.inputs.len() != 1 || !matches!(axis, -1 | 1) {
+                return Err(unsupported(
+                    function,
+                    "Flatten in a sequence model must feed a channel Softmax",
+                ));
+            }
+            no_attributes(softmax_attrs, softmax, function)?;
+            let class = sequence::flatten_to_softmax_class(graph.nodes.len());
+            let name = normalize_name(&class, &class, &mut used);
+            fused.insert(*softmax_output);
+            sources.insert(*result, (name.clone(), Geometry::Feature(width)));
+            sources.insert(*softmax_output, (name.clone(), Geometry::Feature(width)));
+            layers.push(NamedLayer {
+                name,
+                layer: Layer::Generated(class),
+                inputs: vec![source],
+            });
+            matmul_output = None;
+            continue;
+        }
+        let data_inputs = node
+            .inputs
+            .iter()
+            .filter_map(|name| sources.get(name).map(|source| (*name, source.clone())))
+            .collect::<Vec<_>>();
+        if matches!(node.op, "Add" | "Sum" | "Concat")
+            && data_inputs.len() >= 2
+            && data_inputs.len() == node.inputs.len()
+        {
+            let name = normalize_name(node.name, result, &mut used);
+            let (layer, joined) = join(node, graph.opset, &data_inputs, function)?;
+            sources.insert(*result, (name.clone(), joined));
+            layers.push(NamedLayer {
+                name,
+                layer,
+                inputs: data_inputs
+                    .into_iter()
+                    .map(|(_, (layer, _))| layer)
+                    .collect(),
+            });
+            matmul_output = None;
+            continue;
+        }
         if node.op == "Add" {
-            if !follows_matmul || graph.opset < 7 || !node.attributes.is_empty() {
+            if graph.opset < 7 || !node.attributes.is_empty() {
                 return Err(unsupported(
                     function,
                     "only a constant channel bias directly after MatMul is supported for Add",
                 ));
             }
-            let constant_name = match node.inputs.as_slice() {
-                [left, right] if *left == data => *right,
-                [left, right] if *right == data => *left,
-                _ => {
-                    return Err(unsupported(
-                        function,
-                        "Add must combine the MatMul output and an inline bias",
-                    ))
-                }
+            let (data, constant_name) = match node.inputs.as_slice() {
+                [left, right] if Some(*left) == matmul_output => (*left, *right),
+                [left, right] if Some(*right) == matmul_output => (*right, *left),
+                _ => return Err(unsupported(
+                    function,
+                    "Add must combine two data tensors, or the MatMul output and an inline bias",
+                )),
             };
+            let source = sources[data].clone();
+            let geometry = source.1;
             let constant = initializer(&tensors, node.op, constant_name, input.dtype, function)?;
             let width = geometry.feature(node.op, function)?;
             charge(&mut remaining_bytes, Some(width), input.dtype, function)?;
+            if sequence_input {
+                // R2026a keeps the recurrent bias Add as its own
+                // Elementwise Affine layer ('fc_Add').
+                let name = normalize_name(node.name, result, &mut used);
+                layers.push(NamedLayer {
+                    name: name.clone(),
+                    layer: Layer::ElementwiseAffine(feature_vector(constant, width, function)?),
+                    inputs: vec![source.0],
+                });
+                matmul_output = None;
+                sources.insert(*result, (name, geometry));
+                continue;
+            }
             let Some(Layer::Dense { bias, .. }) = layers.last_mut().map(|layer| &mut layer.layer)
             else {
                 unreachable!("MatMul becomes a dense layer");
             };
             *bias = feature_vector(constant, width, function)?;
-            follows_matmul = false;
-            data = result;
+            matmul_output = None;
+            sources.insert(*result, source);
             continue;
         }
-        if node.inputs.first() != Some(&data) {
+        let Some((source, mut geometry)) = node
+            .inputs
+            .first()
+            .and_then(|name| sources.get(name))
+            .cloned()
+        else {
             return Err(unsupported(
                 function,
-                format!("{} does not consume the previous data tensor", node.op),
+                format!("{} does not consume a data tensor of the graph", node.op),
+            ));
+        };
+        if node.inputs[1..]
+            .iter()
+            .any(|name| sources.contains_key(name))
+        {
+            return Err(unsupported(
+                function,
+                format!("{} takes one data tensor", node.op),
             ));
         }
-        data = result;
-        follows_matmul = node.op == "MatMul";
+        matmul_output = (node.op == "MatMul").then_some(*result);
         let layer = match node.op {
             "Gemm" | "MatMul" => {
                 let (weights, bias) = dense(
@@ -578,7 +896,11 @@ fn admit_graph(
                     function,
                 )?;
                 geometry = Geometry::Feature(weights.shape()[0]);
-                Layer::Dense { weights, bias }
+                if sequence_input && node.op == "MatMul" {
+                    Layer::RecurrentDense(weights)
+                } else {
+                    Layer::Dense { weights, bias }
+                }
             }
             "Flatten" => {
                 if node.inputs.len() != 1 {
@@ -658,6 +980,7 @@ fn admit_graph(
                         let channel_softmax = match geometry {
                             Geometry::Feature(_) => matches!(axis, -1 | 1),
                             Geometry::Image(_) => graph.opset >= 13 && matches!(axis, -3 | 1),
+                            Geometry::Sequence(_) => false,
                         };
                         if !channel_softmax {
                             return Err(unsupported(
@@ -669,12 +992,14 @@ fn admit_graph(
                     }
                     _ => {
                         no_attributes(attrs, node, function)?;
+                        sources.insert(*result, (source, geometry));
                         continue;
                     }
                 };
                 no_attributes(attrs, node, function)?;
                 layer
             }
+            "Dropout" => dropout(node, graph.opset, &tensors, function)?,
             _ => {
                 return Err(unsupported(
                     function,
@@ -686,14 +1011,66 @@ fn admit_graph(
             }
         };
         let name = normalize_name(node.name, result, &mut used);
-        layers.push(NamedLayer { name, layer });
+        sources.insert(*result, (name.clone(), geometry));
+        layers.push(NamedLayer {
+            name,
+            layer,
+            inputs: vec![source],
+        });
     }
-    geometry.check_format(options.output_format, "OutputDataFormats", function)?;
-    if data != output.name || !geometry.matches_output(output_shape) {
+    let Some((terminal, geometry)) = sources.get(output.name).cloned() else {
         return Err(fail(
             function,
             "ONNX graph output does not match the terminal tensor and dimensions",
         ));
+    };
+    geometry.check_format(options.output_format, "OutputDataFormats", function)?;
+    if !geometry.matches_output(output_shape) {
+        return Err(fail(
+            function,
+            "ONNX graph output does not match the terminal tensor and dimensions",
+        ));
+    }
+    // Every layer feeds another layer or the graph output: an unused branch
+    // has no network output to publish.
+    let consumed = layers
+        .iter()
+        .flat_map(|layer| layer.inputs.iter())
+        .collect::<BTreeSet<_>>();
+    if let Some(unused) = layers
+        .iter()
+        .find(|layer| layer.name != terminal && !consumed.contains(&layer.name))
+    {
+        return Err(unsupported(
+            function,
+            format!(
+                "layer '{}' feeds neither another layer nor the graph output",
+                unused.name
+            ),
+        ));
+    }
+    // A sequence model's output format is unknown unless the caller states
+    // it: importONNXLayers then ends in a placeholder output layer.
+    if options.target == Target::Dag
+        && sequence_input
+        && options.output.is_none()
+        && options.output_format.is_none()
+    {
+        if matches!(result, ResultKind::Network) {
+            return Err(unsupported(
+                function,
+                format!(
+                    "cannot create an output layer for the ONNX network output '{}' because its data format is unknown; pass OutputDataFormats or OutputLayerType",
+                    output.name
+                ),
+            ));
+        }
+        layers.push(NamedLayer {
+            name: normalize_name(&format!("OutputLayer_{}", output.name), "output", &mut used),
+            layer: Layer::Placeholder(output.name.to_owned()),
+            inputs: vec![terminal],
+        });
+        return Ok(layers);
     }
     if options.target == Target::Dag {
         let Geometry::Feature(width) = geometry else {
@@ -746,9 +1123,142 @@ fn admit_graph(
         layers.push(NamedLayer {
             name: normalize_name(&format!("{prefix}{}", output.name), "output", &mut used),
             layer,
+            inputs: vec![terminal],
         });
     }
     Ok(layers)
+}
+
+/// A layer that joins the data tensors `inputs`: Add and Sum become an
+/// addition layer of tensors with equal sizes; Concat along the channel
+/// axis becomes a depth concatenation layer.
+fn join(
+    node: &read::Node<'_>,
+    opset: i64,
+    inputs: &[(&str, (String, Geometry))],
+    function: &'static str,
+) -> BuiltinResult<(Layer, Geometry)> {
+    let geometries = inputs.iter().map(|(_, (_, geometry))| *geometry);
+    let first = inputs[0].1 .1;
+    let mut attrs = node.attributes.clone();
+    if node.op != "Concat" {
+        no_attributes(attrs, node, function)?;
+        if geometries
+            .clone()
+            .any(|geometry| !same_geometry(geometry, first))
+        {
+            return Err(unsupported(
+                function,
+                format!("{} inputs must have equal sizes", node.op),
+            ));
+        }
+        return Ok((Layer::Addition(inputs.len()), first));
+    }
+    let axis = integer(&mut attrs, "axis", i64::MIN, function)?;
+    no_attributes(attrs, node, function)?;
+    let negative_channel = match first {
+        Geometry::Feature(_) => -1,
+        Geometry::Image(_) => -3,
+        Geometry::Sequence(_) => {
+            return Err(unsupported(
+                function,
+                "Concat of sequence data is not supported",
+            ))
+        }
+    };
+    if axis != 1 && !(opset >= 11 && axis == negative_channel) {
+        return Err(unsupported(
+            function,
+            "only Concat along the channel axis is supported",
+        ));
+    }
+    let joined = match first {
+        Geometry::Feature(_) => {
+            let mut width = 0usize;
+            for geometry in geometries {
+                let Geometry::Feature(next) = geometry else {
+                    return Err(unsupported(function, "Concat inputs must have equal ranks"));
+                };
+                width = width
+                    .checked_add(next)
+                    .ok_or_else(|| fail(function, "Concat width overflows"))?;
+            }
+            Geometry::Feature(width)
+        }
+        Geometry::Sequence(_) => unreachable!("Concat of sequence data is refused above"),
+        Geometry::Image([height, width, _]) => {
+            let mut channels = 0usize;
+            for geometry in geometries {
+                match geometry {
+                    Geometry::Image([h, w, c]) if h == height && w == width => {
+                        channels = channels
+                            .checked_add(c)
+                            .ok_or_else(|| fail(function, "Concat channels overflow"))?;
+                    }
+                    _ => {
+                        return Err(unsupported(
+                            function,
+                            "Concat inputs must have equal spatial sizes",
+                        ))
+                    }
+                }
+            }
+            Geometry::Image([height, width, channels])
+        }
+    };
+    Ok((Layer::Concatenation(inputs.len()), joined))
+}
+
+fn same_geometry(left: Geometry, right: Geometry) -> bool {
+    match (left, right) {
+        (Geometry::Feature(a), Geometry::Feature(b)) => a == b,
+        (Geometry::Image(a), Geometry::Image(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// ONNX Dropout becomes a dropout layer, which is the identity at
+/// inference. Opset 12 and later give the ratio as an optional constant
+/// input; earlier opsets as the `ratio` attribute. The default is 0.5.
+fn dropout(
+    node: &read::Node<'_>,
+    opset: i64,
+    tensors: &Tensors<'_, '_>,
+    function: &'static str,
+) -> BuiltinResult<Layer> {
+    let mut attrs = node.attributes.clone();
+    let mut ratio = if opset < 12 {
+        attrs.remove("is_test");
+        f64::from(float(&mut attrs, "ratio", 0.5, function)?)
+    } else {
+        attrs.remove("seed");
+        0.5
+    };
+    no_attributes(attrs, node, function)?;
+    if let Some(name) = node.inputs.get(1).filter(|name| !name.is_empty()) {
+        let value = tensors
+            .inline
+            .get(name)
+            .or_else(|| tensors.constants.get(name))
+            .ok_or_else(|| unsupported(function, "Dropout ratio must be a constant initializer"))?;
+        ratio = match &value.data {
+            NumericStorage::F32(values) if values.len() == 1 => f64::from(values[0]),
+            NumericStorage::F64(values) if values.len() == 1 => values[0],
+            _ => {
+                return Err(fail(
+                    function,
+                    "Dropout ratio must be a FLOAT or DOUBLE scalar",
+                ))
+            }
+        };
+    }
+    if node.inputs.len() > 3 {
+        return Err(fail(function, "Dropout takes at most three inputs"));
+    }
+    if !(0.0..1.0).contains(&ratio) {
+        return Err(fail(function, "Dropout ratio must be in [0, 1)"));
+    }
+    Ok(Layer::Dropout(ratio))
 }
 
 fn matches_storage(dtype: u64, data: &NumericStorage) -> bool {
@@ -904,6 +1414,12 @@ fn batch_normalization(
     let (width, shape) = match geometry {
         Geometry::Feature(width) => (width, vec![width, 1]),
         Geometry::Image([_, _, channels]) => (channels, vec![1, 1, channels]),
+        Geometry::Sequence(_) => {
+            return Err(unsupported(
+                function,
+                "BatchNormalization of sequence data is not supported",
+            ))
+        }
     };
     charge(remaining, width.checked_mul(4), dtype, function)?;
     let mut channels = Vec::with_capacity(4);
@@ -1065,15 +1581,109 @@ fn dense(
 
 fn publish(
     plan: Vec<NamedLayer>,
+    mut prebuilt: BTreeMap<String, Value>,
     kind: ResultKind,
     target: Target,
     runtime: Option<&RuntimeContext>,
     function: &'static str,
 ) -> BuiltinResult<RootedValue> {
+    let mut sources = Vec::new();
+    let mut destinations = Vec::new();
+    for named in &plan {
+        let numbered = matches!(named.layer, Layer::Addition(_) | Layer::Concatenation(_));
+        for (index, source) in named.inputs.iter().enumerate() {
+            sources.push(source.clone());
+            destinations.push(if numbered {
+                format!("{}/in{}", named.name, index + 1)
+            } else {
+                named.name.clone()
+            });
+        }
+    }
     let layers = plan
         .into_iter()
-        .map(|NamedLayer { name, layer }| {
+        .map(|NamedLayer { name, layer, .. }| {
+            let description = |text: String| {
+                BTreeMap::from([
+                    (O::Name, Value::string(name.clone())),
+                    (O::Description, Value::string(text)),
+                ])
+            };
             let (kind, label, properties) = match layer {
+                Layer::Lstm(_) | Layer::Generated(_) => {
+                    return prebuilt
+                        .remove(&name)
+                        .ok_or_else(|| fail(function, "a constructed layer is missing"));
+                }
+                Layer::Input(Geometry::Sequence(channels)) => {
+                    return layer_object(
+                        K::SequenceInput.class(),
+                        "Sequence Input",
+                        vec![("InputSize", Value::Num(channels as f64))],
+                        description(format!("Sequence input with {channels} dimensions")),
+                        function,
+                    );
+                }
+                Layer::RecurrentDense(weights) => {
+                    let outputs = weights.shape()[0];
+                    let bias = crate::builtins::common::tensor::zeros_with_dtype(
+                        &[outputs, 1],
+                        weights.numeric_dtype(),
+                    )
+                    .map_err(|error| fail(function, error))?;
+                    return layer_object(
+                        K::FullyConnected.class(),
+                        "Fully Connected",
+                        vec![
+                            ("OutputSize", Value::Num(outputs as f64)),
+                            ("Weights", Value::Tensor(weights)),
+                            ("Bias", Value::Tensor(bias)),
+                        ],
+                        description(format!("{outputs} fully connected layer")),
+                        function,
+                    );
+                }
+                Layer::ElementwiseAffine(offset) => {
+                    return layer_object(
+                        K::OnnxElementwiseAffine.class(),
+                        "Elementwise Affine",
+                        vec![
+                            ("Scale", Value::Num(1.0)),
+                            ("Offset", Value::Tensor(offset)),
+                        ],
+                        description(
+                            "Applies an elementwise scaling followed by an addition to the input."
+                                .to_owned(),
+                        ),
+                        function,
+                    );
+                }
+                Layer::Placeholder(output) => {
+                    let cell = |names: &[&str]| -> BuiltinResult<Value> {
+                        let values = names.iter().map(|name| Value::string(*name)).collect();
+                        runmat_value::CellArray::new(values, 1, names.len())
+                            .map(Value::Cell)
+                            .map_err(|error| fail(function, error))
+                    };
+                    let node = runmat_value::StructValue::from_fields_unbounded(vec![
+                        ("input".to_owned(), cell(&[output.as_str()])?),
+                        ("output".to_owned(), cell(&[])?),
+                        ("name".to_owned(), Value::string(name.clone())),
+                        ("op_type".to_owned(), Value::string("added_outputLayer")),
+                    ]);
+                    let empty = Tensor::new(Vec::new(), vec![0, 0])
+                        .map_err(|error| fail(function, error))?;
+                    return layer_object(
+                        K::OnnxPlaceholder.class(),
+                        "PLACEHOLDER LAYER",
+                        vec![
+                            ("ONNXNode", Value::Struct(node)),
+                            ("Weights", Value::Tensor(empty)),
+                        ],
+                        description("Placeholder for 'added_outputLayer' ONNX operator".to_owned()),
+                        function,
+                    );
+                }
                 Layer::Input(Geometry::Feature(width)) => (
                     K::FeatureInput,
                     "Feature Input",
@@ -1163,6 +1773,31 @@ fn publish(
                 Layer::Relu => (K::Relu, "ReLU", vec![]),
                 Layer::Elu(alpha) => (K::Elu, "ELU", vec![("Alpha", Value::Num(alpha))]),
                 Layer::Softmax => (K::Softmax, "Softmax", vec![]),
+                Layer::Dropout(probability) => (
+                    K::Dropout,
+                    "Dropout",
+                    vec![("Probability", Value::Num(probability))],
+                ),
+                Layer::Addition(count) => {
+                    return graph::addition_layer(
+                        count,
+                        &name,
+                        model::execution::host::network::AdditionAccumulator::FirstInput,
+                        function,
+                    );
+                }
+                Layer::Concatenation(count) => {
+                    let properties = graph::addition_ports(count, function)?
+                        .into_iter()
+                        .collect::<Vec<_>>();
+                    return layer_object(
+                        K::DepthConcatenation.class(),
+                        "Depth concatenation",
+                        properties,
+                        BTreeMap::from([(O::Name, Value::string(name))]),
+                        function,
+                    );
+                }
                 Layer::Classification(classes) => (
                     K::ClassificationOutput,
                     "Classification Output",
@@ -1179,7 +1814,7 @@ fn publish(
             )
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
-    let connections = model::topology::sequential_connections(&layers, function)?;
+    let connections = model::topology::connection_rows(sources, destinations, function)?;
     if matches!(kind, ResultKind::Layers) {
         let value = graph::layer_graph_from_layers(runtime, &layers, Some(&connections), function)?;
         return RootedValue::new(value).map_err(|error| error.into_runtime_error());
@@ -1273,7 +1908,15 @@ mod tests {
         };
         let plan = admit_graph(&graph, &options, ResultKind::Network, "test").unwrap();
         assert_eq!(plan.len(), 3, "MatMul and its bias become one dense layer");
-        let network = publish(plan, ResultKind::Network, Target::Dl, None, "test").unwrap();
+        let network = publish(
+            plan,
+            BTreeMap::new(),
+            ResultKind::Network,
+            Target::Dl,
+            None,
+            "test",
+        )
+        .unwrap();
         let Value::Object(net) = network.value() else {
             panic!("a canonical network")
         };

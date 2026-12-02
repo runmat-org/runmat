@@ -116,6 +116,23 @@ pub(super) fn ensure_layer_class_registered(kind: runmat_builtins::DeepLearningL
                 add(option.canonical_name(), MemberAccess::Public);
             }
         }
+        // Learnable parameters are public: a caller sets them on a layer
+        // array before assembleNetwork (R2026a "Assemble Network from Layers").
+        if kind == runmat_builtins::DeepLearningLayerKind::FullyConnected {
+            for option in [O::Weights, O::Bias] {
+                add(option.canonical_name(), MemberAccess::Public);
+            }
+        }
+        // Classes of an output layer are set before assembleNetwork or after
+        // an import (importONNXLayers "cLayer.Classes = ClassNames").
+        if kind == runmat_builtins::DeepLearningLayerKind::ClassificationOutput {
+            add("Classes", MemberAccess::Public);
+        }
+        if kind.recurrent_gate_count().is_some() {
+            for option in [O::InputWeights, O::RecurrentWeights, O::Bias] {
+                add(option.canonical_name(), MemberAccess::Public);
+            }
+        }
         if kind.is_spatial_pool() {
             add(O::Stride.canonical_name(), MemberAccess::Private);
             if kind == runmat_builtins::DeepLearningLayerKind::AveragePooling2D {

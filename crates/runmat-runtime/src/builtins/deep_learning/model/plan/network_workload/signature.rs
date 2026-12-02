@@ -210,6 +210,8 @@ impl Encoder {
             DeepLearningLayerKind::BatchNormalization => 26,
             DeepLearningLayerKind::Flatten => 27,
             DeepLearningLayerKind::Prelu => 28,
+            DeepLearningLayerKind::OnnxElementwiseAffine => 29,
+            DeepLearningLayerKind::OnnxPlaceholder => 30,
         });
     }
 

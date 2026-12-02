@@ -695,6 +695,54 @@ pub async fn call_method_or_member_index_with_fallback(
     .await
 }
 
+/// Calls `receiver.name(args...)` from a framework base-class method running
+/// on that receiver, with the access of the receiver's class: Subsettable's
+/// subset and partition call the subclass's protected subsetByReadIndices.
+/// A receiver issued without a selected class product resolves the method
+/// through the class registry, as `caller_function_name` names it.
+pub async fn call_receiver_method_from_base_in_context(
+    runtime: &crate::context::RuntimeContext,
+    receiver: Value,
+    name: &str,
+    args: Vec<Value>,
+    requested_outputs: usize,
+    caller_function_name: Option<&str>,
+) -> Result<RootedValueSequence, RuntimeError> {
+    if !crate::object::protocol::selected_receiver_has_authority(&receiver)? {
+        return call_method_or_member_index_with_fallback_in_context(
+            runtime,
+            receiver,
+            name.to_string(),
+            args,
+            requested_outputs,
+            caller_function_name,
+            None,
+        )
+        .await;
+    }
+    let args = retain_owned_arguments(Some(runtime), args)?;
+    let method_name = runmat_types::MethodName::from(name);
+    let work = async move {
+        let method =
+            crate::object::protocol::resolve_receiver_scope_method(&receiver, &method_name)?
+                .ok_or_else(|| {
+                    semantic_error(
+                        "UndefinedFunction",
+                        format!("the receiver's class has no method '{}'", method_name.0),
+                    )
+                })?;
+        let full_args = prepend_argument(Some(runtime), args, receiver)?;
+        crate::object::protocol::invoke_resolved_object_method_retained(
+            Some(runtime),
+            &method,
+            full_args,
+            requested_outputs,
+        )
+        .await
+    };
+    runtime.scope(work).await
+}
+
 pub async fn call_method_or_member_index_with_fallback_in_context(
     runtime: &crate::context::RuntimeContext,
     base: Value,

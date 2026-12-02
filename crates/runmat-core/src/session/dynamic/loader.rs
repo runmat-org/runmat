@@ -165,13 +165,10 @@ pub(in crate::session) async fn load_dynamic_function(
             };
             let parser = super::parallel_plugin_source::parser_profile(compat);
             let cached_candidate = cache.get(&path).filter(|entry| {
-                // An implicit root constructor is a direct-call product,
-                // never proof of an unresolved authored constructor body.
-                (!entry.has_implicit_constructor
-                    || !matches!(
-                        phase,
-                        runmat_runtime::user_functions::DynamicFunctionLoadPhase::RegisteredConstructorSource(_)
-                    )) && entry.selection.matches_selection(
+                // A class file without a declared constructor compiles with
+                // the language's default constructor in every root phase, so
+                // the same product serves feval, handles and direct calls.
+                entry.selection.matches_selection(
                     &primary_revision,
                     &inventory_revision,
                     path_origin,

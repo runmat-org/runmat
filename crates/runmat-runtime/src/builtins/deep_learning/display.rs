@@ -154,6 +154,14 @@ fn layout(kind: K) -> Option<Layout> {
             groups: &[(None, &["Name", "NumInputs", "InputNames"])],
             compact: true,
         },
+        K::OnnxPlaceholder => Layout {
+            groups: &[
+                (None, &["Name", "ONNXNode", "Weights"]),
+                (Some("Learnable Parameters"), &[]),
+                (Some("State Parameters"), &[]),
+            ],
+            compact: true,
+        },
         _ => return None,
     };
     Some(layout)
@@ -227,7 +235,9 @@ pub(crate) fn layer_lines(object: &ObjectInstance) -> Option<Vec<String>> {
             .iter()
             .filter_map(|name| object.property(name).map(|value| (name.as_str(), value)))
             .collect::<Vec<_>>();
-        if present.is_empty() {
+        // A heading without properties (a placeholder layer has no
+        // learnables or state) prints "No properties.".
+        if present.is_empty() && !(names.is_empty() && heading.is_some()) {
             continue;
         }
         if let Some(heading) = heading {
@@ -237,6 +247,9 @@ pub(crate) fn layer_lines(object: &ObjectInstance) -> Option<Vec<String>> {
             lines.push(format!("   {heading}"));
         }
         first = false;
+        if names.is_empty() {
+            lines.push("    No properties.".to_owned());
+        }
         for (name, value) in present {
             let padded = format!("{name:>width$}");
             if let Some(row) = inline_row(value) {
@@ -704,6 +717,21 @@ pub(crate) fn display_lines(value: &Value) -> Option<Vec<String>> {
             network_lines(object)
         }
         Value::Object(object) => layer_lines(object),
+        Value::ObjectArray(array)
+            if array.data().is_empty()
+                && runmat_types::standard::is_layer_array_class(array.class_name()) =>
+        {
+            let dims = array
+                .shape()
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join("×");
+            Some(vec![
+                format!("  {dims} Layer array with properties:"),
+                String::new(),
+            ])
+        }
         Value::ObjectArray(array) => layer_array_lines(array.shape(), array.data()),
         Value::HandleObject(_) => {
             crate::builtins::table::builtins::datastores::display::display_lines(value)

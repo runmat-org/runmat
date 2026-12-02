@@ -194,9 +194,78 @@ pub const DOC_EXAMPLES: &[(&str, &str)] = &[
          assert(max(abs(sum(extractdata(prob),1) - 1)) < 1e-5);\n",
     ),
     (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/assemblenetwork.html
+        // "Assemble Network from Layers", then the LayerGraph form and the
+        // empty-parameter and unset-Classes failures. The page names the
+        // unnamed layers by type ('sequenceinput', 'classoutput'); RunMat
+        // still names them layer_1..layer_N (open, all network builders).
+        "assembleNetwork",
+        "numChannels = 3;\n\
+         numHiddenUnits = 100;\n\
+         numClasses = 10;\n\
+         layers = [\n\
+             sequenceInputLayer(numChannels)\n\
+             lstmLayer(numHiddenUnits,OutputMode=\"last\")\n\
+             fullyConnectedLayer(numClasses)\n\
+             softmaxLayer\n\
+             classificationLayer];\n\
+         layers(2).InputWeights = rand(4*numHiddenUnits,numChannels);\n\
+         layers(2).RecurrentWeights = rand(4*numHiddenUnits,numHiddenUnits);\n\
+         layers(2).Bias = rand(4*numHiddenUnits,1);\n\
+         layers(3).Weights = rand(numClasses,numHiddenUnits);\n\
+         layers(3).Bias = rand(numClasses,1);\n\
+         classNames = string(1:10);\n\
+         layers(5).Classes = classNames;\n\
+         text = evalc('net = assembleNetwork(layers)');\n\
+         want = strjoin({'  SeriesNetwork with properties:', '', ...\n\
+             '         Layers: [5×1 nnet.cnn.layer.Layer]'}, newline);\n\
+         assert(contains(text, want), text);\n\
+         assert(numel(net.InputNames) == 1 && numel(net.OutputNames) == 1);\n\
+         assert(isa(net, 'SeriesNetwork'));\n\
+         X = reshape(mod(0:20, 7) / 7 - 0.4, 3, 7);\n\
+         W = layers(2).InputWeights; R = layers(2).RecurrentWeights; b = layers(2).Bias;\n\
+         h = zeros(numHiddenUnits, 1); c = zeros(numHiddenUnits, 1); n = numHiddenUnits;\n\
+         for t = 1:size(X, 2)\n\
+             z = W*X(:, t) + R*h + b;\n\
+             ig = 1 ./ (1 + exp(-z(1:n))); fg = 1 ./ (1 + exp(-z(n+1:2*n)));\n\
+             gg = tanh(z(2*n+1:3*n)); og = 1 ./ (1 + exp(-z(3*n+1:4*n)));\n\
+             c = fg .* c + ig .* gg; h = og .* tanh(c);\n\
+         end\n\
+         y = layers(3).Weights*h + layers(3).Bias; y = exp(y - max(y)); y = y / sum(y);\n\
+         Y = predict(net, X);\n\
+         assert(isequal(size(Y), [1 numClasses]) && max(abs(double(Y(:)) - y)) < 1e-4, mat2str(double(Y)));\n\
+         Y2 = predict(net, {X; X(:, 1:4)});\n\
+         assert(isequal(size(Y2), [2 numClasses]) && max(abs(Y2(1, :) - Y)) < 1e-5);\n\
+         dense = [featureInputLayer(3); fullyConnectedLayer(2); softmaxLayer; classificationLayer(Classes=[\"a\" \"b\"])];\n\
+         dense(2).Weights = [1 0 0; 0 1 0];\n\
+         dense(2).Bias = [0; 0];\n\
+         dnet = assembleNetwork(dense);\n\
+         scores = predict(dnet, [2 0 5; 0 3 1]);\n\
+         assert(isequal(size(scores), [2 2]) && max(abs(sum(scores, 2) - 1)) < 1e-5 && scores(1,1) > scores(1,2) && scores(2,2) > scores(2,1));\n\
+         assert(isequal(string(classify(dnet, [2 0 5; 0 3 1])), [\"a\"; \"b\"]));\n\
+         dag = assembleNetwork(layerGraph(layers));\n\
+         assert(isa(dag, 'DAGNetwork') && numel(dag.OutputNames) == 1);\n\
+         bare = layers;\n\
+         bare(3) = fullyConnectedLayer(numClasses, Name='fc');\n\
+         try\n\
+             assembleNetwork(bare);\n\
+             error('test:accepted', 'empty weights were accepted');\n\
+         catch err\n\
+             assert(contains(err.message, 'fc') && contains(err.message, 'Weights'), err.message);\n\
+         end\n\
+         auto = layers;\n\
+         auto(5) = classificationLayer;\n\
+         try\n\
+             assembleNetwork(auto);\n\
+             error('test:accepted', 'auto Classes were accepted');\n\
+         catch err\n\
+             assert(contains(err.message, 'Classes'), err.message);\n\
+         end\n",
+    ),
+    (
         // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importonnxlayers.html
-        // Example 1 (simplenet.onnx). Examples 2-4 need squeezenet,
-        // replaceLayer/assembleNetwork and placeholder layers (open).
+        // Example 1 (simplenet.onnx). Examples 2-3 need squeezenet; example 4
+        // (lstmNet.onnx) is in SESSION_DOC_EXAMPLES.
         "importONNXLayers",
         "expectDisplay('modelfile = \"simplenet.onnx\"; lgraph = importONNXLayers(modelfile)', { ...\n\
              '  LayerGraph with properties:', '', ...\n\
@@ -599,6 +668,75 @@ assert(abs(extractdata(oneAlignment) + logp1) < 1e-9, "single-alignment ctc");
 #[allow(dead_code)]
 pub const SESSION_DOC_EXAMPLES: &[(&str, &str)] = &[
     (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importonnxlayers.html
+        // Example 4, "Import ONNX Model as Layer Graph with Placeholder
+        // Layers" (lstmNet.onnx from deep_learning_fixtures.rs). It writes
+        // the generated +lstmNet/Flatten_To_SoftmaxLayer1005.m, so it runs in
+        // a session.
+        "importONNXLayers",
+        "modelfile = \"lstmNet.onnx\";\n\
+         text = evalc('lgraph = importONNXLayers(modelfile)');\n\
+         want = {'Warning: Unable to import some ONNX operators, because they are not supported. They have been replaced by placeholder layers. To find these layers, call the function findPlaceholderLayers on the returned object.', ...\n\
+             'Unable to create an output layer for the ONNX network output ''softmax1001'' because its data format is unknown', ...\n\
+             strjoin({'  LayerGraph with properties:', '', ...\n\
+                 '         Layers: [6×1 nnet.cnn.layer.Layer]', ...\n\
+                 '    Connections: [5×2 table]', ...\n\
+                 '     InputNames: {''sequenceinput''}', ...\n\
+                 '    OutputNames: {1×0 cell}'}, newline)};\n\
+         for k = 1:numel(want)\n\
+             assert(contains(text, want{k}), sprintf('missing %s in:\\n%s', want{k}, text));\n\
+         end\n\
+         rows = {{'1','sequenceinput','Sequence Input','Sequence input with 12 dimensions'}, ...\n\
+             {'2','lstm1000','LSTM','LSTM with 100 hidden units'}, ...\n\
+             {'3','fc_MatMul','Fully Connected','9 fully connected layer'}, ...\n\
+             {'4','fc_Add','Elementwise Affine','Applies an elementwise scaling followed by an addition to the input.'}, ...\n\
+             {'5','Flatten_To_SoftmaxLayer1005','lstmNet.Flatten_To_SoftmaxLayer1005','lstmNet.Flatten_To_SoftmaxLayer1005'}, ...\n\
+             {'6','OutputLayer_softmax1001','PLACEHOLDER LAYER','Placeholder for ''added_outputLayer'' ONNX operator'}};\n\
+         text = evalc('lgraph.Layers');\n\
+         assert(contains(text, '6×1 Layer array with layers:'), text);\n\
+         lines = strsplit(text, newline);\n\
+         for k = 1:numel(rows)\n\
+             r = rows{k};\n\
+             hit = lines(contains(lines, ['''' r{2} '''']));\n\
+             assert(numel(hit) == 1 && strcmp(strtok(hit{1}), r{1}) && contains(hit{1}, r{3}) && contains(hit{1}, r{4}), sprintf('missing row %s in:\\n%s', r{2}, text));\n\
+         end\n\
+         text = evalc('placeholderLayers = findPlaceholderLayers(lgraph)');\n\
+         want = {'  PlaceholderLayer with properties:', ...\n\
+             strjoin({'        Name: ''OutputLayer_softmax1001''', '    ONNXNode: [1×1 struct]', '     Weights: []'}, newline), ...\n\
+             strjoin({'   Learnable Parameters', '    No properties.', '', '   State Parameters', '    No properties.'}, newline)};\n\
+         for k = 1:numel(want)\n\
+             assert(contains(text, want{k}), sprintf('missing %s in:\\n%s', want{k}, text));\n\
+         end\n\
+         [found, indices] = findPlaceholderLayers(lgraph);\n\
+         assert(isequal(indices, 6) && isa(found, 'nnet.onnx.layer.PlaceholderLayer'));\n\
+         assert(strcmp(found.ONNXNode.op_type, 'added_outputLayer'));\n\
+         H = 100; C = 12;\n\
+         ramp = @(n, s) (mod(0:n-1, 13) - 6) * s;\n\
+         W = reshape(ramp(4*H*C, 0.01), C, 4*H)';\n\
+         gates = [1:H, 2*H+1:3*H, 3*H+1:4*H, H+1:2*H];\n\
+         assert(max(abs(double(lgraph.Layers(2).InputWeights) - W(gates, :)), [], 'all') < 1e-6);\n\
+         B = ramp(8*H, 0.01); B = B(1:4*H) + B(4*H+1:end);\n\
+         assert(max(abs(double(lgraph.Layers(2).Bias) - B(gates)')) < 1e-6);\n\
+         assert(strcmp(lgraph.Layers(2).OutputMode, 'last'));\n\
+         try\n\
+             assembleNetwork(lgraph);\n\
+             error('assembleNetwork accepted a placeholder layer');\n\
+         catch err\n\
+             assert(contains(err.message, 'placeholder'), err.message);\n\
+         end\n\
+         outputLayer = classificationLayer('Name','OutputLayer_softmax1001');\n\
+         lgraph = replaceLayer(lgraph,'OutputLayer_softmax1001',outputLayer);\n\
+         text = evalc('lgraph.Layers');\n\
+         assert(~isempty(regexp(text, '\\s6\\s+''OutputLayer_softmax1001''\\s+Classification Output\\s+crossentropyex', 'once')), text);\n\
+         lgraph1 = importONNXLayers(\"lstmNet.onnx\",OutputLayerType=\"classification\");\n\
+         text = evalc('findPlaceholderLayers(lgraph1)');\n\
+         assert(contains(text, '  0×1 Layer array with properties:'), text);\n\
+         lgraph2 = importONNXLayers(\"lstmNet.onnx\",OutputDataFormats=\"BC\");\n\
+         [found, indices] = findPlaceholderLayers(lgraph2);\n\
+         assert(isempty(found) && isequal(size(indices), [0 1]));\n\
+         assert(isa(lgraph2.Layers(end), 'nnet.cnn.layer.ClassificationOutputLayer'));\n",
+    ),
+    (
         // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importtensorflownetwork.html
         // Examples 1 and 2. digitsDAGnet.zip is a SavedModel folder of the
         // same structure (fixture). The DigitDataset ships only with MATLAB
@@ -820,3 +958,233 @@ const MINIBATCHQUEUE_EXAMPLE_3: &str =
              Y = onehotencode(Y,1);\n\
          end\n\
 ";
+
+/// minibatchqueue over custom datastores (lazy reads, streams, preview).
+/// Native: `minibatchqueue_reads_custom_datastores_lazily`; browser:
+/// `behavior_scripts_execute_in_browser`.
+pub const MINIBATCHQUEUE_READS_CUSTOM_DATASTORES_LAZILY: &str = r#"
+ds = PairDatastore(7);
+q = minibatchqueue(ds, MiniBatchSize=3, OutputAsDlarray=false, OutputEnvironment="cpu");
+assert(ds.Reads == 1, 'construction reads once to learn the variables');
+[x, y] = next(q);
+assert(isequal(x(:), [1; 2; 3]) && isequal(y(:), [10; 20; 30]));
+assert(ds.Reads == 2, sprintf('reads after one batch: %d', ds.Reads));
+assert(hasdata(q));
+[x, ~] = next(q);
+assert(isequal(x(:), [4; 5; 6]));
+[x, ~] = next(q);
+assert(isequal(x(:), 7));
+assert(~hasdata(q));
+reset(q);
+assert(hasdata(q));
+[x, ~] = next(q);
+assert(isequal(x(:), [1; 2; 3]));
+q = minibatchqueue(ds, MiniBatchSize=3, PartialMiniBatch="discard", OutputAsDlarray=false);
+next(q); next(q);
+assert(~hasdata(q));
+try
+    shuffle(q);
+    error('test:refused', 'shuffle of a stream was accepted');
+catch err
+    assert(contains(err.message, 'Subsettable'), err.message);
+end
+try
+    partition(q, 2, 1);
+    error('test:refused', 'partition of a stream was accepted');
+catch err
+    assert(contains(err.message, 'Subsettable'), err.message);
+end
+reset(ds);
+read(ds);
+p = preview(ds);
+assert(iscell(p) && isequal(size(p), [2 2]) && isequal(p{1,1}, 1));
+x = read(ds);
+assert(isequal(x{1,1}, 3), 'preview does not move the read position');
+
+s = CountingSquares(10);
+q = minibatchqueue(s, MiniBatchSize=4, OutputAsDlarray=false);
+b = next(q);
+assert(isequal(b(:), [1; 4; 9; 16]));
+assert(s.Subsets == 2, sprintf('subsets read: %d', s.Subsets));
+q2 = partition(q, 2, 2);
+b = next(q2);
+assert(isequal(b(:), [36; 49; 64; 81]));
+shuffle(q);
+b = next(q);
+assert(numel(b) == 4 && all(ismember(b(:), (1:10)'.^2)));
+big = PairDatastore(20, 12);
+p = preview(big);
+assert(isequal(size(p), [8 2]));
+
+classdef PairDatastore < matlab.io.Datastore
+    properties
+        N
+        Block = 2
+        Cursor = 1
+        Reads = 0
+    end
+    methods
+        function ds = PairDatastore(n, block)
+            ds.N = n;
+            if nargin > 1
+                ds.Block = block;
+            end
+        end
+        function tf = hasdata(ds)
+            tf = ds.Cursor <= ds.N;
+        end
+        function data = read(ds)
+            last = min(ds.Cursor + ds.Block - 1, ds.N);
+            k = (ds.Cursor:last)';
+            data = [num2cell(k), num2cell(10 * k)];
+            ds.Cursor = last + 1;
+            ds.Reads = ds.Reads + 1;
+        end
+        function reset(ds)
+            ds.Cursor = 1;
+        end
+        function p = progress(ds)
+            p = (ds.Cursor - 1) / ds.N;
+        end
+    end
+end
+
+classdef CountingSquares < matlab.io.Datastore & matlab.io.datastore.Subsettable
+    properties
+        Values
+        Cursor = 1
+        Subsets = 0
+    end
+    methods
+        function ds = CountingSquares(n)
+            ds.Values = (1:n)'.^2;
+        end
+        function tf = hasdata(ds)
+            tf = ds.Cursor <= numel(ds.Values);
+        end
+        function data = read(ds)
+            data = ds.Values(ds.Cursor);
+            ds.Cursor = ds.Cursor + 1;
+        end
+        function reset(ds)
+            ds.Cursor = 1;
+        end
+        function n = numobservations(ds)
+            n = numel(ds.Values);
+        end
+    end
+    methods (Access = protected)
+        function sub = subsetByReadIndices(ds, indices)
+            ds.Subsets = ds.Subsets + 1;
+            sub = CountingSquares(0);
+            sub.Values = ds.Values(indices);
+        end
+    end
+end
+"#;
+
+/// A subsettable custom datastore and a stream datastore read by readall,
+/// subset, partition, shuffle and minibatchqueue. Native:
+/// `minibatchqueue_reads_a_subsettable_custom_datastore`; browser and core
+/// session: the custom class script tests.
+pub const MINIBATCHQUEUE_READS_A_SUBSETTABLE_CUSTOM_DATASTORE: &str = r#"
+ds = SquareDatastore(5);
+assert(isa(ds, 'matlab.io.Datastore') && isa(ds, 'matlab.io.datastore.Subsettable'));
+assert(isequal(readall(ds), (1:5)'.^2));
+assert(numpartitions(ds) == 5);
+assert(isequal(readall(subset(ds, [2 4])), [4; 16]));
+assert(isequal(readall(partition(ds, 2, 2)), [16; 25]));
+shuffled = readall(shuffle(ds));
+assert(isequal(sort(shuffled), (1:5)'.^2));
+q = minibatchqueue(ds, MiniBatchSize=2, OutputAsDlarray=false, OutputEnvironment="cpu");
+b = next(q);
+assert(numel(b) == 2 && isequal(b(:), [1; 4]));
+q = minibatchqueue(ds, MiniBatchSize=2, OutputAsDlarray=false, PreprocessingEnvironment="background");
+assert(hasdata(q));
+counter = CountDatastore();
+q = minibatchqueue(counter, MiniBatchSize=3, OutputAsDlarray=false);
+b = next(q);
+assert(isequal(b(:), [1; 2; 3]));
+try
+    minibatchqueue(counter, PreprocessingEnvironment="background");
+    error('test:refused', 'a datastore that is not subsettable was accepted');
+catch err
+    assert(contains(err.message, 'Subsettable'), err.message);
+end
+
+classdef SquareDatastore < matlab.io.Datastore & matlab.io.datastore.Subsettable
+    properties
+        Values
+        Cursor = 1
+    end
+    methods
+        function ds = SquareDatastore(n)
+            ds.Values = (1:n)'.^2;
+        end
+        function tf = hasdata(ds)
+            tf = ds.Cursor <= numel(ds.Values);
+        end
+        function data = read(ds)
+            data = ds.Values(ds.Cursor);
+            ds.Cursor = ds.Cursor + 1;
+        end
+        function reset(ds)
+            ds.Cursor = 1;
+        end
+        function n = numobservations(ds)
+            n = numel(ds.Values);
+        end
+    end
+    methods (Access = protected)
+        function sub = subsetByReadIndices(ds, indices)
+            sub = SquareDatastore(0);
+            sub.Values = ds.Values(indices);
+        end
+    end
+end
+
+classdef CountDatastore < matlab.io.Datastore
+    properties
+        Cursor = 1
+    end
+    methods
+        function tf = hasdata(ds)
+            tf = ds.Cursor <= 4;
+        end
+        function data = read(ds)
+            data = ds.Cursor;
+            ds.Cursor = ds.Cursor + 1;
+        end
+        function reset(ds)
+            ds.Cursor = 1;
+        end
+    end
+end
+"#;
+
+/// Builtins that call methods of a user class: feval by method name,
+/// arrayfun and cellfun over objects with a method handle. Shared by the
+/// core session and browser tests of builtin-to-user-method calls.
+pub const BUILTINS_CALL_USER_CLASS_METHODS: &str = r#"
+c = Counter(4);
+assert(feval('twice', c) == 8);
+objs = [Counter(1), Counter(2), Counter(3)];
+assert(isequal(arrayfun(@twice, objs), [2 4 6]));
+assert(isequal(cellfun(@twice, {Counter(5), Counter(6)}), [10 12]));
+h = @twice;
+assert(h(Counter(7)) == 14);
+
+classdef Counter
+    properties
+        Value = 0
+    end
+    methods
+        function obj = Counter(v)
+            obj.Value = v;
+        end
+        function y = twice(obj)
+            y = 2 * obj.Value;
+        end
+    end
+end
+"#;

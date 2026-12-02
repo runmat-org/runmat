@@ -182,6 +182,50 @@ pub(super) fn replace_layer(request: &CallRequest, entry: &BuiltinCatalogEntry) 
     )
 }
 
+/// assembleNetwork returns a SeriesNetwork for a Layer array and a
+/// DAGNetwork for a LayerGraph; the class follows the runtime input.
+pub(super) fn assemble_network(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if request.arguments.len() != 1 {
+        diagnostics.push(argument_error(
+            "RM-DL-ASSEMBLENETWORK-ARITY",
+            "assembleNetwork expects one Layer array or LayerGraph",
+            request.arguments.len().saturating_sub(1),
+        ));
+    }
+    finish_fixed(
+        entry,
+        request,
+        ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+        diagnostics,
+    )
+}
+
+/// findPlaceholderLayers returns a Layer array and, on request, an index
+/// vector; both depend on the runtime layers.
+pub(super) fn find_placeholder_layers(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if request.arguments.len() != 1 {
+        diagnostics.push(argument_error(
+            "RM-DL-FINDPLACEHOLDERLAYERS-ARITY",
+            "findPlaceholderLayers expects one Layer array, LayerGraph or dlnetwork",
+            request.arguments.len().saturating_sub(1),
+        ));
+    }
+    finish_fixed(
+        entry,
+        request,
+        ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+        diagnostics,
+    )
+}
+
 /// addLayers and connectLayers return a graph of the input's class: a
 /// LayerGraph, or an uninitialized dlnetwork.
 pub(super) fn edit_graph(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {

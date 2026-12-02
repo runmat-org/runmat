@@ -100,7 +100,11 @@ pub(super) fn keys(layers: &[Value], function: &'static str) -> BuiltinResult<Ve
                     | DeepLearningLayerKind::ClassificationOutput
                     | DeepLearningLayerKind::RegressionOutput,
                 ) => continue,
-                None => {
+                None
+                | Some(
+                    DeepLearningLayerKind::OnnxElementwiseAffine
+                    | DeepLearningLayerKind::OnnxPlaceholder,
+                ) => {
                     return Err(deep_learning_error(
                         function,
                         format!(
