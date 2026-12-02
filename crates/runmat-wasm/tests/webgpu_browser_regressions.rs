@@ -4,6 +4,7 @@
 //! `runtime/gpu.rs`), so these tests run in their own test binary, apart from
 //! the CPU sessions of `symptom_browser_regressions`.
 
+use serde::Deserialize;
 use wasm_bindgen_test::wasm_bindgen_test;
 
 // This target uses only the session and stdout helpers.
@@ -200,6 +201,14 @@ disp(1);
     );
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SliceExecution {
+    error: Option<shared::ExecError>,
+    stdout: Vec<shared::ExecStream>,
+    figures_touched: Vec<u32>,
+}
+
 /// Every slice example on the MATLAB R2026a reference page, plus the catalog
 /// examples, draws Surface planes into a presented browser canvas. slice
 /// output is a plain Figure, so it uses the ordinary plot surface present path
@@ -255,14 +264,29 @@ async fn slice_reference_examples_render_in_a_browser_figure() {
     ];
     for (name, program) in examples {
         let script = format!("close all;\n{program}\ndisp('slice-example-ok');\n");
-        let payload = shared::execute_script_with_runtime(&runtime, &script).await;
+        let payload: SliceExecution = shared::execute_script_payload(&runtime, &script).await;
         if let Some(err) = payload.error {
             panic!("{name}: {}", err.message);
         }
+        let stdout: String = payload
+            .stdout
+            .iter()
+            .filter(|entry| entry.stream == "stdout")
+            .map(|entry| entry.text.as_str())
+            .collect();
         assert!(
-            shared::stdout_text(&payload).contains("slice-example-ok"),
+            stdout.contains("slice-example-ok"),
             "{name}: the example did not finish"
         );
+        // `close all` retires the Figure the surface last presented, which
+        // unbinds the surface. Hosts bind a surface to the Figure they show;
+        // only drawnow/pause claim an unbound surface on their own.
+        let handle = *payload
+            .figures_touched
+            .last()
+            .unwrap_or_else(|| panic!("{name}: the example touched no Figure"));
+        runmat_wasm::bind_surface_to_figure(surface, handle)
+            .unwrap_or_else(|err| panic!("{name}: bind: {}", js_error_text(&err)));
         runmat_wasm::present_surface(surface)
             .unwrap_or_else(|err| panic!("{name}: present: {}", js_error_text(&err)));
         let url = canvas.to_data_url().expect("encode the presented canvas");
