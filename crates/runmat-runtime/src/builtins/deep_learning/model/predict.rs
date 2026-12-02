@@ -45,6 +45,15 @@ pub(in crate::builtins) async fn predict_deep_learning_object_in_runtime(
     xnew: Value,
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Vec<Value>> {
+    if super::bert::is_bert_network(&network) {
+        let (Some(mask), Some(segments), 2) = (rest.get(0), rest.get(1), rest.len()) else {
+            return Err(deep_learning_error(
+                "predict",
+                "predict: a BERT network takes three inputs: token codes, attention mask and segment codes",
+            ));
+        };
+        return super::bert::predict(&network, [&xnew, mask, segments]);
+    }
     if super::custom_layers::has_custom_layers(&network) {
         return super::custom_layers::predict(
             runtime,

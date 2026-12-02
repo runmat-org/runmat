@@ -1906,7 +1906,7 @@ end
     assert!(outcome_has_named_upsert(
         &outcome,
         "outside",
-        &runmat_value::Value::String(String::new().into())
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row(""))
     ));
 }
 
@@ -10504,7 +10504,10 @@ fn dynamic_workspace_evalc_captures_console_without_stream_leak() {
     let outcome = execute_text_request(&mut session, source).expect("exec succeeds");
     let captured =
         outcome_named_upsert_value(&outcome, "captured").expect("captured should be assigned");
-    assert_eq!(captured, &runmat_value::Value::String("     5\n".into()));
+    assert_eq!(
+        captured,
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("     5\n"))
+    );
     assert_eq!(stdout_text(&outcome), "");
     assert!(outcome_has_named_upsert(
         &outcome,
@@ -10565,7 +10568,7 @@ fn dynamic_workspace_evalc_returns_empty_capture_for_silent_source() {
     assert!(outcome_has_named_upsert(
         &outcome,
         "captured",
-        &runmat_value::Value::String(String::new().into())
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row(""))
     ));
 
     let outcome = execute_text_request(&mut session, "silent_x").expect("read workspace");
@@ -10586,7 +10589,7 @@ fn dynamic_workspace_evalc_captures_implicit_expression_display() {
     ] {
         let outcome = execute_text_request(&mut session, &format!("captured = evalc('{source}');"))
             .expect("exec succeeds");
-        let expected = runmat_value::Value::String(expected.into());
+        let expected = runmat_value::Value::CharArray(runmat_value::CharArray::new_row(expected));
         assert_eq!(
             outcome_named_upsert_value(&outcome, "captured"),
             Some(&expected),

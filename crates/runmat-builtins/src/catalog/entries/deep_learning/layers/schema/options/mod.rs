@@ -286,6 +286,11 @@ impl DeepLearningLayerKind {
                             O::MeanDecay | O::VarianceDecay | O::TrainedMean | O::TrainedVariance
                         ))
             }
+            K::WordEmbedding => matches!(option, O::Weights),
+            K::PositionEmbedding => matches!(
+                option,
+                O::Weights | O::WeightsInitializer | O::WeightLearnRateFactor | O::WeightL2Factor
+            ),
             K::ClassificationOutput | K::RegressionOutput => output::supports(self, option),
             K::Input
             | K::Dropout
@@ -299,6 +304,8 @@ impl DeepLearningLayerKind {
             | K::OnnxElementwiseAffine
             | K::OnnxPlaceholder
             | K::KerasFlattenCStyle
+            | K::SelfAttention
+            | K::Indexing1D
             | K::Addition
             | K::Flatten
             | K::DepthConcatenation => false,

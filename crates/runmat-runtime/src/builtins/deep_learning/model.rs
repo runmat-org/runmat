@@ -16,6 +16,7 @@ use runmat_macros::runtime_builtin;
 use runmat_value::{CellArray, NumericDType, ObjectInstance, StructValue, Tensor, Value};
 
 pub(in crate::builtins::deep_learning) mod admission;
+pub(in crate::builtins) mod bert;
 mod caffe;
 mod classification;
 mod construction;
@@ -108,6 +109,18 @@ pub(super) async fn import_caffe_network_builtin(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
     caffe::from_files(runtime.as_ref(), requested_outputs, args.view()).await
+}
+
+#[runtime_builtin(
+    name = "squeezenet",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::deep_learning::model"
+)]
+pub(super) async fn squeezenet_builtin(
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let args: Vec<Value> = args.iter().cloned().collect();
+    caffe::squeezenet::pretrained(&args).await
 }
 
 #[runtime_builtin(

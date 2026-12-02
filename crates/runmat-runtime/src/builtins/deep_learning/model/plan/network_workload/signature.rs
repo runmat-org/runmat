@@ -212,6 +212,10 @@ impl Encoder {
             DeepLearningLayerKind::Prelu => 28,
             DeepLearningLayerKind::OnnxElementwiseAffine => 29,
             DeepLearningLayerKind::OnnxPlaceholder => 30,
+            DeepLearningLayerKind::WordEmbedding => 31,
+            DeepLearningLayerKind::PositionEmbedding => 32,
+            DeepLearningLayerKind::SelfAttention => 33,
+            DeepLearningLayerKind::Indexing1D => 34,
         });
     }
 
@@ -438,6 +442,7 @@ impl NetworkWorkload<'_> {
                 ParameterRole::Scale => 4,
                 ParameterRole::Offset => 5,
                 ParameterRole::Alpha => 6,
+                ParameterRole::Attention(part) => 7 + part as u8,
             });
             encoder.payload(&resource.payload);
         }

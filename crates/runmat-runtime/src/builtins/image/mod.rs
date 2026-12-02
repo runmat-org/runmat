@@ -7,5 +7,7 @@ pub mod filters;
 pub mod imfinfo;
 pub mod imhist;
 pub mod imread;
+pub mod imresize;
 pub mod imwrite;
 pub(crate) mod io_cooperation;
+pub(crate) mod resize;

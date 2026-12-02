@@ -30,11 +30,41 @@ const INPUTS: [BuiltinParamDescriptor; 3] = [
         description: "Name-value options: DocumentsIn and ForceCellOutput.",
     },
 ];
-const SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
-    label: "counts = encode(bag, documentsOrWords, Name, Value, ...)",
-    inputs: &INPUTS,
-    outputs: &OUTPUTS,
+const TOKENIZER_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "args",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Variadic,
+    default: None,
+    description: "bertTokenizer, one or two text arrays, and AddSpecialTokens.",
 }];
+const TOKENIZER_OUTPUTS: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "tokenCodes",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Cell array of token code rows, one per input text.",
+    },
+    BuiltinParamDescriptor {
+        name: "segments",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Cell array of segment number rows.",
+    },
+];
+const SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+    BuiltinSignatureDescriptor {
+        label: "counts = encode(bag, documentsOrWords, Name, Value, ...)",
+        inputs: &INPUTS,
+        outputs: &OUTPUTS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "[tokenCodes, segments] = encode(tokenizer, str1, str2, AddSpecialTokens=tf)",
+        inputs: &TOKENIZER_INPUTS,
+        outputs: &TOKENIZER_OUTPUTS,
+    },
+];
 pub const ENCODE_ERROR_INVALID_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.ENCODE.INVALID_INPUT",
     identifier: Some("RunMat:encode:InvalidInput"),
@@ -44,7 +74,7 @@ pub const ENCODE_ERROR_INVALID_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescr
 const ERRORS: [BuiltinErrorDescriptor; 1] = [ENCODE_ERROR_INVALID_INPUT];
 pub const ENCODE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &SIGNATURES,
-    output_mode: BuiltinOutputMode::Fixed,
+    output_mode: BuiltinOutputMode::ByRequestedOutputCount,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &ERRORS,
 };
