@@ -3,15 +3,16 @@
 use crate::builtins::introspection::class_identity::class_identity_for_value;
 use crate::builtins::introspection::class_identity::class_name_for_value;
 use runmat_macros::runtime_builtin;
-use runmat_value::Value;
+use runmat_value::{CharArray, Value};
 
 #[runtime_builtin(
     name = "class",
     binding_variant = "default",
     builtin_path = "crate::builtins::introspection::class"
 )]
-fn class_builtin(value: Value) -> crate::BuiltinResult<String> {
-    Ok(class_name_for_value(&value))
+fn class_builtin(value: Value) -> crate::BuiltinResult<Value> {
+    // MATLAB returns the class name as a 1-by-N char row.
+    Ok(Value::CharArray(CharArray::new_row(&class_name_for_value(&value))))
 }
 
 #[cfg(test)]
@@ -20,7 +21,7 @@ pub(crate) mod tests {
     use crate::builtins::common::test_support;
     use runmat_accelerate_api::HostTensorView;
     use runmat_value::{
-        CellArray, CharArray, Closure, ComplexTensor, HandleRef, IntValue, IntegerComplexStorage,
+        CellArray, Closure, ComplexTensor, HandleRef, IntValue, IntegerComplexStorage,
         IntegerStorage, Listener, LogicalArray, MException, ObjectInstance, StringArray,
         SymbolicExpr, Tensor,
     };
@@ -32,22 +33,32 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn class_reports_double_for_numeric_scalars() {
-        let name = class_builtin(Value::Num(std::f64::consts::PI)).expect("class");
+        let name = class_text(Value::Num(std::f64::consts::PI));
         assert_eq!(name, "double");
     }
 
     #[test]
-    fn nested_class_query_uses_string_value_carrier() {
+    fn nested_class_query_returns_char_row() {
         let inner = class_builtin(Value::Int(IntValue::U64(u64::MAX))).expect("inner class");
-        let value = Value::from(inner);
-        assert!(matches!(value, Value::String(_)));
-        assert_eq!(class_builtin(value).expect("outer class"), "string");
+        let Value::CharArray(ref chars) = inner else {
+            panic!("class must return a char row, got {inner:?}");
+        };
+        assert_eq!(chars.shape(), &[1, 6]);
+        assert_eq!(class_name_text(inner.clone()), "uint64");
+        assert_eq!(class_name_text(class_builtin(inner).expect("outer")), "char");
+    }
+
+    fn class_name_text(value: Value) -> String {
+        match value {
+            Value::CharArray(chars) if chars.rows == 1 => chars.row_string().expect("char row"),
+            other => panic!("class must return a char row, got {other:?}"),
+        }
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn class_reports_integer_type_names() {
-        let name = class_builtin(Value::Int(IntValue::I32(12))).expect("class");
+        let name = class_text(Value::Int(IntValue::I32(12)));
         assert_eq!(name, "int32");
     }
 
@@ -167,7 +178,7 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[test]
     fn class_reports_sym_for_symbolic_values() {
-        let name = class_builtin(Value::Symbolic(SymbolicExpr::variable("x"))).expect("class");
+        let name = class_text(Value::Symbolic(SymbolicExpr::variable("x")));
 
         assert_eq!(name, "sym");
     }
@@ -246,7 +257,7 @@ pub(crate) mod tests {
             };
             let handle = provider.upload(&view).expect("upload");
             assert_eq!(
-                class_builtin(Value::GpuTensor(handle.clone())).expect("automatic class"),
+                class_text(Value::GpuTensor(handle.clone())),
                 "double"
             );
             let explicit = handle
@@ -254,7 +265,7 @@ pub(crate) mod tests {
                 .expect("explicit view");
             let lease = handle.allocation_lease().downgrade();
             assert_eq!(
-                class_builtin(Value::GpuTensor(explicit)).expect("explicit class"),
+                class_text(Value::GpuTensor(explicit)),
                 "gpuArray"
             );
             assert!(lease.acquire().is_some());
@@ -271,7 +282,7 @@ pub(crate) mod tests {
             target: test_handle_target(),
             valid: false,
         };
-        let fallback_name = class_builtin(Value::HandleObject(fallback)).expect("class");
+        let fallback_name = class_text(Value::HandleObject(fallback));
         assert_eq!(fallback_name, "handle");
 
         let handle = HandleRef {
@@ -279,7 +290,7 @@ pub(crate) mod tests {
             target: test_handle_target(),
             valid: true,
         };
-        let name = class_builtin(Value::HandleObject(handle)).expect("class");
+        let name = class_text(Value::HandleObject(handle));
         assert_eq!(name, "MockHandle");
     }
 
@@ -287,7 +298,7 @@ pub(crate) mod tests {
     #[test]
     fn class_reports_object_and_listener_classes() {
         let object = ObjectInstance::new("pkg.Point");
-        let obj_name = class_builtin(Value::Object(object)).expect("class object");
+        let obj_name = class_text(Value::Object(object));
         assert_eq!(obj_name, "pkg.Point");
 
         let listener = Listener {
@@ -299,7 +310,7 @@ pub(crate) mod tests {
             enabled: true,
             valid: true,
         };
-        let listener_name = class_builtin(Value::Listener(listener)).expect("class listener");
+        let listener_name = class_text(Value::Listener(listener));
         assert_eq!(listener_name, "event.listener");
     }
 
@@ -325,7 +336,7 @@ pub(crate) mod tests {
         let handle = handle
             .with_provenance(runmat_accelerate_api::GpuHandleProvenance::Explicit)
             .expect("explicit GPU view");
-        let name = class_builtin(Value::GpuTensor(handle)).expect("class");
+        let name = class_text(Value::GpuTensor(handle));
         assert_eq!(name, "gpuArray");
     }
 }

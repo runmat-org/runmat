@@ -2,8 +2,17 @@ use crate::catalog::inference::argument_error;
 use crate::BuiltinCatalogEntry;
 use runmat_types::*;
 
+/// `class` returns a 1-by-N character row, as in MATLAB.
+pub(super) fn class_name_fact() -> ValueFact {
+    ValueFact::proven(
+        ValueKindFact::Character,
+        ShapeFact::from(vec![Some(1), None]),
+        StorageFact::Dense,
+    )
+}
+
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let mut contract = CallContract::fixed(vec![ValueFact::scalar(ValueKindFact::String)]);
+    let mut contract = CallContract::fixed(vec![class_name_fact()]);
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = infer_call(&contract, request);
