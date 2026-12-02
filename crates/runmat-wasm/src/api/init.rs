@@ -232,6 +232,27 @@ pub async fn init_runmat(options: JsValue) -> Result<RunMatWasm, JsValue> {
         session.set_telemetry_sink(telemetry_sink.clone());
     }
 
+    // A browser session owns a graphics callback queue before any canvas is
+    // attached, so host requests (ThemeChangedFcn after a host palette
+    // change) run at drawnow without a canvas.
+    #[cfg(target_arch = "wasm32")]
+    {
+        let gui = config
+            .runtime
+            .plotting
+            .gui
+            .clone()
+            .unwrap_or_default();
+        session
+            .install_web_session_graphics_callbacks(&gui)
+            .map_err(|error| {
+                init_error(
+                    InitErrorCode::SessionCreation,
+                    format!("Failed to install the session graphics callback queue: {error}"),
+                )
+            })?;
+    }
+
     let handle = RunMatWasm::new(
         session,
         config,

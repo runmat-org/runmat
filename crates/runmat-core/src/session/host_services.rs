@@ -398,8 +398,14 @@ impl RunMatSession {
         Ok(())
     }
 
+    /// Detach the canvas host. The session keeps a callback queue of its own
+    /// (see `install_web_session_graphics_callbacks`), so host requests such
+    /// as ThemeChangedFcn after a host palette change still run at `drawnow`.
     #[cfg(target_arch = "wasm32")]
-    pub fn detach_web_graphics_surface(&mut self) -> Result<(), runmat_runtime::RuntimeError> {
+    pub fn detach_web_graphics_surface(
+        &mut self,
+        gui: &runmat_config::runtime::GuiConfig,
+    ) -> Result<(), runmat_runtime::RuntimeError> {
         self.retire_graphics_host();
         self.graphics_callbacks.take();
         runmat_runtime::context::host_allocation::require_unbounded_workspace(
@@ -413,6 +419,49 @@ impl RunMatSession {
             .clone()
             .without_graphics_presentation();
         self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
+        self.install_web_session_graphics_callbacks(gui)
+    }
+
+    /// Give a browser session with no attached canvas its own graphics
+    /// callback queue. Host requests (a host palette change for a
+    /// ThemeMode 'auto' Figure with a ThemeChangedFcn) queue here and run
+    /// when `drawnow` flushes through the headless presenter. Attaching a
+    /// canvas replaces this queue with the canvas host's queue; detaching
+    /// installs a fresh one. Retained Figure callbacks move to each new queue.
+    #[cfg(target_arch = "wasm32")]
+    pub fn install_web_session_graphics_callbacks(
+        &mut self,
+        gui: &runmat_config::runtime::GuiConfig,
+    ) -> Result<(), runmat_runtime::RuntimeError> {
+        use runmat_runtime::context::RuntimeGraphicsCallbackQueue;
+        if self
+            .runtime_context
+            .service_ports()
+            .graphics_presentation()
+            .is_some()
+        {
+            return Err(runmat_runtime::build_runtime_error(
+                "a session callback queue cannot replace an attached graphics host's queue",
+            )
+            .build());
+        }
+        let queue = RuntimeGraphicsCallbackQueue::new_for_selected(
+            &self.runtime_context,
+            gui.maximum_pending_callbacks,
+            gui.maximum_callback_registrations,
+        );
+        let ports = self
+            .runtime_context
+            .service_ports()
+            .clone()
+            .with_graphics_callback_queue(queue.downgrade());
+        let staged = self.runtime_context.clone().with_service_ports(ports);
+        queue.install_retained_graphics_properties(&staged)?;
+        let previous_queue = self.graphics_callbacks.replace(queue);
+        self.runtime_context = staged;
+        if let Some(previous) = previous_queue {
+            previous.close();
+        }
         Ok(())
     }
 
