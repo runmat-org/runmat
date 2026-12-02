@@ -625,8 +625,10 @@ struct FigureState {
 }
 
 impl FigureState {
-    /// App Figures and Figures that host callback-bearing app objects outlive
-    /// the request that created them.
+    /// App Figures, Figures that host callback-bearing app objects and
+    /// Figures with a ThemeChangedFcn outlive the request that created them.
+    /// A ThemeChangedFcn waits for a later host palette change, so closing
+    /// its Figure after the request would drop the callback before it runs.
     fn keeps_running(&self) -> bool {
         #[cfg(any(test, feature = "app-ui"))]
         let has_menus = self.app_menus.has_entries();
@@ -636,6 +638,10 @@ impl FigureState {
             || has_menus
             || !self.app_controls.is_empty()
             || !self.ui_table_receivers.is_empty()
+            || self
+                .theme_changed
+                .as_ref()
+                .is_some_and(axes_language::LifecycleAction::is_callable)
     }
 
     fn has_menu_discovery(&self) -> bool {
