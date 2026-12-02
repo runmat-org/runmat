@@ -219,7 +219,11 @@ const fn plan_plot_entry() -> BuiltinCatalogEntry {
         "matlab.buildtool.plan.plot",
         "Plot the tasks of a plan as a dependency graph.",
         &PLOT_DESCRIPTOR,
-        &[EffectKind::HostCallback, EffectKind::MaySuspend, EffectKind::MayThrow],
+        &[
+            EffectKind::HostCallback,
+            EffectKind::MaySuspend,
+            EffectKind::MayThrow,
+        ],
     );
     BuiltinCatalogEntry {
         documentation: BuiltinDocumentation {

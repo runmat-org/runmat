@@ -1163,7 +1163,7 @@ end
     std::fs::write(
         project.join("plotcheck.m"),
         r#"
-plan = buildfile;
+plan = matlab.buildtool.Plan.load;
 plot(plan);
 t = findobj(gca, 'Type', 'text');
 names = strings(1, numel(t));
@@ -1207,7 +1207,10 @@ disp('plot ok');
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(output.status.success() && text.contains("plot ok"), "{text}");
+    assert!(
+        output.status.success() && text.contains("plot ok"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -1245,7 +1248,7 @@ end
     std::fs::write(
         project.join("check.m"),
         r#"
-plan = buildfile;
+plan = matlab.buildtool.Plan.load;
 t = plan("keep");
 assert(strcmp(class(t), 'matlab.buildtool.tasks.PcodeTask'), class(t));
 assert(isa(t, 'matlab.buildtool.Task') && t.PreserveSourceFolder, 'keep options');
@@ -1309,13 +1312,21 @@ disp('check ok');
     ] {
         assert!(project.join(path).is_file(), "{path} missing\n{first}");
     }
-    let (ok, second) = run(&["buildtool", "--verbosity", "Detailed", "folder"]);
+    // The in-place task writes into the source folder, so only the pattern
+    // task (inputs `source/**/*.m`) has unchanged inputs here.
+    let (ok, second) = run(&["buildtool", "--verbosity", "Detailed", "pattern"]);
     assert!(ok, "{second}");
-    assert!(second.contains("** Skipped folder (up-to-date)"), "{second}");
-    std::fs::remove_file(project.join("output").join("file2.p")).unwrap();
-    let (ok, third) = run(&["buildtool", "folder"]);
-    assert!(ok && third.contains("** Finished folder"), "{third}");
-    assert!(project.join("output").join("file2.p").is_file());
+    assert!(
+        second.contains("** Skipped pattern (up-to-date)"),
+        "{second}"
+    );
+    std::fs::remove_file(project.join("flat").join("file2.p")).unwrap();
+    let (ok, third) = run(&["buildtool", "pattern"]);
+    assert!(ok && third.contains("** Finished pattern"), "{third}");
+    assert!(project.join("flat").join("file2.p").is_file());
     let (ok, checked) = run(&["check.m"]);
-    assert!(ok && checked.contains("file1 ran") && checked.contains("check ok"), "{checked}");
+    assert!(
+        ok && checked.contains("file1 ran") && checked.contains("check ok"),
+        "{checked}"
+    );
 }

@@ -197,7 +197,13 @@ async fn draw(layout: &GraphLayout) -> BuiltinResult<()> {
         if !edge_x.is_empty() {
             call_builtin_async(
                 "plot",
-                &[row(edge_x)?, row(edge_y)?, Value::from("-"), Value::from("Color"), color()?],
+                &[
+                    row(edge_x)?,
+                    row(edge_y)?,
+                    Value::from("-"),
+                    Value::from("Color"),
+                    color()?,
+                ],
             )
             .await?;
         }
@@ -269,12 +275,7 @@ mod tests {
 
     #[test]
     fn plan_graph_places_a_task_below_its_lowest_dependent() {
-        let layout = layout(&[
-            task("a", &["b", "c"]),
-            task("b", &["c"]),
-            task("c", &[]),
-        ])
-        .unwrap();
+        let layout = layout(&[task("a", &["b", "c"]), task("b", &["c"]), task("c", &[])]).unwrap();
         assert_eq!(layout.y, vec![0.0, -1.0, -2.0]);
         assert_eq!(layout.edges, vec![(0, 1), (0, 2), (1, 2)]);
     }
@@ -282,7 +283,10 @@ mod tests {
     #[test]
     fn plan_graph_rejects_cyclic_dependencies() {
         let err = layout(&[task("a", &["b"]), task("b", &["a"])]).unwrap_err();
-        assert_eq!(err.identifier(), Some("RunMat:buildplan:CyclicDependencies"));
+        assert_eq!(
+            err.identifier(),
+            Some("RunMat:buildplan:CyclicDependencies")
+        );
     }
 
     #[test]

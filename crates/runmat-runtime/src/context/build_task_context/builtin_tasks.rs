@@ -110,13 +110,19 @@ impl BuiltInBuildTask {
         &self,
         runtime: &RuntimeContext,
         root: &str,
-    ) -> BuiltinResult<(Vec<(&'static str, Value)>, Vec<crate::execution::RootedValue>)> {
+    ) -> BuiltinResult<(
+        Vec<(&'static str, Value)>,
+        Vec<crate::execution::RootedValue>,
+    )> {
         if let Self::Pcode(settings) = self {
             let files = super::incremental::file_collection(runtime, root, &settings.pcode_files)?;
             return Ok((
                 vec![
                     ("Source", string_column(&settings.source)?),
-                    ("OutputFolder", Value::string(settings.output_folder.as_str())),
+                    (
+                        "OutputFolder",
+                        Value::string(settings.output_folder.as_str()),
+                    ),
                     ("Algorithm", Value::string(settings.algorithm.as_str())),
                     (
                         "PreserveSourceFolder",
@@ -394,7 +400,9 @@ fn parse_pcode_constructor<'a>(
             .ok_or_else(|| invalid("PcodeTask option names must be text"))?
             .to_ascii_lowercase();
         if seen.contains(&name) {
-            return Err(invalid(format!("PcodeTask option '{name}' was given twice")));
+            return Err(invalid(format!(
+                "PcodeTask option '{name}' was given twice"
+            )));
         }
         let value = &pair[1];
         match name.as_str() {
