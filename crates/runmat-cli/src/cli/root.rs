@@ -713,7 +713,7 @@ pub enum ModelsCommand {
     /// Download a pretrained model from its publisher and verify each file's
     /// SHA-256 digest and length
     Install {
-        /// Model family to install (bert)
+        /// Model family to install (bert or squeezenet)
         family: String,
         /// Model to install: base, tiny, mini, small, large, multilingual, or all
         #[arg(long, default_value = "base")]

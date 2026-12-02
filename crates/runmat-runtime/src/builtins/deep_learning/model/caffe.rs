@@ -21,6 +21,7 @@ mod checkpoint;
 mod deployment;
 mod layers;
 mod network;
+pub(super) mod squeezenet;
 mod ops;
 mod text;
 
@@ -188,3 +189,6 @@ fn from_bytes(
 
 #[cfg(test)]
 mod import_tests;
+
+#[cfg(test)]
+mod fire_tests;

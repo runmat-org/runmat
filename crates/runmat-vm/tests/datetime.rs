@@ -182,14 +182,20 @@ fn calendar_script_forms_select_display_or_matrix() {
         }
         _ => None,
     };
-    assert!(vars.iter().filter_map(char_text).any(|rendered|
-        rendered.lines().count() == 8
-                && rendered.lines().next().is_some_and(|line| line.trim() == "Feb 2024")
-                && rendered.lines().nth(1).is_some_and(|line|
-                    line.split_whitespace().eq(["S", "M", "Tu", "W", "Th", "F", "S"]))
-                && rendered.lines().nth(2).is_some_and(|line|
-                    line.split_whitespace().eq(["0", "0", "0", "0", "1", "2", "3"]))
-    ));
+    assert!(vars
+        .iter()
+        .filter_map(char_text)
+        .any(|rendered| rendered.lines().count() == 8
+            && rendered
+                .lines()
+                .next()
+                .is_some_and(|line| line.trim() == "Feb 2024")
+            && rendered.lines().nth(1).is_some_and(|line| line
+                .split_whitespace()
+                .eq(["S", "M", "Tu", "W", "Th", "F", "S"]))
+            && rendered.lines().nth(2).is_some_and(|line| line
+                .split_whitespace()
+                .eq(["0", "0", "0", "0", "1", "2", "3"]))));
 }
 
 #[test]

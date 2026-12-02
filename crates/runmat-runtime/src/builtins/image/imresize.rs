@@ -137,8 +137,8 @@ async fn imresize_builtin(
     let target_arg = target_arg.ok_or_else(|| invalid("expected a scale or [numrows numcols]"))?;
     let antialias = antialias.unwrap_or(method != Method::Nearest);
 
-    let class =
-        value_to_string(&call_builtin_async("class", std::slice::from_ref(&image)).await?).unwrap_or_default();
+    let class = value_to_string(&call_builtin_async("class", std::slice::from_ref(&image)).await?)
+        .unwrap_or_default();
     let data = call_builtin_async("double", &[image]).await?;
     let tensor = match data {
         Value::Tensor(t) => t,

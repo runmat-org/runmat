@@ -406,3 +406,122 @@ pub(crate) fn expected_parameters(
     }
     out
 }
+
+/// The `squeezenet` pretrained image classifier (SqueezeNet v1.1): the
+/// authors' Caffe release (github.com/forresti/SqueezeNet, BSD-2-Clause) at a
+/// pinned commit, plus the ImageNet class list from the ONNX model zoo
+/// (github.com/onnx/models, Apache-2.0). `runmat models install squeezenet`
+/// downloads and verifies these files; RunMat never bundles them.
+pub mod squeezenet {
+    use super::PublishedFile;
+    use std::path::{Path, PathBuf};
+
+    pub const DEPLOYMENT_FILE: &str = "deploy.prototxt";
+    pub const WEIGHTS_FILE: &str = "squeezenet_v1.1.caffemodel";
+    pub const CLASSES_FILE: &str = "synset.txt";
+
+    #[cfg(test)]
+    const SOURCE: &str = "https://raw.githubusercontent.com/forresti/SqueezeNet/51147dc0681638c28aad593b9e923f3500117125/SqueezeNet_v1.1/";
+
+    pub const FILES: [PublishedFile; 3] = [
+        PublishedFile {
+            name: DEPLOYMENT_FILE,
+            url: "https://raw.githubusercontent.com/forresti/SqueezeNet/51147dc0681638c28aad593b9e923f3500117125/SqueezeNet_v1.1/deploy.prototxt",
+            sha256: "d041bfb2ab4b32fda4ff6c6966684132f2924e329916aa5bfe9285c6b23e3d1c",
+            bytes: 9_678,
+        },
+        PublishedFile {
+            name: WEIGHTS_FILE,
+            url: "https://raw.githubusercontent.com/forresti/SqueezeNet/51147dc0681638c28aad593b9e923f3500117125/SqueezeNet_v1.1/squeezenet_v1.1.caffemodel",
+            sha256: "72b912ace512e8621f8ff168a7d72af55910d3c7c9445af8dfbff4c2ee960142",
+            bytes: 4_950_080,
+        },
+        PublishedFile {
+            name: CLASSES_FILE,
+            url: "https://raw.githubusercontent.com/onnx/models/4c46cd00fbdb7cd30b6c1c17ab54f2e1f4f7b177/validated/vision/classification/synset.txt",
+            sha256: "acf75ef0abe89694b19056e0796401068b459c457baa30335f240c7692857355",
+            bytes: 31_675,
+        },
+    ];
+
+    /// The network input: 227-by-227 RGB images.
+    pub const INPUT_SIZE: [usize; 3] = [227, 227, 3];
+
+    /// Per-channel training mean in RGB order. The authors' train_val.prototxt
+    /// subtracts mean_value 104, 117, 123 in Caffe's BGR order.
+    pub const MEAN_RGB: [f64; 3] = [123.0, 117.0, 104.0];
+
+    pub const CLASS_COUNT: usize = 1000;
+
+    /// Folder of the installed files.
+    pub fn model_dir(root: &Path) -> PathBuf {
+        root.join("squeezenet")
+    }
+
+    /// Class names in score order: the first name of each synset line
+    /// (`n07720875 bell pepper` -> "bell pepper"). Two synsets share a first
+    /// name ("crane" the bird and the machine; "maillot" twice); a repeated
+    /// name gets its second synonym in parentheses, "crane (n03126707)" when
+    /// there is none, so every class stays distinct.
+    pub fn class_names(text: &str) -> Result<Vec<String>, String> {
+        let mut names = Vec::with_capacity(CLASS_COUNT);
+        let mut seen = std::collections::BTreeSet::new();
+        for line in text.lines().filter(|line| !line.trim().is_empty()) {
+            let (id, description) = line
+                .split_once(' ')
+                .ok_or_else(|| format!("synset line without a description: {line}"))?;
+            let mut synonyms = description.split(',').map(str::trim);
+            let first = synonyms.next().unwrap_or_default().to_string();
+            let name = if seen.contains(&first) {
+                match synonyms.next().filter(|s| !s.is_empty()) {
+                    Some(second) => format!("{first} ({second})"),
+                    None => format!("{first} ({id})"),
+                }
+            } else {
+                first
+            };
+            if !seen.insert(name.clone()) {
+                return Err(format!("duplicate class name {name}"));
+            }
+            names.push(name);
+        }
+        if names.len() != CLASS_COUNT {
+            return Err(format!(
+                "{CLASSES_FILE} lists {} classes; squeezenet has {CLASS_COUNT}",
+                names.len()
+            ));
+        }
+        Ok(names)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn files_are_pinned_and_class_names_stay_distinct() {
+            for file in &super::FILES {
+                assert!(file.url.starts_with("https://") && file.url.ends_with(file.name));
+                assert_eq!(file.sha256.len(), 64);
+            }
+            assert!(super::FILES[..2]
+                .iter()
+                .all(|f| f.url.starts_with(super::SOURCE)));
+            let mut text = String::from("n02012849 crane\nn03126707 crane\n");
+            text.push_str("n03710637 maillot\nn03710721 maillot, tank suit\n");
+            for index in 4..super::CLASS_COUNT {
+                text.push_str(&format!("n{index:08} class {index}, other\n"));
+            }
+            let names = super::class_names(&text).unwrap();
+            assert_eq!(
+                names[..4],
+                [
+                    "crane",
+                    "crane (n03126707)",
+                    "maillot",
+                    "maillot (tank suit)"
+                ]
+            );
+            assert_eq!(names[4], "class 4");
+            assert!(super::class_names("n1 a\n").is_err());
+        }
+    }
+}

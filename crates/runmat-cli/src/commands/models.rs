@@ -5,7 +5,7 @@
 
 use anyhow::{bail, Context, Result};
 use runmat_runtime::builtins::strings::text_analytics::bert::pretrained::{
-    admit_bert_files, bert_model, bert_model_dir, model_root, BertModel, PublishedFile,
+    admit_bert_files, bert_model, bert_model_dir, model_root, squeezenet, BertModel, PublishedFile,
     BERT_MODELS, CONFIG_FILE, MODEL_DIR_VARIABLE, VOCABULARY_FILE, WEIGHTS_FILE,
 };
 use sha2::{Digest, Sha256};
@@ -24,8 +24,16 @@ pub async fn run(command: ModelsCommand, offline: bool) -> Result<()> {
             from,
             force,
         } => {
+            if family.eq_ignore_ascii_case("squeezenet") {
+                if offline && from.is_none() {
+                    bail!("offline mode cannot download models; pass --from DIR with the downloaded files");
+                }
+                return install_squeezenet(&model_root(), from.as_deref(), force);
+            }
             if !family.eq_ignore_ascii_case("bert") {
-                bail!("unknown model family \"{family}\"; the available family is bert");
+                bail!(
+                    "unknown model family \"{family}\"; the available families are bert and squeezenet"
+                );
             }
             let models: Vec<&BertModel> = if model.eq_ignore_ascii_case("all") {
                 BERT_MODELS.iter().collect()
@@ -81,6 +89,20 @@ fn list(root: &Path) -> Result<()> {
             model.description
         );
     }
+    let dir = squeezenet::model_dir(root);
+    let installed = squeezenet::FILES
+        .iter()
+        .all(|file| file_matches_length(&dir.join(file.name), file));
+    let size: u64 = squeezenet::FILES.iter().map(|file| file.bytes).sum();
+    println!(
+        "  squeezenet         {:>9.1} MB  {}  SqueezeNet v1.1 ImageNet classifier (227x227 RGB)",
+        size as f64 / 1e6,
+        if installed {
+            "installed"
+        } else {
+            "not installed"
+        },
+    );
     Ok(())
 }
 
@@ -88,10 +110,15 @@ fn file_matches_length(path: &Path, file: &PublishedFile) -> bool {
     std::fs::metadata(path).is_ok_and(|meta| meta.len() == file.bytes)
 }
 
-fn install(root: &Path, model: &BertModel, from: Option<&Path>, force: bool) -> Result<()> {
-    let dir = bert_model_dir(root, model);
-    std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
-    for file in &model.files {
+/// Fetch (or copy) each file, verify it and move it into `dir`.
+fn install_files(
+    dir: &Path,
+    files: &[PublishedFile],
+    from: Option<&Path>,
+    force: bool,
+) -> Result<()> {
+    std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+    for file in files {
         let target = dir.join(file.name);
         if !force && file_matches_length(&target, file) && digest_of(&target)? == file.sha256 {
             continue;
@@ -108,6 +135,27 @@ fn install(root: &Path, model: &BertModel, from: Option<&Path>, force: bool) -> 
         std::fs::rename(&partial, &target)
             .with_context(|| format!("move {} into place", target.display()))?;
     }
+    Ok(())
+}
+
+fn install_squeezenet(root: &Path, from: Option<&Path>, force: bool) -> Result<()> {
+    let dir = squeezenet::model_dir(root);
+    install_files(&dir, &squeezenet::FILES, from, force)?;
+    let classes = std::fs::read_to_string(dir.join(squeezenet::CLASSES_FILE))
+        .with_context(|| format!("read {}", squeezenet::CLASSES_FILE))?;
+    let names = squeezenet::class_names(&classes)
+        .map_err(|error| anyhow::anyhow!("the installed squeezenet is not usable: {error}"))?;
+    eprintln!(
+        "Installed squeezenet (SqueezeNet v1.1, {} classes) in {}",
+        names.len(),
+        dir.display()
+    );
+    Ok(())
+}
+
+fn install(root: &Path, model: &BertModel, from: Option<&Path>, force: bool) -> Result<()> {
+    let dir = bert_model_dir(root, model);
+    install_files(&dir, &model.files, from, force)?;
     let read = |name: &str| {
         std::fs::read(dir.join(name)).with_context(|| format!("read {}", dir.join(name).display()))
     };
