@@ -189,7 +189,14 @@ impl RunMatSession {
                 )
                 .await?
             }
-            None => Vec::new(),
+            None => {
+                self.compile_fea_folder_function_facts(
+                    &source_root,
+                    prepared.function_requests()?,
+                    None,
+                )
+                .await?
+            }
         };
         let requests = prepared.requests(functions.clone(), profiles.clone())?;
         for request in requests.geometry {
@@ -228,6 +235,49 @@ impl RunMatSession {
     ) -> Result<Vec<FunctionFacts>, String> {
         self.compile_fea_function_facts_from_view(project, requester_path, requests, None)
             .await
+    }
+
+    /// Facts for functions imported by a `.fea` file outside a `runmat.toml` project. As with
+    /// MATLAB's current folder, the imported file is read from beside the study (below its
+    /// source root) and compiled as a loose source; `captured` holds the bytes a workspace
+    /// snapshot froze, when there is one.
+    pub(super) async fn compile_fea_folder_function_facts(
+        &mut self,
+        source_root: &Path,
+        requests: Vec<FunctionRequest>,
+        captured: Option<&std::collections::BTreeMap<PathBuf, Vec<u8>>>,
+    ) -> Result<Vec<FunctionFacts>, String> {
+        let mut facts = Vec::with_capacity(requests.len());
+        for request in requests {
+            let source_path =
+                runmat_runtime::analysis::physical_source_path(source_root, &request.module_path)
+                    .map_err(|error| error.to_string())?;
+            let source = match captured.and_then(|captured| captured.get(&source_path)) {
+                Some(bytes) => bytes.clone(),
+                None => read_source(&source_path, "imported function").await?,
+            };
+            let source_digest = runmat_execution::Digest::sha256(&source);
+            let source_text = String::from_utf8(source).map_err(|_| {
+                format!(
+                    "imported function {} is not UTF-8 MATLAB text",
+                    source_path.display()
+                )
+            })?;
+            let executable_source =
+                crate::ExecutableSource::new("root", source_path.to_string_lossy(), source_text);
+            let interface = self
+                .compile_executable_unit(executable_source, None)
+                .await
+                .map_err(|error| {
+                    format!(
+                        "cannot compile imported function `{}`: {error}",
+                        request.symbol
+                    )
+                })?
+                .primary_function_interface(request.symbol.as_str())?;
+            facts.push(function_facts(request, &source_digest, interface));
+        }
+        Ok(facts)
     }
 
     pub(super) async fn compile_fea_function_facts_from_view(
@@ -317,34 +367,43 @@ impl RunMatSession {
                     )
                 })?
                 .primary_function_interface(request.symbol.as_str())?;
-            facts.push(FunctionFacts {
-                module_path: request.module_path,
-                symbol: request.symbol,
-                source_digest: runmat_runtime::analysis::SourceDigest(*source_digest.bytes()),
-                declaration_span: interface.declaration_span,
-                inputs: interface
-                    .inputs
-                    .into_iter()
-                    .map(|parameter| runmat_types::OperationParameter {
-                        name: parameter.name,
-                        value: runmat_runtime::analysis::operation_pattern_from_value_fact(
-                            &parameter.value,
-                        ),
-                        arity: parameter.arity,
-                        default: None,
-                    })
-                    .collect(),
-                outputs: interface
-                    .outputs
-                    .iter()
-                    .map(runmat_runtime::analysis::operation_pattern_from_value_fact)
-                    .collect(),
-                effects: interface.effects,
-                cooperative_suspension: interface.cooperative_suspension,
-                capabilities: interface.capabilities,
-            });
+            facts.push(function_facts(request, &source_digest, interface));
         }
         Ok(facts)
+    }
+}
+
+/// The analysis facts of one compiled imported function.
+fn function_facts(
+    request: FunctionRequest,
+    source_digest: &runmat_execution::Digest,
+    interface: crate::ExecutableFunctionInterface,
+) -> FunctionFacts {
+    FunctionFacts {
+        module_path: request.module_path,
+        symbol: request.symbol,
+        source_digest: runmat_runtime::analysis::SourceDigest(*source_digest.bytes()),
+        declaration_span: interface.declaration_span,
+        inputs: interface
+            .inputs
+            .into_iter()
+            .map(|parameter| runmat_types::OperationParameter {
+                name: parameter.name,
+                value: runmat_runtime::analysis::operation_pattern_from_value_fact(
+                    &parameter.value,
+                ),
+                arity: parameter.arity,
+                default: None,
+            })
+            .collect(),
+        outputs: interface
+            .outputs
+            .iter()
+            .map(runmat_runtime::analysis::operation_pattern_from_value_fact)
+            .collect(),
+        effects: interface.effects,
+        cooperative_suspension: interface.cooperative_suspension,
+        capabilities: interface.capabilities,
     }
 }
 

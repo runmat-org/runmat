@@ -15,6 +15,21 @@ pub enum PreparedInputMaterialization {
 }
 
 impl PreparedInputMaterialization {
+    /// Whether the materialization's generator is audited: a signal generator under the opaque
+    /// policy runs each chunk twice ([`crate::audit_generator_outputs`]). Spectrum generators
+    /// are admitted only when pure.
+    pub fn audited(&self) -> bool {
+        matches!(self, Self::Signal(value) if value.audited())
+    }
+
+    /// The authored name of the materialized signal or spectrum, for diagnostics.
+    pub fn signal_name(&self) -> &str {
+        match self {
+            Self::Signal(value) => value.authored.signal_id().0.as_str(),
+            Self::Numerical(_) => "spectrum",
+        }
+    }
+
     pub fn validate(&self) -> AnalysisBridgeResult<()> {
         match self {
             Self::Signal(value) => value.validate(),

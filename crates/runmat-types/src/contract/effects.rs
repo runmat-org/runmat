@@ -33,6 +33,13 @@ impl EffectKind {
     pub const fn is_side_effect_free(self) -> bool {
         matches!(self, Self::MayThrow)
     }
+
+    /// An effect the analysis cannot see through: a call into interop code (a MEX function,
+    /// Python, a native library, Java) or a callback whose target is not known statically. It
+    /// names no clock, randomness, file, network, environment or workspace access.
+    pub const fn is_opaque(self) -> bool {
+        matches!(self, Self::HostCallback | Self::Unknown)
+    }
 }
 
 impl EffectSet {
@@ -43,6 +50,17 @@ impl EffectSet {
     /// A deterministic function of its inputs: it may reject them or suspend while awaiting
     /// its own computation (for example an accelerator readback), but it neither observes nor
     /// changes external state. Analysis generators (signals, spectra, geometry) require this.
+    /// A function the analysis treats as an opaque function of its arguments: besides the
+    /// effects of a deterministic value function, it has only opaque effects
+    /// ([`EffectKind::is_opaque`]), such as an `.m` wrapper that calls a MEX function. Analysis
+    /// generators admit it under an audited policy: every realization is evaluated twice and
+    /// two results that differ bit for bit fail.
+    pub fn is_opaque_value_function(&self) -> bool {
+        self.0.iter().all(|effect| {
+            matches!(effect, EffectKind::MayThrow | EffectKind::MaySuspend) || effect.is_opaque()
+        })
+    }
+
     pub fn is_deterministic_value_function(&self) -> bool {
         self.0
             .iter()

@@ -506,6 +506,11 @@ pub enum SignalSamplingPolicy {
 pub enum GeneratorEffectPolicy {
     Pure,
     DeclaredImmutableArtifacts,
+    /// The generator calls code the analysis cannot see through (an `.m` wrapper around a MEX
+    /// function, Python, a native library or Java) and names no clock, randomness, file, network,
+    /// environment or workspace effect. It runs as an opaque function of its arguments: each
+    /// realization is evaluated twice, and results that differ bit for bit fail.
+    OpaqueAudited,
     SeededRandom {
         #[serde(with = "runmat_types::wire_integer")]
         seed: u64,

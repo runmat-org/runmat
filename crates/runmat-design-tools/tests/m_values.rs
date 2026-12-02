@@ -234,3 +234,74 @@ fn runmat_cli(args: &[String]) -> (bool, Vec<u8>, Vec<u8>) {
     };
     (code == std::process::ExitCode::SUCCESS, out, err)
 }
+
+/// The drive shaft of the Interop docs, its diameter from `shaftDiameter.m`.
+const SHAFT_PART: &str = r#"part shaft {
+    input allowable_shear : pressure = 60 MPa
+    input length : length = 120 mm
+
+    let diameter = shaftDiameter(allowable_shear = input.allowable_shear) as m
+
+    sketch section on origin.xy {
+        c = circle(center = [0 mm, 0 mm], radius = diameter / 2)
+    }
+    feature body = extrude(profile = sketch.section, distance = input.length)
+
+    output shaft = { body = feature.body.body, part_number = "SH-040" }
+}
+"#;
+
+/// A value function in a folder that also holds a script (`try.m`) and functions written
+/// without a closing `end`: only function files join the call, and each closes where it should
+/// (the script used to add a stray `end`: "MIR end expression is not enclosed …").
+#[test]
+fn a_value_function_ignores_scripts_and_closes_unended_functions() {
+    let files: Files = [
+        ("shaft.part", SHAFT_PART),
+        (
+            "shaftDiameter.m",
+            "function d = shaftDiameter(allowable_shear)\n% Solid shaft for 40 N*m (SI).\nd = cubeRoot(16 * 40 / (pi * allowable_shear));\n\nfunction y = cubeRoot(x)\nif x < 0\n    y = -((-x)^(1/3));\nelse\n    y = x^(1/3);\nend\n",
+        ),
+        ("try.m", "d = shaftDiameter(60e6)\n"),
+        ("runmat.toml", "[package]\nname = \"shaft\"\n"),
+    ]
+    .into_iter()
+    .map(|(p, t)| (format!("/shaft/{p}"), t.to_string()))
+    .collect();
+    let out = call_with_m_values(
+        "design.inspect",
+        json!({ "path": "/shaft/shaft.part", "sections": ["mass"] }),
+        &files,
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    // A 15 mm by 120 mm cylinder: (16 * 40 / (pi * 60e6))^(1/3) = 15.03 mm.
+    let d = (16.0 * 40.0 / (std::f64::consts::PI * 60e6)).cbrt() * 1e3;
+    let expected = std::f64::consts::PI * d * d / 4.0 * 120.0;
+    let v = out["sections"]["mass"]["volume_mm3"]
+        .as_f64()
+        .unwrap_or_else(|| panic!("{out}"));
+    assert!((v - expected).abs() < 1e-3 * expected, "{v} vs {expected}");
+}
+
+#[test]
+fn the_value_script_holds_function_files_only_each_closed_once() {
+    use runmat_design_tools::inspect::m_values::value_script;
+    let sources = [
+        (
+            "/f/f.m".to_owned(),
+            "function y = f(x)\ny = g(x(end));\nfunction z = g(x)\nz = x;\n".to_owned(),
+        ),
+        (
+            "/f/h.m".to_owned(),
+            "% helper\nfunction y = h(x)\nif x > 0\n    y = x;\nelse\n    y = 0;\nend\nend\n"
+                .to_owned(),
+        ),
+        ("/f/run.m".to_owned(), "f(1)\n".to_owned()),
+    ];
+    let script = value_script(&sources, "f", &[2.0]);
+    assert!(script.starts_with("f(2e0)\n"), "{script}");
+    assert!(!script.contains("\nf(1)"), "scripts stay out: {script}");
+    // f.m's two functions each gain an `end`; h.m keeps its own.
+    assert_eq!(script.matches("\nend").count(), 4, "{script}");
+    assert!(script.contains("z = x;\nend"), "{script}");
+}

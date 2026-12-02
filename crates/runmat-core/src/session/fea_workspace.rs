@@ -193,7 +193,14 @@ impl RunMatSession {
                     )
                     .await?
                 }
-                None => Vec::new(),
+                None => {
+                    self.compile_fea_folder_function_facts(
+                        candidate.source_root(),
+                        prepared.function_requests()?,
+                        Some(&captured),
+                    )
+                    .await?
+                }
             };
             for geometry in prepared
                 .requests(functions.clone(), profiles.clone())?

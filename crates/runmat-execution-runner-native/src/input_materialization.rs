@@ -122,8 +122,26 @@ pub(crate) async fn execute_locally(
                 }
             }
             .map_err(protocol)?;
+            // An audited opaque generator runs each chunk twice; the results must agree.
+            if prepared.audited() {
+                tasks.push((
+                    chunk.request.clone(),
+                    runmat_analysis_execution::audit_task_submission(&submission),
+                ));
+                task_locations.push((
+                    materialization_index,
+                    chunk_index,
+                    chunk.plan.identity,
+                    true,
+                ));
+            }
             tasks.push((chunk.request.clone(), submission));
-            task_locations.push((materialization_index, chunk_index, chunk.plan.identity));
+            task_locations.push((
+                materialization_index,
+                chunk_index,
+                chunk.plan.identity,
+                false,
+            ));
         }
     }
     let task_handles = session.submit_workers(tasks)?;
@@ -136,13 +154,15 @@ pub(crate) async fn execute_locally(
         .iter()
         .map(|prepared| vec![None; prepared.program().chunks.len()])
         .collect::<Vec<_>>();
+    let mut audits = outputs.clone();
     let started = Instant::now();
     let mut remaining = task_handles.len();
     while remaining > 0 {
-        for (task, (materialization_index, chunk_index, chunk_identity)) in
+        for (task, (materialization_index, chunk_index, chunk_identity, audit)) in
             task_handles.iter().zip(&task_locations)
         {
-            if outputs[*materialization_index][*chunk_index].is_some() {
+            let slot = if *audit { &mut audits } else { &mut outputs };
+            if slot[*materialization_index][*chunk_index].is_some() {
                 continue;
             }
             let Some(result) = task.try_result() else {
@@ -163,7 +183,7 @@ pub(crate) async fn execute_locally(
                 session.cancel(CancellationReason::ParentScope);
                 protocol(error)
             })?;
-            outputs[*materialization_index][*chunk_index] = Some(output);
+            slot[*materialization_index][*chunk_index] = Some(output);
             remaining -= 1;
         }
         if remaining == 0 {
@@ -179,11 +199,23 @@ pub(crate) async fn execute_locally(
     }
 
     let mut completed = Vec::with_capacity(materializations.len());
-    for (prepared, outputs) in materializations.iter().zip(outputs) {
+    for ((prepared, outputs), audits) in materializations.iter().zip(outputs).zip(audits) {
         let outputs = outputs
             .into_iter()
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| protocol("generated solver input omitted a chunk result"))?;
+        if prepared.audited() {
+            let audits = audits
+                .into_iter()
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| protocol("generated solver input omitted an audit result"))?;
+            runmat_analysis_execution::audit_generator_outputs(
+                prepared.signal_name(),
+                &outputs,
+                &audits,
+            )
+            .map_err(protocol)?;
+        }
         let chunks = prepared
             .program()
             .chunks
