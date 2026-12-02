@@ -11,7 +11,7 @@ mod copy_accounting;
 mod dense;
 mod exact_host_numeric;
 mod exact_vec;
-mod format;
+pub(crate) mod format;
 mod half;
 mod host_allocation;
 mod host_buffer;

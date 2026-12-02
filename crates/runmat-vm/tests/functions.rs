@@ -4,6 +4,9 @@ mod test_helpers;
 #[path = "functions/lexical_environment.rs"]
 mod lexical_environment;
 
+#[path = "functions/runtime_name_lookup.rs"]
+mod runtime_name_lookup;
+
 #[path = "support/captured_arguments.rs"]
 mod captured_arguments;
 #[path = "support/captured_arguments/dotted.rs"]
@@ -5344,8 +5347,8 @@ fn underlying_type_script_surface() {
     for expected in ["double", "single", "logical", "char", "string", "Point"] {
         assert!(
             vars.iter()
-                .any(|v| matches!(v, runmat_value::Value::String(s) if s == expected)),
-            "expected underlyingType output {expected:?}; vars={vars:?}"
+                .any(|v| matches!(v, runmat_value::Value::CharArray(s) if s.rows == 1 && s.row_string().as_deref() == Some(expected))),
+            "expected underlyingType char-row output {expected:?}; vars={vars:?}"
         );
     }
     assert!(
@@ -5365,10 +5368,10 @@ fn typed_complex_integer_metadata_script_surface() {
     )));
     assert!(
         vars.iter()
-            .filter(|value| matches!(value, runmat_value::Value::String(name) if name == "uint64"))
+            .filter(|value| matches!(value, runmat_value::Value::CharArray(name) if name.row_string().as_deref() == Some("uint64")))
             .count()
-            >= 1,
-        "class and underlyingType must preserve typed complex integer class: {vars:?}"
+            >= 2,
+        "class and underlyingType must both return the typed complex integer class as char rows: {vars:?}"
     );
     assert!(
         vars.iter()

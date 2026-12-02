@@ -7,15 +7,15 @@ use crate::{
     EntrypointId, EntrypointName, EntrypointOrigin, EntrypointPolicy, EnumerationDeclaration,
     EventDeclaration, ExprId, FunctionAbi, FunctionId, FunctionKind, FunctionModifiers,
     FunctionName, FunctionOutputArity, FunctionResolution, HirAssembly, HirBinding, HirBlock,
-    HirCall, HirCallableRef, HirClass, HirCommandCall, HirEntrypoint, HirError, HirErrorKind,
-    HirExpr, HirExprKind, HirFunction, HirImport, HirIndex, HirModule, HirPlace,
-    HirStmt as HirStmtNode, HirStmtKind, ImportResolution, IndexComponent, IndexKind,
-    IndexResultContext, IndexingSemantics, InheritanceDeclaration, LoweringContext, LoweringResult,
-    MemberAccess, MemberName, MethodDeclaration, ModuleId, OperatorKind, PackageName,
-    PlaceMutation, PlaceMutationKind, PropertyDeclaration, QualifiedName, ReferenceKind,
-    ReferenceResolution, RequestedOutputCount, SourceUnitKind, Span, StmtId, StringLiteral,
-    SymbolName, WorkspaceExportPolicy, WorkspaceVisibility, AWAIT_EXTENSION_NAME,
-    NARGIN_BUILTIN_NAME, NARGOUT_BUILTIN_NAME, RUN_BUILTIN_NAME, SPAWN_EXTENSION_NAME,
+    HirCall, HirCallableRef, HirClass, HirCommandCall, HirEntrypoint, HirError, HirExpr,
+    HirExprKind, HirFunction, HirImport, HirIndex, HirModule, HirPlace, HirStmt as HirStmtNode,
+    HirStmtKind, ImportResolution, IndexComponent, IndexKind, IndexResultContext,
+    IndexingSemantics, InheritanceDeclaration, LoweringContext, LoweringResult, MemberAccess,
+    MemberName, MethodDeclaration, ModuleId, OperatorKind, PackageName, PlaceMutation,
+    PlaceMutationKind, PropertyDeclaration, QualifiedName, ReferenceKind, ReferenceResolution,
+    RequestedOutputCount, SourceUnitKind, Span, StmtId, StringLiteral, SymbolName,
+    WorkspaceExportPolicy, WorkspaceVisibility, AWAIT_EXTENSION_NAME, NARGIN_BUILTIN_NAME,
+    NARGOUT_BUILTIN_NAME, RUN_BUILTIN_NAME, SPAWN_EXTENSION_NAME,
 };
 use runmat_parser::{BinOp, Expr as AstExpr, Program as AstProgram, Stmt as AstStmt, UnOp};
 use runmat_types::{
@@ -33,7 +33,6 @@ const IDENT_AWAIT_CONTEXT_INVALID: &str = "RunMat:AwaitContextInvalid";
 const IDENT_SPAWN_EXTENSION_DISABLED: &str = "RunMat:SpawnExtensionDisabled";
 const IDENT_SPAWN_LEXICAL_CAPTURE_UNSUPPORTED: &str = "RunMat:SpawnLexicalCaptureUnsupported";
 const IDENT_ISOLATED_LEXICAL_CAPTURE_UNSUPPORTED: &str = "RunMat:IsolatedLexicalCaptureUnsupported";
-const IDENT_UNDEFINED_VARIABLE: &str = "RunMat:UndefinedVariable";
 const IDENT_CLASS_PROPERTY_ATTRIBUTE_CONFLICT: &str = "RunMat:ClassPropertyAttributeConflict";
 const IDENT_CLASS_METHOD_ATTRIBUTE_CONFLICT: &str = "RunMat:ClassMethodAttributeConflict";
 const IDENT_CLASS_EVENT_ATTRIBUTE_INVALID: &str = "RunMat:ClassEventAttributeInvalid";
@@ -2976,10 +2975,13 @@ impl LoweringCtx {
                 } else if let Some(binding) = self.binding_or_external_for_read(name, span) {
                     HirExprKind::Binding(binding)
                 } else {
-                    return Err(HirError::new(format!("undefined variable '{name}'"))
-                        .with_span(span)
-                        .with_kind(HirErrorKind::UndefinedVariable)
-                        .with_identifier(IDENT_UNDEFINED_VARIABLE));
+                    // MATLAB resolves a name it cannot bind here when the
+                    // statement runs, against the path and current folder at
+                    // that moment (`cd sub; foo`, `addpath(p); foo`): a
+                    // zero-argument call of the function found then, or
+                    // "Unrecognized function or variable". Every compile-time
+                    // resolver (imports included) has already declined it.
+                    HirExprKind::Call(self.run_time_name_lookup(name, requested_outputs, span))
                 }
             }
             AstExpr::FuncCall(name, authored_args, _) => {
@@ -3736,6 +3738,36 @@ impl LoweringCtx {
             )?),
             span,
         })
+    }
+
+    /// A bare name that no compile-time resolver binds: a dynamic call that
+    /// the VM resolves when the statement runs.
+    fn run_time_name_lookup(
+        &mut self,
+        name: &str,
+        requested_outputs: RequestedOutputCount,
+        span: Span,
+    ) -> HirCall {
+        let qualified_call_name = qualified_name(&[name.to_string()]);
+        let callee = HirCallableRef::Unresolved(qualified_call_name.clone());
+        self.hir_index.calls.push(CallResolution {
+            name: qualified_call_name,
+            callee: callee.clone(),
+            kind: CallKind::Dynamic,
+            syntax: CallSyntax::Plain,
+            requested_outputs,
+            span,
+            source: Some(self.assembly.modules[self.module.0].source_id),
+        });
+        HirCall {
+            callee,
+            args: Vec::new(),
+            authored_arguments: None,
+            syntax: CallSyntax::Plain,
+            requested_outputs,
+            workspace_first_name: None,
+            bare_identifier: true,
+        }
     }
 
     fn call_for_name(

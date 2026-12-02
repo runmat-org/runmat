@@ -16,8 +16,11 @@ use runmat_value::Value;
     binding_variant = "default",
     builtin_path = "crate::builtins::introspection::underlying_type"
 )]
-fn underlying_type_builtin(value: Value) -> BuiltinResult<String> {
-    underlying_type_for_value_checked(&value)
+fn underlying_type_builtin(value: Value) -> BuiltinResult<Value> {
+    // MATLAB returns the type name as a 1-by-N char row.
+    Ok(Value::CharArray(runmat_value::CharArray::new_row(
+        &underlying_type_for_value_checked(&value)?,
+    )))
 }
 
 #[runtime_builtin(
@@ -181,15 +184,18 @@ pub(crate) mod tests {
     };
 
     #[test]
-    fn nested_underlying_type_query_uses_string_value_carrier() {
+    fn nested_underlying_type_query_returns_char_row() {
         let inner =
             underlying_type_builtin(Value::Int(IntValue::I16(7))).expect("inner underlying type");
-        let value = Value::from(inner);
-        assert!(matches!(value, Value::String(_)));
-        assert_eq!(
-            underlying_type_builtin(value).expect("outer type"),
-            "string"
-        );
+        let Value::CharArray(ref chars) = inner else {
+            panic!("underlyingType must return a char row, got {inner:?}");
+        };
+        assert_eq!(chars.shape(), &[1, 5]);
+        assert_eq!(chars.row_string().expect("char row"), "int16");
+        let Value::CharArray(outer) = underlying_type_builtin(inner).expect("outer type") else {
+            panic!("underlyingType must return a char row");
+        };
+        assert_eq!(outer.row_string().expect("char row"), "char");
     }
 
     #[test]
@@ -396,7 +402,7 @@ pub(crate) mod tests {
 
             assert_eq!(
                 underlying_type_builtin(Value::GpuTensor(handle.clone())).expect("underlying"),
-                "single"
+                Value::CharArray(runmat_value::CharArray::new_row("single"))
             );
             assert_eq!(
                 is_underlying_type_builtin(Value::GpuTensor(handle), Value::from("single"))
@@ -429,7 +435,7 @@ pub(crate) mod tests {
             );
             assert_eq!(
                 underlying_type_builtin(Value::GpuTensor(handle.clone())).expect("underlying"),
-                "int32"
+                Value::CharArray(runmat_value::CharArray::new_row("int32"))
             );
             assert_eq!(
                 is_underlying_type_builtin(Value::GpuTensor(handle.clone()), Value::from("int32"))
@@ -465,7 +471,7 @@ pub(crate) mod tests {
             let lease = handle.allocation_lease().downgrade();
             assert_eq!(
                 underlying_type_builtin(Value::GpuTensor(handle)).unwrap(),
-                "uint64"
+                Value::CharArray(runmat_value::CharArray::new_row("uint64"))
             );
             assert_eq!(provider.telemetry_snapshot().download_bytes, 0);
             assert!(lease.acquire().is_none());
@@ -486,7 +492,7 @@ pub(crate) mod tests {
 
             assert_eq!(
                 underlying_type_builtin(Value::GpuTensor(handle.clone())).expect("underlying"),
-                "logical"
+                Value::CharArray(runmat_value::CharArray::new_row("logical"))
             );
             assert_eq!(
                 is_underlying_type_builtin(Value::GpuTensor(handle), Value::from("logical"))

@@ -29,7 +29,8 @@ pub use source_index::{
     build_loose_source_index, build_loose_source_index_async, build_project_source_index,
     build_project_source_index_async, build_project_source_index_async_with_provider,
     build_project_source_index_excluding, build_project_source_index_excluding_async,
-    project_source_file_from_path, ProjectSourceFile, ProjectSourceIndex, ProjectSourceIndexError,
+    is_source_extension, project_source_file_from_path, ProjectSourceFile, ProjectSourceIndex,
+    ProjectSourceIndexError,
 };
 pub use testing::{
     ProjectCoverageFormat, ProjectTestArtifacts, ProjectTestCluster, ProjectTestConfig,

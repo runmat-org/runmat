@@ -15,6 +15,30 @@ fn lower_semantic(src: &str) -> runmat_hir::HirAssembly {
     lower_result(src).assembly
 }
 
+/// A name that is neither a binding nor a function known at compile time
+/// lowers to a bare dynamic call that resolves when the statement runs
+/// (MATLAB resolves it then, against the path and current folder). It never
+/// becomes an external workspace binding.
+fn assert_runtime_name_lookup(result: &runmat_hir::LoweringResult, name: &str) {
+    assert!(
+        !result
+            .assembly
+            .bindings
+            .iter()
+            .any(|binding| binding.name.0 == name
+                && matches!(binding.role, BindingRole::ExternalWorkspace)),
+        "{name} must not become an external workspace binding"
+    );
+    assert!(
+        result.hir_index.calls.iter().any(|call| {
+            matches!(call.kind, CallKind::Dynamic)
+                && call.name.0.len() == 1
+                && call.name.0[0].0 == name
+        }),
+        "{name} must lower to a run-time name lookup"
+    );
+}
+
 #[test]
 fn implicit_ans_has_one_current_scope_binding_only_after_value_expression() {
     let assembly = lower_semantic("1 + 1\nans + 1\nans = 7;\n");
@@ -761,36 +785,30 @@ fn current_workspace_eval_exposes_later_reads_without_exposing_evalin_base() {
     let ast =
         runmat_parser::parse("function x = read_local(); evalin('base', 'h = 4;'); x = h; end")
             .unwrap();
-    let error = lower(&ast, &LoweringContext::empty()).unwrap_err();
-    assert_eq!(
-        error.identifier.as_deref(),
-        Some("RunMat:UndefinedVariable")
-    );
+    let result = lower(&ast, &LoweringContext::empty()).unwrap();
+    assert_runtime_name_lookup(&result, "h");
 }
 
 #[test]
 fn shadowed_eval_does_not_expose_external_bindings() {
     let ast = runmat_parser::parse("eval = @sin; eval('h = 4;'); x = h;").unwrap();
-    let error = lower(&ast, &LoweringContext::empty()).unwrap_err();
-    assert_eq!(
-        error.identifier.as_deref(),
-        Some("RunMat:UndefinedVariable")
-    );
+    let result = lower(&ast, &LoweringContext::empty()).unwrap();
+    assert_runtime_name_lookup(&result, "h");
 }
 
 #[test]
 fn shadowed_workspace_loading_identifier_does_not_expose_external_bindings() {
     let ast = runmat_parser::parse("load = 7; load; x = missing_name;").unwrap();
-    let err = lower(&ast, &LoweringContext::empty()).unwrap_err();
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
+    let result = lower(&ast, &LoweringContext::empty()).unwrap();
+    assert_runtime_name_lookup(&result, "missing_name");
 }
 
 #[test]
 fn user_function_named_workspace_loader_does_not_expose_external_bindings() {
     let ast =
         runmat_parser::parse("run(); x = missing_name; function run(); marker = 1; end").unwrap();
-    let err = lower(&ast, &LoweringContext::empty()).unwrap_err();
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
+    let result = lower(&ast, &LoweringContext::empty()).unwrap();
+    assert_runtime_name_lookup(&result, "missing_name");
 }
 
 #[test]
@@ -2207,10 +2225,10 @@ fn strict_mode_disables_runmat_extension_calls() {
 }
 
 #[test]
-fn undefined_variable_errors_have_stable_identifier() {
+fn unresolved_bare_name_lowers_to_a_run_time_name_lookup() {
     let ast = runmat_parser::parse("y = x + 1;").unwrap();
-    let err = lower(&ast, &LoweringContext::empty()).unwrap_err();
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
+    let result = lower(&ast, &LoweringContext::empty()).unwrap();
+    assert_runtime_name_lookup(&result, "x");
 }
 
 #[test]

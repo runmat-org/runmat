@@ -431,6 +431,48 @@ async fn handle_prepared_user_call_with_output_use(
     automatic_statement: bool,
     span: Option<runmat_types::Span>,
 ) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
+    // A name resolved when the statement runs (`foo` or `foo()` that no
+    // compile-time resolver bound) and found nowhere reports MATLAB's error.
+    let unresolved_name = match &ctx.identity {
+        CallableIdentity::DynamicName(name) if args.is_empty() && !name.0.contains('.') => {
+            Some(name.0.clone())
+        }
+        _ => None,
+    };
+    let result =
+        handle_prepared_user_call_with_output_use_inner(ctx, args, automatic_statement, span).await;
+    match (result, unresolved_name) {
+        (Err(error), Some(name))
+            if error.identifier() == Some("RunMat:UndefinedFunction")
+                && error.message().ends_with(&format!(": {name}")) =>
+        {
+            Err(unrecognized_name_error(error, &name))
+        }
+        (result, _) => result,
+    }
+}
+
+/// MATLAB R2026a's error for a name that is neither a variable nor a function
+/// when the statement runs.
+fn unrecognized_name_error(error: RuntimeError, name: &str) -> RuntimeError {
+    let mut builder =
+        runmat_runtime::build_runtime_error(format!("Unrecognized function or variable '{name}'."))
+            .with_identifier("MATLAB:UndefinedFunction")
+            .with_failure_origin(
+                runmat_runtime::runtime_error::RuntimeFailureOrigin::LanguageEvaluation,
+            );
+    if let Some(span) = error.span.clone() {
+        builder = builder.with_span(span);
+    }
+    builder.build()
+}
+
+async fn handle_prepared_user_call_with_output_use_inner(
+    ctx: UserCallContext<'_>,
+    args: Vec<Value>,
+    automatic_statement: bool,
+    span: Option<runmat_types::Span>,
+) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
     let _roots = root_values(&args)?;
     let UserCallContext {
         runtime,

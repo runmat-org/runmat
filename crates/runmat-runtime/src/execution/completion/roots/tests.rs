@@ -98,16 +98,15 @@ fn root_plan_replans_after_a_root_change_in_the_publish_window() {
 }
 
 #[test]
-fn root_plan_reports_stale_plan_after_bounded_attempts() {
+fn root_plan_publishes_through_racing_changes_on_every_attempt() {
+    // Racing roots move the registry revision before every publication, as
+    // other interpreter threads do in a parallel test run. The target handle
+    // is already in the table, so each plan still fits and the first one
+    // publishes (runmat-gc validate_plan); a stale report needs a plan whose
+    // table was retired, which runmat-gc's root_admission tests cover.
     runmat_gc::gc_test_context(|| {
-        let error = match root_with_racing_changes(ROOT_PLAN_ATTEMPTS) {
-            Ok(_) => panic!("every attempt was staled; the plan must be reported"),
-            Err(error) => error,
-        };
-        let report = format!("{error:?}");
-        assert!(
-            report.contains("StalePlan"),
-            "expected a stale-plan report, got {report}"
-        );
+        let roots = root_with_racing_changes(ROOT_PLAN_ATTEMPTS)
+            .expect("racing root changes that keep the planned table must not stale the plan");
+        assert!(!roots.is_empty());
     });
 }

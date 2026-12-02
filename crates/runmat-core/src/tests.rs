@@ -2921,11 +2921,12 @@ fn execute_request_path_error_returns_resolved_source_context() {
         Some(abi::SourceIdentity::PathAndContentHash { .. })
     ));
     let err = response.result.expect_err("undefined name should fail");
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic error for undefined path source name");
+    // MATLAB resolves the bare name when the statement runs.
+    let RunError::Runtime(err) = err else {
+        panic!("expected a run-time error for an undefined path source name");
     };
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
-    assert!(err.span.is_some(), "semantic error should carry a span");
+    assert_eq!(err.identifier(), Some("MATLAB:UndefinedFunction"));
+    assert!(err.span.is_some(), "run-time error should carry a span");
 }
 
 #[test]
@@ -6897,11 +6898,11 @@ fn execute_path_request_bare_non_loader_identifier_does_not_probe_constructor_wi
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source_path = tmp.path().join("main.m");
     let err = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
-        .expect_err("bare C should fail as an undefined variable, not import ambiguity");
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic undefined-variable error");
+        .expect_err("bare C should fail as an undefined name, not import ambiguity");
+    let RunError::Runtime(err) = err else {
+        panic!("expected a run-time undefined-name error");
     };
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
+    assert_eq!(err.identifier(), Some("MATLAB:UndefinedFunction"));
 }
 
 #[test]
@@ -12375,6 +12376,107 @@ fn addpath_makes_function_callable_in_same_execution() {
         })
         .expect("which result");
     assert!(located.ends_with("path_increment.m"));
+}
+
+#[test]
+fn bare_name_resolves_against_path_and_folder_when_the_statement_runs() {
+    let _cwd_lock = cwd_lock();
+    let temp = tempfile::TempDir::new().expect("tempdir");
+    for folder in ["on_path", "sub"] {
+        std::fs::create_dir_all(temp.path().join(folder)).expect("create folder");
+    }
+    std::fs::write(
+        temp.path().join("on_path").join("bare_path_fn.m"),
+        "function y = bare_path_fn()\n  y = 41;\nend\n",
+    )
+    .expect("write path function");
+    std::fs::write(
+        temp.path().join("sub").join("bare_cd_fn.m"),
+        "function y = bare_cd_fn()\n  y = 42;\nend\n",
+    )
+    .expect("write folder function");
+    let _cwd = push_cwd(temp.path());
+    let _path = push_path_state("");
+
+    // MATLAB resolves `bare_path_fn` and `bare_cd_fn` when each statement
+    // runs, after addpath and cd change the search; neither is visible when
+    // the script compiles.
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let outcome = execute_text_request(
+        &mut session,
+        "addpath('on_path'); a = bare_path_fn; cd('sub'); b = bare_cd_fn; cd('..'); \
+         try, c = bare_name_nowhere; catch err, id = err.identifier; msg = err.message; end",
+    )
+    .expect("bare names resolve at run time");
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "a",
+        &runmat_value::Value::Num(41.0)
+    ));
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "b",
+        &runmat_value::Value::Num(42.0)
+    ));
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "id",
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row(
+            "MATLAB:UndefinedFunction"
+        ))
+    ));
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "msg",
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row(
+            "Unrecognized function or variable 'bare_name_nowhere'."
+        ))
+    ));
+}
+
+#[test]
+fn same_folder_pcode_function_runs_by_bare_name_before_its_m_file() {
+    use runmat_runtime::builtins::io::repl_fs::pcode::{encode_pcode_source, PcodeAlgorithm};
+    let temp = tempfile::TempDir::new().expect("tempdir");
+    std::fs::write(
+        temp.path().join("pcode_only_fn.p"),
+        encode_pcode_source(
+            "function y = pcode_only_fn()\n  y = 5;\nend\n",
+            "pcode_only_fn.m",
+            PcodeAlgorithm::R2022a,
+        ),
+    )
+    .expect("write p-code");
+    std::fs::write(
+        temp.path().join("both_fn.m"),
+        "function y = both_fn()\n  y = 1;\nend\n",
+    )
+    .expect("write m file");
+    std::fs::write(
+        temp.path().join("both_fn.p"),
+        encode_pcode_source(
+            "function y = both_fn()\n  y = 2;\nend\n",
+            "both_fn.m",
+            PcodeAlgorithm::R2022a,
+        ),
+    )
+    .expect("write p-code twin");
+    let main = temp.path().join("main.m");
+    std::fs::write(&main, "a = pcode_only_fn;\nb = both_fn;\n").expect("write script");
+    let mut session = RunMatSession::with_options(false, false).expect("session init");
+    let outcome = execute_path_request(&mut session, main.to_string_lossy().as_ref())
+        .expect("same-folder p-code functions run by bare name");
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "a",
+        &runmat_value::Value::Num(5.0)
+    ));
+    // MATLAB runs name.p before name.m in the same folder.
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "b",
+        &runmat_value::Value::Num(2.0)
+    ));
 }
 
 #[test]
