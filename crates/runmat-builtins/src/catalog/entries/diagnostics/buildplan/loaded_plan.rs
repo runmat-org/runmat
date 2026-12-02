@@ -115,6 +115,28 @@ const FILES_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     }],
     ..LOAD_DESCRIPTOR
 };
+const SHOW_ALL_TASKS_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "ShowAllTasks",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Optional,
+    default: Some("false"),
+    description: "Name-value option, logical or numeric 0 or 1. When true, plot the tasks inside task groups. RunMat plans have no task groups, so both values plot every task.",
+};
+const PLOT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "plot(plan)",
+            inputs: &[INDEX_PLAN],
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "plot(plan, ShowAllTasks=tf)",
+            inputs: &[INDEX_PLAN, SHOW_ALL_TASKS_INPUT],
+            outputs: &[],
+        },
+    ],
+    ..LOAD_DESCRIPTOR
+};
 const PATHS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "p = paths(fc)",
@@ -190,6 +212,31 @@ pub(super) const PLAN_FILES_ENTRY: BuiltinCatalogEntry = plan_method(
     &FILES_DESCRIPTOR,
     &[EffectKind::MaySuspend, EffectKind::MayThrow],
 );
+pub(super) const PLAN_PLOT_ENTRY: BuiltinCatalogEntry = plan_plot_entry();
+const fn plan_plot_entry() -> BuiltinCatalogEntry {
+    let entry = plan_method(
+        "matlab.buildtool.Plan.plot",
+        "matlab.buildtool.plan.plot",
+        "Plot the tasks of a plan as a dependency graph.",
+        &PLOT_DESCRIPTOR,
+        &[EffectKind::HostCallback, EffectKind::MaySuspend, EffectKind::MayThrow],
+    );
+    BuiltinCatalogEntry {
+        documentation: BuiltinDocumentation {
+            sections: &[BuiltinDocumentationSection {
+                heading: "Dependency graph",
+                paragraphs: &[
+                    "`plot(plan)` draws one node per task, labeled with the task name, in the current axes. An edge with an arrowhead runs from each task to every task it depends on, so edges point from dependent tasks to depended-on tasks. Tasks that no other task depends on sit in the top layer, and each task sits one layer below the lowest task that depends on it.",
+                    "`plot` returns no output. A plan with cyclic task dependencies raises `RunMat:buildplan:CyclicDependencies` and draws nothing.",
+                    "Edges come from each task's `Dependencies`. RunMat does not add an edge when one task's `Inputs` name another task's `Outputs`.",
+                    "`ShowAllTasks=true` plots the tasks inside task groups. RunMat plans have no task groups, so `plot(plan, ShowAllTasks=true)` and `plot(plan)` draw the same graph.",
+                ],
+            }],
+            ..entry.documentation
+        },
+        ..entry
+    }
+}
 pub(super) const FILE_COLLECTION_PATHS_ENTRY: BuiltinCatalogEntry = plan_method(
     "matlab.buildtool.io.FileCollection.paths",
     "matlab.buildtool.io.filecollection.paths",

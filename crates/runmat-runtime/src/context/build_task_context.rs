@@ -2,6 +2,9 @@
 
 mod arguments;
 mod builtin_tasks;
+#[cfg(not(target_arch = "wasm32"))]
+mod graph;
+mod pcode_task;
 mod incremental;
 mod project;
 mod result;
@@ -16,6 +19,12 @@ pub use builtin_tasks::{
     failed_test_results, run_code_issues_task, BuiltInBuildTask, CodeIssuesTaskSettings,
     TestTaskSettings,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use graph::{decode_show_all_tasks, plan_dependency_graph, PlanGraphTask};
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use pcode_task::planned_pcode_files;
+pub use pcode_task::{run_pcode_task, PcodeTaskSettings};
 pub(crate) use incremental::{decode_disable_incremental, decode_file_patterns};
 pub use incremental::{expand_file_patterns, BuildTaskIncremental};
 pub use result::{BuildTaskResultState, BuildTaskResultView};
@@ -295,9 +304,12 @@ impl RuntimeContext {
             ("Outputs", outputs.value().clone()),
             ("DisableIncremental", Value::Bool(declared.disabled)),
         ];
+        let mut _added_roots = Vec::new();
         let class = match record.builtin {
             Some(builtin) => {
-                values.extend(builtin.property_values()?);
+                let (added, roots) = builtin.property_values(self, root)?;
+                values.extend(added);
+                _added_roots = roots;
                 builtin.class()
             }
             None => TASK,

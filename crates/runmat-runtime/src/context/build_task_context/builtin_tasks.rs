@@ -14,9 +14,10 @@ use runmat_value::{ObjectInstance, StringArray, Value};
 pub(super) const CLEAN: StaticClassIdentity = runmat_types::standard::BUILD_CLEAN_TASK;
 pub(super) const CODE_ISSUES: StaticClassIdentity = runmat_types::standard::BUILD_CODE_ISSUES_TASK;
 pub(super) const TEST: StaticClassIdentity = runmat_types::standard::BUILD_TEST_TASK;
+pub(super) const PCODE: StaticClassIdentity = runmat_types::standard::BUILD_PCODE_TASK;
 
 /// Every built-in task class, in registration order.
-pub(super) const CLASSES: [StaticClassIdentity; 3] = [CLEAN, CODE_ISSUES, TEST];
+pub(super) const CLASSES: [StaticClassIdentity; 4] = [CLEAN, CODE_ISSUES, TEST, PCODE];
 
 /// The action a built-in task class runs, with the settings read from the
 /// task value when the plan was authored.
@@ -28,6 +29,8 @@ pub enum BuiltInBuildTask {
     CodeIssues(CodeIssuesTaskSettings),
     /// Run tests and fail when any test fails or is incomplete.
     Test(TestTaskSettings),
+    /// Write one P-code file for each source file.
+    Pcode(super::PcodeTaskSettings),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -52,6 +55,7 @@ impl BuiltInBuildTask {
             Self::Clean => CLEAN,
             Self::CodeIssues(_) => CODE_ISSUES,
             Self::Test(_) => TEST,
+            Self::Pcode(_) => PCODE,
         }
     }
 
@@ -66,6 +70,7 @@ impl BuiltInBuildTask {
             Self::Clean => "Delete task outputs and traces",
             Self::CodeIssues(_) => "Identify code issues",
             Self::Test(_) => "Run tests",
+            Self::Pcode(_) => "Create P-code files",
         }
     }
 
@@ -90,12 +95,39 @@ impl BuiltInBuildTask {
                 outputs: Vec::new(),
                 disabled: settings.source_files.is_empty(),
             },
+            Self::Pcode(settings) => super::BuildTaskIncremental {
+                inputs: settings.source.clone(),
+                outputs: settings.pcode_files.clone(),
+                disabled: false,
+            },
         }
     }
 
     /// Values of the properties this class adds to `matlab.buildtool.Task`.
-    pub(super) fn property_values(&self) -> BuiltinResult<Vec<(&'static str, Value)>> {
-        Ok(match self {
+    /// The rooted values keep the FileCollection properties alive until the
+    /// task value holds them.
+    pub(super) fn property_values(
+        &self,
+        runtime: &RuntimeContext,
+        root: &str,
+    ) -> BuiltinResult<(Vec<(&'static str, Value)>, Vec<crate::execution::RootedValue>)> {
+        if let Self::Pcode(settings) = self {
+            let files = super::incremental::file_collection(runtime, root, &settings.pcode_files)?;
+            return Ok((
+                vec![
+                    ("Source", string_column(&settings.source)?),
+                    ("OutputFolder", Value::string(settings.output_folder.as_str())),
+                    ("Algorithm", Value::string(settings.algorithm.as_str())),
+                    (
+                        "PreserveSourceFolder",
+                        Value::Bool(settings.preserve_source_folder),
+                    ),
+                    ("PcodeFiles", files.value().clone()),
+                ],
+                vec![files],
+            ));
+        }
+        let values = match self {
             Self::Clean => Vec::new(),
             Self::CodeIssues(settings) => vec![
                 ("SourceFiles", string_column(&settings.source_files)?),
@@ -115,7 +147,9 @@ impl BuiltInBuildTask {
                     Value::Bool(settings.include_subfolders),
                 ),
             ],
-        })
+            Self::Pcode(_) => Vec::new(),
+        };
+        Ok((values, Vec::new()))
     }
 }
 
@@ -131,6 +165,14 @@ pub(super) fn added_properties(class: StaticClassIdentity) -> &'static [&'static
         ]
     } else if class == TEST {
         &["Tests", "SourceFiles", "IncludeSubfolders"]
+    } else if class == PCODE {
+        &[
+            "Source",
+            "OutputFolder",
+            "Algorithm",
+            "PreserveSourceFolder",
+            "PcodeFiles",
+        ]
     } else {
         &[]
     }
@@ -183,6 +225,21 @@ pub(super) fn decode(
             )?,
             info_threshold: threshold(task_property(task, "InfoThreshold")?, "InfoThreshold")?,
         })
+    } else if class == PCODE {
+        let text = |name: &str| {
+            value_text(task_property(task, name)?)
+                .ok_or_else(|| invalid(format!("{name} must be a string scalar")))
+        };
+        BuiltInBuildTask::Pcode(super::PcodeTaskSettings {
+            source: patterns("Source")?,
+            output_folder: text("OutputFolder")?,
+            algorithm: text("Algorithm")?,
+            preserve_source_folder: logical(
+                task_property(task, "PreserveSourceFolder")?,
+                "PreserveSourceFolder",
+            )?,
+            pcode_files: patterns("PcodeFiles")?,
+        })
     } else {
         BuiltInBuildTask::Test(TestTaskSettings {
             tests: patterns("Tests")?,
@@ -211,11 +268,16 @@ pub(crate) fn parse_constructor<'a>(
                 "ErrorThreshold",
                 "WarningThreshold",
                 "InfoThreshold",
+                "Algorithm",
+                "PreserveSourceFolder",
             ]
             .iter()
             .any(|option| option.eq_ignore_ascii_case(&name))
         })
     };
+    if class == "PcodeTask" {
+        return parse_pcode_constructor(arguments, is_option_name);
+    }
     let (positional, options) = match arguments.first() {
         Some(first)
             if class != "CleanTask"
@@ -291,6 +353,77 @@ pub(crate) fn parse_constructor<'a>(
         }),
     };
     Ok((task, description, dependencies))
+}
+
+/// `PcodeTask(source, outputFolder, Name=Value)`. `PcodeFiles` is filled in
+/// by the caller, which can read the filesystem.
+#[cfg(not(target_arch = "wasm32"))]
+fn parse_pcode_constructor<'a>(
+    arguments: &'a [Value],
+    is_option_name: impl Fn(&Value) -> bool,
+) -> BuiltinResult<(BuiltInBuildTask, Option<String>, Option<&'a Value>)> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    let (Some(source), Some(output)) = (arguments.first(), arguments.get(1)) else {
+        return Err(invalid(
+            "PcodeTask requires the source code and the output folder",
+        ));
+    };
+    if is_option_name(source) && arguments.len().is_multiple_of(2) {
+        return Err(invalid(
+            "PcodeTask requires the source code and the output folder",
+        ));
+    }
+    let options = &arguments[2..];
+    if !options.len().is_multiple_of(2) {
+        return Err(invalid("PcodeTask options must be name-value pairs"));
+    }
+    let mut settings = super::PcodeTaskSettings {
+        source: super::decode_file_patterns(source, "source")?,
+        output_folder: match super::decode_file_patterns(output, "outputFolder")?.as_slice() {
+            [one] => one.clone(),
+            _ => return Err(invalid("outputFolder must name one folder")),
+        },
+        algorithm: "R2022a".to_owned(),
+        preserve_source_folder: false,
+        pcode_files: Vec::new(),
+    };
+    let (mut description, mut dependencies) = (None, None);
+    let mut seen = Vec::new();
+    for pair in options.chunks(2) {
+        let name = value_text_scalar_string(&pair[0])
+            .ok_or_else(|| invalid("PcodeTask option names must be text"))?
+            .to_ascii_lowercase();
+        if seen.contains(&name) {
+            return Err(invalid(format!("PcodeTask option '{name}' was given twice")));
+        }
+        let value = &pair[1];
+        match name.as_str() {
+            "description" => {
+                description = Some(
+                    value_text_scalar_string(value)
+                        .ok_or_else(|| invalid("Description must be a string scalar"))?,
+                )
+            }
+            "dependencies" => dependencies = Some(value),
+            "algorithm" => {
+                settings.algorithm = value_text_scalar_string(value)
+                    .as_deref()
+                    .and_then(super::pcode_task::parse_algorithm)
+                    .ok_or_else(|| invalid("Algorithm must be \"R2022a\" or \"R2007b\""))?
+                    .to_owned()
+            }
+            "preservesourcefolder" => {
+                settings.preserve_source_folder = logical(value, "PreserveSourceFolder")?
+            }
+            _ => {
+                return Err(invalid(format!(
+                    "PcodeTask does not accept the option '{name}'"
+                )))
+            }
+        }
+        seen.push(name);
+    }
+    Ok((BuiltInBuildTask::Pcode(settings), description, dependencies))
 }
 
 /// Run the action of a code issues task: analyze the source files and fail
@@ -384,6 +517,10 @@ pub fn failed_test_results(results: &Value) -> BuiltinResult<(usize, usize)> {
     Ok((total, failed))
 }
 
+fn value_text(value: &Value) -> Option<String> {
+    crate::builtins::common::validation::value_text_scalar_string(value)
+}
+
 fn string_column(values: &[String]) -> BuiltinResult<Value> {
     StringArray::new(values.to_vec(), vec![values.len(), 1])
         .map(Value::StringArray)
@@ -405,7 +542,7 @@ fn scalar(value: &Value) -> Option<f64> {
     }
 }
 
-fn logical(value: &Value, name: &str) -> BuiltinResult<bool> {
+pub(super) fn logical(value: &Value, name: &str) -> BuiltinResult<bool> {
     match scalar(value) {
         Some(0.0) => Ok(false),
         Some(1.0) => Ok(true),

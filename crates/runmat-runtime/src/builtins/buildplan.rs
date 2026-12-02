@@ -14,6 +14,7 @@ use crate::object::indexing::{
 };
 use crate::object::protocol::{self, ObjectAccessContext, SubscriptReadRequest};
 
+mod plot;
 mod run_options;
 
 #[runmat_macros::runtime_builtin(
@@ -337,6 +338,32 @@ fn buildtool_test_task(
     arguments: BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
     builtin_task(runtime, arguments, "TestTask")
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.tasks.PcodeTask",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn buildtool_pcode_task(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let runtime = runtime.as_ref().ok_or_else(required)?;
+    let values = arguments.iter().cloned().collect::<Vec<_>>();
+    let (mut task, description, dependencies) =
+        crate::context::parse_builtin_task_constructor("PcodeTask", &values)?;
+    if let crate::context::BuiltInBuildTask::Pcode(settings) = &mut task {
+        settings.pcode_files = crate::context::planned_pcode_files(settings).await?;
+    }
+    runtime.construct_selected_task(
+        &[],
+        description.as_deref().unwrap_or(task.default_description()),
+        dependencies,
+        &task.declared_incremental(),
+        Some(&task),
+    )
 }
 
 #[runmat_macros::runtime_builtin(

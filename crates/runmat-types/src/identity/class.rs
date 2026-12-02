@@ -344,6 +344,8 @@ pub mod standard {
         StaticClassIdentity::new("matlab.buildtool.tasks.CodeIssuesTask");
     pub const BUILD_TEST_TASK: StaticClassIdentity =
         StaticClassIdentity::new("matlab.buildtool.tasks.TestTask");
+    pub const BUILD_PCODE_TASK: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.buildtool.tasks.PcodeTask");
     pub const BUILD_FILE_COLLECTION: StaticClassIdentity =
         StaticClassIdentity::new("matlab.buildtool.io.FileCollection");
     pub const BUILD_RESULT: StaticClassIdentity =

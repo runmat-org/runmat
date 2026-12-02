@@ -462,6 +462,7 @@ A plan can mix `matlab.buildtool.Task` values with these built-in task classes. 
 - `matlab.buildtool.tasks.CleanTask` deletes every file and folder that the other tasks list in `Outputs`, and their stored up-to-date traces, so the next build runs those tasks again.
 - `matlab.buildtool.tasks.CodeIssuesTask(sourceFiles)` analyzes the source files (the plan root folder by default) and fails when the count of errors, warnings or information messages exceeds `ErrorThreshold` (default 0), `WarningThreshold` (default `Inf`) or `InfoThreshold` (default `Inf`). Suppressed issues are not counted. The task always runs.
 - `matlab.buildtool.tasks.TestTask(tests)` runs the tests (the plan root folder by default) and fails when any test fails or is incomplete. With `SourceFiles` set, the task declares the tests and source files as `Inputs` and is skipped while none of them changed.
+- `matlab.buildtool.tasks.PcodeTask(source, outputFolder)` writes RunMat P-code files with `pcode`. A source file produces `<outputFolder>/<name>.p`. A source folder produces one P-code file for each `.m` file below it and keeps the folder structure; with `PreserveSourceFolder=true` the output also keeps the source folder's name. Each file that a wildcard pattern matches goes directly under the output folder. `Algorithm` is `"R2022a"` (the default) or `"R2007b"`. `PcodeFiles` lists the P-code files for the source files found when the task is constructed. The task is skipped while the sources, the P-code files and the BuildFile are unchanged.
 
 ```matlab
 plan("clean") = matlab.buildtool.tasks.CleanTask;
@@ -470,13 +471,15 @@ plan("test") = matlab.buildtool.tasks.TestTask("tests", SourceFiles="source");
 plan("test").Dependencies = "check";
 ```
 
+`plot(plan)` draws the plan as a dependency graph in the current axes: one labeled node per task, and an arrow from each task to each task it depends on. Tasks that no task depends on are in the top row. A plan with a dependency cycle raises `RunMat:buildplan:CyclicDependencies`. `plot(plan, ShowAllTasks=true)` draws the same graph, because RunMat plans have no task groups.
+
 These statements request no output and leave `ans` unchanged. A variable, local function or path function named `buildtool` takes precedence, as in MATLAB. The language route requires verified absence of a MATLAB Project or an already admitted open Project for the exact capture. It does not grant permission to run startup files. In a script, `plan = matlab.buildtool.Plan.load` loads the nearest BuildFile's Plan and `result = run(plan, ...)` runs it and returns a `matlab.buildtool.BuildResult`.
 
 Engineering gaps in the language route, tracked for 0.7.3:
 
 - `-parallel` runs the build serially and warns (`RunMat:BuildTool:ParallelUnavailable`); running tasks on process pool workers is not built yet.
 - `-ui` warns (`RunMat:BuildTool:TestBrowserUnavailable`) and shows results in the Command Window, because RunMat has no Test Browser.
-- `PcodeTask` and `MexTask`, the `CodeIssuesTask` options `Configuration` and `Results`, the `TestTask` options other than `SourceFiles` and `IncludeSubfolders`, task arguments for `CleanTask`, and `plot(plan)` are not available yet.
+- `MexTask`, task groups (`plan("mex:explore")`, `MexTask.forEachFile`), dependencies inferred from one task's `Outputs` used as another task's `Inputs`, the `CodeIssuesTask` options `Configuration` and `Results`, the `TestTask` options other than `SourceFiles` and `IncludeSubfolders`, and task arguments for `CleanTask` are not available yet.
 - An unsuppressed `plan` or `task` statement prints the compact `matlab.buildtool.Plan(props=4)` form instead of the MATLAB property list.
 
 ## Color and Terminal Output

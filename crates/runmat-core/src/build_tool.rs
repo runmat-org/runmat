@@ -712,6 +712,15 @@ pub(crate) async fn run_builtin_task(
         BuiltInBuildTask::CodeIssues(settings) => {
             runmat_runtime::context::run_code_issues_task(runtime, settings).await
         }
+        BuiltInBuildTask::Pcode(settings) => {
+            let root = plan.root_folder().ok_or_else(|| {
+                failure(
+                    "RunMat:BuildTool:SelectedTask",
+                    "the selected plan has no root folder".to_owned(),
+                )
+            })?;
+            runmat_runtime::context::run_pcode_task(root, settings).await
+        }
         BuiltInBuildTask::Test(settings) => {
             let tests = match settings.tests.as_slice() {
                 [one] => Value::string(one.as_str()),

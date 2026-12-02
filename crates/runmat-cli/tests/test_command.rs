@@ -1138,3 +1138,184 @@ end
         "{starter_tasks}"
     );
 }
+
+#[test]
+fn plan_plot_draws_tasks_and_dependency_edges() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+plan = buildplan(localfunctions);
+plan("clean") = matlab.buildtool.tasks.CleanTask;
+plan("mex").Description = "Build MEX files";
+plan("archive").Dependencies = "mex";
+end
+function mexTask(~)
+end
+function archiveTask(~)
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("plotcheck.m"),
+        r#"
+plan = buildfile;
+plot(plan);
+t = findobj(gca, 'Type', 'text');
+names = strings(1, numel(t));
+for k = 1:numel(t)
+    names(k) = string(get(t(k), 'String'));
+end
+assert(isequal(sort(names), ["archive" "clean" "mex"]), 'one label per task');
+assert(numel(findobj(gca, 'Type', 'line')) == 2, 'one node series and one edge series');
+plot(plan, ShowAllTasks=true);
+assert(numel(findobj(gca, 'Type', 'text')) == 3, 'ShowAllTasks plots every task');
+plot(plan, 'ShowAllTasks', false);
+assert(numel(findobj(gca, 'Type', 'text')) == 3, 'a replot replaces the graph');
+try
+    h = plot(plan);
+    error('plot(plan) returned an output');
+catch err
+    assert(strcmp(err.identifier, 'RunMat:buildplan:TooManyOutputs'), err.identifier);
+end
+try
+    plot(plan, ShowAllTasks=2);
+    error('ShowAllTasks=2 was accepted');
+catch err
+    assert(contains(err.message, 'ShowAllTasks'), err.message);
+end
+disp('plot ok');
+"#,
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_runmat"))
+        .current_dir(&project)
+        .env(
+            "RUNMAT_PACKAGE_CACHE_DIR",
+            workspace.path().join("package-cache"),
+        )
+        .args(["--color", "never", "--no-jit", "--plot-mode", "headless"])
+        .arg("plotcheck.m")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.status.success() && text.contains("plot ok"), "{text}");
+}
+
+#[test]
+fn buildtool_pcode_task_writes_pcode_files_as_documented() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(project.join("source").join("private")).unwrap();
+    for (folder, name) in [
+        ("source", "file1"),
+        ("source", "file2"),
+        ("source/private", "file3"),
+        ("source/private", "file4"),
+    ] {
+        std::fs::write(
+            project.join(folder).join(format!("{name}.m")),
+            format!("function {name}\ndisp('{name} ran');\nend\n"),
+        )
+        .unwrap();
+    }
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+import matlab.buildtool.tasks.PcodeTask
+plan = buildplan;
+plan("folder") = PcodeTask("source", "output");
+plan("keep") = PcodeTask("source", "kept", PreserveSourceFolder=true);
+plan("pattern") = PcodeTask("source/**/*.m", "flat", Algorithm="R2007b");
+plan("inplace") = PcodeTask("source", "source");
+plan("inplace").Dependencies = ["folder" "keep" "pattern"];
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        r#"
+plan = buildfile;
+t = plan("keep");
+assert(strcmp(class(t), 'matlab.buildtool.tasks.PcodeTask'), class(t));
+assert(isa(t, 'matlab.buildtool.Task') && t.PreserveSourceFolder, 'keep options');
+assert(t.Algorithm == "R2022a" && plan("pattern").Algorithm == "R2007b", 'Algorithm');
+assert(t.OutputFolder == "kept", 'OutputFolder');
+p = sort(replace(plan("folder").PcodeFiles.paths', "\", "/"));
+assert(isequal(p, ["output/file1.p"; "output/file2.p"; "output/private/file3.p"; "output/private/file4.p"]), strjoin(p, ' '));
+p = sort(replace(plan("keep").PcodeFiles.paths', "\", "/"));
+assert(isequal(p, ["kept/source/file1.p"; "kept/source/file2.p"; "kept/source/private/file3.p"; "kept/source/private/file4.p"]), strjoin(p, ' '));
+p = sort(replace(plan("pattern").PcodeFiles.paths', "\", "/"));
+assert(isequal(p, ["flat/file1.p"; "flat/file2.p"; "flat/file3.p"; "flat/file4.p"]), strjoin(p, ' '));
+p = sort(replace(plan("inplace").PcodeFiles.paths', "\", "/"));
+assert(isequal(p, ["source/file1.p"; "source/file2.p"; "source/private/file3.p"; "source/private/file4.p"]), strjoin(p, ' '));
+try
+    matlab.buildtool.tasks.PcodeTask("source");
+    error('one argument was accepted');
+catch err
+    assert(contains(err.message, 'output folder'), err.message);
+end
+try
+    matlab.buildtool.tasks.PcodeTask("source", "out", Algorithm="R2010a");
+    error('an unknown algorithm was accepted');
+catch err
+    assert(contains(err.message, 'Algorithm'), err.message);
+end
+cd output
+file1
+disp('check ok');
+"#,
+    )
+    .unwrap();
+    let run = |arguments: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_runmat"))
+            .current_dir(&project)
+            .env(
+                "RUNMAT_PACKAGE_CACHE_DIR",
+                workspace.path().join("package-cache"),
+            )
+            .args(["--color", "never", "--no-jit"])
+            .args(arguments)
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        (output.status.success(), text)
+    };
+    let (ok, first) = run(&["buildtool", "inplace"]);
+    assert!(ok, "{first}");
+    for task in ["folder", "keep", "pattern", "inplace"] {
+        assert!(first.contains(&format!("** Finished {task}")), "{first}");
+    }
+    for path in [
+        "output/file1.p",
+        "output/private/file4.p",
+        "kept/source/private/file3.p",
+        "flat/file3.p",
+        "source/private/file4.p",
+    ] {
+        assert!(project.join(path).is_file(), "{path} missing\n{first}");
+    }
+    let (ok, second) = run(&["buildtool", "--verbosity", "Detailed", "folder"]);
+    assert!(ok, "{second}");
+    assert!(second.contains("** Skipped folder (up-to-date)"), "{second}");
+    std::fs::remove_file(project.join("output").join("file2.p")).unwrap();
+    let (ok, third) = run(&["buildtool", "folder"]);
+    assert!(ok && third.contains("** Finished folder"), "{third}");
+    assert!(project.join("output").join("file2.p").is_file());
+    let (ok, checked) = run(&["check.m"]);
+    assert!(ok && checked.contains("file1 ran") && checked.contains("check ok"), "{checked}");
+}

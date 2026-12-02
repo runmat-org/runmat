@@ -17,7 +17,7 @@ pub use build_task_context::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use build_task_context::{
-    builtin_build_plan_definition, decode_task_names, normalize_plan_default_tasks,
+    builtin_build_plan_definition, decode_show_all_tasks, decode_task_names, normalize_plan_default_tasks, plan_dependency_graph, PlanGraphTask,
     normalize_task_edit, plan_named_task, propose_named_task, replace_task_action_at,
     replace_task_actions, task_action_count, task_action_inputs, validate_detached_build_plan_edit,
     validate_plan_index_receiver, validate_task_index_receiver,
@@ -25,12 +25,13 @@ pub(crate) use build_task_context::{
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use build_task_context::{
     decode_disable_incremental, decode_file_patterns, file_collection_parts, new_file_collection,
-    plan_file_collection,
+    plan_file_collection, planned_pcode_files,
 };
 pub use build_task_context::{
     expand_file_patterns, failed_test_results, run_code_issues_task, BuildTaskIncremental,
-    BuiltInBuildTask, CodeIssuesTaskSettings, TestTaskSettings,
+    BuiltInBuildTask, CodeIssuesTaskSettings, PcodeTaskSettings, TestTaskSettings,
 };
+pub use build_task_context::run_pcode_task;
 pub(crate) use build_task_context::{
     is_installed_build_task_snapshot_class, missing_build_plan_project,
 };

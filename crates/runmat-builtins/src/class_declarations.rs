@@ -53,7 +53,7 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                     },
                 })
                 .collect(),
-            methods: ["load", "run", "files", "subsref", "subsasgn"]
+            methods: ["load", "run", "files", "plot", "subsref", "subsasgn"]
                 .into_iter()
                 .map(|method| ExternalMethodDeclaration {
                     name: method.into(),
