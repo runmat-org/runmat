@@ -8,7 +8,7 @@ use crate::{
     },
     call::FunctionArgumentView,
     context::{
-        host_allocation::{HostAllocationPolicy, HostAllocationReceipt},
+        host_allocation::{HostAllocationPlan, HostAllocationPolicy, HostAllocationReceipt},
         RuntimeContext,
     },
     execution::RootedValue,
@@ -123,6 +123,7 @@ pub(super) async fn from_file(
     };
     let bytes = read_file(&filename, text::MAX_BYTES, runtime, FUNCTION).await?;
     cancellation(runtime, FUNCTION)?;
+    let _scratch = admit_parse(runtime, bytes.len(), TEXT_SCRATCH_PER_BYTE, FUNCTION)?;
     from_bytes(&bytes, input_size, runtime)
 }
 
@@ -142,10 +143,24 @@ fn admit_invocation(
     if requested_outputs.is_some_and(|count| count > 1) {
         return Err(invalid(function, "at most one output is supported"));
     }
-    cancellation(runtime, function)?;
-    // The TextFormat tree still uses unretained parser allocations. Decline
-    // finite managed contexts before reading rather than bypassing the ledger.
-    match HostAllocationReceipt::policy(runtime).map_err(|error| {
+    cancellation(runtime, function)
+}
+
+/// Bytes of parser and conversion scratch per byte of input: the TextFormat
+/// tree of a deployment, and the f64 learnables converted from f32 words.
+const TEXT_SCRATCH_PER_BYTE: u64 = 16;
+const WEIGHT_SCRATCH_PER_BYTE: u64 = 4;
+
+/// Under a managed host budget, reserve the scratch that parsing `bytes`
+/// input bytes can take before parsing them; the receipt is held until the
+/// import publishes. Unbounded contexts reserve nothing.
+fn admit_parse(
+    runtime: Option<&RuntimeContext>,
+    bytes: usize,
+    per_byte: u64,
+    function: &'static str,
+) -> BuiltinResult<Option<HostAllocationReceipt>> {
+    let allocation = |error: crate::context::host_allocation::HostAllocationError| {
         let namespace =
             runtime.map_or_else(|| "RunMat".to_owned(), RuntimeContext::error_namespace);
         crate::build_runtime_error(format!(
@@ -155,13 +170,17 @@ fn admit_invocation(
         .with_identifier(format!("{namespace}:{}", error.runtime_identifier_suffix()))
         .with_source(error)
         .build()
-    })? {
-        HostAllocationPolicy::Unbounded => Ok(()),
-        HostAllocationPolicy::Managed => Err(unsupported(
-            function,
-            "Caffe import is not admitted under a managed host memory budget",
-        )),
+    };
+    if HostAllocationReceipt::policy(runtime).map_err(allocation)?
+        == HostAllocationPolicy::Unbounded
+    {
+        return Ok(None);
     }
+    let scratch = (bytes as u64)
+        .checked_mul(per_byte)
+        .ok_or_else(|| invalid(function, "model file size overflows the allocation plan"))?;
+    let plan = HostAllocationPlan::new(scratch, 0).map_err(allocation)?;
+    HostAllocationReceipt::admit(runtime, plan).map_err(allocation)
 }
 
 fn deploy<'a>(

@@ -18,7 +18,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("exportONNXNetwork"),
     slug: Some("exportONNXNetwork"),
     summary: "Export a supported feed-forward network to an ONNX file.",
-    description: "`exportONNXNetwork(net, filename)` writes an ONNX graph for supported sequential feed-forward `dlnetwork`, `SeriesNetwork`, and `DAGNetwork` compatibility objects. The call returns no outputs.",
+    description: "`exportONNXNetwork(net, filename)` writes an ONNX graph for supported feed-forward `dlnetwork`, `SeriesNetwork`, and `DAGNetwork` objects: sequential feature networks, and series or DAG image networks such as squeezenet. The call returns no outputs.",
     keywords: &["exportONNXNetwork", "deep learning", "ONNX", "export", "dlnetwork", "SeriesNetwork"],
     related: &["dlnetwork", "fullyConnectedLayer", "softmaxLayer"],
     sections: &[
@@ -26,6 +26,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Supported network and operators",
             paragraphs: &[
                 "The network must begin with a one-dimensional featureInputLayer. This exporter lowers fullyConnectedLayer to ONNX Gemm, reluLayer to Relu, eluLayer to Elu, and softmaxLayer to Softmax. A classificationLayer or regressionLayer may appear only at the end. Other forward layers and general graph connectivity are outside this export path.",
+                "A network that begins with an imageInputLayer exports as an NCHW graph: the graph input and output are batch-by-channel-by-height-by-width, and each node's output tensor has its layer's name. Normalization 'zerocenter' becomes a Sub of the Mean (1-by-C-by-H-by-W, or 1-by-C-by-1-by-1 for a per-channel Mean) after the input, which importONNXNetwork and importONNXLayers read back as zerocenter normalization; 'none' writes no node. convolution2dLayer becomes Conv with OIHW weights, kernel_shape, strides, dilations and pads. maxPooling2dLayer and averagePooling2dLayer become MaxPool and AveragePool (count_include_pad follows the layer's padding value); Caffe-rounded pooling from importCaffeNetwork sets ceil_mode=1, and a pooling layer that spans the whole unpadded image becomes GlobalAveragePool. depthConcatenationLayer becomes Concat on axis 1, dropoutLayer becomes Dropout with its probability as the ratio, reluLayer becomes Relu, and softmaxLayer becomes Softmax on the channel axis. DAG layers export in dependency order from the Connections table.",
                 "Learned fully connected weights and biases become deterministically named ONNX initializers (`layerName.Weights` and `layerName.Bias`). Single-precision learned arrays produce ONNX FLOAT storage unless another learned array requires DOUBLE; mixed single/double learned storage promotes the graph to DOUBLE. Numeric integer learnables enter the runtime's floating model boundary, not an exact integer ONNX graph.",
             ],
         },

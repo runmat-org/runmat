@@ -102,6 +102,12 @@ pub(in crate::builtins::deep_learning::model::caffe) fn bind<'a>(
             continue; // Parameterless deployment nodes need no records.
         };
         seen.insert(key);
+        // A trained checkpoint keeps its training-time records for
+        // parameterless layers (a Data source where the deployment has
+        // Input); with no blobs they carry nothing to check against.
+        if spec.is_none() && record.blobs.is_empty() {
+            continue;
+        }
         if record.kind != kind {
             return Err(invalid(
                 function,

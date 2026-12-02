@@ -231,6 +231,32 @@ async fn deep_learning_layer_catalog_examples_execute_in_browser() {
     }
 }
 
+/// importONNXNetwork and importONNXLayers examples 2-3: squeezenet reads the
+/// installed SqueezeNet fixture files from /runmat/models, the browser's
+/// model folder, then exports to ONNX and imports back.
+#[wasm_bindgen_test(async)]
+async fn squeezenet_onnx_round_trip_doc_examples_execute_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    let provider = shared::test_fs_provider();
+    runtime
+        .set_fs_provider(provider.clone())
+        .expect("select the browser filesystem");
+    for (name, contents) in doc_fixtures::squeezenet_model_files() {
+        write_browser_file(&provider, &format!("/runmat/models/{name}"), &contents).await;
+    }
+    for (api, script) in doc_examples::SQUEEZENET_DOC_EXAMPLES {
+        let program = format!("cd('/');\n{script}\n{}", doc_examples::DISPLAY_CHECK);
+        let payload = execute(&runtime, &format!("{api}_squeezenet.m"), &program).await;
+        assert!(
+            payload.error.is_none(),
+            "{api} squeezenet example failed: {:?}",
+            payload.error
+        );
+    }
+}
+
 async fn write_browser_file(provider: &JsValue, path: &str, contents: &[u8]) {
     let write: js_sys::Function = js_sys::Reflect::get(provider, &JsValue::from_str("writeFile"))
         .expect("browser filesystem writeFile")

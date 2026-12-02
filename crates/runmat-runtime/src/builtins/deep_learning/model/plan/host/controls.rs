@@ -403,11 +403,20 @@ pub(super) fn decode(
                 .unwrap_or(runmat_builtins::DROPOUT_DEFAULT_PROBABILITY);
             Controls::Dropout {
                 probability,
-                training: function != "predict" && probability != 0.0,
+                training: !is_inference(function) && probability != 0.0,
             }
         }
         K::ClassificationOutput | K::RegressionOutput => Controls::Output,
     })
+}
+
+/// Prediction-time callers: dropout passes data unchanged, as in MATLAB.
+/// Training (`forward`, the trainers) samples a dropout mask.
+fn is_inference(function: &str) -> bool {
+    matches!(
+        function,
+        "predict" | "classify" | "activations" | "minibatchpredict"
+    )
 }
 
 fn padding_extents(value: &Value, function: &'static str) -> BuiltinResult<Vec<usize>> {

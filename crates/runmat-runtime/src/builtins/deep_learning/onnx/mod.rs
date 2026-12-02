@@ -22,6 +22,7 @@ const ONNX_DOUBLE: i32 = 11;
 mod admission;
 mod encode;
 mod graph;
+mod image_graph;
 mod import;
 mod options;
 mod read;

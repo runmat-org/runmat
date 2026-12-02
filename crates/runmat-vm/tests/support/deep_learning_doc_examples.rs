@@ -1338,3 +1338,79 @@ pub const BERT_TOKENIZER_EXAMPLES: &[(&str, &str)] = &[
          assert(isequal(c, {[13 5]; 14}));\n",
     ),
 ];
+
+/// Examples 2-3 of importONNXNetwork and importONNXLayers (R2026a): export
+/// the pretrained squeezenet to ONNX, import it back as a DAGNetwork, a
+/// LayerGraph, or a dlnetwork, and classify a 227x227 RGB image. The pages
+/// export "squeezeNet.onnx" and import "squeezenet.onnx", which name one file
+/// only on case-insensitive file systems; these scripts use one spelling.
+/// The suites install the SqueezeNet fixture files (deep_learning_fixtures.rs,
+/// `squeezenet_model_files`) in the model folder first; the fixture's conv10
+/// bias makes "bell pepper" the top class of every image.
+#[allow(dead_code)]
+pub const SQUEEZENET_DOC_EXAMPLES: &[(&str, &str)] = &[
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importonnxnetwork.html
+        "importONNXNetwork",
+        "squeezeNet = squeezenet;\n\
+         assert(numel(squeezeNet.Layers) == 68, num2str(numel(squeezeNet.Layers)));\n\
+         exportONNXNetwork(squeezeNet,\"squeezenet.onnx\");\n\
+         ClassNames = squeezeNet.Layers(end).Classes;\n\
+         modelfile = \"squeezenet.onnx\";\n\
+         net = importONNXNetwork(modelfile,OutputLayerType=\"classification\",Classes=ClassNames);\n\
+         text = evalc('net');\n\
+         assert(contains(text, 'DAGNetwork with properties:'), text);\n\
+         assert(contains(text, '     InputNames: {''data''}'), text);\n\
+         assert(contains(text, '    OutputNames: {''ClassificationLayer_prob''}'), text);\n\
+         fprintf('squeezenet import: %d layers, %d connections\\n', numel(net.Layers), height(net.Connections));\n\
+         assert(strcmp(net.Layers(1).Normalization, 'zerocenter'));\n\
+         assert(isequal(size(net.Layers(1).Mean), [227 227 3]));\n\
+         assert(max(abs(net.Layers(1).Mean(:) - squeezeNet.Layers(1).Mean(:))) < 1e-4);\n\
+         I = uint8(mod(reshape(0:384*512*3-1, 384, 512, 3), 251));\n\
+         imwrite(I, 'peppers_fixture.png');\n\
+         I = imread('peppers_fixture.png');\n\
+         I = imresize(I,[227 227]);\n\
+         label = classify(net,I);\n\
+         assert(label == \"bell pepper\", char(label));\n\
+         [~, s0] = classify(squeezeNet, I);\n\
+         [~, s1] = classify(net, I);\n\
+         assert(max(abs(s0 - s1)) < 1e-5, 'exported scores differ');\n\
+         dlnet = importONNXNetwork(modelfile,TargetNetwork=\"dlnetwork\");\n\
+         assert(isa(dlnet,'dlnetwork'));\n\
+         assert(isequal(size(dlnet.Learnables), [52 3]), mat2str(size(dlnet.Learnables)));\n\
+         assert(isequal(size(dlnet.State), [0 3]), mat2str(size(dlnet.State)));\n\
+         assert(isequal(dlnet.InputNames, {'data'}));\n\
+         X = dlarray(single(I),\"SSCB\");\n\
+         prob = predict(dlnet,X);\n\
+         [~,label] = max(prob);\n\
+         assert(ClassNames(label) == \"bell pepper\", char(ClassNames(label)));\n",
+    ),
+    (
+        // https://www.mathworks.com/help/releases/R2026a/deeplearning/ref/importonnxlayers.html
+        "importONNXLayers",
+        "squeezeNet = squeezenet;\n\
+         exportONNXNetwork(squeezeNet,\"squeezenet.onnx\");\n\
+         ClassNames = squeezeNet.Layers(end).Classes;\n\
+         modelfile = \"squeezenet.onnx\";\n\
+         lgraph = importONNXLayers(modelfile,OutputLayerType=\"classification\");\n\
+         text = evalc('lgraph');\n\
+         assert(contains(text, 'LayerGraph with properties:'), text);\n\
+         assert(contains(text, '     InputNames: {''data''}'), text);\n\
+         assert(contains(text, '    OutputNames: {''ClassificationLayer_prob''}'), text);\n\
+         cLayer = lgraph.Layers(end);\n\
+         cLayer.Classes = ClassNames;\n\
+         lgraph = replaceLayer(lgraph,lgraph.Layers(end).Name,cLayer);\n\
+         net = assembleNetwork(lgraph);\n\
+         I = uint8(mod(reshape(0:384*512*3-1, 384, 512, 3), 251));\n\
+         I = imresize(I,[227 227]);\n\
+         label = classify(net,I);\n\
+         assert(label == \"bell pepper\", char(label));\n\
+         lgraph = importONNXLayers(modelfile,TargetNetwork=\"dlnetwork\");\n\
+         assert(isa(lgraph,'nnet.cnn.LayerGraph'), class(lgraph));\n\
+         assert(isempty(lgraph.OutputNames));\n\
+         dlnet = dlnetwork(lgraph);\n\
+         prob = predict(dlnet,dlarray(single(I),\"SSCB\"));\n\
+         [~,label] = max(prob);\n\
+         assert(ClassNames(label) == \"bell pepper\", char(ClassNames(label)));\n",
+    ),
+];

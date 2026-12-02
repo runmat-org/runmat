@@ -264,12 +264,7 @@ fn pooling(
         let kernel = extents::<2>(&mut attrs, "kernel_shape", false, function)?
             .ok_or_else(|| fail(function, "pooling requires kernel_shape"))?;
         let stride = extents::<2>(&mut attrs, "strides", false, function)?.unwrap_or([1; 2]);
-        if opset >= 10 && integer(&mut attrs, "ceil_mode", 0, function)? != 0 {
-            return Err(unsupported(
-                function,
-                "ONNX pooling ceil_mode is unsupported",
-            ));
-        }
+        let ceil_mode = opset >= 10 && integer(&mut attrs, "ceil_mode", 0, function)? != 0;
         if ((!average && opset >= 10) || (average && opset >= 19))
             && extents::<2>(&mut attrs, "dilations", false, function)?.unwrap_or([1; 2]) != [1; 2]
         {
@@ -291,7 +286,19 @@ fn pooling(
             false
         };
         let pad = padding(&mut attrs, spatial, kernel, stride, [1; 2], function)?;
-        let policy = if average && !count_pad && pad != [0; 4] {
+        // ceil_mode keeps a last partial window unless it starts in the end
+        // padding: Caffe's rounding, which RunMat pools as ceil-clipped
+        // windows over symmetric padding. A max window ignores padding; an
+        // average one matches only without padding.
+        let policy = if ceil_mode {
+            if pad[0] != pad[1] || pad[2] != pad[3] || (average && pad != [0; 4]) {
+                return Err(unsupported(
+                    function,
+                    "ONNX ceil_mode pooling requires symmetric padding, and no padding for AveragePool",
+                ));
+            }
+            pool::WindowPolicy::CeilClipped
+        } else if average && !count_pad && pad != [0; 4] {
             pool::WindowPolicy::FullExcludePadding
         } else {
             pool::WindowPolicy::Full

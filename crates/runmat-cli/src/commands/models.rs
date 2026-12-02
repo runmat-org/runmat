@@ -291,4 +291,22 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn squeezenet_files_pin_a_commit_and_digests() {
+        for file in &squeezenet::FILES {
+            assert_eq!(file.sha256.len(), 64, "{}", file.name);
+            assert!(file.url.starts_with("https://raw.githubusercontent.com/"));
+            assert!(file.url.ends_with(file.name), "{}", file.url);
+            // A 40-hex commit, not a branch name, in the raw URL.
+            assert!(
+                file.url
+                    .split('/')
+                    .any(|part| part.len() == 40 && part.bytes().all(|b| b.is_ascii_hexdigit())),
+                "{}",
+                file.url
+            );
+            assert!(file.bytes > 0);
+        }
+    }
 }

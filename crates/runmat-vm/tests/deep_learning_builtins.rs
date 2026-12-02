@@ -24,6 +24,28 @@ fn deep_learning_r2026a_doc_examples() {
     }
 }
 
+/// importONNXNetwork and importONNXLayers examples 2-3: squeezenet exported
+/// to ONNX and imported back, with the SqueezeNet fixture files installed in
+/// a model folder that RUNMAT_MODEL_DIR names.
+#[test]
+fn squeezenet_onnx_round_trip_doc_examples() {
+    let models = tempfile::tempdir().unwrap();
+    for (name, contents) in doc_fixtures::squeezenet_model_files() {
+        let path = models.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents).unwrap();
+    }
+    // Only this test reads the model folder; the bert tests expect no model.
+    std::env::set_var("RUNMAT_MODEL_DIR", models.path());
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().to_string_lossy().replace('\'', "''");
+    for (api, script) in doc_examples::SQUEEZENET_DOC_EXAMPLES {
+        let program = format!("cd('{folder}');\n{script}\n{}", doc_examples::DISPLAY_CHECK);
+        execute_source(&program)
+            .unwrap_or_else(|error| panic!("{api} squeezenet example: {error:?}"));
+    }
+}
+
 /// bertTokenizer, encode, decode, encodeTokens, subwordTokenize and
 /// wordTokenize; the browser suite runs the same scripts.
 #[test]

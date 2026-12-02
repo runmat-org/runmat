@@ -48,11 +48,22 @@ pub(super) struct Initializer {
 pub(super) struct ValueInfo {
     pub(super) name: String,
     pub(super) batch_size: Option<i64>,
-    pub(super) features: i64,
+    /// Extents after the batch axis: `[features]`, or `[C H W]` for images.
+    pub(super) dims: Vec<i64>,
 }
 
 #[derive(Debug)]
 pub(super) enum Attribute {
-    Float { name: &'static str, value: f32 },
-    Int { name: &'static str, value: i64 },
+    Float {
+        name: &'static str,
+        value: f32,
+    },
+    Int {
+        name: &'static str,
+        value: i64,
+    },
+    Ints {
+        name: &'static str,
+        values: Vec<i64>,
+    },
 }

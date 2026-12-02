@@ -72,18 +72,20 @@ pub(super) async fn admit_export_call(
         let Value::Object(mut object) = layer else {
             unreachable!("preflight_layers verified object identity")
         };
-        if matches!(
+        let properties: &[&str] = if matches!(
             ForwardLayerKind::from_identity(object.class_name()),
             Some(ForwardLayerKind::FullyConnected)
         ) {
-            for property in ["Weights", "Bias"] {
-                let value = object
-                    .property(property)
-                    .cloned()
-                    .expect("preflight verified learnable property");
-                let gathered = gather_learnable(value).await?;
-                object.replace_dl_property(property, gathered)?;
-            }
+            &["Weights", "Bias"]
+        } else {
+            super::image_graph::learnable_properties(&object)
+        };
+        for &property in properties {
+            let Some(value) = object.property(property).cloned() else {
+                continue;
+            };
+            let gathered = gather_learnable(value).await?;
+            object.replace_dl_property(property, gathered)?;
         }
         prepared.push(Value::Object(object));
     }
@@ -100,6 +102,9 @@ fn preflight_layers(
     layers: &[Value],
     options: &std::collections::BTreeMap<ExportOnnxOptionKey, Value>,
 ) -> BuiltinResult<()> {
+    if super::image_graph::starts_with_image_input(layers) {
+        return super::image_graph::preflight(network, layers);
+    }
     model::validate_sequential_connections(network, EXPORT_ONNX)?;
     if layers.is_empty() {
         return Err(deep_learning_error(

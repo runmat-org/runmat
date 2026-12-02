@@ -20,6 +20,9 @@ pub(super) fn build_export_graph(
         ));
     }
 
+    if super::image_graph::starts_with_image_input(layers) {
+        return super::image_graph::build(network, layers, options);
+    }
     let layer_names = super::layer_names(layers, EXPORT_ONNX)?;
     ensure_unique_layer_names(&layer_names)?;
     let input_name = match &options.input_name {
@@ -213,12 +216,12 @@ pub(super) fn build_export_graph(
         input: ValueInfo {
             name: input_name,
             batch_size: options.batch_size,
-            features: feature_input_width_from_first_layer(layers)?,
+            dims: vec![feature_input_width_from_first_layer(layers)?],
         },
         output: ValueInfo {
             name: output_name,
             batch_size: options.batch_size,
-            features: output_features,
+            dims: vec![output_features],
         },
         dtype: export_dtype.unwrap_or(NumericDType::F64),
     })

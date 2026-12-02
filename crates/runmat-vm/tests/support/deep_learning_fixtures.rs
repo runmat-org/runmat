@@ -899,3 +899,144 @@ pub fn lstm_net_onnx() -> Vec<u8> {
     bytes(8, &opset, &mut model);
     model
 }
+
+/// Published byte lengths that `squeezenet` checks before it reads the
+/// installed files (`runmat models install squeezenet`).
+const SQUEEZENET_PROTOTXT_BYTES: usize = 9_678;
+const SQUEEZENET_CAFFEMODEL_BYTES: usize = 4_950_080;
+const SQUEEZENET_SYNSET_BYTES: usize = 31_675;
+
+/// The SqueezeNet v1.1 topology (paper: Iandola et al., 2016; v1.1 moves the
+/// pools after conv1, fire3 and fire5 and uses a 3x3 conv1) with the Caffe
+/// layer names, narrowed to two conv1 filters, one squeeze filter and one
+/// filter per expand path. conv10 keeps the 1000 ImageNet classes.
+fn squeezenet_fixture_prototxt() -> String {
+    let mut text = String::from(
+        "name: \"squeezenet_fixture\"\n\
+         layer { name: \"data\" type: \"Input\" top: \"data\"\n  input_param { shape { dim: 10 dim: 3 dim: 227 dim: 227 } } }\n\
+         layer { name: \"conv1\" type: \"Convolution\" bottom: \"data\" top: \"conv1\"\n  convolution_param { num_output: 2 kernel_size: 3 stride: 2 } }\n\
+         layer { name: \"relu_conv1\" type: \"ReLU\" bottom: \"conv1\" top: \"conv1\" }\n\
+         layer { name: \"pool1\" type: \"Pooling\" bottom: \"conv1\" top: \"pool1\"\n  pooling_param { pool: MAX kernel_size: 3 stride: 2 } }\n",
+    );
+    let mut bottom = "pool1".to_string();
+    for fire in 2..=9 {
+        let f = format!("fire{fire}");
+        text.push_str(&format!(
+            "layer {{ name: \"{f}/squeeze1x1\" type: \"Convolution\" bottom: \"{bottom}\" top: \"{f}/squeeze1x1\"\n  convolution_param {{ num_output: 1 kernel_size: 1 }} }}\n\
+             layer {{ name: \"{f}/relu_squeeze1x1\" type: \"ReLU\" bottom: \"{f}/squeeze1x1\" top: \"{f}/squeeze1x1\" }}\n\
+             layer {{ name: \"{f}/expand1x1\" type: \"Convolution\" bottom: \"{f}/squeeze1x1\" top: \"{f}/expand1x1\"\n  convolution_param {{ num_output: 1 kernel_size: 1 }} }}\n\
+             layer {{ name: \"{f}/relu_expand1x1\" type: \"ReLU\" bottom: \"{f}/expand1x1\" top: \"{f}/expand1x1\" }}\n\
+             layer {{ name: \"{f}/expand3x3\" type: \"Convolution\" bottom: \"{f}/squeeze1x1\" top: \"{f}/expand3x3\"\n  convolution_param {{ num_output: 1 pad: 1 kernel_size: 3 }} }}\n\
+             layer {{ name: \"{f}/relu_expand3x3\" type: \"ReLU\" bottom: \"{f}/expand3x3\" top: \"{f}/expand3x3\" }}\n\
+             layer {{ name: \"{f}/concat\" type: \"Concat\" bottom: \"{f}/expand1x1\" bottom: \"{f}/expand3x3\" top: \"{f}/concat\" }}\n"
+        ));
+        bottom = format!("{f}/concat");
+        if fire == 3 || fire == 5 {
+            let pool = format!("pool{fire}");
+            text.push_str(&format!(
+                "layer {{ name: \"{pool}\" type: \"Pooling\" bottom: \"{bottom}\" top: \"{pool}\"\n  pooling_param {{ pool: MAX kernel_size: 3 stride: 2 }} }}\n"
+            ));
+            bottom = pool;
+        }
+    }
+    text.push_str(
+        "layer { name: \"drop9\" type: \"Dropout\" bottom: \"fire9/concat\" top: \"fire9/concat\"\n  dropout_param { dropout_ratio: 0.5 } }\n\
+         layer { name: \"conv10\" type: \"Convolution\" bottom: \"fire9/concat\" top: \"conv10\"\n  convolution_param { num_output: 1000 kernel_size: 1 } }\n\
+         layer { name: \"relu_conv10\" type: \"ReLU\" bottom: \"conv10\" top: \"conv10\" }\n\
+         layer { name: \"pool10\" type: \"Pooling\" bottom: \"conv10\" top: \"pool10\"\n  pooling_param { pool: AVE global_pooling: true } }\n\
+         layer { name: \"prob\" type: \"Softmax\" bottom: \"pool10\" top: \"prob\" }\n# ",
+    );
+    assert!(text.len() < SQUEEZENET_PROTOTXT_BYTES);
+    text.push_str(&"x".repeat(SQUEEZENET_PROTOTXT_BYTES - text.len() - 1));
+    text.push('\n');
+    text
+}
+
+/// Weights for the fixture: every path passes positive activations, and
+/// conv10's bias makes class 945 ("bell pepper") the top class.
+fn squeezenet_fixture_caffemodel() -> Vec<u8> {
+    let conv = |name: &str, shape: [u64; 4], weights: Vec<f32>, bias: Vec<f32>| {
+        caffe_layer(
+            name.as_bytes(),
+            b"Convolution",
+            &[caffe_blob(&shape, &weights), caffe_blob(&shape[..1], &bias)],
+        )
+    };
+    let mut layers = vec![conv("conv1", [2, 3, 3, 3], vec![0.01; 54], vec![0.1, 0.2])];
+    let mut channels = 2;
+    for fire in 2..=9 {
+        let f = format!("fire{fire}");
+        layers.push(conv(
+            &format!("{f}/squeeze1x1"),
+            [1, channels, 1, 1],
+            vec![0.5; channels as usize],
+            vec![0.1],
+        ));
+        layers.push(conv(
+            &format!("{f}/expand1x1"),
+            [1, 1, 1, 1],
+            vec![1.0],
+            vec![0.0],
+        ));
+        layers.push(conv(
+            &format!("{f}/expand3x3"),
+            [1, 1, 3, 3],
+            vec![0.1; 9],
+            vec![0.0],
+        ));
+        channels = 2;
+    }
+    let mut bias = vec![0.0f32; 1000];
+    bias[945] = 4.0;
+    layers.push(conv("conv10", [1000, 2, 1, 1], ramp(2000, 0.001), bias));
+    let body = layers.concat();
+    let mut name_length = SQUEEZENET_CAFFEMODEL_BYTES - body.len() - 5;
+    let mut header = Vec::new();
+    loop {
+        header.clear();
+        bytes(1, &vec![b'x'; name_length], &mut header);
+        if header.len() + body.len() == SQUEEZENET_CAFFEMODEL_BYTES {
+            break;
+        }
+        name_length = SQUEEZENET_CAFFEMODEL_BYTES - body.len() - (header.len() - name_length);
+    }
+    [header, body].concat()
+}
+
+/// 1000 synsets in ImageNet score order; line 946 is `n07720875 bell pepper`.
+fn squeezenet_fixture_synset() -> String {
+    let mut text = (0..1000)
+        .map(|index| {
+            if index == 945 {
+                "n07720875 bell pepper\n".to_string()
+            } else {
+                format!("n{:08} class {index}\n", 10_000_000 + index)
+            }
+        })
+        .collect::<String>();
+    text.pop();
+    text.push_str(", ");
+    text.push_str(&"x".repeat(SQUEEZENET_SYNSET_BYTES - text.len() - 1));
+    text.push('\n');
+    text
+}
+
+/// The installed SqueezeNet files under a model folder, with the published
+/// file names and byte lengths, for the squeezenet doc examples.
+#[allow(dead_code)]
+pub fn squeezenet_model_files() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        (
+            "squeezenet/deploy.prototxt",
+            squeezenet_fixture_prototxt().into_bytes(),
+        ),
+        (
+            "squeezenet/squeezenet_v1.1.caffemodel",
+            squeezenet_fixture_caffemodel(),
+        ),
+        (
+            "squeezenet/synset.txt",
+            squeezenet_fixture_synset().into_bytes(),
+        ),
+    ]
+}

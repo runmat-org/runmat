@@ -14,8 +14,8 @@ use crate::{
 };
 
 use super::{
-    admit_invocation, cancellation, checkpoint, deploy, filename, invalid, layers, read_file, text,
-    unsupported,
+    admit_invocation, admit_parse, cancellation, checkpoint, deploy, filename, invalid, layers,
+    read_file, text, unsupported, TEXT_SCRATCH_PER_BYTE, WEIGHT_SCRATCH_PER_BYTE,
 };
 
 const FUNCTION: &str = "importCaffeNetwork";
@@ -118,6 +118,7 @@ pub(in crate::builtins::deep_learning::model) async fn from_files(
     } = options(args.range(2..)?)?;
     let proto = read_file(&protofile, text::MAX_BYTES, runtime, FUNCTION).await?;
     cancellation(runtime, FUNCTION)?;
+    let _text_scratch = admit_parse(runtime, proto.len(), TEXT_SCRATCH_PER_BYTE, FUNCTION)?;
     let graph = deploy(&proto, FUNCTION)?;
     let plan = layers::admit(&graph, input_size, FUNCTION)?;
     let count = plan.classification_channels(OUTPUT_NAME, FUNCTION)?;
@@ -138,6 +139,7 @@ pub(in crate::builtins::deep_learning::model) async fn from_files(
         FUNCTION,
     )
     .await?;
+    let _weight_scratch = admit_parse(runtime, data.len(), WEIGHT_SCRATCH_PER_BYTE, FUNCTION)?;
     cancellation(runtime, FUNCTION)?;
     use super::super::protobuf::ReadError;
     let checkpoint = checkpoint::checkpoint(&data).map_err(|error| match error {

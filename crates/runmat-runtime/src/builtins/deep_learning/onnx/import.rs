@@ -503,6 +503,9 @@ impl Geometry {
 
 enum Layer {
     Input(Geometry),
+    /// An image input whose `Sub` of a constant became zerocenter
+    /// normalization; the Mean is H-by-W-by-C or 1-by-1-by-C.
+    ZeroCenterInput([usize; 3], Tensor),
     Convolution {
         spec: conv::spatial::Spec,
         channels: usize,
@@ -862,6 +865,24 @@ fn admit_graph(
             sources.insert(*result, source);
             continue;
         }
+        if node.op == "Sub" {
+            let mean = zero_center_mean(
+                node,
+                input.name,
+                graph,
+                &layers,
+                &tensors,
+                input.dtype,
+                function,
+            )?;
+            let Layer::Input(Geometry::Image(size)) = layers[0].layer else {
+                unreachable!("zero_center_mean admits only an image input");
+            };
+            layers[0].layer = Layer::ZeroCenterInput(size, mean);
+            let source = sources[input.name].clone();
+            sources.insert(*result, source);
+            continue;
+        }
         let Some((source, mut geometry)) = node
             .inputs
             .first()
@@ -1120,6 +1141,67 @@ fn same_geometry(left: Geometry, right: Geometry) -> bool {
 /// ONNX Dropout becomes a dropout layer, which is the identity at
 /// inference. Opset 12 and later give the ratio as an optional constant
 /// input; earlier opsets as the `ratio` attribute. The default is 0.5.
+/// exportONNXNetwork writes a zerocenter image input as `Sub(input, Mean)`
+/// right after the graph input; read it back as the input's normalization.
+fn zero_center_mean(
+    node: &read::Node<'_>,
+    input: &str,
+    graph: &read::Graph<'_>,
+    layers: &[NamedLayer],
+    tensors: &Tensors<'_, '_>,
+    dtype: u64,
+    function: &'static str,
+) -> BuiltinResult<Tensor> {
+    let refuse = || {
+        unsupported(
+            function,
+            "Sub is supported only as a constant subtracted from the image input (zerocenter normalization)",
+        )
+    };
+    let ([data, constant], [only]) = (node.inputs.as_slice(), layers) else {
+        return Err(refuse());
+    };
+    let Layer::Input(Geometry::Image([height, width, channels])) = only.layer else {
+        return Err(refuse());
+    };
+    let consumers = graph
+        .nodes
+        .iter()
+        .filter(|other| other.inputs.contains(&input))
+        .count();
+    if *data != input || consumers != 1 || !node.attributes.is_empty() {
+        return Err(refuse());
+    }
+    let mean = initializer(tensors, node.op, constant, dtype, function)?;
+    let full = match mean.dims.as_slice() {
+        [1, c, h, w] | [c, h, w] if [*h, *w, *c] == [height, width, channels] => true,
+        [1, c, 1, 1] | [c, 1, 1] if *c == channels => false,
+        _ => {
+            return Err(fail(
+                function,
+                "the zerocenter Mean must be 1-by-C-by-H-by-W or 1-by-C-by-1-by-1",
+            ))
+        }
+    };
+    let (shape, indices): (Vec<usize>, Vec<usize>) = if full {
+        // Column-major H-by-W-by-C from row-major C-by-H-by-W.
+        let indices = (0..height * width * channels)
+            .map(|i| {
+                let (y, x, c) = (i % height, (i / height) % width, i / (height * width));
+                (c * height + y) * width + x
+            })
+            .collect();
+        (vec![height, width, channels], indices)
+    } else {
+        (vec![1, 1, channels], (0..channels).collect())
+    };
+    let data = mean
+        .data
+        .reorder(&indices)
+        .map_err(|error| fail(function, error))?;
+    Tensor::from_numeric_storage(data, shape).map_err(|error| fail(function, error))
+}
+
 fn dropout(
     node: &read::Node<'_>,
     opset: i64,
@@ -1589,6 +1671,22 @@ fn publish(
                     "Feature Input",
                     vec![("InputSize", Value::Num(width as f64))],
                 ),
+                Layer::ZeroCenterInput([height, width, channels], mean) => {
+                    return image_input::from_image_size(
+                        &ImageInputSize {
+                            height,
+                            width,
+                            channels,
+                        },
+                        vec![height as f64, width as f64, channels as f64],
+                        BTreeMap::from([
+                            (O::Name, Value::string(name)),
+                            (O::Normalization, Value::string("zerocenter")),
+                            (O::Mean, Value::Tensor(mean)),
+                        ]),
+                        function,
+                    );
+                }
                 Layer::Input(Geometry::Image([height, width, channels])) => {
                     return image_input::from_image_size(
                         &ImageInputSize {
