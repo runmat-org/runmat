@@ -5733,7 +5733,10 @@ fn dlupdate_treats_dlarray_objects_as_leaves() {
         ]),
     ))
     .expect("dlupdate dlarray");
-    assert_eq!(out.value(), &Value::String("dlarray".into()));
+    assert_eq!(
+        out.value(),
+        &Value::CharArray(runmat_value::CharArray::new_row("dlarray"))
+    );
 }
 
 #[test]

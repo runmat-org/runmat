@@ -40,6 +40,8 @@ impl<B: ClipboardBackend> CliClipboard<B> {
         }
     }
 
+    // The clipboard service trait answers with the runtime's error type.
+    #[allow(clippy::result_large_err)]
     fn perform(
         backend: &RefCell<B>,
         request: &ClipboardRequest,
