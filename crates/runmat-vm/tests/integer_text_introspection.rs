@@ -16,9 +16,8 @@ fn compiled_text_introspection_preserves_wide_integer_passthrough() {
     .expect("execute compiled text/introspection cohort");
 
     let expected = IntegerStorage::U64(vec![1_u64 << 63, u64::MAX]);
-    assert!(vars
-        .iter()
-        .any(|value| value == &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("uint64"))));
+    assert!(vars.iter().any(|value| value
+        == &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("uint64"))));
     assert_eq!(
         vars.iter()
             .filter(|value| {
@@ -134,7 +133,9 @@ fn class_returns_char_row_for_concatenation_and_nested_queries() {
     assert!(vars.contains(&char_row("double|")), "vars={vars:?}");
     assert!(vars.contains(&char_row("char")), "vars={vars:?}");
     assert!(
-        !vars.iter().any(|value| matches!(value, Value::String(_) | Value::StringArray(_))),
+        !vars
+            .iter()
+            .any(|value| matches!(value, Value::String(_) | Value::StringArray(_))),
         "class must never produce a string carrier: {vars:?}"
     );
     assert!(vars.iter().any(|value| matches!(

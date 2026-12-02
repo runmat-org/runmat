@@ -12,7 +12,9 @@ use runmat_value::{CharArray, Value};
 )]
 fn class_builtin(value: Value) -> crate::BuiltinResult<Value> {
     // MATLAB returns the class name as a 1-by-N char row.
-    Ok(Value::CharArray(CharArray::new_row(&class_name_for_value(&value))))
+    Ok(Value::CharArray(CharArray::new_row(&class_name_for_value(
+        &value,
+    ))))
 }
 
 #[cfg(test)]
@@ -45,7 +47,10 @@ pub(crate) mod tests {
         };
         assert_eq!(chars.shape(), &[1, 6]);
         assert_eq!(class_name_text(inner.clone()), "uint64");
-        assert_eq!(class_name_text(class_builtin(inner).expect("outer")), "char");
+        assert_eq!(
+            class_name_text(class_builtin(inner).expect("outer")),
+            "char"
+        );
     }
 
     fn class_text(value: Value) -> String {
@@ -260,18 +265,12 @@ pub(crate) mod tests {
                 shape: tensor.shape(),
             };
             let handle = provider.upload(&view).expect("upload");
-            assert_eq!(
-                class_text(Value::GpuTensor(handle.clone())),
-                "double"
-            );
+            assert_eq!(class_text(Value::GpuTensor(handle.clone())), "double");
             let explicit = handle
                 .with_provenance(runmat_accelerate_api::GpuHandleProvenance::Explicit)
                 .expect("explicit view");
             let lease = handle.allocation_lease().downgrade();
-            assert_eq!(
-                class_text(Value::GpuTensor(explicit)),
-                "gpuArray"
-            );
+            assert_eq!(class_text(Value::GpuTensor(explicit)), "gpuArray");
             assert!(lease.acquire().is_some());
             drop(handle);
             assert!(lease.acquire().is_none());

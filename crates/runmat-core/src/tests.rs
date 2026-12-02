@@ -4372,11 +4372,7 @@ end
         "id",
         &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("RunMat:MethodPrivate"))
     ));
-    assert!(outcome_has_named_upsert(
-        &outcome,
-        "cb",
-        &class_char("A")
-    ));
+    assert!(outcome_has_named_upsert(&outcome, "cb", &class_char("A")));
 }
 
 #[test]
@@ -4425,11 +4421,7 @@ end
         "id",
         &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("RunMat:MethodPrivate"))
     ));
-    assert!(outcome_has_named_upsert(
-        &outcome,
-        "cb",
-        &class_char("B")
-    ));
+    assert!(outcome_has_named_upsert(&outcome, "cb", &class_char("B")));
 }
 
 #[test]
@@ -4710,11 +4702,7 @@ end
     let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
         .expect("execute script");
 
-    assert!(outcome_has_named_upsert(
-        &outcome,
-        "cls",
-        &class_char("B")
-    ));
+    assert!(outcome_has_named_upsert(&outcome, "cls", &class_char("B")));
     assert!(outcome_has_named_upsert(
         &outcome,
         "isaA",
@@ -6075,11 +6063,7 @@ end
                     execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
                         .expect("execute script");
 
-                assert!(outcome_has_named_upsert(
-                    &outcome,
-                    "cls",
-                    &class_char("C")
-                ));
+                assert!(outcome_has_named_upsert(&outcome, "cls", &class_char("C")));
                 assert!(outcome_has_named_upsert(
                     &outcome,
                     "isaA",
@@ -6456,11 +6440,7 @@ total = c.amount;
                     .expect("execute script");
 
             assert!(
-                outcome_has_named_upsert(
-                    &outcome,
-                    "t",
-                    &class_char("Vec2")
-                ),
+                outcome_has_named_upsert(&outcome, "t", &class_char("Vec2")),
                 "class() should preserve source class identity"
             );
             assert!(
@@ -6534,11 +6514,7 @@ ux = u.x;
         .expect("execute script");
 
     assert!(
-        outcome_has_named_upsert(
-            &outcome,
-            "t",
-            &class_char("pkg.Vec2")
-        ),
+        outcome_has_named_upsert(&outcome, "t", &class_char("pkg.Vec2")),
         "class() should preserve qualified source class identity"
     );
     assert!(
@@ -7485,11 +7461,7 @@ p = Vec2(3, 4); c = class(p); m = p.magnitude(); ok = isa(p, 'Vec2');
     let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
         .expect("execute script");
 
-    assert!(outcome_has_named_upsert(
-        &outcome,
-        "c",
-        &class_char("Vec2")
-    ));
+    assert!(outcome_has_named_upsert(&outcome, "c", &class_char("Vec2")));
     assert!(outcome_has_named_upsert(
         &outcome,
         "m",
