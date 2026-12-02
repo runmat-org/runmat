@@ -3,6 +3,7 @@
 //! the host can apply edits to them with
 //! `RuntimeContext::apply_property_inspector_edit`.
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Weak as SessionWeak;
 
@@ -30,6 +31,39 @@ const READ_ONLY: &[&str] = &[
     "Number",
     "Handle",
 ];
+
+/// Properties whose values are graphics objects. The inspector describes
+/// them by size and class ("1×1 Axes", "0×0 GraphicsPlaceholder") and does
+/// not edit them as text.
+const HANDLE_VALUED: &[&str] = &[
+    "Children",
+    "Parent",
+    "CurrentAxes",
+    "CurrentObject",
+    "CurrentFigure",
+    "Figure",
+    "Title",
+    "Subtitle",
+    "SGTitle",
+    "XLabel",
+    "YLabel",
+    "ZLabel",
+    "Legend",
+    "Colorbar",
+    "XAxis",
+    "YAxis",
+    "ZAxis",
+    "ContextMenu",
+    "UIContextMenu",
+    "Toolbar",
+];
+
+fn read_only(name: &str) -> bool {
+    READ_ONLY.contains(&name) || HANDLE_VALUED.contains(&name)
+}
+
+/// Graphics-object descriptions for one object's handle-valued properties.
+type HandleText = HashMap<String, String>;
 
 struct Inspected {
     session: SessionWeak<()>,
@@ -183,10 +217,117 @@ async fn snapshot(
             .collect::<BuiltinResult<_>>()?,
         _ => return Err(invalid_object()),
     };
-    Ok(rows(&structs))
+    let mut handles = Vec::with_capacity(structs.len());
+    for fields in &structs {
+        let mut described = HandleText::new();
+        for name in HANDLE_VALUED {
+            if let Some(value) = fields.fields.get(name) {
+                if let Some(text) = describe_objects(runtime, name, value).await {
+                    described.insert((*name).to_owned(), text);
+                }
+            }
+        }
+        handles.push(described);
+    }
+    Ok(rows(&structs, &handles))
 }
 
-pub(super) fn rows(structs: &[StructValue]) -> (Vec<String>, Vec<PropertyInspectorRow>) {
+/// Describe a handle-valued property the way MATLAB's Property Inspector
+/// does: size and class of the objects it holds. A figure's Parent is the
+/// graphics root. `None` leaves values that are not graphics objects (for
+/// example a Title given as text) to the plain display.
+async fn describe_objects(runtime: &RuntimeContext, name: &str, value: &Value) -> Option<String> {
+    let (shape, elements): (Vec<usize>, Vec<Value>) = match value {
+        Value::Num(number) if number.is_nan() && name == "Parent" => {
+            return Some(object_text(&[1, 1], "Root"));
+        }
+        Value::Num(number) => (vec![1, 1], vec![Value::Num(*number)]),
+        Value::Tensor(tensor) => {
+            let data = tensor.as_f64_slice()?;
+            if data.is_empty() {
+                return Some(object_text(&[0, 0], "GraphicsPlaceholder"));
+            }
+            (
+                tensor.shape().to_vec(),
+                data.iter().map(|number| Value::Num(*number)).collect(),
+            )
+        }
+        Value::HandleObject(_) | Value::Object(_) => (vec![1, 1], vec![value.clone()]),
+        _ => return None,
+    };
+    let mut classes = Vec::with_capacity(elements.len());
+    for element in elements {
+        let kind = call(runtime, "get", &[element, Value::string("Type")])
+            .await
+            .ok()?;
+        classes.push(graphics_class(&display(&kind)));
+    }
+    let first = classes.first()?.clone();
+    let class = if classes.iter().all(|class| *class == first) {
+        first
+    } else {
+        "Graphics".to_owned()
+    };
+    Some(object_text(&shape, &class))
+}
+
+fn object_text(shape: &[usize], class: &str) -> String {
+    let dims: Vec<String> = shape.iter().map(usize::to_string).collect();
+    format!("{} {class}", dims.join("×"))
+}
+
+/// The class name MATLAB shows for a graphics object of this Type.
+pub(super) fn graphics_class(kind: &str) -> String {
+    let known = match kind {
+        "root" => "Root",
+        "figure" => "Figure",
+        "axes" => "Axes",
+        "uiaxes" => "UIAxes",
+        "polaraxes" => "PolarAxes",
+        "line" => "Line",
+        "surface" => "Surface",
+        "patch" => "Patch",
+        "image" => "Image",
+        "text" => "Text",
+        "scatter" => "Scatter",
+        "bar" => "Bar",
+        "area" => "Area",
+        "stair" => "Stair",
+        "stem" => "Stem",
+        "errorbar" => "ErrorBar",
+        "contour" => "Contour",
+        "quiver" => "Quiver",
+        "histogram" => "Histogram",
+        "legend" => "Legend",
+        "colorbar" => "ColorBar",
+        "light" => "Light",
+        "rectangle" => "Rectangle",
+        "hggroup" => "Group",
+        "hgtransform" => "Transform",
+        "constantline" => "ConstantLine",
+        "numericruler" => "NumericRuler",
+        "uicontrol" => "UIControl",
+        "uipanel" => "Panel",
+        "uitable" => "Table",
+        "uimenu" => "Menu",
+        "uicontextmenu" => "ContextMenu",
+        "uitoolbar" => "Toolbar",
+        _ => "",
+    };
+    if !known.is_empty() {
+        return known.to_owned();
+    }
+    let mut chars = kind.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => "Graphics".to_owned(),
+    }
+}
+
+pub(super) fn rows(
+    structs: &[StructValue],
+    handles: &[HandleText],
+) -> (Vec<String>, Vec<PropertyInspectorRow>) {
     let types = structs
         .iter()
         .map(|fields| fields.fields.get("Type").map(display).unwrap_or_default())
@@ -204,15 +345,18 @@ pub(super) fn rows(structs: &[StructValue]) -> (Vec<String>, Vec<PropertyInspect
     let properties = names
         .into_iter()
         .map(|name| {
-            let mut values = structs
-                .iter()
-                .map(|fields| display(fields.fields.get(name).expect("common field")));
+            let mut values = structs.iter().enumerate().map(|(index, fields)| {
+                handles
+                    .get(index)
+                    .and_then(|described| described.get(name).cloned())
+                    .unwrap_or_else(|| display(fields.fields.get(name).expect("common field")))
+            });
             let first = values.next().unwrap_or_default();
             let uniform = values.all(|value| value == first);
             PropertyInspectorRow {
                 name: name.to_owned(),
                 value: uniform.then_some(first),
-                editable: !READ_ONLY.contains(&name),
+                editable: !read_only(name),
             }
         })
         .collect();
@@ -281,7 +425,7 @@ impl RuntimeContext {
                 "no Property Inspector is open in this session",
             )
         })?;
-        if READ_ONLY.contains(&property) {
+        if read_only(property) {
             return Err(error(
                 "RunMat:inspect:ReadOnly",
                 format!("{property} is read-only"),

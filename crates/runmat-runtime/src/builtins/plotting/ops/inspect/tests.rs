@@ -205,3 +205,61 @@ fn display_text_is_short_and_readable() {
     let big = Value::Tensor(Tensor::new(vec![0.0; 6], vec![2, 3]).unwrap());
     assert_eq!(display(&big), "[2x3 double]");
 }
+
+#[test]
+fn handle_valued_rows_describe_graphics_objects_and_stay_read_only() {
+    runmat_gc::gc_test_context(|| {
+        let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+        state::reset_plot_state();
+        let host = Rc::new(InspectorHost::default());
+        let runtime = runtime(&host);
+
+        let figure = named_figure("Plot");
+        state::select_figure(state::FigureHandle::from(figure as u32));
+        let axes = crate::builtins::plotting::axes::axes_builtin(vec![]).expect("axes");
+        run(&runtime, vec![Value::Num(figure)]).unwrap();
+        let (_, rows) = last_open(&host);
+        // A figure's parent is the graphics root; its axes show as objects,
+        // never as the encoded handle number.
+        assert_eq!(row(&rows, "Parent").value.as_deref(), Some("1×1 Root"));
+        assert_eq!(row(&rows, "CurrentAxes").value.as_deref(), Some("1×1 Axes"));
+        let children = row(&rows, "Children").value.clone().unwrap();
+        assert!(children.ends_with(" Axes"), "{children}");
+        for name in ["Parent", "Children", "CurrentAxes"] {
+            assert!(!row(&rows, name).editable, "{name} is read-only");
+        }
+        assert!(
+            rows.iter()
+                .filter_map(|row| row.value.as_deref())
+                .all(|value| !value.contains(&format!("{}", axes as i64))),
+            "no row shows the encoded axes handle: {rows:?}"
+        );
+        assert_eq!(
+            futures::executor::block_on(
+                runtime.apply_property_inspector_edit("CurrentAxes", Value::Num(axes)),
+            )
+            .unwrap_err()
+            .identifier(),
+            Some("RunMat:inspect:ReadOnly")
+        );
+
+        // An axes' Parent is its Figure.
+        run(&runtime, vec![Value::Num(axes)]).unwrap();
+        let (types, rows) = last_open(&host);
+        assert_eq!(types, ["axes"]);
+        assert_eq!(row(&rows, "Parent").value.as_deref(), Some("1×1 Figure"));
+    });
+}
+
+#[test]
+fn graphics_object_text_names_the_class() {
+    assert_eq!(graphics_class("axes"), "Axes");
+    assert_eq!(graphics_class("root"), "Root");
+    assert_eq!(graphics_class("uicontrol"), "UIControl");
+    assert_eq!(graphics_class("wordcloud"), "Wordcloud");
+    assert_eq!(
+        object_text(&[0, 0], "GraphicsPlaceholder"),
+        "0×0 GraphicsPlaceholder"
+    );
+    assert_eq!(object_text(&[2, 1], "Graphics"), "2×1 Graphics");
+}
