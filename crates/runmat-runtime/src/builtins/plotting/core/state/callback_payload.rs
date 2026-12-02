@@ -85,6 +85,8 @@ fn validate(
     match payload {
         GraphicsCallbackRolePayload::Action { axes, .. } => axes_index(axes).is_some(),
         GraphicsCallbackRolePayload::NativeFigureClose { .. } => state.figure.visible,
+        // A host palette change reaches only a Figure that follows the host.
+        GraphicsCallbackRolePayload::FigureTheme { .. } => state.figure.theme_mode.is_auto(),
         GraphicsCallbackRolePayload::AppButton { control, .. } => {
             super::app_control::action_matches(state, number, control, kind, activating)
         }

@@ -1015,8 +1015,10 @@ pub(crate) mod wasm {
             theme.variant,
             theme.custom_colors.is_some()
         );
-        ACTIVE_THEME.with(|slot| {
+        let previous = ACTIVE_THEME.with(|slot| {
+            let previous = slot.borrow().base_figure_palette();
             *slot.borrow_mut() = theme.clone();
+            previous
         });
         SURFACES.with(|slot| {
             let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
@@ -1048,8 +1050,15 @@ pub(crate) mod wasm {
                     None => {}
                 }
             }
-            Ok(())
-        })
+            Ok::<(), RuntimeError>(())
+        })?;
+        // Figures with ThemeMode 'auto' show the host palette; queue their
+        // ThemeChangedFcn when it changed.
+        crate::builtins::plotting::state::request_host_palette_changed(
+            previous,
+            theme.base_figure_palette(),
+        );
+        Ok(())
     }
 
     pub(super) fn current_theme_config_impl() -> PlotThemeConfig {
@@ -1705,10 +1714,28 @@ pub(crate) mod wasm {
         Err(web_error(ERR_PLOTTING_UNAVAILABLE))
     }
 
+    /// Native hosts publish their palette here. Figures with ThemeMode
+    /// 'auto' follow it, and their ThemeChangedFcn runs when it changes.
     pub(super) fn set_theme_config_impl(
-        _theme: runmat_plot::styling::PlotThemeConfig,
+        theme: runmat_plot::styling::PlotThemeConfig,
     ) -> BuiltinResult<()> {
-        Err(web_error(ERR_PLOTTING_UNAVAILABLE))
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let previous =
+                runmat_plot::styling::current_native_plot_theme_config().base_figure_palette();
+            let current = theme.base_figure_palette();
+            runmat_plot::styling::publish_native_plot_theme_config(theme).map_err(web_error)?;
+            #[cfg(feature = "gui")]
+            crate::builtins::plotting::state::request_host_palette_changed(previous, current);
+            #[cfg(not(feature = "gui"))]
+            let _ = (previous, current);
+            Ok(())
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = theme;
+            Err(web_error(ERR_PLOTTING_UNAVAILABLE))
+        }
     }
 
     pub(super) fn current_theme_config_impl() -> runmat_plot::styling::PlotThemeConfig {

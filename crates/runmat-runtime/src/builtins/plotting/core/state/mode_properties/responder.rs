@@ -107,6 +107,7 @@ fn arguments(payload: &GraphicsCallbackRolePayload) -> BuiltinResult<Vec<Value>>
         | GraphicsCallbackRolePayload::MenuBarSelection { .. }
         | GraphicsCallbackRolePayload::ContextMenuSelection { .. }
         | GraphicsCallbackRolePayload::NativeFigureClose { .. }
+        | GraphicsCallbackRolePayload::FigureTheme { .. }
         | GraphicsCallbackRolePayload::ContextMenuOpening { .. } => {
             Err(crate::build_runtime_error(
                 "selected child callbacks do not use Figure mode callback arguments",
