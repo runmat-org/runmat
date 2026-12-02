@@ -608,9 +608,16 @@ pub enum Commands {
     /// List or run tasks from a local BuildFile
     #[command(name = "buildtool")]
     BuildTool {
-        /// List the authored tasks and descriptions without running the actions
-        #[arg(long = "tasks", conflicts_with = "task_names")]
-        list: bool,
+        /// List the authored tasks and descriptions without running the actions; `--tasks all` also lists the tasks in task groups
+        #[arg(
+            long = "tasks",
+            conflicts_with = "task_names",
+            num_args = 0..=1,
+            default_missing_value = "",
+            value_name = "all",
+            value_parser = ["", "all"]
+        )]
+        list: Option<String>,
         /// Select a .m BuildFile or a directory containing buildfile.m
         #[arg(long, value_name = "PATH")]
         build_file: Option<PathBuf>,

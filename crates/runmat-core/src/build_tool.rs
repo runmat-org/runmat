@@ -29,8 +29,8 @@ mod project;
 pub(crate) use observation::SerialBuildReporting;
 pub use observation::{BuildPlanRunReceipt, BuildTaskRunOutcome, BuildTaskRunReceipt};
 pub use plan::{
-    BuildPlanConfiguration, BuildPlanError, BuildTaskDependencies, BuildTaskRef, SelectedBuildPlan,
-    SelectedBuildPlanAuthoring,
+    BuildPlanConfiguration, BuildPlanError, BuildTaskDependencies, BuildTaskRef, ListedBuildTask,
+    SelectedBuildPlan, SelectedBuildPlanAuthoring,
 };
 pub(crate) use project::probe as probe_build_project;
 #[cfg(not(target_arch = "wasm32"))]
@@ -81,6 +81,8 @@ pub enum BuildToolOutcome {
 pub struct BuildToolListedTask {
     pub name: String,
     pub description: String,
+    /// A member of a task group, listed only by `buildtool -tasks all`.
+    pub group_member: bool,
 }
 
 /// A task name and description authored by one immutable local callable.

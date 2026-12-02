@@ -57,6 +57,8 @@ pub enum BuildToolTaskArgument {
 pub enum BuildToolAction {
     /// List task names and descriptions without invoking them.
     List,
+    /// `-tasks all`: also list the members of task groups.
+    ListAll,
     /// Run the named tasks, or the authored defaults if empty.
     Run(Vec<String>),
     /// Select tasks normally, but do not execute explicitly skipped actions.
@@ -95,7 +97,7 @@ impl BuildToolAction {
     }
 
     pub fn is_run(&self) -> bool {
-        !matches!(self, Self::List | Self::Init)
+        !matches!(self, Self::List | Self::ListAll | Self::Init)
     }
 
     pub fn task_names(&self) -> &[String] {
@@ -103,7 +105,7 @@ impl BuildToolAction {
             Self::Run(task_names)
             | Self::RunWithSkip { task_names, .. }
             | Self::RunContinuing { task_names, .. } => task_names,
-            Self::List | Self::Init => &[],
+            Self::List | Self::ListAll | Self::Init => &[],
         }
     }
 }
@@ -239,8 +241,7 @@ fn parse_words(
                     format!("unsupported buildtool option {option:?}"),
                 ));
             }
-            // `-tasks all` also lists the tasks inside task groups. A plan
-            // without task groups lists the same tasks as `-tasks`.
+            // `-tasks all` also lists the members of task groups.
             "all" if listing && !listed_all => listed_all = true,
             _ if listing => {
                 return Err(argument_error(span, "-tasks does not select named tasks"));
@@ -278,6 +279,8 @@ fn parse_words(
         build_file,
         action: if init.is_some() {
             BuildToolAction::Init
+        } else if listed_all {
+            BuildToolAction::ListAll
         } else if listing {
             BuildToolAction::List
         } else {

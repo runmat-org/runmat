@@ -399,8 +399,12 @@ async fn execute_command(
             task_names,
         } => {
             use runmat_core::build_tool::BuildToolAction;
-            let action = if list {
-                BuildToolAction::List
+            let action = if let Some(scope) = list {
+                if scope == "all" {
+                    BuildToolAction::ListAll
+                } else {
+                    BuildToolAction::List
+                }
             } else {
                 BuildToolAction::run_with_failure_policy(task_names, skip, continue_on_failure)
             };

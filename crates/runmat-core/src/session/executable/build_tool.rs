@@ -257,15 +257,17 @@ impl RunMatSession {
                 .ok_or_else(|| build_file_error("the authored Plan lost its selected project"))?;
             association.read(runtime)?;
         }
+        let list_all = matches!(action, BuildToolAction::ListAll);
         match action {
-            BuildToolAction::List => {
+            BuildToolAction::List | BuildToolAction::ListAll => {
                 let mut tasks = Vec::new();
-                for task in plan.tasks() {
+                for task in plan.listed_tasks(list_all) {
                     ensure_invocation_allowed(control, runtime)?;
                     check_task_admission(runtime)?;
                     tasks.push(BuildToolListedTask {
-                        name: task.name().to_owned(),
-                        description: task.description().to_owned(),
+                        name: task.name.to_owned(),
+                        description: task.description.to_owned(),
+                        group_member: task.group_member,
                     });
                 }
                 ensure_invocation_allowed(control, runtime)?;

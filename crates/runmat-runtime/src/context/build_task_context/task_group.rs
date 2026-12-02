@@ -1,0 +1,388 @@
+//! Task groups (`matlab.buildtool.TaskGroup`, R2026a: a Task subclass with a
+//! `Tasks` row). A Plan stores a group as one element of its `Tasks` row; the
+//! group's members carry their full names `group:task`. Everything that runs
+//! or orders tasks sees the members, with the group's `Dependencies` added to
+//! each member; `buildtool group` runs every member.
+
+use super::{
+    check_cancellation, decode_task_names, fields, invalid, new_task_array, string_row, task_array,
+    task_name, task_object, task_property, RuntimeContext,
+};
+use crate::execution::RootedValue;
+use crate::BuiltinResult;
+use runmat_types::StaticClassIdentity;
+use runmat_value::{ObjectInstance, Value};
+
+pub(crate) const GROUP: StaticClassIdentity = runmat_types::standard::BUILD_TASK_GROUP;
+pub(crate) const MEMBERS: &str = "Tasks";
+
+pub(crate) fn is_group(task: &ObjectInstance) -> bool {
+    task.class_name().is(GROUP)
+}
+
+/// Split `group:task` at its first colon.
+pub(crate) fn split_member_name(name: &str) -> Option<(&str, &str)> {
+    name.split_once(':')
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn nested_group_error(name: &str) -> crate::RuntimeError {
+    crate::build_runtime_error(format!(
+        "task name `{name}` names a nested task group; RunMat plans hold one level of task groups"
+    ))
+    .with_identifier("RunMat:buildplan:NestedTaskGroup")
+    .build()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn not_a_group(name: &str) -> crate::RuntimeError {
+    crate::build_runtime_error(format!("task `{name}` is not a task group"))
+        .with_identifier("RunMat:buildplan:NotATaskGroup")
+        .build()
+}
+
+/// The member values of a group, in order.
+pub(crate) fn members(group: &ObjectInstance) -> BuiltinResult<Vec<&Value>> {
+    match task_property(group, MEMBERS)? {
+        Value::ObjectArray(tasks) => Ok(tasks.data().iter().collect()),
+        Value::Object(_) => Ok(vec![task_property(group, MEMBERS)?]),
+        _ => Err(invalid("a TaskGroup has no typed Tasks row")),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// The member name after the group prefix: `explore` for `mex:explore`.
+fn short_name(name: &str) -> &str {
+    split_member_name(name).map_or(name, |(_, member)| member)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// Construct a group value named `name` (empty until a Plan names it) whose
+/// members are named `name:short` (or `short` while unnamed).
+pub(crate) fn materialize(
+    runtime: &RuntimeContext,
+    name: &str,
+    description: &Value,
+    dependencies: &Value,
+    members: &[(String, &Value)],
+) -> BuiltinResult<RootedValue> {
+    let mut renamed = Vec::with_capacity(members.len());
+    for (short, member) in members {
+        check_cancellation(runtime)?;
+        super::validate_task_name(short)?;
+        let object = task_object(member)?;
+        if is_group(object) {
+            return Err(nested_group_error(short));
+        }
+        let full = if name.is_empty() {
+            short.clone()
+        } else {
+            format!("{name}:{short}")
+        };
+        renamed.push(super::normalize_member_name(runtime, member, &full)?);
+    }
+    let values = renamed.iter().map(RootedValue::value).collect::<Vec<_>>();
+    let tasks = new_task_array(runtime, &values)?;
+    let actions = runtime.materialize_task_actions(&[])?;
+    let inputs = super::incremental::file_collection(runtime, "", &[])?;
+    let outputs = super::incremental::file_collection(runtime, "", &[])?;
+    fields(
+        runtime,
+        GROUP,
+        &[
+            ("Name", Value::string(name)),
+            ("Description", description.clone()),
+            ("Dependencies", dependencies.clone()),
+            ("Actions", actions.value().clone()),
+            ("Inputs", inputs.value().clone()),
+            ("Outputs", outputs.value().clone()),
+            ("DisableIncremental", Value::Bool(false)),
+            (MEMBERS, tasks.value().clone()),
+        ],
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// `matlab.buildtool.TaskGroup(tasks, TaskNames=, Description=, Dependencies=)`.
+pub(crate) fn construct(
+    runtime: &RuntimeContext,
+    tasks: &Value,
+    names: Option<Vec<String>>,
+    description: &str,
+    dependencies: Option<&Value>,
+) -> BuiltinResult<RootedValue> {
+    let values: Vec<&Value> = match tasks {
+        Value::ObjectArray(array) => array.data().iter().collect(),
+        value @ Value::Object(_) => vec![value],
+        _ => {
+            return Err(invalid(
+                "TaskGroup requires a row vector of matlab.buildtool.Task values",
+            ))
+        }
+    };
+    let names = match names {
+        Some(names) if names.len() != values.len() => {
+            return Err(crate::build_runtime_error(
+                "TaskNames must name each task of the group once",
+            )
+            .with_identifier("RunMat:buildplan:InvalidTaskNames")
+            .build())
+        }
+        Some(names) => names,
+        None => (1..=values.len())
+            .map(|index| format!("task{index}"))
+            .collect(),
+    };
+    for (index, name) in names.iter().enumerate() {
+        if names[..index].contains(name) {
+            return Err(crate::build_runtime_error(format!(
+                "more than one task of the group is named `{name}`"
+            ))
+            .with_identifier("RunMat:buildplan:DuplicateTaskName")
+            .build());
+        }
+    }
+    let deps = dependencies
+        .map(|value| decode_task_names(value, "Dependencies"))
+        .transpose()?
+        .unwrap_or_default();
+    let deps = deps.iter().map(String::as_str).collect::<Vec<_>>();
+    let members = names.into_iter().zip(values).collect::<Vec<_>>();
+    materialize(
+        runtime,
+        "",
+        &Value::string(description),
+        &string_row(&deps)?,
+        &members,
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// Re-normalize a group value under `name` (a Plan key or its own name):
+/// its members take the names `name:short`.
+pub(crate) fn normalize(
+    runtime: &RuntimeContext,
+    group: &ObjectInstance,
+    name: &str,
+) -> BuiltinResult<RootedValue> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    let description = value_text_scalar_string(task_property(group, "Description")?)
+        .ok_or_else(|| invalid("Description must be a string scalar or character row"))?;
+    let deps = decode_task_names(task_property(group, "Dependencies")?, "Dependencies")?;
+    let deps = deps.iter().map(String::as_str).collect::<Vec<_>>();
+    let members = members(group)?
+        .into_iter()
+        .map(|member| {
+            Ok((
+                short_name(task_name(task_object(member)?)?).to_owned(),
+                member,
+            ))
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    materialize(
+        runtime,
+        name,
+        &Value::string(description),
+        &string_row(&deps)?,
+        &members,
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// Find `group:member` in a Plan value.
+pub(crate) fn named_member<'a>(plan: &'a Value, name: &str) -> BuiltinResult<&'a Value> {
+    let (group_name, member) = split_member_name(name).ok_or_else(|| not_a_group(name))?;
+    if member.contains(':') {
+        return Err(nested_group_error(name));
+    }
+    let group = find_group(plan, group_name)?.ok_or_else(|| unknown(name))?;
+    for value in members(group)? {
+        if task_name(task_object(value)?)? == name {
+            return Ok(value);
+        }
+    }
+    Err(unknown(name))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn unknown(name: &str) -> crate::RuntimeError {
+    crate::build_runtime_error(format!("no task is named `{name}`"))
+        .with_identifier("RunMat:buildplan:UnknownTask")
+        .build()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn find_group<'a>(plan: &'a Value, name: &str) -> BuiltinResult<Option<&'a ObjectInstance>> {
+    for value in task_array(plan)?.data() {
+        let task = task_object(value)?;
+        if task_name(task)? == name {
+            return if is_group(task) {
+                Ok(Some(task))
+            } else {
+                Err(not_a_group(name))
+            };
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// `plan("group:member") = task`: add or replace the member in the group,
+/// creating the group when the Plan has none by that name. Returns the
+/// group value to store under the group's key.
+pub(crate) fn propose_member(
+    runtime: &RuntimeContext,
+    plan: &Value,
+    key: &str,
+    rhs: &Value,
+) -> BuiltinResult<(String, RootedValue)> {
+    let (group_name, member) = split_member_name(key).ok_or_else(|| not_a_group(key))?;
+    if member.contains(':') {
+        return Err(nested_group_error(key));
+    }
+    super::validate_task_name(group_name)?;
+    super::validate_task_name(member)?;
+    if task_object(rhs).is_ok_and(is_group) {
+        return Err(nested_group_error(key));
+    }
+    let group = find_group(plan, group_name)?;
+    let mut members = Vec::new();
+    let mut replaced = false;
+    if let Some(group) = group {
+        for value in self::members(group)? {
+            let short = short_name(task_name(task_object(value)?)?).to_owned();
+            if short == member {
+                members.push((short, rhs));
+                replaced = true;
+            } else {
+                members.push((short, value));
+            }
+        }
+    }
+    if !replaced {
+        members.push((member.to_owned(), rhs));
+    }
+    let empty = string_row(&[])?;
+    let (description, dependencies) = match group {
+        Some(group) => (
+            task_property(group, "Description")?.clone(),
+            task_property(group, "Dependencies")?.clone(),
+        ),
+        None => (Value::string(""), empty),
+    };
+    let value = materialize(runtime, group_name, &description, &dependencies, &members)?;
+    Ok((group_name.to_owned(), value))
+}
+
+/// One task that runs, with the dependencies its group adds.
+pub(crate) struct LeafTask<'a> {
+    pub task: &'a ObjectInstance,
+    pub group_dependencies: Vec<String>,
+}
+
+/// One group of a Plan: its name, description and member names in order.
+#[derive(Clone, Debug, PartialEq)]
+#[doc(hidden)]
+pub struct AuthoredTaskGroup {
+    pub name: String,
+    pub description: String,
+    pub members: Vec<String>,
+}
+
+/// Every task of a Plan that runs: plain tasks, and each group's members
+/// in place of the group. Also returns the groups.
+pub(crate) fn leaf_tasks(
+    plan: &Value,
+) -> BuiltinResult<(Vec<LeafTask<'_>>, Vec<AuthoredTaskGroup>)> {
+    let mut leaves = Vec::new();
+    let mut groups = Vec::new();
+    for value in task_array(plan)?.data() {
+        let task = task_object(value)?;
+        if !is_group(task) {
+            leaves.push(LeafTask {
+                task,
+                group_dependencies: Vec::new(),
+            });
+            continue;
+        }
+        let group_dependencies =
+            decode_task_names(task_property(task, "Dependencies")?, "Dependencies")?;
+        let mut names = Vec::new();
+        for member in members(task)? {
+            let member = task_object(member)?;
+            names.push(task_name(member)?.to_owned());
+            leaves.push(LeafTask {
+                task: member,
+                group_dependencies: group_dependencies.clone(),
+            });
+        }
+        groups.push(AuthoredTaskGroup {
+            name: task_name(task)?.to_owned(),
+            description: string_scalar_or_empty(task_property(task, "Description")?),
+            members: names,
+        });
+    }
+    Ok((leaves, groups))
+}
+
+fn string_scalar_or_empty(value: &Value) -> String {
+    crate::builtins::common::validation::value_text_scalar_string(value).unwrap_or_default()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// One node of the `plot(plan)` graph and the tasks whose files it uses.
+pub(crate) struct GraphNode<'a> {
+    pub name: String,
+    pub dependencies: Vec<String>,
+    pub tasks: Vec<&'a ObjectInstance>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// The tasks `plot(plan)` draws. With `show_all` false a group is one node
+/// that depends on whatever its members depend on outside the group; with
+/// `show_all` true its members are nodes. Dependency names that name a
+/// group expand to its members (`show_all`) or a member name maps to its
+/// group (not `show_all`).
+pub(crate) fn graph_nodes(plan: &Value, show_all: bool) -> BuiltinResult<Vec<GraphNode<'_>>> {
+    let (leaves, groups) = leaf_tasks(plan)?;
+    let mut nodes: Vec<GraphNode<'_>> = Vec::new();
+    for leaf in &leaves {
+        let name = task_name(leaf.task)?.to_owned();
+        let mut deps =
+            decode_task_names(task_property(leaf.task, "Dependencies")?, "Dependencies")?;
+        deps.extend(leaf.group_dependencies.iter().cloned());
+        let node = match split_member_name(&name) {
+            Some((group, _)) if !show_all => group.to_owned(),
+            _ => name,
+        };
+        if let Some(existing) = nodes.iter_mut().find(|existing| existing.name == node) {
+            existing.dependencies.extend(deps);
+            existing.tasks.push(leaf.task);
+        } else {
+            nodes.push(GraphNode {
+                name: node,
+                dependencies: deps,
+                tasks: vec![leaf.task],
+            });
+        }
+    }
+    for node in &mut nodes {
+        let mut mapped: Vec<String> = Vec::new();
+        for dep in node.dependencies.drain(..) {
+            let targets = match groups.iter().find(|group| group.name == dep) {
+                Some(group) if show_all => group.members.clone(),
+                _ => match split_member_name(&dep) {
+                    Some((group, _)) if !show_all => vec![group.to_owned()],
+                    _ => vec![dep],
+                },
+            };
+            for target in targets {
+                if target != node.name && !mapped.contains(&target) {
+                    mapped.push(target);
+                }
+            }
+        }
+        node.dependencies = mapped;
+    }
+    Ok(nodes)
+}
