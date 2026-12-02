@@ -9,7 +9,9 @@ use runmat_value::Value;
 use super::{execution_error, pop};
 
 mod outputs;
+mod pool_call;
 mod script;
+pub use pool_call::run_callable_on_pool_worker;
 use outputs::{fetch_next_outputs, root_join_outputs, select_outputs, split_outputs};
 
 pub(super) fn schedule_feval(

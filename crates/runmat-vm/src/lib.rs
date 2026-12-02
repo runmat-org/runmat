@@ -113,6 +113,7 @@ pub use interpreter::runner::{
 pub use interpreter::state::{
     InterpreterCompletionBoundary, InterpreterOutcome, InterpreterResumeState, InterpreterState,
 };
+pub use interpreter::dispatch::run_callable_on_pool_worker;
 pub use interpreter::vars::{InterpreterValueRef, InterpreterVars};
 pub use interpreter::CompletedFrameProjection;
 pub use interpreter::PersistentBinding;

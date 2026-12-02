@@ -24,9 +24,11 @@ use crate::ExecutableUnit;
 
 mod incremental;
 mod observation;
+mod parallel;
 mod plan;
 mod project;
 pub(crate) use observation::SerialBuildReporting;
+pub(crate) use parallel::BuildTaskPlacement;
 pub use observation::{BuildPlanRunReceipt, BuildTaskRunOutcome, BuildTaskRunReceipt};
 pub use plan::{
     BuildPlanConfiguration, BuildPlanError, BuildTaskDependencies, BuildTaskRef, SelectedBuildPlan,

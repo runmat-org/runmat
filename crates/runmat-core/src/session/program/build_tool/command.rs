@@ -79,13 +79,6 @@ impl SessionProgramService {
                     "The Test Browser is not available; TestTask results are shown in the Command Window.",
                 )?;
             }
-            if command.options.parallel {
-                runmat_runtime::emit_command_warning(
-                    "buildtool",
-                    "RunMat:BuildTool:ParallelUnavailable",
-                    "Tasks cannot run on parallel pool workers yet; running the build serially.",
-                )?;
-            }
             let compiled = captured.await?.compile(runtime.clone())?.await?;
             let authored = compiled.author(runtime.clone(), intent)?.await?;
             let verbosity = command.options.verbosity.unwrap_or_default();
@@ -127,6 +120,7 @@ impl SessionProgramService {
                 continue_on_failure,
                 task_arguments,
                 verbosity,
+                parallel: command.options.parallel,
             };
             authored.run(runtime.clone(), tasks, options)?.await?;
             frame

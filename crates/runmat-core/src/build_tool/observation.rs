@@ -16,7 +16,7 @@ use std::{ops::AsyncFnMut, time::Duration};
 
 /// Command-window build output: `** Starting`/`** Finished` lines per task
 /// at `Concise` and above, and the closing summary at `Terse` and above.
-struct BuildOutput {
+pub(super) struct BuildOutput {
     verbosity: Verbosity,
     total: usize,
     failed: usize,
@@ -24,7 +24,7 @@ struct BuildOutput {
 }
 
 impl BuildOutput {
-    fn new(verbosity: Verbosity, total: usize) -> Self {
+    pub(super) fn new(verbosity: Verbosity, total: usize) -> Self {
         Self {
             verbosity,
             total,
@@ -33,7 +33,7 @@ impl BuildOutput {
         }
     }
 
-    fn line(&self, at_least: Verbosity, text: String) -> Result<(), RunError> {
+    pub(super) fn line(&self, at_least: Verbosity, text: String) -> Result<(), RunError> {
         if self.verbosity >= at_least {
             record_console_line(ConsoleStream::Stdout, text)?;
         }
@@ -44,7 +44,7 @@ impl BuildOutput {
         self.line(Verbosity::Concise, format!("** Starting {task}"))
     }
 
-    fn finished(&mut self, task: &str, error: Option<&RunError>) -> Result<(), RunError> {
+    pub(super) fn finished(&mut self, task: &str, error: Option<&RunError>) -> Result<(), RunError> {
         match error {
             None => self.line(Verbosity::Concise, format!("** Finished {task}"))?,
             Some(error) => {
@@ -64,7 +64,7 @@ impl BuildOutput {
     }
 
     /// A task the runner did not invoke.
-    fn not_run(&mut self, task: &str, outcome: &BuildTaskRunOutcome) -> Result<(), RunError> {
+    pub(super) fn not_run(&mut self, task: &str, outcome: &BuildTaskRunOutcome) -> Result<(), RunError> {
         let reason = match outcome {
             BuildTaskRunOutcome::UserSkipped => "user requested",
             BuildTaskRunOutcome::UpToDate => "up-to-date",
@@ -81,7 +81,7 @@ impl BuildOutput {
         self.line(Verbosity::Concise, String::new())
     }
 
-    fn summary(&self, elapsed: Duration) -> Result<(), RunError> {
+    pub(super) fn summary(&self, elapsed: Duration) -> Result<(), RunError> {
         let status = if self.failed == 0 {
             "Build Successful:"
         } else {
@@ -314,7 +314,7 @@ impl super::SelectedBuildPlan {
     }
 }
 
-fn invalid_task_arguments(detail: &'static str) -> RunError {
+pub(super) fn invalid_task_arguments(detail: &'static str) -> RunError {
     RunError::Runtime(
         runmat_runtime::build_runtime_error(detail)
             .with_identifier("RunMat:buildplan:InvalidRunInput")

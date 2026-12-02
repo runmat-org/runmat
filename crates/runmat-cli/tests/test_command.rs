@@ -321,7 +321,8 @@ end
     assert!(silent.status.success(), "{silent:#?}");
     assert!(!String::from_utf8_lossy(&silent.stdout).contains("Build"));
     std::fs::remove_file(&marker).unwrap();
-    // -parallel and -ui run the build and warn about the missing owners.
+    // -parallel runs the tasks on pool workers; -ui warns that there is no
+    // Test Browser.
     let flagged = run_language("buildtool make -buildFile '..' -parallel -ui\n");
     assert!(flagged.status.success(), "{flagged:#?}");
     let all = format!(
@@ -330,7 +331,7 @@ end
         String::from_utf8_lossy(&flagged.stderr)
     );
     assert!(
-        all.contains("Test Browser") && all.contains("serially"),
+        all.contains("Test Browser") && all.contains("== Scheduled make (Worker "),
         "{all}"
     );
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
