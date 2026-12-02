@@ -2542,7 +2542,7 @@
       ],
       "requirements": [],
       "docs": [
-        "language/reference/grammar.md",
+        "../design/rml/reference/grammar.md",
         "../design/rml/values-and-units.md"
       ]
     },

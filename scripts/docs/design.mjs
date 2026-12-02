@@ -21,6 +21,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJson, copyInput } from "./documents.mjs";
 import { fencedBlocks, headings, links, markdownFiles, parseFrontMatter, proseLines, readText } from "./markdown-scan.mjs";
+import { staleRmlReferencePages } from "./rml-reference.mjs";
 
 export const DESIGN_ROOT = "docs/design";
 export const DESIGN_PREFIXES = ["/docs/rml", "/docs/mcad", "/docs/ecad", "/docs/get-started/first-part", "/docs/get-started/first-circuit"];
@@ -154,6 +155,8 @@ export function designDocsProblems(source) {
             if (/\bnot yet in the current release\b/.test(prose) && !/\]\(pending:/.test(prose))
                 problem(path, line, "pending-form", "write the flag as a link: [not yet in the current release](pending:<id>)");
     }
+    for (const path of staleRmlReferencePages(source))
+        problem(path, 1, "generated-stale", "regenerate it from the compiler registries: node scripts/docs/rml-reference.mjs --write");
     if (!existsSync(join(source, STATUS_PAGE)) || readText(join(source, STATUS_PAGE)) !== designStatusPage(ledger))
         problem(STATUS_PAGE, 1, "status-stale", "regenerate it from the ledger: node scripts/docs/design.mjs --write-status");
     for (const row of ledger.capabilities) {

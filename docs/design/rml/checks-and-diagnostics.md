@@ -47,6 +47,8 @@ The check reports *`body` ran but no longer makes `body.side(l9)`* as a root cau
 
 ## Code families
 
+[Diagnostic codes](/docs/rml/reference/diagnostic-codes) lists every code, generated from the checkers' sources. The families:
+
 | Prefix | Covers |
 |---|---|
 | `cad.ref.*` | References: an entity the maker no longer makes (`not_generated`), a reference to a later feature (`forward_reference`), ambiguous or empty selections, kind mismatches |
@@ -71,6 +73,7 @@ The check reports *`body` ran but no longer makes `body.side(l9)`* as a root cau
 | `lang.scope.*`, `lang.record.duplicate_field` | Scopes: nested where they can't be (`nested`), without a name (`unnamed`), an item outside its scope (`misplaced`), a field the scope already gives (`redundant_field`); a field set twice |
 | `lang.value.*`, `lang.link.*` | Values in the wrong form (`expected_form`, `invalid_form`, `invalid`), a unit for the wrong quantity in a file with no domain code (`unit`), links a file doesn't take or writes wrongly |
 | `design.value.*`, `design.pending` | Values from `.m` functions: unit mismatches, nondeterminism, failures (`failed`); a file waiting for designs or values that haven't loaded yet (`pending`, information) |
+| `fea.source.*`, `fea.module.*`, `fea.binding.*`, `fea.semantic.*`, `fea.operation.*` | `.fea` studies: source text, module paths and identity, imports, then types, units, references, meshes, models, studies and outputs; see [Checking a study](#checking-a-study) |
 
 Circuit, module and layout files report under `circuit.*`:
 

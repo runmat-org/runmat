@@ -452,6 +452,87 @@
       ]
     },
     {
+      "id": "rml-grammar",
+      "route": "/docs/rml/reference/grammar",
+      "title": "RML grammar",
+      "summary": "The RunMat Model Language (RML) grammar in EBNF: files, imports, declarations, statements, expressions, units, tolerances, precedence and lexical rules, with the .fea productions.",
+      "keywords": [
+        "RML grammar",
+        "EBNF",
+        "syntax",
+        ".fea grammar",
+        "operator precedence"
+      ],
+      "group": "Reference",
+      "order": 0,
+      "narrative": "docs/design/rml/reference/grammar.md",
+      "examples": [],
+      "related_topics": [
+        {
+          "title": "Keywords",
+          "href": "/docs/rml/reference/keywords"
+        },
+        {
+          "title": "Diagnostic codes",
+          "href": "/docs/rml/reference/diagnostic-codes"
+        }
+      ]
+    },
+    {
+      "id": "rml-keywords",
+      "route": "/docs/rml/reference/keywords",
+      "title": "Keywords",
+      "summary": "The words every RML file kind shares, each file kind's declaration and statement words, and the .fea keywords, generated from the compiler's registries.",
+      "keywords": [
+        "RML keywords",
+        "reserved words",
+        "declarations",
+        "statements"
+      ],
+      "group": "Reference",
+      "order": 1,
+      "narrative": "docs/design/rml/reference/keywords.md",
+      "examples": [],
+      "related_topics": [
+        {
+          "title": "RML grammar",
+          "href": "/docs/rml/reference/grammar"
+        },
+        {
+          "title": "Diagnostic codes",
+          "href": "/docs/rml/reference/diagnostic-codes"
+        }
+      ]
+    },
+    {
+      "id": "rml-diagnostic-codes",
+      "route": "/docs/rml/reference/diagnostic-codes",
+      "title": "Diagnostic codes",
+      "summary": "Every stable diagnostic code the RML checkers raise, by family, generated from the checkers' sources.",
+      "keywords": [
+        "diagnostic codes",
+        "error codes",
+        "lang.syntax",
+        "fea.semantic",
+        "cad.ref",
+        "circuit.value"
+      ],
+      "group": "Reference",
+      "order": 2,
+      "narrative": "docs/design/rml/reference/diagnostic-codes.md",
+      "examples": [],
+      "related_topics": [
+        {
+          "title": "RML grammar",
+          "href": "/docs/rml/reference/grammar"
+        },
+        {
+          "title": "Keywords",
+          "href": "/docs/rml/reference/keywords"
+        }
+      ]
+    },
+    {
       "id": "language-commands",
       "route": "/docs/rml/reference/commands",
       "title": "Edit commands",
@@ -463,7 +544,7 @@
         "ECAD"
       ],
       "group": "Reference",
-      "order": 1,
+      "order": 4,
       "narrative": "docs/design/commands.md",
       "examples": [],
       "related_topics": [
@@ -486,7 +567,7 @@
         "RunMat ECAD"
       ],
       "group": "Reference",
-      "order": 2,
+      "order": 5,
       "narrative": "docs/design/rml/status.md",
       "examples": [],
       "related_topics": [
@@ -518,7 +599,7 @@
         "runmat 0.7 header"
       ],
       "group": "Reference",
-      "order": 3,
+      "order": 6,
       "narrative": "docs/design/rml/converting-from-072.md",
       "examples": [],
       "related_topics": [

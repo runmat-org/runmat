@@ -346,10 +346,6 @@
       "path": "docs/simulation/language/guides/publishing-and-reading-large-results.md"
     },
     {
-      "id": "doc:fea/language/reference/grammar",
-      "path": "docs/simulation/language/reference/grammar.md"
-    },
-    {
       "id": "doc:fea/language/reference/declarations",
       "path": "docs/simulation/language/reference/declarations.md"
     },
