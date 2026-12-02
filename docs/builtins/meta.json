@@ -25708,7 +25708,7 @@
         {
           "code": "RM.CLIPBOARD.UNAVAILABLE",
           "identifier": "RunMat:host:ClipboardUnavailable",
-          "when": "The exact session host has no clipboard bridge.",
+          "when": "The session has no clipboard, or the operating-system clipboard cannot be opened.",
           "message": "selected clipboard host unavailable"
         },
         {
@@ -25716,6 +25716,12 @@
           "identifier": "RunMat:host:ClipboardPermissionDenied",
           "when": "The browser bridge reports NotAllowedError or SecurityError.",
           "message": "selected clipboard host denied permission"
+        },
+        {
+          "code": "RM.CLIPBOARD.FAILED",
+          "identifier": "RunMat:host:ClipboardFailed",
+          "when": "The host or operating-system clipboard rejects the read or write.",
+          "message": "clipboard operation failed"
         },
         {
           "code": "RM.CLIPBOARD.RESPONSE",
@@ -280726,6 +280732,99 @@
           "backend": "HostOnly",
           "overload": "StructuralParameter",
           "notes": "The compatibility gate precedes numeric handle decoding and any waitbar-state access; resident handles are not gathered."
+        }
+      ]
+    },
+    {
+      "name": "waitfor",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "waitfor(obj)",
+          "inputs": [
+            {
+              "name": "obj",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A Figure, Axes, app control or handle object."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "waitfor(obj, propname)",
+          "inputs": [
+            {
+              "name": "obj",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A Figure, Axes, app control or handle object."
+            },
+            {
+              "name": "propname",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "The property to observe, such as 'Value', 'Text' or 'Visible'."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "waitfor(obj, propname, propvalue)",
+          "inputs": [
+            {
+              "name": "obj",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A Figure, Axes, app control or handle object."
+            },
+            {
+              "name": "propname",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "The property to observe, such as 'Value', 'Text' or 'Visible'."
+            },
+            {
+              "name": "propvalue",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The value that ends the wait."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.WAITFOR.ARGUMENTS",
+          "identifier": "RunMat:waitfor:InvalidArguments",
+          "when": "The call has no inputs, more than three inputs, or a first input that is neither a graphics handle nor a handle object.",
+          "message": "waitfor: invalid arguments"
+        },
+        {
+          "code": "RM.WAITFOR.OUTPUTS",
+          "identifier": "RunMat:waitfor:TooManyOutputs",
+          "when": "The caller requests an output.",
+          "message": "waitfor returns no outputs"
+        },
+        {
+          "code": "RM.WAITFOR.PROPERTY",
+          "identifier": "RunMat:waitfor:PropertyUnavailable",
+          "when": "The object has no observable property with that name.",
+          "message": "waitfor: property unavailable"
+        },
+        {
+          "code": "RM.WAITFOR.OBJECT",
+          "identifier": "RunMat:waitfor:UnsupportedObject",
+          "when": "The object is a graphics object other than a Figure, Axes or app control.",
+          "message": "waitfor: object type cannot be observed"
         }
       ]
     },
