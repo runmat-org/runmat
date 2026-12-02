@@ -48,6 +48,10 @@ pub(crate) mod tests {
         assert_eq!(class_name_text(class_builtin(inner).expect("outer")), "char");
     }
 
+    fn class_text(value: Value) -> String {
+        class_name_text(class_builtin(value).expect("class"))
+    }
+
     fn class_name_text(value: Value) -> String {
         match value {
             Value::CharArray(chars) if chars.rows == 1 => chars.row_string().expect("char row"),

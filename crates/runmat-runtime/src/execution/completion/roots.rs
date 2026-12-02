@@ -428,6 +428,7 @@ pub(crate) fn is_stale_plan<E>(error: &RootTraceFailure<E>) -> bool {
 }
 
 #[cfg(test)]
+#[path = "roots/tests.rs"]
 mod tests;
 
 fn root_admission_error(error: runmat_gc::RootAdmissionError) -> GcError {
