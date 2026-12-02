@@ -145,7 +145,7 @@ A `.fea` study calls MATLAB functions the same way, through an import of the `.m
 
 ## Libraries in other languages
 
-An RML file calls MATLAB functions only. To use a library written in Python, C or C++, Java or Fortran, write a `.m` wrapper function that calls the library through interop, and call the wrapper from the RML file. [Using interop from RML](/docs/interop/from-rml) shows a part and a study that do this.
+An RML file calls MATLAB functions only. To use a library written in Python, C or C++, Java or Fortran, write a `.m` wrapper function that calls the library through interop, and call the wrapper from the RML file: a part value [not yet in the current release](pending:design.language.interop-values) or a `.fea` generated signal [not yet in the current release](pending:design.language.interop-signals). [Using interop from RML](/docs/interop/from-rml) shows a part and a study that do this.
 
 ## Read next
 

@@ -186,6 +186,22 @@
       "area": "tooling",
       "status": "pending",
       "acceptance": "Opening a project with 0.7.2-format files offers Convert; Desktop converts every file in one pass, shows the pass as one reviewable change, and checks the project."
+    },
+    {
+      "id": "design.language.interop-values",
+      "title": "Design values from .m wrappers that call interop libraries",
+      "kind": "language",
+      "area": "language",
+      "status": "pending",
+      "acceptance": "`runmat check` of a .part whose `let` calls a .m wrapper that calls Python (`py.*`) regenerates the part; today it fails with `invalid MIR expression region: MIR end expression is not enclosed by a contextual index component`."
+    },
+    {
+      "id": "design.language.interop-signals",
+      "title": ".fea generated signals from .m wrappers that call MEX or other interop code",
+      "kind": "language",
+      "area": "language",
+      "status": "pending",
+      "acceptance": "`runmat check` admits a generated signal whose generator calls a MEX function the project declares deterministic; today it reports `signal generator must be pure; effectful functions are not admitted`."
     }
   ]
 }

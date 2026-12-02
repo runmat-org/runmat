@@ -1,4 +1,4 @@
-# Java Interoperability
+# Java
 
 RunMat can call Java classes from MATLAB-syntax source on native hosts. Java objects retain their JVM identity and remain owned by the RunMat session that created them.
 
@@ -91,3 +91,8 @@ These functions require a Desktop host that advertises Java UI support. CLI, ser
 ## Browser boundary
 
 Browser and WebAssembly sessions do not embed a JVM. Java builtins remain present for source compatibility and return the stable `RunMat:Foreign:UnsupportedOnWasm` error when invoked. Projects that require Java artifacts must run on a native host with the matching capability.
+
+## Read next
+
+- [Fortran](/docs/interop/fortran)
+- [Using interop from RML](/docs/interop/from-rml)

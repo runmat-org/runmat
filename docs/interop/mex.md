@@ -1,6 +1,6 @@
-# C, C++, and MEX Extensions
+# MEX functions
 
-RunMat can build and execute source-compatible MEX gateways without a MATLAB installation. The bundled SDK covers the C Matrix and MEX APIs, the modern C++ Data and Engine APIs, the Fortran Matrix and MEX APIs, and the GPU MEX API. A successful build produces both a platform-native module and a canonical RunMat manifest; together they form the exact artifact used by projects, standalone executables, and remote workers.
+RunMat can build and execute source-compatible MEX gateways written in C, C++, Fortran and CUDA without a MATLAB installation. The bundled SDK covers the C Matrix and MEX APIs, the modern C++ Data and Engine APIs, the Fortran Matrix and MEX APIs, and the GPU MEX API. A successful build produces both a platform-native module and a canonical RunMat manifest; together they form the exact artifact used by projects, standalone executables, and remote workers.
 
 This page is the end-to-end guide for building, calling, distributing, and operating MEX code. For the lower-level adapter ABI shared by MEX and other foreign runtimes, see [Native Extension ABI](/docs/runtime/development/extensions).
 
@@ -159,9 +159,7 @@ Source detection is order-independent. CUDA has the highest link-driver preceden
 RunMat currently builds on the target host; MEX cross-compilation is not available. macOS and Linux require a GNU-like compiler family, and Windows requires an MSVC-compatible family.
 
 MSVC builds read source files as UTF-8 and use UTF-8 for narrow string literals.
-C++ translation units enable standard exception unwinding. GNU Fortran gateways
-run on macOS and Linux; Windows rejects the incompatible GNU Fortran ABI before
-compilation.
+C++ translation units enable standard exception unwinding. [Fortran](/docs/interop/fortran) describes the Fortran toolchain and platforms.
 
 ### Matrix API Selection
 
@@ -320,11 +318,11 @@ The module and manifest become first-class objects in the frozen package graph:
 
 MEX files are target-specific. Packages supporting several native targets should select target-specific package dependencies or artifacts rather than presenting one module as portable. Remote schedulers admit ordinary MEX artifacts only on a compatible native process host. CUDA artifacts additionally require the built-in CUDA provider contract and an available GPU with compute capability.
 
-## GPU And Fortran Gateways
+## GPU Gateways
 
 `mexcuda` builds CUDA gateways against `gpu/mxGPUArray.h`. The GPU API preserves `double`, `single`, all fixed-width integer classes, logicals, and supported interleaved complex layouts. Device buffers remain owned by the active CUDA provider; real/imaginary extraction and recombination use device-to-device strided copies. A non-CUDA resident input transfers explicitly to CUDA. Sparse GPU storage is not currently admitted, and `mxGPUIsSparse` is false for admitted handles.
 
-Fortran gateways include `fintrf.h`. RunMat preserves Fortran calling conventions, character arguments for callbacks and diagnostics, Fortran container indexing, dense copy helpers, separate and interleaved complex values, native handles, sparse CSC data, lifecycle callbacks, and the distinct 32-bit `-compatibleArrayDims` contract. Mixed C and Fortran builds compile each translation unit with its language driver and link once with `gfortran`.
+Fortran gateways are described on the [Fortran](/docs/interop/fortran) page.
 
 ## Troubleshooting
 
@@ -367,3 +365,8 @@ cargo test -p runmat-mex --test repository_cohorts -- --ignored
 ```
 
 The checkout revision and license are verified before compilation. See [Testing](/docs/runtime/development/testing) for the pinned revision and the separate advanced Fortran qualification gate.
+
+## Read next
+
+- [Fortran](/docs/interop/fortran)
+- [C and C++ libraries](/docs/interop/c-and-cpp)

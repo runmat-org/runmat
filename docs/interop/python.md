@@ -1,4 +1,4 @@
-# Python Interoperability
+# Python
 
 RunMat can call CPython modules, functions, classes, and objects from MATLAB-syntax source on native hosts. Python objects keep their interpreter identity and belong to the RunMat session that created them.
 
@@ -77,3 +77,8 @@ Python calls are part of executable reachability. Native compilation embeds the 
 Explicit local module paths do not grant a standalone or remote host access to those directories. Declare project wheels for code that must travel with the program. RunMat rebases certified installed-wheel paths to the receiving host's materialization; additional local paths without authenticated materialization are rejected before installation, rather than silently removed.
 
 Browser and WebAssembly sessions do not embed CPython. Calls through `py.*`, `pyenv`, `pyrun`, `pyrunfile`, and `terminate` require a native Python host. RunMat does not silently substitute another Python implementation. `pyargs` only constructs a local keyword-argument bundle, so it works without a Python host, including in WebAssembly; using that bundle to call Python still requires the native host. A future browser host bridge must be declared explicitly by both the product and host.
+
+## Read next
+
+- [C and C++ libraries](/docs/interop/c-and-cpp)
+- [Using interop from RML](/docs/interop/from-rml)
