@@ -123,6 +123,13 @@ pub trait RuntimeExternalWebService {
         Box::pin(async { Err(unavailable()) })
     }
 
+    /// Whether this launcher serves admitted passive HTML documents from an
+    /// isolated local origin, so relative resources load as they do on disk.
+    #[cfg(target_os = "linux")]
+    fn supports_admitted_local_web_document(&self) -> bool {
+        false
+    }
+
     /// Present a prepared passive document using this exact selected native
     /// host. Asset admission happens before calling this port.
     #[cfg(target_os = "linux")]

@@ -210,6 +210,38 @@ impl RuntimeContext {
             .await
     }
 
+    /// Prepare a passive document for `web(file)`. Returns `None` when the
+    /// document declares content the passive origin does not serve, so the
+    /// caller hands the file itself to the browser instead.
+    #[cfg(feature = "linux-passive-web")]
+    pub(super) async fn prepare_passive_web_document_or_file(
+        &self,
+        location: &WebFileLocation<'_>,
+    ) -> Result<Option<SelectedWebDocumentLease>, RuntimeError> {
+        require_unbounded_workspace(
+            Some(self),
+            "web",
+            "local HTML presentation requires an unbounded workspace",
+        )?;
+        if self.execution_assignment().is_some() {
+            return Err(document_error(retired()));
+        }
+        let prepared = self
+            .scope(async {
+                self.prepare_local_web_document_inner(
+                    location,
+                    DocumentAssets::Passive,
+                    MAX_VIEWER_DOCUMENT_BYTES,
+                )
+            })
+            .await;
+        match prepared {
+            Ok(lease) => Ok(Some(lease)),
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => Ok(None),
+            Err(error) => Err(document_error(error)),
+        }
+    }
+
     async fn prepare_local_web_document_with(
         &self,
         location: &WebFileLocation<'_>,

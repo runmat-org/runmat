@@ -111,6 +111,10 @@ impl RuntimeExternalWebService for Launcher {
         })
     }
 
+    fn supports_admitted_local_web_document(&self) -> bool {
+        true
+    }
+
     fn launch_admitted_local_web_document(
         &self,
         runtime: &RuntimeContext,
