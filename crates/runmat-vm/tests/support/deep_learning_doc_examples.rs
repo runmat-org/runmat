@@ -1056,6 +1056,9 @@ end
 /// the encode, decode, encodeTokens and subwordTokenize pages). The pages
 /// load BERT-Base with `bert`; these scripts build a tokenizer whose
 /// vocabulary holds the same subwords, so the codes are positions in it.
+/// `decode` captures its display with a script-level `evalc`, because the
+/// documented code reads `tokenizer` and `tokenCodes` from the script
+/// workspace, which `expectDisplay`'s function workspace cannot see.
 pub const BERT_TOKENIZER_EXAMPLES: &[(&str, &str)] = &[
     (
         "bertTokenizer",
@@ -1106,7 +1109,9 @@ pub const BERT_TOKENIZER_EXAMPLES: &[(&str, &str)] = &[
         "vocabulary = [\"[PAD]\" \"[UNK]\" \"[CLS]\" \"[SEP]\" \"bid\" \"##ire\" \"##ction\" \"##al\" \"en\" \"##code\" \"##r\" \"representations\" \"from\" \"transformers\"];\n\
          tokenizer = bertTokenizer(vocabulary);\n\
          tokenCodes = [3 5 6 7 8 9 10 11 12 13 14 4];\n\
-         expectDisplay('str = decode(tokenizer,tokenCodes)', {'\"[CLS] bidirectional encoder representations from transformers [SEP]\"'});\n\
+         text = evalc('str = decode(tokenizer,tokenCodes)');\n\
+         assert(contains(text, '\"[CLS] bidirectional encoder representations from transformers [SEP]\"'), text);\n\
+         assert(str == \"[CLS] bidirectional encoder representations from transformers [SEP]\");\n\
          assert(decode(tokenizer, int32([13 14])) == \"from transformers\");\n\
          s = decode(tokenizer, encode(tokenizer, [\"from\" \"bid\"]));\n\
          assert(isequal(s, [\"[CLS] from [SEP]\" \"[CLS] bid [SEP]\"]));\n\

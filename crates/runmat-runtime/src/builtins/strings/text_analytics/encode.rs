@@ -57,7 +57,7 @@ async fn encode_builtin(
     runtime: Option<RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    if args.len() >= 1 && super::bert::is_bert_tokenizer(&args[0]) {
+    if !args.is_empty() && super::bert::is_bert_tokenizer(&args[0]) {
         return super::bert::encode_with_tokenizer(runtime.as_ref(), &args).await;
     }
     let (bag, input, options) = parse_args(args, runtime.as_ref()).await?;

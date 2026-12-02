@@ -303,6 +303,7 @@ impl DeepLearningLayerKind {
             | K::OnnxFlatten
             | K::KerasFlattenCStyle
             | K::SelfAttention
+            | K::Indexing1D
             | K::Addition
             | K::Flatten
             | K::DepthConcatenation => false,

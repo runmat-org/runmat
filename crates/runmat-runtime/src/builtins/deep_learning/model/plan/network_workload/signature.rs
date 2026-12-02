@@ -213,6 +213,7 @@ impl Encoder {
             DeepLearningLayerKind::WordEmbedding => 29,
             DeepLearningLayerKind::PositionEmbedding => 30,
             DeepLearningLayerKind::SelfAttention => 31,
+            DeepLearningLayerKind::Indexing1D => 32,
         });
     }
 

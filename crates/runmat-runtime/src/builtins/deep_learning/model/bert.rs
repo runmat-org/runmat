@@ -7,7 +7,10 @@
 //! layer: masked multi-head self-attention, dropout, residual addition,
 //! layer normalization, a GELU feed-forward pair of fully connected layers,
 //! dropout, residual addition and layer normalization. The output is the
-//! last encoder block's second layer normalization.
+//! last encoder block's second layer normalization. With the
+//! document-classifier head, the encoder output feeds `cls_index` (the first
+//! time step, the [CLS] token), a fully connected layer with `NumClasses`
+//! outputs (`cls_fc`) and a softmax layer (`cls_softmax`).
 //!
 //! The learnables live in the layer objects, so `Layers` is the one source of
 //! the weights: `predict` reads them from the network it is given.
@@ -30,8 +33,37 @@ use crate::builtins::deep_learning::layer_helpers::{character_row, layer_object}
 pub(in crate::builtins) const BERT_EXECUTION: &str = "bert-encoder";
 const FUNCTION: &str = "bert";
 const LAYER_NORM_EPSILON: f64 = 1.0e-12;
-const DROPOUT: f64 = 0.1;
+/// R2026a `DropoutProbability` and `AttentionDropoutProbability` default.
+pub(in crate::builtins) const DEFAULT_DROPOUT: f64 = 0.1;
 pub(in crate::builtins) const INPUT_NAMES: [&str; 3] = ["input_ids", "attention_mask", "seg_ids"];
+
+/// Construction options of `bert`.
+#[derive(Clone, Debug)]
+pub(in crate::builtins) struct BertOptions {
+    /// Probability of the dropout layers.
+    pub dropout: f64,
+    /// Dropout probability of the self-attention layers.
+    pub attention_dropout: f64,
+    /// The document-classifier head: its `NumClasses`-by-hidden initial
+    /// weights (column-major). `None` returns the headless encoder.
+    pub classifier: Option<ClassifierHead>,
+}
+
+#[derive(Clone, Debug)]
+pub(in crate::builtins) struct ClassifierHead {
+    pub classes: usize,
+    pub weights: Vec<f64>,
+}
+
+impl Default for BertOptions {
+    fn default() -> Self {
+        Self {
+            dropout: DEFAULT_DROPOUT,
+            attention_dropout: DEFAULT_DROPOUT,
+            classifier: None,
+        }
+    }
+}
 
 /// Sizes of a BERT encoder.
 #[derive(Clone, Copy, Debug)]
@@ -106,12 +138,12 @@ fn layer_norm(name: &str, scale: Vec<f32>, offset: Vec<f32>) -> BuiltinResult<Va
     )
 }
 
-fn dropout(name: &str) -> BuiltinResult<Value> {
+fn dropout(name: &str, probability: f64) -> BuiltinResult<Value> {
     layer(
         K::Dropout,
         "Dropout",
         name,
-        vec![("Probability", Value::Num(DROPOUT))],
+        vec![("Probability", Value::Num(probability))],
     )
 }
 
@@ -141,6 +173,7 @@ fn fully_connected(
 /// in the published parameter file (see `expected_parameters`).
 pub(in crate::builtins) fn network(
     shape: &BertShape,
+    options: &BertOptions,
     parameter: &mut dyn FnMut(&str) -> Vec<f32>,
 ) -> BuiltinResult<Value> {
     let h = shape.hidden;
@@ -201,7 +234,7 @@ pub(in crate::builtins) fn network(
         parameter("embeddings/LayerNorm/scale"),
         parameter("embeddings/LayerNorm/bias"),
     )?);
-    layers.push(dropout("emb_dropout")?);
+    layers.push(dropout("emb_dropout", options.dropout)?);
     edge("input_ids", "word_emb");
     edge("word_emb", "pos_emb");
     edge("word_emb", "emb_add/in1");
@@ -231,7 +264,7 @@ pub(in crate::builtins) fn network(
                 ("HasPaddingMaskInput", Value::Bool(true)),
                 ("HasScoresOutput", Value::Bool(false)),
                 ("AttentionMask", Value::string("none".to_string())),
-                ("DropoutProbability", Value::Num(DROPOUT)),
+                ("DropoutProbability", Value::Num(options.attention_dropout)),
                 ("InputNames", port_names(&["in", "mask"])?),
                 ("QueryWeights", square(get("attention/self/query/kernel"))?),
                 ("KeyWeights", square(get("attention/self/key/kernel"))?),
@@ -246,7 +279,7 @@ pub(in crate::builtins) fn network(
                 ("OutputBias", column(get("attention/output/dense/bias"))?),
             ],
         )?);
-        layers.push(dropout(&n("dropout1"))?);
+        layers.push(dropout(&n("dropout1"), options.dropout)?);
         layers.push(addition(&n("add1"), 2)?);
         layers.push(layer_norm(
             &n("layernorm1"),
@@ -273,7 +306,7 @@ pub(in crate::builtins) fn network(
             get("output/dense/kernel"),
             get("output/dense/bias"),
         )?);
-        layers.push(dropout(&n("dropout2"))?);
+        layers.push(dropout(&n("dropout2"), options.dropout)?);
         layers.push(addition(&n("add2"), 2)?);
         layers.push(layer_norm(
             &n("layernorm2"),
@@ -294,6 +327,39 @@ pub(in crate::builtins) fn network(
         edge(&n("layernorm1"), &format!("{}/in2", n("add2")));
         edge(&n("add2"), &n("layernorm2"));
         previous = n("layernorm2");
+    }
+    if let Some(head) = &options.classifier {
+        layers.push(layer(
+            K::Indexing1D,
+            "Indexing 1-D",
+            "cls_index",
+            vec![
+                ("Index", Value::string("first".to_string())),
+                ("HasPaddingMaskInput", Value::Bool(false)),
+            ],
+        )?);
+        layers.push(layer(
+            K::FullyConnected,
+            "Fully Connected",
+            "cls_fc",
+            vec![
+                ("InputSize", Value::Num(h as f64)),
+                ("OutputSize", Value::Num(head.classes as f64)),
+                (
+                    "Weights",
+                    super::tensor_value(head.weights.clone(), vec![head.classes, h], FUNCTION)?,
+                ),
+                (
+                    "Bias",
+                    super::tensor_value(vec![0.0; head.classes], vec![head.classes, 1], FUNCTION)?,
+                ),
+            ],
+        )?);
+        layers.push(layer(K::Softmax, "Softmax", "cls_softmax", vec![])?);
+        edge(&previous, "cls_index");
+        edge("cls_index", "cls_fc");
+        edge("cls_fc", "cls_softmax");
+        previous = "cls_softmax".to_string();
     }
     let names = super::layer_names(&layers, FUNCTION)?;
     let count = layers.len();
@@ -373,6 +439,22 @@ pub(in crate::builtins::deep_learning) fn parameter_views<'a>(
         }
     }
     Ok(out)
+}
+
+/// One property of the named layer, for tests.
+#[cfg(test)]
+pub(in crate::builtins) fn layer_property(
+    network: &ObjectInstance,
+    layer: &str,
+    property: &str,
+) -> Option<Value> {
+    let layers = super::layer_collection::stored_layers(network, "test").ok()?;
+    let names = super::layer_names(layers, "test").ok()?;
+    let index = names.iter().position(|name| name == layer)?;
+    match &layers[index] {
+        Value::Object(object) => object.property(property).cloned(),
+        _ => None,
+    }
 }
 
 /// Number of rows of `Learnables`.
@@ -713,6 +795,10 @@ pub(in crate::builtins) fn predict(
     }
     let formatted = ids.formatted || mask.formatted || seg.formatted;
     let dlarray = ids.dlarray || mask.dlarray || seg.dlarray;
+    if layers.by_name.contains_key("cls_fc") {
+        let probabilities = classify(&layers, &hidden, h)?;
+        return wrap(probabilities, formatted, dlarray, "CB");
+    }
     let (data, shape) = if formatted {
         // "CBT": channel fastest, then batch, then time.
         let mut data = Vec::with_capacity(h * batch * time);
@@ -731,12 +817,54 @@ pub(in crate::builtins) fn predict(
         }
         (data, vec![h, time, batch])
     };
+    wrap((data, shape), formatted, dlarray, "CBT")
+}
+
+/// The document-classifier head: the first (or last) time step of each
+/// sequence through `cls_fc` and a softmax over the classes. Returns the
+/// NumClasses-by-batch scores.
+fn classify(
+    layers: &Layers<'_>,
+    hidden: &[Vec<Vec<f64>>],
+    h: usize,
+) -> BuiltinResult<(Vec<f64>, Vec<usize>)> {
+    let index = layers.get("cls_index")?;
+    let last = matches!(index.property("Index"), Some(Value::String(text))
+        if text.as_str().is_some_and(|text| text.eq_ignore_ascii_case("last")));
+    let classes = layers.number("cls_fc", "OutputSize")?;
+    let weights = layers.sized("cls_fc", "Weights", classes, h)?;
+    let bias = layers.sized("cls_fc", "Bias", classes, 1)?;
+    let mut data = Vec::with_capacity(classes * hidden.len());
+    for sequence in hidden {
+        let token = if last {
+            sequence.last()
+        } else {
+            sequence.first()
+        }
+        .ok_or_else(|| invalid("sequences must have at least one token"))?;
+        let scores = affine(&weights, &bias, token, classes);
+        let max = scores.iter().fold(f64::NEG_INFINITY, |m, &s| m.max(s));
+        let exp: Vec<f64> = scores.iter().map(|s| (s - max).exp()).collect();
+        let total: f64 = exp.iter().sum();
+        data.extend(exp.iter().map(|e| e / total));
+    }
+    Ok((data, vec![classes, hidden.len()]))
+}
+
+/// The predict output as a numeric array, or a dlarray with `format` when
+/// any input was formatted.
+fn wrap(
+    (data, shape): (Vec<f64>, Vec<usize>),
+    formatted: bool,
+    dlarray: bool,
+    format: &str,
+) -> BuiltinResult<Vec<Value>> {
     let data = super::tensor_value(data, shape, "predict")?;
     if !dlarray {
         return Ok(vec![data]);
     }
     crate::builtins::deep_learning::ensure_dlarray_class_registered();
-    let format = if formatted { "CBT" } else { "" };
+    let format = if formatted { format } else { "" };
     let value = super::object(
         runmat_types::standard::DL_ARRAY.display_name(),
         vec![

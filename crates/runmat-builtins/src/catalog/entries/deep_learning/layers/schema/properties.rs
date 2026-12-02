@@ -34,6 +34,8 @@ pub enum DeepLearningLayerStructuralProperty {
     PositionDimension,
     PositionOffset,
     HasPaddingMaskInput,
+    /// `Indexing1DLayer.Index`: "first" or "last".
+    Index,
     HasScoresOutput,
     AttentionMask,
     AttentionDropoutProbability,
@@ -82,6 +84,7 @@ impl DeepLearningLayerStructuralProperty {
         Self::PositionDimension,
         Self::PositionOffset,
         Self::HasPaddingMaskInput,
+        Self::Index,
         Self::HasScoresOutput,
         Self::AttentionMask,
         Self::AttentionDropoutProbability,
@@ -130,6 +133,7 @@ impl DeepLearningLayerStructuralProperty {
             Self::PositionDimension => "PositionDimension",
             Self::PositionOffset => "PositionOffset",
             Self::HasPaddingMaskInput => "HasPaddingMaskInput",
+            Self::Index => "Index",
             Self::HasScoresOutput => "HasScoresOutput",
             Self::AttentionMask => "AttentionMask",
             Self::AttentionDropoutProbability => "DropoutProbability",
@@ -189,8 +193,9 @@ impl DeepLearningLayerStructuralProperty {
             Self::MaxPosition | Self::PositionDimension | Self::PositionOffset => {
                 matches!(kind, K::PositionEmbedding)
             }
-            Self::HasPaddingMaskInput
-            | Self::HasScoresOutput
+            Self::HasPaddingMaskInput => matches!(kind, K::SelfAttention | K::Indexing1D),
+            Self::Index => matches!(kind, K::Indexing1D),
+            Self::HasScoresOutput
             | Self::AttentionMask
             | Self::AttentionDropoutProbability
             | Self::NumHeads
@@ -214,6 +219,7 @@ impl DeepLearningLayerStructuralProperty {
                         | K::WordEmbedding
                         | K::PositionEmbedding
                         | K::SelfAttention
+                        | K::Indexing1D
                 ) || kind.is_spatial_convolution()
                     || kind.is_spatial_pool()
                     || kind.is_image_flatten()

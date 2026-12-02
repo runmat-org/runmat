@@ -175,7 +175,9 @@ pub(super) fn output_shape(
             | DeepLearningLayerKind::PositionEmbedding => {
                 return ShapeFact::Unknown;
             }
-            DeepLearningLayerKind::SelfAttention => return ShapeFact::Unknown,
+            DeepLearningLayerKind::SelfAttention | DeepLearningLayerKind::Indexing1D => {
+                return ShapeFact::Unknown;
+            }
             DeepLearningLayerKind::Input
             | DeepLearningLayerKind::FeatureInput
             | DeepLearningLayerKind::ImageInput

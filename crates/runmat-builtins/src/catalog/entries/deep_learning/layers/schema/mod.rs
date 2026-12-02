@@ -83,6 +83,7 @@ mod tests {
                 && *kind != DeepLearningLayerKind::WordEmbedding
                 && *kind != DeepLearningLayerKind::PositionEmbedding
                 && *kind != DeepLearningLayerKind::SelfAttention
+                && *kind != DeepLearningLayerKind::Indexing1D
         });
         for (name, kind) in names.into_iter().zip(constructors) {
             assert_eq!(DeepLearningLayerKind::from_constructor(name), Some(kind));
@@ -100,6 +101,7 @@ mod tests {
             DeepLearningLayerKind::WordEmbedding,
             DeepLearningLayerKind::PositionEmbedding,
             DeepLearningLayerKind::SelfAttention,
+            DeepLearningLayerKind::Indexing1D,
         ] {
             assert_eq!(
                 DeepLearningLayerKind::from_identity(&kind.class().owned()),

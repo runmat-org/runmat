@@ -213,6 +213,10 @@ fn varied_weights() -> Vec<u8> {
 }
 
 fn fixture_network() -> runmat_value::ObjectInstance {
+    fixture_network_with(&super::BertOptions::default())
+}
+
+fn fixture_network_with(options: &super::BertOptions) -> runmat_value::ObjectInstance {
     let vocabulary = DOC_VOCABULARY.join("\n") + "\n";
     let installed = admit_bert_files(
         &FIXTURE,
@@ -221,7 +225,7 @@ fn fixture_network() -> runmat_value::ObjectInstance {
         varied_weights(),
     )
     .unwrap();
-    match super::network_from_installed(&FIXTURE, &installed).unwrap() {
+    match super::network_from_installed(&FIXTURE, &installed, options).unwrap() {
         runmat_value::Value::Object(object) => object,
         other => panic!("expected a dlnetwork, got {other:?}"),
     }
@@ -400,4 +404,143 @@ fn bert_reports_the_install_command_when_the_model_is_missing() {
         "{error}"
     );
     assert!(error.contains("is not installed"), "{error}");
+}
+
+/// Two classes over the fixture's hidden size 4, column-major.
+const HEAD_WEIGHTS: [f64; 8] = [0.5, -0.25, 1.0, 0.75, -1.5, 0.2, 0.3, -0.6];
+
+fn classifier_network() -> runmat_value::ObjectInstance {
+    fixture_network_with(&super::BertOptions {
+        classifier: Some(super::ClassifierHead {
+            classes: 2,
+            weights: HEAD_WEIGHTS.to_vec(),
+        }),
+        ..super::BertOptions::default()
+    })
+}
+
+#[test]
+fn bert_document_classifier_head_adds_index_fully_connected_and_softmax() {
+    use runmat_value::Value;
+    let net = classifier_network();
+    let names = match net.property("LayerNames") {
+        Some(Value::StringArray(names)) => names.data().to_vec(),
+        other => panic!("LayerNames: {other:?}"),
+    };
+    assert_eq!(names.len(), 3 + 6 + 10 + 3);
+    assert_eq!(names[names.len() - 3..], ["cls_index", "cls_fc", "cls_softmax"]);
+    let Some(Value::Cell(outputs)) = net.property("OutputNames") else {
+        panic!("OutputNames is a cell");
+    };
+    assert_eq!(
+        crate::builtins::strings::core::compat::scalar_text(&outputs.data()[0], "test").unwrap(),
+        "cls_softmax"
+    );
+    let Some(Value::Object(connections)) = net.property("Connections") else {
+        panic!("Connections is a table");
+    };
+    assert_eq!(
+        crate::builtins::table::table_height(connections).unwrap(),
+        8 + 13 + 3
+    );
+    use crate::builtins::deep_learning::model::bert::layer_property;
+    assert!(matches!(
+        layer_property(&net, "cls_index", "Index"),
+        Some(Value::String(index)) if index.as_str() == Some("first")
+    ));
+    match layer_property(&net, "cls_fc", "Weights") {
+        Some(Value::Tensor(weights)) => assert_eq!(weights.shape(), [2, 4]),
+        other => panic!("cls_fc Weights: {other:?}"),
+    }
+    // cls_fc adds Weights and Bias.
+    assert_eq!(
+        crate::builtins::deep_learning::model::bert::learnable_count(&net).unwrap(),
+        5 + 16 + 2
+    );
+}
+
+#[test]
+fn bert_document_classifier_scores_the_first_token() {
+    let headless = fixture_network();
+    let net = classifier_network();
+    let ids = [3.0, 12.0, 13.0, 4.0, 3.0, 13.0, 4.0, 1.0];
+    let mask = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0];
+    let seg = [1.0; 8];
+    let (hidden, _) = predict(&headless, &ids, &mask, &seg, 2);
+    let (scores, shape) = predict(&net, &ids, &mask, &seg, 2);
+    assert_eq!(shape, vec![2, 2]);
+    for b in 0..2 {
+        // Unformatted headless output is h x T x B: the [CLS] state of
+        // sequence b starts at b * h * T.
+        let cls = &hidden[b * 16..b * 16 + 4];
+        let logits: Vec<f64> = (0..2)
+            .map(|k| (0..4).map(|c| HEAD_WEIGHTS[c * 2 + k] * cls[c]).sum())
+            .collect();
+        let max = logits[0].max(logits[1]);
+        let total: f64 = logits.iter().map(|l| (l - max).exp()).sum();
+        for k in 0..2 {
+            let expected = (logits[k] - max).exp() / total;
+            assert!((scores[b * 2 + k] - expected).abs() < 1e-12, "{scores:?}");
+        }
+    }
+    assert!(scores[0..2] != scores[2..4]);
+}
+
+#[test]
+fn bert_arguments_parse_head_classes_and_dropout() {
+    let text = |s: &str| runmat_value::Value::string(s.to_string());
+    let num = runmat_value::Value::Num;
+    let args = super::bert_arguments(&[
+        text("Model"),
+        text("tiny"),
+        text("Head"),
+        text("document-classifier"),
+        text("NumClasses"),
+        num(5.0),
+        text("DropoutProbability"),
+        num(0.25),
+        text("AttentionDropoutProbability"),
+        num(0.0),
+    ])
+    .unwrap();
+    assert_eq!(args.model, "tiny");
+    assert_eq!(args.classifier, Some(5));
+    assert_eq!((args.dropout, args.attention_dropout), (0.25, 0.0));
+    let default = super::bert_arguments(&[text("Head"), text("document-classifier")]).unwrap();
+    assert_eq!(default.classifier, Some(2));
+    let headless = super::bert_arguments(&[text("NumClasses"), num(3.0)]).unwrap();
+    assert_eq!(headless.classifier, None);
+    for (name, value, message) in [
+        ("Head", text("tagger"), "Head must be"),
+        ("NumClasses", num(0.0), "positive integer"),
+        ("NumClasses", num(2.5), "positive integer"),
+        ("DropoutProbability", num(1.0), "[0, 1)"),
+    ] {
+        let error = super::bert_arguments(&[text(name), value])
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains(message), "{error}");
+    }
+}
+
+#[test]
+fn bert_dropout_options_reach_the_layers() {
+    use crate::builtins::deep_learning::model::bert::layer_property;
+    use runmat_value::Value;
+    let net = fixture_network_with(&super::BertOptions {
+        dropout: 0.3,
+        attention_dropout: 0.2,
+        classifier: None,
+    });
+    for layer in ["emb_dropout", "enc1_dropout1", "enc1_dropout2"] {
+        assert!(
+            matches!(layer_property(&net, layer, "Probability"), Some(Value::Num(p)) if p == 0.3),
+            "{layer}"
+        );
+    }
+    assert!(matches!(
+        layer_property(&net, "enc1_attention", "DropoutProbability"),
+        Some(Value::Num(p)) if p == 0.2
+    ));
 }

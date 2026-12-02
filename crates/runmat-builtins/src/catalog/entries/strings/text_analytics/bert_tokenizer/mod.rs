@@ -141,8 +141,30 @@ fn infer_encode_tokens(
     )
 }
 
+/// Tokenizer functions: deterministic, may suspend on gathering, may throw.
+const TOKENIZER_EFFECTS: (BuiltinPurity, &[runmat_types::EffectKind]) = (
+    BuiltinPurity::Pure,
+    &[
+        runmat_types::EffectKind::MaySuspend,
+        runmat_types::EffectKind::MayThrow,
+    ],
+);
+/// `bert` draws the document-classifier head's initial weights from the
+/// session random stream.
+const BERT_EFFECTS: (BuiltinPurity, &[runmat_types::EffectKind]) = (
+    BuiltinPurity::Impure,
+    &[
+        runmat_types::EffectKind::Randomness,
+        runmat_types::EffectKind::MaySuspend,
+        runmat_types::EffectKind::MayThrow,
+    ],
+);
+
 macro_rules! entry {
     ($entry:ident, $name:literal, $doc:expr, $descriptor:expr, $infer:path) => {
+        entry!($entry, $name, $doc, $descriptor, $infer, TOKENIZER_EFFECTS);
+    };
+    ($entry:ident, $name:literal, $doc:expr, $descriptor:expr, $infer:path, $effects:expr) => {
         pub const $entry: BuiltinCatalogEntry = BuiltinCatalogEntry {
             audience: BuiltinCatalogAudience::Public,
             provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
@@ -155,14 +177,11 @@ macro_rules! entry {
                 inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new($infer)),
                 compatibility: BuiltinCompatibility::Matlab,
                 async_behavior: BuiltinAsyncBehavior::MaySuspend,
-                purity: BuiltinPurity::Pure,
+                purity: $effects.0,
                 semantic_kind: BuiltinSemanticKind::General,
                 workspace_effect: None,
                 environment_effect: None,
-                effects: &[
-                    runmat_types::EffectKind::MaySuspend,
-                    runmat_types::EffectKind::MayThrow,
-                ],
+                effects: $effects.1,
                 capabilities: &[],
             },
             placement: BuiltinPlacementContract {
@@ -200,7 +219,8 @@ entry!(
     "bert",
     documentation::BERT,
     &BERT_DESCRIPTOR,
-    infer_one
+    infer_one,
+    BERT_EFFECTS
 );
 entry!(
     DECODE_CATALOG_ENTRY,

@@ -45,6 +45,9 @@ pub enum DeepLearningLayerKind {
     WordEmbedding,
     PositionEmbedding,
     SelfAttention,
+    /// Selects the first or last time step (the BERT classifier head's
+    /// [CLS] selection).
+    Indexing1D,
 }
 
 impl DeepLearningLayerKind {
@@ -88,7 +91,7 @@ impl DeepLearningLayerKind {
         }
     }
 
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::Input,
         Self::FeatureInput,
         Self::SequenceInput,
@@ -121,6 +124,7 @@ impl DeepLearningLayerKind {
         Self::WordEmbedding,
         Self::PositionEmbedding,
         Self::SelfAttention,
+        Self::Indexing1D,
     ];
 
     pub const fn class(self) -> StaticClassIdentity {
@@ -159,6 +163,7 @@ impl DeepLearningLayerKind {
             Self::WordEmbedding => runmat_types::standard::WORD_EMBEDDING_LAYER_CLASS,
             Self::PositionEmbedding => runmat_types::standard::POSITION_EMBEDDING_LAYER_CLASS,
             Self::SelfAttention => runmat_types::standard::SELF_ATTENTION_LAYER_CLASS,
+            Self::Indexing1D => runmat_types::standard::INDEXING_1D_LAYER_CLASS,
         }
     }
 

@@ -26,6 +26,8 @@ pub const POSITION_EMBEDDING_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.PositionEmbeddingLayer");
 pub const SELF_ATTENTION_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.SelfAttentionLayer");
+pub const INDEXING_1D_LAYER_CLASS: StaticClassIdentity =
+    StaticClassIdentity::new("nnet.cnn.layer.Indexing1DLayer");
 pub const SOFTMAX_LAYER_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("nnet.cnn.layer.SoftmaxLayer");
 pub const CLASSIFICATION_OUTPUT_LAYER_CLASS: StaticClassIdentity =
@@ -89,6 +91,7 @@ pub fn layer_array_leaf(identity: &ClassIdentity) -> Option<StaticClassIdentity>
         WORD_EMBEDDING_LAYER_CLASS,
         POSITION_EMBEDDING_LAYER_CLASS,
         SELF_ATTENTION_LAYER_CLASS,
+        INDEXING_1D_LAYER_CLASS,
         SOFTMAX_LAYER_CLASS,
         CLASSIFICATION_OUTPUT_LAYER_CLASS,
         REGRESSION_OUTPUT_LAYER_CLASS,

@@ -119,6 +119,13 @@ pub(super) const BERT: BuiltinDocumentation = BuiltinDocumentation {
             ],
         },
         BuiltinDocumentationSection {
+            heading: "Options",
+            paragraphs: &[
+                "`Head=\"document-classifier\"` adds a document classification head after the encoder: `cls_index` takes the first time step (the `[CLS]` token), `cls_fc` is a fully connected layer with `NumClasses` outputs (default 2), and `cls_softmax` turns its output into class scores. `cls_fc` starts with Glorot-uniform weights drawn from the session random stream and zero bias. With the head, `predict` returns `NumClasses`-by-B scores, as a `dlarray` with format `\"CB\"` for formatted inputs. `Head=\"none\"` (the default) returns the encoder alone, and `NumClasses` is ignored.",
+                "`DropoutProbability` (default 0.1) sets the probability of the dropout layers and `AttentionDropoutProbability` (default 0.1) that of the self-attention layers; both must be in [0, 1). `predict` does not apply dropout.",
+            ],
+        },
+        BuiltinDocumentationSection {
             heading: "Installing models",
             paragraphs: &[
                 "`runmat models install bert` downloads the base model; add `--model tiny` (or another name, or `all`) for the others, or `--from <folder>` to install from files you already have. Each file is checked against its published length and SHA-256 digest before it is used. `runmat models list` shows what is installed. Set `RUNMAT_MODEL_DIR` to keep models in another folder.",

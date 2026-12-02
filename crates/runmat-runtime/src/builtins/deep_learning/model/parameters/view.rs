@@ -582,12 +582,13 @@ pub(in crate::builtins::deep_learning) fn view_layers_with_dag<'a>(
             Some(
                 DeepLearningLayerKind::WordEmbedding
                 | DeepLearningLayerKind::PositionEmbedding
-                | DeepLearningLayerKind::SelfAttention,
+                | DeepLearningLayerKind::SelfAttention
+                | DeepLearningLayerKind::Indexing1D,
             ) => {
                 return Err(deep_learning_error(
                     function,
                     format!(
-                        "{function}: embedding and self-attention layers run only in BERT networks"
+                        "{function}: embedding, self-attention and indexing layers run only in BERT networks"
                     ),
                 ));
             }

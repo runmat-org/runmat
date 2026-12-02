@@ -16,6 +16,7 @@ use runmat_macros::runtime_builtin;
 use runmat_value::{CellArray, ObjectInstance, StringArray, Tensor, Value};
 
 use crate::builtins::common::tensor::{tensor_values_f64, value_to_tensor};
+use crate::builtins::deep_learning::model::bert::{BertOptions, ClassifierHead};
 use crate::builtins::strings::core::compat::scalar_text;
 use crate::builtins::strings::text_analytics::documents::{
     documents_from_object, TOKENIZED_DOCUMENT_CLASS,
@@ -110,11 +111,14 @@ fn flag(value: &Value, function: &str, name: &str) -> BuiltinResult<bool> {
 /// Split trailing name-value pairs from positional inputs. Positional
 /// inputs are the leading values up to the first scalar text that names an
 /// allowed option.
+/// Positional inputs and the (canonical name, value) option pairs after them.
+type SplitInputs<'a> = (&'a [Value], Vec<(&'static str, &'a Value)>);
+
 fn split_options<'a>(
     values: &'a [Value],
     allowed: &[&str],
     function: &str,
-) -> BuiltinResult<(&'a [Value], Vec<(&'static str, &'a Value)>)> {
+) -> BuiltinResult<SplitInputs<'a>> {
     let names: Vec<&'static str> = ALL_OPTIONS.to_vec();
     let is_name = |value: &Value| {
         matches!(value, Value::String(_) | Value::CharArray(_))
@@ -330,10 +334,10 @@ fn add_special_tokens(options: &[(&str, &Value)], function: &str) -> BuiltinResu
 
 /// Text inputs of `encode` and `subwordTokenize`: one or two text arrays of
 /// the same size.
-fn text_pairs(
-    positional: &[Value],
-    function: &str,
-) -> BuiltinResult<(Vec<(String, Option<String>)>, Vec<usize>)> {
+/// Each text with its optional second segment, and the input shape.
+type TextPairs = (Vec<(String, Option<String>)>, Vec<usize>);
+
+fn text_pairs(positional: &[Value], function: &str) -> BuiltinResult<TextPairs> {
     match positional {
         [_, first] => {
             let (texts, shape) = texts(first, function)?;
@@ -626,7 +630,11 @@ async fn decode_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Va
 
 /// The BERT dlnetwork for an admitted install, with its weights in the
 /// layers.
-fn network_from_installed(model: &BertModel, installed: &InstalledBert) -> BuiltinResult<Value> {
+fn network_from_installed(
+    model: &BertModel,
+    installed: &InstalledBert,
+    options: &crate::builtins::deep_learning::model::bert::BertOptions,
+) -> BuiltinResult<Value> {
     use crate::builtins::deep_learning::model::bert::{network, BertShape};
     let shape = BertShape {
         layers: model.layers,
@@ -637,7 +645,7 @@ fn network_from_installed(model: &BertModel, installed: &InstalledBert) -> Built
         max_positions: installed.max_positions,
         segment_types: installed.segment_types,
     };
-    network(&shape, &mut |key| {
+    network(&shape, options, &mut |key| {
         installed
             .arrays
             .get(key)
@@ -679,7 +687,125 @@ fn read_installed(model: &BertModel) -> BuiltinResult<InstalledBert> {
     })
 }
 
-/// `[net, tokenizer] = bert` and `bert(Model=name)`.
+/// Name-value arguments of `bert`.
+struct BertArguments {
+    model: String,
+    /// `NumClasses` when `Head` is "document-classifier".
+    classifier: Option<usize>,
+    dropout: f64,
+    attention_dropout: f64,
+}
+
+fn bert_arguments(values: &[Value]) -> BuiltinResult<BertArguments> {
+    use crate::builtins::deep_learning::model::bert::DEFAULT_DROPOUT;
+    const F: &str = "bert";
+    if !values.len().is_multiple_of(2) {
+        return Err(error(
+            F,
+            "InvalidInput",
+            "name-value arguments must come in pairs",
+        ));
+    }
+    let mut out = BertArguments {
+        model: "base".to_string(),
+        classifier: None,
+        dropout: DEFAULT_DROPOUT,
+        attention_dropout: DEFAULT_DROPOUT,
+    };
+    let mut classifier = false;
+    let mut classes = 2usize;
+    let text = |value: &Value, name: &str| {
+        scalar_text(value, F)
+            .map_err(|_| error(F, "InvalidInput", format!("{name} must be a string scalar")))
+    };
+    let number = |value: &Value, name: &str| -> BuiltinResult<f64> {
+        match value_to_tensor(value).map(|tensor| tensor_values_f64(&tensor)) {
+            Ok(values) if values.len() == 1 => Ok(values[0]),
+            _ => Err(error(
+                F,
+                "InvalidInput",
+                format!("{name} must be a numeric scalar"),
+            )),
+        }
+    };
+    let probability = |value: &Value, name: &str| -> BuiltinResult<f64> {
+        let p = number(value, name)?;
+        if !(0.0..1.0).contains(&p) {
+            return Err(error(
+                F,
+                "InvalidInput",
+                format!("{name} must be a scalar in the range [0, 1); found {p}"),
+            ));
+        }
+        Ok(p)
+    };
+    for pair in values.chunks_exact(2) {
+        let option = scalar_text(&pair[0], F)
+            .map_err(|_| error(F, "InvalidInput", "expected Name=Value options"))?;
+        match option.to_ascii_lowercase().as_str() {
+            "model" => out.model = text(&pair[1], "Model")?.to_ascii_lowercase(),
+            "head" => {
+                let head = text(&pair[1], "Head")?.to_ascii_lowercase();
+                classifier = match head.as_str() {
+                    "none" => false,
+                    "document-classifier" => true,
+                    _ => {
+                        return Err(error(
+                            F,
+                            "InvalidInput",
+                            format!(
+                                "Head must be \"none\" or \"document-classifier\"; found \"{head}\""
+                            ),
+                        ))
+                    }
+                };
+            }
+            "numclasses" => {
+                let n = number(&pair[1], "NumClasses")?;
+                if n.fract() != 0.0 || n < 1.0 || !n.is_finite() {
+                    return Err(error(
+                        F,
+                        "InvalidInput",
+                        format!("NumClasses must be a positive integer; found {n}"),
+                    ));
+                }
+                classes = n as usize;
+            }
+            "dropoutprobability" => out.dropout = probability(&pair[1], "DropoutProbability")?,
+            "attentiondropoutprobability" => {
+                out.attention_dropout = probability(&pair[1], "AttentionDropoutProbability")?
+            }
+            _ => {
+                return Err(error(
+                    F,
+                    "InvalidInput",
+                    format!("unknown name-value argument \"{option}\""),
+                ))
+            }
+        }
+    }
+    out.classifier = classifier.then_some(classes);
+    Ok(out)
+}
+
+/// Glorot-uniform initial weights of the classifier's fully connected layer
+/// (NumClasses-by-hidden), drawn from the session random stream as
+/// `fullyConnectedLayer`'s default initializer is.
+async fn classifier_weights(
+    runtime: Option<&RuntimeContext>,
+    classes: usize,
+    hidden: usize,
+) -> BuiltinResult<Vec<f64>> {
+    use crate::builtins::common::random::{acquire_turn, generate_uniform};
+    let mut turn = acquire_turn(runtime, "bert").await?;
+    let bound = (6.0 / (classes + hidden) as f64).sqrt();
+    Ok(generate_uniform(&mut turn, classes * hidden, "bert")?
+        .into_iter()
+        .map(|unit| bound * (2.0 * unit - 1.0))
+        .collect())
+}
+
+/// `[net, tokenizer] = bert` and `bert(Name=Value)`.
 #[runtime_builtin(
     name = "bert",
     binding_variant = "default",
@@ -692,28 +818,8 @@ async fn bert_builtin(
 ) -> BuiltinResult<Value> {
     const F: &str = "bert";
     let values = gathered(&args).await?;
-    if !values.len().is_multiple_of(2) {
-        return Err(error(
-            F,
-            "InvalidInput",
-            "name-value arguments must come in pairs",
-        ));
-    }
-    let mut name = "base".to_string();
-    for pair in values.chunks_exact(2) {
-        let option = scalar_text(&pair[0], F)
-            .map_err(|_| error(F, "InvalidInput", "expected Name=Value options"))?;
-        if !option.eq_ignore_ascii_case("Model") {
-            return Err(error(
-                F,
-                "InvalidInput",
-                format!("unknown name-value argument \"{option}\""),
-            ));
-        }
-        name = scalar_text(&pair[1], F)
-            .map_err(|_| error(F, "InvalidInput", "Model must be a string scalar"))?
-            .to_ascii_lowercase();
-    }
+    let arguments = bert_arguments(&values)?;
+    let name = arguments.model.clone();
     let lookup = if name == "multilingual-cased" {
         "multilingual"
     } else {
@@ -729,7 +835,19 @@ async fn bert_builtin(
         )
     })?;
     let installed = read_installed(model)?;
-    let net = network_from_installed(model, &installed)?;
+    let classifier = match arguments.classifier {
+        Some(classes) => Some(ClassifierHead {
+            classes,
+            weights: classifier_weights(runtime.as_ref(), classes, model.hidden).await?,
+        }),
+        None => None,
+    };
+    let options = BertOptions {
+        dropout: arguments.dropout,
+        attention_dropout: arguments.attention_dropout,
+        classifier,
+    };
+    let net = network_from_installed(model, &installed, &options)?;
     if requested_outputs(runtime.as_ref()) <= 1 {
         return Ok(net);
     }

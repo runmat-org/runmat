@@ -101,7 +101,8 @@ pub(super) fn keys(layers: &[Value], function: &'static str) -> BuiltinResult<Ve
                     | DeepLearningLayerKind::RegressionOutput
                     | DeepLearningLayerKind::WordEmbedding
                     | DeepLearningLayerKind::PositionEmbedding
-                    | DeepLearningLayerKind::SelfAttention,
+                    | DeepLearningLayerKind::SelfAttention
+                    | DeepLearningLayerKind::Indexing1D,
                 ) => continue,
                 None => {
                     return Err(deep_learning_error(
