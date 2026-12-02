@@ -564,7 +564,7 @@ async fn invoke_prepared_subsref<A: std::borrow::Borrow<super::ObjectAccessConte
         .try_into_single()?;
         let suffix = SubscriptReadRequest {
             sequence_use: request.sequence_use,
-            sequence_context: request.sequence_context.clone(),
+            sequence_context: request.sequence_context,
             indexing_context: request.indexing_context,
             access: request.access(),
         };
