@@ -47,7 +47,7 @@ study bracket_static {
 ```
 
 The corresponding object constructors below expose the canonical contract in more detail. See the
-[`.fea` language guide](./language) when editing a study file and use this page when you need the
+[`.fea` file guide](./language) when editing a study file and use this page when you need the
 exact sequence, observation, accuracy, or restart objects.
 
 ## Complete Static Sequence

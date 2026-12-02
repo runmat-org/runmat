@@ -40,7 +40,7 @@ directly prescribing the primary unknown.
 
 ## Complete essential-constraint catalog
 
-The `.fea` language accepts the following closed set. Family pages provide complete field syntax,
+A `.fea` file accepts the following closed set. Family pages provide complete field syntax,
 equations, examples, conflicts, and verification evidence. If a kind is absent from this table,
 `runmat check` rejects it; RunMat does not reinterpret an unknown constraint as a generic
 penalty.

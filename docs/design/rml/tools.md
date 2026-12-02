@@ -108,7 +108,7 @@ the edit.
 
 ### Rename an imported RunMat function and its file
 
-An imported function is one symbol across the `.m` and `.fea` languages. Rename the function from
+An imported function is one symbol across `.m` code and `.fea` files. Rename the function from
 its `.m` declaration, a RunMat call, the `.fea` import, or a bound `.fea` use:
 
 ```fea

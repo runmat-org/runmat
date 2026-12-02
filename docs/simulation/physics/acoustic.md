@@ -5,8 +5,8 @@ model needs density and sound speed, a pressure/velocity source, and boundary be
 rigid wall, radiation condition, or impedance. RunMat does not infer those conditions from CAD face
 names or from an enclosed-looking volume.
 
-The `.fea` language checks static, modal, transient, harmonic, and nonlinear acoustic procedure
-contracts. The Rust numerical library has a canonical Tet4/Tet10 harmonic
+`runmat check` checks the static, modal, transient, harmonic, and nonlinear acoustic procedure
+contracts of a `.fea` study. The Rust numerical library has a canonical Tet4/Tet10 harmonic
 entry, `physics::acoustic::solve_canonical_harmonic`, with exact pressure, normal-velocity,
 rigid-wall and positive real impedance boundaries. The public typed `.fea` executor does not
 connect that entry end to end. The older **reduced acoustic Helmholtz graph** remains separately

@@ -146,7 +146,7 @@ RunMat turns the loads and the motion into the part's own axes at that frame and
 
 The mate loads, the weight and the part's inertia balance at that instant (d'Alembert's principle). The loads in the request satisfy Σ**f** + m**g** − m**a** = 0, and about the center of mass the mate moments balance −(J**α** + **ω** × J**ω**), within one millionth of the largest term.
 
-The `.fea` language has no rotational body load yet. It cannot apply the centrifugal load ρ **ω** × (**ω** × **r**) or the load ρ **α** × **r** that the angular acceleration causes; both vary over the part. The request says so. A study written from it carries the mate loads and the body force but not the rotation. That study leaves the moment J**α** + **ω** × J**ω** about the center of mass unbalanced, and it misses the stress that the spin itself causes. When the part doesn't turn at that instant (**ω** and **α** are zero), the mate loads and the body force balance on their own.
+RunMat Model Language (RML) has no rotational body load for `.fea` studies yet. It cannot apply the centrifugal load ρ **ω** × (**ω** × **r**) or the load ρ **α** × **r** that the angular acceleration causes; both vary over the part. The request says so. A study written from it carries the mate loads and the body force but not the rotation. That study leaves the moment J**α** + **ω** × J**ω** about the center of mass unbalanced, and it misses the stress that the spin itself causes. When the part doesn't turn at that instant (**ω** and **α** are zero), the mate loads and the body force balance on their own.
 
 ## Next
 

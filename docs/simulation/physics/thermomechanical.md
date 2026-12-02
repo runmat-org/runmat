@@ -4,7 +4,7 @@ Thermomechanical analysis computes structural response caused by a temperature f
 combination with mechanical loading. RunMat treats temperature as typed state and thermal strain as
 a constitutive contribution; it does not convert temperature into an arbitrary equivalent force.
 
-The `.fea` language checks steady, transient, and nonlinear thermomechanical procedure contracts.
+`runmat check` checks the steady, transient, and nonlinear thermomechanical procedure contracts of a `.fea` study.
 The numerical library admits prescribed-temperature structural realizations and a
 **retained thermal state to static solid solve** path. Neither is bidirectionally
 coupled. Compiled-study execution connects a thermal prefix to this same-mesh preload and a supported
