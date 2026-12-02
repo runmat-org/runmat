@@ -1,23 +1,35 @@
 //! `[t1 t2]` of `matlab.buildtool.Task` values (R2026a: a Task array may hold
-//! tasks of several Task classes, as in `TaskGroup([Task(...) Task(...)])`).
+//! tasks of several Task classes, as in `TaskGroup([Task(...) Task(...)])`),
+//! and `[fc1 fc2]` of `matlab.buildtool.io.FileCollection` values (File and
+//! Glob elements; a mixed array has class FileCollection).
 use super::*;
 use runmat_value::BuiltinObjectArrayFamily;
 
-const FAMILY: BuiltinObjectArrayFamily = BuiltinObjectArrayFamily::BuildTask;
+const FAMILIES: [BuiltinObjectArrayFamily; 2] = [
+    BuiltinObjectArrayFamily::BuildTask,
+    BuiltinObjectArrayFamily::BuildFileCollection,
+];
 
-fn task_class(value: &Value) -> bool {
+fn member_of(family: BuiltinObjectArrayFamily, value: &Value) -> bool {
     match value {
-        Value::Object(_) => FAMILY.leaf(value).is_some(),
+        Value::Object(_) => family.leaf(value).is_some(),
         Value::ObjectArray(array) => {
             array.selected_provenance().is_empty()
-                && FAMILY.leaf_class(array.class_name()).is_some()
+                && (family.leaf_class(array.class_name()).is_some()
+                    || array.class_name().is(family.root()))
         }
         _ => false,
     }
 }
 
+fn family_of(value: &Value) -> Option<BuiltinObjectArrayFamily> {
+    FAMILIES
+        .into_iter()
+        .find(|family| member_of(*family, value))
+}
+
 pub(in crate::builtins::array::shape::cat) fn is_build_task_value(value: &Value) -> bool {
-    task_class(value)
+    family_of(value).is_some()
 }
 
 fn task_values(value: &Value) -> &[Value] {
@@ -33,7 +45,16 @@ pub(in crate::builtins::array::shape::cat) fn build_tasks(
     dim_zero: usize,
     values: FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
-    let class_error = || cat_err("cat: all operands must be matlab.buildtool.Task values");
+    let family = values
+        .iter()
+        .find_map(family_of)
+        .unwrap_or(BuiltinObjectArrayFamily::BuildTask);
+    let class_error = || {
+        cat_err(format!(
+            "cat: all operands must be {} values",
+            family.root().display_name()
+        ))
+    };
     let mut empty_class = None;
     for value in values {
         if matches!(value, Value::Tensor(tensor)
@@ -41,16 +62,16 @@ pub(in crate::builtins::array::shape::cat) fn build_tasks(
         {
             continue;
         }
-        if !task_class(value) {
+        if !member_of(family, value) {
             return Err(class_error());
         }
         if let Value::ObjectArray(array) = value {
             if array.is_empty() {
-                let class = FAMILY
+                let class = family
                     .leaf_class(array.class_name())
-                    .unwrap_or(FAMILY.root());
+                    .unwrap_or(family.root());
                 empty_class = Some(match empty_class {
-                    Some(other) if other != class => FAMILY.root(),
+                    Some(other) if other != class => family.root(),
                     _ => class,
                 });
             }
@@ -58,9 +79,9 @@ pub(in crate::builtins::array::shape::cat) fn build_tasks(
     }
     let geometry = inspect_geometry(dim_zero, values)?;
     let class = if geometry.len == 0 {
-        empty_class.unwrap_or(FAMILY.root())
+        empty_class.unwrap_or(family.root())
     } else {
-        FAMILY
+        family
             .common_class(values.iter().flat_map(task_values).map(Some))
             .ok_or_else(class_error)?
     };
@@ -69,7 +90,7 @@ pub(in crate::builtins::array::shape::cat) fn build_tasks(
         dim_zero,
         values,
         &geometry,
-        Class::BuiltinFamily(FAMILY, class),
+        Class::BuiltinFamily(family, class),
         object_element,
     )
 }

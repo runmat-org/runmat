@@ -87,6 +87,12 @@ pub fn test_suite_object(test: &TestDescriptor) -> Value {
         Value::string(test.procedure.source.relative_path.clone()),
     );
     object.insert(
+        "BaseFolder".into(),
+        Value::string(crate::testing::selectors::test_base_folder(
+            &test.procedure.source,
+        )),
+    );
+    object.insert(
         "Tags".into(),
         Value::StringArray(
             runmat_value::StringArray::new(test.tags.clone(), vec![1, test.tags.len()])

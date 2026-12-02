@@ -65,6 +65,8 @@ pub struct TestTaskSettings {
     pub include_subfolders: bool,
     /// Run only the tests with one of these tags (all tests when empty).
     pub tags: Vec<String>,
+    /// `Selector`: run only the tests that satisfy it (and every `Tag`).
+    pub selector: Option<crate::testing::selectors::TestSelector>,
     /// `OutputDetail` level 0-4 (`matlab.automation.Verbosity`); the
     /// runner default when absent.
     pub output_detail: Option<u8>,
@@ -116,6 +118,17 @@ pub(crate) fn validate_result_files(
 
 /// A TestTask `OutputDetail`/`LoggingLevel` value: an integer from 0 to 4,
 /// a Verbosity member name, or a `matlab.automation.Verbosity` member.
+/// A TestTask `Selector`: a `matlab.unittest.selectors` object, or `[]`
+/// for none.
+fn decode_selector(
+    value: &Value,
+) -> BuiltinResult<Option<crate::testing::selectors::TestSelector>> {
+    match value {
+        Value::Tensor(tensor) if tensor.is_empty() => Ok(None),
+        other => crate::testing::selectors::TestSelector::from_value(other).map(Some),
+    }
+}
+
 fn verbosity_level(value: &Value, name: &str) -> BuiltinResult<u8> {
     crate::testing::TestVerbosity::from_option_value(None, value)?
         .map(|level| level as u8)
@@ -247,6 +260,15 @@ impl BuiltInBuildTask {
             };
             let output_detail = level(settings.output_detail)?;
             let logging_level = level(settings.logging_level)?;
+            let selector = match &settings.selector {
+                Some(selector) => {
+                    let value = crate::testing::selectors::selector_value(runtime, selector)?;
+                    let plain = value.value().clone();
+                    roots.push(value);
+                    plain
+                }
+                None => Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])),
+            };
             let supporting =
                 super::incremental::file_collection(runtime, root, &settings.supporting_files)?;
             let test_results =
@@ -272,6 +294,7 @@ impl BuiltInBuildTask {
                         Value::Bool(settings.include_subfolders),
                     ),
                     ("Tag", string_column(&settings.tags)?),
+                    ("Selector", selector),
                     ("OutputDetail", output_detail),
                     ("LoggingLevel", logging_level),
                     ("Strict", Value::Bool(settings.strict)),
@@ -345,6 +368,7 @@ pub(super) fn added_properties(class: StaticClassIdentity) -> &'static [&'static
             "SourceFiles",
             "IncludeSubfolders",
             "Tag",
+            "Selector",
             "OutputDetail",
             "LoggingLevel",
             "Strict",
@@ -459,6 +483,7 @@ pub(super) fn decode(
             source_files: patterns("SourceFiles")?,
             include_subfolders: include()?,
             tags: super::decode_task_names(task_property(task, "Tag")?, "Tag")?,
+            selector: decode_selector(task_property(task, "Selector")?)?,
             output_detail: decode_verbosity_property(
                 task_property(task, "OutputDetail")?,
                 "OutputDetail",
@@ -504,6 +529,7 @@ pub(crate) fn parse_constructor<'a>(
                 "LoggingLevel",
                 "Results",
                 "Strict",
+                "Selector",
                 "SupportingFiles",
                 "TestResults",
                 "CodeCoverageResults",
@@ -540,6 +566,7 @@ pub(crate) fn parse_constructor<'a>(
     let mut configuration = None;
     let mut results = None;
     let mut strict = None;
+    let mut selector = None;
     let mut supporting_files = None;
     let mut test_results = None;
     let mut coverage_results = None;
@@ -589,6 +616,9 @@ pub(crate) fn parse_constructor<'a>(
                 let files = super::decode_file_patterns(value, "Results")?;
                 validate_result_files(&files, CODE_ISSUES_RESULT_FORMATS, "Results")?;
                 results = Some(files);
+            }
+            ("TestTask", "selector") if selector.is_none() => {
+                selector = decode_selector(value)?;
             }
             ("TestTask", "strict") if strict.is_none() => {
                 strict = Some(logical(value, "Strict")?);
@@ -645,6 +675,7 @@ pub(crate) fn parse_constructor<'a>(
                 output_detail,
                 logging_level,
                 strict: strict.unwrap_or(false),
+                selector,
                 supporting_files: supporting_files.unwrap_or_default(),
                 test_results: test_results.unwrap_or_default(),
                 code_coverage_results,

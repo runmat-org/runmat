@@ -359,7 +359,9 @@ pub(super) fn precedes_builtin_subsref(
         ("matlab.buildtool.io.FileCollection.subsref", "paths" | "replace") => {
             // fc.paths() and fc.replace(old, new) are declared method calls;
             // the collection's patterns are private and never index targets.
-            object.is_class(standard::BUILD_FILE_COLLECTION)
+            (object.is_class(standard::BUILD_FILE_COLLECTION)
+                || object.is_class(standard::BUILD_FILE)
+                || object.is_class(standard::BUILD_GLOB))
                 && subsref.declaring_class.is(standard::BUILD_FILE_COLLECTION)
         }
         ("optim.problemdef.OptimizationProblem.subsref", "solve") => {

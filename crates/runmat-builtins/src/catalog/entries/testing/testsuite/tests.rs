@@ -85,7 +85,7 @@ fn target_numbers_and_resident_controls_do_not_infer_valid_calls() {
 }
 
 #[test]
-fn discovery_contract_stays_an_incomplete_host_boundary() {
+fn discovery_contract_is_a_runtime_owned_host_boundary() {
     assert_eq!(
         TESTSUITE_CATALOG_ENTRY.contract.maturity,
         BuiltinContractMaturity::Incomplete
@@ -102,5 +102,14 @@ fn discovery_contract_stays_an_incomplete_host_boundary() {
         RuntestsOption::parse("Include_Subfolders"),
         Some(RuntestsOption::IncludeSubfolders)
     );
-    assert_eq!(RuntestsOption::parse("Strict"), None);
+    // Strict and the TestTask Selector are implemented options.
+    assert_eq!(
+        RuntestsOption::parse("Strict"),
+        Some(RuntestsOption::Strict)
+    );
+    assert_eq!(
+        RuntestsOption::parse("Selector"),
+        Some(RuntestsOption::Selector)
+    );
+    assert_eq!(RuntestsOption::parse("Superclass"), None);
 }

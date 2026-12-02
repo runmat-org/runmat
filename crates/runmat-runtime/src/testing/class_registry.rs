@@ -15,8 +15,10 @@ pub fn ensure_testing_classes() {
     REGISTERED.ensure(|| {
         register_test_case();
         register_standard_test_class(TEST_SUITE_CLASS);
-        register_plain_class(
-            TEST_RESULT_CLASS.display_name(),
+        // TestResult and its diagnostic records are built-in classes, so a
+        // TestResult saved to a MAT-file loads in a new session.
+        register_builtin_class_with_methods(
+            TEST_RESULT_CLASS,
             None,
             &[
                 "Name",
@@ -28,6 +30,7 @@ pub fn ensure_testing_classes() {
                 "Details",
                 "Flaky",
             ],
+            &["table"],
         );
         register_standard_test_class(runmat_types::standard::UNIT_TEST_RUNNER);
         register_plain_class(
@@ -82,6 +85,7 @@ pub fn ensure_testing_classes() {
                 &[],
             );
         }
+        register_selectors();
         register_plain_class(
             "matlab.unittest.plugins.TestRunnerPlugin",
             Some("handle"),
@@ -167,14 +171,37 @@ fn register_standard_test_class(identity: runmat_types::StaticClassIdentity) {
     );
 }
 
+fn register_selectors() {
+    use super::selectors::*;
+    register_class_with_methods(SELECTOR, None, &[], &["and", "or", "not"]);
+    for class in [HAS_NAME, HAS_PROCEDURE_NAME, HAS_BASE_FOLDER, HAS_TAG] {
+        register_plain_class(class, Some(SELECTOR), &["Constraint"]);
+    }
+    for class in [AND_SELECTOR, OR_SELECTOR] {
+        register_plain_class(class, Some(SELECTOR), &["FirstSelector", "SecondSelector"]);
+    }
+    register_plain_class(NOT_SELECTOR, Some(SELECTOR), &["Selector"]);
+    for (class, text) in [
+        (CONTAINS_SUBSTRING, "Substring"),
+        (STARTS_WITH_SUBSTRING, "Prefix"),
+        (ENDS_WITH_SUBSTRING, "Suffix"),
+    ] {
+        register_plain_class(
+            class,
+            Some(runmat_types::standard::UNIT_TEST_CONSTRAINT.display_name()),
+            &[text, "IgnoreCase", "IgnoreWhitespace"],
+        );
+    }
+}
+
 fn register_test_records() {
     use runmat_types::standard::{
         UNIT_TEST_DIAGNOSTIC_RECORD, UNIT_TEST_DIAGNOSTIC_RESULT, UNIT_TEST_EXCEPTION_RECORD,
         UNIT_TEST_LOGGED_RECORD, UNIT_TEST_QUALIFICATION_RECORD,
     };
     let root = UNIT_TEST_DIAGNOSTIC_RECORD.display_name();
-    register_class_with_methods(
-        root,
+    register_builtin_class_with_methods(
+        UNIT_TEST_DIAGNOSTIC_RECORD,
         None,
         &["Event", "EventScope", "EventLocation", "Report", "Stack"],
         &[
@@ -184,8 +211,8 @@ fn register_test_records() {
             "selectPassed",
         ],
     );
-    register_plain_class(
-        UNIT_TEST_QUALIFICATION_RECORD.display_name(),
+    register_builtin_plain_class(
+        UNIT_TEST_QUALIFICATION_RECORD,
         Some(root),
         &[
             "TestDiagnosticResults",
@@ -193,18 +220,18 @@ fn register_test_records() {
             "AdditionalDiagnosticResults",
         ],
     );
-    register_plain_class(
-        UNIT_TEST_LOGGED_RECORD.display_name(),
+    register_builtin_plain_class(
+        UNIT_TEST_LOGGED_RECORD,
         Some(root),
         &["LoggedDiagnosticResult", "Verbosity", "Timestamp"],
     );
-    register_plain_class(
-        UNIT_TEST_EXCEPTION_RECORD.display_name(),
+    register_builtin_plain_class(
+        UNIT_TEST_EXCEPTION_RECORD,
         Some(root),
         &["Exception", "AdditionalDiagnosticResults"],
     );
-    register_plain_class(
-        UNIT_TEST_DIAGNOSTIC_RESULT.display_name(),
+    register_builtin_plain_class(
+        UNIT_TEST_DIAGNOSTIC_RESULT,
         None,
         &["DiagnosticText", "Artifacts"],
     );
@@ -269,6 +296,7 @@ fn qualification_methods() -> impl Iterator<Item = &'static str> {
         "verifyNotEqual",
         "verifyTrue",
         "verifyFalse",
+        "verifyFail",
         "verifyGreaterThan",
         "verifyLessThan",
         "verifyEmpty",
@@ -282,6 +310,56 @@ fn qualification_methods() -> impl Iterator<Item = &'static str> {
         "assertThat",
     ]
     .into_iter()
+}
+
+fn register_builtin_plain_class(
+    identity: runmat_types::StaticClassIdentity,
+    parent: Option<&str>,
+    property_names: &[&str],
+) {
+    register_builtin_class_with_methods(identity, parent, property_names, &[]);
+}
+
+fn register_builtin_class_with_methods(
+    identity: runmat_types::StaticClassIdentity,
+    parent: Option<&str>,
+    property_names: &[&str],
+    method_names: &[&str],
+) {
+    let name = identity.display_name();
+    crate::class_registry::register_builtin_class(
+        identity,
+        RuntimeClass {
+            display: None,
+            events: Default::default(),
+            name: identity.into(),
+            parent: parent.map(runmat_types::ClassIdentity::from),
+            properties: properties(property_names),
+            methods: methods(name, method_names),
+        },
+    );
+}
+
+fn methods(name: &str, method_names: &[&str]) -> HashMap<runmat_types::MethodName, RuntimeMethod> {
+    method_names
+        .iter()
+        .map(|method_name| {
+            (
+                (*method_name).into(),
+                RuntimeMethod {
+                    display: None,
+                    name: (*method_name).into(),
+                    is_static: false,
+                    is_abstract: false,
+                    is_sealed: false,
+                    access: MemberAccess::Public,
+                    function_name: format!("{name}.{method_name}"),
+                    implicit_class_argument: None,
+                    role: runmat_types::ClassMethodRole::Ordinary,
+                },
+            )
+        })
+        .collect()
 }
 
 fn register_plain_class(name: &str, parent: Option<&str>, property_names: &[&str]) {

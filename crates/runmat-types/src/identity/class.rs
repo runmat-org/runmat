@@ -352,6 +352,12 @@ pub mod standard {
         StaticClassIdentity::new("matlab.buildtool.TaskGroup");
     pub const BUILD_FILE_COLLECTION: StaticClassIdentity =
         StaticClassIdentity::new("matlab.buildtool.io.FileCollection");
+    /// One file or folder path of a FileCollection array.
+    pub const BUILD_FILE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.buildtool.io.File");
+    /// One `*` or `**` pattern of a FileCollection array.
+    pub const BUILD_GLOB: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.buildtool.io.Glob");
     pub const BUILD_RESULT: StaticClassIdentity =
         StaticClassIdentity::new("matlab.buildtool.BuildResult");
     pub const BUILD_TASK_RESULT: StaticClassIdentity =

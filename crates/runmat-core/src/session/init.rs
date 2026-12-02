@@ -343,8 +343,9 @@ impl RunMatSession {
             #[cfg(not(target_arch = "wasm32"))]
             native_tiering_enabled,
             #[cfg(not(target_arch = "wasm32"))]
-            foreground_script_host: parent_context.is_none()
-                && startup_mode == RuntimeStartupMode::Standard,
+            // A -batch session hosts its statement in the foreground too:
+            // `runmat -batch "buildtool"` is the documented CI entry.
+            foreground_script_host: parent_context.is_none(),
             project_handoff: None,
             selected_fea_draft_authority: None,
             checked_fea_sources: Default::default(),

@@ -55,6 +55,16 @@ const TASK: StaticClassIdentity = runmat_types::standard::BUILD_TASK;
 const ACTION: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.TaskAction");
 const CALLBACK: &str = "__runmat_callback";
 static REGISTRATION: ClassRegistration = ClassRegistration::new(CONTEXT);
+/// The `matlab.buildtool.Task` properties, in display order.
+const TASK_FIELDS: &[&str] = &[
+    "Name",
+    "Description",
+    "Dependencies",
+    "Actions",
+    "Inputs",
+    "Outputs",
+    "DisableIncremental",
+];
 
 pub(crate) fn is_installed_build_task_snapshot_class(class: &ClassIdentity) -> bool {
     ([
@@ -63,6 +73,8 @@ pub(crate) fn is_installed_build_task_snapshot_class(class: &ClassIdentity) -> b
         TASK,
         ACTION,
         incremental::FILES,
+        incremental::FILE,
+        incremental::GLOB,
         project::PROJECT,
         task_group::GROUP,
     ]
@@ -811,9 +823,7 @@ fn normalize_task_with_actions(
     let collection =
         |property: &str, patterns: &[String]| -> BuiltinResult<(Value, Option<RootedValue>)> {
             match task_property(task, property)? {
-                value @ Value::Object(object) if object.class_name().is(incremental::FILES) => {
-                    Ok((value.clone(), None))
-                }
+                value if incremental::is_file_collection(value) => Ok((value.clone(), None)),
                 _ => {
                     let rooted = incremental::file_collection(runtime, "", patterns)?;
                     Ok((rooted.value().clone(), Some(rooted)))
@@ -1084,6 +1094,8 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
         TASK,
         ACTION,
         incremental::FILES,
+        incremental::FILE,
+        incremental::GLOB,
         task_group::GROUP,
     ]
     .into_iter()
@@ -1100,22 +1112,20 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
     REGISTRATION.ensure(|| {
         for (identity, parent, fields) in [
             (ACTION, None, &["Name", CALLBACK][..]),
-            (
-                TASK,
-                None,
-                &[
-                    "Name",
-                    "Description",
-                    "Dependencies",
-                    "Actions",
-                    "Inputs",
-                    "Outputs",
-                    "DisableIncremental",
-                ][..],
-            ),
+            (TASK, None, TASK_FIELDS),
             (
                 incremental::FILES,
                 None,
+                &[incremental::PATTERNS, incremental::ROOT][..],
+            ),
+            (
+                incremental::FILE,
+                Some(incremental::FILES.owned()),
+                &[incremental::PATTERNS, incremental::ROOT][..],
+            ),
+            (
+                incremental::GLOB,
+                Some(incremental::FILES.owned()),
                 &[incremental::PATTERNS, incremental::ROOT][..],
             ),
             (
@@ -1128,19 +1138,22 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                 Some(runmat_types::standard::HANDLE.owned()),
                 &["Task", "Plan"][..],
             ),
+            // R2026a lists a TaskGroup's Name, Description and Dependencies
+            // (from PlanElement) before its Tasks.
             (
                 task_group::GROUP,
                 Some(TASK.owned()),
-                &[task_group::MEMBERS][..],
+                &["Name", "Description", "Dependencies", task_group::MEMBERS][..],
             ),
         ]
         .into_iter()
+        .map(|(identity, parent, fields)| (identity, parent, fields.to_vec()))
         .chain(builtin_tasks::CLASSES.into_iter().map(|class| {
-            (
-                class,
-                Some(TASK.owned()),
-                builtin_tasks::added_properties(class),
-            )
+            // A built-in task class shows the inherited Task properties
+            // first, then its own, as MATLAB displays a Task subclass.
+            let mut fields = TASK_FIELDS.to_vec();
+            fields.extend_from_slice(builtin_tasks::added_properties(class));
+            (class, Some(TASK.owned()), fields)
         })) {
             // Native Plan methods must be resolvable before Plan.load can
             // invoke the BuildFile and construct its first authored value.
@@ -1148,6 +1161,7 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
             if identity == PLAN {
                 continue;
             }
+            let parent_is_task = parent.as_ref().is_some_and(|parent| parent.is(TASK));
             register_builtin_class(
                 identity,
                 RuntimeClass {
@@ -1160,7 +1174,7 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                         .map(|(declaration_index, name)| {
                             let writable = identity == PLAN && *name == "DefaultTasks"
                                 || cfg!(not(target_arch = "wasm32"))
-                                    && identity == TASK
+                                    && (identity == TASK || parent_is_task)
                                     && matches!(
                                         *name,
                                         "Description"
@@ -1170,7 +1184,9 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                                             | "Outputs"
                                             | "DisableIncremental"
                                     );
-                            let visible = *name != CALLBACK && identity != incremental::FILES;
+                            let visible = *name != CALLBACK
+                                && ![incremental::FILES, incremental::FILE, incremental::GLOB]
+                                    .contains(&identity);
                             let name = runmat_types::MemberName((*name).to_owned());
                             (
                                 name.clone(),
@@ -1211,6 +1227,8 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
         TASK,
         ACTION,
         incremental::FILES,
+        incremental::FILE,
+        incremental::GLOB,
         task_group::GROUP,
     ]
     .into_iter()
@@ -1318,21 +1336,11 @@ fn plan_index_methods(
 /// The patterns and root folder of a FileCollection value.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn file_collection_parts(value: &Value) -> BuiltinResult<(Vec<String>, String)> {
-    match value {
-        Value::Object(object) if object.class_name().is(incremental::FILES) => {
-            let patterns = decode_file_patterns(value, "FileCollection")?;
-            let root = match object.property(incremental::ROOT) {
-                Some(Value::String(text)) => text.as_str().unwrap_or_default().to_owned(),
-                _ => String::new(),
-            };
-            Ok((patterns, root))
-        }
-        _ => Err(
-            crate::build_runtime_error("expected a matlab.buildtool.io.FileCollection")
-                .with_identifier("RunMat:buildplan:InvalidFileCollection")
-                .build(),
-        ),
-    }
+    incremental::collection_patterns_and_root(value).ok_or_else(|| {
+        crate::build_runtime_error("expected a matlab.buildtool.io.FileCollection")
+            .with_identifier("RunMat:buildplan:InvalidFileCollection")
+            .build()
+    })
 }
 
 /// Create a FileCollection for `files(plan, paths)`.

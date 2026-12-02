@@ -34,43 +34,137 @@ impl BuildTaskIncremental {
     }
 }
 
+pub(super) const FILE: StaticClassIdentity = runmat_types::standard::BUILD_FILE;
+pub(super) const GLOB: StaticClassIdentity = runmat_types::standard::BUILD_GLOB;
+const FAMILY: runmat_value::BuiltinObjectArrayFamily =
+    runmat_value::BuiltinObjectArrayFamily::BuildFileCollection;
+
 /// Build a FileCollection value from patterns and the root folder they
-/// resolve against (empty for a collection created outside a plan).
+/// resolve against (empty for a collection created outside a plan). Each
+/// path is one element, as in MATLAB: a `File` for a file or folder path and
+/// a `Glob` for a `*`/`**` pattern. One path gives a scalar; any other count
+/// gives a row (`1×0` FileCollection when there are none).
 pub(super) fn file_collection(
     runtime: &RuntimeContext,
     root: &str,
     patterns: &[String],
 ) -> BuiltinResult<RootedValue> {
-    let patterns = patterns.iter().map(String::as_str).collect::<Vec<_>>();
-    fields(
-        runtime,
-        FILES,
-        &[
-            (PATTERNS, string_row(&patterns)?),
-            (ROOT, Value::string(root)),
-        ],
-    )
+    let element = |pattern: &str| {
+        let class = if pattern.contains('*') { GLOB } else { FILE };
+        fields(
+            runtime,
+            class,
+            &[
+                (PATTERNS, string_row(&[pattern])?),
+                (ROOT, Value::string(root)),
+            ],
+        )
+    };
+    if let [one] = patterns {
+        return element(one);
+    }
+    let elements = patterns
+        .iter()
+        .map(|pattern| element(pattern))
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let class = FAMILY
+        .common_class(elements.iter().map(|element| Some(element.value())))
+        .ok_or_else(|| invalid("a FileCollection element has an unknown class"))?;
+    let mut array = crate::execution::object_array::ObjectArrayConstruction::new(
+        Some(runtime),
+        crate::execution::object_array::Class::BuiltinFamily(FAMILY, class),
+        elements.len(),
+        &[1, elements.len()],
+        std::iter::empty(),
+        true,
+    )?;
+    for element in &elements {
+        array.push(element.value().clone())?;
+    }
+    array.finish()
+}
+
+/// Whether a value is a FileCollection scalar or array (File, Glob or a
+/// heterogeneous FileCollection array).
+pub(crate) fn is_file_collection(value: &Value) -> bool {
+    match value {
+        Value::Object(object) => object.class_name().is(FILES) || FAMILY.leaf(value).is_some(),
+        Value::ObjectArray(array) => {
+            array.class_name().is(FILES) || FAMILY.leaf_class(array.class_name()).is_some()
+        }
+        _ => false,
+    }
+}
+
+/// The patterns (as written) and root folder of each element of a
+/// FileCollection value.
+pub(crate) fn collection_elements(value: &Value) -> Option<Vec<(Vec<String>, String)>> {
+    let element = |value: &Value| -> Option<(Vec<String>, String)> {
+        let Value::Object(object) = value else {
+            return None;
+        };
+        let patterns =
+            super::decode_task_names(object.property(PATTERNS)?, "FileCollection").ok()?;
+        let root = match object.property(ROOT) {
+            Some(Value::String(text)) => text.as_str().unwrap_or_default().to_owned(),
+            _ => String::new(),
+        };
+        Some((patterns, root))
+    };
+    if !is_file_collection(value) {
+        return None;
+    }
+    match value {
+        Value::ObjectArray(array) => array.data().iter().map(element).collect(),
+        other => element(other).map(|one| vec![one]),
+    }
+}
+
+/// The patterns and the one root folder of a collection. Elements with
+/// different roots come back as absolute patterns with an empty root.
+pub(crate) fn collection_patterns_and_root(value: &Value) -> Option<(Vec<String>, String)> {
+    let elements = collection_elements(value)?;
+    let root = elements
+        .first()
+        .map(|(_, root)| root.clone())
+        .unwrap_or_default();
+    if elements.iter().all(|(_, other)| *other == root) {
+        return Some((
+            elements
+                .into_iter()
+                .flat_map(|(patterns, _)| patterns)
+                .collect(),
+            root,
+        ));
+    }
+    Some((
+        elements
+            .iter()
+            .flat_map(|(patterns, root)| {
+                patterns
+                    .iter()
+                    .map(|pattern| absolute_pattern(root, pattern))
+            })
+            .collect(),
+        String::new(),
+    ))
 }
 
 /// Decode an `Inputs`/`Outputs` value: a string array, character vector,
 /// cell array of character vectors, or a FileCollection. Entries of a
 /// collection that carries a root folder come back as absolute patterns.
 pub(crate) fn decode_file_patterns(value: &Value, property: &str) -> BuiltinResult<Vec<String>> {
-    if let Value::Object(object) = value {
-        if object.class_name().is(FILES) {
-            let patterns = object
-                .property(PATTERNS)
-                .ok_or_else(|| invalid("FileCollection has no patterns"))
-                .and_then(|value| super::decode_task_names(value, property))?;
-            let root = match object.property(ROOT) {
-                Some(Value::String(text)) => text.as_str().unwrap_or_default().to_owned(),
-                _ => String::new(),
-            };
-            return Ok(patterns
-                .into_iter()
-                .map(|pattern| absolute_pattern(&root, &pattern))
-                .collect());
-        }
+    if is_file_collection(value) {
+        let elements =
+            collection_elements(value).ok_or_else(|| invalid("FileCollection has no patterns"))?;
+        return Ok(elements
+            .iter()
+            .flat_map(|(patterns, root)| {
+                patterns
+                    .iter()
+                    .map(|pattern| absolute_pattern(root, pattern))
+            })
+            .collect());
     }
     if let Value::StringArray(array) = value {
         if array.data().is_empty() {

@@ -12,6 +12,7 @@ mod run_test_hook;
 mod suite_plugin_data;
 mod services;
 mod runner_text;
+pub mod selectors;
 
 pub(crate) use crate::builtins::testing::fixtures::{
     empty_test_fixture_array, prebuilt_fixture_members,

@@ -74,11 +74,12 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
     if identity.is(standard::BUILD_FILE_COLLECTION) {
         // The patterns and root folder are the collection's private state;
         // `paths` expands them through the selected filesystem on each call.
+        // File and Glob (one element per path) derive from it.
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),
             parent: None,
             kind: ClassKind::Value,
-            is_sealed: true,
+            is_sealed: false,
             is_abstract: false,
             properties: ["Patterns", "RootFolder"]
                 .into_iter()
@@ -275,7 +276,7 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
             kind: ClassKind::Value,
             is_sealed: false,
             is_abstract: false,
-            properties: ["Name", "ProcedureName", "TestFile", "Tags"]
+            properties: ["Name", "ProcedureName", "TestFile", "BaseFolder", "Tags"]
                 .iter()
                 .map(|name| ExternalPropertyDeclaration {
                     name: (*name).into(),
@@ -285,18 +286,27 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                     },
                 })
                 .collect(),
-            methods: vec![ExternalMethodDeclaration {
-                name: "run".into(),
+            methods: [
+                ("run", false),
+                ("selectIf", false),
+                ("fromFolder", true),
+                ("fromFile", true),
+                ("fromClass", true),
+            ]
+            .into_iter()
+            .map(|(name, is_static)| ExternalMethodDeclaration {
+                name: name.into(),
                 attributes: MethodAttributes {
                     is_sealed: true,
                     ..Default::default()
                 },
-                is_static: false,
-                callable: CallableIdentity::Builtin(BuiltinId(
-                    "matlab.unittest.TestSuite.run".into(),
-                )),
+                is_static,
+                callable: CallableIdentity::Builtin(BuiltinId(format!(
+                    "matlab.unittest.TestSuite.{name}"
+                ))),
                 implicit_class_argument: None,
-            }],
+            })
+            .collect(),
             array_shape: None,
         });
     }

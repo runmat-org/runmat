@@ -12,6 +12,10 @@ pub enum RuntestsOption {
     Coverage,
     /// `Strict`: a warning issued by a test is a qualification failure.
     Strict,
+    /// `Selector`: a `matlab.unittest.selectors` object. MATLAB's runtests
+    /// has no such option; the TestTask `Selector` property reaches the
+    /// runner through it.
+    Selector,
 }
 
 impl RuntestsOption {
@@ -32,6 +36,7 @@ impl RuntestsOption {
             "tag" => Self::Tag,
             "coverage" => Self::Coverage,
             "strict" => Self::Strict,
+            "selector" => Self::Selector,
             _ => return None,
         })
     }

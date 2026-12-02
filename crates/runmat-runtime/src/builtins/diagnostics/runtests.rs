@@ -55,10 +55,25 @@ pub struct MatlabTestFilters {
     names: Vec<String>,
     procedures: Vec<String>,
     tags: Vec<String>,
+    /// `Selector` (a `matlab.unittest.selectors` object): the TestTask
+    /// `Selector` property, applied with the other filters.
+    selector: Option<crate::testing::selectors::TestSelector>,
 }
 
 impl MatlabTestFilters {
     pub fn matches(&self, test: &runmat_test::descriptor::TestDescriptor) -> bool {
+        if let Some(selector) = &self.selector {
+            let base_folder = crate::testing::selectors::test_base_folder(&test.procedure.source);
+            let subject = crate::testing::selectors::SelectorSubject {
+                name: &test.display_name,
+                procedure_name: test.procedure_name(),
+                base_folder: &base_folder,
+                tags: &test.tags,
+            };
+            if !selector.matches(&subject) {
+                return false;
+            }
+        }
         (self.names.is_empty()
             || self
                 .names
@@ -79,7 +94,7 @@ impl MatlabTestFilters {
 
 /// Full match with MATLAB's two documented metacharacters. Backtrack only
 /// to the last '*'; no recursion, pattern expansion or filesystem globbing.
-fn name_matches(pattern: &str, name: &str) -> bool {
+pub(crate) fn name_matches(pattern: &str, name: &str) -> bool {
     let mut pattern = pattern.chars().peekable();
     let mut name = name.chars().peekable();
     let mut star = None;
@@ -289,6 +304,15 @@ fn parse_options_retained(
             }
             Some(RuntestsOption::Strict) => {
                 options.strict = value_to_bool(value)?;
+            }
+            Some(RuntestsOption::Selector) => {
+                options.filters.selector = Some(
+                    crate::testing::selectors::TestSelector::from_value(value).map_err(
+                        |error| {
+                            runtests_error_detail(&RUNTESTS_ERROR_INVALID_INPUT, error.to_string())
+                        },
+                    )?,
+                );
             }
             None => {
                 return Err(runtests_error_detail(

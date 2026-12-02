@@ -136,6 +136,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                         ));
                     }
                 }
+                // A selector object is checked when the runner decodes it.
+                RuntestsOption::Selector => {}
                 RuntestsOption::OutputDetail | RuntestsOption::LoggingLevel => {
                     if !scalar_text(value) {
                         diagnostics.push(argument_error(

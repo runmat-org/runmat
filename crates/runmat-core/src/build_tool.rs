@@ -823,6 +823,18 @@ pub(crate) async fn run_builtin_task(
                 arguments.push(Value::string("Strict"));
                 arguments.push(Value::Bool(true));
             }
+            // The selector object stays rooted until runtests returns.
+            let selector = settings
+                .selector
+                .as_ref()
+                .map(|selector| {
+                    runmat_runtime::testing::selectors::selector_value(runtime, selector)
+                })
+                .transpose()?;
+            if let Some(selector) = &selector {
+                arguments.push(Value::string("Selector"));
+                arguments.push(selector.value().clone());
+            }
             if !settings.code_coverage_results.is_empty() {
                 arguments.push(Value::string("Coverage"));
                 arguments.push(Value::Bool(true));

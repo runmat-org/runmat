@@ -67,6 +67,16 @@ fn builtin_descriptor(builtin: Option<&BuiltInBuildTask>) -> BuiltinResult<Value
             ),
             ("Tag", strings(&settings.tags)?),
             (
+                "Selector",
+                text(
+                    &settings
+                        .selector
+                        .as_ref()
+                        .map(|selector| serde_json::to_string(selector).unwrap_or_default())
+                        .unwrap_or_default(),
+                ),
+            ),
+            (
                 "OutputDetail",
                 Value::Num(settings.output_detail.map_or(-1.0, f64::from)),
             ),
@@ -219,6 +229,12 @@ fn decode_builtin(record: &Value) -> BuiltinResult<Option<BuiltInBuildTask>> {
                 source_files: field_strings(record, "SourceFiles")?,
                 include_subfolders: include()?,
                 tags: field_strings(record, "Tag")?,
+                selector: match field_text(record, "Selector")?.as_str() {
+                    "" => None,
+                    json => Some(serde_json::from_str(json).map_err(|error| {
+                        invalid(format!("invalid TestTask Selector descriptor: {error}"))
+                    })?),
+                },
                 output_detail: level("OutputDetail")?,
                 logging_level: level("LoggingLevel")?,
                 strict: logical(field(record, "Strict")?, "Strict")?,

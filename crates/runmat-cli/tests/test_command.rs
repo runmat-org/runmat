@@ -1088,7 +1088,7 @@ end
         "{listed}"
     );
     assert!(listed_task(&listed, "test", "Run tests"), "{listed}");
-    assert!(listed.contains("test  - Run tests"), "{listed}");
+    assert!(listed.contains("test   - Run tests"), "{listed}");
 
     let first = run(&["buildtool"]);
     assert!(first.status.success(), "{first:#?}");
