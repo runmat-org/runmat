@@ -713,12 +713,33 @@ async fn figure_theme_changed_fcn_runs_when_the_browser_host_palette_changes() {
         runmat_wasm::set_plot_theme_config(serde_wasm_bindgen::to_value(&config).unwrap())
             .expect("the host palette is published");
     };
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct FigureExecution {
+        error: Option<shared::ExecError>,
+        figures_touched: Vec<u32>,
+    }
     publish(ThemeVariant::ModernDark);
     let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let created: FigureExecution =
+        shared::execute_script_payload(&runtime, "f = figure('Visible', 'off');").await;
+    assert!(created.error.is_none(), "{:?}", created.error);
+    let [handle] = created.figures_touched.as_slice() else {
+        panic!("expected one figure, got {:?}", created.figures_touched);
+    };
+    // The canvas attached to the session is the browser graphics host: it
+    // owns the callback queue that carries host palette changes.
+    let canvas = create_canvas(320, 240);
+    let surface = runmat_wasm::create_plot_surface(canvas.clone().into())
+        .await
+        .expect("acceptance requires a canvas-compatible WebGPU adapter");
+    runmat_wasm::bind_surface_to_figure(surface, *handle).expect("bind the auto Figure");
+    runtime
+        .attach_graphics_surface(surface)
+        .expect("the canvas is the session's browser graphics host");
     let payload = shared::execute_script_with_runtime(
         &runtime,
         r#"
-f = figure('Visible', 'off');
 assert(strcmp(f.ThemeMode, 'auto'));
 assert(strcmp(theme(f).BaseColorStyle, 'dark'));
 f.UserData = {};
@@ -756,6 +777,7 @@ f.ThemeChangedFcn = '';
     assert!(payload.error.is_none(), "{:?}", payload.error);
     runmat_wasm::set_plot_theme_config(serde_wasm_bindgen::to_value(&original).unwrap()).unwrap();
     runtime.dispose();
+    runmat_wasm::destroy_plot_surface(surface);
 }
 
 #[wasm_bindgen_test(async)]
