@@ -53,7 +53,7 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                     },
                 })
                 .collect(),
-            methods: ["load", "run", "subsref", "subsasgn"]
+            methods: ["load", "run", "files", "plot", "subsref", "subsasgn"]
                 .into_iter()
                 .map(|method| ExternalMethodDeclaration {
                     name: method.into(),
@@ -64,6 +64,45 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                     },
                     callable: CallableIdentity::Builtin(BuiltinId(format!(
                         "matlab.buildtool.Plan.{method}"
+                    ))),
+                    implicit_class_argument: None,
+                })
+                .collect(),
+            array_shape: None,
+        });
+    }
+    if identity.is(standard::BUILD_FILE_COLLECTION) {
+        // The patterns and root folder are the collection's private state;
+        // `paths` expands them through the selected filesystem on each call.
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: None,
+            kind: ClassKind::Value,
+            is_sealed: true,
+            is_abstract: false,
+            properties: ["Patterns", "RootFolder"]
+                .into_iter()
+                .map(|name| ExternalPropertyDeclaration {
+                    name: name.into(),
+                    attributes: PropertyAttributes {
+                        get_access: MemberAccess::Private,
+                        set_access: MemberAccess::Private,
+                        is_hidden: true,
+                        ..Default::default()
+                    },
+                })
+                .collect(),
+            methods: ["paths", "replace", "fromPaths", "subsref"]
+                .into_iter()
+                .map(|method| ExternalMethodDeclaration {
+                    name: method.into(),
+                    is_static: method == "fromPaths",
+                    attributes: MethodAttributes {
+                        is_sealed: true,
+                        ..Default::default()
+                    },
+                    callable: CallableIdentity::Builtin(BuiltinId(format!(
+                        "matlab.buildtool.io.FileCollection.{method}"
                     ))),
                     implicit_class_argument: None,
                 })

@@ -85,6 +85,173 @@ pub(super) const PLAN_LOAD_ENTRY: BuiltinCatalogEntry = plan_method(
         EffectKind::MayThrow,
     ],
 );
+const PATHS_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "paths",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description:
+        "Paths or wildcard patterns of files and folders, relative to the plan root folder.",
+};
+const COLLECTION: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "fc",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "matlab.buildtool.io.FileCollection.",
+}];
+const COLLECTION_PATHS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "p",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Row string array of the files and folders the collection matches now.",
+}];
+const FILES_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "fc = files(plan, paths)",
+        inputs: &[INDEX_PLAN, PATHS_INPUT],
+        outputs: COLLECTION,
+    }],
+    ..LOAD_DESCRIPTOR
+};
+const SHOW_ALL_TASKS_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "ShowAllTasks",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Optional,
+    default: Some("false"),
+    description: "Name-value option, logical or numeric 0 or 1. When true, plot the tasks inside task groups. RunMat plans have no task groups, so both values plot every task.",
+};
+const PLOT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "plot(plan)",
+            inputs: &[INDEX_PLAN],
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "plot(plan, ShowAllTasks=tf)",
+            inputs: &[INDEX_PLAN, SHOW_ALL_TASKS_INPUT],
+            outputs: &[],
+        },
+    ],
+    ..LOAD_DESCRIPTOR
+};
+const PATHS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "p = paths(fc)",
+        inputs: COLLECTION,
+        outputs: COLLECTION_PATHS,
+    }],
+    ..LOAD_DESCRIPTOR
+};
+const REPLACE_TEXT: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "fc",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "matlab.buildtool.io.FileCollection.",
+    },
+    BuiltinParamDescriptor {
+        name: "old",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Text to replace in each path, as a string scalar or character vector.",
+    },
+    BuiltinParamDescriptor {
+        name: "new",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Replacement text, as a string scalar or character vector.",
+    },
+];
+const REPLACE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "fc2 = replace(fc, old, new)",
+        inputs: REPLACE_TEXT,
+        outputs: COLLECTION,
+    }],
+    ..LOAD_DESCRIPTOR
+};
+const FROM_PATHS_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "paths",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Paths or wildcard patterns of files and folders, relative to the current folder when the collection is used.",
+};
+const FROM_PATHS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "fc = matlab.buildtool.io.FileCollection.fromPaths(paths)",
+        inputs: &[FROM_PATHS_INPUT],
+        outputs: COLLECTION,
+    }],
+    ..LOAD_DESCRIPTOR
+};
+pub(super) const FILE_COLLECTION_REPLACE_ENTRY: BuiltinCatalogEntry = plan_method(
+    "matlab.buildtool.io.FileCollection.replace",
+    "matlab.buildtool.io.filecollection.replace",
+    "Return a file collection whose paths and wildcard patterns have one substring replaced.",
+    &REPLACE_DESCRIPTOR,
+    &[EffectKind::MaySuspend, EffectKind::MayThrow],
+);
+pub(super) const FILE_COLLECTION_FROM_PATHS_ENTRY: BuiltinCatalogEntry = plan_method(
+    "matlab.buildtool.io.FileCollection.fromPaths",
+    "matlab.buildtool.io.filecollection.frompaths",
+    "Create a file collection from paths and wildcard patterns of files and folders.",
+    &FROM_PATHS_DESCRIPTOR,
+    &[EffectKind::MaySuspend, EffectKind::MayThrow],
+);
+pub(super) const PLAN_FILES_ENTRY: BuiltinCatalogEntry = plan_method(
+    "matlab.buildtool.Plan.files",
+    "matlab.buildtool.plan.files",
+    "Create a file collection from paths and wildcard patterns relative to the plan root folder.",
+    &FILES_DESCRIPTOR,
+    &[EffectKind::MaySuspend, EffectKind::MayThrow],
+);
+pub(super) const PLAN_PLOT_ENTRY: BuiltinCatalogEntry = plan_plot_entry();
+const fn plan_plot_entry() -> BuiltinCatalogEntry {
+    let entry = plan_method(
+        "matlab.buildtool.Plan.plot",
+        "matlab.buildtool.plan.plot",
+        "Plot the tasks of a plan as a dependency graph.",
+        &PLOT_DESCRIPTOR,
+        &[
+            EffectKind::HostCallback,
+            EffectKind::MaySuspend,
+            EffectKind::MayThrow,
+        ],
+    );
+    BuiltinCatalogEntry {
+        documentation: BuiltinDocumentation {
+            sections: &[BuiltinDocumentationSection {
+                heading: "Dependency graph",
+                paragraphs: &[
+                    "`plot(plan)` draws one node per task, labeled with the task name, in the current axes. An edge with an arrowhead runs from each task to every task it depends on, so edges point from dependent tasks to depended-on tasks. Tasks that no other task depends on sit in the top layer, and each task sits one layer below the lowest task that depends on it.",
+                    "`plot` returns no output. A plan with cyclic task dependencies raises `RunMat:buildplan:CyclicDependencies` and draws nothing.",
+                    "Edges come from each task's `Dependencies`. RunMat does not add an edge when one task's `Inputs` name another task's `Outputs`.",
+                    "`ShowAllTasks=true` plots the tasks inside task groups. RunMat plans have no task groups, so `plot(plan, ShowAllTasks=true)` and `plot(plan)` draw the same graph.",
+                ],
+            }],
+            ..entry.documentation
+        },
+        ..entry
+    }
+}
+pub(super) const FILE_COLLECTION_PATHS_ENTRY: BuiltinCatalogEntry = plan_method(
+    "matlab.buildtool.io.FileCollection.paths",
+    "matlab.buildtool.io.filecollection.paths",
+    "Return the paths of the files and folders in a file collection, expanding wildcard patterns.",
+    &PATHS_DESCRIPTOR,
+    &[
+        EffectKind::FilesystemRead,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ],
+);
 pub(super) const PLAN_RUN_ENTRY: BuiltinCatalogEntry = plan_run_entry();
 const fn plan_run_entry() -> BuiltinCatalogEntry {
     let entry = plan_method(
@@ -109,7 +276,14 @@ const fn plan_run_entry() -> BuiltinCatalogEntry {
                 paragraphs: &[
                     "Use `Skip` to omit a named task. Explicitly skipped tasks do not block their dependents. Use `ContinueOnFailure=true` to run independent tasks after a failed action; dependent tasks are skipped.",
                     "Pass `Skip` as a string vector or character vector. Cell vectors of character vectors work after a task selection or another option. Use a string vector when `Skip` is the first option and no task is selected.",
-                    "Task arguments, build environment setup and teardown, and incremental results are unavailable in this runner.",
+                    "Build environment setup and teardown are unavailable in this runner.",
+                ],
+            }, BuiltinDocumentationSection {
+                heading: "Incremental builds",
+                paragraphs: &[
+                    "A task that declares `Inputs` or `Outputs` runs only when it is out of date. After a successful run, RunMat records a digest of the task's input and output files, its name and the BuildFile text in the `.buildtool` folder under the plan root. The next run skips the task when the digest is unchanged and every declared output exists, and the task result reports `UpToDate` as true with skip reason `UpToDate`.",
+                    "Set `DisableIncremental` to true to run a task every time. A task with no `Inputs` and no `Outputs` always runs, and so does a task that receives task arguments.",
+                    "Assign text to `Inputs` or `Outputs`, or a file collection from `files(plan, paths)` or `matlab.buildtool.io.FileCollection.fromPaths(paths)`. `paths` lists the files and folders a collection matches when it is called. `replace` returns a collection with one substring replaced in each path and pattern, so `plan(\"pcode\").Outputs = plan(\"pcode\").Inputs.replace(\".m\", \".p\")` declares one output for each input. A RunMat collection is one value that holds all of its paths; MATLAB returns one collection element per path.",
                 ],
             }],
             ..entry.documentation

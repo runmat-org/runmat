@@ -395,6 +395,7 @@ async fn execute_command(
             matlab_project_file,
             skip,
             continue_on_failure,
+            verbosity,
             task_names,
         } => {
             use runmat_core::build_tool::BuildToolAction;
@@ -408,6 +409,7 @@ async fn execute_command(
                     build_file.as_deref(),
                     matlab_project_file.as_deref(),
                     action,
+                    verbosity.unwrap_or_default(),
                     cli,
                     config,
                 )

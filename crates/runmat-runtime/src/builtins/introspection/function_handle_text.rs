@@ -31,6 +31,9 @@ pub(crate) fn dispatch_str2func(value: Value) -> crate::BuiltinResult<Value> {
                 "string array must be scalar",
             ))
         }
+        // MATLAB treats the 0x0 `''` as an empty character vector, so it
+        // reaches the empty-name check rather than the row-shape check.
+        Value::CharArray(ca) if ca.shape() == [0, 0] => None,
         Value::CharArray(ca) if ca.rows == 1 && ca.shape().iter().skip(2).all(|n| *n == 1) => {
             let text = super::text::decode_utf16_with_error(ca.data(), || {
                 crate::runtime_descriptor_error_with_detail(

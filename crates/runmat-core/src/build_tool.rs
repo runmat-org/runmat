@@ -22,6 +22,7 @@ use runmat_value::{BoundFunctionAuthority, LocalExport, Value};
 
 use crate::ExecutableUnit;
 
+mod incremental;
 mod observation;
 mod plan;
 mod project;
@@ -674,4 +675,78 @@ fn strip_task_suffix(name: &str) -> Option<&str> {
     let end = name.len().checked_sub("Task".len())?;
     let (stem, suffix) = name.split_at_checked(end)?;
     suffix.eq_ignore_ascii_case("Task").then_some(stem)
+}
+
+/// Run the action of a built-in task class. The runner calls this only for a
+/// task whose authored value has a runtime-registered built-in class; the
+/// class selects the action and no callable is involved. `TestTask` needs the
+/// caller's test services installed in `runtime`.
+pub(crate) async fn run_builtin_task(
+    runtime: &RuntimeContext,
+    plan: &SelectedBuildPlan,
+    task: &str,
+    builtin: &runmat_runtime::context::BuiltInBuildTask,
+) -> Result<(), RuntimeError> {
+    use runmat_runtime::context::BuiltInBuildTask;
+    let failure = |identifier: &str, message: String| {
+        runmat_runtime::build_runtime_error(message)
+            .with_identifier(identifier)
+            .build()
+    };
+    match builtin {
+        BuiltInBuildTask::Clean => {
+            let root = plan.root_folder().ok_or_else(|| {
+                failure(
+                    "RunMat:BuildTool:SelectedTask",
+                    "the selected plan has no root folder".to_owned(),
+                )
+            })?;
+            let others = plan
+                .tasks()
+                .filter(|other| other.name() != task)
+                .map(|other| (other.name(), other.incremental()))
+                .collect::<Vec<_>>();
+            incremental::clean(root, &others).await;
+            Ok(())
+        }
+        BuiltInBuildTask::CodeIssues(settings) => {
+            runmat_runtime::context::run_code_issues_task(runtime, settings).await
+        }
+        BuiltInBuildTask::Pcode(settings) => {
+            let root = plan.root_folder().ok_or_else(|| {
+                failure(
+                    "RunMat:BuildTool:SelectedTask",
+                    "the selected plan has no root folder".to_owned(),
+                )
+            })?;
+            runmat_runtime::context::run_pcode_task(root, settings).await
+        }
+        BuiltInBuildTask::Test(settings) => {
+            let tests = match settings.tests.as_slice() {
+                [one] => Value::string(one.as_str()),
+                many => runmat_value::StringArray::new(many.to_vec(), vec![1, many.len()])
+                    .map(Value::StringArray)
+                    .map_err(|error| {
+                        failure("RunMat:buildtool:TestTaskFailed", error.to_string())
+                    })?,
+            };
+            let arguments = [
+                tests,
+                Value::string("IncludeSubfolders"),
+                Value::Bool(settings.include_subfolders),
+            ];
+            let results = runmat_runtime::dispatcher::call_builtin_async_with_outputs_in_context(
+                runtime, "runtests", &arguments, 1,
+            )
+            .await?;
+            let (total, failed) = runmat_runtime::context::failed_test_results(results.value())?;
+            if failed > 0 {
+                return Err(failure(
+                    "RunMat:buildtool:TestTaskFailed",
+                    format!("{failed} of {total} tests failed or did not complete"),
+                ));
+            }
+            Ok(())
+        }
+    }
 }

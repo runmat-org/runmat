@@ -11,13 +11,21 @@ pub enum BuiltinObjectArrayFamily {
     Layer,
     DiagnosticRecord,
     GraphicsHandle,
+    /// `matlab.buildtool.Task` and the built-in task classes, so one plan
+    /// `Tasks` array can hold tasks of several classes.
+    BuildTask,
 }
 
 impl BuiltinObjectArrayFamily {
     pub fn from_root(class: &ClassIdentity) -> Option<Self> {
-        [Self::Layer, Self::DiagnosticRecord, Self::GraphicsHandle]
-            .into_iter()
-            .find(|family| class.is(family.root()))
+        [
+            Self::Layer,
+            Self::DiagnosticRecord,
+            Self::GraphicsHandle,
+            Self::BuildTask,
+        ]
+        .into_iter()
+        .find(|family| class.is(family.root()))
     }
 
     pub fn root(self) -> StaticClassIdentity {
@@ -25,11 +33,22 @@ impl BuiltinObjectArrayFamily {
             Self::Layer => standard::LAYER_CLASS,
             Self::DiagnosticRecord => standard::UNIT_TEST_DIAGNOSTIC_RECORD,
             Self::GraphicsHandle => standard::GRAPHICS_HANDLE,
+            Self::BuildTask => standard::BUILD_TASK,
         }
     }
 
     pub fn leaf_class(self, class: &ClassIdentity) -> Option<StaticClassIdentity> {
         match self {
+            // A plain Task is concrete, so it is its own leaf.
+            Self::BuildTask => [
+                standard::BUILD_TASK,
+                standard::BUILD_CLEAN_TASK,
+                standard::BUILD_CODE_ISSUES_TASK,
+                standard::BUILD_TEST_TASK,
+                standard::BUILD_PCODE_TASK,
+            ]
+            .into_iter()
+            .find(|&member| class.is(member)),
             Self::Layer => standard::layer_array_leaf(class),
             Self::DiagnosticRecord => [
                 standard::UNIT_TEST_QUALIFICATION_RECORD,

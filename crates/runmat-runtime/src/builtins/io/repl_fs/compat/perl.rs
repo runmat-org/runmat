@@ -30,7 +30,11 @@ pub(super) async fn run(
         ));
     }
     let text = |index| {
-        value_text_scalar_string(&args[index])
+        // MATLAB passes '' (a 0x0 char) as an empty argument.
+        let empty_char = matches!(&args[index], Value::CharArray(chars) if chars.shape() == [0, 0]);
+        empty_char
+            .then(String::new)
+            .or_else(|| value_text_scalar_string(&args[index]))
             .filter(|value| !value.contains('\0') && (index != 0 || !value.is_empty()))
             .ok_or_else(|| {
                 failure(

@@ -286,10 +286,11 @@ fn build_plan_and_task_display_their_properties() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         stdout.starts_with(
-            "t =\n  Task with properties:\n\n            Name: \"\"\n     Description: \"Say hi\"\n"
+            "t =\n  Task with properties:\n\n                  Name: \"\"\n           Description: \"Say hi\"\n"
         ),
         "{stdout}"
     );
+    assert!(stdout.contains("    DisableIncremental: 0\n"), "{stdout}");
     assert!(
         stdout.contains("plan =\n  Plan with properties:\n\n      RootFolder: "),
         "{stdout}"

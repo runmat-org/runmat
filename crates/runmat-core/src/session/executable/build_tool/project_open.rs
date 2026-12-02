@@ -59,8 +59,15 @@ impl RunMatSession {
         if let Some(open) = open {
             self.native_build_project = Some(open);
         }
-        self.execute_selected_build_tool(&file, action, None, control, &runtime)
-            .await
+        self.execute_selected_build_tool(
+            &file,
+            action,
+            None,
+            runmat_types::verbosity::Verbosity::default(),
+            control,
+            &runtime,
+        )
+        .await
     }
 
     /// Selected Plan.run owner. Only a Project opened for this specific run

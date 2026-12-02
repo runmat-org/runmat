@@ -356,6 +356,12 @@ pub(super) fn precedes_builtin_subsref(
                 && subsref.declaring_class.is(standard::BUILD_PLAN)
                 && object.property("run").is_none()
         }
+        ("matlab.buildtool.io.FileCollection.subsref", "paths" | "replace") => {
+            // fc.paths() and fc.replace(old, new) are declared method calls;
+            // the collection's patterns are private and never index targets.
+            object.is_class(standard::BUILD_FILE_COLLECTION)
+                && subsref.declaring_class.is(standard::BUILD_FILE_COLLECTION)
+        }
         ("optim.problemdef.OptimizationProblem.subsref", "solve") => {
             // The native property protocol reads Objective, Constraints and
             // the other stored members; prob.solve(...) is the solve method.

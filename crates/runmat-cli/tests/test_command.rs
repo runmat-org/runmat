@@ -834,3 +834,511 @@ fn hard_timeout_recovers_capacity_for_the_next_fixture_group_test() {
     assert!(stdout.contains("Passed"), "{output:#?}");
     assert!(stdout.contains("2 tests"), "{output:#?}");
 }
+
+#[test]
+fn buildtool_skips_tasks_whose_inputs_and_outputs_are_unchanged() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(project.join("source").join("deep")).unwrap();
+    std::fs::write(project.join("source").join("a.txt"), "alpha\n").unwrap();
+    std::fs::write(project.join("source").join("deep").join("b.txt"), "beta\n").unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+plan = buildplan(localfunctions);
+plan("bundle").Inputs = "source/**/*.txt";
+plan("bundle").Outputs = "out/bundle.txt";
+plan("always").Inputs = "source/a.txt";
+plan("always").DisableIncremental = true;
+plan("listing").Inputs = files(plan, "source/*.txt");
+plan.DefaultTasks = ["bundle" "always" "listing"];
+end
+function bundleTask(context)
+inputs = context.Task.Inputs.paths;
+assert(isstring(inputs) && numel(inputs) == 2, 'bundle sees both inputs');
+assert(endsWith(inputs(1), "a.txt") && endsWith(inputs(2), "b.txt"));
+out = context.Task.Outputs.paths;
+[folder, ~] = fileparts(out(1));
+if ~isfolder(folder)
+    mkdir(folder);
+end
+fid = fopen(out(1), 'w');
+for k = 1:numel(inputs)
+    fprintf(fid, '%s', fileread(inputs(k)));
+end
+fclose(fid);
+note(context, 'bundle');
+end
+function alwaysTask(context)
+assert(context.Task.DisableIncremental);
+note(context, 'always');
+end
+function listingTask(context)
+assert(numel(context.Task.Inputs.paths) == 1, 'listing has one top-level input');
+note(context, 'listing');
+end
+function note(context, name)
+fid = fopen(fullfile(context.Plan.RootFolder, 'runs.log'), 'a');
+fprintf(fid, '%s ', name);
+fclose(fid);
+end
+"#,
+    )
+    .unwrap();
+    let run = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_runmat"))
+            .current_dir(&project)
+            .env(
+                "RUNMAT_PACKAGE_CACHE_DIR",
+                workspace.path().join("package-cache"),
+            )
+            .args(["--color", "never", "--no-jit"])
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    let runs = || std::fs::read_to_string(project.join("runs.log")).unwrap_or_default();
+    let first = run(&["buildtool"]);
+    assert!(first.status.success(), "{first:#?}");
+    assert_eq!(runs(), "bundle always listing ");
+    assert_eq!(
+        std::fs::read_to_string(project.join("out").join("bundle.txt")).unwrap(),
+        "alpha\nbeta\n"
+    );
+    assert!(project.join(".buildtool").join("bundle.trace").is_file());
+
+    // MATLAB's command form; the CLI subcommand has no verbosity option.
+    std::fs::write(
+        project.join("detailed.m"),
+        "buildtool -verbosity Detailed\n",
+    )
+    .unwrap();
+    let second = run(&["run", "detailed.m"]);
+    assert!(second.status.success(), "{second:#?}");
+    let stdout = String::from_utf8_lossy(&second.stdout);
+    assert!(
+        stdout.contains("** Skipped bundle (up-to-date)"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("** Skipped listing (up-to-date)"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("** Finished always"), "{stdout}");
+    assert!(stdout.contains("3 Tasks: 0 Failed, 2 Skipped"), "{stdout}");
+    assert_eq!(runs(), "bundle always listing always ");
+
+    // A changed input reruns the tasks that read it.
+    std::fs::write(project.join("source").join("deep").join("b.txt"), "gamma\n").unwrap();
+    let third = run(&["buildtool"]);
+    assert!(third.status.success(), "{third:#?}");
+    assert_eq!(runs(), "bundle always listing always bundle always ");
+    assert_eq!(
+        std::fs::read_to_string(project.join("out").join("bundle.txt")).unwrap(),
+        "alpha\ngamma\n"
+    );
+
+    // A missing output reruns its task.
+    std::fs::remove_file(project.join("out").join("bundle.txt")).unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        r#"
+plan = matlab.buildtool.Plan.load;
+result = run(plan);
+tasks = result.TaskResults;
+assert(~tasks(1).UpToDate && ~tasks(1).Skipped, 'bundle reran for its missing output');
+assert(tasks(3).UpToDate && tasks(3).Skipped, 'listing is up to date');
+again = run(plan, "bundle");
+assert(again.TaskResults(1).UpToDate);
+t = matlab.buildtool.Task(Inputs="source/a.txt", Outputs=["x.txt" "y.txt"], DisableIncremental=true);
+assert(isequal(t.Inputs.paths, "source/a.txt"));
+assert(isequal(t.Outputs.paths, ["x.txt" "y.txt"]));
+assert(t.DisableIncremental);
+fc = files(plan, ["source/*.txt" "source/deep"]);
+p = paths(fc);
+assert(numel(p) == 2 && endsWith(p(2), "deep"));
+f = matlab.buildtool.io.FileCollection.fromPaths(["source/a.txt" "source/deep/b.txt"]);
+assert(isequal(paths(f.replace(".txt", ".p")), ["source/a.p" "source/deep/b.p"]));
+assert(isequal(replace(f, "source", "src").paths, ["src/a.txt" "src/deep/b.txt"]));
+g = fc.replace("*.txt", "a.txt");
+q = g.paths;
+assert(numel(q) == 2 && endsWith(q(1), "a.txt"));
+disp('CHECK_DONE');
+"#,
+    )
+    .unwrap();
+    let check = run(&["run", "check.m"]);
+    assert!(
+        check.status.success() && String::from_utf8_lossy(&check.stdout).contains("CHECK_DONE"),
+        "{check:#?}"
+    );
+    assert_eq!(
+        runs(),
+        "bundle always listing always bundle always bundle always "
+    );
+}
+
+#[test]
+fn buildtool_runs_builtin_clean_code_issues_and_test_task_classes() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(project.join("source")).unwrap();
+    std::fs::create_dir_all(project.join("tests")).unwrap();
+    std::fs::write(
+        project.join("source").join("addOne.m"),
+        "function y = addOne(x)\ny = x + 1;\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("tests").join("sumTest.m"),
+        "%% sums\nassert(1 + 1 == 2);\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+plan = buildplan(localfunctions);
+plan("clean") = matlab.buildtool.tasks.CleanTask;
+plan("check") = matlab.buildtool.tasks.CodeIssuesTask("source");
+plan("test") = matlab.buildtool.tasks.TestTask("tests", "SourceFiles", "source");
+plan("bundle").Outputs = "out/bundle.txt";
+plan("test").Dependencies = "check";
+plan.DefaultTasks = ["bundle" "test"];
+assert(strcmp(class(plan("clean")), 'matlab.buildtool.tasks.CleanTask'), 'clean class');
+assert(strcmp(class(plan("check")), 'matlab.buildtool.tasks.CodeIssuesTask'), 'check class');
+assert(strcmp(class(plan("test")), 'matlab.buildtool.tasks.TestTask'), 'test class');
+assert(strcmp(class(plan("bundle")), 'matlab.buildtool.Task'), 'bundle class');
+assert(isa(plan("test"), 'matlab.buildtool.Task'), 'TestTask is a Task');
+assert(plan("check").ErrorThreshold == 0 && isinf(plan("check").WarningThreshold), 'thresholds');
+assert(plan("test").Dependencies == "check", 'dependencies on a built-in task');
+assert(numel(plan.Tasks) == 4, 'one Tasks array holds every class');
+end
+function bundleTask(~)
+if ~isfolder('out')
+    mkdir('out');
+end
+fid = fopen(fullfile('out', 'bundle.txt'), 'w');
+fprintf(fid, 'bundle');
+fclose(fid);
+end
+"#,
+    )
+    .unwrap();
+    let run = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_runmat"))
+            .current_dir(&project)
+            .env(
+                "RUNMAT_PACKAGE_CACHE_DIR",
+                workspace.path().join("package-cache"),
+            )
+            .args(["--color", "never", "--no-jit"])
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    let text = |output: &std::process::Output| {
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+    };
+    let listed = run(&["buildtool", "--tasks"]);
+    assert!(listed.status.success(), "{listed:#?}");
+    let listed = text(&listed);
+    assert!(
+        listed.contains("clean - Delete task outputs and traces"),
+        "{listed}"
+    );
+    assert!(listed.contains("check - Identify code issues"), "{listed}");
+    assert!(listed.contains("test - Run tests"), "{listed}");
+
+    let first = run(&["buildtool"]);
+    assert!(first.status.success(), "{first:#?}");
+    let first = text(&first);
+    for task in ["bundle", "check", "test"] {
+        assert!(first.contains(&format!("** Finished {task}")), "{first}");
+    }
+    assert!(project.join("out").join("bundle.txt").is_file());
+    assert!(project.join(".buildtool").join("bundle.trace").is_file());
+    assert!(project.join(".buildtool").join("test.trace").is_file());
+
+    // --verbosity: terse drops the per-task lines; detailed names the reason
+    // a task was skipped.
+    let terse = run(&["buildtool", "--verbosity", "terse", "bundle"]);
+    assert!(terse.status.success(), "{terse:#?}");
+    assert!(!text(&terse).contains("** Starting"), "{}", text(&terse));
+    let detailed = run(&["buildtool", "--verbosity", "Detailed", "test"]);
+    assert!(detailed.status.success(), "{detailed:#?}");
+    let detailed = text(&detailed);
+    assert!(detailed.contains("** Finished check"), "{detailed}");
+    assert!(
+        detailed.contains("** Skipped test (up-to-date)"),
+        "{detailed}"
+    );
+    let wrong = run(&["buildtool", "--verbosity", "loud"]);
+    assert!(!wrong.status.success(), "{wrong:#?}");
+
+    let clean = run(&["buildtool", "clean"]);
+    assert!(clean.status.success(), "{clean:#?}");
+    assert!(!project.join("out").join("bundle.txt").exists());
+    assert!(!project.join(".buildtool").join("bundle.trace").exists());
+    assert!(!project.join(".buildtool").join("test.trace").exists());
+
+    std::fs::write(
+        project.join("tests").join("brokenTest.m"),
+        "%% fails\nassert(1 + 1 == 3);\n",
+    )
+    .unwrap();
+    let failing = run(&["buildtool", "test"]);
+    assert!(!failing.status.success(), "{failing:#?}");
+    let failing = text(&failing);
+    assert!(failing.contains("1 of 2 tests failed"), "{failing}");
+    assert!(failing.contains("** Failed test"), "{failing}");
+    std::fs::remove_file(project.join("tests").join("brokenTest.m")).unwrap();
+
+    std::fs::write(
+        project.join("source").join("broken.m"),
+        "function y = broken(\n",
+    )
+    .unwrap();
+    let issues = run(&["buildtool", "check"]);
+    assert!(!issues.status.success(), "{issues:#?}");
+    let issues = text(&issues);
+    assert!(
+        issues.contains("Code issues exceed the task thresholds"),
+        "{issues}"
+    );
+    assert!(issues.contains("broken.m"), "{issues}");
+
+    // The starter file that `buildtool -init` writes imports the classes.
+    let starter = workspace.path().join("starter");
+    std::fs::create_dir_all(&starter).unwrap();
+    std::fs::write(
+        starter.join("buildfile.m"),
+        runmat_core::build_tool::STARTER_BUILD_FILE,
+    )
+    .unwrap();
+    let starter_tasks = run(&[
+        "buildtool",
+        "--tasks",
+        "--build-file",
+        starter.to_str().unwrap(),
+    ]);
+    assert!(starter_tasks.status.success(), "{starter_tasks:#?}");
+    let starter_tasks = text(&starter_tasks);
+    assert!(
+        starter_tasks.contains("clean - Delete task outputs and traces"),
+        "{starter_tasks}"
+    );
+    assert!(
+        starter_tasks.contains("test - Run tests"),
+        "{starter_tasks}"
+    );
+}
+
+#[test]
+fn plan_plot_draws_tasks_and_dependency_edges() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+plan = buildplan(localfunctions);
+plan("clean") = matlab.buildtool.tasks.CleanTask;
+plan("mex").Description = "Build MEX files";
+plan("mex").Outputs = "toolbox/arrayProduct.mexa64";
+plan("archive").Inputs = plan("mex").Outputs;
+end
+function mexTask(~)
+end
+function archiveTask(~)
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("plotcheck.m"),
+        r#"
+plan = matlab.buildtool.Plan.load;
+plot(plan);
+t = findobj(gca, 'Type', 'text');
+names = strings(1, numel(t));
+for k = 1:numel(t)
+    names(k) = string(get(t(k), 'String'));
+end
+assert(isequal(sort(names), ["archive" "clean" "mex"]), 'one label per task');
+lines = findobj(gca, 'Type', 'line');
+assert(numel(lines) == 2, 'one node series and one edge series');
+% archive's Inputs are mex's Outputs, so an edge runs from archive (top
+% row) down to mex (second row), as in the R2026a example.
+edgeY = [];
+for k = 1:numel(lines)
+    y = get(lines(k), 'YData');
+    if numel(y) > 3
+        edgeY = y(~isnan(y));
+    end
+end
+assert(~isempty(edgeY) && min(edgeY) < -0.8, 'inferred archive -> mex edge');
+plot(plan, ShowAllTasks=true);
+assert(numel(findobj(gca, 'Type', 'text')) == 3, 'ShowAllTasks plots every task');
+plot(plan, 'ShowAllTasks', false);
+assert(numel(findobj(gca, 'Type', 'text')) == 3, 'a replot replaces the graph');
+try
+    h = plot(plan);
+    error('plot(plan) returned an output');
+catch err
+    assert(strcmp(err.identifier, 'RunMat:buildplan:TooManyOutputs'), err.identifier);
+end
+try
+    plot(plan, ShowAllTasks=2);
+    error('ShowAllTasks=2 was accepted');
+catch err
+    assert(contains(err.message, 'ShowAllTasks'), err.message);
+end
+disp('plot ok');
+"#,
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_runmat"))
+        .current_dir(&project)
+        .env(
+            "RUNMAT_PACKAGE_CACHE_DIR",
+            workspace.path().join("package-cache"),
+        )
+        .args(["--color", "never", "--no-jit", "--plot-mode", "headless"])
+        .arg("plotcheck.m")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.status.success() && text.contains("plot ok"),
+        "{text}"
+    );
+}
+
+#[test]
+fn buildtool_pcode_task_writes_pcode_files_as_documented() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    std::fs::create_dir_all(project.join("source").join("private")).unwrap();
+    for (folder, name) in [
+        ("source", "file1"),
+        ("source", "file2"),
+        ("source/private", "file3"),
+        ("source/private", "file4"),
+    ] {
+        std::fs::write(
+            project.join(folder).join(format!("{name}.m")),
+            format!("function {name}\ndisp('{name} ran');\nend\n"),
+        )
+        .unwrap();
+    }
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile
+import matlab.buildtool.tasks.PcodeTask
+plan = buildplan;
+plan("folder") = PcodeTask("source", "output");
+plan("keep") = PcodeTask("source", "kept", PreserveSourceFolder=true);
+plan("pattern") = PcodeTask("source/**/*.m", "flat", Algorithm="R2007b");
+plan("inplace") = PcodeTask("source", "source");
+plan("inplace").Dependencies = ["folder" "keep" "pattern"];
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("check.m"),
+        r#"
+plan = matlab.buildtool.Plan.load;
+t = plan("keep");
+assert(strcmp(class(t), 'matlab.buildtool.tasks.PcodeTask'), class(t));
+assert(isa(t, 'matlab.buildtool.Task') && t.PreserveSourceFolder, 'keep options');
+assert(t.Algorithm == "R2022a" && plan("pattern").Algorithm == "R2007b", 'Algorithm');
+assert(t.OutputFolder == "kept", 'OutputFolder');
+p = sort(replace(plan("folder").PcodeFiles.paths', "\", "/"));
+assert(isequal(p, ["output/file1.p"; "output/file2.p"; "output/private/file3.p"; "output/private/file4.p"]), strjoin(p, ' '));
+p = sort(replace(plan("keep").PcodeFiles.paths', "\", "/"));
+assert(isequal(p, ["kept/source/file1.p"; "kept/source/file2.p"; "kept/source/private/file3.p"; "kept/source/private/file4.p"]), strjoin(p, ' '));
+p = sort(replace(plan("pattern").PcodeFiles.paths', "\", "/"));
+assert(isequal(p, ["flat/file1.p"; "flat/file2.p"; "flat/file3.p"; "flat/file4.p"]), strjoin(p, ' '));
+p = sort(replace(plan("inplace").PcodeFiles.paths', "\", "/"));
+assert(isequal(p, ["source/file1.p"; "source/file2.p"; "source/private/file3.p"; "source/private/file4.p"]), strjoin(p, ' '));
+try
+    matlab.buildtool.tasks.PcodeTask("source");
+    error('one argument was accepted');
+catch err
+    assert(contains(err.message, 'output folder'), err.message);
+end
+try
+    matlab.buildtool.tasks.PcodeTask("source", "out", Algorithm="R2010a");
+    error('an unknown algorithm was accepted');
+catch err
+    assert(contains(err.message, 'Algorithm'), err.message);
+end
+cd output
+file1
+disp('check ok');
+"#,
+    )
+    .unwrap();
+    let run = |arguments: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_runmat"))
+            .current_dir(&project)
+            .env(
+                "RUNMAT_PACKAGE_CACHE_DIR",
+                workspace.path().join("package-cache"),
+            )
+            .args(["--color", "never", "--no-jit"])
+            .args(arguments)
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        (output.status.success(), text)
+    };
+    let (ok, first) = run(&["buildtool", "inplace"]);
+    assert!(ok, "{first}");
+    for task in ["folder", "keep", "pattern", "inplace"] {
+        assert!(first.contains(&format!("** Finished {task}")), "{first}");
+    }
+    for path in [
+        "output/file1.p",
+        "output/private/file4.p",
+        "kept/source/private/file3.p",
+        "flat/file3.p",
+        "source/private/file4.p",
+    ] {
+        assert!(project.join(path).is_file(), "{path} missing\n{first}");
+    }
+    // The in-place task writes into the source folder, so only the pattern
+    // task (inputs `source/**/*.m`) has unchanged inputs here.
+    let (ok, second) = run(&["buildtool", "--verbosity", "Detailed", "pattern"]);
+    assert!(ok, "{second}");
+    assert!(
+        second.contains("** Skipped pattern (up-to-date)"),
+        "{second}"
+    );
+    std::fs::remove_file(project.join("flat").join("file2.p")).unwrap();
+    let (ok, third) = run(&["buildtool", "pattern"]);
+    assert!(ok && third.contains("** Finished pattern"), "{third}");
+    assert!(project.join("flat").join("file2.p").is_file());
+    let (ok, checked) = run(&["check.m"]);
+    assert!(
+        ok && checked.contains("file1 ran") && checked.contains("check ok"),
+        "{checked}"
+    );
+}

@@ -5,8 +5,13 @@ use runmat_types::{
     ObjectFact, ShapeFact, StaticClassIdentity, StorageFact, ValueFact, ValueKindFact,
 };
 
+mod builtin_tasks;
 mod loaded_plan;
-use loaded_plan::{PLAN_LOAD_ENTRY, PLAN_RUN_ENTRY};
+use builtin_tasks::{CLEAN_TASK_ENTRY, CODE_ISSUES_TASK_ENTRY, PCODE_TASK_ENTRY, TEST_TASK_ENTRY};
+use loaded_plan::{
+    FILE_COLLECTION_FROM_PATHS_ENTRY, FILE_COLLECTION_PATHS_ENTRY, FILE_COLLECTION_REPLACE_ENTRY,
+    PLAN_FILES_ENTRY, PLAN_LOAD_ENTRY, PLAN_PLOT_ENTRY, PLAN_RUN_ENTRY,
+};
 
 const PLAN: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.Plan");
 
@@ -289,6 +294,12 @@ pub const PLAN_SUBSREF_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
     "Read a task by name or a readable Plan property.",
     &SUBSREF,
 );
+pub const FILE_COLLECTION_SUBSREF_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
+    "matlab.buildtool.io.FileCollection.subsref",
+    "matlab.buildtool.io.filecollection.subsref",
+    "Read the paths of a file collection with `fc.paths`.",
+    &SUBSREF,
+);
 pub const PLAN_SUBSASGN_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
     "matlab.buildtool.Plan.subsasgn",
     "matlab.buildtool.plan.subsasgn",
@@ -306,14 +317,14 @@ const TASK_CONSTRUCTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
         BuiltinSignatureDescriptor { label: "task = matlab.buildtool.Task()", inputs: &[], outputs: TASK_OUTPUT },
         BuiltinSignatureDescriptor {
-        label: "task = matlab.buildtool.Task(Actions=action, Description=description, Dependencies=dependencies)",
-        inputs: &[BuiltinParamDescriptor { name: "options", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "Name-value pairs for Actions, Description, and Dependencies." }],
+        label: "task = matlab.buildtool.Task(Name=Value)",
+        inputs: &[BuiltinParamDescriptor { name: "options", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "Name-value pairs for Actions, Description, Dependencies, Inputs, Outputs and DisableIncremental." }],
         outputs: TASK_OUTPUT,
     }],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::HiddenInternal,
     errors: &[
-        BuiltinErrorDescriptor { code: "RM.BUILDPLAN.TASK_OPTIONS", identifier: Some("RunMat:buildplan:InvalidTaskOptions"), when: "A constructor option is unknown, repeated, or has invalid syntax.", message: "Specify Description, Dependencies, or Actions once each." },
+        BuiltinErrorDescriptor { code: "RM.BUILDPLAN.TASK_OPTIONS", identifier: Some("RunMat:buildplan:InvalidTaskOptions"), when: "A constructor option is unknown, repeated, or has invalid syntax.", message: "Specify Description, Dependencies, Actions, Inputs, Outputs or DisableIncremental once each." },
         BuiltinErrorDescriptor { code: "RM.BUILDPLAN.TASK_ACTION", identifier: Some("RunMat:buildplan:InvalidTaskActions"), when: "Actions is not a live local handle, cell vector of live local handles, or a TaskAction vector.", message: "Supply local handles or a TaskAction vector." },
     ],
 };
@@ -355,7 +366,7 @@ pub const TASK_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         description: "The no-input constructor creates an unnamed Task with an empty description, dependency list, and typed action row. In a selected BuildFile, set `Actions` to a local function handle or closure, a cell vector of those handles, or a TaskAction vector. Core runs the admitted actions in their listed order and stops the task on failure. The receiving Plan supplies the name and validates its graph.",
         keywords: &["Task", "buildplan", "local function"], related: &["buildplan"],
         sections: &[BuiltinDocumentationSection { heading: "Availability", paragraphs: &[
-            r#"Edit `Description`, `Dependencies`, or the complete `Actions` property after construction. In the selected BuildFile, replace one action by position or append one with `plan("taskName").Actions(end+1) = @nextAction`. Actions run in property order and the row cannot have gaps. Nonempty actions require local functions or closures owned by the selected BuildFile. Standalone action admission, custom Task subclasses, task I/O configuration, and incremental execution are unavailable."#,
+            r#"Edit `Description`, `Dependencies`, or the complete `Actions` property after construction. In the selected BuildFile, replace one action by position or append one with `plan("taskName").Actions(end+1) = @nextAction`. Actions run in property order and the row cannot have gaps. Nonempty actions require local functions or closures owned by the selected BuildFile. The built-in task classes `matlab.buildtool.tasks.CleanTask`, `CodeIssuesTask`, `TestTask` and `PcodeTask` can share a plan with Task values; user-defined Task subclasses and standalone action admission are unavailable."#,
         ] }],
         example_exemption: Some("Action admission requires the selected BuildFile interpreter fixture."),
         status: Some(BuiltinDocumentationStatus::Partial), ..BuiltinDocumentation::EMPTY
@@ -453,10 +464,20 @@ const PROJECT_IS_LOADED_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &BUILDPLAN_CATALOG_ENTRY,
     &PLAN_SUBSREF_CATALOG_ENTRY,
+    &FILE_COLLECTION_SUBSREF_CATALOG_ENTRY,
     &PLAN_SUBSASGN_CATALOG_ENTRY,
     &TASK_SUBSASGN_CATALOG_ENTRY,
     &TASK_CATALOG_ENTRY,
     &PROJECT_IS_LOADED_CATALOG_ENTRY,
     &PLAN_LOAD_ENTRY,
     &PLAN_RUN_ENTRY,
+    &PLAN_FILES_ENTRY,
+    &PLAN_PLOT_ENTRY,
+    &FILE_COLLECTION_PATHS_ENTRY,
+    &FILE_COLLECTION_REPLACE_ENTRY,
+    &FILE_COLLECTION_FROM_PATHS_ENTRY,
+    &CLEAN_TASK_ENTRY,
+    &CODE_ISSUES_TASK_ENTRY,
+    &TEST_TASK_ENTRY,
+    &PCODE_TASK_ENTRY,
 ];

@@ -628,6 +628,21 @@ impl PreparedBuildToolChild {
         task: &str,
         group: Option<RuntimeBuildTaskArgumentGroup<'_>>,
     ) -> Result<Result<(), RuntimeError>, RuntimeError> {
+        if let Some(builtin) = plan.task(task).and_then(|node| node.builtin()) {
+            check()?;
+            let effect = self
+                .runtime
+                .scope(filesystem.run(crate::build_tool::run_builtin_task(
+                    &self.runtime,
+                    plan,
+                    task,
+                    builtin,
+                )))
+                .await
+                .map_err(|error| build_file_error(error.to_string()))?;
+            check()?;
+            return Ok(effect);
+        }
         if plan
             .task(task)
             .is_some_and(|task| task.actions().len() == 0)
