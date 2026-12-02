@@ -43,7 +43,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation =
         faqs: &[BuiltinDocumentationFaq { question: "Why must every step publish a state?", answer: "The state is how the sequence proves what a step produced; even a single static step publishes its equilibrium." }, BuiltinDocumentationFaq { question: "Can a checkpoint feed a downstream step?", answer: "No. Only complete persisted states cross procedure boundaries; checkpoints serve restarts." }],
         links: &[
             BuiltinDocumentationLink { label: "Procedure sequences, observations, and accuracy", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/study-contracts") },
-            BuiltinDocumentationLink { label: "Studies, analyses, and state", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/language/studies-analyses-and-state") },
+            BuiltinDocumentationLink { label: "Studies, analyses, and state", target: BuiltinDocumentationLinkTarget::Documentation("/docs/simulation/studies/studies-analyses-and-state") },
         ],
         implementation: &[BuiltinDocumentationLink { label: "Implementation", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/fea/sequences.rs") }],
         verification: &[

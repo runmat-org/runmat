@@ -57,7 +57,7 @@ const LINKS: &[BuiltinDocumentationLink] = &[
     BuiltinDocumentationLink {
         label: "Inputs, sweeps, and cases",
         target: BuiltinDocumentationLinkTarget::Documentation(
-            "/docs/simulation/language/inputs-sweeps-and-cases",
+            "/docs/simulation/studies/inputs-sweeps-and-cases",
         ),
     },
 ];

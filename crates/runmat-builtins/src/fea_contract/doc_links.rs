@@ -17,7 +17,7 @@ const fn source(label: &'static str, url: &'static str) -> BuiltinDocumentationL
 }
 
 pub const GET_STARTED: BuiltinDocumentationLink =
-    doc("Get started with FEA", "/docs/simulation/get-started");
+    doc("Get started with FEA", "/docs/get-started/first-simulation");
 pub const MODELS: BuiltinDocumentationLink = doc("FEA models", "/docs/simulation/models");
 pub const STUDY_CONTRACTS: BuiltinDocumentationLink =
     doc("Study contracts", "/docs/simulation/study-contracts");
@@ -30,15 +30,15 @@ pub const OPERATION_REFERENCE: BuiltinDocumentationLink = doc(
 );
 pub const OUTPUTS_AND_FIELDS: BuiltinDocumentationLink = doc(
     "Outputs, fields, and observations",
-    "/docs/simulation/language/outputs-fields-and-observations",
+    "/docs/simulation/studies/outputs-fields-and-observations",
 );
 pub const TYPES_AND_UNITS: BuiltinDocumentationLink = doc(
     "Types, units, and expressions",
-    "/docs/simulation/language/types-units-and-expressions",
+    "/docs/rml/values-and-units#types-in-fea-files",
 );
 pub const SWEEPS: BuiltinDocumentationLink = doc(
     "Inputs, sweeps, and cases",
-    "/docs/simulation/language/inputs-sweeps-and-cases",
+    "/docs/simulation/studies/inputs-sweeps-and-cases",
 );
 pub const STRUCTURAL_PHYSICS: BuiltinDocumentationLink =
     doc("Structural physics", "/docs/simulation/physics/structural");

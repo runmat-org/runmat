@@ -15,8 +15,8 @@ In RunMat Desktop, open the project and choose **Convert** when RunMat reports f
 From the command line, run the two converter scripts from a checkout of the RunMat repository, one for design files and one for studies:
 
 ```sh
-node scripts/design/convert-074.mjs path/to/project
-node scripts/fea/convert-074.mjs path/to/project
+node scripts/design/convert.mjs path/to/project
+node scripts/fea/convert.mjs path/to/project
 ```
 
 Each script rewrites the files, the code blocks in Markdown pages, and sources held in Rust and TypeScript string literals. With `--check`, a script writes nothing, lists the files that would change, and exits with status 1 when any would. Comments, blank lines and the layout of unchanged statements stay as they are.
@@ -24,7 +24,7 @@ Each script rewrites the files, the code blocks in Markdown pages, and sources h
 Projects that name materials without declaring them need one more step, once per project:
 
 ```sh
-node scripts/design/convert-074.mjs --only=material_table path/to/project
+node scripts/design/convert.mjs --only=material_table path/to/project
 ```
 
 It writes each material the project names into the project's `materials.module`, with the density, display color and section lining 0.7.2 gave it, so masses, colors and section views don't change. A name 0.7.2 didn't know gets an empty record, such as `material li_ion_cell = {}`; add its `mass_density` to give the part a mass.

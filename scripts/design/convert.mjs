@@ -7,7 +7,7 @@
 // rewrites design files, Markdown code fences and design sources embedded in Rust and
 // TypeScript string literals.
 //
-//   node scripts/design/convert-074.mjs [--check] [--report] <file or folder>…
+//   node scripts/design/convert.mjs [--check] [--report] <file or folder>…
 //
 // `--check` writes nothing and exits 1 when a file would change. Every rule is listed in
 // RULES below; `docs/design/language/converting-to-074.md` is the reader's guide to them.
@@ -2396,7 +2396,7 @@ function main(argv) {
   for (const file of files) {
     if (!/\.(part|assembly|drawing|circuit|layout|module|md|mdx|rs|ts|tsx)$/.test(file)) continue;
     // The converter and its guide show the old forms on purpose.
-    if (file.endsWith('convert-074.mjs') || file.endsWith('converting-to-074.md')) continue;
+    if (file.endsWith('/convert.mjs') || file.endsWith('converting-from-072.md')) continue;
     const text = fs.readFileSync(file, 'utf8');
     const report = [];
     const converted = convertFile(file, text, report);

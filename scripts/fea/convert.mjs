@@ -6,7 +6,7 @@
 // the command line rewrites `.fea` files, `fea` code blocks in Markdown, and `.fea` sources in
 // Rust string literals.
 //
-//   node scripts/fea/convert-074.mjs [--check] <file or folder>…
+//   node scripts/fea/convert.mjs [--check] <file or folder>…
 //
 // `--check` writes nothing and exits 1 when a file would change. Every rule is listed in RULES;
 // `docs/simulation/language/converting-to-074.md` is the reader's guide to them.
@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isMaterialLibrary, materialImportsRule } from '../design/convert-074.mjs';
+import { isMaterialLibrary, materialImportsRule } from '../design/convert.mjs';
 
 /** The rules this converter applies, in order, for the conversion guide. */
 export const RULES = [

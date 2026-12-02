@@ -53,7 +53,7 @@ const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(Constru
     ],
     links: &[
         page("Procedure sequences, observations, and accuracy", "/docs/simulation/study-contracts"),
-        page("Outputs, fields, and observations", "/docs/simulation/language/outputs-fields-and-observations"),
+        page("Outputs, fields, and observations", "/docs/simulation/studies/outputs-fields-and-observations"),
     ],
     implementation: &[source(
         "Runtime implementation",

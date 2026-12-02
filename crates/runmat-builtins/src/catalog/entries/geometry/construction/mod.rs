@@ -67,13 +67,13 @@ const GEOMETRY_GUIDE: BuiltinDocumentationLink = BuiltinDocumentationLink {
 const GEOMETRY_LANGUAGE: BuiltinDocumentationLink = BuiltinDocumentationLink {
     label: "Geometry, models, and assignments",
     target: BuiltinDocumentationLinkTarget::Documentation(
-        "/docs/simulation/language/geometry-models-and-assignments",
+        "/docs/simulation/studies/geometry-models-and-assignments",
     ),
 };
 const FUNCTION_INTEGRATION: BuiltinDocumentationLink = BuiltinDocumentationLink {
     label: "RunMat function integration",
     target: BuiltinDocumentationLinkTarget::Documentation(
-        "/docs/simulation/language/runmat-function-integration",
+        "/docs/rml/calling-matlab#in-a-fea-file",
     ),
 };
 pub(super) const LINKS: &[BuiltinDocumentationLink] =
