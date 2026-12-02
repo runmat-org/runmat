@@ -14,6 +14,8 @@ pub(crate) struct FigurePropertySnapshot {
     pub(crate) tag: String,
     /// UserData resolved in the active Runtime; `None` reads as `[]`.
     pub(crate) user_data: Option<runmat_value::Value>,
+    /// ThemeChangedFcn as authored; '' when none is set.
+    pub(crate) theme_changed_fcn: BuiltinResult<runmat_value::Value>,
     pub(crate) units: FigureUnits,
     pub(crate) waitbar: Option<WaitbarState>,
 }
@@ -392,6 +394,7 @@ fn figure_snapshot_from_registry(
             .user_data
             .as_ref()
             .and_then(|token| token.resolve_in_context(crate::context::legacy::active().as_ref())),
+        theme_changed_fcn: super::figure_theme_callback::authored(state),
         units: state.units,
         waitbar: state.waitbar.clone(),
     })

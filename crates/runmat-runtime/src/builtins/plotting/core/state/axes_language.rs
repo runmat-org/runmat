@@ -3,9 +3,9 @@
 //! renderer.
 
 #[cfg(any(test, feature = "app-ui"))]
-use super::callbacks::lifecycle::LifecycleAction;
+pub(super) use super::callbacks::lifecycle::LifecycleAction;
 #[cfg(not(any(test, feature = "app-ui")))]
-use no_app_ui::LifecycleAction;
+pub(super) use no_app_ui::LifecycleAction;
 
 /// Builds without app UI have no graphics callbacks: Axes ButtonDownFcn,
 /// CreateFcn and DeleteFcn refuse a callable value and never run.
@@ -88,7 +88,7 @@ use runmat_value::Value;
 #[cfg(any(test, feature = "app-ui"))]
 impl LifecycleAction {
     /// The action for a callback value; `None` when the value clears it.
-    fn prepare_optional(
+    pub(super) fn prepare_optional(
         runtime: &RuntimeContext,
         value: &Value,
         name: &'static str,

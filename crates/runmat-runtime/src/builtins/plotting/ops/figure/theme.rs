@@ -75,7 +75,7 @@ impl ThemeEdit {
     }
 }
 
-fn effective(mode: FigureThemeMode) -> FigureThemeMode {
+pub(crate) fn effective(mode: FigureThemeMode) -> FigureThemeMode {
     if !mode.is_auto() {
         return mode;
     }
@@ -140,12 +140,15 @@ impl<'a> Target<'a> {
     async fn set(&self, runtime: Option<&RuntimeContext>, values: &[Value]) -> BuiltinResult<()> {
         let args = FunctionArgumentView::from_slice(values);
         match self {
-            Self::Alias(handle) => properties::set_properties_with_runtime(
-                runtime,
-                properties::PlotHandle::Figure(*handle),
-                args,
-                NAME,
-            ),
+            Self::Alias(handle) => {
+                properties::set_properties_async_with_runtime(
+                    runtime,
+                    properties::PlotHandle::Figure(*handle),
+                    args,
+                    NAME,
+                )
+                .await
+            }
             Self::Selected(value) => {
                 properties::set_receiver_properties_with_runtime(runtime, value, args, NAME)
                     .await?

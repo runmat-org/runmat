@@ -123,6 +123,7 @@ impl FigureUnits {
 #[derive(Debug, Default)]
 pub(crate) struct AppFigureLanguage {
     pub(crate) user_data: Option<runmat_value::Value>,
+    pub(crate) theme_changed: Option<super::super::ThemeChangedCallback>,
     pub(crate) units: FigureUnits,
 }
 

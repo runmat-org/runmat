@@ -59,6 +59,8 @@ theme(other, selected);
 
 `theme(f)` returns a `GraphicsTheme` with `Name` and `BaseColorStyle` properties. `get(f, 'ThemeMode')` reports `'auto'` or `'manual'`. In Desktop, automatic figures and image exports use the application's current palette. With the native CLI, set `RUNMAT_PLOT_THEME=light` before starting RunMat to use a light startup palette for figures and exports. An explicit figure palette leaves the application appearance, fonts, and layout unchanged.
 
+Set `f.ThemeChangedFcn` to run code after `theme`, `f.Theme = ...` or `set(f, 'Theme', ...)` changes the palette a figure shows. A function handle receives the figure and a `ThemeChangedData` event with `Theme`, `PreviousTheme`, `Source` and `EventName`. Setting the palette the figure already shows runs nothing. A figure in `ThemeMode` `'auto'` follows the host palette: when the host switches between light and dark, the callback runs the next time the session processes graphics callbacks, as a button press callback does (for example during `drawnow`).
+
 ## Handle Resolution
 
 ```mermaid
