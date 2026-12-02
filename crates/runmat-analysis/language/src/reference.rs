@@ -14,7 +14,6 @@ pub const FEA_LANGUAGE_REFERENCE_IDS: &[&str] = &[
     "fea/language/reference/declarations.md",
     "fea/language/reference/procedures.md",
     "fea/language/reference/operations-and-output-queries.md",
-    "fea/language/diagnostics-and-tooling.md",
 ];
 
 pub fn reference_document(id: &str) -> Option<&'static ReferenceDocument> {

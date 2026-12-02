@@ -2522,7 +2522,7 @@
       ],
       "requirements": [],
       "docs": [
-        "language/types-units-and-expressions.md"
+        "../design/rml/values-and-units.md"
       ]
     },
     {
@@ -2543,7 +2543,7 @@
       "requirements": [],
       "docs": [
         "language/reference/grammar.md",
-        "language/types-units-and-expressions.md"
+        "../design/rml/values-and-units.md"
       ]
     },
     {
@@ -2842,7 +2842,7 @@
       ],
       "requirements": [],
       "docs": [
-        "language/types-units-and-expressions.md"
+        "../design/rml/values-and-units.md"
       ]
     },
     {

@@ -1,6 +1,6 @@
 ---
-description: In RunMat Model Language (RML), a file names every other design it uses through an import at the top of the file. Import forms, folders and +package folders, aliases, pins and errors.
-keywords: [modules, folders, use, packages, +package, imports, name resolution, design reuse, libraries, monorepo CAD]
+description: In RunMat Model Language (RML), a file names every other design, material, module, study declaration and MATLAB function it uses through an import at the top of the file. Import forms, folders and +package folders, aliases, pins, .fea modules and errors.
+keywords: [.fea modules, material import, composition, source identity, modules, folders, use, packages, +package, imports, name resolution, design reuse, libraries, monorepo CAD]
 ---
 # Imports, modules and materials
 
@@ -165,7 +165,7 @@ input wall_t : length = 3 mm
 profile rect_20 : rect_tube = { width = 20 mm, height = 20 mm, wall = 1.5 mm }
 ```
 
-```
+```text
 import { wall_t, rect_20 } from "//lib/shop.module"
 
 part stand {
@@ -236,6 +236,127 @@ assembly by_file {
 ## Printing and edits
 
 Structured edits from the editor's commands and the agent reprint an assembly or drawing in the forms above.
+
+## Studies: .fea files as modules
+
+Each `.fea` file is a module. A module may declare several geometries, meshes, models, studies, sweeps and execution policies. Materials live in `.module` files, which a study imports from. There is no one-study-per-file rule and no file-wide include.
+
+A top-level declaration has a kind, a name and a body:
+
+```fea fragment
+mesh bracket on geometry.bracket {
+    tetrahedra {
+        order = quadratic
+        target_size = 5 mm
+        maximum_deviation = 0.1 mm
+    }
+}
+```
+
+[References in .fea files](/docs/rml/names-and-selectors#references-in-fea-files) covers how declarations are named.
+
+### Import declarations by name
+
+An import lists the names it takes from another file:
+
+```fea
+import { bracket } from "./geometry/bracket.fea"
+import { aluminum, steel } from "./materials/library.module"
+import { mounting as base_mounting } from "./models/mounting.fea"
+```
+
+From a `.fea` file, an imported name brings in every top-level declaration of that name in the file, each in its own namespace. If `bracket.fea` declares both `geometry bracket` and `mesh bracket`, the first line above makes `geometry.bracket` and `mesh.bracket` available. References keep the namespace, as they do for local declarations: `material.aluminum`, `model.base_mounting`.
+
+`name as alias` gives the name a different local name in every namespace. The third line makes the imported model available as `model.base_mounting`.
+
+The import takes only the names it lists. In a `.fea` file, imports precede local declarations, and there are no wildcard imports. Each path appears on one import line, which lists every name taken from that file.
+
+Paths are resolved relative to the importing file and must remain inside the admitted project or dependency source graph. The check reports an error for a name the file does not declare, an import cycle, a path outside the project, and source bytes that changed after the project revision was frozen.
+
+0.7.2 files named a kind on each import, as in `import material aluminum from "./aluminum.fea"`. That form is an error in 0.7.3, and the message gives the import to write in its place. The [converter](/docs/rml/converting-from-072) rewrites these lines.
+
+### Materials in a study
+
+A study's materials are declared in a `.module` file and imported by name:
+
+```module file=materials.module
+/// Aluminum 6061-T6, rolled plate
+material aluminum_6061 = {
+    mass_density = 2700 kg/m^3
+    elastic = { youngs_modulus = 68.9 GPa, poisson_ratio = 0.33 }
+}
+```
+
+```fea fragment
+import { aluminum_6061 } from "./materials.module"
+
+model bracket {
+    assign material.aluminum_6061 to geometry.part.region.body
+}
+```
+
+The study names each material `material.<name>`, as it would a local declaration, and `name as alias` gives it a local name. The check reports a name the module does not export, a `private` material, a name that is not a material (an `input` or a `profile`) and an `extends` cycle at the import. A property the module writes with the wrong dimension is reported in the module. Parts, assemblies and circuits read the same `.module` files, so a material declared once has the same properties in a design and in a study.
+
+A `material` declaration in a `.fea` file is an error in 0.7.3, and the message gives the module form to write. A material read from the study's CAD file, `material x from geometry.g.cad_material("…") { … }`, stays in the study, because it names the study's geometry. The [converter](/docs/rml/converting-from-072) moves materials into `.module` files.
+
+### A MATLAB function in a study
+
+A study imports a function defined in a `.m` file the same way:
+
+```fea
+import { impactPulse } from "./impactPulse.m"
+```
+
+The `.m` extension makes the name a RunMat function. A study names the function by its bare name, without a namespace:
+
+```fea
+generated by impactPulse {
+    arguments { peak = 1 kN }
+}
+```
+
+The file must provide the named function entrypoint with a compatible typed signature. A script, an ambiguous definition, unapproved effects, or a changed source digest fails before numerical execution. Writing `function.impactPulse` is an error that names the bare form. See [In a .fea file](/docs/rml/calling-matlab#in-a-fea-file) for generated signals and geometry.
+
+A function cannot take the name of a `.fea` word, such as `linear`, `static` or `mm`, because a bare word keeps one meaning in every `.fea` file. Import such a function under another name:
+
+```fea
+import { linear as linear_ramp } from "./linear.m"
+```
+
+### A part or assembly in a study
+
+A geometry reads a RunMat MCAD part or assembly through an import:
+
+```fea
+import { arm_study } from "./arm_study.assembly"
+
+geometry arm {
+    design = arm_study
+    region arm : solid { select name "arm"; expect exactly_one }
+}
+```
+
+A `.part` or `.assembly` path imports the design that file declares, and the import must list that design's name. `arm_study.assembly` declares `assembly arm_study`, so the import lists `arm_study`. With `as`, the geometry uses the local name: `import { arm_study as arm } from "./arm_study.assembly"` and `design = arm`. The geometry's `design` field takes the name, not a path, and the geometry writes no `units`.
+
+A design import binds the name in the importing file only. Another `.fea` file that needs the design imports it from its `.part` or `.assembly` file. 0.7.2 files named the design file with `file = "./arm_study.assembly"`. That form is an error in 0.7.3, and the message gives the import and `design` field to write. STEP, IGES and BREP files keep `file = "…"`. See [Parts and assemblies](/docs/simulation/geometry#parts-and-assemblies) for how the study reads the design.
+
+### Composition is explicit
+
+A model may include another model:
+
+```fea
+import { mounting } from "./mounting.fea"
+
+model bracket {
+    include model.mounting
+}
+```
+
+Inputs on the included model are bound by name. Composition retains the defining module for every object and rejects cycles, duplicate physical ownership, and conflicting assignments. Source order does not define precedence.
+
+### Source identity
+
+The compiler records each logical module path, source digest, declaration span, imported symbol, and resolved dependency. The digests include each `.module` the study imports materials from and each module or part read to resolve them, so a change to a material changes the study's identity. Workers receive the resulting typed contracts and content-addressed artifacts; they do not receive source text and do not resolve imports again.
 
 ## Boards and their circuits
 

@@ -729,7 +729,7 @@
         "drawing file format"
       ],
       "group": "MCAD reference",
-      "order": -1,
+      "order": 0,
       "narrative": "docs/design/mcad/files.md",
       "examples": [],
       "related_topics": [
@@ -763,7 +763,7 @@
         "sketch solver"
       ],
       "group": "MCAD reference",
-      "order": 0,
+      "order": 1,
       "narrative": "docs/design/mcad/part/sketches.md",
       "examples": [],
       "related_topics": [
@@ -809,7 +809,7 @@
         "datum planes"
       ],
       "group": "MCAD reference",
-      "order": 1,
+      "order": 2,
       "narrative": "docs/design/mcad/part/features.md",
       "examples": [],
       "related_topics": [
@@ -849,7 +849,7 @@
         "links"
       ],
       "group": "MCAD reference",
-      "order": 2,
+      "order": 3,
       "narrative": "docs/design/mcad/part/regions-and-publish.md",
       "examples": [],
       "related_topics": [
@@ -885,7 +885,7 @@
         "family of parts"
       ],
       "group": "MCAD reference",
-      "order": 3,
+      "order": 4,
       "narrative": "docs/design/mcad/part/configurations.md",
       "examples": [],
       "related_topics": [
@@ -927,7 +927,7 @@
         "degrees of freedom"
       ],
       "group": "MCAD reference",
-      "order": 4,
+      "order": 5,
       "narrative": "docs/design/mcad/assembly/mates.md",
       "examples": [],
       "related_topics": [
@@ -963,7 +963,7 @@
         "skip instances"
       ],
       "group": "MCAD reference",
-      "order": 5,
+      "order": 6,
       "narrative": "docs/design/mcad/assembly/patterns-and-mirrors.md",
       "examples": [],
       "related_topics": [
@@ -995,7 +995,7 @@
         "sketch in an assembly"
       ],
       "group": "MCAD reference",
-      "order": 6,
+      "order": 7,
       "narrative": "docs/design/mcad/assembly/sketches.md",
       "examples": [],
       "related_topics": [
@@ -1027,7 +1027,7 @@
         "assembly-level machining"
       ],
       "group": "MCAD reference",
-      "order": 6,
+      "order": 7,
       "narrative": "docs/design/mcad/assembly/features.md",
       "examples": [],
       "related_topics": [
@@ -1058,7 +1058,7 @@
         "service view"
       ],
       "group": "MCAD reference",
-      "order": 7,
+      "order": 8,
       "narrative": "docs/design/mcad/assembly/exploded-views.md",
       "examples": [],
       "related_topics": [
@@ -1092,7 +1092,7 @@
         "acceleration"
       ],
       "group": "MCAD reference",
-      "order": 7,
+      "order": 8,
       "narrative": "docs/design/mcad/assembly/motion.md",
       "examples": [],
       "related_topics": [
@@ -1128,7 +1128,7 @@
         "third angle projection"
       ],
       "group": "MCAD reference",
-      "order": 8,
+      "order": 9,
       "narrative": "docs/design/mcad/drawing/views-and-annotations.md",
       "examples": [],
       "related_topics": [
@@ -1165,7 +1165,7 @@
         "draft analysis"
       ],
       "group": "MCAD reference",
-      "order": 9,
+      "order": 10,
       "narrative": "docs/design/mcad/evaluate.md",
       "examples": [],
       "related_topics": [
@@ -1204,7 +1204,7 @@
         "CAD interoperability"
       ],
       "group": "MCAD reference",
-      "order": 10,
+      "order": 11,
       "narrative": "docs/design/mcad/import-export.md",
       "examples": [],
       "related_topics": [
@@ -1244,7 +1244,7 @@
         "what-if"
       ],
       "group": "MCAD reference",
-      "order": 11,
+      "order": 12,
       "narrative": "docs/design/mcad/scripting.md",
       "examples": [],
       "related_topics": [
@@ -1431,7 +1431,7 @@
         "code-first PCB"
       ],
       "group": "ECAD reference",
-      "order": -1,
+      "order": 0,
       "narrative": "docs/design/ecad/files.md",
       "examples": [],
       "related_topics": [
@@ -1462,7 +1462,7 @@
         "hierarchy"
       ],
       "group": "ECAD reference",
-      "order": 0,
+      "order": 1,
       "narrative": "docs/design/ecad/circuit/sheets-and-channels.md",
       "examples": [],
       "related_topics": [
@@ -1498,7 +1498,7 @@
         "component properties"
       ],
       "group": "ECAD reference",
-      "order": 1,
+      "order": 2,
       "narrative": "docs/design/ecad/circuit/components-and-parts.md",
       "examples": [],
       "related_topics": [
@@ -1535,7 +1535,7 @@
         "clearance"
       ],
       "group": "ECAD reference",
-      "order": 2,
+      "order": 3,
       "narrative": "docs/design/ecad/circuit/nets-and-classes.md",
       "examples": [],
       "related_topics": [
@@ -1569,7 +1569,7 @@
         "build options"
       ],
       "group": "ECAD reference",
-      "order": 3,
+      "order": 4,
       "narrative": "docs/design/ecad/circuit/variants.md",
       "examples": [],
       "related_topics": [
@@ -1605,7 +1605,7 @@
         "CI"
       ],
       "group": "ECAD reference",
-      "order": 4,
+      "order": 5,
       "narrative": "docs/design/ecad/circuit/rules-and-checks.md",
       "examples": [],
       "related_topics": [
@@ -1643,7 +1643,7 @@
         "simulation in CI"
       ],
       "group": "ECAD reference",
-      "order": 5,
+      "order": 6,
       "narrative": "docs/design/ecad/circuit/simulation.md",
       "examples": [],
       "related_topics": [
@@ -1683,7 +1683,7 @@
         "length matching"
       ],
       "group": "ECAD reference",
-      "order": 6,
+      "order": 7,
       "narrative": "docs/design/ecad/layout.md",
       "examples": [],
       "related_topics": [
@@ -1723,7 +1723,7 @@
         "fabrication presets"
       ],
       "group": "ECAD reference",
-      "order": 7,
+      "order": 8,
       "narrative": "docs/design/ecad/fabrication.md",
       "examples": [],
       "related_topics": [
@@ -1756,7 +1756,7 @@
         "migrate PCB design"
       ],
       "group": "ECAD reference",
-      "order": 8,
+      "order": 9,
       "narrative": "docs/design/ecad/import.md",
       "examples": [],
       "related_topics": [
@@ -1791,7 +1791,7 @@
         "embedded part definitions"
       ],
       "group": "ECAD reference",
-      "order": 9,
+      "order": 10,
       "narrative": "docs/design/ecad/parts-library.md",
       "examples": [],
       "related_topics": [
@@ -1830,7 +1830,7 @@
         "library .circuit"
       ],
       "group": "ECAD reference",
-      "order": 10,
+      "order": 11,
       "narrative": "docs/design/ecad/footprints.md",
       "examples": [],
       "related_topics": [

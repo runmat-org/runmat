@@ -1,6 +1,6 @@
 ---
 description: How RunMat Model Language (RML) files name faces, edges, bodies, occurrences, pins and nets so references survive edits. Generation names, relational selectors, regions, published names and canonical IDs.
-keywords: [topological naming, face selection, edge selection, canonical names, regions, published names, occurrence paths, designators, pin references, net names]
+keywords: [.fea references, namespaces, topological naming, face selection, edge selection, canonical names, regions, published names, occurrence paths, designators, pin references, net names]
 ---
 # Names, references and selectors
 
@@ -135,6 +135,29 @@ A circuit names connections by component and pin:
 | `"instance.ch.VIN#2"` | that port on one channel of a repeated instance |
 
 A net inside a repeated sheet takes its instance path: the `FBK` net of the first copy of `ch` is `/ch[0]/FBK` on the board.
+
+## References in .fea files
+
+A `.fea` reference names a declaration and, where it applies, an owned member. Every segment is checked:
+
+```fea fragment
+geometry.bracket
+geometry.bracket.region.support
+material.aluminum
+model.bracket.constraint.fixed_support
+model.response_spectrum.design
+load_case.service
+analysis.static.state.basis
+analysis.static.field.node.displacement
+output.peak_stress
+input.service_load
+```
+
+Namespaces are explicit in references. `mesh.bracket` cannot be confused with the geometry `geometry.bracket` it meshes, or with a model that happens to use the same local name. Nested declarations use their owning namespace, such as `geometry.bracket.region.mounting_face` or `model.bracket.constraint.fixed_support`.
+
+References resolve through lexical scope and the module's imports. An unresolved or ambiguous reference is a check error; nothing is looked up by string at solve time.
+
+Names are identities, not display labels. Rename a declaration through the language server so its references change with it; see [Renaming](/docs/rml/tools#renaming).
 
 ## Canonical IDs
 

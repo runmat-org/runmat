@@ -90,7 +90,7 @@ type              = name ("<" name ">")?                             (* force, r
 name              = identifier | keyword
 ```
 
-A unit follows a number (`8 mm`), a list (`[0, 0, -100000] Pa`) or a parenthesized group. The unit symbols are listed in the [units table](../types-units-and-expressions.md#units).
+A unit follows a number (`8 mm`), a list (`[0, 0, -100000] Pa`) or a parenthesized group. The unit symbols are listed in the [units table](/docs/rml/values-and-units#fea-files).
 
 ## Lexical rules
 

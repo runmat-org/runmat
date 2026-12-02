@@ -93,7 +93,7 @@ model shaker_test {
 }
 ```
 
-RunMat samples the wrapper at the times the signal declares, in SI units. [MATLAB functions in .fea files](/docs/rml/files/fea/runmat-function-integration) describes generated signals, spectra and geometry.
+RunMat samples the wrapper at the times the signal declares, in SI units. [Calling MATLAB from RML: In a .fea file](/docs/rml/calling-matlab#in-a-fea-file) describes generated signals, spectra and geometry.
 
 ## Read next
 

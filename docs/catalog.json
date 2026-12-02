@@ -298,14 +298,6 @@
       "path": "docs/simulation/language/index.md"
     },
     {
-      "id": "doc:fea/language/files-modules-and-imports",
-      "path": "docs/simulation/language/files-modules-and-imports.md"
-    },
-    {
-      "id": "doc:fea/language/types-units-and-expressions",
-      "path": "docs/simulation/language/types-units-and-expressions.md"
-    },
-    {
       "id": "doc:fea/language/geometry-models-and-assignments",
       "path": "docs/simulation/language/geometry-models-and-assignments.md"
     },
@@ -324,14 +316,6 @@
     {
       "id": "doc:fea/language/execution-parallel-and-distributed",
       "path": "docs/simulation/language/execution-parallel-and-distributed.md"
-    },
-    {
-      "id": "doc:fea/language/runmat-function-integration",
-      "path": "docs/simulation/language/runmat-function-integration.md"
-    },
-    {
-      "id": "doc:fea/language/diagnostics-and-tooling",
-      "path": "docs/simulation/language/diagnostics-and-tooling.md"
     },
     {
       "id": "doc:fea/language/guides/first-static-study",

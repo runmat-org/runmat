@@ -27,7 +27,7 @@ export const DESIGN_PREFIXES = ["/docs/rml", "/docs/mcad", "/docs/ecad", "/docs/
 /** Fence languages the docs test compiles (the file extensions). */
 export const DESIGN_LANGUAGES = ["part", "assembly", "drawing", "circuit", "circuit.layout"];
 /** Other fences a design page may hold: MATLAB, `.fea`, shell commands, JSON and plain text. */
-const OTHER_LANGUAGES = ["matlab", "fea", "sh", "json", "text", "toml", "mermaid"];
+const OTHER_LANGUAGES = ["module", "matlab", "fea", "sh", "json", "text", "toml", "mermaid"];
 const FENCE_ATTRIBUTES = ["file", "fragment", "pending", "fails", "m", "occt"];
 
 export const hasDesignDocs = source => existsSync(join(source, DESIGN_ROOT, "manual.json"));
@@ -104,6 +104,9 @@ export function designDocsProblems(source) {
             problem("docs/design/manual.json", 0, "group-order", `group \`${group}\` is split; keep a group's topics together`);
     const narratives = new Set(manual.topics.map(topic => topic.narrative));
     const pending = new Map(ledger.capabilities.map(row => [row.id, row]));
+    // The RML pages also flag `.fea` features, whose rows live in docs/simulation/ledger.json (docs-lint checks those).
+    const simulationLedger = join(source, "docs/simulation/ledger.json");
+    const simulationPending = new Set(existsSync(simulationLedger) ? readJson(simulationLedger).capabilities.filter(row => row.status === "pending").map(row => row.id) : []);
     const flagged = new Set();
     const clips = new Map();
     for (const clip of loadDesign(source).clips.clips) {
@@ -125,7 +128,7 @@ export function designDocsProblems(source) {
             for (const key of Object.keys(block.attributes))
                 if (!FENCE_ATTRIBUTES.includes(key)) problem(path, block.line, "fence-attribute", `unknown fence attribute \`${key}\``);
             if (typeof block.attributes.pending === "string") flagged.add(block.attributes.pending);
-            if (typeof block.attributes.pending === "string" && pending.get(block.attributes.pending)?.status !== "pending")
+            if (typeof block.attributes.pending === "string" && pending.get(block.attributes.pending)?.status !== "pending" && !simulationPending.has(block.attributes.pending))
                 problem(path, block.line, "pending-unknown", `\`${block.attributes.pending}\` is not a pending row of docs/design/ledger.json`);
         }
         for (const link of links(text)) {
@@ -133,7 +136,7 @@ export function designDocsProblems(source) {
             if (flag) {
                 flagged.add(flag[1]);
                 if (link.text !== "not yet in the current release") problem(path, link.line, "pending-text", "a pending flag reads exactly `not yet in the current release`");
-                if (pending.get(flag[1])?.status !== "pending") problem(path, link.line, "pending-unknown", `\`${flag[1]}\` is not a pending row of docs/design/ledger.json`);
+                if (pending.get(flag[1])?.status !== "pending" && !simulationPending.has(flag[1])) problem(path, link.line, "pending-unknown", `\`${flag[1]}\` is not a pending row of docs/design/ledger.json or docs/simulation/ledger.json`);
                 continue;
             }
             if (/^(https?:|mailto:|#)/.test(link.target)) continue;

@@ -106,7 +106,7 @@ Publishing frames from the parts (`mate_connector` features) keeps an assembly's
 
 The command writes, for example:
 
-```
+```text
 connector mount = { occurrence = [{ name = block }], anchor = { anchor = published, name = mate_face1 }, offset = { translation = [0 mm, 0 mm, 5 mm], rotation = { rotation = axis_angle, axis = [0, 0, 1], angle = 90 deg } }, flip = true }
 ```
 
@@ -116,7 +116,7 @@ The Outline lists the connectors under **Mate connectors**, each with its compon
 
 An assembly publishes frames for the assemblies that use it, as a part does. A parent mates to a published name with `{ anchor = published, name = <name> }` on a connector of the sub-assembly occurrence, so the parent keeps working when the sub-assembly's insides change.
 
-```
+```text
 publish mount = { target = { publishes = connector, connector = flange_c1 } }
 publish body = { target = { publishes = occurrence, path = [{ name = housing }] } }
 ```

@@ -14,7 +14,7 @@
       "enum": ["structural", "thermal", "electromagnetic", "acoustic", "fluid", "thermomechanical", "electrothermal", "conjugate-heat-transfer", "fluid-structure-interaction", "language", "geometry", "meshing", "execution", "results", "tooling"]
     },
     "release": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
-    "docPath": { "type": "string", "pattern": "^[a-z0-9][a-z0-9/_.-]*\\.md$", "description": "Path under docs/simulation." },
+    "docPath": { "type": "string", "pattern": "^(\\.\\./design/rml/)?[a-z0-9][a-z0-9/_.-]*\\.md$", "description": "Path under docs/simulation, or a shared RML page under docs/design/rml written as ../design/rml/<page>.md." },
     "strings": { "type": "array", "items": { "type": "string", "minLength": 1 } },
     "envelopeBlock": {
       "type": "object",

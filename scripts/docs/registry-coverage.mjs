@@ -21,14 +21,14 @@ export const REGISTRIES = [
         source: "crates/runmat-types/src/physical/parse.rs",
         from: /^fn unit\(symbol: &str\)/m, to: /^#\[cfg\(test\)\]/m,
         pattern: ARM,
-        docs: ["language/types-units-and-expressions.md"],
+        docs: ["../design/rml/values-and-units.md"],
     },
     {
         id: "types",
         source: "crates/runmat-analysis/language/src/semantic/type_syntax.rs",
         from: /^pub fn parse_type_syntax/m, to: /^fn known_quantity/m,
         pattern: ARM,
-        docs: ["language/types-units-and-expressions.md"],
+        docs: ["../design/rml/values-and-units.md"],
     },
     {
         id: "field locations",

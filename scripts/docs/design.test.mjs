@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import Ajv from "ajv";
-import { collectDesign, designDocsProblems, designStatusPage, loadDesign } from "./design.mjs";
+import { DESIGN_PREFIXES, collectDesign, designDocsProblems, designStatusPage, loadDesign } from "./design.mjs";
 
 const source = resolve(import.meta.dirname, "../..");
 
@@ -27,7 +27,7 @@ test("the design docs lint clean and the manual and ledger match their schemas",
     const validate = validator();
     validate("design-manual", manual);
     validate("design-ledger", ledger);
-    for (const topic of manual.topics) assert.match(topic.route, /^\/docs\/(design-language|mcad|ecad)(\/|$)/);
+    for (const topic of manual.topics) assert.ok(DESIGN_PREFIXES.some(prefix => topic.route === prefix || topic.route.startsWith(prefix + "/")), topic.route);
 });
 
 test("the export writes design/manual.json, design/ledger.json and every page", () => {
