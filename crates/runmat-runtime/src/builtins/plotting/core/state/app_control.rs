@@ -1822,7 +1822,7 @@ fn commit_control_update<T>(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
-    let wakeups = latch_control_waiters(state, source, scene.figure(), slot, language_before);
+    let wakeups = latch_control_waiters(state, source, scene.figure(), Some(slot), language_before);
     drop(guard);
     #[cfg(any(
         test,
@@ -1844,7 +1844,7 @@ fn latch_control_waiters(
     state: &mut FigureState,
     before: &Figure,
     after: &Figure,
-    committed: u32,
+    committed: Option<u32>,
     mut committed_language: Option<wait::LanguageSnapshot>,
 ) -> Vec<wait::ControlWakeups> {
     let mut ready = Vec::new();
@@ -1866,7 +1866,7 @@ fn latch_control_waiters(
         // The committed control may change only language properties (Tag,
         // HandleVisibility, edit-field Value); siblings change only frames
         // (a grouped radio selection), so their language is unchanged.
-        let language = if frame.slot == committed {
+        let language = if committed == Some(frame.slot) {
             committed_language.take()
         } else if previous != frame {
             entry.waiters.capture_language(&entry.properties)
@@ -2376,7 +2376,7 @@ impl Drop for UnreturnedControl<'_> {
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32")
             ))]
-            let wakeups = latch_control_waiters(state, &original, &restored);
+            let wakeups = latch_control_waiters(state, &original, &restored, None, None);
             #[cfg(not(any(
                 test,
                 all(feature = "gui", not(target_arch = "wasm32")),
