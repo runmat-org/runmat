@@ -71,8 +71,11 @@ fn implicit_ans_has_one_current_scope_binding_only_after_value_expression() {
             "{source}"
         );
     }
+    // With no earlier value expression, `ans` is an ordinary unbound name:
+    // MATLAB looks it up when the statement runs.
     let ast = runmat_parser::parse("ans + 1\n").unwrap();
-    assert!(lower(&ast, &LoweringContext::empty()).is_err());
+    let result = lower(&ast, &LoweringContext::empty()).unwrap();
+    assert_runtime_name_lookup(&result, "ans");
     for incoming in [false, true] {
         let variables = if incoming {
             HashMap::from([("ans".to_owned(), 3)])

@@ -2920,13 +2920,25 @@ fn execute_request_path_error_returns_resolved_source_context() {
         response.source_context.identity,
         Some(abi::SourceIdentity::PathAndContentHash { .. })
     ));
-    let err = response.result.expect_err("undefined name should fail");
-    // MATLAB resolves the bare name when the statement runs.
-    let RunError::Runtime(err) = err else {
-        panic!("expected a run-time error for an undefined path source name");
-    };
-    assert_eq!(err.identifier(), Some("MATLAB:UndefinedFunction"));
-    assert!(err.span.is_some(), "run-time error should carry a span");
+    // MATLAB resolves the bare name when the statement runs, so the failure
+    // is a run-time diagnostic on the outcome.
+    let outcome = response
+        .result
+        .expect("runtime failures are returned as outcome diagnostics");
+    let diagnostic = outcome
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.severity == abi::DiagnosticSeverity::Error)
+        .expect("undefined name should fail");
+    assert_eq!(diagnostic.code, "MATLAB:UndefinedFunction");
+    assert_eq!(
+        diagnostic.message,
+        "Unrecognized function or variable 'missing_name_for_source_context'."
+    );
+    assert!(
+        diagnostic.span.is_some(),
+        "run-time error should carry a span"
+    );
 }
 
 #[test]
@@ -6897,12 +6909,15 @@ fn execute_path_request_bare_non_loader_identifier_does_not_probe_constructor_wi
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source_path = tmp.path().join("main.m");
-    let err = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
-        .expect_err("bare C should fail as an undefined name, not import ambiguity");
-    let RunError::Runtime(err) = err else {
-        panic!("expected a run-time undefined-name error");
-    };
-    assert_eq!(err.identifier(), Some("MATLAB:UndefinedFunction"));
+    let outcome = execute_path_request(&mut session, source_path.to_string_lossy().as_ref())
+        .expect("runtime failures are returned as outcome diagnostics");
+    let diagnostic = outcome
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.severity == abi::DiagnosticSeverity::Error)
+        .expect("bare C should fail as an undefined name, not import ambiguity");
+    assert_eq!(diagnostic.code, "MATLAB:UndefinedFunction");
+    assert_eq!(diagnostic.message, "Unrecognized function or variable 'C'.");
 }
 
 #[test]
@@ -13015,7 +13030,7 @@ fn run_missing_file_and_output_errors_are_catchable() {
         &outcome,
         "missing_after_run_err",
         &runmat_value::Value::CharArray(runmat_value::CharArray::new_row(
-            "RunMat:UndefinedVariable"
+            "MATLAB:UndefinedFunction"
         ))
     ));
     assert!(

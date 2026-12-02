@@ -31,12 +31,18 @@ fn workspace_member_assignment_initializes_only_unassigned_roots() {
                 let result = execute_text_request_for_testing(&mut session, source).unwrap();
                 assert!(result.error.is_none(), "{source}: {:?}", result.error);
             }
-            let result = execute_text_request_for_testing(&mut session, "neverAssigned.field")
-                .expect_err("ordinary reads must not create structures");
-            assert!(
-                matches!(result, runmat_core::RunError::Semantic(error)
-                    if error.identifier.as_deref() == Some("RunMat:UndefinedVariable")),
-                "ordinary undefined reads retain their semantic diagnostic"
+            // Ordinary reads must not create structures. MATLAB reports the
+            // undefined root name when the statement runs.
+            let result =
+                execute_text_request_for_testing(&mut session, "neverAssigned.field").unwrap();
+            let error = result
+                .error
+                .as_ref()
+                .expect("ordinary reads must not create structures");
+            assert_eq!(error.identifier(), Some("MATLAB:UndefinedFunction"));
+            assert_eq!(
+                error.message(),
+                "Unrecognized function or variable 'neverAssigned'."
             );
             let result =
                 execute_text_request_for_testing(&mut session, "number = 7; number.field = 1;")

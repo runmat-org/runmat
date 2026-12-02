@@ -452,19 +452,13 @@ async fn handle_prepared_user_call_with_output_use(
     }
 }
 
-/// MATLAB R2026a's error for a name that is neither a variable nor a function
-/// when the statement runs.
+/// Keeps the call's source span on MATLAB's unrecognized-name error.
 fn unrecognized_name_error(error: RuntimeError, name: &str) -> RuntimeError {
-    let mut builder =
-        runmat_runtime::build_runtime_error(format!("Unrecognized function or variable '{name}'."))
-            .with_identifier("MATLAB:UndefinedFunction")
-            .with_failure_origin(
-                runmat_runtime::runtime_error::RuntimeFailureOrigin::LanguageEvaluation,
-            );
-    if let Some(span) = error.span.clone() {
-        builder = builder.with_span(span);
+    let mut unrecognized = runmat_runtime::runtime_error::unrecognized_name_error(name);
+    if unrecognized.span.is_none() {
+        unrecognized.span = error.span.clone();
     }
-    builder.build()
+    unrecognized
 }
 
 async fn handle_prepared_user_call_with_output_use_inner(

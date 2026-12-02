@@ -60,9 +60,8 @@ fn datetime_comparisons_and_format_assignment_work() {
     )
     .unwrap();
 
-    assert!(vars
-        .iter()
-        .any(|value| matches!(value, Value::Num(n) if (*n - 1.0).abs() < f64::EPSILON)));
+    // MATLAB's datetime relational operators return logical values.
+    assert!(vars.iter().any(|value| matches!(value, Value::Bool(true))));
     assert!(vars.iter().any(|value| match value {
         Value::CharArray(array) => {
             let rendered: String = runmat_value::decode_utf16_code_units(array.data())
@@ -78,10 +77,13 @@ fn datetime_addition_and_subtraction_return_day_deltas() {
     let vars = execute_source(
         "t0 = datetime(2024, 4, 9); \
          t1 = t0 + 7; \
-         delta = t1 - t0;",
+         delta = t1 - t0; \
+         assert(isduration(delta) && days(delta) == 7); \
+         deltaDays = days(delta);",
     )
     .unwrap();
 
+    // MATLAB returns the elapsed time between two datetimes as a duration.
     assert!(vars
         .iter()
         .any(|value| matches!(value, Value::Num(n) if (*n - 7.0).abs() < f64::EPSILON)));
@@ -92,10 +94,13 @@ fn datetime_subtraction_between_scalars_uses_object_overload_path() {
     let vars = execute_source(
         "t0 = datetime(2024, 4, 9); \
          t1 = datetime(2024, 4, 16); \
-         delta = t1 - t0;",
+         delta = t1 - t0; \
+         assert(isduration(delta) && days(delta) == 7); \
+         deltaDays = days(delta);",
     )
     .unwrap();
 
+    // MATLAB returns the elapsed time between two datetimes as a duration.
     assert!(vars
         .iter()
         .any(|value| matches!(value, Value::Num(n) if (*n - 7.0).abs() < f64::EPSILON)));

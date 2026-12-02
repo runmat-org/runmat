@@ -3,7 +3,7 @@
 // runmat-runtime wasm binary per test file with zero executable tests.
 #![cfg(not(target_arch = "wasm32"))]
 
-use runmat_core::{CompatMode, ExecutionStreamKind, RunError, RunMatSession};
+use runmat_core::{CompatMode, ExecutionStreamKind, RunMatSession};
 use runmat_gc::gc_test_context;
 use runmat_value::Value;
 use std::path::{Path, PathBuf};
@@ -28,6 +28,20 @@ fn isolate_plot_test() -> runmat_runtime::builtins::plotting::PlotTestLockGuard 
     let guard = runmat_runtime::builtins::plotting::lock_plot_test_context();
     runmat_runtime::builtins::plotting::reset_plot_state();
     guard
+}
+
+/// MATLAB R2026a: reading a name that is neither a variable nor a function
+/// (for example after `clear x`) raises "Unrecognized function or variable"
+/// when the statement runs.
+fn assert_unrecognized_name(engine: &mut RunMatSession, name: &str) {
+    let result = runmat_core::execute_text_request_for_testing(engine, name)
+        .expect("an undefined name is a run-time error");
+    let error = result.error.as_ref().expect("undefined name should fail");
+    assert_eq!(error.identifier(), Some("MATLAB:UndefinedFunction"));
+    assert_eq!(
+        error.message(),
+        format!("Unrecognized function or variable '{name}'.")
+    );
 }
 
 #[test]
@@ -129,11 +143,7 @@ fn clear_command_clears_workspace_state() {
     assert!(result.workspace.full);
     assert!(result.workspace.values.is_empty());
 
-    let err = runmat_core::execute_text_request_for_testing(&mut engine, "x").unwrap_err();
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic undefined-variable error");
-    };
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
+    assert_unrecognized_name(&mut engine, "x");
 }
 
 #[test]
@@ -147,11 +157,7 @@ fn clear_all_command_form_clears_workspace_state() {
     assert!(result.workspace.full);
     assert!(result.workspace.values.is_empty());
 
-    let err = runmat_core::execute_text_request_for_testing(&mut engine, "y").unwrap_err();
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic undefined-variable error");
-    };
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
+    assert_unrecognized_name(&mut engine, "y");
 }
 
 #[test]
@@ -166,11 +172,7 @@ fn clear_named_variable_removes_only_that_binding() {
     assert_eq!(result.workspace.values.len(), 1);
     assert_eq!(result.workspace.values[0].name, "y");
 
-    let err = runmat_core::execute_text_request_for_testing(&mut engine, "x").unwrap_err();
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic undefined-variable error");
-    };
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
+    assert_unrecognized_name(&mut engine, "x");
 
     let y_value = runmat_core::execute_text_request_for_testing(&mut engine, "y").unwrap();
     assert!(y_value.error.is_none());
@@ -295,11 +297,7 @@ fn clearvars_command_clears_workspace_state() {
     assert!(result.workspace.full);
     assert!(result.workspace.values.is_empty());
 
-    let err = runmat_core::execute_text_request_for_testing(&mut engine, "x").unwrap_err();
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic undefined-variable error");
-    };
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
+    assert_unrecognized_name(&mut engine, "x");
 }
 
 #[test]
@@ -315,11 +313,7 @@ fn clearvars_named_variable_removes_only_that_binding() {
     assert_eq!(result.workspace.values.len(), 1);
     assert_eq!(result.workspace.values[0].name, "y");
 
-    let err = runmat_core::execute_text_request_for_testing(&mut engine, "x").unwrap_err();
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic undefined-variable error");
-    };
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
+    assert_unrecognized_name(&mut engine, "x");
 }
 
 #[test]
@@ -432,14 +426,14 @@ fn clearvars_named_variable_is_undefined_later_in_same_execution() {
             .unwrap();
     assert_eq!(
         result.error.as_ref().and_then(|err| err.identifier()),
-        Some("RunMat:UndefinedVariable")
+        Some("MATLAB:UndefinedFunction")
+    );
+    assert_eq!(
+        result.error.as_ref().map(|err| err.message()),
+        Some("Unrecognized function or variable 'x'.")
     );
 
-    let err = runmat_core::execute_text_request_for_testing(&mut engine, "x").unwrap_err();
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic undefined-variable error");
-    };
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
+    assert_unrecognized_name(&mut engine, "x");
 }
 
 #[test]
@@ -451,14 +445,14 @@ fn clear_named_variable_is_undefined_later_in_same_execution() {
             .unwrap();
     assert_eq!(
         result.error.as_ref().and_then(|err| err.identifier()),
-        Some("RunMat:UndefinedVariable")
+        Some("MATLAB:UndefinedFunction")
+    );
+    assert_eq!(
+        result.error.as_ref().map(|err| err.message()),
+        Some("Unrecognized function or variable 'x'.")
     );
 
-    let err = runmat_core::execute_text_request_for_testing(&mut engine, "x").unwrap_err();
-    let RunError::Semantic(err) = err else {
-        panic!("expected semantic undefined-variable error");
-    };
-    assert_eq!(err.identifier.as_deref(), Some("RunMat:UndefinedVariable"));
+    assert_unrecognized_name(&mut engine, "x");
 }
 
 #[test]

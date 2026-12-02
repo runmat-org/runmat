@@ -5179,8 +5179,13 @@ fn unqualified_static_property_without_imports_errors() {
         __register_test_classes();
         v = staticValue;
     "#;
-    let err = compile_source(program).expect_err("expected missing static property error");
-    assert_eq!(err.identifier(), Some("RunMat:UndefinedVariable"));
+    // MATLAB resolves the bare name when the statement runs.
+    let err = execute_source_result(program).expect_err("expected missing static property error");
+    assert_eq!(err.identifier(), Some("MATLAB:UndefinedFunction"));
+    assert_eq!(
+        err.message(),
+        "Unrecognized function or variable 'staticValue'."
+    );
 }
 
 #[test]
