@@ -456,7 +456,7 @@ async fn handle_prepared_user_call_with_output_use(
 fn unrecognized_name_error(error: RuntimeError, name: &str) -> RuntimeError {
     let mut unrecognized = runmat_runtime::runtime_error::unrecognized_name_error(name);
     if unrecognized.span.is_none() {
-        unrecognized.span = error.span.clone();
+        unrecognized.span = error.span;
     }
     unrecognized
 }
