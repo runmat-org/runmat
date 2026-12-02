@@ -75,6 +75,17 @@ impl DeepLearningLayerKind {
         )
     }
 
+    /// Layers that only importers create (MATLAB exposes no constructor).
+    pub const fn is_import_only(self) -> bool {
+        matches!(
+            self,
+            Self::OnnxFlatten
+                | Self::OnnxElementwiseAffine
+                | Self::OnnxPlaceholder
+                | Self::KerasFlattenCStyle
+        )
+    }
+
     /// Single-output layers that name their incoming data slots in1, in2, …
     pub const fn has_numbered_data_inputs(self) -> bool {
         matches!(self, Self::Addition | Self::DepthConcatenation)

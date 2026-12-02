@@ -154,7 +154,7 @@ async fn predict_prepared(
         Some(Value::Object(layer)) if layer.class_name().is(runmat_builtins::INPUT_LAYER_CLASS)
             || layer.class_name().is(runmat_builtins::IMAGE_INPUT_LAYER_CLASS)
     );
-    let input = prepare_input(xnew, observations, sequence_input)?;
+    let (input, single_sequence) = prepare_input(xnew, observations, sequence_input)?;
     let outcome = execute_network_with_ports(
         NetworkExecutionRequest {
             runtime,
@@ -173,7 +173,7 @@ async fn predict_prepared(
         &call.hidden_inputs,
     )
     .await?;
-    output::present_ports(
+    let outputs = output::present_ports(
         &network,
         &input,
         outcome,
@@ -185,14 +185,50 @@ async fn predict_prepared(
             output::OutputPresentation::PredictRaw
         },
         &call,
-    )
+    )?;
+    if !single_sequence {
+        return Ok(outputs);
+    }
+    // A single sequence runs as a batch of one. Sequence-to-sequence output
+    // (1-by-K-by-S after observation-major presentation) is returned K-by-S.
+    outputs
+        .into_iter()
+        .map(|value| match value {
+            Value::Tensor(tensor) if tensor.shape().len() == 3 && tensor.shape()[0] == 1 => {
+                let shape = vec![tensor.shape()[1], tensor.shape()[2]];
+                tensor
+                    .reshape(shape)
+                    .map(Value::Tensor)
+                    .map_err(|error| deep_learning_error("predict", format!("predict: {error}")))
+            }
+            other => Ok(other),
+        })
+        .collect()
+}
+
+/// One C-by-S sequence becomes a C-by-1-by-S CBT batch of one observation,
+/// so recurrent layers in 'last' mode hand C-by-B features downstream.
+fn single_sequence_batch(data: Value) -> BuiltinResult<Value> {
+    let tensor = match data {
+        Value::Tensor(tensor) => tensor,
+        Value::Num(value) => runmat_value::Tensor::new(vec![value], vec![1, 1])
+            .map_err(|error| deep_learning_error("predict", format!("predict: {error}")))?,
+        other => return Ok(other),
+    };
+    let shape = tensor.shape();
+    let channels = shape.first().copied().unwrap_or(1);
+    let steps = shape.get(1).copied().unwrap_or(1);
+    tensor
+        .reshape(vec![channels, 1, steps])
+        .map(Value::Tensor)
+        .map_err(|error| deep_learning_error("predict", format!("predict: {error}")))
 }
 
 fn prepare_input(
     input: Value,
     observations: ObservationsIn,
     sequence_input: bool,
-) -> BuiltinResult<Value> {
+) -> BuiltinResult<(Value, bool)> {
     let column_layout = DeepLearningAxisLayout::from_axes(&[
         DeepLearningAxisLabel::Channel,
         DeepLearningAxisLabel::Batch,
@@ -256,7 +292,7 @@ fn prepare_input(
                 value.replace_dl_property("Format", Value::string(column_format.clone()))?;
                 value.replace_dl_property("Labels", Value::string(column_format))?;
             }
-            Ok(Value::Object(value))
+            Ok((Value::Object(value), false))
         }
         data => {
             // One C-by-S sequence for a network with a sequence input layer
@@ -265,24 +301,32 @@ fn prepare_input(
                 && observations != ObservationsIn::Columns
                 && match &data {
                     Value::Tensor(tensor) => tensor.shape().len() <= 2,
-                    Value::Num(_) | Value::Int(_) | Value::Bool(_) => true,
+                    Value::Num(_) => true,
                     _ => false,
                 };
+            let data = if sequence {
+                single_sequence_batch(data)?
+            } else {
+                data
+            };
             let format = if sequence {
-                "CT".to_owned()
+                "CBT".to_owned()
             } else if observations == ObservationsIn::Columns {
                 column_format
             } else {
                 String::new()
             };
-            Ok(object(
-                "dlarray",
-                vec![
-                    ("Data", data),
-                    ("Format", Value::string(format.clone())),
-                    ("Labels", Value::string(format)),
-                ],
-            )?)
+            Ok((
+                object(
+                    "dlarray",
+                    vec![
+                        ("Data", data),
+                        ("Format", Value::string(format.clone())),
+                        ("Labels", Value::string(format)),
+                    ],
+                )?,
+                sequence,
+            ))
         }
     }
 }

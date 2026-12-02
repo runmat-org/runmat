@@ -694,10 +694,11 @@ pub const SESSION_DOC_EXAMPLES: &[(&str, &str)] = &[
              {'6','OutputLayer_softmax1001','PLACEHOLDER LAYER','Placeholder for ''added_outputLayer'' ONNX operator'}};\n\
          text = evalc('lgraph.Layers');\n\
          assert(contains(text, '6×1 Layer array with layers:'), text);\n\
+         lines = strsplit(text, newline);\n\
          for k = 1:numel(rows)\n\
              r = rows{k};\n\
-             pattern = ['\\s' r{1} '\\s+''' regexptranslate('escape', r{2}) '''\\s+' regexptranslate('escape', r{3}) '\\s+' regexptranslate('escape', r{4})];\n\
-             assert(~isempty(regexp(text, pattern, 'once')), sprintf('missing row %s in:\\n%s', r{2}, text));\n\
+             hit = lines(contains(lines, ['''' r{2} '''']));\n\
+             assert(numel(hit) == 1 && strcmp(strtok(hit{1}), r{1}) && contains(hit{1}, r{3}) && contains(hit{1}, r{4}), sprintf('missing row %s in:\\n%s', r{2}, text));\n\
          end\n\
          text = evalc('placeholderLayers = findPlaceholderLayers(lgraph)');\n\
          want = {'  PlaceholderLayer with properties:', ...\n\

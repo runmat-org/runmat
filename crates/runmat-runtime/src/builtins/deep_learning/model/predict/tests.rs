@@ -1284,9 +1284,10 @@ fn source_dlarray_metadata_is_preserved_and_disagreement_is_rejected() {
         ],
     )
     .expect("fixture object");
-    let prepared = prepare_input(input.clone(), ObservationsIn::Rows, false).unwrap();
+    let (prepared, single) = prepare_input(input.clone(), ObservationsIn::Rows, false).unwrap();
     assert_eq!(prepared, input);
-    let prepared = prepare_input(input, ObservationsIn::Columns, false).unwrap();
+    assert!(!single);
+    let (prepared, _) = prepare_input(input, ObservationsIn::Columns, false).unwrap();
     let Value::Object(prepared) = prepared else {
         panic!("dlarray expected")
     };
@@ -1313,4 +1314,23 @@ fn source_dlarray_metadata_is_preserved_and_disagreement_is_rejected() {
     let error =
         prepare_input(Value::Object(conflicting), ObservationsIn::Columns, false).unwrap_err();
     assert!(error.message().contains("conflicts"));
+}
+
+#[test]
+fn single_sequence_runs_as_a_cbt_batch_of_one() {
+    let sequence =
+        Value::Tensor(Tensor::new((0..21).map(f64::from).collect(), vec![3, 7]).unwrap());
+    let (prepared, single) = prepare_input(sequence, ObservationsIn::Rows, true).unwrap();
+    assert!(single);
+    let Value::Object(prepared) = prepared else {
+        panic!("dlarray expected")
+    };
+    assert_eq!(
+        prepared.properties().get("Format"),
+        Some(&Value::string("CBT"))
+    );
+    let Some(Value::Tensor(data)) = prepared.properties().get("Data") else {
+        panic!("tensor data expected")
+    };
+    assert_eq!(data.shape(), &[3, 1, 7]);
 }

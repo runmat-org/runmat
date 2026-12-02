@@ -79,6 +79,7 @@ mod tests {
                 && !kind.is_spatial_pool()
                 && !kind.has_numbered_data_inputs()
                 && !kind.is_image_flatten()
+                && !kind.is_import_only()
                 && *kind != DeepLearningLayerKind::Gelu
         });
         for (name, kind) in names.into_iter().zip(constructors) {
@@ -92,6 +93,8 @@ mod tests {
             DeepLearningLayerKind::Convolution2D,
             DeepLearningLayerKind::GroupedConvolution2D,
             DeepLearningLayerKind::OnnxFlatten,
+            DeepLearningLayerKind::OnnxElementwiseAffine,
+            DeepLearningLayerKind::OnnxPlaceholder,
             DeepLearningLayerKind::KerasFlattenCStyle,
             DeepLearningLayerKind::Gelu,
         ] {

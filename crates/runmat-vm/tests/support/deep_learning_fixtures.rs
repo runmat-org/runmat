@@ -722,7 +722,7 @@ pub fn lstm_net_onnx() -> Vec<u8> {
     bytes(2, b"lstm_h", &mut lstm);
     bytes(3, b"lstm1000", &mut lstm);
     bytes(4, b"LSTM", &mut lstm);
-    bytes(5, &onnx_int("hidden_size", hidden as u64), &mut lstm);
+    bytes(5, &onnx_int("hidden_size", hidden), &mut lstm);
     let nodes = [
         lstm,
         onnx_node("MatMul", "fc_MatMul", &["lstm_h", "fc_W"], "fc_mm", &[]),
