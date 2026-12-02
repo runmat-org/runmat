@@ -297,4 +297,13 @@ async fn slice_reference_examples_render_in_a_browser_figure() {
             "{name}: the canvas shows the figure (nonzero={nonzero}, colors={colors})"
         );
     }
+    // Release the canvas the way a host does when its view closes. The WASM
+    // instance, its Figure registry and its surfaces outlive this test, so a
+    // surface left bound to this session's last Figure would keep presenting
+    // that Figure handle for the next test in this binary.
+    let payload = shared::execute_script_with_runtime(&runtime, "close all;").await;
+    if let Some(err) = payload.error {
+        panic!("close all: {}", err.message);
+    }
+    runmat_wasm::destroy_plot_surface(surface);
 }

@@ -687,30 +687,31 @@ fn web_app_editor_status(outcome: Option<runmat_value::GraphicsAppEditorOutcome>
 /// scalar, a number a double, a boolean a logical and an array of numbers a
 /// 1-by-N double row.
 fn property_inspector_value(value: &JsValue) -> Result<runmat_value::Value, JsValue> {
-    if let Some(text) = value.as_string() {
-        return Ok(runmat_value::Value::from(text));
-    }
-    if let Some(number) = value.as_f64() {
-        return Ok(runmat_value::Value::Num(number));
-    }
-    if let Some(flag) = value.as_bool() {
-        return Ok(runmat_value::Value::Bool(flag));
-    }
-    if js_sys::Array::is_array(value) {
-        let items = js_sys::Array::from(value);
-        let data = items
-            .iter()
-            .map(|item| item.as_f64())
-            .collect::<Option<Vec<f64>>>()
-            .ok_or_else(|| js_error("Property Inspector array values must hold only numbers"))?;
-        let columns = data.len();
-        let tensor = runmat_value::Tensor::new(data, vec![1, columns])
-            .map_err(|error| js_error(&format!("Invalid Property Inspector value: {error}")))?;
-        return Ok(runmat_value::Value::Tensor(tensor));
-    }
-    Err(js_error(
-        "Property Inspector values must be a string, number, boolean or array of numbers",
-    ))
+    use runmat_runtime::context::PropertyInspectorValue;
+    let typed = if let Some(text) = value.as_string() {
+        PropertyInspectorValue::Text(text)
+    } else if let Some(number) = value.as_f64() {
+        PropertyInspectorValue::Number(number)
+    } else if let Some(flag) = value.as_bool() {
+        PropertyInspectorValue::Flag(flag)
+    } else if js_sys::Array::is_array(value) {
+        PropertyInspectorValue::Numbers(
+            js_sys::Array::from(value)
+                .iter()
+                .map(|item| item.as_f64())
+                .collect::<Option<Vec<f64>>>()
+                .ok_or_else(|| {
+                    js_error("Property Inspector array values must hold only numbers")
+                })?,
+        )
+    } else {
+        return Err(js_error(
+            "Property Inspector values must be a string, number, boolean or array of numbers",
+        ));
+    };
+    typed
+        .into_value()
+        .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
 }
 
 async fn inspect_geometry_path_with_asset(

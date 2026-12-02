@@ -56,6 +56,42 @@ impl From<PropertyInspectorWireResponse> for PropertyInspectorResponse {
     }
 }
 
+/// A value typed into a host's Property Inspector: text, a number, a
+/// logical or a row of numbers. Every host converts its edits through this
+/// one type, so a typed value means the same thing in each application.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PropertyInspectorValue {
+    Text(String),
+    Number(f64),
+    Flag(bool),
+    Numbers(Vec<f64>),
+}
+
+impl PropertyInspectorValue {
+    /// The language value `set` receives: a string scalar, a double, a
+    /// logical or a 1-by-N double row.
+    pub fn into_value(self) -> Result<runmat_value::Value, RuntimeError> {
+        Ok(match self {
+            Self::Text(text) => runmat_value::Value::from(text),
+            Self::Number(number) => runmat_value::Value::Num(number),
+            Self::Flag(flag) => runmat_value::Value::Bool(flag),
+            Self::Numbers(data) => {
+                let columns = data.len();
+                runmat_value::Value::Tensor(
+                    runmat_value::Tensor::new(data, vec![1, columns]).map_err(|error| {
+                        crate::build_runtime_error(format!(
+                            "Invalid Property Inspector value: {error}"
+                        ))
+                        .with_identifier("RunMat:inspect:InvalidValue")
+                        .build()
+                    })?,
+                )
+            }
+        })
+    }
+}
+
 pub(crate) async fn request(
     runtime: &RuntimeContext,
     request: Rc<PropertyInspectorRequest>,
@@ -107,5 +143,27 @@ mod tests {
             .unwrap(),
             PropertyInspectorResponse::Closed
         );
+    }
+
+    #[test]
+    fn inspector_values_become_language_values() {
+        let parse = |json: serde_json::Value| {
+            serde_json::from_value::<PropertyInspectorValue>(json)
+                .unwrap()
+                .into_value()
+                .unwrap()
+        };
+        assert_eq!(parse(serde_json::json!("on")), runmat_value::Value::from("on"));
+        assert_eq!(parse(serde_json::json!(2.5)), runmat_value::Value::Num(2.5));
+        assert_eq!(parse(serde_json::json!(true)), runmat_value::Value::Bool(true));
+        assert_eq!(
+            parse(serde_json::json!([1, 0, 0])),
+            runmat_value::Value::Tensor(
+                runmat_value::Tensor::new(vec![1.0, 0.0, 0.0], vec![1, 3]).unwrap()
+            )
+        );
+        for refused in [serde_json::json!(null), serde_json::json!({"a": 1}), serde_json::json!(["x"])] {
+            assert!(serde_json::from_value::<PropertyInspectorValue>(refused).is_err());
+        }
     }
 }
