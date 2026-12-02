@@ -61,8 +61,9 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
     builtin_path = "crate::builtins::array::creation::meshgrid"
 )]
 async fn meshgrid_builtin(rest: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
-    let eval = evaluate(rest.view()).await?;
-    if let Some(out_count) = crate::output_count::current_output_count() {
+    let requested = crate::output_count::current_output_count();
+    let eval = evaluate_for_outputs(rest.view(), requested).await?;
+    if let Some(out_count) = requested {
         return eval.into_output_list(out_count).await;
     }
     eval.into_first().await
@@ -72,8 +73,20 @@ async fn meshgrid_builtin(rest: crate::call::BuiltinArguments) -> crate::Builtin
 pub async fn evaluate(
     args: crate::call::FunctionArgumentView<'_>,
 ) -> crate::BuiltinResult<MeshgridEval> {
+    evaluate_for_outputs(args, None).await
+}
+
+/// `[X,Y,Z] = meshgrid(x)` is `meshgrid(x,x,x)`: with one input vector and
+/// three requested outputs the grid is three-dimensional.
+async fn evaluate_for_outputs(
+    args: crate::call::FunctionArgumentView<'_>,
+    requested: Option<usize>,
+) -> crate::BuiltinResult<MeshgridEval> {
     let parsed = ParsedMeshgrid::parse(args).await?;
-    let (x_axis, y_axis, z_axis) = normalise_axes(&parsed.axes);
+    let (x_axis, y_axis, mut z_axis) = normalise_axes(&parsed.axes);
+    if parsed.axes.len() == 1 && requested == Some(3) {
+        z_axis = Some(x_axis.clone());
+    }
 
     let require_complex = parsed.axes.iter().any(|axis| axis.is_complex);
 
@@ -1508,6 +1521,32 @@ pub(crate) mod tests {
             y_out.materialize_f64(),
             vec![10.0, 20.0, 10.0, 20.0, 10.0, 20.0]
         );
+    }
+
+    #[test]
+    fn meshgrid_one_input_with_three_outputs_is_a_volume() {
+        // R2026a slice example: [X,Y,Z] = meshgrid(-2:.2:2) is meshgrid(x,x,x).
+        let x = tensor_from_vec(vec![1.0, 2.0, 3.0], 1, 3);
+        let _outputs = crate::output_count::push_output_count(Some(3)).unwrap();
+        let output = block_on(meshgrid_builtin(test_support::builtin_arguments(vec![
+            Value::Tensor(x),
+        ])))
+        .expect("meshgrid");
+        let Value::OutputList(list) = &output else {
+            panic!("three outputs");
+        };
+        assert_eq!(list.as_slice().len(), 3);
+        for (index, value) in list.as_slice().iter().enumerate() {
+            let Value::Tensor(tensor) = value else {
+                panic!("output {index} is a tensor");
+            };
+            assert_eq!(tensor.shape(), &[3, 3, 3], "output {index}");
+        }
+        let Value::Tensor(z) = &list.as_slice()[2] else {
+            unreachable!()
+        };
+        let z = z.materialize_f64();
+        assert_eq!((z[0], z[9], z[18]), (1.0, 2.0, 3.0));
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -265,6 +265,9 @@ pub struct AxesMetadata {
     /// Background, ruler colors and width, tick direction, XDir, PositionConstraint.
     pub ruler: AxesRulerStyle,
     pub presentation: AxesPresentation,
+    /// The runtime holds a press consumer for this Axes (a ButtonDownFcn), so
+    /// a host routes primary presses on its plot box to the runtime.
+    pub takes_presses: bool,
     /// Absent on unconfigured ordinary axes; UI axes set their own default.
     pub next_plot: Option<AxesNextPlot>,
     pub axes_kind: AxesKind,
@@ -1298,6 +1301,23 @@ impl Figure {
         }
     }
 
+    /// Record whether the runtime takes primary presses on this Axes.
+    /// Returns whether the value changed.
+    pub fn set_axes_takes_presses(&mut self, index: usize, takes_presses: bool) -> bool {
+        match self
+            .axes_metadata
+            .get_mut(index)
+            .filter(|meta| !meta.retired && meta.takes_presses != takes_presses)
+        {
+            Some(meta) => {
+                meta.takes_presses = takes_presses;
+                self.dirty = true;
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn axes_is_live(&self, axes_index: usize) -> bool {
         self.axes_metadata(axes_index).is_some()
     }
@@ -2137,6 +2157,17 @@ impl Figure {
     pub fn with_background_color(mut self, color: Vec4) -> Self {
         self.set_background_color(color);
         self
+    }
+
+    /// The Figure `Color` when it differs from the default white, which
+    /// the selected theme paints instead (the renderers' background policy).
+    pub fn authored_color(&self) -> Option<[f64; 3]> {
+        const EPS: f32 = 1e-3;
+        let color = self.background_color;
+        let default = [color.x, color.y, color.z, color.w]
+            .iter()
+            .all(|channel| (channel - 1.0).abs() <= EPS);
+        (!default).then(|| [color.x, color.y, color.z].map(f64::from))
     }
 
     pub fn set_background_color(&mut self, color: Vec4) {

@@ -7,6 +7,7 @@ use crate::plots::figure::{
     UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping, UiTableIcon,
     UiTableIconAlignment, UiTablePresentation, UiTableTextAlignment,
 };
+use crate::plots::text_markup::TextInterpreter;
 use crate::plots::Figure;
 use egui::{pos2, vec2, Align2, FontId, Painter, Rect, Stroke};
 use std::{borrow::Cow, sync::Arc};
@@ -331,13 +332,37 @@ fn paint_styled_cell(
     };
     let position = pos2(x, rect.center().y);
     let font = cell_font(&painter, &style);
-    let color = style.foreground.map_or(default_text_color, rgb);
+    // A cell filled without a FontColor keeps the theme text only where
+    // that text reads against the fill.
+    let color = match (style.foreground, style.background) {
+        (Some(foreground), _) => rgb(foreground),
+        (None, Some(background)) => {
+            let [r, g, b] = crate::overlay::readable_text_on(
+                srgb_bytes(background),
+                [
+                    default_text_color.r(),
+                    default_text_color.g(),
+                    default_text_color.b(),
+                ],
+            );
+            egui::Color32::from_rgb(r, g, b)
+        }
+        (None, None) => default_text_color,
+    };
     let bold = style.font_weight == Some(UiTableFontWeight::Bold);
     let italic = style.font_angle == Some(UiTableFontAngle::Italic);
-    if icon.is_none() && !bold && !italic && style.horizontal_clipping.is_none() {
+    // Style Interpreter: tex, latex and html cells use the markup layout
+    // that uilabel uses, with the cell font as the base.
+    let markup = style
+        .interpreter
+        .filter(|interpreter| *interpreter != TextInterpreter::None)
+        .map(|interpreter| crate::overlay::text_markup::parsed(painter.ctx(), text, interpreter));
+    if markup.is_none() && icon.is_none() && !bold && !italic && style.horizontal_clipping.is_none()
+    {
         painter.text(position, anchor, text, font, color);
         return;
     }
+    let mut bold_markup = None;
     let offsets = crate::overlay::text_fill_offsets(bold);
     let layout = |text| layout_cell_text(&painter, text, font.clone(), color, italic);
     let expansion = offsets
@@ -346,6 +371,19 @@ fn paint_styled_cell(
         .fold(egui::Vec2::ZERO, |extent, offset| extent.max(offset));
     let galley = if has_side_icon && body.width() <= 0.0 {
         None
+    } else if let Some(markup) = &markup {
+        let mut base = crate::overlay::text_markup::MarkupBase::new(font.size, color, bold);
+        base.italic = italic;
+        base.family = font.family.clone();
+        let (galley, bold_galley) = crate::overlay::text_markup::layout(
+            painter.ctx(),
+            markup,
+            &base,
+            anchor.x(),
+            f32::INFINITY,
+        );
+        bold_markup = bold_galley;
+        Some(galley)
     } else {
         match style.horizontal_clipping {
             Some(side) => {
@@ -418,6 +456,10 @@ fn paint_styled_cell(
         painter
     };
     let origin = text_rect.min - extent.min.to_vec2();
+    if markup.is_some() {
+        crate::overlay::text_markup::paint_galleys(&painter, origin, &galley, bold_markup.as_ref());
+        return;
+    }
     for &offset in offsets {
         painter.galley(origin + offset, galley.clone(), color);
     }
@@ -497,9 +539,13 @@ fn elided_line(line: &str, side: UiTableHorizontalClipping, fits: impl Fn(&str) 
     candidate(low)
 }
 
-fn rgb([r, g, b]: [f64; 3]) -> egui::Color32 {
-    let byte = |component: f64| (component * 255.0).round() as u8;
-    egui::Color32::from_rgb(byte(r), byte(g), byte(b))
+fn srgb_bytes(color: [f64; 3]) -> [u8; 3] {
+    color.map(|component| (component * 255.0).round() as u8)
+}
+
+fn rgb(color: [f64; 3]) -> egui::Color32 {
+    let [r, g, b] = srgb_bytes(color);
+    egui::Color32::from_rgb(r, g, b)
 }
 
 #[cfg(test)]

@@ -199,6 +199,8 @@ fn project_axes_metadata(
         y_direction: source.y_direction,
         ruler: source.ruler.clone(),
         presentation: source.presentation,
+        // A persisted projection carries no runtime callbacks.
+        takes_presses: false,
         next_plot: source.next_plot,
         axes_kind: source.axes_kind,
         overlay_parent: remap_overlay(source, plan, axes_remap)?,

@@ -75,3 +75,69 @@ pub(crate) fn resolve_font_family(context: &egui::Context, request: &str) -> egu
 pub(crate) const OUTLINE_STROKE_KIND: egui::StrokeKind = egui::StrokeKind::Middle;
 #[cfg(target_arch = "wasm32")]
 pub(crate) const OUTLINE_STROKE_KIND: egui::StrokeKind = egui::StrokeKind::Inside;
+
+/// The text color for a fill that was set without a text color (a styled
+/// table cell, a label on a recolored Figure). `preferred`, the theme's
+/// text color, stays when it meets the WCAG 2 contrast ratio for body text
+/// (4.5:1) against `fill`; otherwise the light or dark Figure theme's text
+/// color, whichever contrasts more, replaces it.
+pub(crate) fn readable_text_on(fill: [u8; 3], preferred: [u8; 3]) -> [u8; 3] {
+    use crate::styling::{FigureThemeMode, PlotThemeConfig};
+    static THEME_TEXT: std::sync::OnceLock<[[u8; 3]; 2]> = std::sync::OnceLock::new();
+    const BODY_TEXT_CONTRAST: f32 = 4.5;
+    if contrast_ratio(fill, preferred) >= BODY_TEXT_CONTRAST {
+        return preferred;
+    }
+    let [light, dark] = *THEME_TEXT.get_or_init(|| {
+        let theme = PlotThemeConfig::default();
+        [
+            theme.for_figure(FigureThemeMode::Light).text_srgb(),
+            theme.for_figure(FigureThemeMode::Dark).text_srgb(),
+        ]
+    });
+    if contrast_ratio(fill, light) >= contrast_ratio(fill, dark) {
+        light
+    } else {
+        dark
+    }
+}
+
+/// WCAG 2 contrast ratio of two display sRGB colors (1 to 21).
+pub(crate) fn contrast_ratio(a: [u8; 3], b: [u8; 3]) -> f32 {
+    fn luminance(color: [u8; 3]) -> f32 {
+        let [r, g, b] = color.map(|channel| {
+            let value = f32::from(channel) / 255.0;
+            if value <= 0.040_45 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    let (first, second) = (luminance(a), luminance(b));
+    (first.max(second) + 0.05) / (first.min(second) + 0.05)
+}
+
+#[cfg(test)]
+mod readable_text_tests {
+    use super::{contrast_ratio, readable_text_on};
+
+    #[test]
+    fn a_fill_without_a_text_color_gets_readable_text() {
+        let near_white = [230, 230, 230];
+        let near_black = [30, 30, 30];
+        // Light green cell in the dark theme: the dark theme's light text
+        // fails 4.5:1 and dark theme-text replaces it.
+        let green = [204, 255, 204];
+        let text = readable_text_on(green, near_white);
+        assert!(contrast_ratio(green, text) >= 4.5, "{text:?}");
+        // A dark fill keeps the dark theme's light text.
+        assert_eq!(readable_text_on([0, 0, 102], near_white), near_white);
+        // A light Figure Color under the dark theme: text turns dark.
+        let figure = [230, 242, 255];
+        assert!(contrast_ratio(figure, readable_text_on(figure, near_white)) >= 4.5);
+        // The light theme's dark text on a light fill is unchanged.
+        assert_eq!(readable_text_on(figure, near_black), near_black);
+    }
+}

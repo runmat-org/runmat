@@ -82,6 +82,19 @@ pub fn pan_builtin(
             }
         }
         (1, Some(single), _) => {
+            // pan(fig) toggles a uifigure's mode; h = pan(fig) returns its
+            // pan object.
+            if let Some(PanTarget::Figure(figure)) = lease_pan_target(single)? {
+                if requested_outputs() == 0 {
+                    set_pan_mode_for_figure(figure, PanModeCommand::Toggle)
+                        .map_err(|err| invalid(err.to_string()))?;
+                    super::zoom::stage_selected_target(runtime.as_ref(), single, BUILTIN_NAME)?;
+                    return Ok(status());
+                }
+                let snapshot =
+                    pan_state_snapshot(figure, None).map_err(|err| invalid(err.to_string()))?;
+                return pan_object_from_snapshot(runtime.as_ref(), snapshot);
+            }
             if let Some(option) = super::style::value_as_string(single).map_err(|source| {
                 crate::builtins::plotting::plotting_error_with_source(
                     "pan",
@@ -98,9 +111,9 @@ pub fn pan_builtin(
                 pan_state_snapshot(figure, None).map_err(|err| invalid(err.to_string()))?;
             pan_object_from_snapshot(runtime.as_ref(), snapshot)
         }
-        (2, Some(target), Some(command)) => {
-            gate_integer_target(target)?;
-            let target = resolve_pan_target(target)?;
+        (2, Some(target_value), Some(command)) => {
+            gate_integer_target(target_value)?;
+            let target = resolve_pan_target(target_value)?;
             let option = super::style::value_as_string(command)
                 .map_err(|source| {
                     crate::builtins::plotting::plotting_error_with_source(
@@ -111,6 +124,7 @@ pub fn pan_builtin(
                 })?
                 .ok_or_else(|| invalid("expected a pan option string"))?;
             apply_option_to_target(target, &option)?;
+            super::zoom::stage_selected_target(runtime.as_ref(), target_value, BUILTIN_NAME)?;
             Ok(status())
         }
         _ => Err(invalid(
@@ -135,21 +149,28 @@ enum PanTarget {
     Axes(FigureHandle, usize),
 }
 
-fn resolve_pan_target(value: &Value) -> BuiltinResult<PanTarget> {
-    // A uifigure or UIAxes object carries an exact receiver lease: select it
-    // through that lease. Numeric handles keep the legacy route.
-    if let Some(selected) =
+/// A uifigure or UIAxes object carries an exact receiver lease: select it
+/// through that lease. None for numeric handles, which keep the legacy route.
+fn lease_pan_target(value: &Value) -> BuiltinResult<Option<PanTarget>> {
+    let Some(selected) =
         crate::builtins::plotting::properties::select_graphics_property(value, BUILTIN_NAME)?
-    {
-        return match selected.receiver().kind() {
-            runmat_value::GraphicsReceiverKind::Figure { figure } => {
-                Ok(PanTarget::Figure(FigureHandle::from(figure)))
-            }
-            runmat_value::GraphicsReceiverKind::Axes { figure, index } => {
-                Ok(PanTarget::Axes(FigureHandle::from(figure), index))
-            }
-            _ => Err(invalid("target must be a figure or axes handle")),
-        };
+    else {
+        return Ok(None);
+    };
+    match selected.receiver().kind() {
+        runmat_value::GraphicsReceiverKind::Figure { figure } => {
+            Ok(Some(PanTarget::Figure(FigureHandle::from(figure))))
+        }
+        runmat_value::GraphicsReceiverKind::Axes { figure, index } => {
+            Ok(Some(PanTarget::Axes(FigureHandle::from(figure), index)))
+        }
+        _ => Err(invalid("target must be a figure or axes handle")),
+    }
+}
+
+fn resolve_pan_target(value: &Value) -> BuiltinResult<PanTarget> {
+    if let Some(target) = lease_pan_target(value)? {
+        return Ok(target);
     }
     match resolve_plot_handle(value, BUILTIN_NAME).map_err(|err| invalid(err.message))? {
         PlotHandle::Figure(handle) => Ok(PanTarget::Figure(handle)),

@@ -4,7 +4,6 @@
 use super::*;
 use crate::builtins::plotting::properties::{select_graphics_property, ui_style};
 use crate::builtins::table::builtins::live_table_columns;
-use crate::builtins::table::table_from_columns;
 use runmat_plot::plots::figure::{UiTableCellStyle, UiTableStyleLayer, UiTableStyleTarget};
 use runmat_types::standard::UI_STYLE;
 use runmat_value::{CellArray, CharArray, ObjectArray, StringArray, Tensor};
@@ -140,6 +139,7 @@ fn owned_entry<'a>(
         })
 }
 
+#[cfg(test)]
 pub(crate) fn read(runtime: &RuntimeContext, table: &Value) -> BuiltinResult<Arc<[AppliedStyle]>> {
     let work = CoordinateWork::admit(Some(runtime), READ)?;
     let selected = SelectedTable::capture(runtime, table, READ)?;
@@ -184,15 +184,24 @@ pub(crate) fn configurations(
             .ok_or_else(|| style_error(READ, "applied Style has retired"))?;
         objects.push(ui_style::style_object(runtime, &stored, READ)?.clone());
     }
-    let result = table_from_columns(
+    // R2026a Table, StyleConfigurations: Target is categorical (displayed
+    // bare) and the rows are named by application order ('1', '2', ...),
+    // the order removeStyle takes.
+    let target_labels =
+        Value::StringArray(StringArray::new(targets, shape.to_vec()).map_err(read_error)?);
+    let target_column = crate::builtins::table::categorical_from_args(
+        crate::call::FunctionArgumentView::from_slice(&[target_labels]),
+    )?;
+    let result = crate::builtins::table::table_from_columns_with_properties(
         vec!["Target".into(), "TargetIndex".into(), "Style".into()],
         vec![
-            Value::StringArray(StringArray::new(targets, shape.to_vec()).map_err(read_error)?),
+            target_column,
             Value::Cell(CellArray::new(indices, count, 1).map_err(read_error)?),
             Value::ObjectArray(
                 ObjectArray::from_objects(UI_STYLE, objects, shape.to_vec()).map_err(read_error)?,
             ),
         ],
+        Some((1..=count).map(|order| order.to_string()).collect()),
     )?;
     let result = RootedValue::in_context(result, runtime)?;
     work.check()?;
@@ -265,7 +274,6 @@ fn read_error(detail: String) -> crate::RuntimeError {
 
 /// Staged language boundary for the documented UI table call forms. Named
 /// columns are still resolved only after the table's actual Data is selected.
-#[cfg(test)]
 pub(crate) async fn add_arguments(
     runtime: &RuntimeContext,
     args: crate::call::FunctionArgumentView<'_>,
@@ -339,7 +347,6 @@ fn numeric_coordinate(value: runmat_value::NumericScalar) -> Option<usize> {
         .then_some(number as usize)
 }
 
-#[cfg(test)]
 fn position_vector(value: &Value) -> BuiltinResult<Vec<usize>> {
     let mut positions = Vec::new();
     visit_positions(value, ADD, MAX_SELECTORS, |position| {
@@ -385,7 +392,6 @@ fn visit_positions(
     }
 }
 
-#[cfg(test)]
 fn cell_coordinates(value: &Value) -> BuiltinResult<Vec<[usize; 2]>> {
     let invalid = || {
         style_error(
@@ -417,6 +423,7 @@ fn cell_coordinates(value: &Value) -> BuiltinResult<Vec<[usize; 2]>> {
         .collect()
 }
 
+#[cfg(test)]
 pub(crate) async fn add(
     runtime: &RuntimeContext,
     table: &Value,

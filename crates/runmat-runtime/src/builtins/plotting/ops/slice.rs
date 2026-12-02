@@ -57,9 +57,17 @@ async fn slice_with_runtime(
     }
     let (target, args) = prepare_axes_call(runtime, "slice", args.view())?;
     let parsed = input::parse(args)?;
+    // MATLAB's slice returns one Surface per plane as a column, x planes
+    // first, then y, then z, each in the caller's order.
     let count = parsed.queries.len();
-    if count > 1 && requested != Some(0) {
-        return Err(invalid("slice: multi-plane calls currently require zero outputs; MATLAB handle-array shape and ordering are unqualified"));
+    if count == 0 {
+        // MATLAB's slice with xslice, yslice and zslice all empty draws no
+        // plane and returns []. The target is still resolved so an invalid
+        // or deleted axes argument reports the same error as other calls.
+        target.resolve("slice")?;
+        work.check()?;
+        let empty = Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).map_err(invalid)?);
+        return RootedValue::new(empty).map_err(|source| source.into_runtime_error());
     }
 
     // Sample the original query geometry with the canonical increasing ndgrid.
@@ -95,8 +103,7 @@ async fn slice_with_runtime(
                 source,
             )
         })?;
-    // This native carrier stages every receiver even for display-only calls.
-    // Its internal order/shape does not assert MATLAB output metadata parity.
+    // The count-by-1 carrier is the assigned output: x, then y, then z planes.
     let batch = target.prepare_surfaces(runtime, "slice", surfaces, vec![count, 1])?;
     work.finish(batch.render_checked(PlotRenderOptions::default(), || {
         work.check()?;

@@ -90,6 +90,10 @@ pub(crate) mod datacursormode;
 pub(crate) mod drawnow;
 #[path = "ops/movegui.rs"]
 pub(crate) mod movegui;
+#[path = "ops/uistyle.rs"]
+pub(crate) mod uistyle;
+#[path = "ops/inspect.rs"]
+pub(crate) mod inspect;
 #[path = "ops/errorbar.rs"]
 pub(crate) mod errorbar;
 #[path = "ops/fcontour.rs"]

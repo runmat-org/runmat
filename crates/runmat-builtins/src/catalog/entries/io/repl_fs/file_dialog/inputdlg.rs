@@ -37,7 +37,7 @@ const SIZE: BuiltinParamDescriptor = param(
 const DEFAULTS: BuiltinParamDescriptor = param(
     "definput",
     BuiltinParamType::Any,
-    "One initial value per prompt as a string array or a cell array of character vectors.",
+    "One initial value per prompt as a string array or a cell array of character vectors. The default is an empty field.",
 );
 const OPTIONS: BuiltinParamDescriptor = param(
     "opts",
@@ -117,9 +117,18 @@ pub(super) const INPUTDLG_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEnt
         related: &["questdlg", "uigetfile", "input"],
         sections: &[
             BuiltinDocumentationSection {
+                heading: "Examples",
+                paragraphs: &[
+                    "Default values: `prompt = {'Enter matrix size:', 'Enter colormap name:'}; answer = inputdlg(prompt, 'Input', [1 35], {'20', 'hsv'});` opens two 35-character fields filled with `20` and `hsv`.",
+                    "Different field sizes: `answer = inputdlg(prompt, 'Input', [1 45; 1 20]);` gives each field its own width.",
+                    "Numeric input: `answer = inputdlg('Enter spot number:', 'Spot', [1 50]); if ~isempty(answer), n = str2double(answer{1}); end` converts the text after checking for Cancel.",
+                    "Resizable dialog with TeX prompts: `opts.Resize = 'on'; opts.WindowStyle = 'normal'; opts.Interpreter = 'tex'; answer = inputdlg({'Enter \\alpha', 'Enter \\beta'}, 'Parameters', [1 40], {'0.5', '2'}, opts);` renders the Greek letters and lets the user widen the dialog.",
+                ],
+            },
+            BuiltinDocumentationSection {
                 heading: "Collect more than one answer",
                 paragraphs: &[
-                    "`answer = inputdlg({'Name:', 'Code:'}, 'Project', [1 24; 1 12], {'Trial', 'A1'})` shows two fields with individual widths and initial values. OK returns the text in an N-by-1 cell array in field order. If Return closes the dialog, it returns the supplied `definput` values, or an empty cell array if you omitted `definput`. Return inside a multiline field inserts a line break.",
+                    "`answer = inputdlg({'Name:', 'Code:'}, 'Project', [1 24; 1 12], {'Trial', 'A1'})` shows two fields with individual widths and initial values. OK returns the text in an N-by-1 cell array in field order. If Return closes the dialog, it returns the supplied `definput` values, or an empty cell array if you omitted `definput`. Return inside a multiline field inserts a line break. A field taller than one line answers a character matrix with one row per entered line, padded with spaces.",
                 ],
             },
             BuiltinDocumentationSection {

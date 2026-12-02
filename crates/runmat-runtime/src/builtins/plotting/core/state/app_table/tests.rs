@@ -6,6 +6,7 @@ use crate::context::{
     RuntimeServicePorts,
 };
 use crate::execution::RuntimeExecutionService;
+use runmat_plot::plots::text_markup::TextInterpreter;
 use std::cell::Cell;
 use std::future::Future;
 use std::pin::Pin;
@@ -265,6 +266,33 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 .property("BackgroundColor"),
             Some(&green),
         );
+        // s.Property reads: colors as RGB, unset properties empty.
+        let read = |style: &Value, name: &str| {
+            let Value::Object(object) = style else {
+                panic!("Style object")
+            };
+            ui_style::read_member(Some(&runtime), object, name)
+                .expect("a Style member")
+                .unwrap()
+        };
+        let named = ui_style::materialize(
+            &runtime,
+            None,
+            &[("BackgroundColor", &Value::string("red"))],
+        )
+        .unwrap();
+        assert_eq!(
+            read(named.value(), "backgroundcolor"),
+            Value::Tensor(runmat_value::Tensor::new_2d(vec![1., 0., 0.], 1, 3).unwrap())
+        );
+        assert!(matches!(read(named.value(), "FontColor"), Value::Tensor(t) if t.is_empty()));
+        assert!(matches!(read(named.value(), "FontWeight"), Value::CharArray(c) if c.cols == 0));
+        let Value::Object(object) = named.value() else {
+            unreachable!()
+        };
+        assert!(ui_style::read_member(Some(&runtime), object, "Nope")
+            .unwrap()
+            .is_err());
         drop(whole_style);
         let cells_style = ui_style::materialize(
             &runtime,
@@ -326,6 +354,15 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             unreachable!();
         };
         let variables = table_variables(configurations_table).unwrap();
+        // R2026a: Target is categorical and rows are named by application order.
+        assert!(matches!(
+            variables.fields.get("Target"),
+            Some(Value::Object(target)) if target.is_class(runmat_types::standard::CATEGORICAL)
+        ));
+        assert_eq!(
+            crate::builtins::table::selected_row_names(configurations_table, &[0, 1, 2]).unwrap(),
+            Some(vec!["1".to_owned(), "2".to_owned(), "3".to_owned()])
+        );
         let Some(Value::ObjectArray(objects)) = variables.fields.get("Style") else {
             panic!("expected the Style column to use typed object storage");
         };
@@ -354,6 +391,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 font_name: Some("proportional".into()),
                 icon: Some(UiTableIcon::Hidden),
                 icon_alignment: Some(UiTableIconAlignment::Right),
+                interpreter: Some(TextInterpreter::None),
             },
             "later rows override an earlier cell only for properties they specify",
         );
@@ -373,8 +411,6 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             assert!(apply(table.value(), empty_style.value(), Some((target, &index))).is_err());
         }
         drop(empty_style);
-        let markup = construct(&[Value::from("Interpreter"), Value::from("html")]).unwrap();
-        assert!(apply(table.value(), markup.value(), None).is_err());
         assert!(add(
             styles::Target::Table,
             &[("Icon", &Value::from("custom.svg"))]
@@ -453,6 +489,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 font_name: Some("Fixture Mono".into()),
                 icon: Some(UiTableIcon::Success),
                 icon_alignment: Some(UiTableIconAlignment::Right),
+                interpreter: None,
             },
         );
         assert_eq!(painted(1, 1), UiTableCellStyle::default());
@@ -482,6 +519,35 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         host.reject_presentation.set(false);
         remove(None).unwrap();
         assert_eq!(host.presentations.get(), 9);
+        // Interpreter in cells renders markup as uilabel does; the last
+        // style that sets it wins and 'none' is an explicit override.
+        add(
+            styles::Target::Table,
+            &[("Interpreter", &Value::from("tex"))],
+        )
+        .unwrap();
+        add(
+            styles::Target::Rows(&[2]),
+            &[("Interpreter", &Value::from("html"))],
+        )
+        .unwrap();
+        add(
+            styles::Target::Cells(&[[1, 1]]),
+            &[("Interpreter", &Value::from("latex"))],
+        )
+        .unwrap();
+        assert_eq!(painted(0, 0).interpreter, Some(TextInterpreter::Latex));
+        assert_eq!(painted(1, 0).interpreter, Some(TextInterpreter::Html));
+        assert_eq!(painted(0, 1).interpreter, Some(TextInterpreter::Tex));
+        add(
+            styles::Target::Cells(&[[1, 2]]),
+            &[("Interpreter", &Value::from("none"))],
+        )
+        .unwrap();
+        assert_eq!(painted(0, 1).interpreter, Some(TextInterpreter::None));
+        remove(None).unwrap();
+        assert_eq!(painted(0, 0).interpreter, None);
+        assert_eq!(host.presentations.get(), 14);
 
         let grayscale = Value::Tensor(
             Tensor::new_integer(IntegerStorage::I16(vec![i16::MIN, 0, i16::MAX]), vec![1, 3])
@@ -542,7 +608,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert_eq!(host.admissions.get(), admissions);
         remove(None).unwrap();
         assert_eq!(painted(0, 0).icon, None);
-        assert_eq!(host.presentations.get(), 12);
+        assert_eq!(host.presentations.get(), 17);
 
         {
             use image::{codecs::png::PngEncoder, ColorType, ImageEncoder};
@@ -632,7 +698,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             remove(None).unwrap();
         }
         let after_styles = host.presentations.get();
-        assert_eq!(after_styles, 15);
+        assert_eq!(after_styles, 20);
 
         let parent_args = [
             parent.value().clone(),

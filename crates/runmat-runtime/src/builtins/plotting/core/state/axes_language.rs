@@ -368,7 +368,7 @@ pub(crate) mod press {
                 GraphicsCallbackKind::AxesButtonDown,
             );
             drop(old);
-            return Ok(());
+            return record_takes_presses(selection, index, false, name);
         }
         let responder: Rc<GraphicsSelectedBoundCallbackResponder> =
             Rc::new(|runtime, event, payload| {
@@ -382,6 +382,32 @@ pub(crate) mod press {
             |ingress| take_claim(Some(PressClaim(ingress))),
         )?;
         drop(old);
+        record_takes_presses(selection, index, true, name)
+    }
+
+    /// Tell hosts whether this Axes takes presses: a ui Figure whose only
+    /// input is a UIAxes with a ButtonDownFcn admits presses, and one whose
+    /// UIAxes have none admits only passive hover.
+    fn record_takes_presses(
+        selection: &GraphicsPropertySelection,
+        index: usize,
+        takes_presses: bool,
+        name: &'static str,
+    ) -> BuiltinResult<()> {
+        let handle = selection.figure_handle();
+        let unchanged = registry()
+            .figures
+            .get(&handle)
+            .and_then(|state| state.figure.axes_metadata(index))
+            .is_none_or(|meta| meta.takes_presses == takes_presses);
+        if unchanged {
+            return Ok(());
+        }
+        let (_, figure) = with_figure_mut(handle, |state| {
+            state.figure.set_axes_takes_presses(index, takes_presses)
+        })
+        .map_err(|cause| map_figure_error(name, cause))?;
+        notify_with_figure(handle, &figure, FigureEventKind::Updated);
         Ok(())
     }
 

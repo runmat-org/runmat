@@ -4872,22 +4872,45 @@ fn axes_handles_from_registry(
 }
 
 pub fn plot_child_handles_for_axes(handle: FigureHandle, axes_index: usize) -> Vec<f64> {
-    let mut handles = registry()
+    axes_chart_children_in_registry(&registry(), handle, axes_index)
+}
+
+/// The chart objects an ordinary axes reports as `Children`: every registered
+/// chart handle drawn in that axes, newest first, as MATLAB orders them.
+/// Title, label and ruler text, legends and colorbars are axes properties or
+/// figure children, not axes children. Chart identities are issued in
+/// increasing order, so a descending id is reverse creation order. A handle
+/// whose plot no longer lives in this axes is left out.
+fn axes_chart_children_in_registry(
+    reg: &PlotRegistry,
+    handle: FigureHandle,
+    axes_index: usize,
+) -> Vec<f64> {
+    let Some(state) = reg.figures.get(&handle) else {
+        return Vec::new();
+    };
+    let plot_axes = state.figure.plot_axes_indices();
+    let mut ids = reg
         .plot_children
         .iter()
-        .filter_map(|(id, state)| {
+        .filter_map(|(id, child)| {
             if matches!(
-                state,
+                child,
                 PlotChildHandleState::ColorBar(_) | PlotChildHandleState::Decoration(_)
-            ) {
+            ) || child.figure_axes() != (handle, axes_index)
+            {
                 return None;
             }
-            let (figure, axes) = state.figure_axes();
-            (figure == handle && axes == axes_index).then_some(*id as f64)
+            if let Some(plot) = child.plot_index() {
+                if plot_axes.get(plot) != Some(&axes_index) {
+                    return None;
+                }
+            }
+            Some(*id)
         })
         .collect::<Vec<_>>();
-    handles.sort_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal));
-    handles
+    ids.sort_unstable_by(|left, right| right.cmp(left));
+    ids.into_iter().map(|id| id as f64).collect()
 }
 
 pub fn select_axes_for_figure(handle: FigureHandle, axes_index: usize) -> Result<(), FigureError> {

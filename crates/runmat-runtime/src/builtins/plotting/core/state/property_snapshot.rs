@@ -28,6 +28,8 @@ pub(crate) struct AxesPropertySnapshot {
     pub(crate) derived: AxesDerivedReadback,
     pub(crate) prepared_automatic_ticks: [Option<runmat_plot::core::plot_utils::MajorTicks>; 2],
     pub(crate) decorations: [Option<f64>; 10],
+    /// Chart handles in `Children` order, read only when requested.
+    pub(crate) children: Vec<f64>,
 }
 
 /// The geometry needed by the canonical property projection. Reading a
@@ -150,6 +152,7 @@ pub(crate) fn axes_property_snapshot_alias(
     handle: FigureHandle,
     index: usize,
     decorations: &[PlotObjectKind],
+    with_children: bool,
     with_alias: bool,
     query: AxesDerivedQuery,
 ) -> Result<AxesPropertySnapshot, FigureError> {
@@ -159,6 +162,7 @@ pub(crate) fn axes_property_snapshot_alias(
         index,
         None,
         decorations,
+        with_children,
         with_alias,
         query,
     )
@@ -194,6 +198,7 @@ impl GraphicsPropertySelection {
     pub(crate) fn axes_snapshot(
         &self,
         decorations: &[PlotObjectKind],
+        with_children: bool,
         with_alias: bool,
         query: AxesDerivedQuery,
     ) -> Result<AxesPropertySnapshot, FigureError> {
@@ -208,6 +213,7 @@ impl GraphicsPropertySelection {
             index,
             Some(self.clone()),
             decorations,
+            with_children,
             with_alias,
             query,
         )
@@ -236,6 +242,7 @@ fn axes_snapshot_from_registry(
     index: usize,
     selection: Option<GraphicsPropertySelection>,
     decorations: &[PlotObjectKind],
+    with_children: bool,
     with_alias: bool,
     query: AxesDerivedQuery,
 ) -> Result<AxesPropertySnapshot, FigureError> {
@@ -247,6 +254,11 @@ fn axes_snapshot_from_registry(
     let alias = with_alias
         .then(|| graphics_receiver::publish_axes_alias_in_registry(registry, handle, index))
         .transpose()?;
+    let children = if with_children {
+        super::axes_chart_children_in_registry(registry, handle, index)
+    } else {
+        Vec::new()
+    };
     let state = registry
         .figures
         .get_mut(&handle)
@@ -334,6 +346,7 @@ fn axes_snapshot_from_registry(
             active_index: state.active_axes,
         },
         decorations: selected,
+        children,
         derived,
         prepared_automatic_ticks,
     })

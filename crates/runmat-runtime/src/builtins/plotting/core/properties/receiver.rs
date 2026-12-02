@@ -201,6 +201,15 @@ pub(crate) async fn get_receiver_properties(
                 let runtime = crate::context::legacy::active();
                 super::super::state::app_table::read_data(&selection, runtime.as_ref(), builtin)?
             }
+            Some(name) if name.eq_ignore_ascii_case("StyleConfigurations") => {
+                let runtime = crate::context::legacy::active();
+                let runtime = runtime
+                    .as_ref()
+                    .ok_or_else(|| property_unavailable(builtin))?;
+                super::super::state::app_table::styles::configurations(runtime, value)?
+                    .value()
+                    .clone()
+            }
             Some(name)
                 if ["Layout", "Parent", "Position"]
                     .iter()

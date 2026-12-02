@@ -36,7 +36,8 @@ pub(super) enum EditFieldValue {
 impl EditFieldValue {
     pub(super) fn into_value(self) -> BuiltinResult<Value> {
         match self {
-            Self::Text(value) => Ok(Value::CharArray(runmat_value::CharArray::new_row(&value))),
+            // An empty text Value is '' (0x0), as MATLAB reads it.
+            Self::Text(value) => Ok(Value::CharArray(runmat_value::CharArray::literal(&value))),
             Self::Numeric(Some(value)) => Ok(Value::Num(value)),
             Self::Numeric(None) => runmat_value::Tensor::new(Vec::new(), vec![0, 0])
                 .map(Value::Tensor)
@@ -542,7 +543,7 @@ pub(super) async fn handle_selected_input(
             // short to commit, and is still the text the user just entered.
             bounded_line(text)?;
             let changing = match &field {
-                EditFieldState::Text(_) => Value::CharArray(runmat_value::CharArray::new_row(text)),
+                EditFieldState::Text(_) => Value::CharArray(runmat_value::CharArray::literal(text)),
                 // A numeric field reports the number typed so far (a double).
                 // Text that is not yet a number ('-', '1e') runs no callback.
                 EditFieldState::Numeric(_) => match text.trim().parse::<f64>() {

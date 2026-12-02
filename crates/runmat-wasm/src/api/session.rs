@@ -2683,6 +2683,12 @@ impl RunMatWasm {
             .as_ref()
             .and_then(|host| host.external_web_handler());
         host.set_external_web_handler(external_web);
+        let inspector = self
+            .dialog_host
+            .borrow()
+            .as_ref()
+            .and_then(|host| host.inspector_handler());
+        host.set_inspector_handler(inspector);
         self.revoke_fea_draft_selection();
         self.session.borrow_mut().install_host_service(host.clone());
         self.dialog_host.replace(Some(host));
@@ -2835,6 +2841,37 @@ impl RunMatWasm {
         Ok(())
     }
 
+    /// Install the session owner's Property Inspector. `inspect` calls it
+    /// with `{kind: "open", types, properties}` or `{kind: "close"}`; it
+    /// answers `{kind: "shown"}` or `{kind: "closed"}` once the panel changed.
+    #[wasm_bindgen(js_name = setPropertyInspectorHandler)]
+    pub fn set_property_inspector_handler(&self, handler: JsValue) -> Result<(), JsValue> {
+        self.ensure_not_disposed()?;
+        if self.in_flight_session.get() {
+            return Err(js_error(
+                "Cannot change the Property Inspector handler during execution",
+            ));
+        }
+        let handler =
+            if handler.is_null() || handler.is_undefined() {
+                None
+            } else {
+                Some(handler.dyn_into::<js_sys::Function>().map_err(|_| {
+                    js_error("setPropertyInspectorHandler expects a Function or null")
+                })?)
+            };
+        let mut selected = self.dialog_host.borrow_mut();
+        if let Some(host) = selected.as_ref() {
+            host.set_inspector_handler(handler);
+        } else if handler.is_some() {
+            let host = std::rc::Rc::new(JsDialogHost::default());
+            host.set_inspector_handler(handler);
+            self.session.borrow_mut().install_host_service(host.clone());
+            *selected = Some(host);
+        }
+        Ok(())
+    }
+
     #[wasm_bindgen(js_name = dispose)]
     pub fn dispose(&self) {
         if self.disposed.replace(true) {
@@ -2853,6 +2890,7 @@ impl RunMatWasm {
             host.set_input_handler(None);
             host.set_clipboard_handler(None);
             host.set_external_web_handler(None);
+            host.set_inspector_handler(None);
         }
         runmat_runtime::execution::RuntimeExecutionServices::drain_scope(
             self.execution_service.as_ref(),

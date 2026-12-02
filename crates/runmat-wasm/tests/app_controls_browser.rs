@@ -1096,7 +1096,9 @@ drawnow;
 assert(strcmp(ef.Value, 'Ada L'), 'Enter commits the text');
 assert(strcmp(ef.Tag, 'Ada L'), 'the Tag set in ValueChangingFcn is visible after commit');
 info = ef.UserData;
-assert(iscell(info) && strcmp(info{1}, 'Ada L') && strcmp(info{2}, ''), 'ValueChangedFcn ran');
+if ~(iscell(info) && numel(info) == 2), error('ValueChangedFcn ran: UserData is a %s', class(info)); end
+if ~strcmp(info{1}, 'Ada L'), error('ValueChangedFcn Value: %s %s', class(info{1}), mat2str(size(info{1}))); end
+if ~strcmp(info{2}, ''), error('ValueChangedFcn PreviousValue: %s %s', class(info{2}), mat2str(size(info{2}))); end
 assert(nef.Value == 42, 'Enter commits the number');
 info = nef.UserData;
 assert(iscell(info) && strcmp(info{1}, 'double') && info{2} == 42, 'ValueChangingFcn received a double');
@@ -1272,8 +1274,10 @@ assert(~isgraphics(plain), 'an untouched ordinary Figure closes');
 /// A right-click on a control with a ContextMenu opens the popup and runs
 /// ContextMenuOpeningFcn. A real pointer's press and release land in separate
 /// frames, so the test presents a frame after each event.
-// Open (round 27): presenting between press and release still opens no popup
-// and runs no ContextMenuOpeningFcn.
+// Open (round 29): the held press now survives the present between press
+// and release and the release settles a click on the button, but no popup
+// opens and ContextMenuOpeningFcn does not run (the trigger or the menu
+// resolution still returns nothing).
 #[wasm_bindgen_test(async)]
 #[ignore]
 async fn context_menu_opening_fcn_runs_on_right_click_in_a_browser_figure() {
@@ -1497,8 +1501,271 @@ drawnow;
 drawnow;
 assert(numel(bdAx.UserData) == 6, 'zoom mode takes the press: no ButtonDownFcn');
 zoom(bdFig, 'off');
+pan(bdFig, 'on');
+drawnow;
 "#,
     )
     .await;
     assert!(zoomed.error.is_none(), "{:?}", zoomed.error);
+    click(runtime.capture_app_graphics_pointer_epoch(surface).unwrap()).await;
+    let panned = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(numel(bdAx.UserData) == 6, 'pan mode takes the press: no ButtonDownFcn');
+pan(bdFig);
+drawnow;
+"#,
+    )
+    .await;
+    assert!(panned.error.is_none(), "{:?}", panned.error);
+    click(runtime.capture_app_graphics_pointer_epoch(surface).unwrap()).await;
+    let released = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(numel(bdAx.UserData) == 12, 'pan(fig) toggled the mode off: the press runs ButtonDownFcn');
+"#,
+    )
+    .await;
+    assert!(released.error.is_none(), "{:?}", released.error);
+}
+
+/// The uistyle, addStyle and removeStyle reference forms on a live table:
+/// row, column (number and name), cell and whole-table targets, an icon
+/// style, StyleConfigurations readback in call order, Style member reads
+/// and removal by order number.
+#[wasm_bindgen_test(async)]
+async fn uistyle_targets_readback_and_removal_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Styles', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+uit = uitable(fig, 'Data', magic(5), 'Position', [20 20 600 300]);
+s = uistyle;
+assert(strcmp(class(s), 'matlab.ui.style.Style'));
+assert(isempty(s.BackgroundColor) && isempty(s.FontWeight));
+red = uistyle('BackgroundColor', 'red');
+assert(isequal(red.BackgroundColor, [1 0 0]));
+bold = uistyle('FontWeight', 'bold', 'FontColor', '#0000FF');
+assert(isequal(bold.FontColor, [0 0 1]) && strcmp(bold.FontWeight, 'bold'));
+addStyle(uit, red, 'row', [2 4]);
+addStyle(uit, bold, 'column', 3);
+[row, col] = find(uit.Data > 20);
+addStyle(uit, uistyle('BackgroundColor', [0.8 1 0.8]), 'cell', [row, col]);
+addStyle(uit, uistyle('Icon', 'success', 'IconAlignment', 'right'), 'cell', [1 1]);
+addStyle(uit, uistyle('HorizontalAlignment', 'center'));
+cfg = uit.StyleConfigurations;
+assert(isequal(size(cfg, 1), 5));
+assert(iscategorical(cfg.Target));
+assert(isequal(string(cfg.Target), ["row"; "column"; "cell"; "cell"; "table"]));
+assert(isequal(cfg.Properties.RowNames, {'1'; '2'; '3'; '4'; '5'}));
+assert(isequal(cfg.TargetIndex{1}, [2 4]) && isequal(cfg.TargetIndex{2}, 3));
+assert(isequal(sortrows(cfg.TargetIndex{3}), sortrows([row, col])));
+assert(isequal(cfg.Style(2).FontColor, [0 0 1]));
+set(fig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uistyle-table-browser").await;
+    let removed = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+removeStyle(uit, [1 5]);
+cfg = uit.StyleConfigurations;
+assert(isequal(string(cfg.Target), ["column"; "cell"; "cell"]));
+assert(isequal(cfg.Properties.RowNames, {'1'; '2'; '3'}));
+threw = false;
+try
+    removeStyle(uit, 9);
+catch
+    threw = true;
+end
+assert(threw && size(uit.StyleConfigurations, 1) == 3);
+drawnow;
+"#,
+    )
+    .await;
+    assert!(removed.error.is_none(), "{:?}", removed.error);
+    shot(&canvas, surface, "uistyle-after-remove-browser").await;
+    let cleared = shared::execute_script_with_runtime(
+        &runtime,
+        "removeStyle(uit); assert(size(uit.StyleConfigurations, 1) == 0); drawnow;",
+    )
+    .await;
+    assert!(cleared.error.is_none(), "{:?}", cleared.error);
+    // Interpreter on cells: tex, latex and html markup as uilabel draws it;
+    // 'none' on one cell overrides its column's tex.
+    let markup = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+markup = uitable(fig, 'Position', [20 330 600 130], 'Data', ...
+    {'x^2 + \alpha_1', '$\frac{a}{b} + \sqrt{x}$', '<b>bold</b> <i>italic</i>', 'H_2O'; ...
+     'T_{max} = 40^{\circ}C', '$x_i^2$', '<font color="red">red</font>', 'x_i'});
+addStyle(markup, uistyle('Interpreter', 'tex'), 'column', 1);
+addStyle(markup, uistyle('Interpreter', 'latex'), 'column', 2);
+addStyle(markup, uistyle('Interpreter', 'html'), 'column', 3);
+addStyle(markup, uistyle('Interpreter', 'tex', 'BackgroundColor', [0.8 1 0.8]), 'column', 4);
+addStyle(markup, uistyle('Interpreter', 'none'), 'cell', [2 4]);
+cfg = markup.StyleConfigurations;
+assert(isequal(string(cfg.Target), ["column"; "column"; "column"; "column"; "cell"]));
+assert(strcmp(cfg.Style(2).Interpreter, 'latex'));
+drawnow;
+"#,
+    )
+    .await;
+    assert!(markup.error.is_none(), "{:?}", markup.error);
+    shot(&canvas, surface, "uistyle-interpreter-cells-browser").await;
+}
+
+/// Two visible uifigures in one run open two app windows through a host
+/// that mounts several canvases. Each window shows its own Figure and
+/// controls, and closing one leaves the other live.
+#[wasm_bindgen_test(async)]
+async fn two_uifigures_mount_separate_browser_windows() {
+    use std::{cell::Cell, cell::RefCell, rc::Rc};
+    use wasm_bindgen::closure::Closure;
+
+    type Mount = (HtmlCanvasElement, u32, Rc<Cell<Option<u32>>>);
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let mounts: Rc<RefCell<Vec<Mount>>> = Rc::default();
+    let opener = Closure::<dyn FnMut(JsValue) -> JsValue>::new({
+        let mounts = mounts.clone();
+        move |_signal: JsValue| {
+            let mounts = mounts.clone();
+            wasm_bindgen_futures::future_to_promise(async move {
+                let canvas = create_canvas(480, 360);
+                let surface = runmat_wasm::create_plot_surface(canvas.clone().into()).await?;
+                let figure = Rc::new(Cell::new(None));
+                let published = Closure::<dyn FnMut(u32, u32)>::new({
+                    let figure = figure.clone();
+                    move |handle: u32, _epoch: u32| figure.set(Some(handle))
+                });
+                let mount = js_sys::Object::new();
+                js_sys::Reflect::set(&mount, &"surfaceId".into(), &surface.into())?;
+                js_sys::Reflect::set(&mount, &"published".into(), published.as_ref())?;
+                published.forget();
+                mounts.borrow_mut().push((canvas, surface, figure));
+                Ok(mount.into())
+            })
+            .into()
+        }
+    });
+    runtime
+        .set_multi_app_graphics_surface_opener(opener.as_ref().clone())
+        .expect("select a host that mounts several app windows");
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+f1 = uifigure('Name', 'First', 'Position', [100 100 480 360]);
+uibutton(f1, 'Text', 'One', 'Position', [20 300 140 30]);
+f2 = uifigure('Name', 'Second', 'Position', [200 200 480 360]);
+uilabel(f2, 'Text', 'Two', 'Position', [20 300 140 30], 'FontSize', 20);
+f2.Color = [0.9 0.95 1];
+drawnow;
+assert(f1 ~= f2 && strcmp(f1.Name, 'First') && strcmp(f2.Name, 'Second'));
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    let opened: Vec<(HtmlCanvasElement, u32, Option<u32>)> = mounts
+        .borrow()
+        .iter()
+        .map(|(canvas, surface, figure)| (canvas.clone(), *surface, figure.get()))
+        .collect();
+    assert_eq!(opened.len(), 2, "one window per visible uifigure");
+    assert_ne!(opened[0].1, opened[1].1, "each window has its own canvas");
+    let (Some(first), Some(second)) = (opened[0].2, opened[1].2) else {
+        panic!("both windows received their Figure: {opened:?}");
+    };
+    assert_ne!(first, second);
+    shot(&opened[0].0, opened[0].1, "uifigure-window-1-browser").await;
+    shot(&opened[1].0, opened[1].1, "uifigure-window-2-browser").await;
+    let closed = shared::execute_script_with_runtime(
+        &runtime,
+        "close(f1); drawnow; assert(~isvalid(f1) && isvalid(f2)); uibutton(f2, 'Text', 'Still here', 'Position', [20 250 140 30]); drawnow;",
+    )
+    .await;
+    assert!(closed.error.is_none(), "{:?}", closed.error);
+    shot(
+        &opened[1].0,
+        opened[1].1,
+        "uifigure-window-2-after-close-browser",
+    )
+    .await;
+}
+
+/// inspect, inspect(h), inspect([h1 h2]), a deleted handle and inspect -close
+/// reach the browser host's Property Inspector handler with the shown rows.
+#[wasm_bindgen_test(async)]
+async fn inspect_requests_reach_the_browser_property_inspector() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let handler = js_sys::Function::new_with_args(
+        "request, signal",
+        "globalThis.__runmatInspector = globalThis.__runmatInspector || [];\
+         globalThis.__runmatInspector.push(JSON.stringify(request));\
+         return {kind: request.kind === 'close' ? 'closed' : 'shown'};",
+    );
+    runtime
+        .set_property_inspector_handler(handler.into())
+        .expect("install the Property Inspector handler");
+    let script = r#"
+close all;
+inspect
+f1 = figure('Name', 'One', 'Visible', 'off');
+f2 = figure('Name', 'Two', 'Visible', 'off');
+inspect(f1)
+inspect([f1 f2])
+close(f2);
+try
+    inspect(f2);
+    error('inspect accepted a deleted figure');
+catch err
+    assert(strcmp(err.identifier, 'RunMat:inspect:InvalidObject'), err.identifier);
+end
+inspect -close
+disp('inspect-ok');
+"#;
+    let payload = shared::execute_script_with_runtime(&runtime, script).await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    assert!(shared::stdout_text(&payload).contains("inspect-ok"));
+    let recorded = js_sys::Reflect::get(&js_sys::global(), &"__runmatInspector".into()).unwrap();
+    let requests: Vec<serde_json::Value> = js_sys::Array::from(&recorded)
+        .iter()
+        .map(|text| serde_json::from_str(&text.as_string().unwrap()).unwrap())
+        .collect();
+    assert_eq!(requests.len(), 4, "{requests:?}");
+    assert_eq!(requests[0]["kind"], "open");
+    assert_eq!(requests[0]["types"], serde_json::json!([]));
+    let name = |request: &serde_json::Value| {
+        request["properties"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["name"] == "Name")
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(requests[1]["types"], serde_json::json!(["figure"]));
+    assert_eq!(name(&requests[1])["value"], "One");
+    assert_eq!(name(&requests[1])["editable"], true);
+    assert_eq!(
+        requests[2]["types"],
+        serde_json::json!(["figure", "figure"])
+    );
+    assert!(
+        name(&requests[2])
+            .get("value")
+            .is_none_or(|value| value.is_null()),
+        "different names show as mixed: {:?}",
+        requests[2]
+    );
+    assert_eq!(requests[3]["kind"], "close");
 }

@@ -11,6 +11,7 @@ use runmat_value::{ObjectInstance, UnboundedObjectBuilder, Value};
 use super::super::style::rgb_from_name_or_token;
 use crate::builtins::plotting::{coordinate_admission::CoordinateWork, plotting_error};
 use crate::{context::RuntimeContext, execution::RootedValue, BuiltinResult, RuntimeError};
+use runmat_plot::plots::text_markup::TextInterpreter;
 use runmat_types::standard::UI_STYLE;
 
 #[path = "ui_style/icon_array.rs"]
@@ -23,7 +24,6 @@ use icon_array::IconArray;
 use icon_file::IconFile;
 
 const MAX_STYLE_TEXT_BYTES: usize = 1024;
-#[cfg(test)]
 const MAX_STYLE_ARGUMENT_PAIRS: usize = 32;
 
 fn canonical_property(name: &str) -> Option<&'static str> {
@@ -228,9 +228,7 @@ impl<'a> UiStyleFields<'a> {
 }
 
 /// Staged constructor/property-edit boundary. The resulting immutable object
-/// preserves whether property values were specified. The language route stays
-/// gated pending the reference's post-application alias/edit behavior.
-#[cfg(test)]
+/// preserves whether property values were specified. `uistyle` calls this.
 pub(crate) fn construct(
     runtime: &RuntimeContext,
     args: crate::call::FunctionArgumentView<'_>,
@@ -255,7 +253,7 @@ pub(crate) fn construct(
     materialize_with_work(runtime, &work, None, &pairs)
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn materialize(
     runtime: &RuntimeContext,
     original: Option<&Value>,
@@ -316,9 +314,48 @@ pub(crate) fn style_object<'a>(
     }
 }
 
+/// `s.Property` on an issued Style. A property the Style does not set reads
+/// as empty: `[]` for the colors and `''` for the rest. Colors read as RGB
+/// triplets whichever form set them.
+pub(crate) fn read_member(
+    runtime: Option<&RuntimeContext>,
+    object: &ObjectInstance,
+    field: &str,
+) -> Option<BuiltinResult<Value>> {
+    if !(object.is_class(UI_STYLE) && object.selected_class().is_none()) {
+        return None;
+    }
+    Some((|| {
+        const NAME: &str = "uistyle";
+        let runtime =
+            runtime.ok_or_else(|| plotting_error(NAME, "Style requires its selected session"))?;
+        if !object.ui_style_is_issued_by(&runtime.session_lease()) {
+            return Err(plotting_error(
+                NAME,
+                "Style belongs to another session or was not issued",
+            ));
+        }
+        let property = canonical_property(field).ok_or_else(|| {
+            plotting_error(NAME, format!("uistyle: unknown Style property '{field}'"))
+        })?;
+        let is_color = matches!(property, "BackgroundColor" | "FontColor");
+        Ok(match object.property(property) {
+            Some(value) if is_color => match rgb(property, value)? {
+                Some(rgb) => Value::Tensor(
+                    runmat_value::Tensor::new_2d(rgb.to_vec(), 1, 3)
+                        .map_err(|error| plotting_error(NAME, error))?,
+                ),
+                None => Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])),
+            },
+            Some(value) => value.clone(),
+            None if is_color => Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])),
+            None => Value::CharArray(runmat_value::CharArray::literal("")),
+        })
+    })())
+}
+
 /// Prepare the style fields implemented by the existing table renderer.
 /// Refuse styles the renderer cannot honor before changing a live table.
-#[allow(dead_code)] // The live transaction has no language route yet.
 pub(crate) async fn prepare_table_style(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
@@ -329,16 +366,14 @@ pub(crate) async fn prepare_table_style(
     let object = style_object(runtime, style, "addStyle")?;
     let pairs = object.properties().iter().collect::<Vec<_>>();
     let fields = UiStyleFields::parse(&pairs, work)?;
-    if fields
-        .interpreter
-        .is_some_and(|interpreter| interpreter != Interpreter::Literal)
-    {
-        return Err(plotting_error(
-            "addStyle",
-            "addStyle: the selected table renderer does not support the requested text interpreter",
-        ));
-    }
     Ok(UiTableCellStyle {
+        // Cells render markup with the shared text markup layout (uilabel's).
+        interpreter: fields.interpreter.map(|interpreter| match interpreter {
+            Interpreter::Literal => TextInterpreter::None,
+            Interpreter::Tex => TextInterpreter::Tex,
+            Interpreter::Latex => TextInterpreter::Latex,
+            Interpreter::Html => TextInterpreter::Html,
+        }),
         background: fields.background_color,
         foreground: fields.font_color,
         font_weight: fields.font_weight,

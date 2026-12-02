@@ -215,8 +215,7 @@ fn vector_selected_planes_stage_native_array_and_replace_scene_in_one_commit() {
                     .collect();
                 assert_eq!(surface.color_source().unwrap().materialize_f64(), expected);
             }
-            // RunMat stages x/y/z in selector order. This does not establish
-            // MATLAB's returned handle order or Axes.Children order.
+            // x, y, then z planes, each in the caller's order (MATLAB slice).
             assert_eq!(
                 locations,
                 [(0, 2.75), (0, 1.25), (1, 1.25), (2, 1.75), (2, 1.25)]
@@ -224,7 +223,6 @@ fn vector_selected_planes_stage_native_array_and_replace_scene_in_one_commit() {
             let Value::ObjectArray(array) = staged.value() else {
                 panic!("native batch carrier");
             };
-            // Internal staging geometry; assigned MATLAB array parity remains gated.
             assert_eq!(array.shape(), &[5, 1]);
             runmat_gc::gc_collect_major().unwrap();
             for (expected_index, value) in array.data().iter().enumerate() {
@@ -256,7 +254,7 @@ fn vector_selected_planes_stage_native_array_and_replace_scene_in_one_commit() {
 }
 
 #[test]
-fn multiplane_output_and_late_location_refusals_preserve_old_scene_and_receiver() {
+fn late_location_refusals_preserve_old_scene_and_receiver() {
     let _guard = crate::builtins::plotting::tests::lock_plot_registry();
     state::reset_plot_state();
     let mut figure = Figure::new();
@@ -269,19 +267,9 @@ fn multiplane_output_and_late_location_refusals_preserve_old_scene_and_receiver(
         .unwrap()
         .unwrap();
     let before = state::current_figure_revision(handle);
-    {
-        let _assigned = crate::output_count::push_output_count(Some(1)).unwrap();
-        assert!(invoke(vec![
-            volume(),
-            tensor(vec![1.25, 2.75], vec![1, 2]),
-            empty(),
-            empty()
-        ])
-        .is_err());
-    }
     assert!(display(vec![
         volume(),
-        tensor(vec![1.25, 0.], vec![1, 2]),
+        tensor(vec![1.25, f64::NAN], vec![1, 2]),
         empty(),
         empty()
     ])
@@ -289,7 +277,6 @@ fn multiplane_output_and_late_location_refusals_preserve_old_scene_and_receiver(
     let x = tensor(vec![1., 2., 1., 2.], vec![2, 2]);
     let y = tensor(vec![1., 1., 2., 2.], vec![2, 2]);
     for z in [
-        tensor(vec![1.25, 1.5, 1.75, 2.25], vec![2, 2]),
         tensor(vec![1.25, 1.5, 1.75, f64::NAN], vec![2, 2]),
         tensor(vec![1.5; 6], vec![2, 3]),
     ] {
@@ -299,17 +286,16 @@ fn multiplane_output_and_late_location_refusals_preserve_old_scene_and_receiver(
             crate::GpuGatherRetry::Never
         ));
     }
-    // The volume is too short for cubic. Query ingress must still reject its
-    // last out-of-grid point before constructing the interpolant.
-    let error = invoke(vec![
+    // The volume is too short for cubic; the interpolant refuses before any
+    // scene change.
+    assert!(invoke(vec![
         volume(),
         x,
         y,
         tensor(vec![1.25, 1.5, 1.75, 2.25], vec![2, 2]),
         Value::from("cubic"),
     ])
-    .unwrap_err();
-    assert!(error.message().contains("out-of-range"));
+    .is_err());
     assert_eq!(state::current_figure_revision(handle), before);
     assert_eq!(state::clone_figure(handle).unwrap().len(), 1);
     assert!(state::graphics_receiver_valid(&receiver));
@@ -319,6 +305,67 @@ fn multiplane_output_and_late_location_refusals_preserve_old_scene_and_receiver(
             .plot_index(),
         Some(index)
     );
+}
+
+/// MATLAB returns one Surface per plane as a column, x planes first, then y
+/// and z, and a location outside the volume interpolates to NaN color data
+/// (interp3 with no extrapolation) instead of failing.
+#[test]
+fn assigned_multiplane_output_is_a_column_and_outside_planes_are_nan() {
+    runmat_gc::gc_test_context(|| {
+        let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+        state::reset_plot_state();
+        let handle = hidden();
+        let staged = {
+            let _assigned = crate::output_count::push_output_count(Some(1)).unwrap();
+            invoke(vec![
+                volume(),
+                tensor(vec![2.5, 0.5], vec![1, 2]),
+                empty(),
+                Value::Num(1.5),
+            ])
+            .unwrap()
+        };
+        let Value::ObjectArray(array) = staged.value() else {
+            panic!("Surface column");
+        };
+        assert_eq!(array.shape(), &[3, 1]);
+        let figure = state::clone_figure(handle).unwrap();
+        let colors: Vec<Vec<f64>> = figure
+            .plots()
+            .map(|plot| {
+                let PlotElement::Surface(surface) = plot else {
+                    panic!("Surface plane");
+                };
+                surface.color_source().unwrap().materialize_f64()
+            })
+            .collect();
+        assert_eq!(colors.len(), 3);
+        // x = 2.5 is inside; x = 0.5 is left of the first column.
+        assert!(colors[0].iter().all(|value| value.is_finite()));
+        assert!(colors[1].iter().all(|value| value.is_nan()));
+        // The z = 1.5 plane lies inside the volume.
+        assert!(colors[2].iter().all(|value| value.is_finite()));
+        // A general surface that leaves the volume is NaN only outside it.
+        let x = tensor(vec![1., 2., 1., 2.], vec![2, 2]);
+        let y = tensor(vec![1., 1., 2., 2.], vec![2, 2]);
+        let z = tensor(vec![1.25, 1.5, 1.75, 9.], vec![2, 2]);
+        let surface = {
+            let _assigned = crate::output_count::push_output_count(Some(1)).unwrap();
+            invoke(vec![volume(), x, y, z]).unwrap()
+        };
+        assert!(matches!(
+            surface.value(),
+            Value::HandleObject(_) | Value::ObjectArray(_)
+        ));
+        let figure = state::clone_figure(handle).unwrap();
+        let PlotElement::Surface(general) = figure.plots().last().unwrap() else {
+            panic!("general Surface");
+        };
+        let color = general.color_source().unwrap().materialize_f64();
+        assert_eq!(color.iter().filter(|value| value.is_nan()).count(), 1);
+        assert!(color[3].is_nan());
+    });
 }
 
 #[test]
@@ -492,9 +539,6 @@ fn unsupported_slice_geometry_refuses_before_creating_or_clearing_a_scene() {
     let _guard = crate::builtins::plotting::tests::lock_plot_registry();
     state::reset_plot_state();
     for args in [
-        vec![volume(), tensor(vec![1., 2.], vec![1, 2]), empty(), empty()],
-        vec![volume(), empty(), empty(), empty()],
-        vec![volume(), Value::Num(0.), empty(), empty()],
         vec![
             volume(),
             Value::Num(1.5),
@@ -525,4 +569,61 @@ fn unsupported_slice_geometry_refuses_before_creating_or_clearing_a_scene() {
     assert!(invoke(vec![volume(), Value::Num(f64::NAN), empty(), empty()]).is_err());
     assert_eq!(state::current_figure_revision(handle), before);
     assert_eq!(state::clone_figure(handle).unwrap().len(), 0);
+}
+
+#[test]
+fn all_empty_locations_draw_nothing_and_return_an_empty_array() {
+    runmat_gc::gc_test_context(|| {
+        let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+        state::reset_plot_state();
+        let handle = hidden();
+        let output = invoke(vec![volume(), empty(), empty(), empty()]).unwrap();
+        match output.value() {
+            Value::Tensor(tensor) => assert_eq!(tensor.shape(), &[0, 0]),
+            other => panic!("expected [], got {other:?}"),
+        }
+        assert_eq!(state::clone_figure(handle).unwrap().len(), 0);
+    });
+}
+
+#[test]
+fn axes_children_are_the_slice_planes_newest_first_without_label_text() {
+    use crate::builtins::plotting::properties::{get_properties, PlotHandle};
+    runmat_gc::gc_test_context(|| {
+        let _guard = crate::builtins::plotting::tests::lock_plot_registry();
+        state::reset_plot_state();
+        let handle = hidden();
+        // R2026a "slice through volume": three x planes and one z plane draw
+        // four Surface children. Title, label and ruler text are axes
+        // properties, so they are not among the Children.
+        display(vec![
+            affine_volume(3, 4, 3),
+            tensor(vec![1.5, 2.5, 3.5], vec![1, 3]),
+            empty(),
+            Value::Num(2.0),
+        ])
+        .unwrap();
+        let children = |property: &str| match get_properties(
+            PlotHandle::Axes(handle, 0),
+            Some(property),
+            "get",
+        )
+        .unwrap()
+        {
+            Value::Tensor(children) => children.materialize_f64(),
+            Value::Num(child) => vec![child],
+            other => panic!("numeric Children, got {other:?}"),
+        };
+        let planes = children("Children");
+        assert_eq!(planes.len(), 4);
+        assert!(planes.windows(2).all(|pair| pair[0] > pair[1]));
+        let figure = state::clone_figure(handle).unwrap();
+        assert_eq!(figure.plots().count(), 4);
+        assert_eq!(state::plot_child_handles_for_axes(handle, 0), planes);
+        // A second slice without hold replaces the planes.
+        display(vec![volume(), Value::Num(1.5), empty(), empty()]).unwrap();
+        let replaced = children("children");
+        assert_eq!(replaced.len(), 1);
+        assert!(!planes.contains(&replaced[0]));
+    });
 }

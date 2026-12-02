@@ -1315,6 +1315,13 @@ mod tests {
             assert!(prepare_open(&runtime, app_context.value(), &[column]).is_err());
             assert!(prepare_open(&runtime, context.value(), &coordinates).is_err());
             assert!(prepare_open(&foreign, app_context.value(), &coordinates).is_err());
+            // open(cm, x, y) presents pending changes first, as drawnow
+            // nocallbacks does; this fixture's flush presents nothing.
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            host.enable_callback_flush();
             let invoke_open = |selected: &RuntimeContext, args: &[Value], outputs| {
                 futures::executor::block_on(
                     crate::call_builtin_sequence_async_with_outputs_in_context(
@@ -2041,12 +2048,25 @@ mod tests {
                             Ok(crate::execution::RootedValueSequence::empty())
                         });
                     }
-                    let Value::Tensor(event) = &args[1] else {
-                        panic!(
-                            "ordinary menu selection should not fabricate context interaction data"
-                        );
+                    // An ordinary menu selection gets R2026a ActionData
+                    // (Source, EventName 'MenuSelected'), never context
+                    // interaction data.
+                    let Value::Object(event) = &args[1] else {
+                        panic!("menu selection passes an ActionData event");
                     };
-                    assert_eq!(event.shape(), &[0, 0]);
+                    assert_eq!(
+                        event.class_name().display_name(),
+                        "matlab.ui.eventdata.ActionData"
+                    );
+                    assert_eq!(event.property("Source"), Some(&args[0]));
+                    // A ContextMenuOpeningFcn run without an interaction
+                    // target gets EventName 'ContextMenuOpening'.
+                    let event_name = ["MenuSelected", "ContextMenuOpening"]
+                        .map(|name| Value::CharArray(runmat_value::CharArray::new_row(name)));
+                    assert!(event
+                        .property("EventName")
+                        .is_some_and(|name| event_name.contains(name)));
+                    assert!(event.property("InteractionInformation").is_none());
                     assert_eq!(outputs, 0);
                     match function {
                         29_501 | 29_503 | 29_504 | 29_505 => assert_eq!(args.len(), 2),
@@ -3566,8 +3586,8 @@ mod tests {
             let closing_label = select(closing_label.value()).receiver().clone();
             assert_eq!(&commands.borrow()[before_label..], ["label_create"]);
             let before_close = commands.borrow().len();
-            // This is the raw builtin result. The caller's statement
-            // projection removes the fixed status when it requests no outputs.
+            // A call at nargout 0 returns no outputs (call statements run at
+            // nargout 0); the status appears only when requested.
             let status = futures::executor::block_on(
                 crate::call_builtin_sequence_async_with_outputs_in_context(
                     &runtime,
@@ -3577,7 +3597,7 @@ mod tests {
                 ),
             )
             .unwrap();
-            assert_eq!(status.value().as_slice(), &[Value::Num(1.0)]);
+            assert!(status.value().is_empty());
             assert_eq!(
                 &commands.borrow()[before_close..],
                 ["lifecycle_delete", "label_delete"]
@@ -3900,11 +3920,9 @@ mod tests {
                         ))
                         .unwrap()
                         .unwrap();
-                    if close_parent {
-                        assert_eq!(output.value().as_slice(), &[Value::Num(1.0)]);
-                    } else {
-                        assert!(output.value().is_empty());
-                    }
+                    // Called at nargout 0, close and delete both return no
+                    // outputs; close's status appears only when requested.
+                    assert!(output.value().is_empty());
                     futures::executor::block_on(queue.process()).unwrap();
                     check_lifecycle_yield(
                         before,
