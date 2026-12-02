@@ -9,7 +9,7 @@ a warm build cache on their own disks; the Windows build VM starts cold.
 |---|---|---|---|---|
 | `runmat-gcp-linux-x64` | `ci-linux-x64` (Ubuntu 24.04) | n2-highmem-32: 32 vCPU, 256 GB | 5 for runmat, 2 for runmat-private | boot 100 GB, work 500 GB pd-ssd (`/ci/work`), cache 1500 GB pd-ssd (`/ci/cache`) |
 | `runmat-gcp-windows-x64` | `ci-windows-x64` (Windows Server 2022, licence included) | n2-highmem-64: 64 vCPU, 512 GB | 8 for runmat, 1 for runmat-private | boot 200 GB, work 600 GB pd-ssd (`D:`), cache 2000 GB pd-ssd (`E:`) |
-| `runmat-gcp-windows-build` | `ci-windows-build-x64` (Windows Server 2022, us-central1-c) | c2d-highmem-56: 56 vCPU, 448 GB | 1 for runmat | boot 150 GB pd-balanced, four 375 GB local NVMe SSDs: work (`D:`) and cache (`E:`) use one each |
+| `runmat-gcp-windows-build` | `ci-windows-build-x64` (Windows Server 2022, us-central1-c) | c2d-highmem-56: 56 vCPU, 448 GB | 1 for runmat | boot 150 GB pd-balanced, work 600 GB pd-ssd (`D:`), cache 2000 GB pd-ssd (`E:`) |
 
 `ci-linux-x64` and `ci-windows-x64` are in us-central1-b. `ci-windows-build-x64`
 runs one job: the Windows release cross build in `.github/workflows/ci.yml`
@@ -19,11 +19,10 @@ jobs, that build took eight hours. The build VM differs from the others:
 
 - It is in us-central1-c because us-central1-b had no C2D capacity on
   2026-11-25.
-- Its work and cache disks are local SSDs, because the project's regional
-  SSD quota (20,480 GB) had 378 GB free. Local SSDs lose their data when the VM
-  stops, so each build after an idle stop starts with an empty Cargo target and
-  rebuilds the vcpkg native libraries. `setup.ps1` formats the blank disks at
-  boot. A c2d-highmem-56 takes 0, 4 or 8 local SSDs; two of the four are unused.
+- Its work and cache disks are pd-ssd persistent disks, like the other
+  runners', so the Cargo target and the vcpkg native libraries survive an idle
+  stop. It was first built on local SSDs on 2026-11-25 and recreated on pd-ssd
+  the same day.
 - Windows cuts its computer name to 15 characters, so runner names use the
   instance name (`gcp-ci-windows-build-x64-pub1`).
 

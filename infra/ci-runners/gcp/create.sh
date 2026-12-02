@@ -52,15 +52,16 @@ gcp/push-bundle.sh windows --register   # remove ci-registration metadata once t
 
 # Windows release cross build (2026-11-25): one slot, label runmat-gcp-windows-build.
 # us-central1-c, because us-central1-b had no C2D capacity. Work and cache are
-# local SSDs (blank after every stop), because the regional SSD quota was nearly
-# used. c2d-highmem-56 accepts 0, 4 or 8 local SSDs. The startup script needs the
+# pd-ssd persistent disks, as on the other runners. The startup script needs the
 # bundle at first boot, so it goes in at creation with a registration token.
+gcloud compute disks create ci-windows-build-x64-work --project $P --zone us-central1-c --type pd-ssd --size 600GB --labels purpose=ci-runner,owner=design-ci
+gcloud compute disks create ci-windows-build-x64-cache --project $P --zone us-central1-c --type pd-ssd --size 2000GB --labels purpose=ci-runner,owner=design-ci
 work="$(mktemp -d)"; (umask 077; (COPYFILE_DISABLE=1 tar --no-xattrs -czf - common windows) | base64 > "$work/bundle"
   gh api -X POST repos/runmat-org/runmat/actions/runners/registration-token -q .token |
     python3 -c 'import json, sys; print(json.dumps({"runmat-org/runmat": sys.stdin.read().strip()}))' > "$work/reg.json")
 gcloud compute instances create ci-windows-build-x64 --project $P --zone us-central1-c --machine-type c2d-highmem-56 \
   --image-family windows-2022 --image-project windows-cloud --boot-disk-size 150GB --boot-disk-type pd-balanced \
-  --local-ssd=interface=NVME --local-ssd=interface=NVME --local-ssd=interface=NVME --local-ssd=interface=NVME \
+  --disk "name=ci-windows-build-x64-work,device-name=ci-work,auto-delete=no" --disk "name=ci-windows-build-x64-cache,device-name=ci-cache,auto-delete=no" \
   --service-account ci-runner-vm@$P.iam.gserviceaccount.com --scopes cloud-platform --tags ci-runner \
   --labels purpose=ci-runner,owner=design-ci --shielded-secure-boot \
   --metadata "ci-label=runmat-gcp-windows-build,ci-runner-version=2.338.2,ci-idle-minutes=30,ci-slots=pub1=runmat-org/runmat,enable-windows-ssh=TRUE" \

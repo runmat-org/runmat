@@ -34,9 +34,8 @@ $idleMinutes = Get-Md 'ci-idle-minutes'
 if (-not $idleMinutes) { $idleMinutes = 30 }
 
 # ---- disks: work (D:) and cache (E:) are separate disks, so a full cache or a
-# runaway job cannot fill C:. They are told apart by size. On a VM whose work and
-# cache are local SSDs (ci-windows-build-x64), both come back blank after every
-# stop, and this step formats them again at boot.
+# runaway job cannot fill C:. They are told apart by size. Blank disks are
+# formatted at first boot.
 foreach ($spec in @(@{ Letter = 'D'; Label = 'ci-work'; MaxGB = 1000 }, @{ Letter = 'E'; Label = 'ci-cache'; MaxGB = 100000 })) {
     if (Get-Volume -DriveLetter $spec.Letter -ErrorAction SilentlyContinue) { continue }
     $existing = Get-Volume -FileSystemLabel $spec.Label -ErrorAction SilentlyContinue
