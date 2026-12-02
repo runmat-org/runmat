@@ -321,6 +321,12 @@ mod tests {
         fs::write(root.join("assets/theme/report.css"), nested_css).unwrap();
         fs::write(root.join("images/logo blue.png"), image).unwrap();
         fs::write(root.join("images/unused.png"), b"never admitted").unwrap();
+        let outside = tempfile::tempdir_in(root.parent().unwrap()).unwrap();
+        fs::write(outside.path().join("foreign.png"), image).unwrap();
+        fs::write(outside.path().join("foreign.css"), b"p { color: red }").unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.join("linked")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("foreign.png"), root.join("linked.png"))
+            .unwrap();
 
         let runtime =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
@@ -379,6 +385,15 @@ mod tests {
         assert!(get(format!("{prefix}/images/unused.png"))
             .await
             .starts_with(b"HTTP/1.1 404"));
+        // Retiring the lease closes the listener within one recheck interval.
+        prepared.retire();
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        assert!(!origin.is_running());
+        assert!(
+            tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
+                .await
+                .is_err()
+        );
         drop(origin);
 
         for rejected in [
@@ -391,6 +406,10 @@ mod tests {
             "<meta charset='windows-1252'>",
             "<style>.sample {background-image:image-set('images/logo%20blue.png' 1x)}</style>",
             "<link rel='stylesheet' href='missing.css'>",
+            "<img src='linked.png'>",
+            "<img src='linked/foreign.png'>",
+            "<link rel='stylesheet' href='linked/foreign.css'>",
+            "<img src='images/..%2f..%2flinked.png'>",
         ] {
             fs::write(&primary, rejected).unwrap();
             assert!(

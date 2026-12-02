@@ -179,7 +179,7 @@ impl LocalDocumentOrigin {
         .map_err(io::Error::other)?;
         let state = Arc::new(OriginState {
             host,
-            prefix: format!("/{token}/"),
+            token,
             csp,
             snapshot,
             expiry: Instant::now() + MAX_LIFETIME,
@@ -209,7 +209,7 @@ impl Drop for LocalDocumentOrigin {
 
 struct OriginState<F> {
     host: String,
-    prefix: String,
+    token: String,
     csp: HeaderValue,
     snapshot: LocalDocumentSnapshot,
     expiry: Instant,
@@ -235,7 +235,10 @@ impl<F: Fn() -> bool> OriginState<F> {
             {
                 return None;
             }
-            let name = request.uri().path().strip_prefix(&self.prefix)?;
+            let (token, name) = request.uri().path().strip_prefix('/')?.split_once('/')?;
+            if !same_token(token.as_bytes(), self.token.as_bytes()) {
+                return None;
+            }
             let name = decode_name(name)?;
             let resource = self.snapshot.resources.get(&name)?;
             self.current().then_some(resource)
@@ -266,6 +269,17 @@ impl<F: Fn() -> bool> OriginState<F> {
     fn csp_for_inert_resource(&self) -> HeaderValue {
         HeaderValue::from_static("sandbox; default-src 'none'; frame-ancestors 'none'")
     }
+}
+
+/// Compare the capability without an early exit, so response timing does not
+/// reveal how many leading characters of a guessed token were correct.
+fn same_token(candidate: &[u8], token: &[u8]) -> bool {
+    candidate.len() == token.len()
+        && candidate
+            .iter()
+            .zip(token)
+            .fold(0u8, |difference, (left, right)| difference | (left ^ right))
+            == 0
 }
 
 fn decode_name(name: &str) -> Option<String> {
@@ -481,5 +495,178 @@ mod tests {
             assert!(!retired.contains(css));
         }
         drop(origin);
+    }
+
+    fn report_snapshot() -> LocalDocumentSnapshot {
+        LocalDocumentSnapshot::new(
+            "report.html",
+            [
+                ("report.html".into(), Bytes::from_static(b"<p>report</p>")),
+                (
+                    "assets/a.css".into(),
+                    Bytes::from_static(b"p { color: red }"),
+                ),
+            ],
+        )
+        .unwrap()
+    }
+
+    async fn bind_live(live: &Arc<AtomicBool>) -> LocalDocumentOrigin {
+        let owner = live.clone();
+        LocalDocumentOrigin::bind(report_snapshot(), None, None, move || {
+            owner.load(Ordering::Acquire)
+        })
+        .await
+        .unwrap()
+    }
+
+    fn token_of(origin: &LocalDocumentOrigin) -> String {
+        origin
+            .address()
+            .path_segments()
+            .unwrap()
+            .next()
+            .unwrap()
+            .to_owned()
+    }
+
+    #[tokio::test]
+    async fn origin_binds_ipv4_loopback_with_a_random_port_and_unguessable_token() {
+        let live = Arc::new(AtomicBool::new(true));
+        let first = bind_live(&live).await;
+        let second = bind_live(&live).await;
+        for origin in [&first, &second] {
+            assert_eq!(origin.address().scheme(), "http");
+            assert_eq!(origin.address().host_str(), Some("127.0.0.1"));
+            assert_ne!(origin.address().port(), Some(0));
+            let token = token_of(origin);
+            assert_eq!(token.len(), 64);
+            assert!(token.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        }
+        assert_ne!(token_of(&first), token_of(&second));
+        assert_ne!(first.address().port(), second.address().port());
+        let port = first.address().port().unwrap();
+        let host = format!("127.0.0.1:{port}");
+        // The listener is IPv4 loopback only: the IPv6 loopback and
+        // the unspecified address do not reach it.
+        assert!(TcpStream::connect((std::net::Ipv6Addr::LOCALHOST, port))
+            .await
+            .is_err());
+        let ok = request(port, &host, "GET", first.address().path()).await;
+        assert!(ok.starts_with("HTTP/1.1 200"));
+        let token = token_of(&first);
+        let mut near_miss = token.clone().into_bytes();
+        near_miss[63] = if near_miss[63] == b'0' { b'1' } else { b'0' };
+        let near_miss = String::from_utf8(near_miss).unwrap();
+        for path in [
+            "/report.html".to_owned(),
+            "/assets/a.css".to_owned(),
+            format!("/{}/report.html", token_of(&second)),
+            format!("/{near_miss}/report.html"),
+            format!("/{}/report.html", &token[..63]),
+            format!("/{token}0/report.html"),
+            format!("/x/{token}/report.html"),
+        ] {
+            let denied = request(port, &host, "GET", &path).await;
+            assert!(denied.starts_with("HTTP/1.1 404"), "{path}");
+            assert!(!denied.contains(&token));
+        }
+    }
+
+    #[tokio::test]
+    async fn origin_refuses_traversal_listing_and_methods_other_than_get_and_head() {
+        let live = Arc::new(AtomicBool::new(true));
+        let origin = bind_live(&live).await;
+        let port = origin.address().port().unwrap();
+        let host = format!("127.0.0.1:{port}");
+        let token = token_of(&origin);
+        let asset = format!("/{token}/assets/a.css");
+        for path in [
+            format!("/{token}/../report.html"),
+            format!("/{token}/assets/../report.html"),
+            format!("/{token}/./report.html"),
+            format!("/{token}/%2e%2e/report.html"),
+            format!("/{token}/%2E%2E/report.html"),
+            format!("/{token}/assets/%2e%2e/report.html"),
+            format!("/{token}/assets%2fa.css"),
+            format!("/{token}/assets%5ca.css"),
+            format!("/{token}/assets\\a.css"),
+            format!("/{token}/%00report.html"),
+            format!("/{token}/report.html%"),
+            format!("/{token}//report.html"),
+            format!("/{token}/report.html/"),
+            format!("/{token}/"),
+            format!("/{token}"),
+            format!("/{token}/assets/"),
+            format!("/{token}/assets"),
+            "/".to_owned(),
+        ] {
+            // hyper may refuse a malformed request-target before routing.
+            let denied = request(port, &host, "GET", &path).await;
+            assert!(
+                denied.starts_with("HTTP/1.1 404") || denied.starts_with("HTTP/1.1 400"),
+                "{path}"
+            );
+            assert!(!denied.contains("<p>report</p>"), "{path}");
+            assert!(!denied.contains(&token));
+        }
+        for method in ["POST", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE"] {
+            let denied = request(port, &host, method, &asset).await;
+            assert!(denied.starts_with("HTTP/1.1 404"), "{method}");
+            assert!(!denied.contains("color: red"), "{method}");
+        }
+        for method in ["GET", "HEAD"] {
+            assert!(request(port, &host, method, &asset)
+                .await
+                .starts_with("HTTP/1.1 200"));
+        }
+    }
+
+    #[tokio::test]
+    async fn origin_responses_forbid_caching_and_scripts() {
+        let live = Arc::new(AtomicBool::new(true));
+        let origin = bind_live(&live).await;
+        let port = origin.address().port().unwrap();
+        let host = format!("127.0.0.1:{port}");
+        let token = token_of(&origin);
+        for path in [
+            format!("/{token}/report.html"),
+            format!("/{token}/assets/a.css"),
+            format!("/{token}/missing.css"),
+        ] {
+            let response = request(port, &host, "GET", &path).await;
+            let policy = response
+                .lines()
+                .find_map(|line| line.strip_prefix("content-security-policy: "))
+                .unwrap();
+            assert!(policy.starts_with("sandbox;"), "{policy}");
+            assert!(policy.contains("default-src 'none'"), "{policy}");
+            for allowed in ["allow-", "script-src", "unsafe-eval", "connect-src", "*"] {
+                assert!(!policy.contains(allowed), "{policy}");
+            }
+            assert!(response.contains("cache-control: no-store\r\n"));
+            assert!(response.contains("x-content-type-options: nosniff\r\n"));
+        }
+    }
+
+    #[tokio::test]
+    async fn origin_closes_its_listener_when_the_lease_ends_or_the_origin_drops() {
+        let live = Arc::new(AtomicBool::new(true));
+        let retired = bind_live(&live).await;
+        let retired_port = retired.address().port().unwrap();
+        live.store(false, Ordering::Release);
+        time::sleep(RECHECK_INTERVAL * 2).await;
+        assert!(!retired.is_running());
+        assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, retired_port))
+            .await
+            .is_err());
+
+        let dropped = bind_live(&Arc::new(AtomicBool::new(true))).await;
+        let dropped_port = dropped.address().port().unwrap();
+        drop(dropped);
+        time::sleep(Duration::from_millis(100)).await;
+        assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, dropped_port))
+            .await
+            .is_err());
     }
 }

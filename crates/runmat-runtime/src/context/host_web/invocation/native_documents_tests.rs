@@ -115,7 +115,10 @@ fn passive_html_files_present_with_their_admitted_resources_and_scripts_hand_off
     let denied = block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
         &worker,
         "web",
-        &[Value::string(report.to_str().unwrap()), character("-browser")],
+        &[
+            Value::string(report.to_str().unwrap()),
+            character("-browser"),
+        ],
         1,
     ));
     assert_eq!(

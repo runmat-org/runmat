@@ -156,7 +156,9 @@ impl RuntimeContext {
         let admission = invocation::ExternalWebAdmission::capture(self, "web")?;
         self.cpu_cooperation()
             .await_cancellable(admission.acknowledge(self, async {
-                launcher.launch_admitted_local_web_document(self, document).await
+                launcher
+                    .launch_admitted_local_web_document(self, document)
+                    .await
             }))
             .await
             .map_err(|error| error.into_runtime_error_in_context(Some(self)))?

@@ -156,7 +156,12 @@ async fn web_rejects_executable_schemes_before_the_host() {
             "{address}: {error:?}"
         );
     }
-    let payload = execute(&runtime, "web_bad_option.m", "web('https://example.com', '-x')").await;
+    let payload = execute(
+        &runtime,
+        "web_bad_option.m",
+        "web('https://example.com', '-x')",
+    )
+    .await;
     assert!(payload.error.is_some(), "unknown option must fail");
     assert_eq!(recorded_launches().len(), before);
 }

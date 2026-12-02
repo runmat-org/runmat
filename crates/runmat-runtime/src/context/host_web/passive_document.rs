@@ -134,7 +134,7 @@ fn scan_css<'i>(
     }
     let mut tokens = 0usize;
     while !parser.is_exhausted() {
-        if tokens % 256 == 0 {
+        if tokens.is_multiple_of(256) {
             check().map_err(|error| parser.new_custom_error(error))?;
         }
         tokens += 1;
