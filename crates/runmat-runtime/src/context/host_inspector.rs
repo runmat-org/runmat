@@ -153,16 +153,26 @@ mod tests {
                 .into_value()
                 .unwrap()
         };
-        assert_eq!(parse(serde_json::json!("on")), runmat_value::Value::from("on"));
+        assert_eq!(
+            parse(serde_json::json!("on")),
+            runmat_value::Value::from("on")
+        );
         assert_eq!(parse(serde_json::json!(2.5)), runmat_value::Value::Num(2.5));
-        assert_eq!(parse(serde_json::json!(true)), runmat_value::Value::Bool(true));
+        assert_eq!(
+            parse(serde_json::json!(true)),
+            runmat_value::Value::Bool(true)
+        );
         assert_eq!(
             parse(serde_json::json!([1, 0, 0])),
             runmat_value::Value::Tensor(
                 runmat_value::Tensor::new(vec![1.0, 0.0, 0.0], vec![1, 3]).unwrap()
             )
         );
-        for refused in [serde_json::json!(null), serde_json::json!({"a": 1}), serde_json::json!(["x"])] {
+        for refused in [
+            serde_json::json!(null),
+            serde_json::json!({"a": 1}),
+            serde_json::json!(["x"]),
+        ] {
             assert!(serde_json::from_value::<PropertyInspectorValue>(refused).is_err());
         }
     }

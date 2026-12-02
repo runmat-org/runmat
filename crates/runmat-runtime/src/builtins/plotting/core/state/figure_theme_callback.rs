@@ -61,10 +61,11 @@ pub(crate) fn set_figure_theme_changed_for_property(
     handle: FigureHandle,
     callback: ThemeChangedCallback,
 ) -> Result<(), FigureError> {
-    let (retired, figure_clone) = with_figure_mut_for_property(property, handle, |state| {
+    // The replaced ThemeChangedFcn is discarded; the Figure now holds only
+    // the new callback.
+    let (_replaced, figure_clone) = with_figure_mut_for_property(property, handle, |state| {
         std::mem::replace(&mut state.theme_changed, callback.0)
     })?;
-    drop(retired);
     property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
     Ok(())
 }

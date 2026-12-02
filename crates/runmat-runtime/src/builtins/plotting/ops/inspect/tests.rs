@@ -94,6 +94,8 @@ fn inspect_opens_edits_groups_and_closes_through_the_selected_host() {
         assert_eq!(row(&rows, "Name").value.as_deref(), Some("First"));
         assert!(row(&rows, "Name").editable);
         assert!(!row(&rows, "Type").editable);
+        // A figure's Handle is its identity; the panel shows it read-only.
+        assert!(!row(&rows, "Handle").editable);
 
         // inspect(h): an edit in the panel changes the object.
         run(&runtime, vec![Value::Num(first)]).unwrap();

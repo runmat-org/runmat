@@ -41,11 +41,15 @@ fn nonuniform_output_preserves_names_and_values() {
     };
     assert_eq!(
         output.fields.get("name"),
-        Some(&Value::CharArray(runmat_value::CharArray::new_row("string")))
+        Some(&Value::CharArray(runmat_value::CharArray::new_row(
+            "string"
+        )))
     );
     assert_eq!(
         output.fields.get("flag"),
-        Some(&Value::CharArray(runmat_value::CharArray::new_row("logical")))
+        Some(&Value::CharArray(runmat_value::CharArray::new_row(
+            "logical"
+        )))
     );
 }
 

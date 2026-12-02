@@ -22,7 +22,14 @@ mod tests;
 const NAME: &str = "inspect";
 
 /// Properties the inspector shows but never edits: identity and hierarchy.
-const READ_ONLY: &[&str] = &["Type", "Children", "Parent", "BeingDeleted", "Number"];
+const READ_ONLY: &[&str] = &[
+    "Type",
+    "Children",
+    "Parent",
+    "BeingDeleted",
+    "Number",
+    "Handle",
+];
 
 struct Inspected {
     session: SessionWeak<()>,
