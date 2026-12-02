@@ -264,6 +264,32 @@ pub(crate) mod host {
         Ok(())
     }
 
+    /// Move every Figure's queue claim to the runtime's current callback
+    /// queue. A session that replaces its queue (a canvas attached or
+    /// detached in a browser session) calls this once the new queue is
+    /// selected, so a ThemeChangedFcn set earlier keeps running on host
+    /// palette changes.
+    pub(crate) fn sync_all_theme_host_requests(runtime: &RuntimeContext) -> BuiltinResult<()> {
+        let handles: Vec<FigureHandle> = {
+            let guard = registry();
+            guard
+                .figures
+                .iter()
+                .filter(|(_, state)| {
+                    state
+                        .theme_changed
+                        .as_ref()
+                        .is_some_and(LifecycleAction::is_callable)
+                })
+                .map(|(handle, _)| *handle)
+                .collect()
+        };
+        for handle in handles {
+            sync_theme_host_request(runtime, handle, NAME)?;
+        }
+        Ok(())
+    }
+
     /// Run ThemeChangedFcn for one queued host palette change. The Figure's
     /// palette is compared again here: a change the host reverted before the
     /// session ran the request runs nothing.

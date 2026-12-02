@@ -473,8 +473,8 @@ fn data_tip_text_row_dispatches_and_round_trips_properties() {
     let vars = execute_source(input).expect("execute dataTipTextRow script");
     assert!(vars.iter().any(|value| matches!(
         value,
-        Value::String(class_name)
-            if class_name == "matlab.graphics.datatip.DataTipTextRow"
+        runmat_value::Value::CharArray(class_name)
+            if class_name.row_string().as_deref() == Some("matlab.graphics.datatip.DataTipTextRow")
     )));
 }
 
@@ -546,8 +546,8 @@ fn zoom_object_dispatches_and_preserves_mode_properties() {
     let vars = execute_source(input).expect("execute zoom object script");
     assert!(vars.iter().any(|value| matches!(
         value,
-        Value::String(class_name)
-            if class_name == "matlab.graphics.interaction.internal.zoom"
+        runmat_value::Value::CharArray(class_name)
+            if class_name.row_string().as_deref() == Some("matlab.graphics.interaction.internal.zoom")
     )));
 }
 
@@ -581,8 +581,8 @@ fn plotting_ui_compat_helpers_dispatch_through_vm() {
     let vars = execute_source(input).expect("execute plotting UI compatibility script");
     assert!(vars.iter().any(|value| matches!(
         value,
-        Value::String(class_name)
-            if class_name == "matlab.graphics.shape.internal.DataCursorManager"
+        runmat_value::Value::CharArray(class_name)
+            if class_name.row_string().as_deref() == Some("matlab.graphics.shape.internal.DataCursorManager")
     )));
 }
 

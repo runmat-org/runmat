@@ -443,6 +443,11 @@ fn system_executes_from_ordinary_core_without_a_tokio_caller() {
     ));
 }
 
+/// `class` returns a 1-by-N char row.
+fn class_char(name: &str) -> runmat_value::Value {
+    runmat_value::Value::CharArray(runmat_value::CharArray::new_row(name))
+}
+
 fn outcome_has_named_upsert(
     outcome: &abi::ExecutionOutcome,
     name: &str,
@@ -3136,7 +3141,7 @@ end
         .expect("execute script");
 
     assert!(
-        outcome_has_named_upsert(&outcome, "cls", &runmat_value::Value::String("Vec2".into())),
+        outcome_has_named_upsert(&outcome, "cls", &class_char("Vec2")),
         "expected class() result to be Vec2"
     );
     assert!(
@@ -3180,7 +3185,7 @@ end
     assert!(outcome_has_named_upsert(
         &outcome,
         "c",
-        &runmat_value::Value::String("geom.Point".into())
+        &class_char("geom.Point")
     ));
     assert!(outcome_has_named_upsert(
         &outcome,
@@ -3250,7 +3255,7 @@ end
     assert!(outcome_has_named_upsert(
         &outcome,
         "c",
-        &runmat_value::Value::String("geom.Point".into())
+        &class_char("geom.Point")
     ));
     assert!(outcome_has_named_upsert(
         &outcome,
@@ -3338,7 +3343,7 @@ amt = c.amount;
             assert!(outcome_has_named_upsert(
                 &outcome,
                 "cls",
-                &runmat_value::Value::String("Vec2".into())
+                &class_char("Vec2")
             ));
             assert!(outcome_has_named_upsert(
                 &outcome,
@@ -3418,7 +3423,7 @@ ux = u.x;
     assert!(outcome_has_named_upsert(
         &outcome,
         "cls",
-        &runmat_value::Value::String("Vec2".into())
+        &class_char("Vec2")
     ));
     assert!(outcome_has_named_upsert(
         &outcome,
@@ -3479,7 +3484,7 @@ v = c.amount;
             assert!(outcome_has_named_upsert(
                 &outcome,
                 "cls",
-                &runmat_value::Value::String("Money".into())
+                &class_char("Money")
             ));
             assert!(outcome_has_named_upsert(
                 &outcome,
@@ -3919,7 +3924,7 @@ end
     assert!(outcome_has_named_upsert(
         &outcome,
         "cls",
-        &runmat_value::Value::String("Color".into())
+        &class_char("Color")
     ));
 }
 
@@ -4370,7 +4375,7 @@ end
     assert!(outcome_has_named_upsert(
         &outcome,
         "cb",
-        &runmat_value::Value::String("A".into())
+        &class_char("A")
     ));
 }
 
@@ -4423,7 +4428,7 @@ end
     assert!(outcome_has_named_upsert(
         &outcome,
         "cb",
-        &runmat_value::Value::String("B".into())
+        &class_char("B")
     ));
 }
 
@@ -4708,7 +4713,7 @@ end
     assert!(outcome_has_named_upsert(
         &outcome,
         "cls",
-        &runmat_value::Value::String("B".into())
+        &class_char("B")
     ));
     assert!(outcome_has_named_upsert(
         &outcome,
@@ -5116,7 +5121,7 @@ end
             for (name, expected) in [
                 ("x", runmat_value::Value::Num(5.0)),
                 ("y", runmat_value::Value::Num(10.0)),
-                ("cls", runmat_value::Value::String("B".to_string().into())),
+                ("cls", class_char("B")),
                 ("isaA", runmat_value::Value::Bool(true)),
             ] {
                 assert!(outcome_has_named_upsert(&outcome, name, &expected));
@@ -5469,7 +5474,7 @@ end
             assert!(outcome_has_named_upsert(
                 &outcome,
                 "cls",
-                &runmat_value::Value::String("Money".into())
+                &class_char("Money")
             ));
             assert!(outcome_has_named_upsert(
                 &outcome,
@@ -6073,7 +6078,7 @@ end
                 assert!(outcome_has_named_upsert(
                     &outcome,
                     "cls",
-                    &runmat_value::Value::String("C".into())
+                    &class_char("C")
                 ));
                 assert!(outcome_has_named_upsert(
                     &outcome,
@@ -6454,7 +6459,7 @@ total = c.amount;
                 outcome_has_named_upsert(
                     &outcome,
                     "t",
-                    &runmat_value::Value::String("Vec2".to_string().into())
+                    &class_char("Vec2")
                 ),
                 "class() should preserve source class identity"
             );
@@ -6532,7 +6537,7 @@ ux = u.x;
         outcome_has_named_upsert(
             &outcome,
             "t",
-            &runmat_value::Value::String("pkg.Vec2".to_string().into())
+            &class_char("pkg.Vec2")
         ),
         "class() should preserve qualified source class identity"
     );
@@ -6609,7 +6614,7 @@ ok = isa(o,'pkg.sub.C');
     assert!(outcome_has_named_upsert(
         &outcome,
         "cls",
-        &runmat_value::Value::String("pkg.sub.C".into())
+        &class_char("pkg.sub.C")
     ));
     assert!(outcome_has_named_upsert(
         &outcome,
@@ -7483,7 +7488,7 @@ p = Vec2(3, 4); c = class(p); m = p.magnitude(); ok = isa(p, 'Vec2');
     assert!(outcome_has_named_upsert(
         &outcome,
         "c",
-        &runmat_value::Value::String("Vec2".to_string().into())
+        &class_char("Vec2")
     ));
     assert!(outcome_has_named_upsert(
         &outcome,
@@ -7515,7 +7520,7 @@ fn execute_path_request_supports_new_object_builtin_for_registered_classes() {
     assert!(outcome_has_named_upsert(
         &outcome,
         "c",
-        &runmat_value::Value::String("Point".to_string().into())
+        &class_char("Point")
     ));
     assert!(outcome_has_named_upsert(
         &outcome,

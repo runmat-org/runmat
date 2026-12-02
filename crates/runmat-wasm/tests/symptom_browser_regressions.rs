@@ -781,6 +781,79 @@ f.ThemeChangedFcn = '';
 }
 
 #[wasm_bindgen_test(async)]
+async fn figure_theme_changed_fcn_runs_on_a_host_palette_change_without_a_canvas() {
+    use runmat_plot::styling::{PlotThemeConfig, ThemeVariant};
+    let original = runmat_runtime::builtins::plotting::web::current_plot_theme_config();
+    let publish = |variant: ThemeVariant| {
+        let config = PlotThemeConfig {
+            variant,
+            ..original.clone()
+        };
+        runmat_wasm::set_plot_theme_config(serde_wasm_bindgen::to_value(&config).unwrap())
+            .expect("the host palette is published");
+    };
+    publish(ThemeVariant::ModernDark);
+    // No canvas is attached: the session's own callback queue carries the
+    // host palette change, and drawnow drains it through the headless flush.
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+f = figure('Visible', 'off');
+assert(strcmp(f.ThemeMode, 'auto'));
+assert(strcmp(theme(f).BaseColorStyle, 'dark'));
+f.UserData = {};
+f.ThemeChangedFcn = @(src, event) set(src.Number, 'UserData', [src.UserData, ...
+    {[class(event) '|' sprintf('%s>%s', event.PreviousTheme.BaseColorStyle, ...
+    event.Theme.BaseColorStyle)]}]);
+m = figure('Visible', 'off', 'Theme', 'dark');
+m.UserData = 0;
+m.ThemeChangedFcn = @(src, event) set(src.Number, 'UserData', src.UserData + 1);
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    publish(ThemeVariant::ClassicLight);
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(isequal(f.UserData, {'matlab.ui.eventdata.ThemeChangedData|dark>light'}), 'auto Figure runs on a host change without a canvas');
+assert(strcmp(theme(f).BaseColorStyle, 'light'));
+assert(m.UserData == 0, 'a manual Figure ignores the host palette');
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    // Detaching (with or without a canvas) keeps a session queue, and the
+    // callback set earlier moves to it.
+    runtime
+        .detach_graphics_surface()
+        .expect("detach keeps a session callback queue");
+    publish(ThemeVariant::ModernDark);
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+drawnow;
+assert(numel(f.UserData) == 2, 'the callback still runs after detach');
+assert(strcmp(f.UserData{2}, 'matlab.ui.eventdata.ThemeChangedData|light>dark'));
+f.ThemeChangedFcn = '';
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    publish(ThemeVariant::ClassicLight);
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        "drawnow; assert(numel(f.UserData) == 2, 'a cleared callback does not run');",
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runmat_wasm::set_plot_theme_config(serde_wasm_bindgen::to_value(&original).unwrap()).unwrap();
+    runtime.dispose();
+}
+
+#[wasm_bindgen_test(async)]
 async fn app_axes_keep_their_class_parent_and_plot_policy_in_a_browser_session() {
     use runmat_plot::plots::figure::{AxesNextPlot, AxesPresentation, FigureKind};
     #[derive(Deserialize)]

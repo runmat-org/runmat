@@ -3,7 +3,7 @@ use runmat_types::*;
 use std::collections::BTreeSet;
 
 #[test]
-fn class_is_host_string_scalar_for_known_unknown_and_resident_input() {
+fn class_is_host_char_row_for_known_unknown_and_resident_input() {
     for input in [
         ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
             class: NumericClass::UInt64,
@@ -29,10 +29,8 @@ fn class_is_host_string_scalar_for_known_unknown_and_resident_input() {
             "{:?}",
             inferred.diagnostics
         );
-        assert_eq!(
-            inferred.outputs[0],
-            ValueFact::scalar(ValueKindFact::String)
-        );
+        assert_eq!(inferred.outputs[0], inference::class_name_fact());
+        assert_eq!(inferred.outputs[0].kind, ValueKindFact::Character);
     }
 }
 
@@ -73,10 +71,7 @@ fn class_output_selection_preserves_carrier_and_validates_discards() {
         requested: RequestedOutputCount::One,
         discarded: BTreeSet::from([0]),
     });
-    assert_eq!(
-        selected.outputs,
-        vec![ValueFact::scalar(ValueKindFact::String)]
-    );
+    assert_eq!(selected.outputs, vec![inference::class_name_fact()]);
     assert_eq!(selected.discarded, vec![0]);
     assert!(selected.diagnostics.is_empty());
     let invalid_discard = infer(OutputSelection {

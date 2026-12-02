@@ -1309,7 +1309,7 @@ pub(crate) use app_axes::{create_app_axes, create_grid_app_axes};
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 pub(crate) use figure_theme_callback::host::{
-    request_host_palette_changed, sync_theme_host_request,
+    request_host_palette_changed, sync_all_theme_host_requests, sync_theme_host_request,
 };
 pub(crate) use figure_theme_callback::{
     figure_palette, run_theme_changed, set_figure_theme_changed_for_property, ThemeChangedCallback,

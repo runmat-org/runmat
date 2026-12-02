@@ -1868,9 +1868,17 @@ impl RunMatWasm {
                 "Cannot replace a graphics attachment during execution",
             ));
         }
+        let gui = self
+            .config
+            .borrow()
+            .runtime
+            .plotting
+            .gui
+            .clone()
+            .unwrap_or_default();
         self.session
             .borrow_mut()
-            .detach_web_graphics_surface()
+            .detach_web_graphics_surface(&gui)
             .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
     }
 
