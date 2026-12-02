@@ -20,7 +20,7 @@ A file is a set of top-level declarations. Each one owns one part of the study:
 | --- | --- | --- |
 | `geometry` | An imported, constructed, derived or generated geometric model, and its named regions | [geometry](./reference/declarations.md#geometry) |
 | `mesh` | The meshing request for one geometry: element shape and order, target size, surface deviation and local refinement | [mesh](./reference/declarations.md#mesh) |
-| `material` | Constitutive properties: elastic, plastic, thermal, electrical, magnetic, acoustic and fluid behavior, and damping | [material](./reference/declarations.md#material) |
+| `material` | A material read from the study's CAD file, `material x from geometry.g.cad_material("…") { … }`. Other materials are declared in `.module` files and imported; see [Materials in a study](/docs/rml/imports-and-modules#materials-in-a-study) | [material](./reference/declarations.md#material) |
 | `model` | Material assignments, sections, constraints, loads, signals, excitations, interfaces, connectors and initial conditions | [model](./reference/declarations.md#model) |
 | `study` | One geometry, mesh and model; the ordered analysis steps; inputs, outputs and assessments | [study](./reference/declarations.md#study) |
 | `sweep` | Named cases of one study's inputs, combined as a product or element by element | [sweep](./reference/declarations.md#sweep) |
@@ -95,7 +95,7 @@ Read it top to bottom:
 
 - **`geometry`** imports `cantilever.step`, whose length unit is the millimeter, and names three regions. `select name` resolves a name authored in the CAD file, and `expect exactly_one` makes the check fail if the name matches no entity or several.
 - **`mesh`** asks for quadratic tetrahedra with a 0.15 m target edge length and at most 0.001 m deviation from the CAD surface.
-- **`material`** gives steel its density and isotropic elastic constants. The unit is part of each value: `200 GPa` and `200e9 Pa` are the same quantity.
+- **The module's `material`** gives steel its density and isotropic elastic constants. The unit is part of each value: `200 GPa` and `200e9 Pa` are the same quantity.
 - **`model`** assigns the material to the body, fixes one end face, applies the traction to the other, and groups the load in a load case.
 - **`study`** binds the geometry, mesh and model, runs one `structural static` step named `static`, and publishes results by path, `analysis.<step>.field.<location>.<quantity>`. The `assessment` turns the tip deflection into a pass or fail verdict.
 
