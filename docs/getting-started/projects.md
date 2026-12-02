@@ -1,8 +1,58 @@
-# Projects
+# Projects and runmat.toml
 
-A RunMat project is a folder of MATLAB-syntax code anchored by a `runmat.toml` or `runmat.json` manifest. The manifest tells RunMat where the source lives, which other projects it depends on, and which workflows can be run by name. RunMat discovers it by walking up from the source file or working directory, so the same project resolves consistently across the CLI, Desktop, and the LSP.
+A project is a folder with a `runmat.toml` (or `runmat.json`) manifest at its root. Every file kind uses the same project: `.m` scripts and functions, and the RunMat Model Language (RML) files (`.part`, `.assembly`, `.drawing`, `.circuit`, `.circuit.layout`, `.fea` and `.module`). The project file states the RunMat version the project needs in `[package] runmat-version`, its source roots, its dependencies and its named entrypoints.
+
+The manifest tells RunMat where the source lives, which other projects it depends on, and which workflows can be run by name. RunMat discovers it by walking up from the source file or working directory, so the same project resolves consistently across the CLI, Desktop, and the LSP.
 
 Typically, you should use a project with a manifest once a single script is no longer enough on its own, for example when it calls helper functions in nearby files, organizes code into packages or classes, hides private functions, pins runtime settings, or defines a named workflow that should run the same way everywhere.
+
+## Run a project
+
+A `runmat.toml` file in a folder makes the folder a project. This one names `hello.m` from [First math script](/docs/get-started/first-math-script) as an entrypoint:
+
+```toml
+[package]
+name = "my-project"
+
+[sources]
+roots = ["."]
+
+[entrypoints.analysis]
+path = "hello.m"
+```
+
+You can then run the project with:
+
+```bash
+runmat run analysis
+```
+
+This should output:
+
+```text
+Hello, World!
+```
+
+## Run a remote project
+
+You can run RunMat projects hosted on a remote filesystem without copying the files to your local machine. This is useful when you want to run a project on a different machine, such as CI/CD pipelines, need to run scripts on a large GPU remote server, or if you need elastic scale for large datasets. 
+
+RunMat server projects can scale to petabytes of data, with the virtual filesystem materializing the subset of data needed for the current script execution into the local filesystem temporarily as they are accessed, with an LRU cache to avoid unnecessary re-downloads.
+
+To run a remote project, you need to authenticate with the remote server and select the project.
+
+```bash
+runmat login
+runmat project select <project-id>
+```
+
+You can then run a script within the project with:
+
+```bash
+runmat remote run /scripts/analysis.m
+```
+
+This will run the `analysis.m` script on your local machine, with a virtual filesystem backed by the remote server mounted in the runtime's filesystem abstraction.
 
 ## Direct Files And Named Entrypoints
 
@@ -286,8 +336,9 @@ Project composition does not replace MATLAB source rules. Packages still use `+p
 
 `import` controls name visibility inside source code. Dependencies control which external project symbols are available to the resolver. Keeping those responsibilities separate lets RunMat preserve MATLAB-style code while giving hosts a stable project boundary.
 
-## Related Docs
+## Read next
 
 - [Configuration Reference](/docs/runtime/getting-started/config)
 - [Command Line Interface](/docs/runtime/getting-started/cli)
 - [Module Composition](/docs/runtime/compiler/modules)
+- [Desktop, command line and agent](/docs/get-started/one-set-of-files)

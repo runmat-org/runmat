@@ -3,7 +3,7 @@ description: How a .fea study imports a .m function to generate signals, spectra
 keywords: [.m function import, generated signals, generated spectra, generated geometry, complex frequency input, RunMat function]
 doc_type: language-reference
 ---
-# RunMat function integration
+# MATLAB functions in .fea files
 
 Use a `.m` function when an input requires bounded computation that does not belong in the
 declarative language. The import lists the function name and its file:

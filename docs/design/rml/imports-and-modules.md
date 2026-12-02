@@ -1,10 +1,10 @@
 ---
-description: In RunMat, a design file names every other design it uses through an import at the top of the file. Import forms, folders and +package folders, aliases, pins and errors.
+description: In RunMat Model Language (RML), a file names every other design it uses through an import at the top of the file. Import forms, folders and +package folders, aliases, pins and errors.
 keywords: [modules, folders, use, packages, +package, imports, name resolution, design reuse, libraries, monorepo CAD]
 ---
-# Folders, modules and imports
+# Imports, modules and materials
 
-A design file names the other designs it uses through imports at the top of the file: `import { plate } from "./plate.part"`. The path names the file that declares the design, or a folder that holds it. An assembly then places the design with `instance <name> : plate = { … }`, and a drawing shows it with `model = plate`. Every `.m` function in a file's folder can still be called with no import.
+A RunMat Model Language (RML) file names the other designs, materials and modules it uses through imports at the top of the file: `import { plate } from "./plate.part"`. The path names the file that declares the design, or a folder that holds it. An assembly then places the design with `instance <name> : plate = { … }`, and a drawing shows it with `model = plate`. Every `.m` function in a file's folder can still be called with no import.
 
 ## One folder
 
@@ -240,3 +240,8 @@ Structured edits from the editor's commands and the agent reprint an assembly or
 ## Boards and their circuits
 
 A board file belongs to one circuit and imports it, as other designs do: `import { flight_controller } from "./flight_controller.circuit"` at the top of `flight_controller.circuit.layout`. A circuit reuses another circuit, sheet, interface or net class the same way: `import { power } from "./power/power.circuit"`, or `import { buck as reg } from "./power"` for the sheet `buck` of the circuit in the folder `power`. The layout names the circuit it lays out with its first statement, `circuit = flight_controller`. A circuit imports library entries by name from a module: `import { "LDO-3V3", sot23 } from "../library/parts.module"`. See [Board layout](/docs/ecad/layout).
+
+## Read next
+
+- [Calling MATLAB from RML](/docs/rml/calling-matlab)
+- [.module files](/docs/rml/files/module)

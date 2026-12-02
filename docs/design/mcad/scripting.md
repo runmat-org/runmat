@@ -20,7 +20,7 @@ A `let` or a feature parameter can call a function in the part's folder, `privat
 let base = camBaseRadius(lift = input.lift, rise = input.rise, max_pressure = input.max_pressure) as m
 ```
 
-The Desktop and the browser run the function in the RunMat runtime and regenerate the part with its result. The Outline's Values folder lists each value, marks the computed ones, and links each to its function's file. See [MATLAB functions in design values](/docs/design-language/matlab-functions) for resolution, units, determinism and caching.
+The Desktop and the browser run the function in the RunMat runtime and regenerate the part with its result. The Outline's Values folder lists each value, marks the computed ones, and links each to its function's file. See [Calling MATLAB from RML](/docs/rml/calling-matlab) for resolution, units, determinism and caching.
 
 ## One run at chosen inputs
 
@@ -128,5 +128,5 @@ end
 
 ## Next
 
-- [MATLAB functions in design values](/docs/design-language/matlab-functions) covers values computed in `.m` code.
-- [Agent tools and the command line](/docs/design-language/agent-and-cli) lists every design tool and its inputs.
+- [Calling MATLAB from RML](/docs/rml/calling-matlab) covers values computed in `.m` code.
+- [Formatting, editor and agent tools](/docs/rml/tools) lists every design tool and its inputs.

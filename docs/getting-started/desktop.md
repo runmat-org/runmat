@@ -81,7 +81,7 @@ Save this as `runmat.toml` in your project root. The CLI can run the same entryp
 runmat run analysis
 ```
 
-Desktop also stores app-specific project preferences, such as artifact location, notebook behavior, GPU preference, and run history settings. See [Projects](/docs/runtime/getting-started/projects) for project layout and [Configuration Reference](/docs/runtime/getting-started/config) for shared runtime settings.
+Desktop also stores app-specific project preferences, such as artifact location, notebook behavior, GPU preference, and run history settings. See [Projects](/docs/get-started/projects) for project layout and [Configuration Reference](/docs/runtime/getting-started/config) for shared runtime settings.
 
 ## Desktop, Browser, and CLI
 
@@ -97,6 +97,6 @@ You can move between them as your workflow changes. A script that runs in Deskto
 
 ## Next Steps
 
-- Try the [Hello World](/docs/runtime/getting-started/hello-world) example.
+- Try the [Hello World](/docs/get-started/first-math-script) example.
 - Learn the [Command Line Interface](/docs/runtime/getting-started/cli) for scripts and automation.
 - Review [GPU Acceleration](/docs/runtime/gpu) if your project uses large arrays or plotting workloads.

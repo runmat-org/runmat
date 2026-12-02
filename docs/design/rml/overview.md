@@ -1,10 +1,12 @@
 ---
-description: The RunMat design language describes parts, assemblies, drawings, circuits and boards as text files. Learn the file kinds, the shared statement forms, and how the files connect to each other and to simulation.
-keywords: [design language, RunMat MCAD, RunMat ECAD, .part, .assembly, .drawing, .circuit, .circuit.layout, .fea, text CAD, code CAD, parametric CAD]
+description: RunMat Model Language (RML) describes parts, assemblies, drawings, circuits, boards, studies and shared modules as text files. Learn the file kinds, how RML pairs with MATLAB code, the shared statement forms, and how the files connect.
+keywords: [RML, RunMat Model Language, RunMat MCAD, RunMat ECAD, .part, .assembly, .drawing, .circuit, .circuit.layout, .fea, text CAD, code CAD, parametric CAD]
 ---
-# The design language
+# What RML is
 
-RunMat stores every mechanical and electrical design as a text file. A part, an assembly, a drawing, a schematic and a board each have their own file kind, and all of them share one grammar: the same header, values, units, names, comments and statement forms. The editor, the agent and the command line read and write the same text, so a change made in any of them is a reviewable diff.
+RunMat Model Language (RML) is the text format for everything you model in RunMat: parts, assemblies, drawings, circuits, boards, simulation studies and the modules they share. Each has its own file kind, and all of them share one grammar: the same values, units, names, imports, comments and statement forms. The editor, the agent and the command line read and write the same text, so a change made in any of them is a reviewable diff.
+
+RML describes the model. Math stays in `.m` files written in MATLAB syntax: an RML file calls a MATLAB function for a computed value, and MATLAB code reads a model's inputs and results. [Calling MATLAB from RML](/docs/rml/calling-matlab) shows both directions.
 
 ## File kinds
 
@@ -15,8 +17,8 @@ RunMat stores every mechanical and electrical design as a text file. A part, an 
 | `.drawing` | `drawing <name> { … }` | Sheet formats, sheets, views of a part or an assembly, annotations and tables. |
 | `.circuit` | `circuit <name> { … }` | A schematic: sheets, ports, components, nets, buses, net classes, variants and simulation sections. |
 | `.circuit.layout` | `layout <name> { … }` | The board for one circuit: outline, stackup, footprints, tracks, vias, pours, rules and fabrication settings. |
-| `.module` | `footprint`, `symbol` and `part` entries | Shared declarations other files import, such as a circuit library's footprints, symbols and parts. Entries written `private` stay in the module. See [Folders, modules and imports](/docs/design-language/modules). |
-| `.fea` | studies | Simulation studies. The [FEA docs](/docs/simulation) describe them. |
+| `.fea` | `geometry`, `mesh`, `model`, `study` and other declarations | A simulation study: the geometry it reads, its mesh, materials, loads, steps and outputs. See [.fea files](/docs/rml/files/fea). |
+| `.module` | `material`, `footprint`, `symbol`, `part` and other entries | Shared declarations other files import, such as materials or a circuit library's footprints, symbols and parts. Entries written `private` stay in the module. See [.module files](/docs/rml/files/module). |
 
 The file kinds connect in one direction:
 
@@ -33,7 +35,7 @@ flowchart TB
 
 - An assembly places parts and other assemblies by name. A drawing shows a part or an assembly by name.
 - A board reads its circuit: the components, nets and classes come from the `.circuit`, and the layout adds where they go.
-- A study reads geometry exported from a part or an assembly (STEP), with the region names the design gives it.
+- A study imports a part or an assembly and reads its geometry with the region names the design gives it. A study can also read a STEP file.
 
 ## A first file
 
@@ -60,14 +62,14 @@ part plate {
 
 ## The RunMat version
 
-A design file has no version header. The project states the RunMat version it needs once, in `runmat.toml`:
+An RML file has no version header. The project states the RunMat version it needs once, in `runmat.toml`:
 
 ```toml
 [package]
-runmat-version = "0.7.4"
+runmat-version = "0.7.3"
 ```
 
-When the installed RunMat doesn't meet that requirement, the project reports it once when it opens. A file outside a project is read by the installed RunMat. Files written for 0.7.2 and earlier start with `runmat 0.7` and `std 1`; RunMat reports those lines as errors, and [Converting to 0.7.4](/docs/design-language/converting-to-074) explains how to convert the files.
+When the installed RunMat doesn't meet that requirement, the project reports it once when it opens. A file outside a project is read by the installed RunMat. [Projects and runmat.toml](/docs/get-started/projects) describes the project file.
 
 Comments start with `//` and run to the end of the line. Blank lines and indentation carry no meaning; the formatter (`runmat fmt`) writes four spaces per level and keeps comments and blank lines between statements where they are written.
 
@@ -84,7 +86,7 @@ A blank line or a plain `//` line between a doc comment and its statement detach
 
 ## Statements
 
-A file holds one declaration (`part`, `assembly`, `drawing`, `circuit` or `layout`) with a block of statements. Most statements have one of three shapes:
+A design file holds one declaration (`part`, `assembly`, `drawing`, `circuit` or `layout`) with a block of statements. A `.fea` file and a `.module` file hold several top-level declarations; [.fea files](/docs/rml/files/fea) and [.module files](/docs/rml/files/module) list them. Most statements have one of three shapes:
 
 | Shape | Example | Used for |
 |---|---|---|
@@ -92,13 +94,13 @@ A file holds one declaration (`part`, `assembly`, `drawing`, `circuit` or `layou
 | `<word> <name> on <target> { … }` | `sketch outline on origin.xy { … }` | Blocks that hold their own statements: sketches, sheets, stackups |
 | `<field> = <value>` | `part_number = "AX-100"`, `root = main` | Fields of the declaration itself |
 
-These statement forms are shared by every design file kind:
+These statement forms are shared by every RML file kind that takes them:
 
 | Form | Meaning | Page |
 |---|---|---|
-| `input <name> : <kind> = <default>` | A parameter that configurations, runs and sweeps may set. | [Values and units](/docs/design-language/values-and-units) |
-| `let <name> = <value>` | A private named value. | [Values and units](/docs/design-language/values-and-units) |
-| `import { <name> [as <alias>] } from "<path>" [@ "<pin>"]`, `import * as <alias> from "<folder>"` | Brings designs and materials from another file or folder into scope. | [Folders, modules and imports](/docs/design-language/modules) |
+| `input <name> : <kind> = <default>` | A parameter that configurations, runs and sweeps may set. | [Values and units](/docs/rml/values-and-units) |
+| `let <name> = <value>` | A private named value. | [Values and units](/docs/rml/values-and-units) |
+| `import { <name> [as <alias>] } from "<path>" [@ "<pin>"]`, `import * as <alias> from "<folder>"` | Brings designs and materials from another file or folder into scope. | [Imports, modules and materials](/docs/rml/imports-and-modules) |
 | `export <name> = <value>` | A value, region or frame other files may read. | [Outputs, regions and published values](/docs/mcad/part/regions-and-publish) |
 | `link <kind> <item> to "<target>"` | A traceable link to another file: `derived_from`, `verifies`, `supersedes`, `supplier_doc`. | [Outputs, regions and published values](/docs/mcad/part/regions-and-publish#links) |
 | `constrain <relation>` | A sketch constraint. | [Sketches and constraints](/docs/mcad/part/sketches) |
@@ -107,15 +109,15 @@ These statement forms are shared by every design file kind:
 
 Values are numbers with units (`80 mm`, `30 deg`, `10 kohm ± 1 %`), strings, words, lists `[…]` and records `{ key = value }`. A reference names an item by its kind and name: `input.width`, `sketch.outline`, `feature.body.face.end`, `net.GND`. The kind keyword in front keeps references unambiguous when two items share a name.
 
-- [Values, units and expressions](/docs/design-language/values-and-units) lists the value forms and units.
-- [Names and selectors](/docs/design-language/names-and-selectors) describes how references reach faces, edges, occurrences, pins and nets.
-- [MATLAB functions in design values](/docs/design-language/matlab-functions) shows how a value can come from a `.m` function in the same folder.
+- [Values, units and expressions](/docs/rml/values-and-units) lists the value forms and units.
+- [Names and selectors](/docs/rml/names-and-selectors) describes how references reach faces, edges, occurrences, pins and nets.
+- [Calling MATLAB from RML](/docs/rml/calling-matlab) shows how a value can come from a `.m` function in the same folder.
 
 ## Folders are modules
 
-A design file imports every design it names: an assembly writes `import { bracket } from "./bracket.part"` at the top and `instance left : bracket` to place it. A path may name the file or the folder that holds the design. See [Folders, modules and imports](/docs/design-language/modules).
+A design file imports every design it names: an assembly writes `import { bracket } from "./bracket.part"` at the top and `instance left : bracket` to place it. A path may name the file or the folder that holds the design. See [Imports, modules and materials](/docs/rml/imports-and-modules).
 
-## Checking a design
+## Checking a file
 
 The editor checks a file as you type. The agent and the command line run the same check:
 
@@ -123,4 +125,10 @@ The editor checks a file as you type. The agent and the command line run the sam
 runmat check board/flight_controller.circuit
 ```
 
-Every problem has a severity, a code, the place it is written and, for a root cause, the features that failed because of it. See [Checks and diagnostics](/docs/design-language/checks-and-diagnostics).
+Every problem has a severity, a code, the place it is written and, for a root cause, the features that failed because of it. See [Checks and diagnostics](/docs/rml/checks-and-diagnostics).
+
+## Read next
+
+- [Values, units and expressions](/docs/rml/values-and-units), the first page of Learn RML.
+- A first file for your domain: [First part](/docs/get-started/first-part), [First circuit](/docs/get-started/first-circuit) or [First simulation](/docs/get-started/first-simulation).
+- Files written for RunMat 0.7.2: [Converting from 0.7.2](/docs/rml/converting-from-072).

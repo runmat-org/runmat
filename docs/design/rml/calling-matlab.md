@@ -1,10 +1,10 @@
 ---
-description: A RunMat design value can call a MATLAB function in the same folder. Resolution, arguments and units across the boundary, determinism, volatile values and caching, with a disc cam whose profile comes from its motion law.
+description: A value in a RunMat Model Language (RML) file can call a MATLAB function in the same folder. Resolution, arguments and units across the boundary, determinism, volatile values and caching, with a disc cam whose profile comes from its motion law.
 keywords: [MATLAB, .m functions, design values, parametric CAD, cam profile, motion law, code-driven design, volatile, cache, determinism]
 ---
-# MATLAB functions in design values
+# Calling MATLAB from RML
 
-A value in a design file can be the result of a MATLAB function. The function lives in a `.m` file beside the design, and the design calls it by name with named arguments. When an input changes, RunMat calls the function again and regenerates what depends on it. The function is ordinary MATLAB code: it can call other functions in its folder, use `private/` helpers, and be tested on its own.
+A value in a RunMat Model Language (RML) file can be the result of a MATLAB function. The function lives in a `.m` file beside the design, and the design calls it by name with named arguments. When an input changes, RunMat calls the function again and regenerates what depends on it. The function is ordinary MATLAB code: it can call other functions in its folder, use `private/` helpers, and be tested on its own.
 
 ## A cam from its motion law
 
@@ -138,3 +138,16 @@ circuit lowpass {
 ```
 
 R1 is $1/(2\pi \cdot 160\ \text{Hz} \cdot 100\ \text{nF}) \approx 9.95\ \text{k}\Omega$. The circuit keeps the call, so the schematic, the BOM and the simulation read the computed value, and changing the corner recomputes it. While the runtime hasn't answered a call yet, the check reports the value as pending, with no error on what depends on it.
+
+## In a .fea file
+
+A `.fea` study calls MATLAB functions the same way, through an import of the `.m` file. A function can generate a load signal, a spectrum or geometry for the study. [MATLAB functions in .fea files](/docs/rml/files/fea/runmat-function-integration) covers generated signals, spectra and geometry.
+
+## Libraries in other languages
+
+An RML file calls MATLAB functions only. To use a library written in Python, C or C++, Java or Fortran, write a `.m` wrapper function that calls the library through interop, and call the wrapper from the RML file. [Using interop from RML](/docs/interop/from-rml) shows a part and a study that do this.
+
+## Read next
+
+- [Checks and diagnostics](/docs/rml/checks-and-diagnostics)
+- [Interop](/docs/interop)

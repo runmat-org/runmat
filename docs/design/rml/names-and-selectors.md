@@ -1,10 +1,10 @@
 ---
-description: How RunMat design files name faces, edges, bodies, occurrences, pins and nets so references survive edits. Generation names, relational selectors, regions, published names and canonical IDs.
+description: How RunMat Model Language (RML) files name faces, edges, bodies, occurrences, pins and nets so references survive edits. Generation names, relational selectors, regions, published names and canonical IDs.
 keywords: [topological naming, face selection, edge selection, canonical names, regions, published names, occurrence paths, designators, pin references, net names]
 ---
-# Names and selectors
+# Names, references and selectors
 
-A reference names what it points at by how the design made it, never by a number the kernel happened to assign. `feature.body.face.end` is the face the `body` extrude made at the end of its extent; `feature.body.face.side(outline.l1)` is the side face the sketch line `l1` swept. When the sketch gains a line or an earlier feature changes, these names still point at the same faces, and a reference that can no longer resolve is an error at the reference, with the features that depend on it.
+In RunMat Model Language (RML), a reference names what it points at by how the design made it, never by a number the kernel happened to assign. `feature.body.face.end` is the face the `body` extrude made at the end of its extent; `feature.body.face.side(outline.l1)` is the side face the sketch line `l1` swept. When the sketch gains a line or an earlier feature changes, these names still point at the same faces, and a reference that can no longer resolve is an error at the reference, with the features that depend on it.
 
 ## Kinds and heads
 
@@ -139,3 +139,8 @@ A net inside a repeated sheet takes its instance path: the `FBK` net of the firs
 ## Canonical IDs
 
 The editor, the agent and the 3D view select items by one canonical ID each, such as `feature.boss`, `mate.m1`, `occurrence.wing/rib@ribs[2]`, `net:GND` or `component:U3`. A selection made in one view is the same selection in every other: picking `U3` on the schematic lights its pads on the board and its body in 3D. Diagnostics name their subject with the same IDs.
+
+## Read next
+
+- [Imports, modules and materials](/docs/rml/imports-and-modules)
+- [Values, units and expressions](/docs/rml/values-and-units)

@@ -1,14 +1,14 @@
 ---
-description: The .fea study language describes a finite-element study as typed declarations with units, which runmat check, plan and run verify, resolve and solve.
-keywords: [.fea language, FEA study file, declarations, runmat check, runmat run, finite element study, simulation language]
+description: A .fea file is the RunMat Model Language (RML) file kind for a finite-element study, written as typed declarations with units which runmat check, plan and run verify, resolve and solve.
+keywords: [.fea file, RML, RunMat Model Language, FEA study file, declarations, runmat check, runmat run, finite element study]
 doc_type: language-reference
 examples: [cantilever-static, two-body-static]
 ---
-# Study language
+# .fea files
 
-A `.fea` file describes a finite-element study in source form: the geometry and its named regions, the mesh, the materials, the loads and supports, the analysis steps, the results to publish, and, when needed, how the work is placed on cores, GPUs and workers. RunMat checks the whole description before it translates CAD, meshes or solves, so an error in a unit, a region name or a procedure is reported in seconds, at its line.
+A `.fea` file is the RunMat Model Language (RML) file kind for simulation. It describes a finite-element study in source form: the geometry and its named regions, the mesh, the materials, the loads and supports, the analysis steps, the results to publish, and, when needed, how the work is placed on cores, GPUs and workers. RunMat checks the whole description before it translates CAD, meshes or solves, so an error in a unit, a region name or a procedure is reported in seconds, at its line.
 
-The language is declarative and typed. Every value has a type, every physical value has a unit, and every reference is a path that the checker resolves, such as `geometry.beam.region.fixed_end`. Studies are plain text, so they diff, review and version like code. General computation stays in `.m` functions: a `.fea` module imports a function by file and uses it to generate a signal, a spectrum or a geometry.
+RML is declarative and typed. [What RML is](/docs/rml) covers what every RML file kind shares; this page covers what a `.fea` file declares. Every value has a type, every physical value has a unit, and every reference is a path that the checker resolves, such as `geometry.beam.region.fixed_end`. Studies are plain text, so they diff, review and version like code. General computation stays in `.m` functions: a `.fea` module imports a function by file and uses it to generate a signal, a spectrum or a geometry.
 
 RunMat Desktop, the `runmat` command line and the RunMat agent all read and write the same `.fea` files.
 
@@ -133,7 +133,7 @@ The `fea.*`, `geometry.*` and `meshing.*` functions build studies from `.m` code
 
 ## Read next
 
-Language pages:
+Pages on `.fea` syntax:
 
 - [Types, units and expressions](./types-units-and-expressions.md)
 - [Files, modules and imports](./files-modules-and-imports.md)
@@ -142,9 +142,9 @@ Language pages:
 - [Inputs, sweeps and cases](./inputs-sweeps-and-cases.md)
 - [Outputs, fields and observations](./outputs-fields-and-observations.md)
 - [Execution, parallel work and distributed work](./execution-parallel-and-distributed.md)
-- [RunMat function integration](./runmat-function-integration.md)
+- [MATLAB functions in .fea files](./runmat-function-integration.md)
 - [Diagnostics and tooling](./diagnostics-and-tooling.md)
-- [Converting studies to 0.7.4](./converting-to-074.md)
+- [Converting from 0.7.2](/docs/rml/converting-from-072)
 
 Reference:
 

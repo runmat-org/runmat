@@ -1,4 +1,4 @@
-# Installation
+# Install RunMat
 
 The quickest way to get started with RunMat is to use RunMat Desktop: [Download RunMat Desktop](/download/latest)
 
@@ -38,4 +38,8 @@ Note: Building from source requires the Rust toolchain. The `gui` feature enable
 
 ### Next Steps
 
-Read the [Configuration Reference](/docs/runtime/getting-started/config) to learn how to configure RunMat, or the [Hello World](/docs/runtime/getting-started/hello-world) example to get started with RunMat.
+Read the [Configuration Reference](/docs/runtime/getting-started/config) to learn how to configure RunMat, or the [Hello World](/docs/get-started/first-math-script) example to get started with RunMat.
+
+## Read next
+
+- [Choose your first file](/docs/get-started/choose-your-first-file)

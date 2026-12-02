@@ -133,7 +133,7 @@ roots = ["src", "lib"]
 
 The linked executable contains a fixed program-source closure. A runtime `addpath(...)` call can change path state but cannot add another `.m` file to an executable that has already been linked. Add stable source directories to `[sources].roots`; keep programs that load source dynamically on `runmat run`.
 
-See [Projects](/docs/runtime/getting-started/projects) and [Module Composition](/docs/runtime/compiler/modules) for source lookup and package composition.
+See [Projects](/docs/get-started/projects) and [Module Composition](/docs/runtime/compiler/modules) for source lookup and package composition.
 
 ## Runtime composition policies
 
@@ -351,7 +351,7 @@ See [Supported Architectures](/docs/runtime/development/supported-architectures)
 ## Related documentation
 
 - [Command Line Interface](/docs/runtime/getting-started/cli)
-- [Projects](/docs/runtime/getting-started/projects)
+- [Projects](/docs/get-started/projects)
 - [Compilation Pipeline](/docs/runtime/compiler)
 - [Module Composition](/docs/runtime/compiler/modules)
 - [Mid-Level IR (MIR)](/docs/runtime/compiler/mir)

@@ -58,8 +58,8 @@ import cycle, a path outside the project, and source bytes that changed after th
 revision was frozen.
 
 0.7.2 files named a kind on each import, as in `import material aluminum from "./aluminum.fea"`.
-That form is an error in 0.7.4, and the message gives the import to write in its place. The
-[0.7.4 converter](./converting-to-074) rewrites these lines.
+That form is an error in 0.7.3, and the message gives the import to write in its place. The
+[converter](/docs/rml/converting-from-072) rewrites these lines.
 
 ## Import materials from a module
 
@@ -91,10 +91,10 @@ and an `extends` cycle at the import. A property the module writes with the wron
 reported in the module. Parts, assemblies and circuits read the same `.module` files, so a material
 declared once has the same properties in a design and in a study.
 
-A `material` declaration in a `.fea` file is an error in 0.7.4, and the message gives the module
+A `material` declaration in a `.fea` file is an error in 0.7.3, and the message gives the module
 form to write. A material read from the study's CAD file, `material x from
 geometry.g.cad_material("…") { … }`, stays in the study, because it names the study's geometry.
-The [0.7.4 converter](./converting-to-074#materials) moves materials into `.module` files.
+The [converter](/docs/rml/converting-from-072) moves materials into `.module` files.
 
 ## Import a RunMat function
 
@@ -146,7 +146,7 @@ path, and the geometry writes no `units`.
 
 A design import binds the name in the importing file only. Another `.fea` file that needs the
 design imports it from its `.part` or `.assembly` file. 0.7.2 files named the design file with
-`file = "./arm_study.assembly"`. That form is an error in 0.7.4, and the message gives the import
+`file = "./arm_study.assembly"`. That form is an error in 0.7.3, and the message gives the import
 and `design` field to write. STEP, IGES and BREP files keep `file = "…"`. See
 [Parts and assemblies](../geometry.md#parts-and-assemblies) for how the study reads the design.
 

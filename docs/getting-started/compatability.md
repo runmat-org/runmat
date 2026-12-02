@@ -86,7 +86,7 @@ Language compatibility extends across the project layouts and execution environm
 | Execution | Run the same source from the CLI, Desktop, or web browser, subject to the capabilities of the selected host. |
 | Acceleration | Supported operations can use automatic GPU acceleration without requiring separate GPU code. Automatic acceleration preserves the compatibility rules described on this page. |
 
-Use [`runmat.toml`](/docs/runtime/getting-started/config) to define source roots, local dependencies, test directories, compatibility policy, and named entrypoints. See [Projects](/docs/runtime/getting-started/projects) for the supported project layout.
+Use [`runmat.toml`](/docs/runtime/getting-started/config) to define source roots, local dependencies, test directories, compatibility policy, and named entrypoints. See [Projects](/docs/get-started/projects) for the supported project layout.
 
 ## Check, Run, and Test Existing Code
 

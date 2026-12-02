@@ -2,7 +2,7 @@
 
 The RunMat CLI is a fast and easy way to run `.m` files locally, open an interactive REPL, inspect runtime behavior, and work with remote project filesystems.
 
-Install RunMat first if the `runmat` command is not already on your `PATH`. See [Installation](/docs/runtime/getting-started/install) for install options.
+Install RunMat first if the `runmat` command is not already on your `PATH`. See [Installation](/docs/get-started/install) for install options.
 
 To check the version of RunMat, run:
 
@@ -89,7 +89,7 @@ path = "src/main.m"
 runmat run main
 ```
 
-See [Projects](/docs/runtime/getting-started/projects) for project layout and entrypoint configuration.
+See [Projects](/docs/get-started/projects) for project layout and entrypoint configuration.
 
 For relative source paths, RunMat can infer a missing `.m` extension:
 
@@ -376,7 +376,7 @@ runmat package cache gc
 runmat package cache prune
 ```
 
-`resolve` creates or refreshes `runmat.lock`; `fetch` fills missing immutable cache content without selecting a newer locked commit; and `update` is the explicit operation that may advance a branch or tag. `tree` and `why` project the same resolved graph used by execution and static analysis. `vendor` writes project-local dependency copies plus a workspace-root `runmat-vendor.json`; frozen execution requires and verifies that record for live path dependencies. See [Projects](/docs/runtime/getting-started/projects) for Git syntax, lock modes, browser behavior, cache recovery, and vendoring.
+`resolve` creates or refreshes `runmat.lock`; `fetch` fills missing immutable cache content without selecting a newer locked commit; and `update` is the explicit operation that may advance a branch or tag. `tree` and `why` project the same resolved graph used by execution and static analysis. `vendor` writes project-local dependency copies plus a workspace-root `runmat-vendor.json`; frozen execution requires and verifies that record for live path dependencies. See [Projects](/docs/get-started/projects) for Git syntax, lock modes, browser behavior, cache recovery, and vendoring.
 
 ## Test Projects
 

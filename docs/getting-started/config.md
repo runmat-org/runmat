@@ -2,7 +2,7 @@
 
 RunMat reads project metadata and runtime settings from `runmat.toml` or `runmat.json`. User settings supply defaults for fields a project leaves unset; environment variables and CLI arguments can override them.
 
-For a user-facing guide to project layout, source roots, dependencies, and named entrypoints, see [Projects](/docs/runtime/getting-started/projects). This page is the reference for manifest and runtime settings.
+For a user-facing guide to project layout, source roots, dependencies, and named entrypoints, see [Projects](/docs/get-started/projects). This page is the reference for manifest and runtime settings.
 
 ## Configuration Resolution Order
 

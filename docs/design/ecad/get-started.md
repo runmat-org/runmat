@@ -2,9 +2,9 @@
 description: Start designing electronics in RunMat. Write a schematic as a .circuit file, check it, start its board, simulate a filter and write fabrication outputs, in the Desktop, with the agent or from the command line.
 keywords: [get started, RunMat ECAD, first schematic, PCB tutorial, code-first schematic, circuit simulation, fabrication outputs]
 ---
-# Get started with ECAD
+# First circuit
 
-A RunMat ECAD design is a schematic in a `.circuit` file and its board in a `.circuit.layout` file beside it. The Desktop shows the schematic, the board and the 3D board as tabs of one design; the agent and the command line read and write the same text.
+A RunMat ECAD design is a schematic in a `.circuit` file and its board in a `.circuit.layout` file beside it, both written in RunMat Model Language (RML). The Desktop shows the schematic, the board and the 3D board as tabs of one design; the agent and the command line read and write the same text.
 
 ## 1. A schematic
 
@@ -93,7 +93,7 @@ runmat design export sensor.circuit.layout --format fabrication --out fab
 
 This writes Gerber, drill, the fabrication drawing, IPC-2581, ODB++, the IPC-D-356A netlist, and the BOM and pick-and-place file of each variant. See [Fabrication outputs and netlists](/docs/ecad/fabrication).
 
-## Next
+## Read next
 
 - Guides: [Draw a schematic](/docs/ecad/guides/draw-a-schematic), [Lay out a board](/docs/ecad/guides/lay-out-a-board), [Run a circuit simulation](/docs/ecad/guides/run-a-simulation) and [Make fabrication outputs](/docs/ecad/guides/make-fabrication-outputs).
 - [ECAD file reference](/docs/ecad/files): every statement in `.circuit` files.

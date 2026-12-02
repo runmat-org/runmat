@@ -1,10 +1,10 @@
 ---
-description: Values in RunMat design files are quantities with units, numbers, strings, lists, records, references and expressions. Learn inputs, let values, tolerances and the units each file kind reads.
+description: Values in RunMat Model Language (RML) files are quantities with units, numbers, strings, lists, records, references and expressions. Learn inputs, let values, tolerances and the units each file kind reads.
 keywords: [design values, units, quantities, inputs, parameters, let, tolerance, expressions, mm, deg, kohm, design parameters]
 ---
 # Values, units and expressions
 
-A design value is a number with its unit, a reference to another value, or an expression of them. The compiler checks the dimension of every value against where it is used: a sketch coordinate takes a length, a revolve angle takes an angle, a resistor value takes a resistance. Values are stored in SI units, so `80 mm`, `8 cm` and `0.08 m` are the same length.
+In RunMat Model Language (RML), a value is a number with its unit, a reference to another value, or an expression of them. The compiler checks the dimension of every value against where it is used: a sketch coordinate takes a length, a revolve angle takes an angle, a resistor value takes a resistance. Values are stored in SI units, so `80 mm`, `8 cm` and `0.08 m` are the same length.
 
 ## Value forms
 
@@ -19,7 +19,7 @@ A design value is a number with its unit, a reference to another value, or an ex
 | Reference | `input.width`, `let.half`, `feature.body.face.end`, `net.GND` | Another item's value or entity, by kind and name. |
 | Expression | `input.width / 2 + 5 mm`, `-input.offset` | Arithmetic on values. |
 | Tolerance | `10 mm ± 0.1 mm`, `10 mm ± [0.02 mm, 0 mm]`, `10 kohm ± 1 %` | A nominal value with symmetric or `[plus, minus]` bounds. |
-| Function call | `camBaseRadius(lift = input.lift, rise = 120 deg)` | A value computed by a `.m` function. See [MATLAB functions in design values](/docs/design-language/matlab-functions). |
+| Function call | `camBaseRadius(lift = input.lift, rise = 120 deg)` | A value computed by a `.m` function. See [Calling MATLAB from RML](/docs/rml/calling-matlab). |
 
 ## Inputs
 
@@ -163,3 +163,8 @@ The circuit printer writes quantities in SI units (`10000 ohm`), so a file reads
 ## Strings and words
 
 A plain word (`power`, `F.Cu`, `GND`) needs no quotes. A name that is not a plain word is quoted: a net called `+3V3` is written `"net.+3V3"` in a reference, and a pin `1` of `C1` is `"C1.1"`. File paths and part numbers are always strings.
+
+## Read next
+
+- [Names, references and selectors](/docs/rml/names-and-selectors)
+- [What RML is](/docs/rml)

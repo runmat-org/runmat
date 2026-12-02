@@ -8,7 +8,7 @@ syntax you would in MATLAB.
 A class is defined in its own file named after the class: a class `Vec2` lives in
 `Vec2.m`. RunMat discovers class files from your project's source roots, so once `Vec2.m`
 is on the path you can construct and use `Vec2` from any script or function. See
-[Projects](/docs/runtime/getting-started/projects) for how source roots and packages are
+[Projects](/docs/get-started/projects) for how source roots and packages are
 resolved.
 
 ## A first class

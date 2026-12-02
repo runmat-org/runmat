@@ -23,7 +23,7 @@ import { readJson, copyInput } from "./documents.mjs";
 import { fencedBlocks, headings, links, markdownFiles, parseFrontMatter, proseLines, readText } from "./markdown-scan.mjs";
 
 export const DESIGN_ROOT = "docs/design";
-export const DESIGN_PREFIXES = ["/docs/design-language", "/docs/mcad", "/docs/ecad"];
+export const DESIGN_PREFIXES = ["/docs/rml", "/docs/mcad", "/docs/ecad", "/docs/get-started/first-part", "/docs/get-started/first-circuit"];
 /** Fence languages the docs test compiles (the file extensions). */
 export const DESIGN_LANGUAGES = ["part", "assembly", "drawing", "circuit", "circuit.layout"];
 /** Other fences a design page may hold: MATLAB, `.fea`, shell commands, JSON and plain text. */
@@ -45,8 +45,8 @@ export function loadDesign(source) {
 export const CLIP_MARKER = /^<!-- design:clip:([a-z0-9-]+\/[a-z0-9-]+) -->$/gm;
 const CLIP_FIELDS = ["id", "alt", "width", "height", "seconds", "base"];
 
-export const STATUS_PAGE = "docs/design/language/status.md";
-const AREA_TITLES = { language: "Design language", mcad: "MCAD", ecad: "ECAD", tooling: "Tools" };
+export const STATUS_PAGE = "docs/design/rml/status.md";
+const AREA_TITLES = { language: "RML", mcad: "MCAD", ecad: "ECAD", tooling: "Tools" };
 
 /** The Feature status page, generated from the ledger: one heading per pending feature, its id. */
 export function designStatusPage(ledger) {
@@ -57,7 +57,7 @@ export function designStatusPage(ledger) {
         "---",
         "# Feature status",
         "",
-        "The design docs describe the design language as it is meant to work. Where the docs describe a feature the current release does not include yet, a “Not yet released” badge marks it, and its Status link leads here. Each entry below says what the feature needs before the mark comes off.",
+        "The docs describe RunMat Model Language (RML) and the MCAD and ECAD features as they are meant to work. Where the docs describe a feature the current release does not include yet, a “Not yet released” badge marks it, and its Status link leads here. Each entry below says what the feature needs before the mark comes off.",
         "",
     ];
     for (const area of Object.keys(AREA_TITLES)) {
@@ -76,7 +76,10 @@ export function mdxText(text) {
         : piece.replace(/[<>{}]/g, ch => ({ "<": "&lt;", ">": "&gt;", "{": "&#123;", "}": "&#125;" })[ch])).join("");
 }
 
-const isDesignRoute = route => DESIGN_PREFIXES.some(prefix => route === prefix || route.startsWith(prefix + "/"));
+/** The `.fea` file-kind pages sit under /docs/rml but come from the simulation docs, not the design manual. */
+const FEA_FILE_ROUTE = "/docs/rml/files/fea";
+const isDesignRoute = route => !(route === FEA_FILE_ROUTE || route.startsWith(FEA_FILE_ROUTE + "/"))
+    && DESIGN_PREFIXES.some(prefix => route === prefix || route.startsWith(prefix + "/"));
 
 /** Every problem with the design docs, as { file, line, rule, message }. Empty when the tree is clean. */
 export function designDocsProblems(source) {

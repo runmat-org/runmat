@@ -140,6 +140,6 @@ The LSP uses the same source-context discovery path as execution where possible,
 
 ## Related Docs
 
-- [Projects](/docs/runtime/getting-started/projects)
+- [Projects](/docs/get-started/projects)
 - [High-Level IR (HIR)](/docs/runtime/compiler/hir)
 - [Callable Resolution & Function Dispatch](/docs/runtime/vm/dispatch)

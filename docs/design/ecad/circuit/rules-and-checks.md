@@ -42,4 +42,4 @@ runmat check board/sensor.circuit.layout
 runmat check board/sensor.circuit
 ```
 
-`runmat check` runs every rule, suite and simulation measure on the `.circuit` or `.circuit.layout` named, prints each finding and each measure with its verdict, and exits with status 1 on an error, a DRC violation, an unrouted connection, a schematic change the board hasn't taken, or a failed measure. `--no-simulate` skips the simulations. `runmat test` runs them as tests beside `.m` tests. See [Checks and diagnostics](/docs/design-language/checks-and-diagnostics#checking-from-the-command-line).
+`runmat check` runs every rule, suite and simulation measure on the `.circuit` or `.circuit.layout` named, prints each finding and each measure with its verdict, and exits with status 1 on an error, a DRC violation, an unrouted connection, a schematic change the board hasn't taken, or a failed measure. `--no-simulate` skips the simulations. `runmat test` runs them as tests beside `.m` tests. See [Checks and diagnostics](/docs/rml/checks-and-diagnostics#checking-from-the-command-line).

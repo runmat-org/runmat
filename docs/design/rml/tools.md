@@ -2,9 +2,9 @@
 description: The design tools the RunMat agent, MCP clients and scripts call over parts, assemblies, drawings, circuits and boards, and the runmat command line for checks and exports.
 keywords: [agent tools, MCP, design.check, design.inspect, design.export, design.propose_edit, command line, CLI, automation, CI]
 ---
-# Agent tools and the command line
+# Formatting, editor and agent tools
 
-One set of design tools works on every design file kind. The in-app agent calls them, MCP clients see them in the server's tool list, and the `runmat` command line runs the checks and exports from scripts. Each tool is a pure function of its input and the files it reads, so the editor, the agent, the server and a CI job get the same answer from the same files.
+One set of tools works on every RunMat Model Language (RML) file kind. The in-app agent calls them, MCP clients see them in the server's tool list, and the `runmat` command line runs the checks and exports from scripts. Each tool is a pure function of its input and the files it reads, so the editor, the agent, the server and a CI job get the same answer from the same files.
 
 ## Tools
 
@@ -35,7 +35,7 @@ runmat design export <file> --format <format> [options]
 runmat design run <file> <command> [--values <json>] [--select <outline id>]... [--dry-run] [--json]
 ```
 
-`check` is described in [Checks and diagnostics](/docs/design-language/checks-and-diagnostics#checking-from-the-command-line).
+`check` is described in [Checks and diagnostics](/docs/rml/checks-and-diagnostics#checking-from-the-command-line).
 
 `fmt` rewrites `.part`, `.assembly`, `.drawing`, `.circuit`, `.module` and `.circuit.layout` files in their canonical form, the form the Desktop's structured edits and the editor's Format Document write. Comments, `///` doc comments and blank lines between statements stay where they are written. A folder is formatted with every design file under it. With `--check`, `fmt` writes nothing, lists the files that are not formatted, and exits with status 1 when there are any, so a CI job can require formatted files:
 
@@ -69,3 +69,28 @@ A file with errors is not formatted: `fmt` prints its diagnostics with their cod
 | `--root <dir>` | The workspace root. |
 
 The workspace is the file's folder and everything under it, unless `--root` names another.
+
+## How records and lists are laid out
+
+`runmat fmt` writes one printed form for every RML file, and the converter writes the same one:
+
+- A record on one line separates its entries with `, `. Written over several lines, a record has one entry per line and no commas:
+
+  ```text
+  part plate {
+      output plate = {
+          body = feature.body.body
+          part_number = "PL-100"
+          material = material.aluminum
+      }
+  }
+  ```
+
+- A call or a list written over several lines has one item per line, each followed by a comma, including the last.
+- A record entry ends at the end of its line once its value is complete. A line that ends with an operator, `=`, `,` or an open bracket continues on the next line.
+- Strings use double quotes. `'…'` is an error.
+
+## Read next
+
+- [.part files](/docs/rml/files/part) and the other file kinds
+- [Edit commands](/docs/rml/reference/commands)

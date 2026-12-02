@@ -178,6 +178,14 @@
       "area": "ecad",
       "status": "pending",
       "acceptance": "A board study solves each controlled line's cross-section (from the pcb source's lines) for Z0, Zdiff, delay and per-length L and C, and the layer-stack view shows the solved value beside the closed form."
+    },
+    {
+      "id": "design.tools.desktop-convert",
+      "title": "Desktop Convert for 0.7.2 projects",
+      "kind": "tooling",
+      "area": "tooling",
+      "status": "pending",
+      "acceptance": "Opening a project with 0.7.2-format files offers Convert; Desktop converts every file in one pass, shows the pass as one reviewable change, and checks the project."
     }
   ]
 }
