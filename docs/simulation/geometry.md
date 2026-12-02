@@ -324,5 +324,5 @@ See [Meshing](./meshing), [Models](./models), and the [language geometry referen
 
 ## Read next
 
-- [Meshing](meshing.md)
-- [Materials](materials.md)
+- [Meshing](./meshing.md)
+- [Materials](./materials.md)

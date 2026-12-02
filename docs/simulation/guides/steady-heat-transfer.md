@@ -60,5 +60,5 @@ See [thermal validation](/docs/simulation/validation/thermal) for formulation an
 
 ## Read next
 
-- [Modal analysis](modal-analysis.md)
-- [Mesh refinement](mesh-refinement.md)
+- [Modal analysis](./modal-analysis.md)
+- [Mesh refinement](./mesh-refinement.md)

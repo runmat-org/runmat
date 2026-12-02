@@ -49,5 +49,5 @@ be neutral. Placement-specific resource and transport receipts should differ.
 
 ## Read next
 
-- [Publish and read large results](publishing-and-reading-large-results.md)
+- [Publish and read large results](./publishing-and-reading-large-results.md)
 - [Geometry](../../geometry.md)

@@ -22,6 +22,10 @@
       "path": "docs/getting-started/config.md"
     },
     {
+      "id": "doc:math",
+      "path": "docs/math.md"
+    },
+    {
       "id": "doc:runtime/matlab-compatibility",
       "path": "docs/getting-started/compatability.md"
     },
@@ -100,6 +104,10 @@
     {
       "id": "doc:runtime/gpu/wgpu",
       "path": "docs/gpu/wgpu.md"
+    },
+    {
+      "id": "doc:runtime/gpu/numeric-upload",
+      "path": "docs/gpu/numeric-upload.md"
     },
     {
       "id": "doc:runtime/plotting",
@@ -500,6 +508,10 @@
     {
       "id": "doc:runtime/development/testing",
       "path": "docs/development/testing.md"
+    },
+    {
+      "id": "doc:runtime/development/parquet-decode-admission",
+      "path": "docs/development/parquet-decode-admission.md"
     },
     {
       "id": "doc:runtime/development/benchmarking",

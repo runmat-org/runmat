@@ -135,5 +135,5 @@ Nothing is meshed or solved until the whole study checks clean. Every result is 
 
 ## Read next
 
-- [What is FEA?](guides/what-is-finite-element-analysis.md)
-- [Linear static analysis](guides/linear-static.md)
+- [What is FEA?](./guides/what-is-finite-element-analysis.md)
+- [Linear static analysis](./guides/linear-static.md)

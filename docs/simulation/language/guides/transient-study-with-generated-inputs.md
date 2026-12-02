@@ -79,5 +79,5 @@ Use it to compare an explicit table with a generated signal at identical samples
 
 ## Read next
 
-- [Modal response-spectrum study](modal-and-response-spectrum-study.md)
-- [Run and plot a sweep](running-and-plotting-a-sweep.md)
+- [Modal response-spectrum study](./modal-and-response-spectrum-study.md)
+- [Run and plot a sweep](./running-and-plotting-a-sweep.md)

@@ -167,5 +167,5 @@ The coarse Tet4 mesh deflects half as much as it should: the locking described a
 
 ## Read next
 
-- [Thermal stress](thermal-stress.md)
+- [Thermal stress](./thermal-stress.md)
 - [First static study](../language/guides/first-static-study.md)

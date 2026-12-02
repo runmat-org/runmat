@@ -377,5 +377,5 @@ to the selected formulation and be visible in evidence.
 
 ## Read next
 
-- [Connectors](connectors.md)
-- [Contact and interfaces](interfaces.md)
+- [Connectors](./connectors.md)
+- [Contact and interfaces](./interfaces.md)

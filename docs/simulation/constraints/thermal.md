@@ -395,5 +395,5 @@ pair coverage, reaction heat flow, and the global energy balance.
 
 ## Read next
 
-- [Electromagnetic constraints](electromagnetic.md)
-- [Acoustic constraints](acoustic.md)
+- [Electromagnetic constraints](./electromagnetic.md)
+- [Acoustic constraints](./acoustic.md)

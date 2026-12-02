@@ -139,5 +139,5 @@ solvers, structural result recovery and transient integration) are in
 
 ## Read next
 
-- [How each operation is counted](usage-accounting-reference.md)
-- [Declarations](language/reference/declarations.md)
+- [How each operation is counted](./usage-accounting-reference.md)
+- [Declarations](./language/reference/declarations.md)

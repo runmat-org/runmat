@@ -1,5 +1,5 @@
 ---
-description: Every stable diagnostic code the RunMat Model Language (RML) checkers raise, by family, generated from the checkers' sources: lang.* for every file kind, fea.* for studies, cad.* for parts, assemblies and drawings, circuit.* for circuits and boards.
+description: "Every stable diagnostic code the RunMat Model Language (RML) checkers raise, by family, generated from the checkers' sources: lang.* for every file kind, fea.* for studies, cad.* for parts, assemblies and drawings, circuit.* for circuits and boards."
 keywords: [RML diagnostic codes, error codes, lang.syntax, fea.semantic, cad.ref, circuit.value, diagnostics]
 ---
 

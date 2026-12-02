@@ -332,5 +332,5 @@ Further reading: [acoustic studies](../physics/acoustic) and [geometry regions](
 
 ## Read next
 
-- [Fluid constraints](fluid.md)
-- [Connectors](connectors.md)
+- [Fluid constraints](./fluid.md)
+- [Connectors](./connectors.md)

@@ -302,5 +302,5 @@ See [acoustic loads](../../loads/acoustic.md).
 
 ## Read next
 
-- [Procedures](procedures.md)
-- [Operations and output queries](operations-and-output-queries.md)
+- [Procedures](./procedures.md)
+- [Operations and output queries](./operations-and-output-queries.md)

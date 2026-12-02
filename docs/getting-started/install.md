@@ -17,7 +17,7 @@ sudo apt-get update
 sudo apt-get install -y curl libopenblas0 libhdf5-103-1 libssl3 libstdc++6
 ```
 
-Other distributions use their corresponding ABI-compatible packages. Building executables with `runmat compile` also requires a system linker and native development libraries; see [Native Compilation](/docs/runtime/compiler/native-compilation).
+Other distributions use their corresponding ABI-compatible packages. Building executables with `runmat compile` also requires a system linker and native development libraries; see [Native Compilation](/docs/runtime/getting-started/cli#compile).
 
 ### Automated Installers
 

@@ -35,5 +35,5 @@ Test results come from the evidence catalog that `evidence_report` writes to `do
 
 ## Read next
 
-- [Status](status.md)
-- [Structural mechanics validation](structural.md)
+- [Status](./status.md)
+- [Structural mechanics validation](./structural.md)

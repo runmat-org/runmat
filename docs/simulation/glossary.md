@@ -79,5 +79,5 @@ Each term is used in the docs exactly as defined here. Terms written in `code` a
 
 ## Read next
 
-- [Validation methodology and coverage](validation/methodology.md)
-- [Status](validation/status.md)
+- [Validation methodology and coverage](./validation/methodology.md)
+- [Status](./validation/status.md)

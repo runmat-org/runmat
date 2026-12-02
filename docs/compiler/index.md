@@ -106,7 +106,7 @@ For details, see [MIR Analysis & Static Analysis](/docs/runtime/compiler/static-
 
 `RunMatSession` packages MIR, analysis facts, bytecode, source maps, program identities, and the environment revision into an immutable executable unit. The VM executes its bytecode. The JIT and `runmat compile` lower the retained MIR and analysis through verified Native IR.
 
-Continue with [VM Interpreter & Bytecode](/docs/runtime/vm), [JIT Compiler](/docs/runtime/jit), or [Native Compilation](/docs/runtime/compiler/native-compilation).
+Continue with [VM Interpreter & Bytecode](/docs/runtime/vm), [JIT Compiler](/docs/runtime/jit), or [Native Compilation](/docs/runtime/getting-started/cli#compile).
 
 ## Read next
 

@@ -591,5 +591,5 @@ and [geometry regions](../geometry).
 
 ## Read next
 
-- [Thermal constraints](thermal.md)
-- [Electromagnetic constraints](electromagnetic.md)
+- [Thermal constraints](./thermal.md)
+- [Electromagnetic constraints](./electromagnetic.md)

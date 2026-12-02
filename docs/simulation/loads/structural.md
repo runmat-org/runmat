@@ -550,5 +550,5 @@ Further reading: [structural constraints](../constraints/structural) and
 
 ## Read next
 
-- [Thermal loads](thermal.md)
-- [Electromagnetic loads](electromagnetic.md)
+- [Thermal loads](./thermal.md)
+- [Electromagnetic loads](./electromagnetic.md)

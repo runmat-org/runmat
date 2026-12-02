@@ -293,5 +293,5 @@ assessment stress_allowable {
 
 ## Read next
 
-- [Steady heat transfer](steady-heat-transfer.md)
-- [Modal analysis](modal-analysis.md)
+- [Steady heat transfer](./steady-heat-transfer.md)
+- [Modal analysis](./modal-analysis.md)

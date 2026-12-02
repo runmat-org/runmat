@@ -108,5 +108,5 @@ Use [Evidence & Artifacts](/docs/simulation/evidence) for the record flow, [Veri
 
 ## Read next
 
-- [Simulation usage accounting](usage-accounting.md)
-- [How each operation is counted](usage-accounting-reference.md)
+- [Simulation usage accounting](./usage-accounting.md)
+- [How each operation is counted](./usage-accounting-reference.md)

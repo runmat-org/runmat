@@ -422,5 +422,5 @@ Further reading: [electromagnetic constraints](../constraints/electromagnetic),
 
 ## Read next
 
-- [Acoustic loads](acoustic.md)
-- [Fluid loads](fluid.md)
+- [Acoustic loads](./acoustic.md)
+- [Fluid loads](./fluid.md)

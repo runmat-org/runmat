@@ -1,5 +1,5 @@
 ---
-description: Reference checks for RunMat fluid–structure interaction analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result.
+description: "Reference checks for RunMat fluid–structure interaction analyses: each problem, its closed-form, manufactured or published reference, the compared quantity, the tolerance and the latest result."
 keywords: [fluid–structure interaction validation, verification, reference solution, mesh convergence, FEA accuracy]
 doc_type: validation
 generated: node scripts/docs/generate-pages.mjs

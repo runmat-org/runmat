@@ -507,5 +507,5 @@ Further reading: [thermal constraints](../constraints/thermal),
 
 ## Read next
 
-- [Electromagnetic loads](electromagnetic.md)
-- [Acoustic loads](acoustic.md)
+- [Electromagnetic loads](./electromagnetic.md)
+- [Acoustic loads](./acoustic.md)

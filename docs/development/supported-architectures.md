@@ -32,7 +32,7 @@ RunMat is written in Rust and much of the parser, compiler, VM, runtime, builtin
 
 The host-native JIT tier is more constrained than the interpreter. RunMat's Cranelift backend supports `x86_64` and `aarch64`; other architectures should be expected to run interpreter-only even if the rest of the runtime builds. WebAssembly validates the portable executable and Native IR contracts but does not allocate host-native executable memory.
 
-`runmat compile` is host-native on the four packaged native targets. It requires a target-matched runtime archive and system linker and does not cross-compile. See [Native Compilation](/docs/runtime/compiler/native-compilation) for the complete workflow.
+`runmat compile` is host-native on the four packaged native targets. It requires a target-matched runtime archive and system linker and does not cross-compile. See [Native Compilation](/docs/runtime/getting-started/cli#compile) for the complete workflow.
 
 ## Embedded And Edge Devices
 

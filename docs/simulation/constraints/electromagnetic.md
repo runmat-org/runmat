@@ -339,5 +339,5 @@ See [electromagnetic studies](../physics/electromagnetic) and
 
 ## Read next
 
-- [Acoustic constraints](acoustic.md)
-- [Fluid constraints](fluid.md)
+- [Acoustic constraints](./acoustic.md)
+- [Fluid constraints](./fluid.md)

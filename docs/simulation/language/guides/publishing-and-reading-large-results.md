@@ -1,5 +1,5 @@
 ---
-description: Choose .fea outputs for large studies: field outputs publish a manifest with partitions read independently, and reductions publish a compact value with evidence.
+description: "Choose .fea outputs for large studies: field outputs publish a manifest with partitions read independently, and reductions publish a compact value with evidence."
 keywords: [large results, field output, partitions, manifest, reductions, result reading]
 doc_type: guide
 ---

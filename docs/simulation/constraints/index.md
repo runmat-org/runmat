@@ -342,5 +342,5 @@ is admitted. Solver regularization is not a substitute for a missing physical re
 
 ## Read next
 
-- [Structural constraints](structural.md)
-- [Thermal constraints](thermal.md)
+- [Structural constraints](./structural.md)
+- [Thermal constraints](./thermal.md)

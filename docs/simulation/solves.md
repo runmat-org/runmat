@@ -111,5 +111,5 @@ See [Study contracts](./study-contracts), [Evidence](./evidence), and [Trust](./
 
 ## Read next
 
-- [Parallel and distributed execution](language/execution-parallel-and-distributed.md)
-- [Evidence and artifacts](evidence.md)
+- [Parallel and distributed execution](./language/execution-parallel-and-distributed.md)
+- [Evidence and artifacts](./evidence.md)

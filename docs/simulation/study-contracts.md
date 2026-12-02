@@ -634,5 +634,5 @@ convenience operation over the same selective interface, not a requirement impos
 
 ## Read next
 
-- [Inputs, sweeps and cases](language/inputs-sweeps-and-cases.md)
-- [Outputs, fields and observations](language/outputs-fields-and-observations.md)
+- [Inputs, sweeps and cases](./language/inputs-sweeps-and-cases.md)
+- [Outputs, fields and observations](./language/outputs-fields-and-observations.md)

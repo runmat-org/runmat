@@ -298,5 +298,5 @@ The spectrum is a model declaration (`response_spectrum <name> { … }`), and a 
 
 ## Read next
 
-- [Operations and output queries](operations-and-output-queries.md)
+- [Operations and output queries](./operations-and-output-queries.md)
 - [Operation reference](../../operation-reference.md)

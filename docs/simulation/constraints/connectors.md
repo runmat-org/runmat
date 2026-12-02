@@ -365,5 +365,5 @@ Use [structural constraints](./structural) for prescribed kinematics and
 
 ## Read next
 
-- [Contact and interfaces](interfaces.md)
+- [Contact and interfaces](./interfaces.md)
 - [Study contracts](../study-contracts.md)

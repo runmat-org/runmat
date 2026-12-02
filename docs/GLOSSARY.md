@@ -9,7 +9,7 @@ This page defines RunMat-specific terms and abbreviations used across the runtim
 | ABI | The structured boundary between RunMat layers or between RunMat and a host. Session requests, workspace deltas, WASM payloads, and builtin descriptors are ABI surfaces because external callers depend on their shape. | [Session Engine](/docs/runtime/session) |
 | Accelerate | RunMat's acceleration layer for GPU execution, provider hooks, and fusion-aware operations. In Cargo features and docs, `wgpu` is the currently wired backend while other backend feature names describe future or platform-specific integration points. | [GPU Acceleration & Fusion Engine](/docs/runtime/gpu) |
 | Analysis store | The MIR analysis result container. It holds facts such as definite assignment, type and shape information, spawn safety, and async behavior that later compiler or runtime layers can query. | [MIR & Static Analysis](/docs/runtime/compiler/static-analysis) |
-| AOT | Ahead-of-time compilation. `runmat compile` lowers a composed program through verified Native IR, emits a host-native object, and links it with the matching RunMat runtime before the program is launched. | [Native Compilation](/docs/runtime/compiler/native-compilation) |
+| AOT | Ahead-of-time compilation. `runmat compile` lowers a composed program through verified Native IR, emits a host-native object, and links it with the matching RunMat runtime before the program is launched. | [Native Compilation](/docs/runtime/getting-started/cli#compile) |
 | AST | Abstract syntax tree. The parser produces the source-shaped representation before HIR lowering resolves scopes and bindings. | [Lexer & Parser](/docs/runtime/compiler/lexer-and-parser) |
 | Async execution | RunMat's execution model for operations that may wait on host interaction, runtime futures, providers, or external I/O while preserving the session request boundary. | [Async Execution](/docs/runtime/execution/async) |
 
@@ -20,8 +20,8 @@ This page defines RunMat-specific terms and abbreviations used across the runtim
 | Backend | A concrete implementation behind a higher-level runtime surface, such as WGPU for GPU execution, BLAS/LAPACK for linear algebra, or a filesystem provider for storage. | [Build System](/docs/runtime/development/build-system) |
 | Basic block | A linear MIR block ending in a terminator. MIR uses basic blocks to make control flow explicit for analysis and bytecode compilation. | [Mid-Level IR (MIR)](/docs/runtime/compiler/mir) |
 | Binding | A resolved source name. HIR assigns binding IDs, MIR and bytecode carry those identities forward, and the session maps interactive workspace bindings to stable host-visible keys. | [High-Level IR (HIR)](/docs/runtime/compiler/hir) |
-| BLAS/LAPACK | Native numerical libraries used by selected builtin linear algebra paths. They are build-time dependencies when the relevant Cargo features are enabled. | [Builtins](/docs/runtime/builtins) |
-| Builtin | A MATLAB-visible function implemented by RunMat's Rust runtime. Builtins are registered with metadata so the VM, JIT, LSP, docs, and validation paths can reason about them consistently. | [Builtins](/docs/runtime/builtins) |
+| BLAS/LAPACK | Native numerical libraries used by selected builtin linear algebra paths. They are build-time dependencies when the relevant Cargo features are enabled. | [Builtins](/docs/reference/builtins) |
+| Builtin | A MATLAB-visible function implemented by RunMat's Rust runtime. Builtins are registered with metadata so the VM, JIT, LSP, docs, and validation paths can reason about them consistently. | [Builtins](/docs/reference/builtins) |
 | Builtin descriptor | Structured metadata for a builtin: signatures, output behavior, completion policy, known errors, documentation text, and acceleration tags. | [Authoring Builtins](/docs/runtime/builtins/authoring) |
 | Bytecode | The compact instruction form executed by the VM interpreter. It is emitted from analyzed MIR and retained in the executable unit alongside the products used by native compilation. | [Bytecode Compilation](/docs/runtime/vm/bytecode) |
 
@@ -126,7 +126,7 @@ This page defines RunMat-specific terms and abbreviations used across the runtim
 
 | Term | Definition | More |
 | --- | --- | --- |
-| Native compilation | Compilation of a composed RunMat program into a host-native executable before launch. The output contains native program code and a matching compiler-free runtime. | [Native Compilation](/docs/runtime/compiler/native-compilation) |
+| Native compilation | Compilation of a composed RunMat program into a host-native executable before launch. The output contains native program code and a matching compiler-free runtime. | [Native Compilation](/docs/runtime/getting-started/cli#compile) |
 | Native IR | The verified, target-bound intermediate representation consumed by RunMat's Cranelift JIT and object emitter. It retains runtime sites, effects, source identities, guards, and materializable continuation state. | [Mid-Level IR (MIR)](/docs/runtime/compiler/mir#verified-native-ir-boundary) |
 
 ## O

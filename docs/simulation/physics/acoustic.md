@@ -159,5 +159,5 @@ and [current status](../validation/status.md).
 
 ## Read next
 
-- [Fluid flow](fluid.md)
-- [Thermal stress](thermomechanical.md)
+- [Fluid flow](./fluid.md)
+- [Thermal stress](./thermomechanical.md)

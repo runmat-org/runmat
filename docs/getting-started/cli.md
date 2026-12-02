@@ -145,7 +145,7 @@ Temporary objects, the decoded archive and linker response files are private and
 
 Before linking, RunMat validates the pack against the host target, native ABI, schemas, RunMat version, runtime identity and builtin catalog. For source development, use the [two-phase build helper](/docs/runtime/development/build-system#native-standalone-runtime): plain `cargo build` provides ordinary execution without a compile-time distribution manifest.
 
-See [Native Compilation](/docs/runtime/compiler/native-compilation) for platform requirements, source-closure rules, composition policies and failure diagnosis.
+See [Native Compilation](/docs/runtime/getting-started/cli#compile) for platform requirements, source-closure rules, composition policies and failure diagnosis.
 
 ## Check
 

@@ -1,5 +1,5 @@
 ---
-description: Write and run a first static .fea study on a two-part STEP assembly: geometry and regions, mesh, materials, study definition, check and run, then plot an output.
+description: "Write and run a first static .fea study on a two-part STEP assembly: geometry and regions, mesh, materials, study definition, check and run, then plot an output."
 keywords: [first .fea study, linear static, STEP assembly, mesh, material assignment, runmat run, plot output]
 doc_type: guide
 ---
@@ -148,5 +148,5 @@ but their current public entrypoints differ. `runmat run file.fea` is the file w
 
 ## Read next
 
-- [Reusable parameterized model](reusable-parameterized-model.md)
-- [Transient study with generated inputs](transient-study-with-generated-inputs.md)
+- [Reusable parameterized model](./reusable-parameterized-model.md)
+- [Transient study with generated inputs](./transient-study-with-generated-inputs.md)

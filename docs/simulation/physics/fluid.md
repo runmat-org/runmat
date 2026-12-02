@@ -198,5 +198,5 @@ See [fluid constraints](../constraints/fluid), [fluid loads](../loads/fluid),
 
 ## Read next
 
-- [Thermal stress](thermomechanical.md)
-- [Joule heating](electrothermal.md)
+- [Thermal stress](./thermomechanical.md)
+- [Joule heating](./electrothermal.md)

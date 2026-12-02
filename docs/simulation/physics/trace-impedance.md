@@ -216,5 +216,5 @@ dispersion of $\varepsilon_\text{eff}$ at higher frequencies and loss are not in
 
 ## Read next
 
-- [Acoustics](acoustic.md)
-- [Fluid flow](fluid.md)
+- [Acoustics](./acoustic.md)
+- [Fluid flow](./fluid.md)

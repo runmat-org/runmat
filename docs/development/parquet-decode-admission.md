@@ -85,3 +85,8 @@ valid finite read, pressure at each independently allocated stage, no cursor
 advance or partial output on failure, and refund after cancellation, snapshot
 replacement, or release of the output. Keep the ordinary path and process
 selection unchanged until those checks pass.
+
+## Read next
+
+- [Benchmarking](/docs/runtime/development/benchmarking)
+- [Telemetry](/docs/runtime/development/telemetry)

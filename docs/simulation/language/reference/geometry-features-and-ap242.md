@@ -1,5 +1,5 @@
 ---
-description: Reference for .fea feature geometry and AP242: primitives, extrude, Booleans, persistent topology, AP242 inspection, CAD parameters, CAD properties and export.
+description: "Reference for .fea feature geometry and AP242: primitives, extrude, Booleans, persistent topology, AP242 inspection, CAD parameters, CAD properties and export."
 keywords: [geometry features, AP242, STEP, persistent topology, CAD parameters, Boolean operations, extrude, fillet]
 doc_type: language-reference
 ---
@@ -107,5 +107,5 @@ material cad_steel from geometry.bracket.cad_material("steel-4340") {
 
 ## Read next
 
-- [Constraints, loads and interfaces](constraints-loads-and-interfaces.md)
-- [Fluid materials](fluid-materials.md)
+- [Constraints, loads and interfaces](./constraints-loads-and-interfaces.md)
+- [Fluid materials](./fluid-materials.md)

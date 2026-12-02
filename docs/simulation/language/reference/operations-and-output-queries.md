@@ -218,4 +218,4 @@ sweep thickness_study over study.static_check {
 ## Read next
 
 - [Operation reference](../../operation-reference.md)
-- [Geometry features and AP242](geometry-features-and-ap242.md)
+- [Geometry features and AP242](./geometry-features-and-ap242.md)

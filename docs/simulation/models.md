@@ -240,5 +240,5 @@ A study binds every required parameter when selecting the model. `include model.
 
 ## Read next
 
-- [Geometry, models and assignments](language/geometry-models-and-assignments.md)
-- [Studies, analyses and state](language/studies-analyses-and-state.md)
+- [Geometry, models and assignments](./language/geometry-models-and-assignments.md)
+- [Studies, analyses and state](./language/studies-analyses-and-state.md)

@@ -263,5 +263,5 @@ See [thermal constraints](../constraints/thermal), [thermal loads](../loads/ther
 
 ## Read next
 
-- [Electromagnetic](electromagnetic.md)
-- [Trace impedance](trace-impedance.md)
+- [Electromagnetic](./electromagnetic.md)
+- [Trace impedance](./trace-impedance.md)

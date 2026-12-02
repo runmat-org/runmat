@@ -253,5 +253,5 @@ numerical batches.
 
 ## Read next
 
-- [Declarations](language/reference/declarations.md)
-- [Procedures](language/reference/procedures.md)
+- [Declarations](./language/reference/declarations.md)
+- [Procedures](./language/reference/procedures.md)

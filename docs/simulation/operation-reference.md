@@ -99,5 +99,5 @@ Errors are structured by phase and stable code. Syntax/type/topology/model error
 
 ## Read next
 
-- [Geometry features and AP242](language/reference/geometry-features-and-ap242.md)
-- [Constraints, loads and interfaces](language/reference/constraints-loads-and-interfaces.md)
+- [Geometry features and AP242](./language/reference/geometry-features-and-ap242.md)
+- [Constraints, loads and interfaces](./language/reference/constraints-loads-and-interfaces.md)

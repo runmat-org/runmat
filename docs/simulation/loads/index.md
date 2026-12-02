@@ -391,5 +391,5 @@ field picture with the wrong integrated input is not an accepted load realizatio
 
 ## Read next
 
-- [Structural loads](structural.md)
-- [Thermal loads](thermal.md)
+- [Structural loads](./structural.md)
+- [Thermal loads](./thermal.md)

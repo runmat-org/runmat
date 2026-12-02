@@ -1,5 +1,5 @@
 ---
-description: Set up a modal response-spectrum study in .fea: a modal analysis publishes a basis, and a response analysis combines it with a spectrum declared in the model.
+description: "Set up a modal response-spectrum study in .fea: a modal analysis publishes a basis, and a response analysis combines it with a spectrum declared in the model."
 keywords: [response spectrum, modal analysis, modal combination, seismic spectrum, modal basis, damping]
 doc_type: guide
 ---
@@ -44,5 +44,5 @@ formulation identity. A requested mode count by itself is not a completeness cri
 
 ## Read next
 
-- [Run and plot a sweep](running-and-plotting-a-sweep.md)
-- [Scale from local to cluster](scaling-from-local-to-cluster.md)
+- [Run and plot a sweep](./running-and-plotting-a-sweep.md)
+- [Scale from local to cluster](./scaling-from-local-to-cluster.md)

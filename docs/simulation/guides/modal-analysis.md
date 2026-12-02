@@ -238,5 +238,5 @@ A retained modal basis also feeds the modal-superposition procedures: harmonic r
 
 ## Read next
 
-- [Mesh refinement](mesh-refinement.md)
-- [Thermal stress](thermal-stress.md)
+- [Mesh refinement](./mesh-refinement.md)
+- [Thermal stress](./thermal-stress.md)

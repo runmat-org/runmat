@@ -115,5 +115,5 @@ both placements, and results are restored to canonical case order before publica
 
 ## Read next
 
-- [Outputs, fields and observations](outputs-fields-and-observations.md)
+- [Outputs, fields and observations](./outputs-fields-and-observations.md)
 - [Overview](../physics/index.md)

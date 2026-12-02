@@ -71,5 +71,5 @@ If no registered realization satisfies the study's `formulation` requirement, ex
 
 ## Read next
 
-- [Structural](structural.md)
-- [Thermal](thermal.md)
+- [Structural](./structural.md)
+- [Thermal](./thermal.md)

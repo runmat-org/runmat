@@ -98,5 +98,5 @@ See [electromagnetics](./electromagnetic), [heat transfer](./thermal),
 
 ## Read next
 
-- [Conjugate heat transfer](conjugate-heat-transfer.md)
-- [Fluid–structure](fluid-structure-interaction.md)
+- [Conjugate heat transfer](./conjugate-heat-transfer.md)
+- [Fluid–structure](./fluid-structure-interaction.md)

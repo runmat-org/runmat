@@ -182,5 +182,5 @@ See [electromagnetic constraints](../constraints/electromagnetic),
 
 ## Read next
 
-- [Trace impedance](trace-impedance.md)
-- [Acoustics](acoustic.md)
+- [Trace impedance](./trace-impedance.md)
+- [Acoustics](./acoustic.md)

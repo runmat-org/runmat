@@ -1,5 +1,5 @@
 ---
-description: Which analysis types of each RunMat physics family have a reference check, how many reference checks and automated tests each family has, and when they last ran.
+description: "Which analysis types of each RunMat physics family have a reference check, how many reference checks and automated tests each family has, and when they last ran."
 keywords: [validation status, reference checks, automated tests, verification, FEA accuracy]
 doc_type: release-status
 generated: node scripts/docs/generate-pages.mjs

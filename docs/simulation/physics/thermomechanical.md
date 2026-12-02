@@ -392,5 +392,5 @@ See [heat transfer](./thermal), [structural analysis](./structural),
 
 ## Read next
 
-- [Joule heating](electrothermal.md)
-- [Conjugate heat transfer](conjugate-heat-transfer.md)
+- [Joule heating](./electrothermal.md)
+- [Conjugate heat transfer](./conjugate-heat-transfer.md)

@@ -140,7 +140,7 @@ Shared RML syntax, written once for every file kind:
 
 - [Values, units and expressions](/docs/rml/values-and-units): types, the units table, temperatures, vectors, inputs and `let`
 - [Names, references and selectors](/docs/rml/names-and-selectors#references-in-fea-files)
-- [Imports, modules and materials](/docs/rml/imports-and-modules#studies-fea-files-as-modules)
+- [Imports, modules and materials](/docs/rml/imports-and-modules#studies-fea-files-as-modules), and [.module files](/docs/rml/files/module), where a study's materials are declared
 - [Calling MATLAB from RML](/docs/rml/calling-matlab#in-a-fea-file): generated signals, spectra and geometry
 - [Checks and diagnostics](/docs/rml/checks-and-diagnostics#checking-a-study)
 - [Converting from 0.7.2](/docs/rml/converting-from-072)

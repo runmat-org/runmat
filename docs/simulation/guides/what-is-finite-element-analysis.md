@@ -187,5 +187,5 @@ Continue with the [linear static guide](./linear-static.md), the
 
 ## Read next
 
-- [Linear static analysis](linear-static.md)
-- [Steady heat transfer](steady-heat-transfer.md)
+- [Linear static analysis](./linear-static.md)
+- [Steady heat transfer](./steady-heat-transfer.md)

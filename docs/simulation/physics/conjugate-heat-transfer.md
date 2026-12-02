@@ -117,5 +117,5 @@ See [heat transfer](./thermal), [fluid flow](./fluid),
 
 ## Read next
 
-- [Fluid–structure](fluid-structure-interaction.md)
+- [Fluid–structure](./fluid-structure-interaction.md)
 - [Solves and studies](../solves.md)

@@ -50,5 +50,5 @@ new geometry and mesh identity, while a force-only model input may reuse them.
 
 ## Read next
 
-- [Transient study with generated inputs](transient-study-with-generated-inputs.md)
-- [Modal response-spectrum study](modal-and-response-spectrum-study.md)
+- [Transient study with generated inputs](./transient-study-with-generated-inputs.md)
+- [Modal response-spectrum study](./modal-and-response-spectrum-study.md)

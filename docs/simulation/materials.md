@@ -57,5 +57,5 @@ AP242 material/property candidates can be adopted explicitly from imported geome
 
 ## Read next
 
-- [Models](models.md)
-- [Geometry, models and assignments](language/geometry-models-and-assignments.md)
+- [Models](./models.md)
+- [Geometry, models and assignments](./language/geometry-models-and-assignments.md)

@@ -1,5 +1,5 @@
 ---
-description: The keywords of RunMat Model Language (RML): the words every design file kind shares, each file kind's declaration and statement words, and the .fea keywords, generated from the compiler's registries.
+description: "The keywords of RunMat Model Language (RML): the words every design file kind shares, each file kind's declaration and statement words, and the .fea keywords, generated from the compiler's registries."
 keywords: [RML keywords, RunMat Model Language, reserved words, .fea keywords, declarations, statements, clause words]
 ---
 

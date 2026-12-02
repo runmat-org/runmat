@@ -387,5 +387,5 @@ Continue with [meshing](../meshing), [study contracts](../study-contracts),
 
 ## Read next
 
-- [Thermal](thermal.md)
-- [Electromagnetic](electromagnetic.md)
+- [Thermal](./thermal.md)
+- [Electromagnetic](./electromagnetic.md)

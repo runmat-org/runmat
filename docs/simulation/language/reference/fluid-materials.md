@@ -1,5 +1,5 @@
 ---
-description: Syntax reference for incompressible fluid materials: Newtonian viscosity, power-law, Carreau, Cross, Bingham and Herschel-Bulkley laws, and Darcy-Forchheimer porous zones.
+description: "Syntax reference for incompressible fluid materials: Newtonian viscosity, power-law, Carreau, Cross, Bingham and Herschel-Bulkley laws, and Darcy-Forchheimer porous zones."
 keywords: [fluid material, Newtonian viscosity, power law, Carreau, Bingham, Herschel-Bulkley, porous zone, Darcy-Forchheimer]
 doc_type: language-reference
 ---

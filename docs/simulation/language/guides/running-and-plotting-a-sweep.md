@@ -45,5 +45,5 @@ Cluster placement can fan them out without changing study or case identity.
 
 ## Read next
 
-- [Scale from local to cluster](scaling-from-local-to-cluster.md)
-- [Publish and read large results](publishing-and-reading-large-results.md)
+- [Scale from local to cluster](./scaling-from-local-to-cluster.md)
+- [Publish and read large results](./publishing-and-reading-large-results.md)
