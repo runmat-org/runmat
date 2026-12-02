@@ -24,6 +24,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "Figures: closing the window, and the `Name`, `NumberTitle`, `Visible`, `Tag` and `Position` properties.",
                 "Axes and UIAxes: deletion and axis properties such as `XLim`, `YLim`, `ZLim`, `CLim`, `XTick`, `YTick`, `XTickLabel`, `YTickLabel` and `FontSize`.",
                 "App controls: deletion and `Value` (check boxes, state buttons, text and numeric edit fields), `Text` (labels, buttons and check boxes), `Limits` (numeric edit fields), `Visible`, `Enable`, `Tag` and `HandleVisibility`.",
+                "Classic `uicontrol` objects: deletion, `Value` of check boxes and toggle buttons (the `Min` or `Max` value that `get` reports), `String` (including the committed text of an edit box), `Visible`, `Enable`, `Tag` and `HandleVisibility`.",
                 "Handle objects of your own classes: deletion and any public property.",
                 "Other graphics objects, such as lines and surfaces, report `UnsupportedObject`; wait on their Figure instead.",
             ],

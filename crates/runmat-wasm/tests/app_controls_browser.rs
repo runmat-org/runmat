@@ -375,3 +375,93 @@ assert(caught);
     .await;
     assert!(run.error.is_none(), "{:?}", run.error);
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ActivePointerSelection {
+    run_generation: u32,
+    surface_epoch: u32,
+}
+
+/// Deliver one left click to the running command through the page's active
+/// app-input sideband. Returns whether the click reached a control.
+async fn click_running_app(
+    runtime: &runmat_wasm::RunMatWasm,
+    surface: u32,
+    x: f64,
+    y: f64,
+) -> bool {
+    let selection: ActivePointerSelection = serde_wasm_bindgen::from_value(
+        runtime
+            .capture_active_app_graphics_pointer_selection(surface)
+            .expect("the suspended run owns the selected app input"),
+    )
+    .unwrap();
+    let mut hit = false;
+    for kind in ["mouseMove", "mouseDown", "mouseUp"] {
+        let event = serde_json::json!({"kind": kind, "x": x, "y": y})
+            .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+            .unwrap();
+        hit |= runtime
+            .handle_active_app_graphics_pointer(
+                surface,
+                selection.run_generation,
+                selection.surface_epoch,
+                event,
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{kind} at ({x}, {y}): {error:?}"));
+    }
+    hit
+}
+
+/// waitfor.html: the program stays blocked while the session processes GUI
+/// callbacks, and the wait ends when the property changes or matches. Here the
+/// page delivers the clicks while the script is suspended in waitfor: a check
+/// box click commits Value, and a button's ButtonPushedFcn sets a label's Text.
+#[wasm_bindgen_test(async)]
+async fn waitfor_ends_when_the_page_clicks_while_the_script_waits() {
+    use serde::Serialize as _;
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (_canvas, surface) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Wait for input', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let script = r#"
+cb = uicheckbox(fig, 'Text', 'Accept', 'Value', false, 'Position', [1 1 640 480]);
+drawnow;
+waitfor(cb, 'Value');
+assert(cb.Value == 1, 'the click committed Value before the wait ended');
+delete(cb);
+lbl = uilabel(fig, 'Text', 'Waiting', 'Position', [1 1 10 10]);
+btn = uibutton(fig, 'Text', 'Go', 'Position', [1 1 640 480], ...
+    'ButtonPushedFcn', @(src, evt) set(lbl, 'Text', 'Clicked'));
+drawnow;
+waitfor(lbl, 'Text', 'Clicked');
+assert(strcmp(lbl.Text, 'Clicked'));
+"#;
+    let request = serde_json::json!({
+        "source": {"kind": "text", "name": "<waitfor-active-input>", "text": script},
+        "allowActiveAppGraphicsInput": true,
+    })
+    .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+    .unwrap();
+    let mut execution = Box::pin(runtime.execute_request_js(request));
+    for phase in ["check box", "button"] {
+        // The run reaches waitfor and stays there: it has not ended after
+        // many presented frames.
+        match futures::future::select(execution, Box::pin(wait_for_frames(30))).await {
+            futures::future::Either::Right(((), pending)) => execution = pending,
+            futures::future::Either::Left((ended, _)) => {
+                panic!("the run ended before the {phase} click: {ended:?}")
+            }
+        }
+        assert!(
+            click_running_app(&runtime, surface, 320.0, 240.0).await,
+            "the {phase} click reached the control"
+        );
+    }
+    let ended: FigureExecution = serde_wasm_bindgen::from_value(execution.await.unwrap()).unwrap();
+    assert!(ended.error.is_none(), "{:?}", ended.error);
+}

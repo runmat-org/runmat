@@ -22,11 +22,16 @@ enum Property {
     HandleVisibility,
     Text,
     Limits,
+    /// Classic `uicontrol` String; app components use Text.
+    String,
 }
 
 impl Property {
     fn parse(value: &Value) -> BuiltinResult<Self> {
-        let name = language::text(value, 32, NAME)?;
+        // waitfor.html property names: case and surrounding spaces are
+        // ignored, as for the Figure and Axes forms.
+        let name = language::text(value, 64, NAME)?;
+        let name = name.trim();
         if name.eq_ignore_ascii_case("Value") {
             Ok(Self::Value)
         } else if name.eq_ignore_ascii_case("Visible") {
@@ -41,6 +46,8 @@ impl Property {
             Ok(Self::Text)
         } else if name.eq_ignore_ascii_case("Limits") {
             Ok(Self::Limits)
+        } else if name.eq_ignore_ascii_case("String") {
+            Ok(Self::String)
         } else {
             Err(failure(NAME, "this control property is not observable"))
         }
@@ -57,7 +64,7 @@ impl Property {
             Self::HandleVisibility => {
                 language::handle_visibility(value, NAME).map(Target::HandleVisibility)
             }
-            Self::Text => language::text(
+            Self::Text | Self::String => language::text(
                 value,
                 runmat_plot::plots::app_control::MAX_APP_CONTROL_TEXT_BYTES,
                 NAME,
@@ -101,6 +108,31 @@ impl Property {
 
     fn read<'a>(self, state: Observed<'a>) -> Option<PropertyValue<'a>> {
         let frame = state.frame;
+        // Classic uicontrol: Value is the numeric Min/Max endpoint of a
+        // toggle (as get reports it) and String holds the label or the
+        // committed edit text. A classic edit has no Value (get refuses it).
+        if let Some(range) = state.classic_range {
+            match (self, frame.kind) {
+                (Self::Value, kind) => {
+                    return kind
+                        .value()
+                        .map(|checked| PropertyValue::Number(range.value(checked)))
+                }
+                (Self::String, AppControlKind::TextEditField) => {
+                    return match state.edit_field.map(|field| field.value()) {
+                        Some(EditFieldValue::Text(text)) => {
+                            Some(PropertyValue::Edit(EditFieldValue::Text(text)))
+                        }
+                        _ => None,
+                    }
+                }
+                (Self::String, _) => return Some(PropertyValue::Text(&frame.text)),
+                (Self::Text, _) => return None,
+                _ => {}
+            }
+        } else if matches!(self, Self::String) {
+            return None;
+        }
         match (self, frame.kind) {
             (Self::Value, AppControlKind::TextEditField | AppControlKind::NumericEditField) => {
                 state
@@ -158,6 +190,18 @@ impl Target {
                 expected == value
             }
             (Self::Text(expected), PropertyValue::Text(value)) => expected == value,
+            (Self::Text(expected), PropertyValue::Edit(EditFieldValue::Text(value))) => {
+                expected == value
+            }
+            (
+                Self::Value {
+                    number, boolean, ..
+                },
+                PropertyValue::Number(value),
+            ) => match number {
+                Some(Some(expected)) => expected == value,
+                _ => boolean.is_some_and(|expected| f64::from(u8::from(expected)) == *value),
+            },
             (Self::Limits(expected), PropertyValue::Limits(value)) => expected == value,
             (Self::Value { boolean, .. }, PropertyValue::Boolean(value)) => {
                 boolean.as_ref() == Some(value)
@@ -181,6 +225,7 @@ enum PropertyValue<'a> {
     Text(&'a str),
     Limits([f64; 2]),
     Edit(EditFieldValue),
+    Number(f64),
 }
 
 /// Language properties of the control before a commit replaces them. Only
@@ -189,6 +234,7 @@ pub(super) struct LanguageSnapshot {
     tag: Option<String>,
     handle_visibility: GraphicsHandleVisibility,
     edit_field: Option<super::edit_field::EditFieldState>,
+    classic_range: Option<super::classic::ControlRange>,
 }
 
 /// One committed view of the control: its scene frame and language entry.
@@ -198,6 +244,7 @@ struct Observed<'a> {
     tag: &'a str,
     handle_visibility: GraphicsHandleVisibility,
     edit_field: Option<&'a super::edit_field::EditFieldState>,
+    classic_range: Option<super::classic::ControlRange>,
 }
 
 impl<'a> Observed<'a> {
@@ -207,6 +254,7 @@ impl<'a> Observed<'a> {
             tag: properties.tag.as_deref().unwrap_or_default(),
             handle_visibility: properties.handle_visibility(),
             edit_field: properties.edit_field.as_ref(),
+            classic_range: properties.classic_range,
         }
     }
 
@@ -216,6 +264,7 @@ impl<'a> Observed<'a> {
             tag: snapshot.tag.as_deref().unwrap_or_default(),
             handle_visibility: snapshot.handle_visibility,
             edit_field: snapshot.edit_field.as_ref(),
+            classic_range: snapshot.classic_range,
         }
     }
 }
@@ -283,6 +332,7 @@ impl ControlWaiters {
             tag: properties.tag.clone(),
             handle_visibility: properties.handle_visibility(),
             edit_field: properties.edit_field.clone(),
+            classic_range: properties.classic_range,
         })
     }
 

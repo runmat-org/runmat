@@ -893,12 +893,13 @@ mod tests {
                 .unwrap(),
             )
         };
-        assert!(matches!(
-            Box::pin(start_axes_wait(&[axes.clone(), Value::string("YTickLabel")]))
-                .as_mut().poll(property_cx),
-            Poll::Ready(Err(error))
-                if error.identifier() == Some("RunMat:waitfor:PropertyUnavailable")
-        )); // automatic labels
+        // Automatic labels are formatted from the ticks of the same committed
+        // scene, so a change to manual labels ends the wait.
+        let mut y_automatic = Box::pin(start_axes_wait(&[
+            axes.clone(),
+            Value::string("YTickLabel"),
+        ]));
+        assert!(y_automatic.as_mut().poll(property_cx).is_pending());
         let mut x_changed = Box::pin(start_axes_wait(&[
             axes.clone(),
             Value::string("XTickLabel"),
@@ -920,6 +921,11 @@ mod tests {
             Value::string("vertical"),
         ]);
         drop(previous_scene);
+        assert!(matches!(
+            y_automatic.as_mut().poll(property_cx),
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
+        ));
+        drop(y_automatic);
         let read = |property| {
             futures::executor::block_on(super::super::properties::get_receiver_properties(
                 &axes,
@@ -961,11 +967,9 @@ mod tests {
                 Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
             ));
         }
-        assert!(matches!(
-            x_lost.as_mut().poll(property_cx),
-            Poll::Ready(Err(error))
-                if error.identifier() == Some("RunMat:waitfor:PropertyUnavailable")
-        ));
+        // Returning to automatic labels formats new labels; they do not
+        // equal the never-committed value.
+        assert!(x_lost.as_mut().poll(property_cx).is_pending());
         drop((x_changed, x_match, y_changed, x_lost));
         assert!(
             ledger.snapshot().live_reserved_bytes > 0,

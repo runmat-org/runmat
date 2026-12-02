@@ -144,11 +144,34 @@ impl AxesWaitCondition {
                 }
             }
             AxesWaitProperty::ManualLabels(axis) => {
-                let labels = match axis {
-                    AxisTickDimension::X => meta.x_tick_labels.as_ref(),
-                    AxisTickDimension::Y => meta.y_tick_labels.as_ref(),
+                let (labels, ticks, format) = match axis {
+                    AxisTickDimension::X => (
+                        meta.x_tick_labels.as_ref(),
+                        meta.x_ticks.as_ref(),
+                        meta.x_tick_format.as_deref(),
+                    ),
+                    AxisTickDimension::Y => (
+                        meta.y_tick_labels.as_ref(),
+                        meta.y_ticks.as_ref(),
+                        meta.y_tick_format.as_deref(),
+                    ),
                 };
-                labels?.retain_prepared().map(ObservedAxesValue::Labels)
+                if let Some(labels) = labels {
+                    return labels.retain_prepared().map(ObservedAxesValue::Labels);
+                }
+                // Automatic labels: format the ticks of this same committed
+                // scene the way get(ax,'XTickLabel') does, so a short-lived
+                // label match is latched at the commit that produced it.
+                let formatter = runmat_plot::core::plot_utils::TickLabelFormatter::new(format);
+                let ticks: &[f64] = match ticks {
+                    Some(manual) => &manual[..],
+                    None => figure
+                        .committed_automatic_axis_ticks(index, axis)?
+                        .as_slice(),
+                };
+                let labels: Vec<String> =
+                    ticks.iter().map(|tick| formatter.format(*tick)).collect();
+                Some(ObservedAxesValue::Labels(labels.into()))
             }
         }
     }
